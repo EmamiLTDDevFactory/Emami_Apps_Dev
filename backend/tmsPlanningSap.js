@@ -3,7 +3,7 @@
    Every Dp set requires a filter; a set that ignores $skip would repeat the first page forever, so a repeated first key stops the loop.
 */
 const sap = require('./tmsSap');
-const PAGE = 20000, MAX_PAGES = 40;
+const PAGE = 5000, MAX_PAGES = 200;   // SAP refuses $top > 5000 (ZCL_ZTMS_DPC); 200 pages = 1,000,000 rows per set and filter chunk
 
 function makeFetchSet() {
     const f = async (caller, set, filter) => {
