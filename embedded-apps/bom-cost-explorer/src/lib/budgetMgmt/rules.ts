@@ -89,13 +89,28 @@ export function groupHistory(rows: BudHistRow[]): BudHistGroup[] {
     const qty = plants.reduce((s, r) => s.plus(String(r.NetQty)), new Decimal(0));
     const val = plants.reduce((s, r) => s.plus(String(r.NetValue)), new Decimal(0));
     const same = (f: (r: BudHistRow) => string) => (plants.every((r) => f(r) === f(h)) ? f(h) : '');
+    const mapOnly = isMapRow(plants);
     return {
       key, Matnr: h.Matnr, Maktx: h.Maktx, Land1: h.Land1, Mtart: same((r) => r.Mtart), Matkl: h.Matkl, Segment: segmentOf(same((r) => r.Mtart) || h.Mtart, h.Matkl), BaseUom: same((r) => r.BaseUom), Currency: same((r) => r.Currency),
-      NetQty: qty.toNumber(), NetValue: val.toNumber(), AvgRate: qty.isZero() ? 0 : val.div(qty).toNumber(), CtryValue: h.CtryValue, Matcat: h.Matcat,
+      NetQty: qty.toNumber(), NetValue: val.toNumber(), AvgRate: qty.isZero() ? (mapOnly ? mapRate(plants) : 0) : val.div(qty).toNumber(), CtryValue: h.CtryValue, Matcat: h.Matcat,
       plants: [...plants].sort((a, b) => a.Werks.localeCompare(b.Werks)),
+      ...(mapOnly ? { MapOnly: true } : {}),
     };
   });
 }
+
+/**
+ * (29.11.2026) A material NOT bought in the history window but consumed (movement 261): SAP sends it with nil quantity and value and its moving average
+ * price (MBEW) as the average rate. It shows that price only: no last purchase price, no avg base price, and the rate taken is the moving average price.
+ * A bought material never comes with nil quantity and a price, so nothing else is affected.
+ */
+export const isMapRow = (plants: Pick<BudHistRow, 'NetQty' | 'NetValue' | 'AvgRate'>[]): boolean =>
+  plants.length > 0 && plants.every((r) => r.NetQty === 0 && r.NetValue === 0) && plants.some((r) => r.AvgRate > 0);
+/** The moving average price of such a material (SAP sends one country row; several rows: their average). */
+const mapRate = (plants: Pick<BudHistRow, 'AvgRate'>[]): number => {
+  const p = plants.filter((r) => r.AvgRate > 0);
+  return p.length ? p.reduce((a, r) => a.plus(String(r.AvgRate)), new Decimal(0)).div(p.length).toNumber() : 0;
+};
 
 /** Biggest country total first (the order of the History table). */
 export const sortByCountryTotal = (groups: BudHistGroup[]): BudHistGroup[] => [...groups].sort((a, b) => b.CtryValue - a.CtryValue);

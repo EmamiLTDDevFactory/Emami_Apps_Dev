@@ -35,6 +35,8 @@ export interface ActionResult { RowsActed: number; Message: string }
 export interface BudHistGroup {
   key: string; Matnr: string; Maktx: string; Land1: string; Mtart: string; Matkl: string; Segment: Segment; BaseUom: string; Currency: string;
   NetQty: number; NetValue: number; AvgRate: number; CtryValue: number; Matcat: string; plants: BudHistRow[];
+  /** not bought in the window, only consumed (261): AvgRate is the moving average price, quantity nil, no last purchase price */
+  MapOnly?: boolean;
 }
 
 /** BudRateSrcDtlSet (filters Matnr + Land1 + Bukrs, all required): one row per source of a material. BASE = weighted average base price (material + country level),
