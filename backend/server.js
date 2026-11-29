@@ -969,6 +969,9 @@ apiRouter.use(require('./changeControl').ccbRolesAdminRouter(requireAccessManage
 // login page). A Super Admin approves or rejects each app-role line and an approval grants it automatically. See accessRequests.js.
 apiRouter.use(require('./accessRequests').accessRequestsRouter({ requireAccessManager, validRolesForApp, defaultGrantedApps: DEFAULT_GRANTED_APPS }));
 
+// DB Dashboard (Super Admin / Admin): Postgres health, size per app, optimisation findings, server + load balancer, PRD and DEV. See dbMonitor.js.
+apiRouter.use(require('./dbMonitor').dbMonitorRouter(requireAccessManager));
+
 apiRouter.get('/health', (req, res) => res.json({ success: true }));
 
 if (require.main === module) {

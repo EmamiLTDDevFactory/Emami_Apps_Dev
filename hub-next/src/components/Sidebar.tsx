@@ -152,7 +152,7 @@ export default function Sidebar({ compact = false }: SidebarProps) {
     window.addEventListener(ACCESS_CHANGED_EVENT, load);
     return () => { clearInterval(timer); window.removeEventListener(ACCESS_CHANGED_EVENT, load); };
   }, [isSuperAdmin]);
-  const ADMIN_ONLY_NAV_IDS = new Set(['UserAccess']);
+  const ADMIN_ONLY_NAV_IDS = new Set(['UserAccess', 'DbDashboard']);
   const HIDDEN_NAV_IDS = new Set(['Favorites']);
   const navItems = NAV.filter((item) => !HIDDEN_NAV_IDS.has(item.id) && (!ADMIN_ONLY_NAV_IDS.has(item.id) || canManageAccess));
 
