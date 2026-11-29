@@ -365,6 +365,18 @@ CLASS zcl_ztms_dpc IMPLEMENTATION.
       copy_data_to_ref( EXPORTING is_data = ls_tvo CHANGING cr_data = er_entity ).
       RETURN.
     ENDIF.
+    IF iv_entity_set_name = 'StoCreateSet'.
+      " Stock transport order for one supplying -> receiving plant pair (see ZCL_TMS_STO). A failed check or creation answers with the SAP message.
+      DATA ls_st TYPE zcl_tms_ty=>ts_stocreate.
+      io_data_provider->read_entry_data( IMPORTING es_data = ls_st ).
+      DATA(ls_sto) = zcl_tms_sto=>create( ls_st ).
+      IF ls_sto-ok <> 'X'.
+        ROLLBACK WORK.
+        busi( iv_text = CONV #( ls_sto-message ) ).
+      ENDIF.
+      copy_data_to_ref( EXPORTING is_data = ls_sto CHANGING cr_data = er_entity ).
+      RETURN.
+    ENDIF.
     IF iv_entity_set_name = 'TxnSyncSet'.
       " Mirror of a Trip Trail transaction into a whitelisted Z table (see ZCL_TMS_MIRROR). Commits only a fully valid write.
       DATA ls_tx TYPE zcl_tms_ty=>ts_txnsync.

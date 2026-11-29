@@ -11,24 +11,24 @@ import { hasHubSession } from '../lib/hubEmailLogin';
 import { fmtDT } from './ui';
 
 const BASE = '/apps/smartruck-tms';
-const NAV: { href: string; label: string; icon: LucideIcon; perm?: string }[] = [
-  { href: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/control-tower/', label: 'Control Tower', icon: Radar },
-  { href: '/post-order/', label: 'Post Order', icon: PackagePlus },
-  { href: '/indents/', label: 'Indents', icon: FileInput },
-  { href: '/vehicle-invoices/', label: 'Vehicle Invoices', icon: Receipt },
-  { href: '/loading-optimizer/', label: 'Loading Optimizer', icon: Boxes },
-  { href: '/distribution-planning/', label: 'Distribution Planning', icon: Network, perm: 'plan.view' },
-  { href: '/locations-map/', label: 'Plant Map', icon: MapPin },
-  { href: '/vendor/', label: 'Vendor Portal', icon: Handshake },
-  { href: '/orders/', label: 'Orders', icon: ClipboardList },
-  { href: '/shipments/', label: 'Shipments', icon: Truck },
-  { href: '/bidding/', label: 'Bidding Room', icon: Gavel },
-  { href: '/accounting/', label: 'Accounting', icon: Receipt },
-  { href: '/carriers/', label: 'Carriers', icon: Users },
-  { href: '/customers/', label: 'Customers', icon: Building2 },
-  { href: '/reports/', label: 'Reports', icon: FileBarChart },
-  { href: '/settings/', label: 'Settings', icon: Settings },
+const NAV: { href: string; label: string; icon: LucideIcon; perm?: string; group: string }[] = [
+  { href: '/', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
+  { href: '/control-tower/', label: 'Control Tower', icon: Radar, group: 'Overview' },
+  { href: '/distribution-planning/', label: 'Distribution Planning', icon: Network, perm: 'plan.view', group: 'Planning' },
+  { href: '/loading-optimizer/', label: 'Loading Optimizer', icon: Boxes, group: 'Planning' },
+  { href: '/locations-map/', label: 'Plant Map', icon: MapPin, group: 'Planning' },
+  { href: '/post-order/', label: 'Post Order', icon: PackagePlus, group: 'Orders & dispatch' },
+  { href: '/indents/', label: 'Indents', icon: FileInput, group: 'Orders & dispatch' },
+  { href: '/orders/', label: 'Orders', icon: ClipboardList, group: 'Orders & dispatch' },
+  { href: '/shipments/', label: 'Shipments', icon: Truck, group: 'Orders & dispatch' },
+  { href: '/bidding/', label: 'Bidding Room', icon: Gavel, group: 'Orders & dispatch' },
+  { href: '/vendor/', label: 'Vendor Portal', icon: Handshake, group: 'Orders & dispatch' },
+  { href: '/vehicle-invoices/', label: 'Vehicle Invoices', icon: Receipt, group: 'Billing' },
+  { href: '/accounting/', label: 'Accounting', icon: Receipt, group: 'Billing' },
+  { href: '/carriers/', label: 'Carriers', icon: Users, group: 'Masters & admin' },
+  { href: '/customers/', label: 'Customers', icon: Building2, group: 'Masters & admin' },
+  { href: '/reports/', label: 'Reports', icon: FileBarChart, group: 'Masters & admin' },
+  { href: '/settings/', label: 'Settings', icon: Settings, group: 'Masters & admin' },
 ];
 
 function Chrome({ children }: { children: React.ReactNode }) {
@@ -56,11 +56,15 @@ function Chrome({ children }: { children: React.ReactNode }) {
           <a href="/" title="Back to Emami Apps" aria-label="Back to Emami Apps">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`${BASE}/emami-apps-logo.png`} alt="Emami Apps" width={120} height={99} /></a>
           {!wide && <button onClick={() => setOpen(false)} aria-label="Close menu"><X size={20} /></button>}
         </div>
-        <div className="px-4 pb-1 pt-3 text-[11px] font-extrabold uppercase tracking-wider text-inkSoft">Trip Trail</div>
-        <nav className="flex flex-col gap-0.5 p-3 pt-1">
-          {nav.map((n) => { const I = n.icon; const a = active(n.href); return (
-            <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-bold ${a ? 'bg-rust/10 text-rust' : 'text-inkSoft hover:bg-appBg hover:text-ink'}`}><I size={17} />{n.label}</Link>
-          ); })}
+        <div className="px-4 pb-0 pt-3 text-[11px] font-extrabold uppercase tracking-wider text-inkSoft">Trip Trail</div>
+        <nav className="flex flex-col gap-0.5 px-3 pb-4 pt-2">
+          {nav.map((n, k) => { const I = n.icon; const a = active(n.href); const head = k === 0 || nav[k - 1].group !== n.group; return (
+            <React.Fragment key={n.href}>
+              {head && <div className={`px-3.5 pb-1 text-[10px] font-extrabold uppercase tracking-widest text-inkSoft/80 ${k === 0 ? 'pt-1' : 'mt-3 border-t border-border/70 pt-3'}`}>{n.group}</div>}
+              <Link href={n.href} onClick={() => setOpen(false)} className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-bold ${a ? 'bg-rust/10 text-rust' : 'text-inkSoft hover:bg-appBg hover:text-ink'}`}>
+                <I size={17} />{n.label}
+              </Link>
+            </React.Fragment>); })}
         </nav>
       </aside>
 

@@ -273,7 +273,19 @@ CLASS zcl_tms_ty DEFINITION PUBLIC FINAL CREATE PUBLIC.
         ok TYPE c LENGTH 1,
         message TYPE c LENGTH 255,
       END OF ts_txnsync,
-      tt_txnsync TYPE STANDARD TABLE OF ts_txnsync WITH DEFAULT KEY.
+      tt_txnsync TYPE STANDARD TABLE OF ts_txnsync WITH DEFAULT KEY,
+      BEGIN OF ts_stocreate,
+        extref TYPE c LENGTH 12,
+        supplier TYPE c LENGTH 4,
+        receiver TYPE c LENGTH 4,
+        items TYPE string,
+        testrun TYPE c LENGTH 1,
+        ponumber TYPE c LENGTH 10,
+        existing TYPE c LENGTH 1,
+        ok TYPE c LENGTH 1,
+        message TYPE c LENGTH 255,
+      END OF ts_stocreate,
+      tt_stocreate TYPE STANDARD TABLE OF ts_stocreate WITH DEFAULT KEY.
 ENDCLASS.
 
 CLASS zcl_tms_ty IMPLEMENTATION.

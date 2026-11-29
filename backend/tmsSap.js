@@ -76,7 +76,7 @@ const results = (j) => (j && j.d && (j.d.results || (Array.isArray(j.d) ? j.d : 
 const SET = { vendor: 'VendorSet', customer: 'CustomerSet', poso: 'PoSoCheckSet', invoice: 'FreightInvoiceSet', payment: 'PaymentStatusSet', outDelivery: 'OutDeliverySet', outShipment: 'OutShipmentSet', lane: 'LaneSet', tripInvoice: 'TripInvoiceSet', tripVehicle: 'TripVehicleSet', parallel: 'ParallelCheckSet', freightCond: 'FreightCondSet',
     // --- Distribution Planning feed (docs/DISTRIBUTION_PLANNING.md; ABAP sap/zcl_tms_dp.abap) ---
     dpMaterial: 'DpMaterialSet', dpStock: 'DpStockSet', dpLot: 'DpLotSet', dpSto: 'DpStoSet', dpOpenOrder: 'DpOpenOrderSet', dpSale: 'DpSaleSet', dpTransit: 'DpTransitSet',
-    plant: 'PlantSet', depot: 'DepotSet', txnSync: 'TxnSyncSet' };
+    plant: 'PlantSet', depot: 'DepotSet', txnSync: 'TxnSyncSet', stoCreate: 'StoCreateSet' };
 
 const map = {
     vendor: (r) => ({ code: str(r.Lifnr), name: str(r.Name1), paymentTerms: str(r.Zterm) ? `Net ${parseInt(str(r.Zterm).replace(/\D/g, ''), 10) || 30}` : '', blocked: isX(r.Sperr) || isX(r.Loevm), email: str(r.Email).toLowerCase(), mobile: str(r.Mobile) }),
@@ -192,6 +192,13 @@ const service = {
         if (!isConfigured()) return { ok: true, simulated: true };
         const d = (((await request(caller, 'POST', SET.txnSync, { Entity: String(table), Ekey: String(key).slice(0, 60), Row: JSON.stringify(row), Ok: '', Message: '' })) || {}).d) || {};
         return { ok: isX(d.Ok), message: str(d.Message) };
+    },
+    /** Stock transport order for one supplying -> receiving plant pair with many materials (POST StoCreateSet, BAPI_PO_CREATE1). test = SAP only checks, nothing is created.
+        o = { ref (max 12, makes a repeat harmless), supplier, receiver, items: [{ matnr, qty }], test } -> { ok, poNumber, existing, message }. SAP's refusal comes as a SapError with SAP's text. */
+    async createSto(o, caller) {
+        if (!isConfigured()) throw new SapError('SAP is not connected, so no PO can be created or checked.', 503);
+        const d = (((await request(caller, 'POST', SET.stoCreate, { Extref: String(o.ref).slice(0, 12), Supplier: o.supplier, Receiver: o.receiver, Items: JSON.stringify(o.items), TestRun: o.test ? 'X' : '', PoNumber: '', Existing: '', Ok: '', Message: '' })) || {}).d) || {};
+        return { ok: isX(d.Ok), poNumber: str(d.PoNumber), existing: isX(d.Existing), message: str(d.Message) };
     },
     /** Parallel run with Instavans: invoices on either side in the last `days` days. */
     async parallelCheck(q, caller) {

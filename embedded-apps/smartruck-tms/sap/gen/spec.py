@@ -96,6 +96,10 @@ ENT = [
  # Mirror of Trip Trail transactions: POST one row into a whitelisted Z table (ZCL_TMS_MIRROR=>WRITE). Entity = table name, Row = JSON of the table's columns.
  dict(name='TxnSync', set='TxnSyncSet', create=True, props=[
   ('Entity','entity',S,30,True,'c'),('Ekey','ekey',S,60,True,'c'),('Row','row',S,0,False,'string'),('Ok','ok',S,1,False,'c'),('Message','message',S,255,False,'c')]),
+ # Stock transport order for a planned supplying -> receiving plant pair (ZCL_TMS_STO=>CREATE, BAPI_PO_CREATE1). TestRun = 'X' only checks. Extref (max 12) makes it idempotent (EKKO-IHREZ).
+ dict(name='StoCreate', set='StoCreateSet', create=True, props=[
+  ('Extref','extref',S,12,True,'c'),('Supplier','supplier',S,4,False,'c'),('Receiver','receiver',S,4,False,'c'),('Items','items',S,0,False,'string'),('TestRun','testrun',S,1,False,'c'),
+  ('PoNumber','ponumber',S,10,False,'c'),('Existing','existing',S,1,False,'c'),('Ok','ok',S,1,False,'c'),('Message','message',S,255,False,'c')]),
 ]
 ASSOC = []
 ACT = []

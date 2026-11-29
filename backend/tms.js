@@ -31,6 +31,7 @@ const { MAX_FILE } = require('./tmsTrips');
 const planningMod = require('./tmsPlanning');
 const plantsMod = require('./tmsPlants');
 const mirrorMod = require('./tmsMirror');
+const plansMod = require('./tmsPlans');
 const { makeFetchSet } = require('./tmsPlanningSap');
 
 const APP_ID = 'smartruck-tms';
@@ -301,8 +302,14 @@ router.get('/reports/:name', handle('report', (req) => service.report(req.caller
 // Distribution Planning: live-SAP dataset for Sanjoy Paul's planning engine (docs/DISTRIBUTION_PLANNING.md). Own tables, own permissions (plan.*).
 const planning = planningMod.create({
     pool, fetchSet: makeFetchSet(),
-    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin'] : [])) })),
+    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po'] : [])) })),
 });
+// Saved plans and the STOs made from them (tmsPlans.js): one PO per supplying -> receiving plant pair, created in SAP only on request.
+const plans = plansMod.create({
+    pool, sapSto: (o) => sapSvc.createSto(o, { email: '' }), mirror: (r) => sapSvc.mirrorWrite(r, { email: '' }),
+    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po'] : [])) })),
+});
+router.use('/planning/plans', plans.router);
 router.use('/planning', planning.router);
 // Plants: SAP PlantSet merged with the server-side coordinate table (tms_plant_geo). GET = any TMS user, seed-geo / geo = Admin. See tmsPlants.js.
 const plants = plantsMod.create({
