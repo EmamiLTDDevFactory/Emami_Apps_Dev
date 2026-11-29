@@ -30,6 +30,7 @@ const ulip = require('./tmsUlip');
 const { MAX_FILE } = require('./tmsTrips');
 const planningMod = require('./tmsPlanning');
 const plantsMod = require('./tmsPlants');
+const mirrorMod = require('./tmsMirror');
 const { makeFetchSet } = require('./tmsPlanningSap');
 
 const APP_ID = 'smartruck-tms';
@@ -234,7 +235,8 @@ const depsFor = (caller) => ({
     sap: { deliveries: (n) => sapSvc.deliveries(n, caller), shipment: (n) => sapSvc.shipment(n, caller), lanes: () => sapSvc.lanes(caller), tripInvoices: (q) => sapSvc.tripInvoices(q, caller), freightConditions: (q) => sapSvc.freightConditions(q, caller), writeTripVehicle: (v) => sapSvc.writeTripVehicle(v, caller), parallelCheck: (q) => sapSvc.parallelCheck(q, caller), vendors: () => sapSvc.vendors(caller), customers: () => sapSvc.customers(caller), checkPoSo: (q) => sapSvc.checkPoSo(q, caller), postFreightInvoice: (i) => sapSvc.postFreightInvoice(i, caller), paymentStatus: (d) => sapSvc.paymentStatus(d, caller) },
     consent: integ.consent, eway: integ.eway, mail: integ.mail, ulip,
 });
-const service = createService(pgStore(), depsFor);
+const pgs = pgStore();
+const service = createService(pgs, depsFor);
 
 // ------------------------------------------------------------------ hub session and grant
 function verifiedEmail(req) {
@@ -289,7 +291,7 @@ router.use(requireUser);
 router.use(express.json({ limit: '8mb' }));
 router.get('/me', handle('me', (req) => service.me(req.caller)));
 router.get('/db', handle('db', (req) => service.snapshot(req.caller, req.query.allUnits === '1')));
-router.post('/cmd', handle('cmd', (req) => service.run(req.caller, req.body || {})));
+router.post('/cmd', handle('cmd', async (req) => { const r = await service.run(req.caller, req.body || {}); mirror.kick(); return r; }));
 router.get('/file/:id', async (req, res) => {
     try { const f = await service.file(req.caller, String(req.params.id)); res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name.replace(/[^\w.\- ]/g, '_')}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }); res.send(f.buffer); }
     catch (e) { const st = e instanceof engine.EngineError ? e.status : 500; res.status(st).json({ error: st === 500 ? 'Unexpected error.' : e.message }); }
@@ -308,11 +310,16 @@ const plants = plantsMod.create({
     getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [] })),
 });
 router.use('/plants', plants.router);
+// SAP mirror: every Trip Trail transaction is also saved in the ZTMS_* tables in SAP (tmsMirror.js). TMS_SAP_MIRROR=off switches it off. Admin only to look or re-send.
+const mirror = mirrorMod.create({ pool, readDb: () => pgs.withDb((db) => db, { write: false }), sapWrite: (r) => sapSvc.mirrorWrite(r, { email: '' }), sapReady: () => !sapSvc.simulated() && String(process.env.TMS_SAP_MIRROR || '').toLowerCase() !== 'off' });
+const adminOnly = (fn) => handle('mirror', async (req) => { const u = await service.withUser(req.caller, (x) => x); if (!engine.isAdmin(u)) throw new engine.EngineError('Only an Admin can see or control the SAP mirror.', 403); return fn(req); });
+router.get('/mirror/status', adminOnly(() => mirror.status()));
+router.post('/mirror/resend', adminOnly(async (req) => { const r = await mirror.resend({ failedOnly: !(req.body && req.body.all) }); mirror.kick(); return r; }));
 router.post('/admin/import', handle('import', (req) => service.importData(req.caller, req.body, req.query.dryRun === '1')));
 
 // Background sweep: only one process should do this per environment; set TMS_BACKGROUND=off on the others.
 if (process.env.TMS_BACKGROUND !== 'off' && process.env.NODE_ENV !== 'test' && !process.env.LAMBDA_TASK_ROOT) {
-    const t = setInterval(() => { if (process.env.PGHOST) service.background().catch((e) => console.error('[tms] background', e.message)); }, 60_000);
+    const t = setInterval(() => { if (process.env.PGHOST) { service.background().catch((e) => console.error('[tms] background', e.message)); mirror.sync().catch(() => null); } }, 60_000);
     if (t.unref) t.unref();
 }
 

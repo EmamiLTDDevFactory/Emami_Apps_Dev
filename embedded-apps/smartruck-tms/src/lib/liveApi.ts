@@ -73,7 +73,10 @@ async function planningDatasetFetch(): Promise<unknown> {
   if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) return JSON.parse(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
   return JSON.parse(new TextDecoder().decode(buf));
 }
+export interface MirrorStatus { sapConnected: boolean; tables: Record<string, number>; acknowledged: { tbl: string; state: string; n: number; last_sent: string | null }[]; failed: { tbl: string; ekey: string; error: string; attempts: number; next_try: string }[]; last: { sent: number; failed: number; pending: number; total: number; error: string; at: string } | null }
 export const liveApi = {
+  mirrorStatus: () => send<MirrorStatus>('/mirror/status'),
+  mirrorResend: (all: boolean) => send<{ rows: number }>('/mirror/resend', { method: 'POST', body: { all } }),
   planningStatus: () => send<PlanningStatus>('/planning/status'),
   planningDataset: () => planningDatasetFetch(),
   planningRefresh: () => send<{ started: boolean }>('/planning/refresh', { method: 'POST', body: {} }),

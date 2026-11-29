@@ -365,6 +365,19 @@ CLASS zcl_ztms_dpc IMPLEMENTATION.
       copy_data_to_ref( EXPORTING is_data = ls_tvo CHANGING cr_data = er_entity ).
       RETURN.
     ENDIF.
+    IF iv_entity_set_name = 'TxnSyncSet'.
+      " Mirror of a Trip Trail transaction into a whitelisted Z table (see ZCL_TMS_MIRROR). Commits only a fully valid write.
+      DATA ls_tx TYPE zcl_tms_ty=>ts_txnsync.
+      io_data_provider->read_entry_data( IMPORTING es_data = ls_tx ).
+      DATA(ls_txo) = zcl_tms_mirror=>write( is_in = ls_tx iv_user = hub_user( ) ).
+      IF ls_txo-ok <> 'X'.
+        ROLLBACK WORK.
+        busi( iv_text = CONV #( ls_txo-message ) ).
+      ENDIF.
+      COMMIT WORK.
+      copy_data_to_ref( EXPORTING is_data = ls_txo CHANGING cr_data = er_entity ).
+      RETURN.
+    ENDIF.
     IF iv_entity_set_name <> 'FreightInvoiceSet'.
       busi( iv_text = |{ iv_entity_set_name } is read-only.| iv_status = '405' ).
     ENDIF.

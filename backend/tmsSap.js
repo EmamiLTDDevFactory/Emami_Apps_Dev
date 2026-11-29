@@ -76,7 +76,7 @@ const results = (j) => (j && j.d && (j.d.results || (Array.isArray(j.d) ? j.d : 
 const SET = { vendor: 'VendorSet', customer: 'CustomerSet', poso: 'PoSoCheckSet', invoice: 'FreightInvoiceSet', payment: 'PaymentStatusSet', outDelivery: 'OutDeliverySet', outShipment: 'OutShipmentSet', lane: 'LaneSet', tripInvoice: 'TripInvoiceSet', tripVehicle: 'TripVehicleSet', parallel: 'ParallelCheckSet', freightCond: 'FreightCondSet',
     // --- Distribution Planning feed (docs/DISTRIBUTION_PLANNING.md; ABAP sap/zcl_tms_dp.abap) ---
     dpMaterial: 'DpMaterialSet', dpStock: 'DpStockSet', dpLot: 'DpLotSet', dpSto: 'DpStoSet', dpOpenOrder: 'DpOpenOrderSet', dpSale: 'DpSaleSet', dpTransit: 'DpTransitSet',
-    plant: 'PlantSet' };
+    plant: 'PlantSet', depot: 'DepotSet', txnSync: 'TxnSyncSet' };
 
 const map = {
     vendor: (r) => ({ code: str(r.Lifnr), name: str(r.Name1), paymentTerms: str(r.Zterm) ? `Net ${parseInt(str(r.Zterm).replace(/\D/g, ''), 10) || 30}` : '', blocked: isX(r.Sperr) || isX(r.Loevm), email: str(r.Email).toLowerCase(), mobile: str(r.Mobile) }),
@@ -186,6 +186,12 @@ const service = {
         if (!isConfigured()) return { ok: true, simulated: true, target: 'SIMULATED', message: 'SAP not connected - not written.' };
         const d = (((await request(caller, 'POST', SET.tripVehicle, map.tripVehicleBody(v))) || {}).d) || {};
         return { ok: isX(d.Ok), target: str(d.Target), count: Number(d.Count) || 0, message: str(d.Message) };
+    },
+    /** Mirror of a Trip Trail transaction: one row into one of the ZTMS_* mirror tables (POST TxnSyncSet). -> { ok, message } ; { ok: true, simulated: true } when SAP is not connected. */
+    async mirrorWrite({ table, key, row }, caller) {
+        if (!isConfigured()) return { ok: true, simulated: true };
+        const d = (((await request(caller, 'POST', SET.txnSync, { Entity: String(table), Ekey: String(key).slice(0, 60), Row: JSON.stringify(row), Ok: '', Message: '' })) || {}).d) || {};
+        return { ok: isX(d.Ok), message: str(d.Message) };
     },
     /** Parallel run with Instavans: invoices on either side in the last `days` days. */
     async parallelCheck(q, caller) {

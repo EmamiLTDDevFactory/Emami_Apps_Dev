@@ -265,7 +265,15 @@ CLASS zcl_tms_ty DEFINITION PUBLIC FINAL CREATE PUBLIC.
         region TYPE c LENGTH 10,
         subdivision TYPE c LENGTH 20,
       END OF ts_depot,
-      tt_depot TYPE STANDARD TABLE OF ts_depot WITH DEFAULT KEY.
+      tt_depot TYPE STANDARD TABLE OF ts_depot WITH DEFAULT KEY,
+      BEGIN OF ts_txnsync,
+        entity TYPE c LENGTH 30,
+        ekey TYPE c LENGTH 60,
+        row TYPE string,
+        ok TYPE c LENGTH 1,
+        message TYPE c LENGTH 255,
+      END OF ts_txnsync,
+      tt_txnsync TYPE STANDARD TABLE OF ts_txnsync WITH DEFAULT KEY.
 ENDCLASS.
 
 CLASS zcl_tms_ty IMPLEMENTATION.

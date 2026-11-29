@@ -93,6 +93,9 @@ ENT = [
  # Depot -> mother godown -> region (custom table ZMGD_DEPOT). Read only; ~35 rows, so no filter needed (Werks optional). Logic = ZCL_TMS_DP=>GET_DEPOTS.
  dict(name='Depot', set='DepotSet', create=False, props=[
   ('Werks','werks',S,4,True,'c'),('MWerks','m_werks',S,4,True,'c'),('Region','region',S,10,False,'c'),('Subdivision','subdivision',S,20,False,'c')]),
+ # Mirror of Trip Trail transactions: POST one row into a whitelisted Z table (ZCL_TMS_MIRROR=>WRITE). Entity = table name, Row = JSON of the table's columns.
+ dict(name='TxnSync', set='TxnSyncSet', create=True, props=[
+  ('Entity','entity',S,30,True,'c'),('Ekey','ekey',S,60,True,'c'),('Row','row',S,0,False,'string'),('Ok','ok',S,1,False,'c'),('Message','message',S,255,False,'c')]),
 ]
 ASSOC = []
 ACT = []

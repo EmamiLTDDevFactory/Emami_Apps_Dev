@@ -5,6 +5,7 @@ import { useTms } from '../../lib/store';
 import { ROLE_PERMS, type AppUser } from '../../lib/types';
 import OutwardRules from '../../components/OutwardRules';
 import Combobox from '../../components/Combobox';
+import SapMirror from '../../components/SapMirror';
 import { carrierLabel } from '../../lib/labels';
 import { Card, Field, Modal, PageHead, Pill, Table, Tabs, fmtDT } from '../../components/ui';
 import { buildDemoDb } from '../../lib/demo';
@@ -39,6 +40,7 @@ export default function Settings() {
       {tab === 'Alerts' && <Card title="Email / SMS alert rules"><div className="space-y-3">{([['delay', 'Delay > 4h on a live shipment'], ['eway', 'E-way bill expiring within 6h'], ['consent', 'SIM consent expired or declined'], ['bid', 'New bid / auction closing in 30 min'], ['invoice', 'Carrier invoice waiting > 3 days']] as const).map(([k, l]) => <label key={k} className="flex items-center justify-between rounded-xl border border-border p-3 text-sm font-bold">{l}<input type="checkbox" checked={alerts[k]} onChange={() => { setAlerts({ ...alerts, [k]: !alerts[k] }); t.toast('Alert rule updated'); }} /></label>)}</div></Card>}
 
       {tab === 'Integrations' && (<div className="space-y-4">
+        {t.mode === 'live' && t.can('user.manage') && <SapMirror toast={t.toast} />}
         <Card title="Connections" pad={false}><Table rows={[
           { k: 'SAP (ZTMS_SRV on EDS): vendors, customers, PO/SO check, freight invoice posting, payment status', v: t.liveState.integrations?.sap ?? 'demo' },
           { k: 'Telecom SIM consent (Jio / Airtel / Vi)', v: t.liveState.integrations?.consent ?? 'demo' },

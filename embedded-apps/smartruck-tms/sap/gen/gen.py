@@ -24,7 +24,7 @@ open(OUT+'zcl_tms_ty.abap','w').write('\n'.join(o))
 # ---------------- MPC
 def prop(kind,ln,t):
     L=[]
-    if kind==S: L+=['    lo_property->set_type_edm_string( ).','    lo_property->set_maxlength( iv_max_length = %d ).'%ln]
+    if kind==S: L+=['    lo_property->set_type_edm_string( ).']+(['    lo_property->set_maxlength( iv_max_length = %d ).'%ln] if ln else [])
     elif kind==D: L+=['    lo_property->set_type_edm_decimal( ).','    lo_property->set_precison( iv_precision = 2 ).','    lo_property->set_maxlength( iv_max_length = 13 ).']
     elif kind==DT: L+=['    lo_property->set_type_edm_datetime( ).',"    lo_property->/iwbep/if_mgw_odata_annotatabl~create_annotation( iv_annotation_namespace = /iwbep/if_mgw_med_odata_types=>gc_sap_namespace )->add( iv_key = 'display-format' iv_value = 'Date' )."]
     elif kind==I: L+=['    lo_property->set_type_edm_int32( ).']
@@ -34,7 +34,7 @@ m=['"! Model provider of OData service ZTMS_SRV (code based, no SEGW project). E
 '  PUBLIC SECTION.',"    CONSTANTS gc_schema_namespace TYPE string VALUE 'ZTMS_SRV'.",'    METHODS define REDEFINITION.','    METHODS get_last_modified REDEFINITION.',
 '  PROTECTED SECTION.','    METHODS define_entities RAISING /iwbep/cx_mgw_med_exception.','    METHODS define_associations RAISING /iwbep/cx_mgw_med_exception.','    METHODS define_actions RAISING /iwbep/cx_mgw_med_exception.',
 'ENDCLASS.','','CLASS zcl_ztms_mpc IMPLEMENTATION.','  METHOD define.','    model->set_schema_namespace( gc_schema_namespace ).','    define_entities( ).','    define_associations( ).','    define_actions( ).','  ENDMETHOD.','',
-'  METHOD get_last_modified.',"    CONSTANTS lc_gen_date_time TYPE timestamp VALUE '20261129140000'.",'    rv_last_modified = super->get_last_modified( ).','    IF rv_last_modified < lc_gen_date_time.','      rv_last_modified = lc_gen_date_time.','    ENDIF.','  ENDMETHOD.','',
+'  METHOD get_last_modified.',"    CONSTANTS lc_gen_date_time TYPE timestamp VALUE '20261129200000'.",'    rv_last_modified = super->get_last_modified( ).','    IF rv_last_modified < lc_gen_date_time.','      rv_last_modified = lc_gen_date_time.','    ENDIF.','  ENDMETHOD.','',
 '  METHOD define_entities.','    DATA: lo_entity_type TYPE REF TO /iwbep/if_mgw_odata_entity_typ,','          lo_property    TYPE REF TO /iwbep/if_mgw_odata_property,','          lo_entity_set  TYPE REF TO /iwbep/if_mgw_odata_entity_set.','']
 for e in ENT:
     m.append("    lo_entity_type = model->create_entity_type( iv_entity_type_name = '%s' iv_def_entity_set = abap_false )."%e['name'])
