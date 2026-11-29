@@ -27,6 +27,10 @@ CLASS zcl_tms_dp DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS get_transit
       IMPORTING it_werks TYPE string_table OPTIONAL it_swerks TYPE string_table OPTIONAL it_matnr TYPE string_table OPTIONAL
       RETURNING VALUE(rt_tr) TYPE zcl_tms_ty=>tt_dptransit.
+    "! Depot to mother godown to region from the custom table ZMGD_DEPOT (Distribution Planning's depot hierarchy). Optional filter: depot (WERKS) / mother godown (M_WERKS).
+    CLASS-METHODS get_depots
+      IMPORTING it_werks TYPE string_table OPTIONAL it_mwerks TYPE string_table OPTIONAL
+      RETURNING VALUE(rt_depot) TYPE zcl_tms_ty=>tt_depot.
     "! Plants from T001W with the central address data of ADRC (time zone, city code). Empty filter tables = no restriction; the caller must restrict or page.
     CLASS-METHODS get_plants
       IMPORTING it_werks TYPE string_table OPTIONAL it_land1 TYPE string_table OPTIONAL
@@ -62,6 +66,18 @@ CLASS zcl_tms_dp IMPLEMENTATION.
 
   METHOD vtweg_range.
     rr_vtweg = VALUE #( FOR v IN it_vtweg ( sign = 'I' option = 'EQ' low = v ) ).
+  ENDMETHOD.
+
+  METHOD get_depots.
+    DATA(lr_werks) = werks_range( it_werks ).
+    DATA(lr_mwerks) = werks_range( it_mwerks ).
+    SELECT werks, m_werks, region, subdivision FROM zmgd_depot
+      WHERE werks IN @lr_werks AND m_werks IN @lr_mwerks
+      ORDER BY werks, m_werks
+      INTO TABLE @DATA(lt_d).
+    LOOP AT lt_d INTO DATA(ls_d).
+      APPEND VALUE #( werks = ls_d-werks m_werks = ls_d-m_werks region = ls_d-region subdivision = ls_d-subdivision ) TO rt_depot.
+    ENDLOOP.
   ENDMETHOD.
 
   METHOD get_plants.

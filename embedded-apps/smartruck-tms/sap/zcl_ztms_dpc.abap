@@ -199,6 +199,12 @@ CLASS zcl_ztms_dpc IMPLEMENTATION.
         DATA(lt_fc) = zcl_tms_core=>get_freight_cond( it_route = lt_fr it_tdlnr = lt_ft it_kschl = lt_fk it_vsart = lt_fv it_shtyp = lt_fs it_add01 = lt_fa
                                                      iv_skip = is_paging-skip iv_top = COND #( WHEN is_paging-top > 0 THEN is_paging-top ELSE 5000 ) ).
         copy_data_to_ref( EXPORTING is_data = lt_fc CHANGING cr_data = er_entityset ).
+      WHEN 'DepotSet'.
+        " Depot -> mother godown -> region (ZMGD_DEPOT, ~35 rows). Optional filters (EQ): Werks, MWerks. No other guard needed: the table is tiny.
+        DATA(lt_dd_w) = filter_values( it_filter = it_filter_select_options iv_name = 'Werks' ).
+        DATA(lt_dd_m) = filter_values( it_filter = it_filter_select_options iv_name = 'MWerks' ).
+        DATA(lt_dd) = zcl_tms_dp=>get_depots( it_werks = lt_dd_w it_mwerks = lt_dd_m ).
+        copy_data_to_ref( EXPORTING is_data = lt_dd CHANGING cr_data = er_entityset ).
       WHEN 'PlantSet'.
         " Plants (T001W + ADRC). Filters (EQ): Werks, Land1; or $top (at most 5000) with $skip. Otherwise an error: the feed does not hand out unfiltered lists blindly.
         DATA(lt_pl_w) = filter_values( it_filter = it_filter_select_options iv_name = 'Werks' ).

@@ -90,6 +90,20 @@ function buildDataset({ cfg, raw = {}, forecast = [], today, builtAt, health = {
     (cfg.lanes || []).forEach(([a, b, d]) => { const x = fold[code(a)] || code(a), y = fold[code(b)] || code(b); if (x !== y) D.lanes.push([x, y, d]); });
     const laneDays = new Map(D.lanes.map(([a, b, d]) => [`${a}>${b}`, d]));
 
+    // depot hierarchy from SAP (ZMGD_DEPOT): [depot, motherGodown, region, subdivision], codes folded like everything else. For the depot view only: the engine keeps using the config's MWH assignment
+    // (Sanjoy's), so the plan is unchanged; a difference between the two is reported as a warning.
+    D.depots = [];
+    { const seen = new Set();
+      for (const r of raw.depots || []) {
+          const w = code(r.Werks), m = code(r.MWerks); if (!w || !m) continue;
+          const dw = fold[w] || w, dm = fold[m] || m, key = `${dw}>${dm}`; if (seen.has(key)) continue; seen.add(key);
+          D.depots.push([dw, dm, str(r.Region).toUpperCase(), str(r.Subdivision)]);
+      }
+      const diff = [];
+      for (const [w, m] of D.depots) { const s = (cfg.sites || []).find((x) => code(x.code) === w); if (s && s.mwh && code(s.mwh) !== m && w !== m) diff.push(`${w} (config ${code(s.mwh)}, SAP ${m})`); }
+      if (diff.length) warnings.push(`Mother godown differs between the planning config and SAP table ZMGD_DEPOT for: ${diff.slice(0, 12).join(', ')}${diff.length > 12 ? ` and ${diff.length - 12} more` : ''}. The plan uses the config; the Depot view shows SAP's.`);
+    }
+
     // materials: config keys first, SAP master for the rest / for pack size
     const skippedMats = new Set(), unkeyed = [];
     const sapMat = new Map((raw.materials || []).map((m) => [matCode(m.Matnr), m]));
@@ -205,6 +219,9 @@ async function pull({ fetchSet, cfg, today, onStep = () => {}, chunkSize = 12 })
     await perPlant('Open orders', 'DpOpenOrderSet', (ps) => `${orEq('Werks', ps)} and (Vtweg eq '30' or Vtweg eq '55' or Vtweg eq '57' or Vtweg eq '96')`, 'openOrders');
     await perPlant('Sales', 'DpSaleSet', (ps) => `${orEq('Werks', ps)} and Datum ge ${odate(since)}`, 'sales');
     await perPlant('Transit', 'DpTransitSet', (ps) => orEq('Werks', ps), 'transit');
+    // depot -> mother godown -> region (custom table ZMGD_DEPOT, ~35 rows, no filter needed). A failure here only costs the depot view's hierarchy: the plan itself uses the config.
+    { const t1 = Date.now(); let err = ''; try { raw.depots = await fetchSet('DepotSet', ''); } catch (e) { err = e.message; raw.depots = []; }
+      health['Depot map'] = { set: 'DepotSet', rows: raw.depots.length, ms: Date.now() - t1, ok: !err, error: err || undefined }; }
     // material master only for materials we hold data for and the config does not know
     const seen = new Set();
     ['stock', 'lots', 'sto', 'openOrders', 'sales', 'transit'].forEach((k) => (raw[k] || []).forEach((r) => seen.add(matCode(r.Matnr))));
@@ -243,7 +260,8 @@ function create({ pool, fetchSet, getUser, now = () => new Date() }) {
                 const { raw, health } = await pull({ fetchSet: (set, filter) => fetchSet(caller, set, filter), cfg, today, onStep: (s) => { job.step = s; } });
                 job.step = 'building';
                 const D = buildDataset({ cfg, raw, forecast: fcRow ? fcRow.data.rows : [], today, health, forecastMeta: fcRow ? { uploadedAt: fcRow.uploaded_at, by: fcRow.by_user, rows: fcRow.row_count } : null });
-                const failed = Object.entries(health).filter(([, h]) => !h.ok).map(([k, h]) => `${k}: ${h.error}`);
+                const failed = Object.entries(health).filter(([k, h]) => !h.ok && k !== 'Depot map').map(([k, h]) => `${k}: ${h.error}`);
+                if (health['Depot map'] && !health['Depot map'].ok) D.meta.warnings.push(`Depot hierarchy (ZMGD_DEPOT) not read from SAP, the Depot view uses the planning config instead: ${health['Depot map'].error}`);
                 if (failed.length) D.meta.warnings.unshift(`SAP source(s) failed - the plan is incomplete: ${failed.join('; ')}`);
                 const gz = zlib.gzipSync(Buffer.from(JSON.stringify(D)));
                 await init();

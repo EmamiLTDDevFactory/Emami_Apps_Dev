@@ -37,6 +37,15 @@ test('pure builder: folding, channels, pieces, MTD vs trend, open orders only MT
     assert.ok(D.meta.warnings.some((w) => /Plants not in the depot config/.test(w)) === false);
 });
 
+test('depot hierarchy from ZMGD_DEPOT: folded codes, deduped, mismatch with the config reported, plan data untouched', () => {
+    const c = cfg(); c.sites.find((x) => x.code === 'DP59').mwh = 'DP44';
+    const D = P.buildDataset({ cfg: c, today: '2026-11-27', raw: { depots: [{ Werks: 'DP07', MWerks: 'DP39', Region: 'north', Subdivision: '' }, { Werks: 'DP59', MWerks: 'DP39', Region: 'NORTH' }, { Werks: 'DP01', MWerks: 'DP38', Region: 'WEST' }, { Werks: 'DP01', MWerks: 'DP38', Region: 'WEST' }, { Werks: '', MWerks: 'DP38' }] } });
+    assert.deepEqual(D.depots, [['DP59', 'DP39', 'NORTH', ''], ['DP01', 'DP38', 'WEST', '']]);   // DP07 folds into DP59, duplicate and blank rows dropped
+    assert.ok(D.meta.warnings.some((w) => /DP59 \(config DP44, SAP DP39\)/.test(w)));
+    assert.equal(D.sites.find((x) => x.code === 'DP59').mwh, 'DP44');                               // the engine's assignment is not overridden
+    assert.deepEqual(P.buildDataset({ cfg: cfg(), today: '2026-11-27', raw: {} }).depots, []);
+});
+
 test('materials outside the config Master are left out unless includeUnknown', () => {
     const raw = { stock: [{ Matnr: '555', Werks: 'DP01', Unr: '1' }] };
     const D = P.buildDataset({ cfg: cfg(), today: '2026-11-27', raw });

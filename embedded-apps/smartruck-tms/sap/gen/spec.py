@@ -89,6 +89,10 @@ ENT = [
   ('Werks','werks',S,4,True,'c'),('Name1','name1',S,30,False,'c'),('Name2','name2',S,30,False,'c'),('Stras','stras',S,30,False,'c'),('Pstlz','pstlz',S,10,False,'c'),
   ('Ort01','ort01',S,25,False,'c'),('Regio','regio',S,3,False,'c'),('Land1','land1',S,3,False,'c'),('Adrnr','adrnr',S,10,False,'c'),('Fabkl','fabkl',S,2,False,'c'),
   ('TimeZone','timezone',S,6,False,'c'),('CityCode','citycode',S,12,False,'c')]),
+
+ # Depot -> mother godown -> region (custom table ZMGD_DEPOT). Read only; ~35 rows, so no filter needed (Werks optional). Logic = ZCL_TMS_DP=>GET_DEPOTS.
+ dict(name='Depot', set='DepotSet', create=False, props=[
+  ('Werks','werks',S,4,True,'c'),('MWerks','m_werks',S,4,True,'c'),('Region','region',S,10,False,'c'),('Subdivision','subdivision',S,20,False,'c')]),
 ]
 ASSOC = []
 ACT = []

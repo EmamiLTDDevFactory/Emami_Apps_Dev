@@ -258,7 +258,14 @@ CLASS zcl_tms_ty DEFINITION PUBLIC FINAL CREATE PUBLIC.
         timezone TYPE c LENGTH 6,
         citycode TYPE c LENGTH 12,
       END OF ts_plant,
-      tt_plant TYPE STANDARD TABLE OF ts_plant WITH DEFAULT KEY.
+      tt_plant TYPE STANDARD TABLE OF ts_plant WITH DEFAULT KEY,
+      BEGIN OF ts_depot,
+        werks TYPE c LENGTH 4,
+        m_werks TYPE c LENGTH 4,
+        region TYPE c LENGTH 10,
+        subdivision TYPE c LENGTH 20,
+      END OF ts_depot,
+      tt_depot TYPE STANDARD TABLE OF ts_depot WITH DEFAULT KEY.
 ENDCLASS.
 
 CLASS zcl_tms_ty IMPLEMENTATION.

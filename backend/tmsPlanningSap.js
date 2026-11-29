@@ -10,7 +10,7 @@ function makeFetchSet() {
         if (!sap.isConfigured()) throw new sap.SapError('The SAP connection for Trip Trail is not configured (TMS_SAP_ODATA_BASE).', 503);
         const rows = []; let prevFirst = null;
         for (let page = 0; page < MAX_PAGES; page++) {
-            const q = `${set}?$format=json&$top=${PAGE}${page ? `&$skip=${page * PAGE}` : ''}&$filter=${encodeURIComponent(filter)}`;
+            const q = `${set}?$format=json&$top=${PAGE}${page ? `&$skip=${page * PAGE}` : ''}${filter ? `&$filter=${encodeURIComponent(filter)}` : ''}`;
             let res;
             try { res = await fetch(sap._test.url(q, caller), { headers: sap._test.headersFor(caller), cache: 'no-store' }); } catch (e) { throw new sap.SapError(`SAP is not reachable: ${e.message}`); }
             const text = await res.text(); let json = {}; try { json = text ? JSON.parse(text) : {}; } catch { json = { raw: text.slice(0, 200) }; }
