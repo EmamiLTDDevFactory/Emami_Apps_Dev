@@ -171,21 +171,26 @@ CLASS zcl_tms_dp IMPLEMENTATION.
     DATA(lr_werks) = werks_range( it_werks ).
     DATA(lr_reswk) = werks_range( it_reswk ).
     DATA(lr_matnr) = mat_range( it_matnr ).
-    " stock transport orders (EKKO-BSAKZ = 'T') not yet put on a delivery: scheduled qty minus EKET-GLMNG (quantity of deliveries created, verified on EDS)
-    SELECT p~matnr, k~reswk, p~werks, SUM( e~menge ) AS q_ord, SUM( e~glmng ) AS q_iss
+    " stock transport orders (EKKO-BSAKZ = 'T') not yet put on a delivery: per SCHEDULE LINE scheduled qty minus EKET-GLMNG (quantity of deliveries created, verified on EDS),
+    " never below zero - exactly the "To be delivered" of the purchasing list. (Netting the sums of a whole group let over-delivered old lines cancel genuinely open ones.)
+    SELECT p~matnr, k~reswk, p~werks, e~menge, e~glmng
       FROM ekko AS k
       INNER JOIN ekpo AS p ON p~ebeln = k~ebeln
       INNER JOIN eket AS e ON e~ebeln = p~ebeln AND e~ebelp = p~ebelp
       WHERE k~bsakz = 'T' AND p~loekz = @space AND p~elikz = @space
         AND p~werks IN @lr_werks AND k~reswk IN @lr_reswk AND p~matnr IN @lr_matnr
-      GROUP BY p~matnr, k~reswk, p~werks
-      ORDER BY p~matnr, k~reswk, p~werks
       INTO TABLE @DATA(lt_o).
+    TYPES: BEGIN OF ty_key, matnr TYPE matnr, reswk TYPE reswk, werks TYPE werks_d, openqty TYPE menge_d, END OF ty_key.
+    DATA lt_sum TYPE SORTED TABLE OF ty_key WITH UNIQUE KEY matnr reswk werks.
     LOOP AT lt_o INTO DATA(ls_o).
-      IF ls_o-q_ord <= ls_o-q_iss.
+      IF ls_o-menge <= ls_o-glmng.
         CONTINUE.
       ENDIF.
-      APPEND VALUE #( matnr = mat_out( ls_o-matnr ) reswk = ls_o-reswk werks = ls_o-werks openqty = ls_o-q_ord - ls_o-q_iss ) TO rt_sto.
+      DATA(ls_k) = VALUE ty_key( matnr = ls_o-matnr reswk = ls_o-reswk werks = ls_o-werks openqty = ls_o-menge - ls_o-glmng ).
+      COLLECT ls_k INTO lt_sum.
+    ENDLOOP.
+    LOOP AT lt_sum INTO ls_k.
+      APPEND VALUE #( matnr = mat_out( ls_k-matnr ) reswk = ls_k-reswk werks = ls_k-werks openqty = ls_k-openqty ) TO rt_sto.
     ENDLOOP.
   ENDMETHOD.
 

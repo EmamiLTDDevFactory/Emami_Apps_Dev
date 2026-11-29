@@ -20,6 +20,8 @@ const code = (v) => str(v).replace(/\.0$/, '').toUpperCase();
 const matCode = (v) => { const s = str(v).replace(/\.0$/, ''); return /^\d+$/.test(s) ? s.replace(/^0+/, '') || '0' : s; };
 const siteCode = (v) => code(v).split(/\s+/)[0] || '';
 const sapDate = (v) => { const m = /\/Date\((-?\d+)/.exec(str(v)); if (m) return new Date(Number(m[1])).toISOString().slice(0, 10); const s = str(v); if (/^\d{8}$/.test(s) && s !== '00000000') return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`; return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : ''; };
+/** Distribution channel 00 = internal stock transfer, not a sale: never counted in sales, trend or open orders. */
+const isInternalChannel = (vtweg) => /^0+$/.test(str(vtweg));
 const chanOf = (vtweg, ecomGroups, kdgrp) => {
     const s = str(vtweg).replace(/^0+/, '');
     if (ecomGroups && ecomGroups.has(str(kdgrp).toUpperCase())) return 'Ecom';
@@ -138,7 +140,7 @@ function buildDataset({ cfg, raw = {}, forecast = [], today, builtAt, health = {
     const ecom = new Set((cfg.ecomGroups || []).map((s) => str(s).toUpperCase()));
     const oo = new Map();
     for (const r of raw.openOrders || []) {
-        const q = num(r.OpenQty); if (q <= 0) continue;
+        const q = num(r.OpenQty); if (q <= 0 || isInternalChannel(r.Vtweg)) continue;
         const ch = chanOf(r.Vtweg, ecom, r.Kdgrp); if (ch === 'GT') continue;
         const mi = matIdx(r.Matnr), si = site(r.Werks); if (mi === null || si === null) continue;
         const k = `${mi}|${si}|${ch}`; oo.set(k, (oo.get(k) || 0) + q);
@@ -148,7 +150,7 @@ function buildDataset({ cfg, raw = {}, forecast = [], today, builtAt, health = {
     const sale = new Map(), trend = new Map();
     const monthStart = `${today.slice(0, 7)}-01`, tf = D.meta.trendFrom;
     for (const r of raw.sales || []) {
-        const d = sapDate(r.Datum), q = num(r.Qty); if (!d || q === 0 || d >= today) continue;
+        const d = sapDate(r.Datum), q = num(r.Qty); if (!d || q === 0 || d >= today || isInternalChannel(r.Vtweg)) continue;
         const mi = matIdx(r.Matnr), si = site(r.Werks); if (mi === null || si === null) continue;
         const ch = chanOf(r.Vtweg), k = `${mi}|${si}|${ch}`;
         if (d >= monthStart) sale.set(k, (sale.get(k) || 0) + q);
@@ -319,4 +321,4 @@ function create({ pool, fetchSet, getUser, now = () => new Date() }) {
     return { router, api, job, _timer: timer };
 }
 
-module.exports = { create, buildDataset, pull, configFromDataset, cleanForecast, plantsOf, emptyConfig, PlanError, _test: { chanOf, matCode, siteCode, orEq, sapDate } };
+module.exports = { create, buildDataset, pull, configFromDataset, cleanForecast, plantsOf, emptyConfig, PlanError, _test: { chanOf, isInternalChannel, matCode, siteCode, orEq, sapDate } };

@@ -18,8 +18,8 @@ test('pure builder: folding, channels, pieces, MTD vs trend, open orders only MT
         raw: {
             stock: [{ Matnr: '000100', Werks: 'DP07', Unr: '10', Git: '2', Qi: '0' }, { Matnr: '100', Werks: 'DP59', Unr: '5', Git: '0', Qi: '1' }],
             lots: [{ Matnr: '100', Werks: 'DP59', Charg: 'B1', Hsdat: '20261101', Unr: '15', LifePct: '80' }, { Matnr: '100', Werks: 'DP59', Charg: 'B2', Unr: '3', LifePct: '-1' }],
-            openOrders: [{ Matnr: '100', Werks: 'DP01', Vtweg: '30', Kdgrp: 'X', OpenQty: '40' }, { Matnr: '100', Werks: 'DP01', Vtweg: '10', OpenQty: '99' }, { Matnr: '100', Werks: 'DP01', Vtweg: '30', Kdgrp: 'ZEPTO', OpenQty: '7' }],
-            sales: [{ Datum: '20261105', Matnr: '100', Werks: 'DP01', Vtweg: '10', Qty: '100' }, { Datum: '20261120', Matnr: '100', Werks: 'DP01', Vtweg: '10', Qty: '60' }, { Datum: '20261127', Matnr: '100', Werks: 'DP01', Vtweg: '10', Qty: '999' }],
+            openOrders: [{ Matnr: '100', Werks: 'DP01', Vtweg: '30', Kdgrp: 'X', OpenQty: '40' }, { Matnr: '100', Werks: 'DP01', Vtweg: '10', OpenQty: '99' }, { Matnr: '100', Werks: 'DP01', Vtweg: '30', Kdgrp: 'ZEPTO', OpenQty: '7' }, { Matnr: '100', Werks: 'DP01', Vtweg: '00', OpenQty: '123' }],
+            sales: [{ Datum: '20261105', Matnr: '100', Werks: 'DP01', Vtweg: '10', Qty: '100' }, { Datum: '20261120', Matnr: '100', Werks: 'DP01', Vtweg: '10', Qty: '60' }, { Datum: '20261127', Matnr: '100', Werks: 'DP01', Vtweg: '10', Qty: '999' }, { Datum: '20261110', Matnr: '100', Werks: 'DP01', Vtweg: '00', Qty: '5000' }],
             transit: [{ Matnr: '100', Swerks: 'UN13', Werks: 'DP07', Qty: '50', Budat: '20261126', Tknum: 'T1', Transporter: 'ACME', Vehicle: 'WB1' }],
             sto: [{ Matnr: '100', Reswk: 'UN13', Werks: 'DP01', OpenQty: '24' }],
         },
