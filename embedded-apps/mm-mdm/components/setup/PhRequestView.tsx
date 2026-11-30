@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import {
-  PhRequest, PhTask, fetchRequest, fetchTasks, phApprove, phAssignCostCenter, phFieldsOf, phReject, phSendBack,
+  PhRequest, PhTask, PhCostCenter, fetchCostCenters, fetchRequest, fetchTasks, phApprove, phAssignCostCenter, phFieldsOf, phReject, phSendBack,
 } from '@/lib/phApi';
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../ui';
@@ -28,6 +28,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
   const [acting, setActing] = useState(false);
   const [cost, setCost] = useState('');
   const [actErr, setActErr] = useState('');
+  const [ccs, setCcs] = useState<PhCostCenter[]>([]);
 
   const load = useCallback(() => {
     const key = transId.replace(/^0+/, '');
@@ -41,6 +42,9 @@ export default function PhRequestView({ transId }: { transId: string }) {
       .catch((e: Error) => { setError(e.message); setState('error'); });
   }, [transId]);
   useEffect(load, [load]);
+  useEffect(() => {
+    if (task?.mode === 'C') fetchCostCenters("", 500).then(setCcs).catch(() => setCcs([]));
+  }, [task?.mode]);
 
   async function run(what: 'approve' | 'cost' | 'reject' | 'back') {
     if (!req || !task) return;
@@ -106,7 +110,8 @@ export default function PhRequestView({ transId }: { transId: string }) {
           <p className="muted">This request is not waiting for your action.</p>
         ) : task.mode === 'C' ? (
           <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8 }}>
-            <input aria-label="Cost centre" placeholder="BEH0000000" maxLength={10} value={cost} style={{ width: 140 }} onChange={(e) => setCost(e.target.value)} />
+            <input aria-label="Cost centre" placeholder="BEH…" list="ph-ccs" value={cost} style={{ width: 200 }} onChange={(e) => setCost(e.target.value)} />
+            <datalist id="ph-ccs">{ccs.filter((c) => c.kostl.startsWith('BEH')).map((c) => <option key={c.kostl} value={c.kostl}>{c.text}</option>)}</datalist>
             <button type="button" className="btn btn-primary" disabled={acting} onClick={() => run('cost')}>Assign cost centre</button>
           </span>
         ) : (

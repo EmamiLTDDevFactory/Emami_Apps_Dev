@@ -236,6 +236,8 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
           ENDIF.
         ENDLOOP.
 
+        DATA(lv_need_cost) = need_cost_center( cs_request ).   " before this request's own rows are written
+
         " 2. rows for the path; existing nodes are never overwritten (F3)
         DATA(lv_path) = ``.
         LOOP AT gt_levels ASSIGNING <l>.
@@ -293,7 +295,8 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     send_mail(
       iv_subject = |Prd.Hier.creation req. ref.to Trans id { lv_trans_c }|
       it_lines = VALUE #( ( line = 'Dear Sir/Madam,' )
-        ( line = |New Product Hierarchy successfully created, please assign Brand Cost Centre by using the MDM portal against transaction id { lv_trans_c }.| )
+        ( line = COND string( WHEN lv_need_cost = abap_true THEN |New Product Hierarchy successfully created, please assign Brand Cost Centre by using the MDM portal against transaction id { lv_trans_c }.|
+                                   ELSE |New Product Hierarchy successfully created against transaction id { lv_trans_c }. Cost centre already exists, no assignment needed.| ) )
         ( line = |Product Hierarchy: { lv_full }| )
         ( line = |Product: { cs_request-banner }{ cs_request-brand }{ cs_request-product } { cs_request-product_desc }| )
         ( line = 'Regards,' ) ( line = 'MDM' ) ( line = 'Note:' )
@@ -308,7 +311,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     cs_request-initiator = ls_ph-ernam.
     cs_request-created_on = ls_ph-erdat.
     cs_request-created_at = ls_ph-ertim.
-    cs_request-step = 'C'.
+    cs_request-step = COND #( WHEN lv_need_cost = abap_true THEN 'C' ELSE 'D' ).
     cs_request-message = |Product Hierarchy created successfully. Reference Transaction ID is { lv_trans_c }|.
     IF lt_return IS NOT INITIAL.
       cs_request-message = |{ cs_request-message } ({ lt_return[ 1 ]-message })|.
@@ -337,8 +340,8 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     TRANSLATE lv_kostl TO UPPER CASE.
     IF lv_kostl IS INITIAL.
       add_msg( EXPORTING iv_text = 'Provide Costcenter' iv_field = 'CostCenter' CHANGING ct_return = lt_return ).
-    ELSEIF strlen( lv_kostl ) <> 10 OR lv_kostl(3) <> 'BEH'.          " F8
-      add_msg( EXPORTING iv_text = 'Costcenter should have 10 characters and start with BEH'
+    ELSEIF strlen( lv_kostl ) < 4 OR lv_kostl(3) <> 'BEH'.
+      add_msg( EXPORTING iv_text = 'Costcenter should start with BEH'
                          iv_field = 'CostCenter' CHANGING ct_return = lt_return ).
     ELSE.
       SELECT SINGLE ltext FROM cskt WHERE kostl = @lv_kostl AND spras = @sy-langu INTO @DATA(lv_ctext).
@@ -787,6 +790,14 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
   METHOD need_cost_center.
     DATA(lv_key) = |{ is_request-banner }{ is_request-brand }{ is_request-product }|.
+    " product (level 3) already in T179 -> its cost centre exists / is not asked again
+    IF strlen( condense( lv_key ) ) > 0.
+      SELECT SINGLE prodh FROM t179 WHERE stufe = 3 AND prodh = @lv_key INTO @DATA(lv_l3).
+      IF sy-subrc = 0.
+        rv_need = abap_false.
+        RETURN.
+      ENDIF.
+    ENDIF.
     SELECT SINGLE kostl FROM zprod_hierarchy WHERE prodha = @lv_key INTO @DATA(lv_kostl).
     rv_need = xsdbool( sy-subrc <> 0 OR lv_kostl IS INITIAL ).
   ENDMETHOD.

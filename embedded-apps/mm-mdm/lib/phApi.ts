@@ -93,7 +93,10 @@ export const fetchMasters = (level: number, f: { code?: string; text?: string; s
 };
 export const setMasterStatus = (level: number, prodhs: string[], active: boolean) =>
   request<{ updated: number; active: boolean }>('POST', '/ph/masters/status', { level, prodhs, active }).then((r) => { phReset(); return r; });
-export const fetchCostCenters = (text = '') => get<PhCostCenter[]>(`/cost-centers${text ? `?text=${encodeURIComponent(text)}` : ''}`);
+export const fetchCostCenters = (text = '', top = 0) => {
+  const q = [text ? `text=${encodeURIComponent(text)}` : '', top ? `top=${top}` : ''].filter(Boolean).join('&');
+  return get<PhCostCenter[]>(`/cost-centers${q ? `?${q}` : ''}`);
+};
 export const fetchRequests = (opts: { initiator?: string; step?: string; top?: number } = {}) => {
   const q = Object.entries(opts).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
   return get<PhRequest[]>(`/requests${q ? `?${q}` : ''}`);
