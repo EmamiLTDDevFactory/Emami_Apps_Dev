@@ -10,9 +10,10 @@
  * CK13N structure to the pieces produced and adds up variances. Read-only; nothing loads before Run.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronRight, FileSpreadsheet, Lock, Play, Search, Square } from 'lucide-react';
+import { AlertTriangle, ChevronRight, FileSpreadsheet, Lock, Mail, Play, Search, Square } from 'lucide-react';
 import Decimal from 'decimal.js';
 import PlanFrame from '../plan/PlanFrame';
+import DailyMailPane from './DailyMailPane';
 import { PlantPicker, splitList } from '../Pickers';
 import type { PlantsState } from '../FilterPanel';
 import { Button, Drawer, Empty, Field, Segmented, Spinner, Stat, Tabs, cx, inputCls } from '../ui';
@@ -84,6 +85,7 @@ function Screen() {
   const [open, setOpen] = useState<PoVarRow | null>(null);
   const [tab, setTab] = useState<Tab>('orders');
   const [busyAll, setBusyAll] = useState(false);
+  const [mailPane, setMailPane] = useState(false);
   const ctl = useRef<AbortController | null>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { if (run?.status !== 'loading' && !busyAll) return; const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, [run?.status, busyAll]);
@@ -185,8 +187,12 @@ function Screen() {
           <h1 className="text-lg font-semibold">Process order variance</h1>
           <p className="text-xs text-muted">ZMM_PCOST and ZMM_COST in one place: process orders whose cost per piece is more than {pct} % away from standard (MBEW and CK13N), and the components behind it.</p>
         </div>
-        <div className="num text-right text-2xs text-muted">SAP system <span className="font-mono font-semibold text-ink">{system || '—'}</span>{run?.status === 'done' && <div>Run {run.at.toLocaleTimeString('en-IN')} · {fmtMs(run.ms)} in SAP</div>}</div>
+        <div className="flex items-start gap-3">
+          <Button size="sm" onClick={() => setMailPane(true)} title="Recipients and settings of the automatic 09:00 variance mail"><Mail size={14} /> Daily mail</Button>
+          <div className="num text-right text-2xs text-muted">SAP system <span className="font-mono font-semibold text-ink">{system || '—'}</span>{run?.status === 'done' && <div>Run {run.at.toLocaleTimeString('en-IN')} · {fmtMs(run.ms)} in SAP</div>}</div>
+        </div>
       </div>
+      <DailyMailPane open={mailPane} onClose={() => setMailPane(false)} defaultPlants={form.plants} />
 
       <div className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
         <div className="grid gap-3 lg:grid-cols-2">
