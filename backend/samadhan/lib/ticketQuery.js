@@ -26,7 +26,9 @@ const VIEWS = {
     due_today: () => `${LIVE} AND NOT s."isResolved" AND t."resolutionDueAt" >= ${IST_TODAY} AND t."resolutionDueAt" < ${IST_TODAY} + interval '1 day'`,
     urgent_high: () => `${LIVE} AND t.priority >= 3 AND NOT s."isResolved"`,
     my_groups: (me) => `${LIVE} AND NOT s."isResolved" AND t."groupId" IN (SELECT "groupId" FROM samadhan.group_members WHERE "agentId" = ${me})`,
-    watching: (me) => `${LIVE} AND EXISTS (SELECT 1 FROM samadhan.ticket_watchers w WHERE w."ticketId" = t.id AND w."agentId" = ${me})`,
+    // IN (not a correlated EXISTS): the watcher list is read once per query, not once per ticket (the view counts
+    // evaluate every view over every ticket).
+    watching: (me) => `${LIVE} AND t.id IN (SELECT w."ticketId" FROM samadhan.ticket_watchers w WHERE w."agentId" = ${me})`,
     today: () => `${LIVE} AND t."createdAt" >= ${IST_TODAY}`,
     // v7 Phase 3 (§J): open tickets whose application was not set by a person, a subject tag or a sender rule.
     needs_classification: () => `${LIVE} AND NOT s."isResolved" AND ${NEEDS_CLASSIFICATION}`,
