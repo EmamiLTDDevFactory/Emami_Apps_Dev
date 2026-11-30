@@ -8,8 +8,11 @@ const HUB_AUTH_JWT_SECRET = process.env.HUB_AUTH_JWT_SECRET || '';
 
 // Same SAP OData base the frontend uses (src/config/api.ts) - kept here too so this middleware
 // can resolve identity server-side without depending on the frontend's own config module.
+// Was defaulting to NGD, same leftover-drift issue as claims.js's own copy of this constant -
+// LoginSet identity was being resolved from a different SAP system than ClaimHeaderSet. Confirmed
+// NGQ's LoginSet works correctly (real data, e.g. LoginId/IsManager/Role) before switching this.
 const SAP_BASE_URL = process.env.SAP_BASE_URL
-  || 'https://emdcindpwebapp1-bag2gfhjd9d4gkh6.centralindia-01.azurewebsites.net/api/NGD/ZFI_EXPCLAIM_SRV';
+  || 'https://emdcindpwebapp1-bag2gfhjd9d4gkh6.centralindia-01.azurewebsites.net/api/NGQ/ZFI_EXPCLAIM_SRV';
 
 if (!HUB_AUTH_JWT_SECRET) {
   console.warn('[hub-auth] HUB_AUTH_JWT_SECRET is not set - every proxied request will be rejected.');
