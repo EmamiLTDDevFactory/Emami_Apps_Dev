@@ -1,4 +1,7 @@
 {
   "extends": "next/core-web-vitals",
-  "ignorePatterns": ["dist/", "out/", ".next/", "e2e/test-results/"]
+  "ignorePatterns": ["dist/", "out/", ".next/", "e2e/test-results/"],
+  "rules": {
+    "@next/next/no-html-link-for-pages": "off"
+  }
 }

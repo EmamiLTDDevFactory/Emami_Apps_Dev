@@ -1,4 +1,5 @@
 'use client';
+import type { JSX } from 'react';
 
 import React from 'react';
 import { Bars, Donut, Heatmap } from './charts';

@@ -5,7 +5,7 @@
  * model only sees summaries and capped rows. Vendor names are masked (V1, V2 ...). SAP costing runs need the user's
  * confirmation (unless an identical result from the last 10 minutes exists) and at most 2 run per question.
  */
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { D, ZERO, type Decimal } from '../../cost/decimal';
 import { isLeafRow } from '../../cost/tree';
 import { costCategory, CATEGORY_LABEL } from '../../cost/categories';

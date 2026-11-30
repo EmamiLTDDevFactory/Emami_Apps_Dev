@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const MODES = ['B', 'C', 'R', 'F', 'M'] as const;
 export type Mode = (typeof MODES)[number];
