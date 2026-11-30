@@ -50,7 +50,7 @@ const LISTS = {
     landscape: ['ECC 6.0 EHP8 on HANA (current)', 'S/4HANA RISE PCE (target)', 'SAP BTP', 'Fiori Front-end Server', 'SolMan 7.2', 'Cloud ALM', 'NetWeaver Portal', 'PI/PO / CPI', 'BW / BI', 'Other'],
     environment: ['Production', 'Quality / Test', 'Development', 'Sandbox', 'Pre-production', 'Training', 'DR'],
     riseOwner: ['Emami internal', 'SAP ECS', 'AMS partner', 'Shared', 'TBD'],
-    externalSystem: ['SAP for Me Case', 'SAP ECS SR', 'AMS Partner Ticket', 'Cloud ALM Event', 'App Vendor (Salescode.AI, Arteria etc.)', 'Microsoft', 'AWS', 'Azure', 'ISP / Telecom', 'Other'],
+    externalSystem: ['SAP for Me Case', 'SAP ECS SR', 'AMS Partner Ticket', 'Cloud ALM Event', 'App Vendor (Emami One, Arteria etc.)', 'Microsoft', 'AWS', 'Azure', 'ISP / Telecom', 'Other'],
     sapCasePriority: ['Very High', 'High', 'Medium', 'Low'],
     externalStatus: ['Open', 'In Process', 'Customer Action', 'Solution Provided', 'Confirmed', 'Closed'],
     rootCause: ['Configuration', 'Custom code', 'Standard SAP bug (Note)', 'Master data', 'User / transactional error', 'Authorization', 'Interface', 'Infrastructure / Basis',
@@ -145,7 +145,7 @@ const STARTER_MASTERS = {
         ['F0711', 'Manage Customer Line Items'], ['F0997', 'Display G/L Account Balances'], ['F1076', 'Stock - Single Material'], ['F2227', 'Manage Billing Documents'],
         ['F1048', 'My Inbox (approvals)'], ['F2101', 'Manage Outbound Deliveries'],
     ],
-    INTERFACE: [['SC-SFA', 'Salescode.AI SFA order inbound'], ['SC-DMS', 'Salescode.AI DMS sync'], ['ARTERIA', 'Arteria mSFA interface'], ['GST-EINV', 'GST e-invoice (IRP)'],
+    INTERFACE: [['SC-SFA', 'Emami One SFA order inbound'], ['SC-DMS', 'Emami One DMS sync'], ['ARTERIA', 'Arteria mSFA interface'], ['GST-EINV', 'GST e-invoice (IRP)'],
         ['EWAY', 'E-way bill'], ['BANK-H2H', 'Bank host-to-host payments']],
     BATCH_JOB: [['Z_SD_BILLING_DUE', 'Nightly billing due list (sample)'], ['Z_MM_MRP_RUN', 'MRP run (sample)'], ['Z_FI_PAYMENT_RUN', 'Payment run (sample)']],
 };

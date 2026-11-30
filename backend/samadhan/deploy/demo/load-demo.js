@@ -39,17 +39,17 @@ const CATS = {
   'mSecSales Application - Sync Issue': ['Multiple Device Sync issue(PAN INDIA)', 'Single Device Sync issue'],
   'mSecSales Application - Day Start/Day End': ['Day Start Related Issues', 'Day End not completing'],
   'mSecSales Application - Master': ['Product Master Related issue', 'Promotion Master Related issue', 'Outlet Master Related issue'],
-  'SalesCode DMS': ['Invoice not generated', 'Stock mismatch', 'Scheme not applied'],
-  'SalesCode SFA': ['Order not punched', 'Beat plan missing'],
+  'Emami One DMS': ['Invoice not generated', 'Stock mismatch', 'Scheme not applied'],
+  'Emami One SFA': ['Order not punched', 'Beat plan missing'],
   Application: ['App crash'],
 };
-const SERIOUS = [['mSecSales Application - Sync Issue', 'Single Device Sync issue'], ['SalesCode DMS', 'Stock mismatch'], ['SalesCode DMS', 'Invoice not generated'], ['SalesCode SFA', '*']];
+const SERIOUS = [['mSecSales Application - Sync Issue', 'Single Device Sync issue'], ['Emami One DMS', 'Stock mismatch'], ['Emami One DMS', 'Invoice not generated'], ['Emami One SFA', '*']];
 const LISTS = {
   state: ['West Bengal', 'Maharashtra', 'Tamil Nadu', 'Uttar Pradesh', 'Odisha', 'Punjab'],
   depot: ['Kolkata', 'Mumbai', 'Chennai', 'Lucknow', 'Bhubaneswar', 'Ludhiana'],
   asmName: ['Subhash Pal', 'Amit Patil', 'K. Raman', 'Vivek Singh', 'Harpreet Gill'],
   depotCoordinator: ['Rina Ghosh', 'Neha Kulkarni', 'Lakshmi N', 'Pooja Verma', 'Sasmita Das', 'Simran Kaur'],
-  l2Agent: ['Arijit Sen', 'SAP Basis Team', 'SalesCode Vendor'],
+  l2Agent: ['Arijit Sen', 'SAP Basis Team', 'Emami One Vendor'],
 };
 const DISTRIBUTORS = [
   ['DEMO-001', 'ABC Traders (demo)', 'EAST', 'West Bengal', 'Kolkata', 'Subhash Pal', 'Rina Ghosh'],
@@ -66,17 +66,17 @@ const SUBJECTS = [
   ['All devices in depot failing to sync', 'mSecSales Application - Sync Issue', 'Multiple Device Sync issue(PAN INDIA)'],
   ['Day start button not visible', 'mSecSales Application - Day Start/Day End', 'Day Start Related Issues'],
   ['New SKU missing in product master', 'mSecSales Application - Master', 'Product Master Related issue'],
-  ['Festive scheme not applied on invoice', 'SalesCode DMS', 'Scheme not applied'],
-  ['Stock in DMS does not match physical stock', 'SalesCode DMS', 'Stock mismatch'],
-  ['Invoice not generated for yesterday orders', 'SalesCode DMS', 'Invoice not generated'],
-  ['Beat plan missing for new MR', 'SalesCode SFA', 'Beat plan missing'],
+  ['Festive scheme not applied on invoice', 'Emami One DMS', 'Scheme not applied'],
+  ['Stock in DMS does not match physical stock', 'Emami One DMS', 'Stock mismatch'],
+  ['Invoice not generated for yesterday orders', 'Emami One DMS', 'Invoice not generated'],
+  ['Beat plan missing for new MR', 'Emami One SFA', 'Beat plan missing'],
   ['App crashes on opening outlet list', 'Application', 'App crash'],
   ['User locked after password attempts', 'mSecSales Application - Login Screen', 'User Locked'],
   ['Outlet master shows closed outlets', 'mSecSales Application - Master', 'Outlet Master Related issue'],
   ['Day end not completing', 'mSecSales Application - Day Start/Day End', 'Day End not completing'],
-  ['Order not punched from SFA', 'SalesCode SFA', 'Order not punched'],
+  ['Order not punched from SFA', 'Emami One SFA', 'Order not punched'],
 ];
-const TYPES = ['mSFA', 'SalesCode DMS', 'SalesCode SFA', 'CDMS', 'Rural mSFA'];
+const TYPES = ['mSFA', 'Emami One DMS', 'Emami One SFA', 'CDMS', 'Rural mSFA'];
 const SOURCES = ['Email', 'Phone', 'Phone', 'Email', 'WhatsApp', 'Portal'];
 
 async function main() {
@@ -198,7 +198,7 @@ async function main() {
   for (const s of ['SAP user creation for new DB', 'Price change not reflecting in DMS']) {
     await createTicket({
       subject: s, description: textToHtml(s), requester: { email: `asm.west@${DOMAIN}`, name: 'ASM West (demo)' }, source: 'Email',
-      fields: { groupId: groups['L2 Support'], category: 'SalesCode DMS', function: 'Stock mismatch', tags: ['demo'] },
+      fields: { groupId: groups['L2 Support'], category: 'Emami One DMS', function: 'Stock mismatch', tags: ['demo'] },
     });
   }
   // Requester replies on open tickets the agents already answered: "Requester replied" in the list, entries in the bell.
@@ -216,7 +216,7 @@ async function main() {
   // Portal tickets (raised by requesters themselves, no agent)
   for (const [subject, name, user, d] of [
     ['Scheme credit note not received', 'Bikash Nayak', 'bikash.nayak', DISTRIBUTORS[4]],
-    ['Need access to SalesCode portal for new accountant', 'Mohit Gupta', 'mohit.gupta', DISTRIBUTORS[3]],
+    ['Need access to Emami One portal for new accountant', 'Mohit Gupta', 'mohit.gupta', DISTRIBUTORS[3]],
   ]) {
     await createTicket({
       subject, description: textToHtml(`${subject}.

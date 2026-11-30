@@ -1,5 +1,12 @@
 # Samadhan changelog
 
+## v7.13 — Emami One (2026-11-30)
+
+- The Salescode.AI apps are now Emami One (same codes and references): Emami One - DMS, Emami One Market - B2B, Emami One - Supervisor, Emami One - SFA, Emami One - B2C; vendor "Emami One"; Emami One search keywords added (old ones kept).
+- New Secondary Sales apps in the New ticket / portal search: Emami One - Merchandising (EOMER), Emami One - Rural (EORUR), Emami One - D2R (EOD2R).
+- The SalesCode Type / Category / L2 agent values are renamed too (e.g. SalesCode DMS → Emami One DMS, Salescode B2B App → Emami One Market B2B App) on the dropdowns, existing tickets, severity rules and saved views / report variants.
+- Desk description, the external-system value and two interface masters say Emami One. Migration `7.13-emami-one` with down.
+
 ## v7.12.1 — menu grouped, ITSM labels removed (2026-11-30)
 
 - Menu headings Operate / Control / Govern; "ITSM overview" renamed "Service overview"; the "ITSM · …" tags removed everywhere.

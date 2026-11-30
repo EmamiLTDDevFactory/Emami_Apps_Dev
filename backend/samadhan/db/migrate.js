@@ -1149,6 +1149,110 @@ const MIGRATIONS = [
             return 'CMDB removed';
         },
     },
+    {
+        // Emami One (2026-11-30): the Salescode.AI apps are renamed Emami One (same codes, so references keep working;
+        // only names still equal to the seeded ones change), their vendor becomes Emami One and they get Emami One
+        // search keywords; three new Secondary Sales apps (Merchandising, Rural, D2R); the desk description, the
+        // external-system value and the two interface masters drop the old name. Every changed row is recorded in
+        // settings 'seed.7.13'; down puts each one back. A new app that tickets already use is switched off instead.
+        id: '7.13-emami-one',
+        describe: 'Emami One: Salescode.AI apps renamed (DMS, Market B2B, Supervisor, SFA, B2C); new Merchandising, Rural, D2R apps; SalesCode dropdown values renamed',
+        async up(client) {
+            const S = ident(activeSchema());
+            const { EMAMI_ONE_APPS, EMAMI_ONE_DESC, EMAMI_ONE_RENAMES, SEC_SALES_DESC } = require('../lib/workspaceSeed');
+            const ws = (await q(client, `SELECT id FROM ${S}.workspaces WHERE key = 'SEC_SALES'`)).rows[0]?.id;
+            if (!ws) return 'No Secondary Sales desk - nothing to change';
+            const m = { renamed: [], appIds: [], ciIds: [], desc: false, refs: 0, masters: [] };
+            const hasVendor = (await q(client, `SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'applications' AND column_name = 'vendor'`, [activeSchema()])).rows.length > 0;
+            for (const [code, seeded, name, aliases] of EMAMI_ONE_RENAMES) {
+                const cur = (await q(client, `SELECT id, name, aliases${hasVendor ? ', vendor' : ''} FROM ${S}.applications WHERE code = $1`, [code])).rows[0];
+                if (!cur || cur.name !== seeded) continue;
+                const add = aliases.filter((a) => !(cur.aliases || []).includes(a));
+                await q(client, `UPDATE ${S}.applications SET name = $2, aliases = aliases || $3::text[]${hasVendor ? ", vendor = CASE WHEN vendor = 'Salescode.AI' THEN 'Emami One' ELSE vendor END" : ''} WHERE id = $1`, [cur.id, name, add]);
+                m.renamed.push({ id: cur.id, name: seeded, vendor: cur.vendor ?? null, added: add });
+            }
+            let pos = Number((await q(client, `SELECT COALESCE(max(position), 0) AS p FROM ${S}.applications`)).rows[0].p);
+            for (const [code, name, aliases] of EMAMI_ONE_APPS) {
+                const r = await q(client, `INSERT INTO ${S}.applications (code, name, "workspaceId", aliases, active, position, "seedKey"${hasVendor ? ', vendor' : ''})
+                                           VALUES ($1, $2, $3, $4, true, $5, $6${hasVendor ? ", 'Emami One'" : ''}) ON CONFLICT (code) DO NOTHING RETURNING id`, [code, name, ws, aliases, ++pos, `7.13:${code}`]);
+                m.appIds.push(...r.rows.map((x) => x.id));
+            }
+            const d = await q(client, `UPDATE ${S}.workspaces SET description = $2 WHERE id = $1 AND description = $3 RETURNING id`, [ws, EMAMI_ONE_DESC, SEC_SALES_DESC]);
+            m.desc = d.rows.length > 0;
+            const has = async (t) => (await q(client, 'SELECT to_regclass($1) AS t', [`${activeSchema()}.${t}`])).rows[0].t;
+            if (await has('ticket_external_refs')) {
+                m.refs = (await q(client, `UPDATE ${S}.ticket_external_refs SET system = 'App Vendor (Emami One, Arteria etc.)' WHERE system = 'App Vendor (Salescode.AI, Arteria etc.)'`)).rowCount;
+            }
+            if (await has('ref_masters')) {
+                for (const [code, from, to] of [['SC-SFA', 'Salescode.AI SFA order inbound', 'Emami One SFA order inbound'], ['SC-DMS', 'Salescode.AI DMS sync', 'Emami One DMS sync']]) {
+                    const r = await q(client, `UPDATE ${S}.ref_masters SET description = $3 WHERE kind = 'INTERFACE' AND code = $1 AND description = $2 RETURNING id`, [code, from, to]);
+                    if (r.rows.length) m.masters.push([code, from]);
+                }
+            }
+            if (await has('config_items')) {
+                for (const id of m.appIds) {
+                    const r = await q(client, `INSERT INTO ${S}.config_items (code, name, "ciClass", "applicationId", "seedKey")
+                                               SELECT 'APP-' || code, name, 'Application / Service', id, '7.13' FROM ${S}.applications WHERE id = $1
+                                               ON CONFLICT (lower(code)) DO NOTHING RETURNING id`, [id]);
+                    m.ciIds.push(...r.rows.map((x) => x.id));
+                }
+                // The CMDB service CIs of the renamed apps follow the new names.
+                for (const r of m.renamed) await q(client, `UPDATE ${S}.config_items c SET name = a.name FROM ${S}.applications a WHERE a.id = $1 AND c."applicationId" = a.id AND c."ciClass" = 'Application / Service' AND c.name = $2`, [r.id, r.name]);
+            }
+            // SalesCode dropdown values -> Emami One, everywhere they are stored (choices, tickets, severity rules, and the
+            // rules / views / variants that name them), so reports and history stay in one value.
+            const { emamiOneValue } = require('../lib/workspaceSeed');
+            const found = new Set();
+            const collect = async (sql) => { for (const r of (await q(client, sql)).rows) if (r.v) found.add(r.v); };
+            await collect(`SELECT DISTINCT value AS v FROM ${S}.field_choices WHERE value ~* '^sales ?code'`);
+            for (const col of ['type', 'category', 'function', 'l2Agent']) await collect(`SELECT DISTINCT "${col}" AS v FROM ${S}.tickets WHERE "${col}" ~* '^sales ?code'`);
+            await collect(`SELECT DISTINCT category AS v FROM ${S}.severity_rules WHERE category ~* '^sales ?code'`);
+            m.values = [...found].map((v) => [v, emamiOneValue(v)]).filter(([, to]) => to);
+            const jsonCols = [['saved_views', 'query'], ['variants', 'config'], ['automation_rules', 'conditions'], ['automation_rules', 'actions'], ['scenarios', 'actions']];
+            for (const [from, to] of m.values) {
+                await q(client, `UPDATE ${S}.field_choices c SET value = $2 WHERE value = $1
+                                 AND NOT EXISTS (SELECT 1 FROM ${S}.field_choices x WHERE x."fieldId" = c."fieldId" AND x."parentId" IS NOT DISTINCT FROM c."parentId" AND x.value = $2)`, [from, to]);
+                for (const col of ['type', 'category', 'function', 'l2Agent']) await q(client, `UPDATE ${S}.tickets SET "${col}" = $2 WHERE "${col}" = $1`, [from, to]);
+                await q(client, `UPDATE ${S}.severity_rules r SET category = $2 WHERE category = $1 AND NOT EXISTS (SELECT 1 FROM ${S}.severity_rules x WHERE x.category = $2 AND x."function" = r."function")`, [from, to]);
+                await q(client, `UPDATE ${S}.severity_rules r SET "function" = $2 WHERE "function" = $1 AND NOT EXISTS (SELECT 1 FROM ${S}.severity_rules x WHERE x."function" = $2 AND x.category = r.category)`, [from, to]);
+                for (const [t, c] of jsonCols) {
+                    await q(client, `UPDATE ${S}.${t} SET "${c}" = replace("${c}"::text, $1, $2)::jsonb WHERE "${c}"::text LIKE '%' || $1 || '%'`, [JSON.stringify(from), JSON.stringify(to)]);
+                }
+            }
+            await q(client, `INSERT INTO ${S}.settings (key, value) VALUES ('seed.7.13', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(m)]);
+            return `Emami One: ${m.renamed.length} apps renamed, ${m.appIds.length} added, ${m.values.length} SalesCode values renamed`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            const { EMAMI_ONE_DESC, SEC_SALES_DESC } = require('../lib/workspaceSeed');
+            const m = (await q(client, `SELECT value FROM ${S}.settings WHERE key = 'seed.7.13'`)).rows[0]?.value || {};
+            const has = async (t) => (await q(client, 'SELECT to_regclass($1) AS t', [`${activeSchema()}.${t}`])).rows[0].t;
+            const hasVendor = (await q(client, `SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'applications' AND column_name = 'vendor'`, [activeSchema()])).rows.length > 0;
+            for (const [from, to] of m.values || []) {
+                await q(client, `UPDATE ${S}.field_choices SET value = $1 WHERE value = $2`, [from, to]);
+                for (const col of ['type', 'category', 'function', 'l2Agent']) await q(client, `UPDATE ${S}.tickets SET "${col}" = $1 WHERE "${col}" = $2`, [from, to]);
+                await q(client, `UPDATE ${S}.severity_rules SET category = $1 WHERE category = $2`, [from, to]);
+                await q(client, `UPDATE ${S}.severity_rules SET "function" = $1 WHERE "function" = $2`, [from, to]);
+                for (const [t, c] of [['saved_views', 'query'], ['variants', 'config'], ['automation_rules', 'conditions'], ['automation_rules', 'actions'], ['scenarios', 'actions']]) {
+                    await q(client, `UPDATE ${S}.${t} SET "${c}" = replace("${c}"::text, $2, $1)::jsonb WHERE "${c}"::text LIKE '%' || $2 || '%'`, [JSON.stringify(from), JSON.stringify(to)]);
+                }
+            }
+            for (const r of m.renamed || []) {
+                if (await has('config_items')) await q(client, `UPDATE ${S}.config_items c SET name = $2 FROM ${S}.applications a WHERE a.id = $1 AND c."applicationId" = a.id AND c."ciClass" = 'Application / Service' AND c.name = a.name`, [r.id, r.name]);
+                await q(client, `UPDATE ${S}.applications SET name = $2, aliases = ARRAY(SELECT x FROM unnest(aliases) x WHERE NOT (x = ANY($3::text[])))${hasVendor ? ', vendor = $4' : ''} WHERE id = $1`,
+                    hasVendor ? [r.id, r.name, r.added || [], r.vendor] : [r.id, r.name, r.added || []]);
+            }
+            if (await has('config_items')) await q(client, `DELETE FROM ${S}.config_items WHERE id = ANY($1::int[])`, [m.ciIds || []]);
+            const ids = m.appIds || [];
+            await q(client, `UPDATE ${S}.applications SET active = false WHERE id = ANY($1::int[]) AND EXISTS (SELECT 1 FROM ${S}.tickets t WHERE t."applicationId" = applications.id)`, [ids]);
+            await q(client, `DELETE FROM ${S}.applications a WHERE a.id = ANY($1::int[]) AND NOT EXISTS (SELECT 1 FROM ${S}.tickets t WHERE t."applicationId" = a.id)`, [ids]);
+            if (m.desc) await q(client, `UPDATE ${S}.workspaces SET description = $1 WHERE key = 'SEC_SALES' AND description = $2`, [SEC_SALES_DESC, EMAMI_ONE_DESC]);
+            if (m.refs && await has('ticket_external_refs')) await q(client, `UPDATE ${S}.ticket_external_refs SET system = 'App Vendor (Salescode.AI, Arteria etc.)' WHERE system = 'App Vendor (Emami One, Arteria etc.)'`);
+            if (await has('ref_masters')) for (const [code, from] of m.masters || []) await q(client, `UPDATE ${S}.ref_masters SET description = $2 WHERE kind = 'INTERFACE' AND code = $1`, [code, from]);
+            await q(client, `DELETE FROM ${S}.settings WHERE key = 'seed.7.13'`);
+            return 'Emami One changes put back';
+        },
+    },
 ];
 
 async function applied(client, schema) {

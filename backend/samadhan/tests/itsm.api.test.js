@@ -258,6 +258,18 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
     r = await call(A1, 'DELETE', `/tickets/${t1.id}/cis/${laptop}`);
     check(r.status === 200, 'unlink a CI');
 
+    // ---- Emami One apps (7.13) in the New ticket / portal search ----
+    meta = (await call(A1, 'GET', '/meta')).body;
+    const eo = ['DMS', 'SCB2B', 'SCSUP', 'MR', 'SCB2C', 'EOMER', 'EORUR', 'EOD2R'].map((c) => meta.applications.find((a) => a.code === c));
+    check(eo.every((a) => a && a.active && a.workspaceId === ws.SEC_SALES.id && a.name.startsWith('Emami One') && a.vendor === 'Emami One'), 'eight Emami One apps in Secondary Sales (5 renamed from Salescode.AI, 3 new)', eo.map((a) => [a?.code, a?.name, a?.vendor]));
+    check(eo[0].name === 'Emami One - DMS' && eo[1].name === 'Emami One Market - B2B' && eo[3].name === 'Emami One - SFA' && eo[0].aliases.includes('emami one dms') && eo[0].aliases.includes('dms') && eo[7].aliases.includes('d2r'), 'names and search keywords (old keywords kept)');
+    check(!meta.applications.some((a) => /salescode/i.test(`${a.name} ${a.vendor ?? ''}`)), 'no application still named Salescode.AI');
+    const salesType = meta.fields.find((f) => f.key === 'type').choices;
+    check(salesType.includes('Emami One DMS') && salesType.includes('Emami One Market B2B App') && !salesType.some((c) => /sales ?code/i.test(c)), 'Type values: SalesCode renamed to Emami One', salesType);
+    check(!meta.categoryTree.some((c) => /sales ?code/i.test(c.value)), 'no SalesCode category left', meta.categoryTree.map((c) => c.value));
+    r = await ticket(A1, { subject: 'Order not syncing in Emami One DMS', applicationId: eo[0].id, category: 'Sales App (any)', requesterName: 'Distributor', requesterEmail: 'dist@example.com' });
+    check(r.status === 201 && /^DMS-\d+$/.test(r.body.ticket.ref), 'Emami One - DMS keeps the DMS- reference', { s: r.status, ref: r.body.ticket?.ref, b: r.status !== 201 ? r.body : undefined });
+
     // ---- ITSM overview ----
     r = await call(A1, 'GET', '/itsm/overview');
     check(r.status === 200 && r.body.tickets.incidents >= 1 && r.body.cis.total >= 3 && r.body.supplier.vendors >= 22 && typeof r.body.kb.published === 'number', 'ITSM overview: live numbers per practice', r.body);

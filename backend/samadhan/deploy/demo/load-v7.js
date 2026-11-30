@@ -97,8 +97,8 @@ const WORK = [
   ['Digital Apps (demo)', 'Digital Apps', 'Mobile app crash', 'Market rate app crashes on photo upload', 'Crashes on Android 14 when attaching a photo.'],
   ['Customer Support', 'mSecSales Application - Sync Issue', 'Single Device Sync issue', 'Orders not syncing from tablet', 'Distributor salesman cannot sync orders since morning.'],
   ['Customer Support', 'mSecSales Application - Login Screen', 'Login / Password Related issue', 'Unable to login to mSecSales', 'Password reset link not working.'],
-  ['Customer Support', 'SalesCode DMS', 'Scheme not applied', 'Festive scheme not applied on invoice', 'Scheme FEST-24 is active but the invoice shows no discount.'],
-  ['Customer Support', 'SalesCode DMS', 'Stock mismatch', 'DMS stock does not match physical stock', 'Difference of 36 cases in Navratna oil 100 ml.'],
+  ['Customer Support', 'Emami One DMS', 'Scheme not applied', 'Festive scheme not applied on invoice', 'Scheme FEST-24 is active but the invoice shows no discount.'],
+  ['Customer Support', 'Emami One DMS', 'Stock mismatch', 'DMS stock does not match physical stock', 'Difference of 36 cases in Navratna oil 100 ml.'],
   ['Customer Support', 'mSecSales Application - Master', 'Outlet Master Related issue', 'New outlets not visible in beat', 'Outlets added yesterday are not in the beat plan.'],
 ];
 const SOURCES = ['Email', 'Email', 'Phone', 'Portal', 'WhatsApp', 'Email', 'Phone'];
