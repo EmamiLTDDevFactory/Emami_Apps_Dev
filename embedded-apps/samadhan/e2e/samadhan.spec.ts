@@ -566,10 +566,12 @@ test('ITSM: support model, ticket migration templates, support & escalation card
   expect(problems).toEqual([]);
 });
 
-test('ITSM overview, CMDB and ITSM practice tags', async ({ page }) => {
+test('Service overview, CMDB and the menu groups', async ({ page }) => {
   const problems = watch(page);
   await signIn(page, data.admin);
   await page.goto('/apps/samadhan/?screen=itsm');
+  await expect(page.getByRole('navigation', { name: 'Sections' }).or(page.getByRole('button', { name: 'Open menu' })).first()).toBeVisible({ timeout: 15_000 });
+  if ((page.viewportSize()?.width ?? 1000) >= 1024) for (const g of ['Operate', 'Control', 'Govern']) await expect(page.getByRole('navigation', { name: 'Sections' }).getByText(g, { exact: true })).toBeVisible();
   const ov = page.getByTestId('itsm-overview');
   await expect(ov).toContainText('Incident Management');
   await expect(ov).toContainText('Problem Management');
@@ -582,6 +584,6 @@ test('ITSM overview, CMDB and ITSM practice tags', async ({ page }) => {
   await expect(page.getByTestId('ci-detail')).toContainText('History');
   await page.goto(`/apps/samadhan/?ticket=${data.ticketId}`);
   await expect(page.getByTestId('ci-card')).toBeVisible();
-  await expect(page.locator('[data-itsm]').first()).toBeVisible();
+  await expect(page.locator('[data-itsm]')).toHaveCount(0); // no ITSM labels on the screens
   expect(problems).toEqual([]);
 });
