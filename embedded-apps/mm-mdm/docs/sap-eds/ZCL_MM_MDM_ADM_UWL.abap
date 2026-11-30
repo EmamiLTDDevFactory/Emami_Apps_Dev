@@ -148,7 +148,7 @@ CLASS zcl_mm_mdm_adm_uwl IMPLEMENTATION.
     REPLACE ALL OCCURRENCES OF '-' IN lv WITH ''.
     REPLACE ALL OCCURRENCES OF ':' IN lv WITH ''.
     REPLACE ALL OCCURRENCES OF 'T' IN lv WITH ''.
-    REPLACE ALL OCCURRENCES OF ' ' IN lv WITH ''.
+    lv = replace( val = lv sub = ` ` with = `` occ = 0 ).
     IF strlen( lv ) >= 8 AND lv CO '0123456789'.
       rv_ts = lv.
       CASE strlen( lv ).
