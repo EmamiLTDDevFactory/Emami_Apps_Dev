@@ -143,7 +143,7 @@ function AdminCenter() {
 
   // ── Toast ─────────────────────────────────────────────────────────────────────────────────
   const [toast, setToast] = useState<{ id: number; message: string; tone: 'success' | 'error' } | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const notify = useCallback((message: string, tone: 'success' | 'error' = 'success') => {
     setToast({ id: Date.now(), message, tone });
     if (toastTimer.current) clearTimeout(toastTimer.current);
