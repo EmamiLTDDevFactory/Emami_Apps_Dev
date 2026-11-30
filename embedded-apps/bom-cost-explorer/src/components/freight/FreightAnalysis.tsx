@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { AlertTriangle, BellRing, FileSpreadsheet, Play, Square } from 'lucide-react';
 import PlanFrame from '../plan/PlanFrame';
+import FreightMis from './FreightMis';
 import AiNarrateSlot from '../ai/AiNarrateSlot';
 import { freightSpec } from '@/lib/ai/builders/screens';
 import { MaterialPicker, PlantPicker } from '../Pickers';
@@ -28,7 +29,8 @@ import {
 } from '@/lib/freight/analysis';
 import { loadStore, relativeOffsets, removeVariant, saveStore, setDefaultVariant, upsertVariant, variantDates, type FreightVariant, type VariantStore, EMPTY_STORE } from '@/lib/freight/variants';
 import type { PoLineKey } from '@/lib/freight/poBreakup';
-import { fetchMigoMany, grDocsByLine, lineMigoText, lineMigoValues, migoKey, poLineKey, usedMigoCols, type MigoRow } from '@/lib/freight/migo';
+import { MIGO_COLS, fetchMigoMany, grDocsByLine, lineMigoText, lineMigoValues, migoKey, poLineKey, usedMigoCols, type MigoRow } from '@/lib/freight/migo';
+import { fetchDeliveries, inTransitDays, poConfKey, type GoodsSupplier, type InboundDelivery } from '@/lib/freight/poConf';
 import { DEFAULT_FREIGHT_DAYS, parsePurchOrgs, defaultInclFrt, freightDaysValue, fetchFreightAnalysis, selectionProblem, type AnalysisData, type AnalysisInput } from '@/lib/freight/analysisFetch';
 
 // compact grid: tight padding, one line per row, header stays on top while the table scrolls
@@ -42,7 +44,7 @@ const inr = (v: Parameters<typeof fmtNum>[0]) => fmtNum(v, 4, 'INR');
 const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return toDay(d); };
 
 type Show = 'all' | 'alerts';
-type View = 'component' | 'po' | 'posting' | 'material' | 'plant';
+type View = 'component' | 'po' | 'posting' | 'material' | 'plant' | 'mis';
 
 // Literal check, so the build replaces it and drops every branch below when the flag is off (no new code or text in the bundle).
 const FREIGHT_ALL_ITEMS = process.env.NEXT_PUBLIC_FREIGHT_ALL_ITEMS === 'true';
@@ -262,6 +264,37 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
     return () => ac.abort();
   }, [poDocs]);
   const migoCols = useMemo(() => usedMigoCols([...migo.values()]), [migo]);
+  // PO view: inbound deliveries of the PO lines shown (EKES via PoConfSet, ME23N > Confirmations): delivery, created on, delivery date, in-transit days
+  const [dlv, setDlv] = useState<Map<string, InboundDelivery[]>>(new Map());
+  const [supp, setSupp] = useState<Map<string, GoodsSupplier>>(new Map());
+  const [dlvState, setDlvState] = useState<{ asked: number; done: number; error: string }>({ asked: 0, done: 0, error: '' });
+  const dlvAsked = useRef<Set<string>>(new Set());
+  useEffect(() => { dlvAsked.current = new Set(); setDlv(new Map()); setSupp(new Map()); setDlvState({ asked: 0, done: 0, error: '' }); }, [data]);
+  const poNos = useMemo(() => (view === 'po' && enhanced ? Array.from(new Set(poRows.map((r) => r.po).filter(Boolean))) : []), [view, enhanced, poRows]);
+  useEffect(() => {
+    const missing = poNos.filter((p) => !dlvAsked.current.has(p));
+    if (!missing.length) return;
+    const ac = new AbortController();
+    setDlvState({ asked: missing.length, done: 0, error: '' });
+    void fetchDeliveries(missing, {
+      signal: ac.signal,
+      onPart: (part, asked) => {
+        if (ac.signal.aborted) return;
+        for (const p of missing) if (asked.includes(p.replace(/^0+(?=\d)/, ''))) dlvAsked.current.add(p);
+        if (part.deliveries.size) setDlv((m) => { const n = new Map(m); for (const [k, v] of part.deliveries) n.set(k, v); return n; });
+        if (part.suppliers.size) setSupp((m) => { const n = new Map(m); for (const [k, v] of part.suppliers) n.set(k, v); return n; });
+        setDlvState((st) => ({ ...st, done: st.done + asked.length }));
+      },
+    }).catch((e: unknown) => { if (!ac.signal.aborted) setDlvState((st) => ({ ...st, error: e instanceof Error ? e.message : String(e) })); });
+    return () => ac.abort();
+  }, [poNos]);
+  const suppOf = (po: string) => supp.get(po.replace(/^0+(?=\d)/, ''));
+  const gateCol = MIGO_COLS.find((c) => c.key === 'gatedt')!;
+  /** inbound deliveries of a PO line with the in-transit days of each (gate entry date - delivery created on) */
+  const dlvOf = (r: { plant: string; material: string; po: string; line: string }) => {
+    const ds = dlv.get(poConfKey(r.po, r.line)) ?? [];
+    return { ds, transit: inTransitDays(ds, lineMigoValues(docsOf(r), migo, gateCol)) };
+  };
   const docsOf = (r: { plant: string; material: string; po: string; line: string }) => grByLine.get(poLineKey(r.plant, r.material, r.po, r.line));
   const parties = useMemo(() => partiesOf(allPo), [allPo]);
   const plantRows = useMemo(() => plantCompare(allPo, rule), [allPo, rule]);
@@ -280,7 +313,12 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
   /** the PO sheet with the goods-receipt documents and their MIGO details of each line (columns added at the end) */
   const withMigo = (sh: ReturnType<typeof poLinesSheet>) => (!enhanced ? sh : { ...sh, cols: [...sh.cols,
     { header: 'GR material document(s)', width: 24, get: (i: number) => (docsOf(poRows[i]) ?? []).map((d) => `${d.doc}/${d.year}`).join(', ') },
-    ...migoCols.map((c) => ({ header: `MIGO: ${c.label}`, width: c.key === 'rem' ? 40 : 18, get: (i: number) => lineMigoText(docsOf(poRows[i]), migo, c) }))] });
+    ...migoCols.map((c) => ({ header: `MIGO: ${c.label}`, width: c.key === 'rem' ? 40 : 18, get: (i: number) => lineMigoText(docsOf(poRows[i]), migo, c) })),
+    { header: 'Goods supplier (EKKO-LIFNR)', width: 30, get: (i: number) => { const g = suppOf(poRows[i].po); return g ? `${g.lifnr} ${g.name}`.trim() : ''; } },
+    { header: 'Inbound delivery', width: 16, get: (i: number) => dlvOf(poRows[i]).ds.map((d) => d.vbeln).join(', ') },
+    { header: 'Delivery created on', width: 16, get: (i: number) => dlvOf(poRows[i]).ds.map((d) => d.createdOn || '-').join(', ') },
+    { header: 'Delivery date', width: 16, get: (i: number) => dlvOf(poRows[i]).ds.map((d) => d.deliveryDate || '-').join(', ') },
+    { header: 'In-transit time (days, gate entry - delivery created)', width: 18, get: (i: number) => dlvOf(poRows[i]).transit.map((t) => (t === null ? '-' : String(t))).join(', ') }] });
   const doExport = async (fmt: 'xlsx' | 'csv') => {
     const sheet = view === 'plant' ? plantCompareSheet(plantRows) : view === 'material' ? materialWeightedSheet(matRows, rule, parties.byMaterial) : view === 'posting' ? postingsSheet(postingRows) : view === 'po' ? withMigo(poLinesSheet(poRows, rule)) : freightAnalysisSheet(rows, rule, parties.byComponent);
     const basisText = !(FREIGHT_ALL_ITEMS && enhanced) ? [] : [['Basis', basisOk ? (basis === 'all' ? 'All line items' : 'Max date per PO line') : 'All postings (no IsMaxDate)'], ['Postings', String(allPostings.length)], ['PO lines', String(allPo.length)], ['Components', String(totals.rows)]];
@@ -330,20 +368,24 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         <Stat label="No actual freight" value={totals.noActual} sub="no actual PO delivery in the range" />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-<div className={FREIGHT_ALL_ITEMS && enhanced ? 'w-[56rem]' : 'w-[42rem]'}><Segmented<View> size="sm" label="View" value={view} onChange={setView} options={[{ value: 'component', label: 'By component' }, { value: 'po', label: `By purchase order (${allPo.length})` }, { value: 'material' as View, label: `Material wise (${allMat.length})` }, { value: 'plant' as View, label: `Plant wise (${plantRows.length})` }, ...(FREIGHT_ALL_ITEMS && enhanced ? [{ value: 'posting' as View, label: `By posting (${allPostings.length})` }] : [])]} /></div>
-        {FREIGHT_ALL_ITEMS && enhanced && basisOk && <div className="w-80"><Segmented<Basis> size="sm" label="Basis" value={basis} onChange={setBasis} options={[{ value: 'all', label: 'All line items' }, { value: 'maxdate', label: 'Max date per PO line' }]} /></div>}
-        {view !== 'posting' && view !== 'plant' && <div className="w-56"><Segmented<Show> size="sm" label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, { value: 'alerts', label: 'Alerts only' }]} /></div>}
+<div className={FREIGHT_ALL_ITEMS && enhanced ? 'w-[60rem]' : 'w-[42rem]'}><Segmented<View> size="sm" label="View" value={view} onChange={setView} options={[{ value: 'component', label: 'By component' }, { value: 'po', label: `By purchase order (${allPo.length})` }, { value: 'material' as View, label: `Material wise (${allMat.length})` }, { value: 'plant' as View, label: `Plant wise (${plantRows.length})` }, ...(FREIGHT_ALL_ITEMS && enhanced ? [{ value: 'posting' as View, label: `By posting (${allPostings.length})` }, { value: 'mis' as View, label: 'MIS' }] : [])]} /></div>
+        {FREIGHT_ALL_ITEMS && enhanced && basisOk && view !== 'mis' && <div className="w-80"><Segmented<Basis> size="sm" label="Basis" value={basis} onChange={setBasis} options={[{ value: 'all', label: 'All line items' }, { value: 'maxdate', label: 'Max date per PO line' }]} /></div>}
+        {view !== 'posting' && view !== 'plant' && view !== 'mis' && <div className="w-56"><Segmented<Show> size="sm" label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, { value: 'alerts', label: 'Alerts only' }]} /></div>}
         <select aria-label="Plant" className={cx(inputCls, 'w-44')} value={plant} onChange={(e) => setPlant(e.target.value)}>
           <option value="">All plants ({plantList.length})</option>
           {plantList.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
+        {view !== 'mis' && <>
         <input aria-label="Search components" className={cx(inputCls, 'w-64')} placeholder={view === 'po' ? 'Search component, description or PO number…' : view === 'material' ? 'Search material code or description…' : 'Search component code or description…'} value={q} onChange={(e) => setQ(e.target.value)} />
         <Button size="sm" onClick={() => doExport('xlsx')} disabled={view === 'plant' ? !plantRows.length : view === 'material' ? !matRows.length : view === 'posting' ? !postingRows.length : view === 'po' ? !poRows.length : !rows.length}><FileSpreadsheet size={14} /> Excel</Button>
         <Button size="sm" variant="ghost" onClick={() => doExport('csv')} disabled={view === 'plant' ? !plantRows.length : view === 'material' ? !matRows.length : view === 'posting' ? !postingRows.length : view === 'po' ? !poRows.length : !rows.length}>CSV</Button>
         <span className="ml-auto text-xs text-faint">Alerts first, then the biggest gap.</span>
+        </>}
       </div>
       <AiNarrateSlot label="Explain the freight with AI" build={() => freightSpec({ totals, materials: allMat, plants: plantRows, rule: ruleText(rule), period: allDates ? `all dates (${hidden.earliest} to ${hidden.latest})` : `${ran.range.from} to ${ran.range.to}` })} />
-      {view === 'plant' ? (
+      {view === 'mis' && enhanced ? (
+      <FreightMis rows={scoped} components={data.components} plant={plant} loaded={ran.range} />
+      ) : view === 'plant' ? (
       <div className="max-h-[70vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
         <table className="w-full text-xs leading-tight">
           <caption className="sr-only">Plant wise freight: standard (GRN) against actual, INR, net of debit and credit</caption>
@@ -436,6 +478,11 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
       </div>
       ) : view === 'po' ? (
       <div className="max-h-[70vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
+        {enhanced && (dlvState.error || dlvState.done < dlvState.asked) && (
+          <div className={cx('border-b border-line px-3 py-1.5 text-xs', dlvState.error ? 'text-bad' : 'text-muted')} role="status">
+            {dlvState.error ? `Inbound deliveries / goods supplier (PO confirmations) could not be read: ${dlvState.error}` : `Reading inbound deliveries… ${dlvState.done} of ${dlvState.asked} purchase orders`}
+          </div>
+        )}
         {enhanced && (migoState.error || migoState.done < migoState.asked) && (
           <div className={cx('border-b border-line px-3 py-1.5 text-xs', migoState.error ? 'text-bad' : 'text-muted')} role="status">
             {migoState.error ? `Goods receipt (MIGO) details could not be read: ${migoState.error}` : `Reading goods receipt (MIGO) details… ${migoState.done} of ${migoState.asked} documents`}
@@ -444,7 +491,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         <table className="w-full text-xs leading-tight">
           <caption className="sr-only">Purchase order wise freight lines: standard and actual freight per unit, INR</caption>
           <thead>
-            <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && migoCols.map((c) => <th key={c.key} className={c.num ? thN : th}>{c.label}</th>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
+            <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && <><th className={th} title="Supplier of the goods: vendor of the purchase order (EKKO-LIFNR)">Goods supplier</th><th className={th} title="Inbound delivery of the PO line (ME23N > Confirmations, EKES)">Inb. delivery</th><th className={th} title="Inbound delivery created on (EKES)">Dlv. created</th><th className={th} title="Delivery date of the confirmation (EKES)">Dlv. date</th><th className={thN} title="Gate entry date (MIGO) - delivery created on, days">In transit (days)</th></>}{enhanced && migoCols.map((c) => <th key={c.key} className={c.num ? thN : th}>{c.label}</th>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
           </thead>
           <tbody>
             {poRows.map((r) => {
@@ -465,6 +512,9 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                   <td className={cx(td, 'font-mono')}>{r.companyCode || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.purchOrg || '—'}</td>
                   {enhanced && (() => { const ds = docsOf(r) ?? []; return <td className={cx(td, 'font-mono')} title={ds.length > 1 ? ds.map((d) => `${d.doc}/${d.year}`).join('\n') : undefined}>{ds.length ? <>{ds[0].doc}<span className="text-2xs text-muted"> {ds[0].year}</span><More n={ds.length - 1} /></> : '—'}</td>; })()}
+                  {enhanced && (() => { const { ds, transit } = dlvOf(r); const many = ds.length > 1; const tip = many ? ds.map((d, i) => `${d.vbeln}: created ${d.createdOn || '-'}, delivery ${d.deliveryDate || '-'}, in transit ${transit[i] ?? '-'} d`).join('\n') : undefined; const t0 = transit[0];
+                    const g = suppOf(r.po);
+                    return <><td className={cx(td, 'max-w-[14rem] truncate')} title={g ? `${g.lifnr} ${g.name}` : undefined}>{g ? <><span className="font-mono font-bold">{g.lifnr}</span> <span className="text-muted">{g.name}</span></> : '—'}</td><td className={cx(td, 'font-mono')} title={tip}>{ds.length ? <>{ds[0].vbeln}<More n={ds.length - 1} /></> : '—'}</td><td className={td} title={tip}>{ds[0]?.createdOn || '—'}{many && <More n={ds.length - 1} />}</td><td className={td} title={tip}>{ds[0]?.deliveryDate || '—'}{many && <More n={ds.length - 1} />}</td><td className={tdN} title={tip ?? (ds.length && (t0 === null || t0 === undefined) ? 'No gate entry date on or after the delivery creation' : undefined)}>{t0 === null || t0 === undefined ? '—' : t0}{many && <More n={ds.length - 1} />}</td></>; })()}
                   {enhanced && migoCols.map((c) => { const vs = lineMigoValues(docsOf(r), migo, c); return <td key={c.key} className={cx(c.num ? tdN : td, 'max-w-[10rem] truncate')} title={vs.length > 1 || (vs[0]?.length ?? 0) > 18 ? vs.join('\n') : undefined}>{vs.length ? <>{vs[0]}<More n={vs.length - 1} /></> : '—'}</td>; })}
                   <td className={tdN}>{r.standardQty.gt(0) ? <>{fmtNum(r.standardQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
                   <td className={cx(tdN, 'font-semibold')}>{r.standardQty.gt(0) ? fmtNum(r.standardAmount, 2, 'INR') : '—'}</td>
@@ -481,7 +531,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                 </tr>
               );
             })}
-            {!poRows.length && <tr><td colSpan={(enhanced ? 24 + migoCols.length : 22)} className="px-3 py-6 text-center text-muted">{allPo.length ? 'Nothing matches the filter.' : 'SAP returned no purchase order freight lines for these components in the date range.'}</td></tr>}
+            {!poRows.length && <tr><td colSpan={(enhanced ? 29 + migoCols.length : 22)} className="px-3 py-6 text-center text-muted">{allPo.length ? 'Nothing matches the filter.' : 'SAP returned no purchase order freight lines for these components in the date range.'}</td></tr>}
           </tbody>
         </table>
       </div>

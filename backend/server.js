@@ -90,6 +90,8 @@ try {
 apiRouter.use('/me/notifications', require('./notifications').router);
 // Daily cost watch (Costing Cockpit): rides the existing nginx /api/me rule; see costWatch.js.
 apiRouter.use('/me/cost-watch', require('./costWatch'));
+// Freight MIS mail (Costing Cockpit > Freight analysis > MIS): sent only when the person presses Send; see freightMis.js.
+apiRouter.use('/me/freight-mis', require('./freightMis'));
 // Costing Cockpit AI proxy (Groq / Groq, key on the server); rides /api/me. See cockpitAi.js.
 apiRouter.use('/me/cockpit-ai', require('./cockpitAi'));
 // Cascade Pricing -> SAP ZMM_CASCADE_SRV (server side; the app is static). Rides /api/me; see cascadePricing.js.
