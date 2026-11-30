@@ -97,7 +97,7 @@ export default function DashboardScreen() {
           <button type="button" className="btn btn-ghost btn-sm" onClick={loadList}><IconRefresh size={14} /> Refresh</button>
         </div>
         {scope?.message && <p className="muted dd-lead">{scope.message}</p>}
-        <div className="dd-ctrl">
+        <form className="dd-filters tdx-panel" onSubmit={submit}>
           <label>Application
             <select value={apps[0] ?? ''} onChange={(e) => { setPage(1); setApps(e.target.value ? [e.target.value] : []); }}>
               <option value="">All apps</option>
@@ -107,20 +107,9 @@ export default function DashboardScreen() {
             </select>
           </label>
           <label>Created from<input type="date" value={win.from} disabled={win.all} max={win.to} onChange={(e) => { setPage(1); setWin((o) => ({ ...o, from: e.target.value })); }} /></label>
-          <label>to<input type="date" value={win.to} disabled={win.all} min={win.from} onChange={(e) => { setPage(1); setWin((o) => ({ ...o, to: e.target.value })); }} /></label>
+          <label>Created to<input type="date" value={win.to} disabled={win.all} min={win.from} onChange={(e) => { setPage(1); setWin((o) => ({ ...o, to: e.target.value })); }} /></label>
           <label className="dd-check"><input type="checkbox" checked={win.all} onChange={(e) => { setPage(1); setWin((o) => ({ ...o, all: e.target.checked })); }} /> All dates</label>
-        </div>
-      </section>
 
-      <section className="card card-flush" ref={listRef} id="dd-list">
-        <div className="card-bar">
-          <div className="block-head"><span className="block-icon"><IconSearch size={16} /></span><h3>Requests</h3>{data && <span className="count-chip">{total}</span>}</div>
-          <div className="dd-actions">
-            {data && data.rows.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportRowsCsv(data.rows, statusLabel)}><IconFile size={14} /> Export page (CSV)</button>}
-          </div>
-        </div>
-
-        <form className="dd-filters" onSubmit={submit}>
           <label>T-ID<input inputMode="numeric" value={form.transId} onChange={(e) => setF('transId', e.target.value)} placeholder="e.g. 26713" /></label>
           {scope?.admin !== false && <label>Initiator<input value={form.user} onChange={(e) => setF('user', e.target.value)} placeholder="User or e-mail" disabled={scope?.restricted} /></label>}
           <label>Status
@@ -145,6 +134,16 @@ export default function DashboardScreen() {
             <button type="button" className="btn btn-ghost btn-sm" onClick={reset}>Clear</button>
           </div>
         </form>
+      </section>
+
+      <section className="card card-flush" ref={listRef} id="dd-list">
+        <div className="card-bar">
+          <div className="block-head"><span className="block-icon"><IconSearch size={16} /></span><h3>Requests</h3>{data && <span className="count-chip">{total}</span>}</div>
+          <div className="dd-actions">
+            {data && data.rows.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportRowsCsv(data.rows, statusLabel)}><IconFile size={14} /> Export page (CSV)</button>}
+          </div>
+        </div>
+
 
         {state === 'loading' && !data && <LoadingState />}
         {state === 'error' && <ErrorState message={err} onRetry={loadList} />}
