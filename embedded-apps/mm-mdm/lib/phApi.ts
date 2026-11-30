@@ -153,6 +153,7 @@ export const fetchCrsVerticals = () => get<CrsVertical[]>('/crs/verticals');
 export const fetchCrsValues = (level: 1 | 2 | 3, prod = '', group = '') =>
   get<CrsValueRow[]>(`/crs/values?level=${level}${prod ? `&prod=${encodeURIComponent(prod)}` : ''}${group ? `&group=${encodeURIComponent(group)}` : ''}`);
 export const fetchCrsRequests = (top = 20) => get<CrsRequest[]>(`/crs/requests?top=${top}`);
+export const fetchCrsRequest = (id: string) => get<CrsRequest>(`/crs/requests/${encodeURIComponent(id)}`);
 export const fetchCrsTasks = () => get<CrsTask[]>('/crs/tasks');
 export const crsValidate = (fields: CrsFields, mode: 'I' | 'A' = 'I') =>
   request<{ ok: boolean; message: string; request: CrsRequest }>('POST', '/crs/validate', { mode, ...fields });

@@ -151,7 +151,8 @@ CLASS zcl_mdm_crs_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
       EXPORTING ev_wi_id       TYPE swr_struct-workitemid
                 ev_init_mail   TYPE string
                 et_mail_ids    TYPE /inowits/m_mail_id_tt
-                et_message     TYPE /inowits/wf_msg_tt.
+                et_message     TYPE /inowits/wf_msg_tt
+      RAISING   zcx_mdm_ph.
 ENDCLASS.
 
 
@@ -267,9 +268,10 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
 
   METHOD get_inbox.
     DATA lt_worklist TYPE STANDARD TABLE OF swr_wihdr.
+    DATA(lv_actor) = zcl_mdm_ph_core=>acting_user( ).
     CALL FUNCTION 'SAP_WAPI_CREATE_WORKLIST'
       EXPORTING
-        user     = sy-uname
+        user     = lv_actor
       TABLES
         worklist = lt_worklist
       EXCEPTIONS
@@ -469,7 +471,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
 
 
   METHOD start_workflow.
-    DATA(lv_text) = |{ c_text_prefix } from { sy-uname } with ref to Transcation ID { |{ iv_trans ALPHA = OUT }| }|.
+    DATA(lv_text) = |{ c_text_prefix } from { zcl_mdm_ph_core=>acting_user( ) } with ref to Transcation ID { |{ iv_trans ALPHA = OUT }| }|.
     DATA(lv_field) = CONV /inowits/wf_gen_field( '' ).
     DATA lv_assign TYPE char1.
     DATA lv_next TYPE char1.
@@ -479,12 +481,14 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
         /inowits/cl_wf=>start(
           EXPORTING iv_app_id = c_app_id iv_gen_type = CONV #( is_request-bus_vert )
                     iv_gen_field = lv_field iv_trans_id = iv_trans iv_workitem_text = lv_text
+                    iv_uname = zcl_mdm_ph_core=>acting_user( )
                     iv_simulate = 'X' assign_costcenter = lv_assign
           IMPORTING ev_workitem_id = ev_wi_id et_message = et_message ).
       ELSE.
         /inowits/cl_wf=>start(
           EXPORTING iv_app_id = c_app_id iv_gen_type = CONV #( is_request-bus_vert )
                     iv_gen_field = lv_field iv_trans_id = iv_trans iv_workitem_text = lv_text
+                    iv_uname = zcl_mdm_ph_core=>acting_user( )
                     assign_costcenter = lv_assign
           IMPORTING ev_workitem_id = ev_wi_id et_message = et_message
                     ev_initiator_mail_id = ev_init_mail et_mail_id = et_mail_ids
@@ -545,7 +549,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
       zskusize = cs_request-sku_size meins = cs_request-unit
       fl_name = cs_request-fl_name fl_type = cs_request-fl_type
       initiator_ind = 'X'
-      erdat = sy-datum ernam = sy-uname ertim = sy-timlo ).
+      erdat = sy-datum ernam = zcl_mdm_ph_core=>acting_user( ) ertim = sy-timlo ).
     MODIFY zmdm_cr_create FROM ls_row.
     IF sy-subrc <> 0.
       ROLLBACK WORK.
@@ -568,7 +572,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
     CLEAR cs_request-fl_data.
     cs_request-transaction_id = lv_trans.
     cs_request-wi_id = lv_wi.
-    cs_request-initiator = sy-uname.
+    cs_request-initiator = zcl_mdm_ph_core=>acting_user( ).
     cs_request-created_on = sy-datum.
     cs_request-created_at = sy-timlo.
     cs_request-step = 'A'.
@@ -578,9 +582,10 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
 
   METHOD read_work_item.
     DATA lt_worklist TYPE STANDARD TABLE OF swr_wihdr.
+    DATA(lv_actor) = zcl_mdm_ph_core=>acting_user( ).
     CALL FUNCTION 'SAP_WAPI_CREATE_WORKLIST'
       EXPORTING
-        user     = sy-uname
+        user     = lv_actor
       TABLES
         worklist = lt_worklist
       EXCEPTIONS
@@ -690,7 +695,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
         DATA(lv_trans_c) = |{ ls_cr-transaction_id ALPHA = OUT }|.
         /inowits/cl_wf=>complete(
           EXPORTING iv_workitem_id = iv_wi_id
-                    iv_workitem_text = |{ c_text_prefix } from { sy-uname } with ref to Transcation ID { lv_trans_c }|
+                    iv_workitem_text = |{ c_text_prefix } from { zcl_mdm_ph_core=>acting_user( ) } with ref to Transcation ID { lv_trans_c }|
           IMPORTING et_message = lt_msg ev_initiator_mail_id = lv_init_mail
                     et_mail_id = lt_mail_ids ev_is_next_lvl = lv_next_lvl ).
         IF line_exists( lt_msg[ msg_type = 'E' ] ).

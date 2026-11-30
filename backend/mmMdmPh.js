@@ -277,6 +277,15 @@ router.get('/crs/requests', handle('crs-requests', async (req) => {
     return (await sapGet(req.caller, 'CrsRequestSet', f, topOf(req.query.top, 100) || 50)).map(mapCrsRequest);
 }));
 
+router.get('/crs/requests/:id', handle('crs-request-one', async (req) => {
+    const id = String(req.params.id || '').replace(/^0+/, '');
+    if (!/^\d{1,20}$/.test(id)) throw new SapError('The request number is not valid.', 400);
+    const rows = (await sapGet(req.caller, 'CrsRequestSet', [`TransactionId eq ${q(id)}`], 5)).map(mapCrsRequest);
+    const r = rows.find((x) => String(x.transactionId || '').replace(/^0+/, '') === id);
+    if (!r) throw new SapError(`Request ${id} was not found or is not visible to you.`, 404);
+    return r;
+}));
+
 router.get('/crs/tasks', handle('crs-tasks', async (req) => (await sapGet(req.caller, 'CrsWorkItemSet')).map(mapCrsTask)));
 
 router.post('/crs/validate', handle('crs-validate', async (req) => {

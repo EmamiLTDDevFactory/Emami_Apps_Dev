@@ -25,7 +25,7 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
         mode          TYPE c LENGTH 1,
         text          TYPE c LENGTH 255,
         status        TYPE c LENGTH 10,
-        initiator     TYPE c LENGTH 12,
+        initiator     TYPE c LENGTH 80,
         createdon     TYPE c LENGTH 14,
       END OF ts_crsworkitem,
       BEGIN OF ts_crsrequest,
@@ -45,7 +45,7 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
         fltype        TYPE c LENGTH 128,
         fldata        TYPE xstring,
         step          TYPE c LENGTH 1,
-        initiator     TYPE c LENGTH 12,
+        initiator     TYPE c LENGTH 80,
         createdon     TYPE c LENGTH 8,
         createdat     TYPE c LENGTH 6,
         message       TYPE c LENGTH 255,
@@ -126,7 +126,7 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
     prop( io_type = lo_t iv_name = 'Mode' iv_len = 1 ).
     prop( io_type = lo_t iv_name = 'Text' iv_len = 255 ).
     prop( io_type = lo_t iv_name = 'Status' iv_len = 10 ).
-    prop( io_type = lo_t iv_name = 'Initiator' iv_len = 12 ).
+    prop( io_type = lo_t iv_name = 'Initiator' iv_len = 80 ).
     prop( io_type = lo_t iv_name = 'CreatedOn' iv_len = 14 ).
 
     lo_t = entity( iv_name = 'CrsRequest' iv_set = 'CrsRequestSet' iv_struct = 'TS_CRSREQUEST' iv_create = abap_true ).
@@ -146,7 +146,7 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
     prop( io_type = lo_t iv_name = 'FlType' iv_len = 128 ).
     prop( io_type = lo_t iv_name = 'FlData' iv_bin = abap_true ).
     prop( io_type = lo_t iv_name = 'Step' iv_len = 1 ).
-    prop( io_type = lo_t iv_name = 'Initiator' iv_len = 12 ).
+    prop( io_type = lo_t iv_name = 'Initiator' iv_len = 80 ).
     prop( io_type = lo_t iv_name = 'CreatedOn' iv_len = 8 ).
     prop( io_type = lo_t iv_name = 'CreatedAt' iv_len = 6 ).
     prop( io_type = lo_t iv_name = 'Message' iv_len = 255 ).

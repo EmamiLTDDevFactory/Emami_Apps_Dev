@@ -31,7 +31,7 @@ export const uwlAll = (q: UwlQuery) => call<UwlPage>('all', { ...q });
 export const uwlMeta = () => call<UwlMeta>('meta');
 
 /** Apps whose requests open in this application (route requestHref); every other app lives in the legacy Web Dynpro apps */
-export const OPENS_HERE = new Set(['MC', 'MX', 'ME', 'PH']);
+export const OPENS_HERE = new Set(['MC', 'MX', 'ME', 'PH', 'CR']);
 
 export const SLA_HINT = 'Age in calendar days since the work item was created, compared with the SLA of the app family from /INOWITS/WF_SLA '
   + '(reviewer 4 days, approver 6). SAP does not store on the work item whether it is a review or an approval step, so the larger value (approver) is used: '

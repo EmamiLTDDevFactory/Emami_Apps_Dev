@@ -340,7 +340,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
         TRY.
             LOOP AT zcl_mdm_crs_core=>get_inbox( ) ASSIGNING FIELD-SYMBOL(<w>).
               APPEND VALUE #( wiid = <w>-wi_id transactionid = <w>-transaction_id mode = <w>-mode text = <w>-text
-                              status = <w>-status initiator = <w>-initiator createdon = |{ <w>-created_on }| ) TO lt_wi.
+                              status = <w>-status initiator = zcl_mdm_ph_core=>mail_of( <w>-initiator ) createdon = |{ <w>-created_on }| ) TO lt_wi.
             ENDLOOP.
           CATCH zcx_mdm_ph INTO DATA(lx_w).
             raise_busi( lx_w ).
@@ -461,7 +461,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       skugrp = is_req-sku_grp skugrpdesc = is_req-sku_grp_desc
       busvert = is_req-bus_vert skusize = COND #( WHEN is_req-sku_size IS NOT INITIAL THEN |{ is_req-sku_size }| ) unit = is_req-unit
       comments = is_req-comments flname = is_req-fl_name fltype = is_req-fl_type
-      step = is_req-step initiator = is_req-initiator
+      step = is_req-step initiator = zcl_mdm_ph_core=>mail_of( is_req-initiator )
       createdon = |{ is_req-created_on }| createdat = |{ is_req-created_at }|
       message = is_req-message ).
   ENDMETHOD.
