@@ -65,7 +65,9 @@ async function renderPageJpegsAtAllQualities(pdfjsLib: any, bytes: Uint8Array, s
   // pdf.js transfers (not copies) this buffer to its worker, detaching it afterward — the caller
   // loops over multiple scales reusing the same `bytes`, so each call needs its own fresh copy or
   // every call after the first throws "ArrayBuffer is detached".
-  const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+  // isEvalSupported: false is pdf.js's own mitigation for CVE-2024-4367 (code execution via a
+  // crafted font) on 3.x, which can't move to the fixed 4.x line without a larger migration.
+  const pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
   const pages: RenderedPage[] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);

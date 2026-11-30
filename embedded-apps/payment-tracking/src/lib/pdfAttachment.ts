@@ -78,7 +78,9 @@ const RENDER_SCALES = [1.5, 1.0, 0.75, 0.5];
 const JPEG_QUALITIES = [0.7, 0.5, 0.35, 0.2];
 
 async function renderPageCanvases(pdfjsLib: any, bytes: Uint8Array, scale: number): Promise<HTMLCanvasElement[]> {
-  const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+  // isEvalSupported: false is pdf.js's own mitigation for CVE-2024-4367 (code execution via a
+  // crafted font) on 3.x, which can't move to the fixed 4.x line without a larger migration.
+  const pdf = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
   const canvases: HTMLCanvasElement[] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
