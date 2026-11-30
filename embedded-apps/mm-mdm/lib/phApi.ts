@@ -156,7 +156,7 @@ export const fetchCrsRequests = (top = 20) => get<CrsRequest[]>(`/crs/requests?t
 export const fetchCrsTasks = () => get<CrsTask[]>('/crs/tasks');
 export const crsValidate = (fields: CrsFields, mode: 'I' | 'A' = 'I') =>
   request<{ ok: boolean; message: string; request: CrsRequest }>('POST', '/crs/validate', { mode, ...fields });
-export const crsInitiate = (fields: CrsFields & { flName: string; flType: string; flData: string }) =>
+export const crsInitiate = (fields: CrsFields & { flName: string; flType: string }) =>
   request<CrsRequest>('POST', '/crs/requests', fields);
 export const crsApprove = (wiId: string, extra: { skuSize?: string; unit?: string; comments?: string } = {}) =>
   request<CrsRequest>('POST', '/crs/approve', { wiId, ...extra });

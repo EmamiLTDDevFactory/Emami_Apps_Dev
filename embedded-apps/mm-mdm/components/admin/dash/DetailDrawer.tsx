@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChangeLog, Detail, STATUS_CLS, dashChangeItems, dashChanges, dashDetail, fmtAge, fmtDur, fmtTs, levelLabel } from '@/lib/admin/dashApi';
-import { PhRequest, fetchRequest } from '@/lib/phApi';
+import { CrsRequest, PhRequest, fetchCrsRequests, fetchRequest } from '@/lib/phApi';
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../../ui';
 import { IconCheck, IconClock, IconRefresh, IconX } from '../../icons';
@@ -19,6 +19,7 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
   const [tab, setTab] = useState<'steps' | 'log'>('steps');
   const closeRef = useRef<HTMLButtonElement>(null);
   const [ph, setPh] = useState<PhRequest | null>(null);
+  const [crs, setCrs] = useState<CrsRequest | null>(null);
 
   const load = useCallback(() => {
     setState('loading');
@@ -27,7 +28,11 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
   useEffect(() => { load(); setTab('steps'); }, [load]);
   useEffect(() => { closeRef.current?.focus(); }, []);
   useEffect(() => {
-    setPh(null);
+    setPh(null); setCrs(null);
+    if (d?.request.appId === 'CR') {
+      const key = transId.replace(/^0+/, '');
+      fetchCrsRequests(100).then((l) => setCrs(l.find((x) => x.transactionId.replace(/^0+/, '') === key) ?? null)).catch(() => setCrs(null));
+    }
     if (d?.request.appId === 'PH') fetchRequest(transId).then(setPh).catch(() => setPh(null));
   }, [d, transId]);
   useEffect(() => {
@@ -64,6 +69,15 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
                 <div><dt>Duplicate flag</dt><dd>{r.duplicate ? 'Yes' : 'No'}</dd></div>
               </dl>
 
+              {r.appId === 'CR' && crs && (
+                <dl className="kv">
+                  <div><dt>CRS product</dt><dd>{crs.crsProd} {crs.crsProdDesc}</dd></div>
+                  <div><dt>CRS group</dt><dd>{crs.prdGrp} {crs.prdGrpDesc}</dd></div>
+                  <div><dt>CRS SKU group</dt><dd>{crs.skuGrp} {crs.skuGrpDesc}</dd></div>
+                  <div><dt>Document attached</dt><dd>{crs.flName ? <>{crs.flName} <span className="muted">· {crs.flType}</span></> : '—'}</dd></div>
+                  {crs.comments && <div><dt>Comments</dt><dd>{crs.comments}</dd></div>}
+                </dl>
+              )}
               {r.appId === 'PH' && ph && ph.scheme && <PhStructure ph={ph} />}
               {r.appId === 'PH' && ph && !ph.scheme && (
                 <PhFilled ph={ph} />

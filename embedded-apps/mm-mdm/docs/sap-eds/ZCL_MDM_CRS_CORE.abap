@@ -443,8 +443,8 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
       ENDIF.
     ENDIF.
 
-    " the initiator must attach the supporting document
-    IF iv_mode = c_mode_initiate AND ( cs_request-fl_name IS INITIAL OR cs_request-fl_data IS INITIAL ).
+    " the initiator must attach the supporting document; only its name and mime type are kept (no content)
+    IF iv_mode = c_mode_initiate AND cs_request-fl_name IS INITIAL.
       add_msg( EXPORTING iv_text = 'Please upload file to proceed' iv_field = 'FlName' CHANGING ct_return = lt_return ).
     ENDIF.
 
@@ -513,16 +513,8 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
     validate( EXPORTING iv_mode = c_mode_initiate CHANGING cs_request = cs_request ).
     check_authority( iv_prod = cs_request-crs_prod iv_group = cs_request-prd_grp ).
 
-    " the file goes to the same application server directory as before
-    DATA(lv_path) = file_path( cs_request-fl_name ).
-    OPEN DATASET lv_path FOR OUTPUT IN BINARY MODE.
-    IF sy-subrc <> 0.
-      RAISE EXCEPTION TYPE zcx_mdm_ph
-        EXPORTING
-          it_return = VALUE #( ( type = 'E' message = |The attachment could not be stored on the server ({ lv_path })| ) ).
-    ENDIF.
-    TRANSFER cs_request-fl_data TO lv_path.
-    CLOSE DATASET lv_path.
+    " the document itself is not stored: FL_NAME / FL_TYPE (name and mime type) go to ZMDM_CR_CREATE with the request
+    CLEAR cs_request-fl_data.
 
     CALL FUNCTION '/INOWITS/M_TRANSID_GENERATE'
       EXPORTING

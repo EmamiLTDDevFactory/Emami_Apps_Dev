@@ -1,4 +1,4 @@
-import { SVGProps } from 'react';
+import { SVGProps, type JSX } from 'react';
 
 /** Small line icon set (24 grid, 1.8 stroke). Decorative by default. */
 type P = SVGProps<SVGSVGElement> & { size?: number };

@@ -22,7 +22,6 @@ import { ValueHelpDialog } from '../ValueHelp';
 import { IconCheck, IconFile, IconRefresh, IconTrash, IconUpload } from '../icons';
 
 const DESC_MAX = 40;
-const MAX_FILE = 3 * 1024 * 1024;
 
 interface Lvl { code: string; text: string }
 const none = (): Lvl => ({ code: '', text: '' });
@@ -35,13 +34,6 @@ function sapAgo(d: string, t: string): string {
 }
 
 const fmtSize = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`);
-
-function toBase64(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
-}
 
 interface RowProps {
   id: string; label: string; tech: string;
@@ -218,8 +210,7 @@ export default function CrsLive() {
   async function pickFile(list: FileList | null) {
     const f = list?.[0];
     if (!f) return;
-    if (f.size > MAX_FILE) { notify('error', `The file is larger than ${fmtSize(MAX_FILE)}`); return; }
-    setFile({ name: f.name, type: f.type || 'application/octet-stream', size: f.size, data: toBase64(await f.arrayBuffer()) });
+    setFile({ name: f.name, type: f.type || 'application/octet-stream', size: f.size, data: '' }); // only name and type are sent
   }
 
   function reset() {
@@ -233,7 +224,7 @@ export default function CrsLive() {
     setBusy(true);
     try {
       await crsValidate(fields(), 'I');
-      const res = await crsInitiate({ ...fields(), flName: file!.name, flType: file!.type, flData: file!.data });
+      const res = await crsInitiate({ ...fields(), flName: file!.name, flType: file!.type || 'application/octet-stream' });
       setDone(res);
       notify('success', res.message || 'CRS request raised');
       reset();
@@ -319,7 +310,7 @@ export default function CrsLive() {
               <span className="su-drop-icon" aria-hidden><IconUpload size={20} /></span>
               <span><strong>Drop the file here</strong> or{' '}
                 <button type="button" className="su-link su-link-btn" onClick={() => fileRef.current?.click()}>browse</button></span>
-              <small className="muted">One file, up to {fmtSize(MAX_FILE)}</small>
+              <small className="muted">One document (only its name and type are kept in SAP)</small>
               <input ref={fileRef} type="file" hidden onChange={(e) => { pickFile(e.target.files); e.target.value = ''; }} />
             </div>
             {err('file') && <small className="err su-msg">{err('file')}</small>}
@@ -366,6 +357,7 @@ export default function CrsLive() {
                     <span className="mono su-recent-code">{t.transactionId.replace(/^0+/, '')}</span>
                     <span className="su-recent-text">{r ? `${r.crsProdDesc} › ${r.prdGrpDesc} › ${r.skuGrpDesc}` : t.text}</span>
                     <small className="muted">{t.initiator}{r ? ` · ${sapAgo(r.createdOn, r.createdAt)}` : ''}</small>
+                    {r?.flName && <small className="muted"><IconFile size={12} /> {r.flName} · {r.flType}</small>}
                     <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8, marginTop: 6 }}>
                       <button type="button" className="btn btn-primary btn-sm" disabled={acting === t.wiId} onClick={() => act('approve', t)}>Approve</button>
                       <button type="button" className="btn btn-ghost btn-sm btn-danger-ghost" disabled={acting === t.wiId} onClick={() => act('reject', t)}>Reject</button>
@@ -385,6 +377,7 @@ export default function CrsLive() {
                 <li key={r.transactionId}>
                   <span className="mono su-recent-code">{r.transactionId.replace(/^0+/, '')}</span>
                   <span className="su-recent-text">{r.crsProdDesc} › {r.prdGrpDesc} › {r.skuGrpDesc}</span>
+                  {r.flName && <small className="muted"><IconFile size={12} /> {r.flName} · {r.flType}</small>}
                   <small className="muted">{r.step === 'C' ? `Created ${r.crsProd}/${r.prdGrp}/${r.skuGrp}` : 'Waiting for approval'} · {r.initiator} · {sapAgo(r.createdOn, r.createdAt)}</small>
                 </li>
               ))}
