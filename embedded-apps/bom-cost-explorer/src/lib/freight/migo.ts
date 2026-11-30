@@ -159,3 +159,14 @@ export function lineMigoText(docs: MigoDoc[] | undefined, migo: Map<string, Migo
   }
   return vals.join(', ');
 }
+
+/** One MIGO field of a PO line as a list: the distinct values of its goods-receipt documents, in document order (for a compact "first +n" cell). */
+export function lineMigoValues(docs: MigoDoc[] | undefined, migo: Map<string, MigoRow>, col: MigoCol): string[] {
+  const vals: string[] = [];
+  for (const d of docs ?? []) {
+    const r = migo.get(migoKey(d.doc, d.year));
+    const v = r ? col.text(r) : '';
+    if (v && !vals.includes(v)) vals.push(v);
+  }
+  return vals;
+}

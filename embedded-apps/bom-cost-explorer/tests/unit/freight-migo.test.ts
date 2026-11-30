@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIGO_CHUNK, MIGO_COLS, grDocsByLine, lineMigoText, migoDocs, migoExportCols, migoFilter, migoKey, poLineKey, usedMigoCols, type MigoRow } from '../../src/lib/freight/migo';
+import { MIGO_CHUNK, MIGO_COLS, grDocsByLine, lineMigoText, lineMigoValues, migoDocs, migoExportCols, migoFilter, migoKey, poLineKey, usedMigoCols, type MigoRow } from '../../src/lib/freight/migo';
 import { breakupSheet, poLineBreakup } from '../../src/lib/freight/poBreakup';
 import type { FreightRow } from '../../src/lib/sap/fields';
 
@@ -66,5 +66,13 @@ describe('MIGO details of goods-receipt documents', () => {
     expect(lineMigoText(m.get(k), migo, col('truck'))).toBe('KA25MC7335');
     expect(lineMigoText(m.get(k), migo, col('lr'))).toBe('LR1, LR2');
     expect(lineMigoText(undefined, migo, col('lr'))).toBe('');
+  });
+
+  it('PO line view: a field with several values gives them as a list (first shown, the rest as +n)', () => {
+    const docs = [{ doc: '1', year: '2024' }, { doc: '2', year: '2024' }, { doc: '3', year: '2024' }];
+    const migo = new Map([[migoKey('1', '2024'), row({ Gtno: 'G1' })], [migoKey('2', '2024'), row({ Gtno: 'G2' })], [migoKey('3', '2024'), row({ Gtno: 'G1' })]]);
+    const gate = MIGO_COLS.find((c) => c.key === 'gate')!;
+    expect(lineMigoValues(docs, migo, gate)).toEqual(['G1', 'G2']);
+    expect(lineMigoValues(undefined, migo, gate)).toEqual([]);
   });
 });

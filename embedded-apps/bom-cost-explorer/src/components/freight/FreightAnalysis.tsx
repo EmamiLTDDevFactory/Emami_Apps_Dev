@@ -28,7 +28,7 @@ import {
 } from '@/lib/freight/analysis';
 import { loadStore, relativeOffsets, removeVariant, saveStore, setDefaultVariant, upsertVariant, variantDates, type FreightVariant, type VariantStore, EMPTY_STORE } from '@/lib/freight/variants';
 import type { PoLineKey } from '@/lib/freight/poBreakup';
-import { fetchMigoMany, grDocsByLine, lineMigoText, migoKey, poLineKey, usedMigoCols, type MigoRow } from '@/lib/freight/migo';
+import { fetchMigoMany, grDocsByLine, lineMigoText, lineMigoValues, migoKey, poLineKey, usedMigoCols, type MigoRow } from '@/lib/freight/migo';
 import { DEFAULT_FREIGHT_DAYS, parsePurchOrgs, defaultInclFrt, freightDaysValue, fetchFreightAnalysis, selectionProblem, type AnalysisData, type AnalysisInput } from '@/lib/freight/analysisFetch';
 
 // compact grid: tight padding, one line per row, header stays on top while the table scrolls
@@ -36,6 +36,8 @@ const th = 'sticky top-0 z-10 whitespace-nowrap bg-sunken px-2 py-1.5 text-left 
 const thN = `${th} text-right`;
 const td = 'whitespace-nowrap px-2 py-1 align-middle';
 const tdN = `${td} num whitespace-nowrap text-right`;
+/** "+n" after the first value of a cell that holds several (the full list is in the cell's tooltip) */
+const More = ({ n }: { n: number }) => (n > 0 ? <span className="ml-1 rounded bg-sunken px-1 font-sans text-[10px] font-bold text-muted">+{n}</span> : null);
 const inr = (v: Parameters<typeof fmtNum>[0]) => fmtNum(v, 4, 'INR');
 const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return toDay(d); };
 
@@ -462,8 +464,8 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                   <td className={cx(td, 'font-mono')}>{r.reference || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.companyCode || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.purchOrg || '—'}</td>
-                  {enhanced && <td className={cx(td, 'whitespace-nowrap font-mono')}>{(docsOf(r) ?? []).map((d, i) => <span key={`${d.doc}|${d.year}`}>{i > 0 && ', '}{d.doc}<span className="text-2xs text-muted"> {d.year}</span></span>)}{!docsOf(r)?.length && '—'}</td>}
-                  {enhanced && migoCols.map((c) => { const v = lineMigoText(docsOf(r), migo, c); return <td key={c.key} className={cx(c.num ? tdN : td, c.key === 'rem' && 'max-w-[16rem] truncate')} title={c.key === 'rem' && v ? v : undefined}>{v || '—'}</td>; })}
+                  {enhanced && (() => { const ds = docsOf(r) ?? []; return <td className={cx(td, 'font-mono')} title={ds.length > 1 ? ds.map((d) => `${d.doc}/${d.year}`).join('\n') : undefined}>{ds.length ? <>{ds[0].doc}<span className="text-2xs text-muted"> {ds[0].year}</span><More n={ds.length - 1} /></> : '—'}</td>; })()}
+                  {enhanced && migoCols.map((c) => { const vs = lineMigoValues(docsOf(r), migo, c); return <td key={c.key} className={cx(c.num ? tdN : td, 'max-w-[10rem] truncate')} title={vs.length > 1 || (vs[0]?.length ?? 0) > 18 ? vs.join('\n') : undefined}>{vs.length ? <>{vs[0]}<More n={vs.length - 1} /></> : '—'}</td>; })}
                   <td className={tdN}>{r.standardQty.gt(0) ? <>{fmtNum(r.standardQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
                   <td className={cx(tdN, 'font-semibold')}>{r.standardQty.gt(0) ? fmtNum(r.standardAmount, 2, 'INR') : '—'}</td>
                   <td className={tdN}>{r.actualQty.gt(0) ? <>{fmtNum(r.actualQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
