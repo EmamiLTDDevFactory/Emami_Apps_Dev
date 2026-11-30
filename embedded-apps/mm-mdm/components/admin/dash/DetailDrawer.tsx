@@ -258,26 +258,44 @@ function PhFilled({ ph }: { ph: PhRequest }) {
   );
 }
 
-/** CRS request as created: levels, who raised it and when, the attached document (name and mime type only) */
+/** File type label of a mime type (SAP keeps the name and type only, so this is a type card, not a content preview) */
+export const mimeLabel = (m: string): string => {
+  const t = (m || '').toLowerCase();
+  if (t.includes('pdf')) return 'PDF';
+  if (t.startsWith('image/')) return 'Image';
+  if (t.includes('sheet') || t.includes('excel') || t.includes('csv')) return 'Spreadsheet';
+  if (t.includes('word') || t.includes('document')) return 'Document';
+  if (t.includes('presentation') || t.includes('powerpoint')) return 'Presentation';
+  if (t.startsWith('text/')) return 'Text';
+  return 'File';
+};
+
+/** CRS request as created: only the levels that were filled, who raised it and when, the attached document (name and mime type only) */
 function CrsFilled({ crs }: { crs: CrsRequest }) {
   const day = (v: string) => (/^\d{8}$/.test(v) ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}` : v);
-  const rows: [string, string, string][] = [['CRS product', crs.crsProd, crs.crsProdDesc], ['CRS group', crs.prdGrp, crs.prdGrpDesc], ['CRS SKU group', crs.skuGrp, crs.skuGrpDesc]];
+  const levels = ([['CRS product', crs.crsProd, crs.crsProdDesc], ['CRS group', crs.prdGrp, crs.prdGrpDesc], ['CRS SKU group', crs.skuGrp, crs.skuGrpDesc]] as [string, string, string][])
+    .filter(([, c, d]) => c || d);
   return (
     <>
-      <div className="table-wrap">
-        <table className="table">
-          <caption className="muted" style={{ textAlign: 'left' }}>Created details</caption>
-          <thead><tr><th>Level</th><th>Code</th><th>Description</th></tr></thead>
-          <tbody>{rows.map(([n, c, d]) => <tr key={n}><td>{n}</td><td className="mono">{c || <span className="muted">generated after approval</span>}</td><td>{d || '—'}</td></tr>)}</tbody>
-        </table>
-      </div>
+      <h4 className="dd-sub">Created details</h4>
       <dl className="kv">
+        {levels.map(([n, c, d]) => (
+          <div key={n}><dt>{n}</dt><dd>{c ? <span className="mono">{c}</span> : <span className="muted">code after approval</span>}{d ? <> · {d}</> : null}</dd></div>
+        ))}
         <div><dt>Raised by</dt><dd>{crs.initiator}{crs.createdOn ? ` · ${day(crs.createdOn)}${crs.createdAt ? ` ${crs.createdAt.slice(0, 2)}:${crs.createdAt.slice(2, 4)}` : ''}` : ''}</dd></div>
         <div><dt>Business vertical</dt><dd>{crs.busVert || '—'}</dd></div>
         <div><dt>SKU size</dt><dd>{crs.skuSize && Number(crs.skuSize) > 0 ? `${Number(crs.skuSize)} ${crs.unit}` : '—'}</dd></div>
         <div><dt>Comments</dt><dd>{crs.comments || '—'}</dd></div>
-        <div><dt>Attachment</dt><dd>{crs.flName ? <>{crs.flName} <span className="muted">· {crs.flType}</span></> : <span className="muted">None</span>}</dd></div>
       </dl>
+      <h4 className="dd-sub">Attachment</h4>
+      {crs.flName ? (
+        <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12 }}>
+          <span aria-hidden style={{ display: 'grid', placeItems: 'center', width: 44, height: 52, borderRadius: 6, border: '1px solid currentColor', fontWeight: 700, fontSize: 11 }}>
+            {mimeLabel(crs.flType)}
+          </span>
+          <span><strong>{crs.flName}</strong><br /><small className="muted">{crs.flType} · only the name and type are kept in SAP, the content is not stored</small></span>
+        </div>
+      ) : <p className="muted">None</p>}
     </>
   );
 }

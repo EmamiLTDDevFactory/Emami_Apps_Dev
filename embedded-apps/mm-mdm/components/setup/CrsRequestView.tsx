@@ -58,6 +58,7 @@ export default function CrsRequestView({ transId }: { transId: string }) {
   const rows: [string, string, string][] = [
     ['CRS product', req.crsProd, req.crsProdDesc], ['CRS group', req.prdGrp, req.prdGrpDesc], ['CRS SKU group', req.skuGrp, req.skuGrpDesc],
   ];
+  const shown = rows.filter(([, c, d]) => c || d); // only the levels this request has
   return (
     <>
       <section className="card">
@@ -73,7 +74,7 @@ export default function CrsRequestView({ transId }: { transId: string }) {
           <table className="table">
             <thead><tr><th>Level</th><th>Code</th><th>Description</th></tr></thead>
             <tbody>
-              {rows.map(([n, c, d]) => (
+              {shown.map(([n, c, d]) => (
                 <tr key={n}><td>{n}</td><td className="mono">{c || <span className="muted">generated after approval</span>}</td><td>{d || '-'}</td></tr>
               ))}
             </tbody>
