@@ -98,6 +98,7 @@ export const fetchRequests = (opts: { initiator?: string; step?: string; top?: n
   const q = Object.entries(opts).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
   return get<PhRequest[]>(`/requests${q ? `?${q}` : ''}`);
 };
+export const fetchRequest = (id: string) => get<PhRequest>(`/requests/${encodeURIComponent(id)}`);
 export const fetchTasks = () => get<PhTask[]>('/tasks');
 
 /* ------------------------------------------------------------------ */

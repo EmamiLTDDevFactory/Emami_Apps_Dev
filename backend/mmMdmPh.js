@@ -178,6 +178,16 @@ router.get('/requests', handle('requests', async (req) => {
     return (await sapGet(req.caller, 'RequestSet', f, topOf(req.query.top, 100) || 50)).map(mapRequest);
 }));
 
+/** one request by transaction id (the approver opens it from the Work Inbox) */
+router.get('/requests/:id', handle('request-one', async (req) => {
+    const id = String(req.params.id || '').replace(/^0+/, '');
+    if (!/^\d{1,20}$/.test(id)) throw new SapError('The request number is not valid.', 400);
+    const rows = (await sapGet(req.caller, 'RequestSet', [], 500)).map(mapRequest);
+    const r = rows.find((x) => String(x.transactionId || '').replace(/^0+/, '') === id);
+    if (!r) throw new SapError(`Request ${id} was not found or is not visible to you.`, 404);
+    return r;
+}));
+
 router.get('/tasks', handle('tasks', async (req) => (await sapGet(req.caller, 'WorkItemSet')).map(mapTask)));
 
 
