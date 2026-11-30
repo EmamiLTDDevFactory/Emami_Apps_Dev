@@ -1,8 +1,13 @@
 import { Router } from 'express';
 import { requireHubAuth } from '../middleware/hubAuth.js';
 
+// Was defaulting to NGD, left over from before the frontend's own SAP_BASE_URL (config/api.ts)
+// was switched to NGQ for quality testing - the two constants are independent (this one lives in
+// the server, that one is compiled into the browser bundle) and nobody kept them in sync, so this
+// route was silently reading NGD's claims while the Claim Detail screen read NGQ's. Matching NGQ
+// here now so both screens agree on the same SAP system.
 const SAP_BASE_URL = process.env.SAP_BASE_URL
-  || 'https://emdcindpwebapp1-bag2gfhjd9d4gkh6.centralindia-01.azurewebsites.net/api/NGD/ZFI_EXPCLAIM_SRV';
+  || 'https://emdcindpwebapp1-bag2gfhjd9d4gkh6.centralindia-01.azurewebsites.net/api/NGQ/ZFI_EXPCLAIM_SRV';
 
 const router = Router();
 
