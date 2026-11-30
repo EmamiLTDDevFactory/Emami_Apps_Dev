@@ -334,7 +334,9 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
             IF lv_n > lv_max. lv_max = lv_n. ENDIF.
           ENDIF.
         ENDLOOP.
-        rv_code = |{ CONV i( lv_max + 1 ) WIDTH = 3 ALIGN = RIGHT PAD = `0` }|.
+        " SKU group: one leading zero up to 99 (1 -> 01, 12 -> 012), from 100 on the plain number
+        DATA(lv_next) = CONV i( lv_max + 1 ).
+        rv_code = COND #( WHEN lv_next <= 99 THEN |0{ lv_next }| ELSE |{ lv_next }| ).
     ENDCASE.
   ENDMETHOD.
 
