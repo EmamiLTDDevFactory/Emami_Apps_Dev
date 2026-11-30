@@ -444,9 +444,6 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
     ENDIF.
 
     " the initiator must attach the supporting document; only its name and mime type are kept (no content)
-    IF iv_mode = c_mode_initiate AND cs_request-fl_name IS INITIAL.
-      add_msg( EXPORTING iv_text = 'Please upload file to proceed' iv_field = 'FlName' CHANGING ct_return = lt_return ).
-    ENDIF.
 
     raise_if_errors( lt_return ).
   ENDMETHOD.
@@ -510,6 +507,12 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
     DATA lv_wi TYPE swr_struct-workitemid.
     DATA lv_trans TYPE /inowits/transid.
 
+    " the pre-check (CrsValidate) carries no file; the document's name is required when the request is raised
+    IF cs_request-fl_name IS INITIAL.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING
+          it_return = VALUE #( ( type = 'E' message = 'Please upload file to proceed' field = 'FlName' ) ).
+    ENDIF.
     validate( EXPORTING iv_mode = c_mode_initiate CHANGING cs_request = cs_request ).
     check_authority( iv_prod = cs_request-crs_prod iv_group = cs_request-prd_grp ).
 
