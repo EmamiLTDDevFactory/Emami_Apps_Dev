@@ -266,7 +266,7 @@ function Screen() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-sunken">
-                      <tr><th className={th} colSpan={6} /><th className={cx(thN, 'border-l border-line')} colSpan={3}>MBEW (as ZMM_PCOST)</th><th className={cx(thN, 'border-l border-line')} colSpan={3}>CK13N current standard</th><th className={th} /></tr>
+                      <tr><th className={th} colSpan={6} /><th className={cx(thN, 'border-l border-line')} colSpan={3}>Actual PO cost (as ZMM_PCOST)</th><th className={cx(thN, 'border-l border-line')} colSpan={3}>CK13N current standard</th><th className={th} /></tr>
                       <tr>
                         <th className={th}>Process order</th><th className={th}>Plant</th><th className={th}>Material</th><th className={th}>Batch</th><th className={thN}>Quantity</th><th className={thN}>Actual / pc</th>
                         <th className={cx(thN, 'border-l border-line')}>Std / pc</th><th className={thN}>Diff %</th><th className={thN}>Variance</th>

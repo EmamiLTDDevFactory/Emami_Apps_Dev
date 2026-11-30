@@ -31,9 +31,10 @@ import type { PoLineKey } from '@/lib/freight/poBreakup';
 import { fetchMigoMany, grDocsByLine, lineMigoText, migoKey, poLineKey, usedMigoCols, type MigoRow } from '@/lib/freight/migo';
 import { DEFAULT_FREIGHT_DAYS, parsePurchOrgs, defaultInclFrt, freightDaysValue, fetchFreightAnalysis, selectionProblem, type AnalysisData, type AnalysisInput } from '@/lib/freight/analysisFetch';
 
-const th = 'px-3 py-2 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+// compact grid: tight padding, one line per row, header stays on top while the table scrolls
+const th = 'sticky top-0 z-10 whitespace-nowrap bg-sunken px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted';
 const thN = `${th} text-right`;
-const td = 'px-3 py-2 align-top';
+const td = 'whitespace-nowrap px-2 py-1 align-middle';
 const tdN = `${td} num whitespace-nowrap text-right`;
 const inr = (v: Parameters<typeof fmtNum>[0]) => fmtNum(v, 4, 'INR');
 const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return toDay(d); };
@@ -341,10 +342,10 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
       </div>
       <AiNarrateSlot label="Explain the freight with AI" build={() => freightSpec({ totals, materials: allMat, plants: plantRows, rule: ruleText(rule), period: allDates ? `all dates (${hidden.earliest} to ${hidden.latest})` : `${ran.range.from} to ${ran.range.to}` })} />
       {view === 'plant' ? (
-      <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
-        <table className="w-full text-sm">
+      <div className="max-h-[70vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
+        <table className="w-full text-xs leading-tight">
           <caption className="sr-only">Plant wise freight: standard (GRN) against actual, INR, net of debit and credit</caption>
-          <thead className="bg-sunken/60">
+          <thead>
             <tr><th className={th}>Plant</th><th className={thN}>Materials</th><th className={thN}>PO lines</th><th className={thN} title="Standard freight of every line, INR">Std Freight (INR)</th><th className={thN} title="Actual freight of every line, INR">Actual freight (INR)</th><th className={thN} title="Lines that have both a standard and an actual side">Lines with both</th><th className={thN}>Std Freight (both)</th><th className={thN}>Actual (both)</th><th className={thN}>Variance (INR)</th><th className={thN}>Variance %</th><th className={thN}>Lines in alert</th></tr>
           </thead>
           <tbody>
@@ -365,10 +366,10 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         </table>
       </div>
       ) : view === 'material' ? (
-      <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
-        <table className="w-full text-sm">
+      <div className="max-h-[70vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
+        <table className="w-full text-xs leading-tight">
           <caption className="sr-only">Material wise weighted average freight per unit, INR, net of debit and credit</caption>
-          <thead className="bg-sunken/60">
+          <thead>
             <tr><th className={th}>Material</th><th className={th}>Type</th><th className={th}>Plants</th><th className={th}>Supplier / vendor</th><th className={th}>Source / origin</th><th className={thN}>PO lines</th><th className={thN}>Actual qty</th><th className={thN} title="Net of postings, INR: Standard Dr (S) minus, Actual Cr (H) minus">Net actual amount (INR)</th><th className={thN} title="Net amount / delivered quantity">Weighted avg actual / unit</th><th className={thN}>Std qty</th><th className={thN} title="Net of postings, INR: Standard Dr (S) minus, Actual Cr (H) minus">Net std amount (INR)</th><th className={thN} title="Net amount / delivered quantity">Weighted avg standard / unit</th><th className={thN}>Variance</th><th className={thN}>Var %</th><th className={th}>Last PO</th><th className={th}>Alert</th></tr>
           </thead>
           <tbody>
@@ -377,11 +378,11 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
               const tone = r.variance?.gt('0.000001') ? 'text-bad' : r.variance?.lt('-0.000001') ? 'text-good' : 'text-muted';
               return (
                 <tr key={r.key} className={cx('border-t border-line/60', hit && 'bg-bad/[0.06]')}>
-                  <td className={td}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
+                  <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
                   <td className={td}>{r.mtart}</td>
                   <td className={cx(td, 'font-mono')}>{r.plants.join(', ') || '—'}</td>
-                  <td className={td} title={(parties.byMaterial.get(r.material)?.vendors ?? []).join('; ')}>{partiesText(parties.byMaterial.get(r.material)?.vendors ?? []) || '—'}</td>
-                  <td className={td} title={(parties.byMaterial.get(r.material)?.sources ?? []).join('; ')}>{partiesText(parties.byMaterial.get(r.material)?.sources ?? []) || '—'}</td>
+                  <td className={cx(td, 'max-w-[14rem] truncate')} title={(parties.byMaterial.get(r.material)?.vendors ?? []).join('; ')}>{partiesText(parties.byMaterial.get(r.material)?.vendors ?? []) || '—'}</td>
+                  <td className={cx(td, 'max-w-[14rem] truncate')} title={(parties.byMaterial.get(r.material)?.sources ?? []).join('; ')}>{partiesText(parties.byMaterial.get(r.material)?.sources ?? []) || '—'}</td>
                   <td className={tdN}>{r.poLines}</td>
                   <td className={tdN}>{r.actualQty.gt(0) ? <>{fmtNum(r.actualQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
                   <td className={tdN}>{r.actualQty.gt(0) ? fmtNum(r.actualAmount, 2, 'INR') : '—'}</td>
@@ -401,17 +402,17 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         </table>
       </div>
       ) : FREIGHT_ALL_ITEMS && view === 'posting' ? (
-      <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
-        <table className="w-full text-sm">
+      <div className="max-h-[70vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
+        <table className="w-full text-xs leading-tight">
           <caption className="sr-only">Every posting of the PO freight lines: quantity and INR amount per posting</caption>
-          <thead className="bg-sunken/60">
+          <thead>
             <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Posting date</th><th className={th}>Side</th><th className={th}>Posting type</th><th className={th}>Document</th><th className={th}>Dr / Cr</th><th className={th} title="S = debit, H = credit">Shkzg</th><th className={thN}>Quantity</th><th className={thN}>Amount (INR)</th><th className={th}>SAP used</th><th className={th}>Max date</th></tr>
           </thead>
           <tbody>
             {postingRows.map((r) => (
               <tr key={r.key} className={cx('cursor-pointer border-t border-line/60 border-l-4 hover:bg-sunken/40', r.side === 'actual' ? 'border-l-accent' : 'border-l-warn')} onClick={() => setOpenLine({ plant: r.plant, material: r.material, po: r.po, line: r.line, cond: r.cond })}>
                 <td className={cx(td, 'font-mono')}>{r.plant}</td>
-                <td className={td}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
+                <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
                 <td className={td}><button type="button" className="whitespace-nowrap font-mono font-bold text-accent underline-offset-2 hover:underline" onClick={(e) => { e.stopPropagation(); setOpenLine({ plant: r.plant, material: r.material, po: r.po, line: r.line, cond: r.cond }); }} aria-label={`Show every posting of PO ${r.po} line ${r.line}`}>{r.po || '—'}</button></td>
                 <td className={cx(td, 'font-mono')}>{r.line || '—'}</td>
                 <td className={cx(td, 'whitespace-nowrap')}>{r.poDate}</td>
@@ -432,15 +433,15 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         </table>
       </div>
       ) : view === 'po' ? (
-      <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
+      <div className="max-h-[70vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
         {enhanced && (migoState.error || migoState.done < migoState.asked) && (
           <div className={cx('border-b border-line px-3 py-1.5 text-xs', migoState.error ? 'text-bad' : 'text-muted')} role="status">
             {migoState.error ? `Goods receipt (MIGO) details could not be read: ${migoState.error}` : `Reading goods receipt (MIGO) details… ${migoState.done} of ${migoState.asked} documents`}
           </div>
         )}
-        <table className="w-full text-sm">
+        <table className="w-full text-xs leading-tight">
           <caption className="sr-only">Purchase order wise freight lines: standard and actual freight per unit, INR</caption>
-          <thead className="bg-sunken/60">
+          <thead>
             <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && migoCols.map((c) => <th key={c.key} className={c.num ? thN : th}>{c.label}</th>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
           </thead>
           <tbody>
@@ -451,18 +452,18 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
               return (
                 <tr key={r.key} className={cx('border-t border-line/60', hit && 'bg-bad/[0.06]')}>
                   <td className={cx(td, 'font-mono')}>{r.plant}</td>
-                  <td className={td}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
+                  <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
                   <td className={cx(td, 'whitespace-nowrap font-mono font-bold')}>{r.po || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.line || '—'}</td>
                   <td className={cx(td, 'whitespace-nowrap')}>{r.poDate}</td>
                   <td className={cx(td, 'font-mono')}>{r.cond || '—'}</td>
-                  <td className={td}>{r.vendor || r.vendorName ? <><span className="font-mono font-bold">{r.vendor}</span> <span className="text-muted">{r.vendorName}</span></> : '—'}</td>
+                  <td className={cx(td, 'max-w-[14rem] truncate')} title={`${r.vendor} ${r.vendorName}`.trim()}>{r.vendor || r.vendorName ? <><span className="font-mono font-bold">{r.vendor}</span> <span className="text-muted">{r.vendorName}</span></> : '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.accDoc || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.reference || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.companyCode || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.purchOrg || '—'}</td>
-                  {enhanced && <td className={cx(td, 'whitespace-nowrap font-mono')}>{(docsOf(r) ?? []).map((d) => <div key={`${d.doc}|${d.year}`}>{d.doc}<span className="text-2xs text-muted"> {d.year}</span></div>)}{!docsOf(r)?.length && '—'}</td>}
-                  {enhanced && migoCols.map((c) => { const v = lineMigoText(docsOf(r), migo, c); return <td key={c.key} className={cx(c.num ? tdN : td, c.key === 'rem' ? 'min-w-[14rem]' : 'whitespace-nowrap')}>{v || '—'}</td>; })}
+                  {enhanced && <td className={cx(td, 'whitespace-nowrap font-mono')}>{(docsOf(r) ?? []).map((d, i) => <span key={`${d.doc}|${d.year}`}>{i > 0 && ', '}{d.doc}<span className="text-2xs text-muted"> {d.year}</span></span>)}{!docsOf(r)?.length && '—'}</td>}
+                  {enhanced && migoCols.map((c) => { const v = lineMigoText(docsOf(r), migo, c); return <td key={c.key} className={cx(c.num ? tdN : td, c.key === 'rem' && 'max-w-[16rem] truncate')} title={c.key === 'rem' && v ? v : undefined}>{v || '—'}</td>; })}
                   <td className={tdN}>{r.standardQty.gt(0) ? <>{fmtNum(r.standardQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
                   <td className={cx(tdN, 'font-semibold')}>{r.standardQty.gt(0) ? fmtNum(r.standardAmount, 2, 'INR') : '—'}</td>
                   <td className={tdN}>{r.actualQty.gt(0) ? <>{fmtNum(r.actualQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
@@ -483,9 +484,9 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         </table>
       </div>
       ) : (
-      <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
-        <table className="w-full text-sm">
-          <thead className="bg-sunken/60">
+      <div className="max-h-[70vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
+        <table className="w-full text-xs leading-tight">
+          <thead>
             <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Type</th><th className={th}>Supplier / vendor</th><th className={th}>Source / origin</th><th className={thN}>Standard / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Variance</th><th className={thN}>%</th><th className={thN}>PO lines</th><th className={th}>Last PO</th><th className={th}>Alert</th></tr>
           </thead>
           <tbody>
@@ -495,10 +496,10 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
               return (
                 <tr key={r.key} className={cx('border-t border-line/60', hit && 'bg-bad/[0.06]')}>
                   <td className={cx(td, 'font-mono')}>{r.plant}</td>
-                  <td className={td}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
+                  <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
                   <td className={td}>{r.mtart}</td>
-                  <td className={td} title={(parties.byComponent.get(`${r.plant}|${r.material}`)?.vendors ?? []).join('; ')}>{partiesText(parties.byComponent.get(`${r.plant}|${r.material}`)?.vendors ?? []) || '—'}</td>
-                  <td className={td} title={(parties.byComponent.get(`${r.plant}|${r.material}`)?.sources ?? []).join('; ')}>{partiesText(parties.byComponent.get(`${r.plant}|${r.material}`)?.sources ?? []) || '—'}</td>
+                  <td className={cx(td, 'max-w-[14rem] truncate')} title={(parties.byComponent.get(`${r.plant}|${r.material}`)?.vendors ?? []).join('; ')}>{partiesText(parties.byComponent.get(`${r.plant}|${r.material}`)?.vendors ?? []) || '—'}</td>
+                  <td className={cx(td, 'max-w-[14rem] truncate')} title={(parties.byComponent.get(`${r.plant}|${r.material}`)?.sources ?? []).join('; ')}>{partiesText(parties.byComponent.get(`${r.plant}|${r.material}`)?.sources ?? []) || '—'}</td>
                   <td className={tdN}>{r.standard ? inr(r.standard) : '—'}</td>
                   <td className={tdN}>{r.actual ? inr(r.actual) : <span className="text-faint" title="No actual PO delivery in the date range">—</span>}</td>
                   <td className={cx(tdN, 'font-bold', tone)}>{r.variance ? fmtSigned(r.variance, 4) : '—'}</td>
