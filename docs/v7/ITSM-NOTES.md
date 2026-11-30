@@ -105,3 +105,12 @@ assets (depreciation). DR is recorded as an environment and in post-incident rev
   rolls 7.12. E2E "ITSM overview, CMDB and ITSM practice tags". Demo: `run.sh load-v7-cmdb`.
 
 Rollback: `node backend/samadhan/db/migrate.js down 7.12-cmdb --yes`
+
+# Update 2026-11-30 — labels removed, menu grouped
+- The "ITSM · <practice>" tags and banners were removed everywhere (menu, headings, ticket cards, Admin sections) at the
+  user's request; the features and texts are unchanged.
+- The menu is grouped under **Operate** (Dashboard, Service overview, Helpdesk dashboard, Tickets, Board, New ticket,
+  Contacts), **Control** (My approvals, Change calendar, Configuration (CMDB), S/4 Programme) and **Govern** (Solutions,
+  Analytics, Daily report, Registers, Admin), following the reference prototype's layout. "ITSM overview" is now
+  "Service overview". Compared with the prototype (Overview, Incidents, Service requests, Problems, Changes, CMDB,
+  Service levels, Knowledge, ITIL 4 map) every view already exists in Samadhan; nothing else was added.

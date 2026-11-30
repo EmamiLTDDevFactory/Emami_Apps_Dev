@@ -11,7 +11,6 @@ import type { AgentPrefs, AttachmentsInfo, Availability, BellEvent, Me, Meta } f
 import MyPreferences from './MyPreferences';
 import { useScreenHistory } from '@/lib/useScreenHistory';
 import { Avatar, Button, Notice, cx } from './ui';
-import { PRACTICES, type Practice } from '@/lib/itsmPractices';
 import Dashboard from './Dashboard';
 import Tickets from './Tickets';
 import TicketView from './TicketView';
@@ -40,27 +39,27 @@ const Programme = dynamic(() => import('./Program'), { loading });
 const ItsmOverview = dynamic(() => import('./ItsmOverview'), { loading });
 const Cmdb = dynamic(() => import('./Cmdb'), { loading });
 
-// itsm: the ITIL practice(s) the screen belongs to, shown under the hint so everyone sees where ITSM lives.
-type NavItem = { id: Screen; label: string; hint: string; icon: LucideIcon; desks?: boolean; desk?: string; itsm?: Practice[] };
+// group: the menu heading the item sits under (Operate / Control / Govern).
+type NavItem = { id: Screen; label: string; hint: string; icon: LucideIcon; desks?: boolean; desk?: string; group: 'Operate' | 'Control' | 'Govern' };
 const NAV: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', hint: "Today's queue and trends", icon: LayoutDashboard, itsm: ['servicedesk', 'availability'] },
-  { id: 'itsm', label: 'ITSM overview', hint: 'Every ITSM practice, live', icon: Layers, itsm: ['servicedesk'] },
-  { id: 'helpdesk', label: 'Helpdesk dashboard', hint: 'Region, status, type, source', icon: PieChart, itsm: ['reporting'] },
-  { id: 'tickets', label: 'Tickets', hint: 'Views, filters, bulk actions', icon: Inbox, itsm: ['incident', 'request'] },
-  { id: 'board', label: 'Board', hint: 'Drag tickets between statuses', icon: Columns3, itsm: ['workflow'] },
-  { id: 'new', label: 'New ticket', hint: 'On behalf of a requester', icon: PlusCircle, itsm: ['incident', 'request'] },
-  { id: 'contacts', label: 'Contacts', hint: 'Requesters and companies', icon: Users, itsm: ['servicedesk'] },
-  { id: 'solutions', label: 'Solutions', hint: 'Knowledge base articles', icon: BookOpen, itsm: ['knowledge'] },
-  { id: 'cmdb', label: 'Configuration (CMDB)', hint: 'Assets, servers, apps, relations', icon: Boxes, itsm: ['config', 'asset'] },
-  { id: 'analytics', label: 'Analytics', hint: 'SLA, agents, CSAT, trends', icon: BarChart3, itsm: ['slm', 'reporting'] },
-  { id: 'reports', label: 'Daily report', hint: 'Excel in the template order', icon: FileSpreadsheet, itsm: ['reporting'] },
+  { id: 'dashboard', label: 'Dashboard', hint: "Today's queue and trends", icon: LayoutDashboard, group: 'Operate' },
+  { id: 'itsm', label: 'Service overview', hint: 'All practices, live numbers', icon: Layers, group: 'Operate' },
+  { id: 'helpdesk', label: 'Helpdesk dashboard', hint: 'Region, status, type, source', icon: PieChart, group: 'Operate' },
+  { id: 'tickets', label: 'Tickets', hint: 'Views, filters, bulk actions', icon: Inbox, group: 'Operate' },
+  { id: 'board', label: 'Board', hint: 'Drag tickets between statuses', icon: Columns3, group: 'Operate' },
+  { id: 'new', label: 'New ticket', hint: 'On behalf of a requester', icon: PlusCircle, group: 'Operate' },
+  { id: 'contacts', label: 'Contacts', hint: 'Requesters and companies', icon: Users, group: 'Operate' },
   // v7 Phase 6: shown while the service desks are on.
-  { id: 'approvals', label: 'My approvals', hint: 'Access, changes, transports', icon: ClipboardCheck, desks: true, itsm: ['change', 'workflow'] },
-  { id: 'calendar', label: 'Change calendar', hint: 'Planned changes, freezes', icon: CalendarRange, desks: true, itsm: ['change'] },
-  { id: 'registers', label: 'Registers', hint: 'Change, access, SAP, IT registers', icon: Table2, desks: true, itsm: ['reporting'] },
+  { id: 'approvals', label: 'My approvals', hint: 'Access, changes, transports', icon: ClipboardCheck, desks: true, group: 'Control' },
+  { id: 'calendar', label: 'Change calendar', hint: 'Planned changes, freezes', icon: CalendarRange, desks: true, group: 'Control' },
+  { id: 'cmdb', label: 'Configuration (CMDB)', hint: 'Assets, servers, apps, relations', icon: Boxes, group: 'Control' },
   // v7 Phase 8: only while the S/4HANA Programme desk is on.
-  { id: 'programme', label: 'S/4 Programme', hint: 'Defects, burn-down, hypercare', icon: Rocket, desks: true, desk: 'S4_PROGRAM', itsm: ['release'] },
-  { id: 'admin', label: 'Admin', hint: 'Agents, SLA, fields, templates', icon: Settings, itsm: ['slm', 'workflow', 'supplier'] },
+  { id: 'programme', label: 'S/4 Programme', hint: 'Defects, burn-down, hypercare', icon: Rocket, desks: true, desk: 'S4_PROGRAM', group: 'Control' },
+  { id: 'solutions', label: 'Solutions', hint: 'Knowledge base articles', icon: BookOpen, group: 'Govern' },
+  { id: 'analytics', label: 'Analytics', hint: 'SLA, agents, CSAT, trends', icon: BarChart3, group: 'Govern' },
+  { id: 'reports', label: 'Daily report', hint: 'Excel in the template order', icon: FileSpreadsheet, group: 'Govern' },
+  { id: 'registers', label: 'Registers', hint: 'Change, access, SAP, IT registers', icon: Table2, desks: true, group: 'Govern' },
+  { id: 'admin', label: 'Admin', hint: 'Agents, SLA, fields, templates', icon: Settings, group: 'Govern' },
 ];
 
 const AVAIL_DOT: Record<Availability, string> = {
@@ -285,7 +284,8 @@ export default function App() {
           </div>
           {multiDesk(meta) && <WorkspaceSwitcher />}
           <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-3" aria-label="Sections">
-            {visibleNav.map((n) => (
+            {visibleNav.map((n, i) => [
+              n.group !== visibleNav[i - 1]?.group && <div key={`g-${n.group}`} className="px-3 pb-1 pt-3 text-[10.5px] font-bold uppercase tracking-wider text-muted first:pt-1">{n.group}</div>,
               <button
                 key={n.id}
                 type="button"
@@ -294,10 +294,9 @@ export default function App() {
                 className={cx('flex items-start gap-3 rounded-xl px-3 py-2.5 text-left transition', activeNav === n.id ? 'bg-accent/10 text-accent' : 'text-ink hover:bg-sunken')}
               >
                 <span className={cx('mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg', activeNav === n.id ? 'bg-gradient-to-br from-accent to-accent-deep text-white' : 'bg-sunken text-accent')}><n.icon size={16} /></span>
-                <span><span className="block text-sm font-bold">{n.label}</span><span className="block text-[11px] text-muted">{n.hint}</span>
-                  {n.itsm && <span className="mt-0.5 block text-[9.5px] font-bold uppercase tracking-wide text-accent/80" title={n.itsm.map((p) => PRACTICES[p].label).join(' · ')}>ITSM · {n.itsm.map((p) => PRACTICES[p].short).join(' · ')}</span>}</span>
-              </button>
-            ))}
+                <span><span className="block text-sm font-bold">{n.label}</span><span className="block text-[11px] text-muted">{n.hint}</span></span>
+              </button>,
+            ])}
           </nav>
           <div className="border-t border-line p-3">
             <div className="flex items-center gap-2.5 px-1">

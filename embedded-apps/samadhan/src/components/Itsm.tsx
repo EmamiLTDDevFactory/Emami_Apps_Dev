@@ -1,8 +1,7 @@
 'use client';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowUpCircle, BookPlus, Boxes, Building2, Check, Clock, Download, Gauge, History, Link2, PhoneCall, ShieldAlert, Timer, Users, X } from 'lucide-react';
 import { cmdbApi, escalateTicket, getEscalations, saveArticle, setSupportVendor, vendorScorecard } from '@/lib/api';
-import { PRACTICES, type Practice } from '@/lib/itsmPractices';
 import { useSamadhan } from '@/lib/context';
 import { fmtDateTime, htmlToText, relative } from '@/lib/format';
 import type { CiRef, Ticket, TicketEscalation, VendorScore } from '@/lib/types';
@@ -18,29 +17,8 @@ import { Button, Card, Empty, Field, Kpi, Notice, Pill, Skeleton, Spinner, Table
 */
 const errText = (e: unknown) => (e instanceof Error ? e.message : 'Could not save.');
 
-/** Small "ITSM · <practice>" tag: shows which ITIL practice a screen or card belongs to (hover for the meaning). */
-export function ItsmTag({ practice, className }: { practice: Practice | Practice[]; className?: string }) {
-  const list = Array.isArray(practice) ? practice : [practice];
-  return (
-    <span className={cx('inline-flex flex-wrap items-center gap-1 align-middle', className)}>
-      {list.map((p) => (
-        <span key={p} title={`${PRACTICES[p].label}: ${PRACTICES[p].plain}`} data-itsm={p}
-          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-accent/25 bg-accent/5 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-accent">
-          ITSM · {PRACTICES[p].short}
-        </span>
-      ))}
-    </span>
-  );
-}
 
-/** One line under a screen's top: the ITSM practices it serves, in plain words. */
-export function ItsmBanner({ practice, children }: { practice: Practice | Practice[]; children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-2 text-2xs text-muted" data-testid="itsm-banner"><ItsmTag practice={practice} /> <span>{children}</span></div>;
-}
 
-/** Practice of a ticket from its record class (Incident / Service request / Problem / Change ...). */
-export const ticketPractice = (rc?: string | null): Practice =>
-  rc === 'PROBLEM' ? 'problem' : rc === 'CHANGE' ? 'change' : rc === 'SERVICE_REQUEST' || rc === 'ACCESS_REQUEST' || rc === 'QUERY' ? 'request' : 'incident';
 
 const STEPS = [
   { key: 'logged', label: 'Logged' },
@@ -75,7 +53,7 @@ export function IncidentLifecycle({ ticket: t }: { ticket: Ticket }) {
   return (
     <div className="mt-3 border-t border-line pt-3" data-testid="incident-lifecycle">
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wide text-muted">Lifecycle <ItsmTag practice={ticketPractice(t.recordClass)} /></span>
+        <span className="inline-flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wide text-muted">Lifecycle</span>
         {next && <span className="text-2xs text-muted">Next: {hint[next]}</span>}
       </div>
       <ol className="flex flex-wrap gap-1">
@@ -123,7 +101,7 @@ export function SupportCard({ ticket: t, reload }: { ticket: Ticket; reload: () 
     } catch (e) { setMsg({ tone: 'bad', text: errText(e) }); } finally { setBusy(false); }
   };
   return (
-    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5"><Building2 size={15} className="text-accent" /> Support &amp; escalation <ItsmTag practice={['supplier', 'escalation']} /></span>}
+    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5"><Building2 size={15} className="text-accent" /> Support &amp; escalation</span>}
       actions={level > 0 ? <Pill tone="bad">Level {level}</Pill> : <Pill>Not escalated</Pill>}>
       <div className="space-y-3 text-[13px]" data-testid="support-card">
         <Field label="Support vendor" hint={vendor ? undefined : 'In-house team (no vendor)'}>
@@ -198,7 +176,7 @@ export function VendorScorecard({ days }: { days: number }) {
         <Kpi label="Mean time to resolve" value={main.mttrHours === null ? '—' : `${main.mttrHours} h`} sub="logged to resolved, wall clock" icon={Gauge} />
         <Kpi label="Open past due" value={main.openBreached} sub={`${main.open} open · ${main.escalated} escalated`} icon={Users} tone={main.openBreached ? 'bad' : 'good'} />
       </div>
-      <Card title={<span className="inline-flex flex-wrap items-center gap-1.5">Support vendor scorecard <ItsmTag practice={['supplier', 'slm']} /></span>} sub="The vendor's report card for the period: tickets logged, by the vendor working them. SLA % counts only tickets with a target."
+      <Card title={<span className="inline-flex flex-wrap items-center gap-1.5">Support vendor scorecard</span>} sub="The vendor's report card for the period: tickets logged, by the vendor working them. SLA % counts only tickets with a target."
         actions={<Button size="sm" onClick={() => downloadReportCard(rows, days)}><Download size={13} /> Report card (Excel)</Button>} bodyClass="p-0">
         <Table head={['Vendor', 'Tickets', 'Open', 'Open past due', 'Response SLA', 'Resolution SLA', 'Contract target', 'First contact', 'MTTR', 'Escalated', 'Major', 'CSAT happy', 'Contract ends']}>
           {rows.map((r) => (
@@ -293,7 +271,7 @@ export function CiCard({ ticketId }: { ticketId: number }) {
   );
   const linkBtn = (c: CiRef) => <Button size="sm" onClick={() => act(() => cmdbApi.link(ticketId, c.id))}><Link2 size={12} /> Link</Button>;
   return (
-    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5"><Boxes size={15} className="text-accent" /> Configuration items <ItsmTag practice="config" /></span>}
+    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5"><Boxes size={15} className="text-accent" /> Configuration items</span>}
       actions={<button type="button" className="text-2xs font-bold text-accent hover:underline" onClick={() => go('cmdb')}>CMDB</button>}>
       <div className="space-y-2 text-[13px]" data-testid="ci-card">
         {data.linked.length === 0 && <p className="text-2xs text-muted">No configuration item linked. Link the laptop, server or application this ticket is about - repeat issues on one item point to a problem.</p>}

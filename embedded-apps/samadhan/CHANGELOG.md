@@ -1,5 +1,9 @@
 # Samadhan changelog
 
+## v7.12.1 — menu grouped, ITSM labels removed (2026-11-30)
+
+- Menu headings Operate / Control / Govern; "ITSM overview" renamed "Service overview"; the "ITSM · …" tags removed everywhere.
+
 ## v7.12 — CMDB / IT asset register, ITSM overview, ITSM practice tags (2026-11-27)
 
 - Configuration (CMDB): configuration items with identity, class, lifecycle (stock → in use → repair → retired → disposed),

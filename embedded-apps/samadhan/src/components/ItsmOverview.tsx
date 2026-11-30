@@ -9,7 +9,6 @@ import { useSamadhan, type Screen } from '@/lib/context';
 import { PRACTICES, type Practice } from '@/lib/itsmPractices';
 import type { ItsmOverviewData } from '@/lib/types';
 import { Button, Card, Notice, Skeleton, cx } from './ui';
-import { ItsmTag } from './Itsm';
 
 /*
    ITSM overview: one screen that shows how Samadhan implements the ITIL 4 practices - who is who (client, support
@@ -55,7 +54,7 @@ export default function ItsmOverview() {
   return (
     <div className="space-y-4" data-testid="itsm-overview">
       <div>
-        <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">ITSM overview <ItsmTag practice="servicedesk" /></h2>
+        <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">Service overview</h2>
         <p className="text-sm text-muted">How Samadhan runs IT service management (ITIL 4): every practice below, what it means, the live numbers and where to find it.</p>
       </div>
       <Card title="Who is who" sub="Changeable in Admin > Support model - the history of every ticket stays as it was.">
@@ -93,7 +92,7 @@ export default function ItsmOverview() {
         <div className="space-y-4">
           {FLOWS.map((f) => (
             <div key={f.title}>
-              <div className="mb-1.5 flex flex-wrap items-center gap-2"><span className="text-sm font-bold">{f.title}</span><ItsmTag practice={f.p} /></div>
+              <div className="mb-1.5 flex flex-wrap items-center gap-2"><span className="text-sm font-bold">{f.title}</span></div>
               <ol className="flex flex-wrap items-center gap-1">
                 {f.steps.map((s, i) => (
                   <li key={s} className="inline-flex items-center gap-1">

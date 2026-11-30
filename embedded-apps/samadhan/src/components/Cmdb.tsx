@@ -6,7 +6,6 @@ import { useSamadhan } from '@/lib/context';
 import { fmtDateTime, relative } from '@/lib/format';
 import type { CiDetail, CiRef, CmdbList, ConfigItem } from '@/lib/types';
 import { Button, Card, Drawer, Empty, Field, Kpi, Notice, Pill, Skeleton, Spinner, Table, cx, inputBase, inputCls, textareaCls } from './ui';
-import { ItsmTag } from './Itsm';
 
 /*
    Configuration (CMDB) - ITIL service configuration management + IT asset management:
@@ -45,7 +44,7 @@ export default function Cmdb() {
     <div className="space-y-4" data-testid="cmdb">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">Configuration (CMDB) <ItsmTag practice={['config', 'asset']} /></h2>
+          <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">Configuration (CMDB)</h2>
           <p className="text-sm text-muted">Every laptop, desktop, printer, network device, server, cloud service and application that IT supports - who has it, where it is, its state and what it depends on.</p>
         </div>
         {manage && <Button variant="primary" onClick={() => setOpen('new')}><Plus size={14} /> Add item</Button>}
@@ -123,7 +122,7 @@ function CiDrawer({ id, lists, manage, onSaved }: { id: number | 'new'; lists: C
     const txt = (k: keyof ConfigItem, label: string, type = 'text') => <Field label={label}><input type={type} className={inputCls} value={(f[k] as string | null) ?? ''} onChange={(e) => set({ [k]: e.target.value } as Partial<ConfigItem>)} /></Field>;
     return (
       <div className="space-y-3" data-testid="ci-form">
-        <p className="text-2xs text-muted"><ItsmTag practice="config" /> Identification: a unique code (the asset tag on the sticker, e.g. IND-KOL-L-0042, or a CI id), the class and who owns or uses it.</p>
+        <p className="text-2xs text-muted"> Identification: a unique code (the asset tag on the sticker, e.g. IND-KOL-L-0042, or a CI id), the class and who owns or uses it.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           {txt('code', 'Code / asset tag *')}
           {txt('name', 'Name *')}
@@ -163,7 +162,7 @@ function CiDrawer({ id, lists, manage, onSaved }: { id: number | 'new'; lists: C
   return (
     <div className="space-y-4" data-testid="ci-detail">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div><div className="num text-2xs font-bold text-muted">{ci.code}</div><h3 className="text-lg font-extrabold">{ci.name}</h3><div className="mt-1 flex flex-wrap gap-1.5"><Pill tone={STATUS_TONE[ci.status] ?? 'neutral'}>{ci.status}</Pill><ItsmTag practice={['config', 'asset']} /></div></div>
+        <div><div className="num text-2xs font-bold text-muted">{ci.code}</div><h3 className="text-lg font-extrabold">{ci.name}</h3><div className="mt-1 flex flex-wrap gap-1.5"><Pill tone={STATUS_TONE[ci.status] ?? 'neutral'}>{ci.status}</Pill></div></div>
         {manage && <div className="flex gap-2">
           <Button size="sm" onClick={() => setForm({ ...ci })}><Pencil size={13} /> Edit</Button>
           <Button size="sm" onClick={() => act(() => cmdbApi.verify(ci.id), 'Verified today.')} title="Verification and audit: you checked it is where the CMDB says, with this user"><BadgeCheck size={13} /> Verified</Button>
@@ -199,7 +198,7 @@ function CiDrawer({ id, lists, manage, onSaved }: { id: number | 'new'; lists: C
         )}
       </section>
       <section>
-        <h4 className="mb-1 flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wide text-muted">Tickets on this item <ItsmTag practice={['incident', 'problem']} /></h4>
+        <h4 className="mb-1 flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wide text-muted">Tickets on this item</h4>
         {d.tickets.length === 0 ? <p className="text-2xs text-muted">No tickets linked.</p> : (
           <ul className="space-y-1">{d.tickets.map((t) => (
             <li key={t.id}><button type="button" onClick={() => openTicket(t.id)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-2xs hover:bg-sunken">
@@ -252,7 +251,7 @@ function ImportCard({ columns, onDone }: { columns: string[]; onDone: () => void
     } catch (e) { setError(errText(e)); } finally { setBusy(false); if (file.current) file.current.value = ''; }
   };
   return (
-    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5"><Upload size={15} className="text-accent" /> Asset register import <ItsmTag practice="asset" /></span>} sub="Bring the asset register or a discovery export in from Excel. New codes are added, known codes updated; checked first, saved only on Import.">
+    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5"><Upload size={15} className="text-accent" /> Asset register import</span>} sub="Bring the asset register or a discovery export in from Excel. New codes are added, known codes updated; checked first, saved only on Import.">
       <div className="space-y-2 text-[13px]">
         <input ref={file} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => e.target.files?.[0] && read(e.target.files[0])} />
         <div className="flex flex-wrap gap-2">
