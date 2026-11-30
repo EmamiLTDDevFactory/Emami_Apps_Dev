@@ -5,6 +5,8 @@ import {
   DashMeta, DashPage, DashQuery, DashRow, STATUS_CLS, dashList, dashMeta, daysAgo, exportRowsCsv, fmtAge, fmtDur, fmtTs, isoDay,
 } from '@/lib/admin/dashApi';
 import { ErrorState, LoadingState } from '../ui';
+import { PhRequest, fetchRequest } from '@/lib/phApi';
+import { PH_LEVELS } from '@/lib/valueHelps';
 import { IconChart, IconFile, IconInbox, IconRefresh, IconSearch } from '../icons';
 import DetailDrawer from './dash/DetailDrawer';
 
@@ -30,6 +32,7 @@ export default function DashboardScreen() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [err, setErr] = useState('');
   const [openId, setOpenId] = useState('');
+  const [ph, setPh] = useState<Record<string, PhRequest | null>>({});
   const listRef = useRef<HTMLElement>(null);
   const listSeq = useRef(0);
 
@@ -62,6 +65,14 @@ export default function DashboardScreen() {
       .catch((e: Error) => { if (n === listSeq.current) { setErr(e.message); setState('error'); } });
   }, [query]);
   useEffect(() => { loadList(); }, [loadList]);
+
+  useEffect(() => {
+    // Product Hierarchy rows: read what the user filled (the six levels) so it shows against the T-ID
+    (data?.rows ?? []).filter((r) => r.appId === 'PH' && !(r.transId in ph)).forEach((r) => {
+      setPh((m) => ({ ...m, [r.transId]: null }));
+      fetchRequest(r.transId).then((x) => setPh((m) => ({ ...m, [r.transId]: x }))).catch(() => undefined);
+    });
+  }, [data, ph]);
 
   const statusLabel = useCallback((c: string) => meta?.statuses.find((s) => s.code === c)?.label ?? c, [meta]);
   const submit = (e?: React.FormEvent) => { e?.preventDefault(); setPage(1); setApplied(form); };
@@ -158,12 +169,12 @@ export default function DashboardScreen() {
                 <table className="table table-click dd-table">
                   <thead>
                     <tr>
-                      {th('status', 'Status')}{th('transId', 'T-ID')}{th('app', 'Application')}<th className="dd-hide-sm">SAP code</th><th>Description</th><th className="dd-hide-sm">Type / plant</th>
+                      {th('status', 'Status')}{th('transId', 'T-ID')}{th('app', 'Application')}<th>Filled by user</th>
                       <th className="dd-hide-sm">Initiator</th>{th('created', 'Created')}<th>Waiting at</th><th>Pending with</th>{th('age', 'Waiting for')}<th className="dd-hide-sm">Turnaround</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.rows.map((r) => <Row key={`${r.transId}-${r.appId}`} r={r} open={() => setOpenId(r.transId)} />)}
+                    {data.rows.map((r) => <Row key={`${r.transId}-${r.appId}`} r={r} ph={ph[r.transId] ?? null} open={() => setOpenId(r.transId)} />)}
                   </tbody>
                 </table>
               </div>
@@ -185,7 +196,28 @@ export default function DashboardScreen() {
   );
 }
 
-function Row({ r, open }: { r: DashRow; open: () => void }) {
+/** What the user filled against the T-ID: the six levels for a hierarchy, else description, SAP code, type and plant */
+function Filled({ r, ph }: { r: DashRow; ph: PhRequest | null }) {
+  if (r.appId === 'PH' && ph) {
+    const v = [[ph.banner, ph.bannerDesc], [ph.brand, ph.brandDesc], [ph.product, ph.productDesc], [ph.sku, ph.skuDesc], [ph.variant, ph.variantDesc], [ph.scheme, ph.schemeDesc]];
+    return (
+      <div className="dd-filled">
+        {v.map(([c, d], i) => (d || c) ? <div key={i}><span className="muted">{PH_LEVELS[i]}:</span> {c ? <span className="matno">{c}</span> : null} {d}</div> : null)}
+        {ph.costCenter && <div><span className="muted">Cost centre:</span> {ph.costCenter}</div>}
+      </div>
+    );
+  }
+  return (
+    <div className="dd-filled">
+      <div>{r.description || <span className="muted">—</span>}</div>
+      {(r.objValue || r.materialType || r.plant) && (
+        <div className="muted">{[r.objValue && `SAP code ${r.objValue}`, r.materialType, r.plant].filter(Boolean).join(' · ')}</div>
+      )}
+    </div>
+  );
+}
+
+function Row({ r, ph, open }: { r: DashRow; ph: PhRequest | null; open: () => void }) {
   const waiting = r.pendingItems > 0
     ? <><strong>{r.pendingLevel || '?'}</strong> <span className="muted">{r.pendingType}{r.pendingDept ? ` · ${r.pendingDept}` : ''}</span></>
     : <span className="muted">—</span>;
@@ -198,9 +230,7 @@ function Row({ r, open }: { r: DashRow; open: () => void }) {
       </td>
       <td className="nowrap"><button type="button" className="dd-linkbtn matno" onClick={(e) => { e.stopPropagation(); open(); }}>{r.transId.replace(/^0+/, '')}</button>{r.duplicate && <span className="pill dd-dup" title="Flagged as duplicate">dup</span>}</td>
       <td><span className="pill">{r.appId}</span> <span className="muted dd-hide-sm">{r.appText}</span></td>
-      <td className="dd-hide-sm matno">{r.objValue || <span className="muted">—</span>}</td>
-      <td className="dd-desc">{r.description || <span className="muted">—</span>}</td>
-      <td className="dd-hide-sm nowrap">{r.materialType || '—'}{r.plant ? ` / ${r.plant}` : ''}</td>
+      <td className="dd-desc"><Filled r={r} ph={ph} /></td>
       <td className="dd-hide-sm">{r.initiatorName || r.initiator}</td>
       <td className="nowrap">{fmtTs(r.created)}</td>
       <td>{waiting}</td>
