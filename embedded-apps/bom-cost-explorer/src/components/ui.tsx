@@ -8,11 +8,11 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 const BTN: Record<string, string> = {
   primary: 'bg-accent text-accent-ink border-transparent hover:bg-accent-deep',
   cta: 'bg-accent text-accent-ink border-transparent hover:bg-accent-deep',
-  secondary: 'bg-panel text-ink border-line hover:bg-sunken',
+  secondary: 'bg-panel text-ink border-line hover:border-accent hover:text-accent',
   ghost: 'bg-transparent text-ink border-transparent hover:bg-sunken',
   danger: 'bg-panel text-bad border-bad/60 hover:bg-bad/10',
 };
-const SIZE: Record<string, string> = { sm: 'h-8 px-2.5 text-xs gap-1.5 rounded-lg', md: 'h-9 px-3.5 text-sm gap-1.5 rounded-lg' };
+const SIZE: Record<string, string> = { sm: 'h-7 px-2 text-xs gap-1 rounded-md', md: 'h-8 px-3 text-[13px] gap-1.5 rounded-md' };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BTN; size?: 'sm' | 'md' }>(
   function Button({ variant = 'secondary', size = 'md', className, ...p }, ref) {
@@ -86,7 +86,7 @@ export function Field({ label, hint, error, children, className }: { label: stri
 /** Size-free input styling; inputCls adds the default size. Pass inputBase + your own h-/w- to
  * avoid two conflicting width classes. */
 export const inputBase = 'rounded-lg border border-line bg-panel px-3 text-sm text-ink transition-colors placeholder:text-faint hover:border-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15';
-export const inputCls = `h-9 w-full ${inputBase}`;
+export const inputCls = `h-8 w-full ${inputBase}`;
 
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
@@ -128,7 +128,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
             onChange(tabs[n].id);
             refs.current[n]?.focus();
           }}
-          className={cx('flex items-center gap-1.5 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors', value === t.id ? 'bg-accent/10 text-accent ring-1 ring-inset ring-accent/15' : 'text-ink/70 hover:bg-sunken hover:text-ink')}
+          className={cx('flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors', value === t.id ? 'bg-accent text-white' : 'text-ink/70 hover:bg-sunken hover:text-ink')}
         >
           {t.label}
           {t.badge}
@@ -257,7 +257,7 @@ export function Segmented<T extends string | number | boolean>({ value, onChange
           className={cx(
             'flex-1 whitespace-nowrap rounded-lg font-semibold transition',
             size === 'sm' ? 'px-2 py-1 text-xs' : 'px-2.5 py-1.5 text-[13px]',
-            value === o.value ? 'bg-panel text-accent ring-1 ring-line' : 'text-muted hover:text-ink',
+            value === o.value ? 'bg-accent text-white' : 'text-muted hover:text-ink',
           )}
         >
           {o.label}

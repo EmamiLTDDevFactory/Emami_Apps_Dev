@@ -88,17 +88,17 @@ function NavPane({ sections, active, onHome, open, onClose, wide, collapsed, onC
 function SectionLink({ s, active, onHome, onClose }: { s: NavSection; active: boolean; onHome?: (id: SectionId) => void; onClose: () => void }) {
   const Icon = s.icon;
   const path = sectionPath(s);
-  const cls = cx('group relative flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors', active ? 'bg-accent/10 text-accent' : 'text-ink hover:bg-sunken');
+  const cls = cx('group relative flex items-center gap-3 rounded-md px-2.5 py-1.5 text-left transition-colors', active ? 'bg-accent text-white' : 'text-ink hover:bg-sunken');
   const body = (
     <>
-      <span className={cx('grid h-8 w-8 shrink-0 place-items-center', active ? 'text-accent' : 'text-muted')}>
+      <span className={cx('grid h-7 w-7 shrink-0 place-items-center', active ? 'text-white' : 'text-muted')}>
         <Icon size={18} strokeWidth={1.5} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">{s.label}</span>
-        <span className="block truncate text-[11px] text-muted">{s.items.length === 1 ? s.items[0].hint : `${s.items.length} screens`}</span>
+        <span className={cx('block truncate text-[11px]', active ? 'text-white/80' : 'text-muted')}>{s.items.length === 1 ? s.items[0].hint : `${s.items.length} screens`}</span>
       </span>
-      <ChevronRight size={15} className={cx('shrink-0 transition-colors', active ? 'text-accent' : 'text-faint group-hover:text-ink')} />
+      <ChevronRight size={15} className={cx('shrink-0 transition-colors', active ? 'text-white' : 'text-faint group-hover:text-ink')} />
     </>
   );
   if (path) return <a href={`${BASE_PATH}${path}`} aria-current={active ? 'page' : undefined} className={cls}>{body}</a>;
