@@ -270,6 +270,27 @@ async function rawCall(token, method, url, body) {
   // WhatsApp webhook is off unless configured; verification needs the token
   r = await call(null, 'POST', '/whatsapp/webhook', { entry: [] }); check(r.status === 404 || r.status === 401, 'whatsapp webhook refused when not configured / unsigned', r.status);
   r = await fetch(`${API}/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1`); check(r.status === 403, 'whatsapp verification with a wrong token -> 403');
+  // Shared read cache (7.14-perf, lib/sharedCache.js): a normal load is exact right after a change; a background poll
+  // (?poll=1) is served too. Same answers with 7.14 rolled back (no cache).
+  {
+    const d0 = (await call('agent1@emamigroup.com', 'GET', '/dashboard')).body;
+    const c0 = (await call('agent1@emamigroup.com', 'GET', '/tickets/counts')).body.counts;
+    const o0 = (await call('agent1@emamigroup.com', 'GET', '/dashboard/overview?days=7')).body;
+    r = await call('agent1@emamigroup.com', 'GET', '/dashboard?poll=1'); check(r.status === 200 && r.body.counts.open === d0.counts.open, 'dashboard poll answered (shared copy)');
+    r = await call('agent1@emamigroup.com', 'POST', '/tickets', { subject: 'Cache check', requesterName: 'Kiran', requesterEmail: 'kiran@example.com' });
+    check(r.status === 201, 'cache check ticket');
+    const d1 = (await call('agent1@emamigroup.com', 'GET', '/dashboard')).body;
+    check(d1.counts.open === d0.counts.open + 1 && d1.trends.receivedToday === d0.trends.receivedToday + 1, 'dashboard exact right after a new ticket', { before: d0.counts.open, after: d1.counts.open });
+    const c1 = (await call('agent1@emamigroup.com', 'GET', '/tickets/counts')).body.counts;
+    check(c1.open === c0.open + 1 && c1.all === c0.all + 1 && c1.today === c0.today + 1, 'view counts exact right after a new ticket', { before: c0.open, after: c1.open });
+    const o1 = (await call('agent1@emamigroup.com', 'GET', '/dashboard/overview?days=7')).body;
+    check(o1.backlog.at(-1).created === o0.backlog.at(-1).created + 1 && o1.sla.open === o0.sla.open + 1, 'overview exact right after a new ticket');
+    r = await call('agent1@emamigroup.com', 'POST', `/tickets/${r.body.ticket.id}/watch`, { watch: true });
+    const c2 = (await call('agent1@emamigroup.com', 'GET', '/tickets/counts')).body.counts;
+    check(r.status < 300 && c2.watching === c1.watching + 1, 'watching count follows a new watch at once', { before: c1.watching, after: c2.watching, status: r.status });
+    const keys = ['open', 'unassigned', 'overdue', 'dueSoon', 'onHold', 'mine', 'dueToday'];
+    check(JSON.stringify(Object.keys(d1.counts)) === JSON.stringify(keys) && Array.isArray(d1.byStatus) && Array.isArray(d1.byGroup) && Array.isArray(d1.byAgent) && Array.isArray(d1.recent), 'dashboard response shape unchanged');
+  }
   // Rate limiting: heavy bucket allows 10 per minute per person
   let limited = null;
   for (let i = 0; i < 12 && !limited; i++) {

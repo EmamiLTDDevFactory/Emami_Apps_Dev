@@ -249,8 +249,9 @@ export const articleFeedback = (id: number, helpful: boolean) => request('POST',
 
 // ---------- Board, dashboard, reports ----------
 export const getBoard = (q: { mine?: string; groupId?: string; workspaceId?: string }) => get<{ items: TicketRow[] }>(`/board${qs(q)}`).then((r) => r.items);
-export const getDashboard = () => get<Dashboard>('/dashboard');
-export const getOverview = (days = 30) => get<Overview>(`/dashboard/overview${qs({ days })}`);
+// poll = a background refresh: the server may answer from its shared copy made a few seconds earlier (lib/sharedCache.js).
+export const getDashboard = (poll = false) => get<Dashboard>(`/dashboard${poll ? '?poll=1' : ''}`);
+export const getOverview = (days = 30, poll = false) => get<Overview>(`/dashboard/overview${qs({ days, poll: poll ? 1 : undefined })}`);
 export const getVariants = (kind: 'report') => get<{ variants: Variant[] }>(`/variants${qs({ kind })}`).then((r) => r.variants);
 export const saveVariant = (b: { id?: number; kind: 'report'; name: string; shared: boolean; config: ReportVariantConfig }) => request<{ id: number }>('POST', '/variants', b).then((r) => r.id);
 export const deleteVariant = (id: number) => request('DELETE', `/variants/${id}`);

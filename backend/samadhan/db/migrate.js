@@ -18,6 +18,22 @@ const { CONFIGURED, activeSchema } = require('./pool');
 const q = (client, text, params) => client.query(text, params);
 const ident = (s) => `"${String(s).replace(/"/g, '""')}"`;
 
+// 7.14-perf: tables whose changes move the shared-cache counter (lib/sharedCache.js), new indexes and autovacuum settings.
+const PERF_GEN_TABLES = ['tickets', 'ticket_statuses', 'activities', 'csat_responses', 'ticket_watchers', 'group_members', 'groups', 'workspaces', 'applications'];
+const PERF_INDEXES = [
+    ['tickets_resolved_at_idx', 'tickets', '("resolvedAt") WHERE "resolvedAt" IS NOT NULL'],
+    ['tickets_first_responded_at_idx', 'tickets', '("firstRespondedAt") WHERE "firstRespondedAt" IS NOT NULL'],
+    ['activities_created_idx', 'activities', '("createdAt")'],
+    ['notifications_created_idx', 'notifications', '("createdAt")'],
+    ['csat_responses_created_idx', 'csat_responses', '("createdAt")'],
+];
+const PERF_VACUUM = [
+    ['tickets', { autovacuum_vacuum_scale_factor: 0.05, autovacuum_analyze_scale_factor: 0.02 }],
+    ['notifications', { autovacuum_vacuum_scale_factor: 0.05 }],
+    ['agents', { autovacuum_vacuum_scale_factor: 0.1 }],
+    ['ticket_presence', { autovacuum_vacuum_scale_factor: 0.02 }],
+];
+
 async function ensureTable(client, schema) {
     await q(client, `CREATE TABLE IF NOT EXISTS ${ident(schema)}.schema_migrations (
         id text PRIMARY KEY, "appliedAt" timestamptz NOT NULL DEFAULT now(), note text)`);
@@ -1251,6 +1267,53 @@ const MIGRATIONS = [
             if (await has('ref_masters')) for (const [code, from] of m.masters || []) await q(client, `UPDATE ${S}.ref_masters SET description = $2 WHERE kind = 'INTERFACE' AND code = $1`, [code, from]);
             await q(client, `DELETE FROM ${S}.settings WHERE key = 'seed.7.13'`);
             return 'Emami One changes put back';
+        },
+    },
+    {
+        // Database load for 1000+ signed-in users (2026-11-30). Nothing about the data changes:
+        //  - tickets_gen: a sequence advanced by a statement trigger on every change to the tables the dashboards and
+        //    view counts read (tickets, statuses, activities, CSAT, watchers, group members, groups, desks, apps).
+        //    lib/sharedCache.js keeps those results in memory per data scope until the number moves, so many people
+        //    viewing the same numbers cost one database run. nextval() takes no row lock and is not rolled back.
+        //  - indexes for the time-window reads (resolved / first response today, last 3 days of activity, the
+        //    30-day bell purge, CSAT by date) that otherwise scan whole tables;
+        //  - autovacuum earlier on the tables updated all day (tickets, notifications, agents, ticket presence), so
+        //    dead rows are reclaimed before the tables and indexes grow (storage and cache cost).
+        id: '7.14-perf',
+        describe: 'Performance: ticket change counter for the shared read cache, time-window indexes, earlier autovacuum on busy tables',
+        async up(client) {
+            const S = ident(activeSchema());
+            const has = async (t) => (await q(client, 'SELECT to_regclass($1) AS t', [`${activeSchema()}.${t}`])).rows[0].t;
+            await q(client, `CREATE SEQUENCE IF NOT EXISTS ${S}.tickets_gen`);
+            await q(client, `CREATE OR REPLACE FUNCTION ${S}.bump_tickets_gen() RETURNS trigger LANGUAGE plpgsql AS $f$
+                             BEGIN PERFORM nextval('${S}.tickets_gen'); RETURN NULL; END $f$`);
+            let triggers = 0;
+            for (const t of PERF_GEN_TABLES) {
+                if (!(await has(t))) continue;
+                await q(client, `DROP TRIGGER IF EXISTS samadhan_gen_bump ON ${S}.${t}`);
+                await q(client, `CREATE TRIGGER samadhan_gen_bump AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON ${S}.${t}
+                                 FOR EACH STATEMENT EXECUTE FUNCTION ${S}.bump_tickets_gen()`);
+                triggers++;
+            }
+            for (const [name, table, def] of PERF_INDEXES) {
+                if (await has(table)) await q(client, `CREATE INDEX IF NOT EXISTS ${name} ON ${S}.${table} ${def}`);
+            }
+            for (const [table, opts] of PERF_VACUUM) {
+                if (await has(table)) await q(client, `ALTER TABLE ${S}.${table} SET (${Object.entries(opts).map(([k, v]) => `${k} = ${v}`).join(', ')})`);
+            }
+            return `Performance: change counter on ${triggers} tables, ${PERF_INDEXES.length} indexes, autovacuum tuned on ${PERF_VACUUM.length} tables`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            const has = async (t) => (await q(client, 'SELECT to_regclass($1) AS t', [`${activeSchema()}.${t}`])).rows[0].t;
+            for (const t of PERF_GEN_TABLES) if (await has(t)) await q(client, `DROP TRIGGER IF EXISTS samadhan_gen_bump ON ${S}.${t}`);
+            await q(client, `DROP FUNCTION IF EXISTS ${S}.bump_tickets_gen()`);
+            await q(client, `DROP SEQUENCE IF EXISTS ${S}.tickets_gen`);
+            for (const [name] of PERF_INDEXES) await q(client, `DROP INDEX IF EXISTS ${S}.${name}`);
+            for (const [table, opts] of PERF_VACUUM) {
+                if (await has(table)) await q(client, `ALTER TABLE ${S}.${table} RESET (${Object.keys(opts).join(', ')})`);
+            }
+            return 'Performance counter, indexes and autovacuum settings removed';
         },
     },
 ];

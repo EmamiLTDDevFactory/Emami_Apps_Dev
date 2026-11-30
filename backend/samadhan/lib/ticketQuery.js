@@ -58,7 +58,8 @@ function scopeSql(scope, agentId) {
     if (v !== 'all') {
         const me = Number(agentId);
         if (!Number.isInteger(me)) throw new Error('scope: invalid agent id');
-        const own = `(t."agentId" = ${me} OR EXISTS (SELECT 1 FROM samadhan.ticket_watchers sw WHERE sw."ticketId" = t.id AND sw."agentId" = ${me}))`;
+        // IN, not a correlated EXISTS: the person's watch list is read once per query, not once per ticket.
+        const own = `(t."agentId" = ${me} OR t.id IN (SELECT sw."ticketId" FROM samadhan.ticket_watchers sw WHERE sw."agentId" = ${me}))`;
         parts.push(v === 'own' ? own : `(${own} OR t."groupId" IN (SELECT sg."groupId" FROM samadhan.group_members sg WHERE sg."agentId" = ${me}))`);
     }
     const ws = scopeList(scope?.workspaces, KEY_RE);

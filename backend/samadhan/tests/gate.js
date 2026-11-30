@@ -274,6 +274,13 @@ async function e2e() {
         apiSuite('after migrate down 7.1-auth (no cockpit tables: base roles only)', 'samadhan', 'samadhan_test', 'samadhan');
         await stopBackend(); migrate('samadhan_test', 'up', '7.1-auth'); await startBackend('samadhan_test');
         authzSuite('after migrate up 7.1-auth again', 'samadhan_test', 'samadhan');
+        // 7.14-perf rollback: without the change counter nothing is cached and every answer comes straight from the
+        // database - the same suite must pass; then up again on the used database, and the cockpit suite with the cache.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.14-perf'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.14-perf (no shared cache)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.14-perf'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.14-perf again', 'samadhan_test', 'samadhan');
         }
         if (wantDb('attach')) {
         // Attachments: 7.1-attachments down and up again on a new database, then the attachment suite (empty file folder).

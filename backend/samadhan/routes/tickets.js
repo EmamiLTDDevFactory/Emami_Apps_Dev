@@ -10,6 +10,7 @@ const { LIVE, VIEWS, VIEW_IDS, liveFor, scopeSql, ticketFilter } = require('../l
 const { assertResolvable, hideTickets, linkTickets, mergeTickets, presence, runScenario, setWatching } = require('../lib/ticketOps');
 const { audit, fail, intOrNull, logActivity, stripTags, textToHtml, touchActivity, updateRow, wrap } = require('../lib/util');
 const { checkApplicationChange } = require('../lib/workspaces');
+const { cached } = require('../lib/sharedCache');
 const { RECORD_CLASSES } = require('../lib/workspaceSeed');
 
 /** v7 Phase 3 values: impact / urgency 1-4 (or empty), record class from the list. */
@@ -40,27 +41,44 @@ router.get('/tickets', wrap(async (req, res) => {
     res.json({ success: true, items: items.rows, total: total.rows[0].n, page, pageSize });
 }));
 
-/** Counts for every built-in view, plus the caller's own and shared saved views (keyed "saved:<id>"). */
+// Views that depend on who is asking (mine, my overdue, my groups, watching) and the queue-wide ones.
+const PERSONAL_VIEWS = VIEW_IDS.filter((v) => VIEWS[v]('{{me}}').includes('{{me}}'));
+const QUEUE_VIEWS = VIEW_IDS.filter((v) => !PERSONAL_VIEWS.includes(v));
+const COUNT_FROM = 'FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"';
+
+/**
+ * Counts for every built-in view, plus the caller's own and shared saved views (keyed "saved:<id>"). The queue-wide
+ * counts (one pass over the tickets) and the saved-view counts are shared between everyone with the same data scope
+ * (lib/sharedCache.js); the personal views are small index reads per person.
+ */
 router.get('/tickets/counts', wrap(async (req, res) => {
-    const [builtIn, saved] = await Promise.all([
-        pool.query(
-            `SELECT ${VIEW_IDS.map((v) => `count(*) FILTER (WHERE ${VIEWS[v]('$1')})::int AS "${v}"`).join(', ')}, count(*) FILTER (WHERE ${LIVE})::int AS "all"
-             FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"${scopeSql(req.scope, req.agent.id) ? ` WHERE ${scopeSql(req.scope, req.agent.id)}` : ''}`,
-            [req.agent.id],
-        ),
-        pool.query('SELECT id, query FROM samadhan.saved_views WHERE "ownerAgentId" = $1 OR shared ORDER BY id LIMIT 30', [req.agent.id]),
+    const scope = scopeSql(req.scope, req.agent.id);
+    const me = req.agent.id;
+    const [queue, personal, saved] = await Promise.all([
+        cached(`counts|${IST_DAY()}|${scope}`, req, async () => (await pool.query(
+            `SELECT ${QUEUE_VIEWS.map((v) => `count(*) FILTER (WHERE ${VIEWS[v]()})::int AS "${v}"`).join(', ')}, count(*) FILTER (WHERE ${LIVE})::int AS "all"
+             ${COUNT_FROM}${scope ? ` WHERE ${scope}` : ''}`,
+        )).rows[0]),
+        Promise.all(PERSONAL_VIEWS.map(async (v) => [v, (await pool.query(`SELECT count(*)::int AS n ${COUNT_FROM} WHERE ${VIEWS[v]('$1')}${scope ? ` AND ${scope}` : ''}`, [me])).rows[0].n])),
+        pool.query('SELECT id, query FROM samadhan.saved_views WHERE "ownerAgentId" = $1 OR shared ORDER BY id LIMIT 30', [me]),
     ]);
-    const counts = { ...builtIn.rows[0] };
+    const mineBy = new Map(personal);
+    const counts = {};
+    for (const v of VIEW_IDS) counts[v] = mineBy.has(v) ? mineBy.get(v) : queue[v];
+    counts.all = queue.all;
     await Promise.all(saved.rows.map(async (v) => {
         try {
-            const f = ticketFilter(v.query ?? {}, req.agent.id, req.scope);
-            counts[`saved:${v.id}`] = (await pool.query(`SELECT count(*)::int AS n ${LIST_FROM} ${f.where}`, f.params)).rows[0].n;
+            const f = ticketFilter(v.query ?? {}, me, req.scope);
+            counts[`saved:${v.id}`] = await cached(`saved|${IST_DAY()}|${f.where}|${JSON.stringify(f.params)}`, req,
+                async () => (await pool.query(`SELECT count(*)::int AS n ${LIST_FROM} ${f.where}`, f.params)).rows[0].n);
         } catch {
             counts[`saved:${v.id}`] = null;
         }
     }));
     res.json({ success: true, counts });
 }));
+// Cache keys carry the India date, so "today" / "due today" counts never outlive their day.
+const IST_DAY = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 // Export: the list's filters, the columns the person picked. Supervisors and admins (it carries requester details).
 const EXPORT_COLUMNS = {

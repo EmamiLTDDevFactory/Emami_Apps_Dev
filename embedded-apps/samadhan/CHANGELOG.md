@@ -1,5 +1,18 @@
 # Samadhan changelog
 
+## v7.14 — database load for 1000+ users (2026-11-30)
+
+- Dashboard, Overview, Breakdown and the ticket view counters are made once per data scope and shared between everyone
+  with that scope until a ticket changes (`lib/sharedCache.js`; change counter `tickets_gen` kept by a statement
+  trigger). Normal loads are always exact; the dashboard's automatic 1-minute refresh may reuse a copy up to 20 s old.
+- Dashboard: one pass over the open tickets instead of seven; index reads for today's arrivals / responses /
+  resolutions; "Recent activity" now respects the person's data scope.
+- Overview backlog trend in one pass (was 3 sub-queries per day); the automatic refresh reloads the Overview every 5 minutes.
+- "Watching" view and the "own" data scope read the watch list once per query, not once per ticket.
+- Sign-in writes "last seen" at most every 2 minutes (was on every request); escalation check reads contacts once per run.
+- Migration `7.14-perf` (with down): change counter, 5 time-window indexes, earlier autovacuum on tickets,
+  notifications, agents and ticket presence. No data changes.
+
 ## v7.13 — Emami One (2026-11-30)
 
 - The Salescode.AI apps are now Emami One (same codes and references): Emami One - DMS, Emami One Market - B2B, Emami One - Supervisor, Emami One - SFA, Emami One - B2C; vendor "Emami One"; Emami One search keywords added (old ones kept).
