@@ -56,7 +56,7 @@ export default function PlansPage() {
         actions={
           <>
             <Button size="sm" onClick={() => void downloadTemplate()} title="Excel template: Material, Plant, Plan, Country, Apr..Mar"><Download size={14} /> Template</Button>
-            <Link href="/plan/upload/" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-br from-accent to-accent-deep px-2.5 text-xs font-bold text-white"><Upload size={14} /> Upload plan</Link>
+            <Link href="/plan/upload/" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-xs font-semibold text-white"><Upload size={14} /> Upload plan</Link>
           </>
         }
       >
@@ -70,7 +70,7 @@ export default function PlansPage() {
         </div>
         {allPlants.length > 0 && (
           <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Plant filter">
-            <span className="mr-1 text-xs font-bold text-muted">Plants</span>
+            <span className="mr-1 text-xs font-semibold text-muted">Plants</span>
             {allPlants.map((p) => {
               const on = plantFilter.includes(p.werks);
               return (
@@ -114,7 +114,7 @@ export default function PlansPage() {
                         <td className={tdNum}>{g.plants.length}</td>
                         <td className={tdNum}>{g.rows.toLocaleString('en-IN')}</td>
                         <td className={tdNum}>{fmtNum(g.total, 3, 'X')}</td>
-                        <td className={cx(tdCls, 'text-right')}><Link href={planHref(g.plan)} className="text-xs font-bold text-accent hover:underline">Open all plants →</Link></td>
+                        <td className={cx(tdCls, 'text-right')}><Link href={planHref(g.plan)} className="text-xs font-semibold text-accent hover:underline">Open all plants →</Link></td>
                       </tr>,
                       ...(isOpen ? g.plants.map((p) => (
                         <tr key={`${g.plan}|${p.werks}`} className="border-t border-line/40 bg-sunken/30">
@@ -123,7 +123,7 @@ export default function PlansPage() {
                           <td className={tdNum}>{p.rows.toLocaleString('en-IN')}</td>
                           <td className={tdNum}>{fmtNum(p.total, 3, 'X')}</td>
                           <td className={cx(tdCls, 'text-right')}>
-                            <Link href={planHref(g.plan, [p.werks])} aria-label={`Open ${g.plan} ${plantLabel(p)}`} className="inline-flex h-7 items-center rounded-lg border border-line bg-panel px-2.5 text-xs font-bold text-accent hover:bg-sunken">Open</Link>
+                            <Link href={planHref(g.plan, [p.werks])} aria-label={`Open ${g.plan} ${plantLabel(p)}`} className="inline-flex h-7 items-center rounded-lg border border-line bg-panel px-2.5 text-xs font-semibold text-accent hover:bg-sunken">Open</Link>
                           </td>
                         </tr>
                       )) : []),

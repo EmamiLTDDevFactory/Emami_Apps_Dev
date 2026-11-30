@@ -14,7 +14,7 @@ import type { MarginAlert, MarginDriver, MarginHistory, MarginRow } from '@/lib/
 import { SEVERITY_WORD, costSplit, detailQuery, hasAmt, hasSplit, historyQuery, noEffect, noEffectReason } from '@/lib/margin/boardView';
 
 type Tab = 'split' | 'drivers' | 'alerts' | 'history';
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -63,7 +63,7 @@ function CostSplit({ r }: { r: MarginRow }) {
             {parts.map((p) => (
               <tr key={p.key} className="border-t border-line/60"><td className={td}><span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: colors[p.key] }} aria-hidden />{p.label}</td><td className={tdN}>{amt(p.std, r.Curr)}</td><td className={tdN}>{amt(p.cur, r.Curr)}</td></tr>
             ))}
-            <tr className="border-t-2 border-line bg-sunken font-bold"><td className={td}>COGM (SAP)</td><td className={tdN}>{r.OkStd ? amt(r.CogmStd, r.Curr) : NA}</td><td className={tdN}>{r.OkCur ? amt(r.CogmCur, r.Curr) : NA}</td></tr>
+            <tr className="border-t-2 border-line bg-sunken font-semibold"><td className={td}>COGM (SAP)</td><td className={tdN}>{r.OkStd ? amt(r.CogmStd, r.Curr) : NA}</td><td className={tdN}>{r.OkCur ? amt(r.CogmCur, r.Curr) : NA}</td></tr>
           </tbody>
         </table>
       </div>
@@ -88,7 +88,7 @@ function Drivers({ q, r, enabled }: { q: MarginQuery; r: MarginRow; enabled: boo
               const none = noEffect(d);
               return (
                 <tr key={`${d.Idnrk}|${i}`} className={cx('border-t border-line/60', none && 'text-faint')}>
-                  <td className={td}><span className="font-mono font-bold">{d.Idnrk}</span> <span className="text-muted">{d.CompTxt}</span></td><td className={td}>{d.Grp}</td><td className={td}>{d.SrcSel || NA}</td>
+                  <td className={td}><span className="font-mono font-semibold">{d.Idnrk}</span> <span className="text-muted">{d.CompTxt}</span></td><td className={td}>{d.Grp}</td><td className={td}>{d.SrcSel || NA}</td>
                   <td className={tdN}>{hasAmt(d.PStd) ? fmtNum(d.PStd, 4, r.Curr) : NA}</td><td className={tdN}>{hasAmt(d.PCur) ? fmtNum(d.PCur, 4, r.Curr) : NA}</td>
                   {none ? <td className={td} colSpan={3}><Pill tone="neutral" title={noEffectReason(d)}>No price effect: {noEffectReason(d)}</Pill></td> : (
                     <>
@@ -120,7 +120,7 @@ function Alerts({ q, r, enabled }: { q: MarginQuery; r: MarginRow; enabled: bool
         <tbody>
           {rows.map((a, i) => (
             <tr key={`${a.Rule}|${i}`} className="border-t border-line/60">
-              <td className={cx(td, 'font-mono font-bold')}>{a.Rule}</td>
+              <td className={cx(td, 'font-mono font-semibold')}>{a.Rule}</td>
               <td className={td}>{a.Severity ? <Pill tone={SEV_TONE[a.Severity as 'H']}>{a.Severity === 'H' ? '▲ ' : a.Severity === 'M' ? '● ' : '○ '}{SEVERITY_WORD[a.Severity as 'H']}</Pill> : NA}</td>
               <td className={td}>{a.Scope === 'C' ? (a.FgCnt === undefined ? 'Component' : `Component (${a.FgCnt} finished goods)`) : a.Scope === 'F' ? 'Finished good' : NA}</td><td className={td}>{a.Comp || '—'}</td><td className={td}>{a.Text}</td>
               <td className={tdN}>{hasAmt(a.Value) ? fmtNum(a.Value, 2, 'X') : NA}</td><td className={tdN}>{hasAmt(a.Threshold) ? fmtNum(a.Threshold, 2, 'X') : NA}</td><td className={tdN}>{hasAmt(a.ImpactInr) ? fmtNum(a.ImpactInr, 0, 'INR') : NA}</td>
@@ -142,7 +142,7 @@ function History({ r, enabled }: { r: MarginRow; enabled: boolean }) {
   const n = (v: string) => { const d = dec(v); return d ? d.toNumber() : null; };
   return (
     <div className="flex flex-col gap-3">
-      <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-muted">Days back
+      <label className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted">Days back
         <select className="rounded-lg border border-line bg-panel px-2 py-1 text-sm normal-case" value={days} onChange={(e) => setDays(Number(e.target.value))}>{[90, 180, 365].map((d) => <option key={d} value={d}>{d}</option>)}</select>
       </label>
       {!rows ? <State entry={entry} retry={retry} what="the history" /> : rows.length === 0 ? <p className="text-sm text-muted">No snapshot of this row in the last {days} days.</p> : (
@@ -182,7 +182,7 @@ export default function RowDetail({ q, r }: { q: MarginQuery; r: MarginRow }) {
   const [tab, setTab] = useState<Tab>('split');
   return (
     <div className="flex flex-col gap-3">
-      <Tabs<Tab> label="Row details" value={tab} onChange={setTab} tabs={[{ id: 'split', label: 'Cost split' }, { id: 'drivers', label: 'Component price effects' }, { id: 'alerts', label: 'Alerts', badge: r.AlertCnt ? <span className="rounded-full bg-sunken px-1.5 text-2xs font-bold">{r.AlertCnt}</span> : undefined }, { id: 'history', label: 'History' }]} />
+      <Tabs<Tab> label="Row details" value={tab} onChange={setTab} tabs={[{ id: 'split', label: 'Cost split' }, { id: 'drivers', label: 'Component price effects' }, { id: 'alerts', label: 'Alerts', badge: r.AlertCnt ? <span className="rounded-full bg-sunken px-1.5 text-2xs font-semibold">{r.AlertCnt}</span> : undefined }, { id: 'history', label: 'History' }]} />
       {tab === 'split' && <CostSplit r={r} />}
       {tab === 'drivers' && <Drivers q={q} r={r} enabled />}
       {tab === 'alerts' && <Alerts q={q} r={r} enabled />}

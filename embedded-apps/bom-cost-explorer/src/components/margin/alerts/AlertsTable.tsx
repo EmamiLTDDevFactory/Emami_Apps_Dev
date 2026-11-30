@@ -8,7 +8,7 @@ import { IMPACT_WORD, SEVERITY_WORD, alertKey, boardLink, impactDirection, isCom
 import type { MarginAlert, Severity } from '@/lib/margin/types';
 import { cx } from '../../ui';
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted whitespace-nowrap';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted whitespace-nowrap';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -40,10 +40,10 @@ export default function AlertsTable({ rows }: { rows: MarginAlert[] }) {
             return (
               <tr key={alertKey(r, i)} className="border-t border-line/60">
                 <td className={td}><SeverityBadge s={r.Severity} /></td>
-                <td className={cx(td, 'font-mono font-bold')}>{r.Rule || NA}</td>
+                <td className={cx(td, 'font-mono font-semibold')}>{r.Rule || NA}</td>
                 <td className={td}>
-                  {isComponentScope(r) ? <><span className="rounded bg-sunken px-1 text-2xs font-bold uppercase text-muted">Component</span> <span className="font-mono font-bold">{r.Comp || 'n/a'}</span><span className="block text-2xs text-muted">{r.FgCnt} finished good{r.FgCnt === 1 ? '' : 's'} affected</span></>
-                    : <><span className="font-mono font-bold">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span></>}
+                  {isComponentScope(r) ? <><span className="rounded bg-sunken px-1 text-2xs font-semibold text-muted">Component</span> <span className="font-mono font-semibold">{r.Comp || 'n/a'}</span><span className="block text-2xs text-muted">{r.FgCnt} finished good{r.FgCnt === 1 ? '' : 's'} affected</span></>
+                    : <><span className="font-mono font-semibold">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span></>}
                   <span className="sr-only">{scopeText(r)}</span>
                 </td>
                 <td className={td}>{r.Werks || NA}</td><td className={td}>{[r.Market, r.Channel].filter(Boolean).join(' / ') || NA}</td>

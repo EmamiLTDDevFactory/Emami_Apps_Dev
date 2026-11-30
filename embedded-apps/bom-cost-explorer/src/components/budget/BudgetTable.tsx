@@ -23,7 +23,7 @@ function calcCell(key: string, r: BudgetSummaryRow, issues: string[], rates?: Fg
   return v ? <span className="num">{fmtNum(v, 4, 'X')}</span> : <span className="text-faint" title={rates ? undefined : 'Not loaded'}>—</span>;
 }
 
-const toneCls = { good: 'text-good', warn: 'text-warn', bad: 'text-bad font-bold' } as const;
+const toneCls = { good: 'text-good', warn: 'text-warn', bad: 'text-bad font-semibold' } as const;
 function Pct({ v }: { v: ReturnType<typeof variancePct> }) {
   if (!v) return <span className="text-faint">—</span>;
   const t = varTone(v);
@@ -47,7 +47,7 @@ export default function BudgetTable({ rows, cols, onOpen, selected, ratesOf }: {
   const slice = sorted.slice(cur * PAGE, cur * PAGE + PAGE);
   const head = (key: string, label: string, title?: string, sticky = false) => (
     <th key={key} scope="col" title={title} aria-sort={sort?.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={cx('sticky top-0 z-10 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2 text-left text-2xs font-extrabold uppercase tracking-wide text-muted', sticky && 'left-0 z-20')}>
+      className={cx('sticky top-0 z-10 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2 text-left text-2xs font-semibold tracking-wide text-muted', sticky && 'left-0 z-20')}>
       <button type="button" className="inline-flex items-center gap-1 hover:text-ink" onClick={() => setSort(sort?.key === key ? (sort.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' })}>
         {label}{sort?.key === key && (sort.dir === 'asc' ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
       </button>
@@ -72,7 +72,7 @@ export default function BudgetTable({ rows, cols, onOpen, selected, ratesOf }: {
                     if (isCalcKey(c.key)) return <td key={c.key} className={cx('whitespace-nowrap border-b border-line/60 px-2.5 py-1.5', c.key !== '_issues' && 'text-right')}>{calcCell(c.key, r, issues, ratesOf?.(r))}</td>;
                     const v = (r as unknown as Record<string, unknown>)[c.key];
                     return (
-                      <td key={c.key} className={cx('whitespace-nowrap border-b border-line/60 px-2.5 py-1.5', c.kind === 'd' && 'text-right', c.sticky && 'sticky left-0 z-[1] bg-inherit font-mono text-xs font-bold text-accent')} style={c.width ? { minWidth: c.width } : undefined}>
+                      <td key={c.key} className={cx('whitespace-nowrap border-b border-line/60 px-2.5 py-1.5', c.kind === 'd' && 'text-right', c.sticky && 'sticky left-0 z-[1] bg-inherit font-mono text-xs font-semibold text-accent')} style={c.width ? { minWidth: c.width } : undefined}>
                         {c.kind === 'd' ? <span className="num">{D(v as string).isZero() ? <span className="text-faint">0</span> : fmtNum(v as string, c.dp ?? 4, 'X')}</span>
                           : c.kind === 't' ? fmtDate(v as string | null) : c.kind === 'f' ? (v ? <Pill tone="warn">X</Pill> : '') : String(v ?? '')}
                       </td>

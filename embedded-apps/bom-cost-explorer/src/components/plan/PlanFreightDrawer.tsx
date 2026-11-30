@@ -27,7 +27,7 @@ import type { FreightTagged } from '@/lib/cost/freightIncluded';
 const Panel = dynamic(() => import('../freight/FreightBreakup').then((m) => m.FreightBreakupPanel), { ssr: false, loading: () => <p className="text-xs text-muted">Loading…</p> });
 const PoBreakupDrawer = dynamic(() => import('../freight/PoBreakupDrawer'), { ssr: false });
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -38,7 +38,7 @@ type Load = { status: 'loading' } | { status: 'done'; data: CompFreight } | { st
 
 export default function PlanFreightDrawer({ line, ranQuery, onClose }: { line: PlanCostLine | null; ranQuery: PlanCostQuery | null; onClose: () => void }) {
   return (
-    <Drawer open={!!line} onClose={onClose} width={1320} title={line ? <div><div className="text-base font-bold">Freight · <span className="font-mono">{line.Idnrk}</span> {line.Maktx}</div><div className="text-xs text-muted">Component plant {line.Werks || line.Hwerks} · plan material {line.Headmat} {line.Headtxt} · plant {line.Hwerks}</div></div> : 'Freight'}>
+    <Drawer open={!!line} onClose={onClose} width={1320} title={line ? <div><div className="text-base font-semibold">Freight · <span className="font-mono">{line.Idnrk}</span> {line.Maktx}</div><div className="text-xs text-muted">Component plant {line.Werks || line.Hwerks} · plan material {line.Headmat} {line.Headtxt} · plant {line.Hwerks}</div></div> : 'Freight'}>
       {line && <Body key={`${line.Hwerks}|${line.Headmat}|${line.Seqnr}`} line={line} ranQuery={ranQuery} />}
     </Drawer>
   );
@@ -82,7 +82,7 @@ function Body({ line, ranQuery }: { line: PlanCostLine; ranQuery: PlanCostQuery 
     <div className="flex flex-col gap-5 text-sm">
       {/* ---------- 1. how the plan's freight was calculated ---------- */}
       <section className="flex flex-col gap-3">
-        <h3 className="text-xs font-bold uppercase tracking-wide text-muted">1 · How the plan&apos;s freight was calculated</h3>
+        <h3 className="text-xs font-semibold tracking-wide text-muted">1 · How the plan&apos;s freight was calculated</h3>
         {(line as FreightTagged).FrtIncluded && <p className="rounded-lg border border-line bg-sunken/40 px-3 py-2 text-xs text-muted">The line is priced on {sourceLabel(line.SelSource)}, which already includes freight: the freight below is information only and is not added to the plan cost.</p>}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           <Stat label="Freight / unit (SAP)" value={<>₹ {fmtRate(calc.perUnit)}</>} sub={`per ${calc.unit || 'unit'} · ${line.FrtSrc || 'no source'}`} />
@@ -104,7 +104,7 @@ function Body({ line, ranQuery }: { line: PlanCostLine; ranQuery: PlanCostQuery 
       {/* ---------- 2. freight analysis of the component in the plant ---------- */}
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-muted">2 · Freight analysis · {line.Idnrk} in plant {werks}</h3>
+          <h3 className="text-xs font-semibold tracking-wide text-muted">2 · Freight analysis · {line.Idnrk} in plant {werks}</h3>
           <div className="flex flex-wrap items-center gap-2">
             <Segmented size="sm" label="PO dates" value={months} onChange={setMonths} options={RANGE_PRESETS.map((m) => ({ value: m, label: m === 60 ? '5 years' : `${m} months` }))} />
             <Button size="sm" variant="ghost" onClick={() => setAttempt((a) => a + 1)} title="Read again from SAP"><RefreshCw size={13} /></Button>

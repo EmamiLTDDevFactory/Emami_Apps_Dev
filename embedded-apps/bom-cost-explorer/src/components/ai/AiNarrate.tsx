@@ -46,7 +46,7 @@ export default function AiNarrate({ build, label = 'Explain with AI', disabled, 
           <div className="flex flex-wrap items-center gap-2 text-2xs text-muted">{out.spec.title} · {out.at}{out.result.template && <Pill tone="neutral">plain summary</Pill>}{out.result.error && <span className="text-warn">{out.result.error}</span>}</div>
           {out.result.answer.paragraphs.map((p, i) => <p key={i}><FactText text={p.text} byId={byId} onHover={setHover} /></p>)}
           {(out.result.answer.checks ?? []).length > 0 && (
-            <div><div className="text-2xs font-bold uppercase tracking-wide text-muted">What to check</div>
+            <div><div className="text-2xs font-semibold tracking-wide text-muted">What to check</div>
               <ul className="ml-4 list-disc">{out.result.answer.checks!.map((p, i) => <li key={i}><FactText text={p.text} byId={byId} onHover={setHover} /></li>)}</ul></div>
           )}
           {hover && byId.get(hover) && <p className="text-2xs text-muted">{hover}: {byId.get(hover)!.label} = {byId.get(hover)!.display} {byId.get(hover)!.unit} ({byId.get(hover)!.source})</p>}

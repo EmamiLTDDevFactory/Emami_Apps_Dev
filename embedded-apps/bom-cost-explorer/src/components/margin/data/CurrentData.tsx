@@ -14,7 +14,7 @@ const SETS: { key: DataSetKey; label: string; set: string }[] = [
 ];
 interface Loaded { rows: Record<string, string>[]; messages: SapMessage[]; ms: number }
 type St = { status: 'idle' | 'loading' | 'done' | 'error' | 'cancelled'; data?: Loaded; error?: string };
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted whitespace-nowrap';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted whitespace-nowrap';
 const td = 'px-2.5 py-1.5 align-top whitespace-nowrap';
 
 export default function CurrentData() {
@@ -40,7 +40,7 @@ export default function CurrentData() {
   return (
     <div className="flex flex-col gap-3">
       <div role="tablist" aria-label="Data sets" className="flex flex-wrap gap-1.5">
-        {SETS.map((s) => <button key={s.key} role="tab" aria-selected={sel === s.key} onClick={() => setSel(s.key)} className={cx('rounded-full border px-3 py-1 text-xs font-bold', sel === s.key ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{s.label}</button>)}
+        {SETS.map((s) => <button key={s.key} role="tab" aria-selected={sel === s.key} onClick={() => setSel(s.key)} className={cx('rounded-full border px-3 py-1 text-xs font-semibold', sel === s.key ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{s.label}</button>)}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {st.status === 'loading' ? <Button variant="ghost" onClick={() => ctl.current?.abort()}><Square size={14} /> Stop ({fmtMs(Date.now() - t0.current)})</Button> : <Button variant="primary" onClick={() => load(sel)}><RefreshCw size={14} /> {st.status === 'done' ? 'Refresh' : 'Load'} {SETS.find((s) => s.key === sel)!.label.toLowerCase()}</Button>}

@@ -163,7 +163,7 @@ export default function PkgScreen() {
     <PlanFrame active="pkg-budget">
       <NoRateWhyProvider scen={scen ?? null}>
       <div className="mx-auto flex w-full max-w-[1800px] flex-col gap-3">
-        <h2 className="text-lg font-extrabold">Packing material budget rate</h2>
+        <h2 className="text-lg font-semibold">Packing material budget rate</h2>
         <ScenarioBar scens={scens} scen={scen} pending={pending} onSelect={setScenId} onNew={() => { setDrawerErr(''); setDrawer(true); }} onAction={onBar} onOpenBase={(id) => scens.some((s) => s.ScenId === id) && setScenId(id)} />
         {banner && (
           <div className="flex items-start gap-2">

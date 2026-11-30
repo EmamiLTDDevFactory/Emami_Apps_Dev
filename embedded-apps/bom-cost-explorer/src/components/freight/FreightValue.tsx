@@ -42,7 +42,7 @@ export function FreightBreakupSection({ line, run }: { line: CostLine; run?: Fre
   if (!FREIGHT_BREAKUP_ENABLED || !run || !line.FrtSrc || !hasFreight(line)) return null;
   return (
     <section className="mb-5">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="mb-2 flex items-center gap-1 text-2xs font-semibold uppercase tracking-wide text-muted hover:text-ink">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="mb-2 flex items-center gap-1 text-2xs font-semibold tracking-wide text-muted hover:text-ink">
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Freight break-up
       </button>
       {open && <Panel line={line} run={run} compactTitle />}

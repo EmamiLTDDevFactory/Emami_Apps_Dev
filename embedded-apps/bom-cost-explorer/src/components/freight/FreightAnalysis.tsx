@@ -32,12 +32,12 @@ import { fetchMigoMany, grDocsByLine, lineMigoText, lineMigoValues, migoKey, poL
 import { DEFAULT_FREIGHT_DAYS, parsePurchOrgs, defaultInclFrt, freightDaysValue, fetchFreightAnalysis, selectionProblem, type AnalysisData, type AnalysisInput } from '@/lib/freight/analysisFetch';
 
 // compact grid: tight padding, one line per row, header stays on top while the table scrolls
-const th = 'sticky top-0 z-10 whitespace-nowrap bg-sunken px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted';
+const th = 'sticky top-0 z-10 whitespace-nowrap bg-sunken px-2 py-1.5 text-left text-[10px] font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'whitespace-nowrap px-2 py-1 align-middle';
 const tdN = `${td} num whitespace-nowrap text-right`;
 /** "+n" after the first value of a cell that holds several (the full list is in the cell's tooltip) */
-const More = ({ n }: { n: number }) => (n > 0 ? <span className="ml-1 rounded bg-sunken px-1 font-sans text-[10px] font-bold text-muted">+{n}</span> : null);
+const More = ({ n }: { n: number }) => (n > 0 ? <span className="ml-1 rounded bg-sunken px-1 font-sans text-[10px] font-semibold text-muted">+{n}</span> : null);
 const inr = (v: Parameters<typeof fmtNum>[0]) => fmtNum(v, 4, 'INR');
 const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return toDay(d); };
 
@@ -114,7 +114,7 @@ export default function FreightAnalysis() {
   return (
     <PlanFrame active="freight-analysis">
       <div>
-        <h1 className="text-lg font-extrabold">Freight analysis</h1>
+        <h1 className="text-lg font-semibold">Freight analysis</h1>
         <p className="text-xs text-muted">Standard vs actual freight of the BOM components, plant wise, in INR per unit. Only raw and packing materials (ROH, PKGN, VERP). Variance is highlighted and the alert rule is yours to choose.</p>
       </div>
 
@@ -355,10 +355,10 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
               const tone = r.variance.gt('0.000001') ? 'text-bad' : r.variance.lt('-0.000001') ? 'text-good' : 'text-muted';
               return (
                 <tr key={r.plant} className="cursor-pointer border-t border-line/60 hover:bg-sunken/40" onClick={() => { setPlant(r.plant); setView('component'); }} title="Open the components of this plant">
-                  <td className={cx(td, 'font-mono font-bold')}>{r.plant}</td><td className={tdN}>{r.materials}</td><td className={tdN}>{r.poLines}</td>
+                  <td className={cx(td, 'font-mono font-semibold')}>{r.plant}</td><td className={tdN}>{r.materials}</td><td className={tdN}>{r.poLines}</td>
                   <td className={tdN}>{fmtNum(r.standardAmount, 2, 'INR')}</td><td className={tdN}>{fmtNum(r.actualAmount, 2, 'INR')}</td><td className={tdN}>{r.bothLines}</td>
                   <td className={tdN}>{fmtNum(r.bothStandard, 2, 'INR')}</td><td className={tdN}>{fmtNum(r.bothActual, 2, 'INR')}</td>
-                  <td className={cx(tdN, 'font-bold', tone)}>{r.bothLines ? fmtSigned(r.variance, 2) : '—'}</td><td className={cx(tdN, tone)}>{r.variancePct ? fmtPct(r.variancePct) : '—'}</td>
+                  <td className={cx(tdN, 'font-semibold', tone)}>{r.bothLines ? fmtSigned(r.variance, 2) : '—'}</td><td className={cx(tdN, tone)}>{r.variancePct ? fmtPct(r.variancePct) : '—'}</td>
                   <td className={tdN}>{r.flagged ? <Pill tone="bad">{r.flagged}</Pill> : 0}</td>
                 </tr>
               );
@@ -380,7 +380,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
               const tone = r.variance?.gt('0.000001') ? 'text-bad' : r.variance?.lt('-0.000001') ? 'text-good' : 'text-muted';
               return (
                 <tr key={r.key} className={cx('border-t border-line/60', hit && 'bg-bad/[0.06]')}>
-                  <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
+                  <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-semibold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
                   <td className={td}>{r.mtart}</td>
                   <td className={cx(td, 'font-mono')}>{r.plants.join(', ') || '—'}</td>
                   <td className={cx(td, 'max-w-[14rem] truncate')} title={(parties.byMaterial.get(r.material)?.vendors ?? []).join('; ')}>{partiesText(parties.byMaterial.get(r.material)?.vendors ?? []) || '—'}</td>
@@ -388,11 +388,11 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                   <td className={tdN}>{r.poLines}</td>
                   <td className={tdN}>{r.actualQty.gt(0) ? <>{fmtNum(r.actualQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
                   <td className={tdN}>{r.actualQty.gt(0) ? fmtNum(r.actualAmount, 2, 'INR') : '—'}</td>
-                  <td className={cx(tdN, 'font-bold')}>{r.actual ? inr(r.actual) : <span className="text-faint" title="No actual delivery in the range">—</span>}</td>
+                  <td className={cx(tdN, 'font-semibold')}>{r.actual ? inr(r.actual) : <span className="text-faint" title="No actual delivery in the range">—</span>}</td>
                   <td className={tdN}>{r.standardQty.gt(0) ? fmtNum(r.standardQty, 3) : '—'}</td>
                   <td className={tdN}>{r.standardQty.gt(0) ? fmtNum(r.standardAmount, 2, 'INR') : '—'}</td>
-                  <td className={cx(tdN, 'font-bold')}>{r.standard ? inr(r.standard) : '—'}</td>
-                  <td className={cx(tdN, 'font-bold', tone)}>{r.variance ? fmtSigned(r.variance, 4) : '—'}</td>
+                  <td className={cx(tdN, 'font-semibold')}>{r.standard ? inr(r.standard) : '—'}</td>
+                  <td className={cx(tdN, 'font-semibold', tone)}>{r.variance ? fmtSigned(r.variance, 4) : '—'}</td>
                   <td className={cx(tdN, tone)}>{r.variancePct ? fmtPct(r.variancePct) : '—'}</td>
                   <td className={cx(td, 'whitespace-nowrap')}>{r.lastPo || '—'}</td>
                   <td className={td}>{hit ? <Pill tone="bad">Alert</Pill> : r.actual ? <Pill tone="good">OK</Pill> : <Pill tone="neutral" title="No actual delivery in the range">No actual</Pill>}</td>
@@ -414,8 +414,8 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
             {postingRows.map((r) => (
               <tr key={r.key} className={cx('cursor-pointer border-t border-line/60 border-l-4 hover:bg-sunken/40', r.side === 'actual' ? 'border-l-accent' : 'border-l-warn')} onClick={() => setOpenLine({ plant: r.plant, material: r.material, po: r.po, line: r.line, cond: r.cond })}>
                 <td className={cx(td, 'font-mono')}>{r.plant}</td>
-                <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
-                <td className={td}><button type="button" className="whitespace-nowrap font-mono font-bold text-accent underline-offset-2 hover:underline" onClick={(e) => { e.stopPropagation(); setOpenLine({ plant: r.plant, material: r.material, po: r.po, line: r.line, cond: r.cond }); }} aria-label={`Show every posting of PO ${r.po} line ${r.line}`}>{r.po || '—'}</button></td>
+                <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-semibold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
+                <td className={td}><button type="button" className="whitespace-nowrap font-mono font-semibold text-accent underline-offset-2 hover:underline" onClick={(e) => { e.stopPropagation(); setOpenLine({ plant: r.plant, material: r.material, po: r.po, line: r.line, cond: r.cond }); }} aria-label={`Show every posting of PO ${r.po} line ${r.line}`}>{r.po || '—'}</button></td>
                 <td className={cx(td, 'font-mono')}>{r.line || '—'}</td>
                 <td className={cx(td, 'whitespace-nowrap')}>{r.poDate}</td>
                 <td className={cx(td, 'whitespace-nowrap')}>{r.postingDate || '—'}</td>
@@ -454,12 +454,12 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
               return (
                 <tr key={r.key} className={cx('border-t border-line/60', hit && 'bg-bad/[0.06]')}>
                   <td className={cx(td, 'font-mono')}>{r.plant}</td>
-                  <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
-                  <td className={cx(td, 'whitespace-nowrap font-mono font-bold')}>{r.po || '—'}</td>
+                  <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-semibold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
+                  <td className={cx(td, 'whitespace-nowrap font-mono font-semibold')}>{r.po || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.line || '—'}</td>
                   <td className={cx(td, 'whitespace-nowrap')}>{r.poDate}</td>
                   <td className={cx(td, 'font-mono')}>{r.cond || '—'}</td>
-                  <td className={cx(td, 'max-w-[14rem] truncate')} title={`${r.vendor} ${r.vendorName}`.trim()}>{r.vendor || r.vendorName ? <><span className="font-mono font-bold">{r.vendor}</span> <span className="text-muted">{r.vendorName}</span></> : '—'}</td>
+                  <td className={cx(td, 'max-w-[14rem] truncate')} title={`${r.vendor} ${r.vendorName}`.trim()}>{r.vendor || r.vendorName ? <><span className="font-mono font-semibold">{r.vendor}</span> <span className="text-muted">{r.vendorName}</span></> : '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.accDoc || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.reference || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.companyCode || '—'}</td>
@@ -470,7 +470,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                   <td className={cx(tdN, 'font-semibold')}>{r.standardQty.gt(0) ? fmtNum(r.standardAmount, 2, 'INR') : '—'}</td>
                   <td className={tdN}>{r.actualQty.gt(0) ? <>{fmtNum(r.actualQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
                   <td className={cx(tdN, 'font-semibold')}>{r.actualQty.gt(0) ? fmtNum(r.actualAmount, 2, 'INR') : <span className="text-faint" title="No actual (invoice) delivery on this PO line">—</span>}</td>
-                  <td className={cx(tdN, 'font-bold', tone)}>{r.amountVariance ? fmtSigned(r.amountVariance, 2) : '—'}</td>
+                  <td className={cx(tdN, 'font-semibold', tone)}>{r.amountVariance ? fmtSigned(r.amountVariance, 2) : '—'}</td>
                   <td className={cx(tdN, tone)}>{r.amountVariancePct ? fmtPct(r.amountVariancePct) : '—'}</td>
                   <td className={tdN}>{r.standard ? inr(r.standard) : '—'}</td>
                   <td className={tdN}>{r.actual ? inr(r.actual) : '—'}</td>
@@ -498,13 +498,13 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
               return (
                 <tr key={r.key} className={cx('border-t border-line/60', hit && 'bg-bad/[0.06]')}>
                   <td className={cx(td, 'font-mono')}>{r.plant}</td>
-                  <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-bold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
+                  <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-semibold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
                   <td className={td}>{r.mtart}</td>
                   <td className={cx(td, 'max-w-[14rem] truncate')} title={(parties.byComponent.get(`${r.plant}|${r.material}`)?.vendors ?? []).join('; ')}>{partiesText(parties.byComponent.get(`${r.plant}|${r.material}`)?.vendors ?? []) || '—'}</td>
                   <td className={cx(td, 'max-w-[14rem] truncate')} title={(parties.byComponent.get(`${r.plant}|${r.material}`)?.sources ?? []).join('; ')}>{partiesText(parties.byComponent.get(`${r.plant}|${r.material}`)?.sources ?? []) || '—'}</td>
                   <td className={tdN}>{r.standard ? inr(r.standard) : '—'}</td>
                   <td className={tdN}>{r.actual ? inr(r.actual) : <span className="text-faint" title="No actual PO delivery in the date range">—</span>}</td>
-                  <td className={cx(tdN, 'font-bold', tone)}>{r.variance ? fmtSigned(r.variance, 4) : '—'}</td>
+                  <td className={cx(tdN, 'font-semibold', tone)}>{r.variance ? fmtSigned(r.variance, 4) : '—'}</td>
                   <td className={cx(tdN, tone)}>{r.variancePct ? fmtPct(r.variancePct) : '—'}</td>
                   <td className={tdN}>{r.pos ? <button type="button" className="font-semibold text-accent underline-offset-2 hover:underline" onClick={() => openPos(r)} aria-label={`Show the ${r.pos} purchase order line(s) of ${r.material} in plant ${r.plant}`}>{r.pos}</button> : r.pos}</td>
                   <td className={cx(td, 'whitespace-nowrap')}>{r.lastPo || '—'}</td>

@@ -31,7 +31,7 @@ export default function DataQuality({ rows, onOpenRow }: { rows: CostLine[]; onO
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-auto">
         <table className="w-full text-[13px]">
-          <thead className="sticky top-0 bg-panel text-2xs uppercase tracking-wide text-faint">
+          <thead className="sticky top-0 bg-panel text-2xs tracking-wide text-faint">
             <tr>
               <th className="px-3 py-1.5 text-left font-semibold">Finding</th>
               <th className="text-left font-semibold">Plant</th>

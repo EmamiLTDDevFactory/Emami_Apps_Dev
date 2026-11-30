@@ -21,7 +21,7 @@ export default function WacFilters({ form, onChange, plantsState, errors, open, 
   };
   return (
     <div className="rounded-2xl border border-line bg-panel shadow-card">
-      <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-bold">
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold">
         {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} Selection
         <span className="ml-2 truncate text-xs font-normal text-muted">{form.plants.join(', ') || 'no plant yet'} · {form.from} to {form.to}{form.cmp ? ' · with rate-source comparison' : ''}</span>
       </button>
@@ -37,7 +37,7 @@ export default function WacFilters({ form, onChange, plantsState, errors, open, 
                   <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Period preset">
                     {PRESETS.map((p) => (
                       <button key={p} type="button" role="radio" aria-checked={form.preset === p} onClick={() => setPreset(p)}
-                        className={cx('rounded-full border px-3 py-1 text-xs font-bold', form.preset === p ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{PRESET_LABEL[p]}</button>
+                        className={cx('rounded-full border px-3 py-1 text-xs font-semibold', form.preset === p ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{PRESET_LABEL[p]}</button>
                     ))}
                   </div>
                   <div className="flex items-center gap-2">

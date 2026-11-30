@@ -18,7 +18,7 @@ import { fmtNum, fmtRate } from '@/lib/format';
 type Tab = 'alerts' | 'items' | 'admin';
 const RULES: Record<string, string> = { R1: 'Cost per piece moved', R2: 'Component rate moved', R3: 'Rate source worse', R4: 'No / C-MAP-only rate', R5: 'Freight jump', R6: 'FX moved', R7: 'BOM changed', R8: 'Low cover', R9: 'Plan check' };
 const SEV_TONE = { high: 'bad', medium: 'warn', low: 'neutral' } as const;
-const th = 'px-2 py-2 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2 py-2 text-left text-2xs font-semibold tracking-wide text-muted';
 const td = 'px-2 py-1.5 align-top';
 const inr = (v: string | number) => fmtNum(String(v ?? 0), 0, 'INR');
 /** The same costing the watch ran (SKU, plant, quantity and settings) as an Explorer link. */
@@ -45,7 +45,7 @@ export default function WatchPage() {
     <PlanFrame active="watch">
       <div className="flex flex-wrap items-center gap-3">
         <div>
-          <h1 className="text-lg font-extrabold">Daily cost watch</h1>
+          <h1 className="text-lg font-semibold">Daily cost watch</h1>
           <p className="text-xs text-muted">Every morning at 06:00 the watch items are costed in SAP{me ? ` ${me.system}` : ''}, compared with yesterday, the last 7 days and 30 days ago, and the changes above the thresholds are emailed as a digest.</p>
         </div>
         {me && !me.enabled && <Pill tone="warn">The 06:00 job is switched off on this server (WATCH_ENABLED)</Pill>}
@@ -269,7 +269,7 @@ function ItemEditor({ item, onClose, onSaved }: { item: Partial<WatchItem>; onCl
           <label className="flex items-end gap-2 pb-2 text-xs"><input type="checkbox" checked={f.active !== false} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Active</label>
         </div>
         <div className="rounded-xl border border-line p-3">
-          <div className="mb-2 text-2xs font-bold uppercase tracking-wide text-muted">Costing settings</div>
+          <div className="mb-2 text-2xs font-semibold tracking-wide text-muted">Costing settings</div>
           <div className="mb-2 flex flex-wrap gap-1.5">
             {RATE_SOURCES.map((src) => {
               const on = s.prio.includes(src);
@@ -284,7 +284,7 @@ function ItemEditor({ item, onClose, onSaved }: { item: Partial<WatchItem>; onCl
           </div>
         </div>
         <details className="rounded-xl border border-line p-3">
-          <summary className="cursor-pointer text-2xs font-bold uppercase tracking-wide text-muted">Thresholds (defaults shown)</summary>
+          <summary className="cursor-pointer text-2xs font-semibold tracking-wide text-muted">Thresholds (defaults shown)</summary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {THRESHOLDS.map((t) => (
               <label key={t.key} className="flex items-center justify-between gap-2 text-xs">{t.label}

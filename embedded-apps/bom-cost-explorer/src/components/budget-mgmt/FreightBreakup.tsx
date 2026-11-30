@@ -13,7 +13,7 @@ import { frtBreakup, showDate, stripZeros, toSapDate } from '@/lib/budgetMgmt/ru
 import { fmtNum } from '@/lib/format';
 
 const Stat = ({ k, v, sub, strong }: { k: string; v: string; sub?: string; strong?: boolean }) => (
-  <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">{k}</p><p className={cx('num text-lg', strong && 'font-extrabold text-accent')}>{v}</p>{sub && <p className="text-2xs text-muted">{sub}</p>}</div>
+  <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">{k}</p><p className={cx('num text-lg', strong && 'font-semibold text-accent')}>{v}</p>{sub && <p className="text-2xs text-muted">{sub}</p>}</div>
 );
 
 export default function FreightBreakup({ matnr, land1, histFrom, histTo, finalBasic, title, onClose }: { matnr: string; land1: string; histFrom: string; histTo: string; finalBasic: number | null; title: string; onClose: () => void }) {
@@ -32,10 +32,10 @@ export default function FreightBreakup({ matnr, land1, histFrom, histTo, finalBa
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print" role="dialog" aria-modal="true" aria-label="Freight breakup">
-      <div className="absolute inset-0 bg-plum-deep/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-ink/50" onClick={onClose} />
       <div className="relative flex max-h-[92vh] w-full max-w-4xl flex-col rounded-2xl border border-line bg-panel shadow-pop">
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <div><p className="text-sm font-bold">Freight breakup — {stripZeros(matnr)}</p><p className="text-xs text-muted">{title} · country {land1} · history {showDate(toSapDate(histFrom))} – {showDate(toSapDate(histTo))}</p></div>
+          <div><p className="text-sm font-semibold">Freight breakup — {stripZeros(matnr)}</p><p className="text-xs text-muted">{title} · country {land1} · history {showDate(toSapDate(histFrom))} – {showDate(toSapDate(histTo))}</p></div>
           <Button size="sm" onClick={onClose}><X size={13} /> Close</Button>
         </div>
         <div className="overflow-auto p-4">
@@ -54,9 +54,9 @@ export default function FreightBreakup({ matnr, land1, histFrom, histTo, finalBa
                 <table className="w-full border-collapse">
                   <thead className="sticky top-0 bg-sunken"><tr><th className={th}>Cond type</th><th className={cx(th, 'text-right')}>Total amount</th><th className={cx(th, 'text-right')}>Total quantity</th><th className={cx(th, 'text-right')}>Rate / unit</th><th className={th}>Curr</th><th className={cx(th, 'text-right')}>Plants</th><th className={cx(th, 'text-right')}>POs</th><th className={cx(th, 'text-right')}>Share</th></tr></thead>
                   <tbody>
-                    {b.lines.map((l, i) => <tr key={i} className="border-b border-line/60"><td className={cx(td, 'num')}>{l.cond || '—'}</td><td className={cx(td, 'num text-right')}>{fmtNum(l.totalAmt, 2)}</td><td className={cx(td, 'num text-right')}>{fmtNum(l.totalQty, 3)}</td><td className={cx(td, 'num text-right font-bold')}>{fmtNum(l.avgRate, 3)}</td><td className={td}>{l.curr}</td><td className={cx(td, 'num text-right')}>{l.plants}</td><td className={cx(td, 'num text-right')}>{l.pos}</td><td className={cx(td, 'num text-right')}>{fmtNum(l.share * 100, 1)}%</td></tr>)}
+                    {b.lines.map((l, i) => <tr key={i} className="border-b border-line/60"><td className={cx(td, 'num')}>{l.cond || '—'}</td><td className={cx(td, 'num text-right')}>{fmtNum(l.totalAmt, 2)}</td><td className={cx(td, 'num text-right')}>{fmtNum(l.totalQty, 3)}</td><td className={cx(td, 'num text-right font-semibold')}>{fmtNum(l.avgRate, 3)}</td><td className={td}>{l.curr}</td><td className={cx(td, 'num text-right')}>{l.plants}</td><td className={cx(td, 'num text-right')}>{l.pos}</td><td className={cx(td, 'num text-right')}>{fmtNum(l.share * 100, 1)}%</td></tr>)}
                   </tbody>
-                  <tfoot className="sticky bottom-0 bg-sunken font-extrabold"><tr><td className={td} colSpan={3}>Freight total</td><td className={cx(td, 'num text-right text-accent')}>{fmtNum(b.total, 3)}</td><td className={td}>{cur}</td><td className={td} colSpan={2} /><td className={cx(td, 'num text-right')}>100%</td></tr></tfoot>
+                  <tfoot className="sticky bottom-0 bg-sunken font-semibold"><tr><td className={td} colSpan={3}>Freight total</td><td className={cx(td, 'num text-right text-accent')}>{fmtNum(b.total, 3)}</td><td className={td}>{cur}</td><td className={td} colSpan={2} /><td className={cx(td, 'num text-right')}>100%</td></tr></tfoot>
                 </table>
               </div>
             </div>

@@ -296,7 +296,7 @@ function RatesPending({ status, note, request, retest }: { status: string; note:
 const STICKY_COL = 'sticky left-0 w-[340px] min-w-[340px] max-w-[340px] shadow-[inset_-1px_0_0_rgb(var(--line))]';
 /** Solid tints (a translucent class would let the month cells show through the frozen column). */
 const GROUP_BG: Record<Group['kind'], string> = {
-  country: 'color-mix(in srgb, rgb(var(--plum-deep)) 7%, rgb(var(--panel)))',
+  country: 'color-mix(in srgb, rgb(var(--ink)) 5%, rgb(var(--panel)))',
   plant: 'rgb(var(--sunken))',
   header: 'color-mix(in srgb, rgb(var(--accent)) 5%, rgb(var(--panel)))',
 };
@@ -357,7 +357,7 @@ function LineRow({ l, months, onOpen, optionsLoaded, onFreight }: { l: PlanLineW
           <span className="shrink-0 font-mono">{l.Idnrk}</span>
           <span className="min-w-0 truncate text-muted">{l.Maktx}</span>
           {l.Mtart && <span className="shrink-0 text-2xs text-faint">{l.Mtart}</span>}
-          {l.Donor && <span className="shrink-0 rounded bg-warn/15 px-1 text-[10px] font-bold text-warn" title={`Rate taken from donor plant ${l.Donor}`}>Donor plant {l.Donor}</span>}
+          {l.Donor && <span className="shrink-0 rounded bg-warn/15 px-1 text-[10px] font-semibold text-warn" title={`Rate taken from donor plant ${l.Donor}`}>Donor plant {l.Donor}</span>}
         </div>
       </td>
       <td className={tdNum}>{l.Level}</td>
@@ -405,11 +405,11 @@ function LineDrawer({ line, onClose, ranQuery, calls, onFreight }: { line: (Plan
   ];
   const opts = l.RateOptions ?? [];
   return (
-    <Drawer open onClose={onClose} width={1280} title={<div><p className="font-mono text-sm font-bold">{l.Idnrk}</p><p className="text-xs text-muted">{l.Maktx}</p></div>}>
+    <Drawer open onClose={onClose} width={1280} title={<div><p className="font-mono text-sm font-semibold">{l.Idnrk}</p><p className="text-xs text-muted">{l.Maktx}</p></div>}>
       <dl className="grid grid-cols-[160px_1fr] gap-x-3 gap-y-1.5 text-sm">
         {facts.map(([k, v]) => (<Fragment key={k}><dt className="text-muted">{k}</dt><dd className="num">{v}</dd></Fragment>))}
       </dl>
-      <h4 className="mt-4 text-xs font-bold uppercase tracking-wide text-muted">Monthly</h4>
+      <h4 className="mt-4 text-xs font-semibold tracking-wide text-muted">Monthly</h4>
       <table className="mt-1 w-full text-xs">
         <thead><tr><th className={thCls} />{FISCAL_MONTHS.map((m) => <th key={m} className={thNum}>{m}</th>)}</tr></thead>
         <tbody>

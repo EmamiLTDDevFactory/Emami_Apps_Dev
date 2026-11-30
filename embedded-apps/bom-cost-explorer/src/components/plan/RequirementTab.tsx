@@ -190,7 +190,7 @@ function QtyView({ comps, s, onSimulate }: { comps: ComponentQty[]; s: BudgetSet
                 {open === c.key && (
                   <tr className="bg-sunken/50">
                     <td colSpan={21} className="px-3 py-2">
-                      <div className="mb-1 text-2xs font-bold uppercase tracking-wide text-muted">{c.idnrk} is used in {c.fgs.length} FG{c.fgs.length === 1 ? '' : 's'}</div>
+                      <div className="mb-1 text-2xs font-semibold tracking-wide text-muted">{c.idnrk} is used in {c.fgs.length} FG{c.fgs.length === 1 ? '' : 's'}</div>
                       <table className="w-full text-2xs">
                         <thead><tr><th className={thCls}>FG</th><th className={thCls}>Country · Plant</th>{FISCAL_MONTHS.map((m) => <th key={m} className={thNum}>{m}</th>)}<th className={thNum}>Total qty</th><th className={thNum}>Share</th><th className={thNum}>Budget cost INR</th><th className={thNum}>Budget cost local</th></tr></thead>
                         <tbody>
@@ -265,7 +265,7 @@ function SimView({ r, s, initial, onChange, onReset, query }: { r: BudgetResult;
         </div>
       }>
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)]">
-          <label className="flex flex-col gap-1 text-2xs font-semibold uppercase tracking-wide text-muted">
+          <label className="flex flex-col gap-1 text-2xs font-semibold tracking-wide text-muted">
             Component
             <select aria-label="Component to simulate" className={cx(inputBase, 'h-9 text-xs normal-case tracking-normal')} value={pick} onChange={(e) => setPick(e.target.value)}>
               {codes.map((c) => <option key={c.idnrk} value={c.idnrk}>{c.idnrk} — {c.maktx}{isActive(s.sim[c.idnrk]) ? ' •' : ''}</option>)}
@@ -274,13 +274,13 @@ function SimView({ r, s, initial, onChange, onReset, query }: { r: BudgetResult;
           </label>
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="w-24 text-2xs font-semibold uppercase tracking-wide text-muted">Change %</span>
+              <span className="w-24 text-2xs font-semibold tracking-wide text-muted">Change %</span>
               <input type="range" min={-50} max={50} step={0.5} aria-label="Rate change percent slider" value={pctVal} disabled={!!ch.pc} onChange={(e) => onChange(pick, { pct: Number(e.target.value) })} className="min-w-[160px] flex-1 accent-[rgb(var(--sim))]" />
-              <input type="number" step="0.1" aria-label="Rate change percent" className={cx(inputBase, 'h-8 w-24 text-right text-xs', pctVal ? 'border-sim font-bold text-sim' : '')} value={pctVal || ''} placeholder="0" disabled={!!ch.pc} onChange={(e) => onChange(pick, e.target.value === '' ? null : { pct: Number(e.target.value) })} />
+              <input type="number" step="0.1" aria-label="Rate change percent" className={cx(inputBase, 'h-8 w-24 text-right text-xs', pctVal ? 'border-sim font-semibold text-sim' : '')} value={pctVal || ''} placeholder="0" disabled={!!ch.pc} onChange={(e) => onChange(pick, e.target.value === '' ? null : { pct: Number(e.target.value) })} />
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <span className="w-24 text-2xs font-semibold uppercase tracking-wide text-muted">New rate</span>
-              <input type="number" step="0.0001" min="0" aria-label="New absolute rate per unit" className={cx(inputBase, 'h-8 w-40 text-right text-xs', ch.pc ? 'border-sim font-bold text-sim' : '')} value={ch.pc ?? ''} placeholder={cur?.rate ? cur.rate.toFixed(4) : 'INR / unit'} onChange={(e) => onChange(pick, e.target.value === '' ? null : { pc: e.target.value })} />
+              <span className="w-24 text-2xs font-semibold tracking-wide text-muted">New rate</span>
+              <input type="number" step="0.0001" min="0" aria-label="New absolute rate per unit" className={cx(inputBase, 'h-8 w-40 text-right text-xs', ch.pc ? 'border-sim font-semibold text-sim' : '')} value={ch.pc ?? ''} placeholder={cur?.rate ? cur.rate.toFixed(4) : 'INR / unit'} onChange={(e) => onChange(pick, e.target.value === '' ? null : { pc: e.target.value })} />
               <span className="text-xs text-muted">INR per {cur?.meins || 'unit'} for every month (replaces the % change)</span>
               {isActive(ch) && <button type="button" className="ml-auto text-xs font-semibold text-accent hover:underline" onClick={() => onChange(pick, null)}>Clear</button>}
             </div>
@@ -288,7 +288,7 @@ function SimView({ r, s, initial, onChange, onReset, query }: { r: BudgetResult;
         </div>
         {active.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-2xs font-semibold uppercase tracking-wide text-muted">Active changes</span>
+            <span className="text-2xs font-semibold tracking-wide text-muted">Active changes</span>
             {active.map(([id, c]) => (
               <span key={id} className="inline-flex items-center gap-1 rounded-full border border-sim/40 bg-sim/10 px-2 py-0.5 font-semibold text-sim">
                 <button type="button" onClick={() => setPick(id)}>{id} {c.pc ? `= ${c.pc}` : `${(c.pct ?? 0) > 0 ? '+' : ''}${c.pct}%`}</button>
@@ -325,7 +325,7 @@ function SimView({ r, s, initial, onChange, onReset, query }: { r: BudgetResult;
                   <td className={tdCls}>{!f.delta.isZero() && maxAbs.gt(0) && <div className="h-2 w-28 overflow-hidden rounded-full bg-sunken"><div className={cx('h-full rounded-full', f.delta.gt(0) ? 'bg-bad' : 'bg-good')} style={{ width: `${Math.max(3, Number(f.delta.abs().div(maxAbs).times(100).toFixed(0)))}%` }} /></div>}</td>
                 </tr>
               ))}
-              <tr className="border-t-2 border-line bg-sunken/60 font-bold">
+              <tr className="border-t-2 border-line bg-sunken/60 font-semibold">
                 <td className={tdCls} colSpan={7}>Overall plan</td>
                 <td className={tdNum}>{fmtNum(r.budget, 2)}</td>
                 <td className={cx(tdNum, !r.delta.isZero() && 'sim-val')}>{fmtNum(r.sim, 2)}</td>
@@ -361,14 +361,14 @@ function H2View({ r, s, sapRates, onPct, onChange }: { r: BudgetResult; s: Budge
     <div className="flex flex-col gap-3">
       <Card title="H2 budget revision">
         <div className="flex flex-wrap items-end gap-4">
-          <label className="flex flex-col gap-1 text-2xs font-semibold uppercase tracking-wide text-muted">
+          <label className="flex flex-col gap-1 text-2xs font-semibold tracking-wide text-muted">
             All components, from October %
-            <input type="number" step="0.1" aria-label="H2 revision percent for all components" className={cx(inputBase, 'h-8 w-32 text-right text-xs', s.h2Pct ? 'border-warn font-bold text-warn' : '')} value={s.h2Pct || ''} placeholder="0" onChange={(e) => onPct(e.target.value === '' ? 0 : Number(e.target.value))} />
+            <input type="number" step="0.1" aria-label="H2 revision percent for all components" className={cx(inputBase, 'h-8 w-32 text-right text-xs', s.h2Pct ? 'border-warn font-semibold text-warn' : '')} value={s.h2Pct || ''} placeholder="0" onChange={(e) => onPct(e.target.value === '' ? 0 : Number(e.target.value))} />
           </label>
           <div className="grid min-w-[260px] flex-1 grid-cols-3 gap-2 text-xs">
-            <div className="rounded-xl border border-line px-3 py-2"><div className="text-2xs font-semibold uppercase text-muted">H1 (Apr–Sep)</div><div className="num text-lg font-bold">{inr(r.h1)}</div></div>
-            <div className="rounded-xl border border-line px-3 py-2"><div className="text-2xs font-semibold uppercase text-muted">H2 (Oct–Mar)</div><div className="num text-lg font-bold">{inr(r.h2)}</div></div>
-            <div className="rounded-xl border border-line px-3 py-2"><div className="text-2xs font-semibold uppercase text-muted">Full year</div><div className="num text-lg font-bold">{inr(r.budget)}</div></div>
+            <div className="rounded-xl border border-line px-3 py-2"><div className="text-2xs font-semibold text-muted">H1 (Apr–Sep)</div><div className="num text-lg font-semibold">{inr(r.h1)}</div></div>
+            <div className="rounded-xl border border-line px-3 py-2"><div className="text-2xs font-semibold text-muted">H2 (Oct–Mar)</div><div className="num text-lg font-semibold">{inr(r.h2)}</div></div>
+            <div className="rounded-xl border border-line px-3 py-2"><div className="text-2xs font-semibold text-muted">Full year</div><div className="num text-lg font-semibold">{inr(r.budget)}</div></div>
           </div>
         </div>
         <p className="mt-2 text-xs text-muted">{sapRates
@@ -420,7 +420,7 @@ function SavingsView({ lines, s, rates, query, ctx, r, actuals, actFeed }: { lin
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3 text-xs">
-        <label className="flex items-center gap-2"><span className="text-2xs font-semibold uppercase tracking-wide text-muted">Months passed</span>
+        <label className="flex items-center gap-2"><span className="text-2xs font-semibold tracking-wide text-muted">Months passed</span>
           <select aria-label="Up to month" className={cx(inputBase, 'h-8 text-xs')} value={upTo} onChange={(ev) => setUpTo(Number(ev.target.value))}>
             {FISCAL_MONTHS.map((m, i) => <option key={m} value={i + 1}>Apr – {m}{i + 1 === elapsed ? ' (passed)' : ''}</option>)}
           </select>
@@ -489,7 +489,7 @@ function ActualSavingsView({ r, actuals, s, ctx, months, upTo, query }: { r: Bud
                   </tr>
                 );
               })}
-              <tr className="border-t-2 border-line bg-sunken/60 font-bold">
+              <tr className="border-t-2 border-line bg-sunken/60 font-semibold">
                 <td className={tdCls}>Total (INR)</td>{by === 'fg' && <td className={tdNum} />}
                 <td className={tdNum}>{fmtNum(a.budget, 2)}</td><td className={tdNum}>{fmtNum(a.actual, 2)}</td>
                 <td className={cx(tdNum, a.saving.gt(0) ? 'text-good' : a.saving.lt(0) ? 'text-bad' : '')}>{fmtSigned(a.saving, 2)}</td><td className={tdNum}>{signedPct(a.savingPct)}</td><td className={tdCls} colSpan={3} />
@@ -531,7 +531,7 @@ function EstimateView({ lines, s, rates, query, ctx, months, upTo }: { lines: Pl
         <span><b>Estimate.</b> The consumed quantity is the <b>planned</b> quantity of the months chosen, and the actual rate is {basis === 'ACTUAL' ? 'SAP\u2019s average actual rate' : 'the Consumption rate option'}. Saving = (budget rate − actual rate) × quantity; negative is an overspend. Switches to actual production once SAP sends {PROD_ACTUAL_SET}.</span>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-xs">
-        <label className="flex items-center gap-2"><span className="text-2xs font-semibold uppercase tracking-wide text-muted">Actual rate</span>
+        <label className="flex items-center gap-2"><span className="text-2xs font-semibold tracking-wide text-muted">Actual rate</span>
           <select aria-label="Actual rate basis" className={cx(inputBase, 'h-8 text-xs')} value={basis} onChange={(ev) => setBasis(ev.target.value as ActualBasis)}>
             <option value="ACTUAL">Average actual rate</option>
             <option value="CONSUMP">Consumption rate (rate options)</option>
@@ -566,7 +566,7 @@ function EstimateView({ lines, s, rates, query, ctx, months, upTo }: { lines: Pl
                   <td className={cx(tdNum, x.saving.gt(0) ? 'text-good' : x.saving.lt(0) ? 'text-bad' : '')}>{signedPct(x.savingPct)}</td>
                 </tr>
               ))}
-              <tr className="border-t-2 border-line bg-sunken/60 font-bold">
+              <tr className="border-t-2 border-line bg-sunken/60 font-semibold">
                 <td className={tdCls}>Total</td>{by === 'component' && <td className={tdNum} />}
                 <td className={tdNum}>{fmtNum(e.budget, 2)}</td><td className={tdNum}>{fmtNum(e.actual, 2)}</td>
                 <td className={cx(tdNum, e.saving.gt(0) ? 'text-good' : e.saving.lt(0) ? 'text-bad' : '')}>{fmtSigned(e.saving, 2)}</td><td className={tdNum}>{signedPct(e.savingPct)}</td>

@@ -31,7 +31,7 @@ import { loadCkStd } from '@/lib/povar/ck';
 import { BASIS_LABEL, CAT_LABEL, DIRECTION_LABEL, PRICE_CONTROL, breakupOf, causes, ckCompare, crosses, dec, hasCk, hasStd, orderStats, shareOf, sortReceipts, splitRows, strip, yesterday, type Basis, type CkCompare, type Direction } from '@/lib/povar/view';
 import { causesSheet, ckSheet, componentsSheet, ordersSheet } from '@/lib/povar/export';
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -43,7 +43,7 @@ function Diff({ v, pct }: { v: string | Decimal | null; pct: number }) {
   const d = typeof v === 'string' ? dec(v) : v;
   if (!d) return NA;
   const over = d.abs().gte(pct);
-  return <span className={cx('font-bold', over && (d.isNegative() ? 'text-bad' : 'text-good'))} title={d.isNegative() ? 'Costlier than standard' : 'Cheaper than standard'}>{d.isPositive() ? '+' : ''}{d.toFixed(2)} %</span>;
+  return <span className={cx('font-semibold', over && (d.isNegative() ? 'text-bad' : 'text-good'))} title={d.isNegative() ? 'Costlier than standard' : 'Cheaper than standard'}>{d.isPositive() ? '+' : ''}{d.toFixed(2)} %</span>;
 }
 /** A variance value (actual - standard): positive = costlier, shown red. */
 function Var({ v, dp = 0 }: { v: Decimal | string | null | undefined; dp?: number }) {
@@ -170,7 +170,7 @@ function Screen() {
     return (
       <div className="mx-auto mt-10 max-w-md rounded-2xl border border-line bg-panel p-7 text-center shadow-card">
         <Lock size={24} className="mx-auto text-warn" aria-hidden />
-        <h1 className="mt-2 text-lg font-extrabold">Variance check is for Admins</h1>
+        <h1 className="mt-2 text-lg font-semibold">Variance check is for Admins</h1>
         <p className="mt-1 text-sm text-muted">Ask a Costing Cockpit Admin for access (Manage Access in the Emami Apps Admin Center).</p>
       </div>
     );
@@ -182,10 +182,10 @@ function Screen() {
     <>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-lg font-extrabold">Process order variance</h1>
+          <h1 className="text-lg font-semibold">Process order variance</h1>
           <p className="text-xs text-muted">ZMM_PCOST and ZMM_COST in one place: process orders whose cost per piece is more than {pct} % away from standard (MBEW and CK13N), and the components behind it.</p>
         </div>
-        <div className="num text-right text-2xs text-muted">SAP system <span className="font-mono font-bold text-ink">{system || '—'}</span>{run?.status === 'done' && <div>Run {run.at.toLocaleTimeString('en-IN')} · {fmtMs(run.ms)} in SAP</div>}</div>
+        <div className="num text-right text-2xs text-muted">SAP system <span className="font-mono font-semibold text-ink">{system || '—'}</span>{run?.status === 'done' && <div>Run {run.at.toLocaleTimeString('en-IN')} · {fmtMs(run.ms)} in SAP</div>}</div>
       </div>
 
       <div className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
@@ -201,7 +201,7 @@ function Screen() {
                   <input id={id} type="date" aria-label="From date" className={cx(inputCls, 'w-40')} value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} />
                   <span className="text-xs text-muted">to</span>
                   <input type="date" aria-label="To date" className={cx(inputCls, 'w-40')} value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
-                  <button type="button" className="text-xs font-bold text-accent hover:underline" onClick={() => setForm({ ...form, from: y, to: y })}>Yesterday</button>
+                  <button type="button" className="text-xs font-semibold text-accent hover:underline" onClick={() => setForm({ ...form, from: y, to: y })}>Yesterday</button>
                 </div>
               </div>
             )}
@@ -278,15 +278,15 @@ function Screen() {
                         const b = breakups.get(r.Aufnr);
                         return (
                           <tr key={r.Rowid} className={cx('cursor-pointer border-t border-line/60 hover:bg-accent/5', flagged(r) && 'bg-warn/[0.04]')} onClick={() => { setOpen(r); void check(r); }}>
-                            <td className={cx(td, 'font-mono font-bold')}>{strip(r.Aufnr)}</td><td className={td}>{r.Werks}</td>
+                            <td className={cx(td, 'font-mono font-semibold')}>{strip(r.Aufnr)}</td><td className={td}>{r.Werks}</td>
                             <td className={td}><span className="font-mono">{strip(r.Matnr)}</span><div className="max-w-[20rem] truncate text-2xs text-muted">{r.Maktx}</div></td>
                             <td className={cx(td, 'font-mono')}>{r.Charg}</td><td className={tdN}>{fmtNum(r.Menge, 0, 'X')} <span className="text-2xs text-muted">{r.Meins}</span></td>
-                            <td className={cx(tdN, 'font-bold')}>{money(r.ActPc, 2)}</td>
+                            <td className={cx(tdN, 'font-semibold')}>{money(r.ActPc, 2)}</td>
                             <td className={cx(tdN, 'border-l border-line/60')} title={PRICE_CONTROL[r.Vprsv] ?? ''}>{hasStd(r) ? money(r.StdPc, 2) : <span className="text-2xs text-warn">{FLAG_TEXT[r.Flag] ?? 'n/a'}</span>}</td>
                             <td className={tdN}><Diff v={hasStd(r) ? r.DiffPct : null} pct={pct} /></td><td className={tdN}>{hasStd(r) ? <Var v={r.VarVal} /> : NA}</td>
                             <td className={cx(tdN, 'border-l border-line/60')} title={r.CkKadky ? `Costing date ${fmtDate(r.CkKadky)} · ${r.CkKlvar} · status ${r.CkStatus}` : 'No CK13N estimate'}>{hasCk(r) ? money(r.CkPc, 2) : <span className="text-2xs text-warn">No estimate</span>}</td>
                             <td className={tdN}><Diff v={hasCk(r) ? r.CkDiffPct : null} pct={pct} /></td><td className={tdN}>{hasCk(r) ? <Var v={r.CkVarVal} /> : NA}</td>
-                            <td className={td}>{b?.status === 'loading' ? <Spinner className="h-3.5 w-3.5" /> : b?.status === 'done' ? <span className="text-2xs font-bold text-good">checked</span> : b?.status === 'error' ? <span className="text-2xs text-bad">failed</span> : <ChevronRight size={14} className="text-muted" />}</td>
+                            <td className={td}>{b?.status === 'loading' ? <Spinner className="h-3.5 w-3.5" /> : b?.status === 'done' ? <span className="text-2xs font-semibold text-good">checked</span> : b?.status === 'error' ? <span className="text-2xs text-bad">failed</span> : <ChevronRight size={14} className="text-muted" />}</td>
                           </tr>
                         );
                       })}
@@ -319,7 +319,7 @@ function Screen() {
                           <td className={td}><span className="font-mono">{c.matnr}</span><div className="max-w-[20rem] truncate text-2xs text-muted">{c.maktx}</div>{c.flags.length > 0 && <div className="text-2xs text-warn">{c.flags.map((f) => FLAG_TEXT[f] ?? f).join(', ')}</div>}</td>
                           <td className={td}>{CAT_LABEL[c.cat] ?? c.cat}</td><td className={td}>{c.werks}</td>
                           <td className={tdN} title={c.orders.map(strip).join(', ')}>{c.orders.length}</td><td className={tdN}>{c.qty.isZero() ? '—' : <>{fmtNum(c.qty, 3, 'X')} <span className="text-2xs text-muted">{c.meins}</span></>}</td>
-                          <td className={cx(tdN, 'border-l border-line/60')}>{c.ckOrders ? <Var v={c.ckRateVar} /> : NA}</td><td className={tdN}>{c.ckOrders ? <Var v={c.ckQtyVar} /> : NA}</td><td className={cx(tdN, 'font-bold')}>{c.ckOrders ? <Var v={c.ckTotVar} /> : NA}</td>
+                          <td className={cx(tdN, 'border-l border-line/60')}>{c.ckOrders ? <Var v={c.ckRateVar} /> : NA}</td><td className={tdN}>{c.ckOrders ? <Var v={c.ckQtyVar} /> : NA}</td><td className={cx(tdN, 'font-semibold')}>{c.ckOrders ? <Var v={c.ckTotVar} /> : NA}</td>
                           <td className={cx(tdN, 'border-l border-line/60')}>{money(c.actRate, 4)}</td><td className={tdN}>{money(c.stdRate, 4)}</td><td className={tdN}><Diff v={c.diffPct} pct={pct} /></td><td className={tdN}>{c.stdRate ? <Var v={c.varVal} /> : NA}</td>
                         </tr>
                       ))}
@@ -404,7 +404,7 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
                             <td className={cx(tdN, 'border-l border-line/60')}>{l.actQty ? <>{fmtNum(l.actQty, 3, 'X')} <span className="text-2xs text-muted">{l.actUom}</span></> : NA}</td><td className={tdN}>{money(l.actRate, 4)}</td><td className={tdN}>{money(l.actVal, 0)}</td>
                             <td className={cx(tdN, 'border-l border-line/60')}>{l.ckQty ? <>{fmtNum(l.ckQty, 3, 'X')} <span className="text-2xs text-muted">{l.ckUom}</span></> : NA}</td><td className={tdN}>{money(l.ckRate, 4)}</td><td className={tdN}>{money(l.ckVal, 0)}</td>
                             <td className={cx(tdN, 'border-l border-line/60')}><Diff v={l.diffPct} pct={pct} /></td><td className={tdN}>{l.qtyPct ? `${l.qtyPct.isPositive() ? '+' : ''}${l.qtyPct.toFixed(1)} %` : NA}</td>
-                            <td className={tdN}><Var v={l.rateVar} /></td><td className={tdN}><Var v={l.qtyVar} /></td><td className={cx(tdN, 'font-bold')}><Var v={l.totVar} /></td>
+                            <td className={tdN}><Var v={l.rateVar} /></td><td className={tdN}><Var v={l.qtyVar} /></td><td className={cx(tdN, 'font-semibold')}><Var v={l.totVar} /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -448,7 +448,7 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
           )}
 
           {b.wip.length > 0 && (
-            <details className="text-sm"><summary className="cursor-pointer text-xs font-bold text-muted">WIP / bulk lines ({b.wip.length}) - opened into their components</summary>
+            <details className="text-sm"><summary className="cursor-pointer text-xs font-semibold text-muted">WIP / bulk lines ({b.wip.length}) - opened into their components</summary>
               <ul className="mt-1 text-xs">{b.wip.map((w) => <li key={w.Rowid}><span className="font-mono">{strip(w.Matnr)}</span> {w.Maktx} · L{w.Level} · {fmtNum(w.Menge, 3, 'X')} {w.Meins} · ₹ {fmtNum(w.Total, 0, 'INR')}</li>)}</ul>
             </details>
           )}

@@ -9,8 +9,8 @@ import { BUSINESS_LABEL, COUNTRY_LABEL, COUNTRY_TABLE, MAX_OVERRIDES, SOURCE_HIN
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="rounded-2xl border border-line bg-gradient-to-b from-sunken/70 to-panel p-3.5">
-      <h3 className="mb-3 text-[13px] font-extrabold tracking-tight text-ink">{title}</h3>
+    <div className="rounded-2xl border border-line bg-sunken/60 p-3.5">
+      <h3 className="mb-3 text-[13px] font-semibold tracking-tight text-ink">{title}</h3>
       <div className="flex flex-col gap-3">{children}</div>
     </div>
   );
@@ -28,7 +28,7 @@ function MtartPicker({ id, values, onChange, invalid }: { id: string; values: st
     setText('');
   };
   const chip = (t: string, on: boolean) => (
-    <button key={t} type="button" aria-pressed={on} onClick={() => toggle(t)} className={cx('rounded-full border px-3 py-1 text-xs font-bold transition', on ? 'border-accent bg-accent text-white' : 'border-line bg-panel text-muted hover:border-accent/50 hover:text-ink')}>{t}{on && ' ×'}</button>
+    <button key={t} type="button" aria-pressed={on} onClick={() => toggle(t)} className={cx('rounded-full border px-3 py-1 text-xs font-semibold transition', on ? 'border-accent bg-accent text-white' : 'border-line bg-panel text-muted hover:border-accent/50 hover:text-ink')}>{t}{on && ' ×'}</button>
   );
   const others = values.map((v) => v.toUpperCase()).filter((v) => !MTART_SUGGEST.includes(v));
   return (
@@ -84,13 +84,13 @@ export default function BudgetForm({ q, onChange, errors, plants, canInitiate }:
       </Block>
 
       <div className="lg:col-span-3">
-        <button type="button" aria-expanded={ovOpen} onClick={() => setOvOpen(!ovOpen)} className="flex items-center gap-1.5 text-sm font-bold text-accent">
+        <button type="button" aria-expanded={ovOpen} onClick={() => setOvOpen(!ovOpen)} className="flex items-center gap-1.5 text-sm font-semibold text-accent">
           {ovOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />} Component cost overrides{q.overrides.length ? ` (${q.overrides.length})` : ''} <span className="text-2xs font-medium text-faint">value, or % on the net landed cost</span>
         </button>
         {ovOpen && (
           <div className="mt-2 rounded-2xl border border-line bg-panel p-3">
             {errors.overrides && <p className="mb-2 text-2xs text-bad" role="alert">{errors.overrides}</p>}
-            <div className="grid max-w-3xl grid-cols-[1fr_8rem_6rem_2rem] items-center gap-2 text-2xs font-bold uppercase text-muted"><span>Component</span><span>Value</span><span>%</span><span /></div>
+            <div className="grid max-w-3xl grid-cols-[1fr_8rem_6rem_2rem] items-center gap-2 text-2xs font-semibold text-muted"><span>Component</span><span>Value</span><span>%</span><span /></div>
             {q.overrides.map((o, i) => (
               <div key={i} className="mt-1.5 grid max-w-3xl grid-cols-[1fr_8rem_6rem_2rem] items-center gap-2">
                 <input aria-label="Component" className={inputCls} value={o.matnr} onChange={(e) => setOv(i, { matnr: e.target.value.toUpperCase() })} />

@@ -25,7 +25,7 @@ import { DEFAULT_RULE, poLinesSheet } from '@/lib/freight/analysis';
 import { exportTable } from '@/lib/client/export';
 import { fmtDate, fmtNum, fmtPct, fmtQty, fmtSigned } from '@/lib/format';
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -48,7 +48,7 @@ export interface RateSourceTarget {
 
 export default function RateSourceDrawer({ target, onClose, onOpenBase }: { target: RateSourceTarget | null; onClose: () => void; onOpenBase?: () => void }) {
   return (
-    <Drawer open={!!target} onClose={onClose} width={1320} title={target ? <div><div className="text-base font-bold">Rate source &amp; freight · <span className="font-mono">{stripZeros(target.matnr)}</span> {target.maktx}</div><div className="text-xs text-muted">Country {target.land1} · company code {target.bukrs || '—'} · history {showDate(target.histFrom.replace(/-/g, ''))} – {showDate(target.histTo.replace(/-/g, ''))}</div></div> : 'Rate source'}>
+    <Drawer open={!!target} onClose={onClose} width={1320} title={target ? <div><div className="text-base font-semibold">Rate source &amp; freight · <span className="font-mono">{stripZeros(target.matnr)}</span> {target.maktx}</div><div className="text-xs text-muted">Country {target.land1} · company code {target.bukrs || '—'} · history {showDate(target.histFrom.replace(/-/g, ''))} – {showDate(target.histTo.replace(/-/g, ''))}</div></div> : 'Rate source'}>
       {target && <Body key={`${target.matnr}|${target.land1}|${target.focus}`} t={target} onOpenBase={onOpenBase} />}
     </Drawer>
   );
@@ -89,10 +89,10 @@ function Body({ t, onOpenBase }: { t: RateSourceTarget; onOpenBase?: () => void 
     <div className="flex flex-col gap-6 text-sm">
       {/* ---------- 1. the budget's rate sources ---------- */}
       <section className="flex flex-col gap-3">
-        <h3 className="text-xs font-bold uppercase tracking-wide text-muted">1 · Rate sources of the budget and how each is calculated</h3>
+        <h3 className="text-xs font-semibold tracking-wide text-muted">1 · Rate sources of the budget and how each is calculated</h3>
         {t.map !== null ? <MapCard t={t} /> : (
           <>
-            <p className="rounded-lg border border-line bg-sunken/40 px-3 py-2 text-xs"><span className="font-bold">Rate taken: </span>{t.pick ? <>{LABEL[srcCode(t.pick.RateSrc)] ?? t.pick.RateSrc} ₹ {n3(t.pick.RatePc)} / {t.uom || 'unit'} — </> : 'none — '}<span className="text-muted">{t.rule}</span></p>
+            <p className="rounded-lg border border-line bg-sunken/40 px-3 py-2 text-xs"><span className="font-semibold">Rate taken: </span>{t.pick ? <>{LABEL[srcCode(t.pick.RateSrc)] ?? t.pick.RateSrc} ₹ {n3(t.pick.RatePc)} / {t.uom || 'unit'} — </> : 'none — '}<span className="text-muted">{t.rule}</span></p>
             {!calcs.length && <p className="text-xs text-muted">SAP has no Contract, Info record or avg base price for this material.</p>}
             {calcs.length > 0 && (
               <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
@@ -112,10 +112,10 @@ function Body({ t, onOpenBase }: { t: RateSourceTarget; onOpenBase?: () => void 
                         <td className={tdN}>{fmtNum(c.row.Rate, 2)} {c.row.Currency} / {fmtNum(c.pricingUnit, 0)} {c.row.CondUnit}</td>
                         <td className={tdN}>{n4(c.perCondUnit)} {c.row.Currency}</td>
                         <td className={tdN}>{c.factor ? n4(c.factor) : '—'}</td>
-                        <td className={cx(tdN, 'font-extrabold text-accent')}>{n3(c.rateInr)}</td>
+                        <td className={cx(tdN, 'font-semibold text-accent')}>{n3(c.rateInr)}</td>
                         <td className={cx(td, 'num')}>{c.freight.length ? freightText(c.freight) : '—'}</td>
                         <td className={tdN}>{n3(c.freightTotal)}</td>
-                        <td className={cx(tdN, 'font-extrabold')}>{n3(c.landed)}</td>
+                        <td className={cx(tdN, 'font-semibold')}>{n3(c.landed)}</td>
                       </tr>
                     );
                   })}</tbody>
@@ -132,7 +132,7 @@ function Body({ t, onOpenBase }: { t: RateSourceTarget; onOpenBase?: () => void 
       {/* ---------- 3. freight ---------- */}
       {t.map === null && (
         <section className="flex flex-col gap-3">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-muted">3 · Freight · condition types of {t.land1} over the history window (FrtDtlSet)</h3>
+          <h3 className="text-xs font-semibold tracking-wide text-muted">3 · Freight · condition types of {t.land1} over the history window (FrtDtlSet)</h3>
           {frt.status === 'loading' && <p className="flex items-center gap-2 text-muted"><Spinner className="h-4 w-4" /> Reading the freight conditions…</p>}
           {frt.status === 'error' && <Err text={frt.error} />}
           {fb && !fb.lines.length && <p className="text-xs text-muted">SAP has no freight conditions for this material in the history window.</p>}
@@ -145,8 +145,8 @@ function Body({ t, onOpenBase }: { t: RateSourceTarget; onOpenBase?: () => void 
               <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
                 <table className="w-full text-sm">
                   <thead className="bg-sunken/60"><tr><th className={th}>Cond type</th><th className={thN}>Total amount</th><th className={thN}>Total quantity</th><th className={thN}>Rate / unit</th><th className={th}>Curr</th><th className={thN}>Plants</th><th className={thN}>POs</th><th className={thN}>Share</th></tr></thead>
-                  <tbody>{fb.lines.map((l, i) => <tr key={i} className="border-t border-line/60"><td className={cx(td, 'font-mono')}>{l.cond || '—'}</td><td className={tdN}>{fmtNum(l.totalAmt, 2)}</td><td className={tdN}>{fmtNum(l.totalQty, 3)}</td><td className={cx(tdN, 'font-bold')}>{n3(l.avgRate)}</td><td className={td}>{l.curr}</td><td className={tdN}>{l.plants}</td><td className={tdN}>{l.pos}</td><td className={tdN}>{fmtNum(l.share * 100, 1)}%</td></tr>)}</tbody>
-                  <tfoot className="bg-sunken/60 font-extrabold"><tr><td className={td} colSpan={3}>Freight total</td><td className={cx(tdN, 'text-accent')}>{n3(fb.total)}</td><td className={td}>{fb.currency}</td><td className={td} colSpan={2} /><td className={tdN}>100%</td></tr></tfoot>
+                  <tbody>{fb.lines.map((l, i) => <tr key={i} className="border-t border-line/60"><td className={cx(td, 'font-mono')}>{l.cond || '—'}</td><td className={tdN}>{fmtNum(l.totalAmt, 2)}</td><td className={tdN}>{fmtNum(l.totalQty, 3)}</td><td className={cx(tdN, 'font-semibold')}>{n3(l.avgRate)}</td><td className={td}>{l.curr}</td><td className={tdN}>{l.plants}</td><td className={tdN}>{l.pos}</td><td className={tdN}>{fmtNum(l.share * 100, 1)}%</td></tr>)}</tbody>
+                  <tfoot className="bg-sunken/60 font-semibold"><tr><td className={td} colSpan={3}>Freight total</td><td className={cx(tdN, 'text-accent')}>{n3(fb.total)}</td><td className={td}>{fb.currency}</td><td className={td} colSpan={2} /><td className={tdN}>100%</td></tr></tfoot>
                 </table>
               </div>
               <p className="text-2xs text-faint">Each condition type&apos;s rate = its total amount ÷ total quantity over the history window; freight total = the sum of the rates; landed = INR per unit + freight total. The budget rows carry the same condition lines (FrtCond1-4).{fb.sapTotal !== null && !fb.agrees && ' SAP\'s own total row differs from the sum of the lines; the SAP figure is shown.'}</p>
@@ -187,7 +187,7 @@ function Steps({ c, uom, bp, baseState, onOpenBase }: { c: SrcCalc; uom: string;
   const isBase = c.code === 'BASE' || c.code === 'BASEPRICE';
   return (
     <div className="rounded-2xl border border-line bg-panel p-3 shadow-card">
-      <p className="mb-1 text-xs font-bold">How {LABEL[c.code] ?? c.row.RateSrc} becomes {n3(c.landed)} landed</p>
+      <p className="mb-1 text-xs font-semibold">How {LABEL[c.code] ?? c.row.RateSrc} becomes {n3(c.landed)} landed</p>
       <ol className="list-decimal space-y-0.5 pl-5 text-xs">
         {isBase ? (
           <li>Avg base price = Σ base value (INR, at each PO&apos;s exchange rate) ÷ Σ quantity over the purchase-order lines of {c.row.ValidFrom ? `${showDate(c.row.ValidFrom)} – ${showDate(c.row.ValidTo)}` : 'the period'} (material + country)
@@ -229,7 +229,7 @@ function Records({ t, plants, setPlants, offered, extra, setExtra, freightTotal 
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-wide text-muted">2 · Every price record in SAP (RateRowSet) · last {lookback} days</h3>
+        <h3 className="text-xs font-semibold tracking-wide text-muted">2 · Every price record in SAP (RateRowSet) · last {lookback} days</h3>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted">Plants</span>
           {offered.map((p) => <button key={p} type="button" aria-pressed={plants.includes(p)} onClick={() => toggle(p)} className={cx('rounded-full px-2.5 py-0.5 font-mono text-xs ring-1', plants.includes(p) ? 'bg-accent text-white ring-accent' : 'bg-panel ring-line')}>{p}</button>)}
@@ -264,9 +264,9 @@ function Records({ t, plants, setPlants, offered, extra, setExtra, freightTotal 
                       <td className={tdN}>{fmtNum(r.rate, 2)} {r.currency} / {fmtNum(r.pricingUnit, 0)} {r.condUnit}</td>
                       <td className={tdN}>{n4(r.perCondUnit)}</td><td className={tdN}>{r.convFactor ? n4(r.convFactor) : '—'}</td>
                       <td className={tdN}>{n4(r.perUnit)} {r.currency}{r.baseUom ? ` / ${r.baseUom}` : ''}</td><td className={tdN}>{n4(r.fxInr)}</td>
-                      <td className={cx(tdN, 'font-extrabold text-accent')}>{n3(r.perUnitInr)}</td>
+                      <td className={cx(tdN, 'font-semibold text-accent')}>{n3(r.perUnitInr)}</td>
                       <td className={tdN} title={r.freightIncluded ? 'Already included in this price' : undefined}>{r.freightIncluded ? 'incl.' : n3(r.freightInr)}</td>
-                      <td className={cx(tdN, 'font-extrabold')}>{n3(r.landedInr)}</td>
+                      <td className={cx(tdN, 'font-semibold')}>{n3(r.landedInr)}</td>
                     </tr>
                   </Fragment>
                 );
@@ -307,7 +307,7 @@ function PoFreight({ t, plants }: { t: RateSourceTarget; plants: string[] }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-xs font-bold uppercase tracking-wide text-muted">Every PO freight line · plant {plant || '—'} · {range.from} → {range.to}</h4>
+        <h4 className="text-xs font-semibold tracking-wide text-muted">Every PO freight line · plant {plant || '—'} · {range.from} → {range.to}</h4>
         <div className="flex flex-wrap items-center gap-2">
           {plants.length > 1 && plants.map((p) => <button key={p} type="button" aria-pressed={plant === p} onClick={() => setPlant(p)} className={cx('rounded-full px-2.5 py-0.5 font-mono text-xs ring-1', plant === p ? 'bg-accent text-white ring-accent' : 'bg-panel ring-line')}>{p}</button>)}
           <Button size="sm" variant="ghost" onClick={() => setAttempt((a) => a + 1)} disabled={!plant} title="Read again from SAP"><RefreshCw size={13} /></Button>

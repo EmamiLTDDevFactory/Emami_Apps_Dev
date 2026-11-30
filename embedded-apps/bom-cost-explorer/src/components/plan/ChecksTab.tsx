@@ -82,10 +82,10 @@ export default function ChecksTab({ ws }: { ws: PlanWorkspace }) {
               </table>
             </div>
             <div>
-              <h4 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">Messages</h4>
+              <h4 className="mb-1 text-xs font-semibold tracking-wide text-muted">Messages</h4>
               <table className="w-full text-xs">
                 <tbody>{byMsg.map(([m, n]) => <tr key={m} className="border-t border-line/50"><td className="px-2 py-1">{m}</td><td className={tdNum}>{n}</td></tr>)}</tbody>
-                <tfoot><tr className="border-t-2 border-line font-bold"><td className="px-2 py-1">{groups.length} plant/material groups</td><td className={thNum}>{data.rows.length}</td></tr></tfoot>
+                <tfoot><tr className="border-t-2 border-line font-semibold"><td className="px-2 py-1">{groups.length} plant/material groups</td><td className={thNum}>{data.rows.length}</td></tr></tfoot>
               </table>
             </div>
           </div>

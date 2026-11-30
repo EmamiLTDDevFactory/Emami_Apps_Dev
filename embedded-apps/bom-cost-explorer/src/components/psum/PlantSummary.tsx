@@ -33,7 +33,7 @@ import { useHierNames } from '@/lib/client/useHierNames';
 
 const PRESETS: PsumPreset[] = ['full6', 'full3', 'full12', 'td6', 'custom'];
 const MIX_COLOR: Record<string, string> = { rm: '#4338CA', pm: '#0e9fb5', perf: '#C2185B', conv: '#eda100', other: '#8B8FA3' };
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -130,7 +130,7 @@ function Screen() {
     return (
       <div className="mx-auto mt-10 max-w-md rounded-2xl border border-line bg-panel p-7 text-center shadow-card">
         <Lock size={24} className="mx-auto text-warn" aria-hidden />
-        <h1 className="mt-2 text-lg font-extrabold">Plant production summary is for Admins</h1>
+        <h1 className="mt-2 text-lg font-semibold">Plant production summary is for Admins</h1>
         <p className="mt-1 text-sm text-muted">Ask a Costing Cockpit Admin for access (Manage Access in the Emami Apps Admin Center).</p>
       </div>
     );
@@ -144,10 +144,10 @@ function Screen() {
     <>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-lg font-extrabold">Plant production summary</h1>
+          <h1 className="text-lg font-semibold">Plant production summary</h1>
           <p className="text-xs text-muted">What a plant produced over a period: finished goods, actual cost split into RM / PM / Perfume / Conversion, the components behind it and the month-wise trend. From SAP&apos;s goods-receipt based actual cost.</p>
         </div>
-        <div className="num text-right text-2xs text-muted">SAP system <span className="font-mono font-bold text-ink">{system || '—'}</span>{runAt && state.main?.status === 'done' && <div>Run {runAt.toLocaleTimeString('en-IN')} · {fmtMs(state.main.ms)} in SAP</div>}</div>
+        <div className="num text-right text-2xs text-muted">SAP system <span className="font-mono font-semibold text-ink">{system || '—'}</span>{runAt && state.main?.status === 'done' && <div>Run {runAt.toLocaleTimeString('en-IN')} · {fmtMs(state.main.ms)} in SAP</div>}</div>
       </div>
 
       <div className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
@@ -161,7 +161,7 @@ function Screen() {
                 <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Period preset">
                   {PRESETS.map((p) => (
                     <button key={p} type="button" role="radio" aria-checked={form.preset === p} onClick={() => { const r = psumRange(p); patch(r ? { preset: p, from: r.from, to: r.to } : { preset: p }); }}
-                      className={cx('rounded-full border px-3 py-1 text-xs font-bold', form.preset === p ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{PSUM_PRESET_LABEL[p]}</button>
+                      className={cx('rounded-full border px-3 py-1 text-xs font-semibold', form.preset === p ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{PSUM_PRESET_LABEL[p]}</button>
                   ))}
                 </div>
                 <div className="flex items-center gap-2">
@@ -222,7 +222,7 @@ function Screen() {
           </div>
 
           <section aria-label="Cost mix" className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
-            <h2 className="text-sm font-extrabold">Where the cost goes</h2>
+            <h2 className="text-sm font-semibold">Where the cost goes</h2>
             <div className="mt-2 flex h-5 w-full overflow-hidden rounded-md bg-sunken" role="img" aria-label={mix.map((m) => `${m.label} ${pct(m.pct)}`).join(', ')}>
               {mix.map((m) => (m.pct && m.pct.gt(0) ? <div key={m.key} style={{ width: `${m.pct.toNumber()}%`, background: MIX_COLOR[m.key] }} title={`${m.label} ${pct(m.pct)}`} /> : null))}
             </div>
@@ -233,7 +233,7 @@ function Screen() {
 
           <div role="tablist" aria-label="Summary views" className="flex gap-1 border-b border-line">
             {([['fg', `Finished goods (${vals.length})`], ['rmpm', 'RM · PM · Perfume'], ['comp', `Component breakup${q?.withComponents ? ` (${compAgg.length})` : ''}`], ['trend', `Monthly trend${q?.withTrend ? ` (${monthsDone}/${state.months.length})` : ''}`]] as [Tab, string][]).map(([k, label]) => (
-              <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm font-bold', tab === k ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink')}>{label}</button>
+              <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm font-semibold', tab === k ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink')}>{label}</button>
             ))}
             <div className="ml-auto pb-1"><Button size="sm" onClick={() => void doExport()} title="Excel: Finished goods, Cost mix, Components, Monthly trend, Parameters (only what is loaded)"><FileSpreadsheet size={14} /> Excel</Button></div>
           </div>
@@ -242,7 +242,7 @@ function Screen() {
             <section role="tabpanel" aria-label="Finished goods" className="flex flex-col gap-3">
               <div className="grid gap-3 lg:grid-cols-[1fr_1.2fr]">
                 <div className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
-                  <h2 className="text-sm font-extrabold">Top 10 by total value</h2>
+                  <h2 className="text-sm font-semibold">Top 10 by total value</h2>
                   <div className="mt-2 h-72">
                     <ResponsiveContainer>
                       <BarChart data={vals.slice(0, 10).map((v) => ({ name: v.row.Matnr, rm: v.rm.toNumber(), pm: v.pm.toNumber(), perf: v.perf.toNumber(), conv: v.conv.toNumber() }))} layout="vertical" margin={{ left: 10, right: 10 }}>
@@ -257,7 +257,7 @@ function Screen() {
                   </div>
                 </div>
                 <div className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
-                  <h2 className="text-sm font-extrabold">How to read this</h2>
+                  <h2 className="text-sm font-semibold">How to read this</h2>
                   <ul className="mt-1 list-disc pl-4 text-xs text-muted">
                     <li>Value = SAP&apos;s actual cost per unit x the quantity produced, added up here (the only arithmetic on this page).</li>
                     <li><b>Click a finished good</b> (or press Enter) for its full costing: summary, component-wise cost and the BOM costing breakup.</li>
@@ -273,16 +273,16 @@ function Screen() {
                   <tbody>
                     {fgRows.map((v) => (
                       <tr key={v.key} className="cursor-pointer border-t border-line/60 hover:bg-sunken focus:bg-sunken focus:outline-none" tabIndex={0} role="button" aria-label={`Open costing of ${v.row.Matnr}`} onClick={() => setOpen(v)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(v); } }}>
-                        <td className={td}><span className="font-mono font-bold">{v.row.Matnr}</span> <span className="text-muted">{v.row.Maktx}</span></td>
+                        <td className={td}><span className="font-mono font-semibold">{v.row.Matnr}</span> <span className="text-muted">{v.row.Maktx}</span></td>
                         <td className={td}>{v.row.Zbrand ? hn.brand(v.row.Zbrand) : NA}</td>
                         <td className={tdN}>{fmtNum(v.qty, 0, 'X')} {v.row.Uom}</td>
                         <td className={tdN}>{fmtNum(v.landed.div(v.qty), 4, 'INR')}</td>
                         <td className={tdN}>{fmtNum(v.rm, 0, 'INR')}</td><td className={tdN}>{fmtNum(v.pm, 0, 'INR')}</td><td className={tdN}>{fmtNum(v.perf, 0, 'INR')}</td><td className={tdN}>{fmtNum(v.conv, 0, 'INR')}</td>
-                        <td className={cx(tdN, 'font-bold')}>{fmtNum(v.landed, 0, 'INR')}</td><td className={tdN}>{pct(sharePct(v.landed, totals.landed))}</td>
+                        <td className={cx(tdN, 'font-semibold')}>{fmtNum(v.landed, 0, 'INR')}</td><td className={tdN}>{pct(sharePct(v.landed, totals.landed))}</td>
                       </tr>
                     ))}
                   </tbody>
-                  <tfoot><tr className="border-t-2 border-line bg-sunken font-bold"><td className={td} colSpan={4}>Plant total (INR)</td><td className={tdN}>{fmtNum(totals.rm, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.pm, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.perf, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.conv, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.landed, 0, 'INR')}</td><td className={tdN}>100 %</td></tr></tfoot>
+                  <tfoot><tr className="border-t-2 border-line bg-sunken font-semibold"><td className={td} colSpan={4}>Plant total (INR)</td><td className={tdN}>{fmtNum(totals.rm, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.pm, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.perf, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.conv, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.landed, 0, 'INR')}</td><td className={tdN}>100 %</td></tr></tfoot>
                 </table>
               </div>
             </section>
@@ -294,8 +294,8 @@ function Screen() {
                 {grpSums.map((g) => (
                   <button key={g.key} type="button" onClick={() => setGrpTab(g.key)} aria-pressed={grpTab === g.key}
                     className={cx('rounded-2xl border bg-panel px-4 py-3 text-left shadow-card', grpTab === g.key ? 'border-accent ring-1 ring-accent' : 'border-line hover:border-accent/50')}>
-                    <div className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wide text-muted"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: MIX_COLOR[g.key] }} aria-hidden />{g.name}</div>
-                    <div className="num mt-1 text-2xl font-extrabold">{fmtNum(g.value, 0, 'INR')} <span className="text-sm font-semibold text-muted">INR</span></div>
+                    <div className="flex items-center gap-1.5 text-2xs font-semibold tracking-wide text-muted"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: MIX_COLOR[g.key] }} aria-hidden />{g.name}</div>
+                    <div className="num mt-1 text-2xl font-semibold">{fmtNum(g.value, 0, 'INR')} <span className="text-sm font-semibold text-muted">INR</span></div>
                     <div className="num text-2xs text-muted">{pct(g.pctOfTotal)} of the plant value · in {g.fgs} finished goods</div>
                   </button>
                 ))}
@@ -307,14 +307,14 @@ function Screen() {
                 const crTotal = cr.reduce((a, c) => a.plus(c.cost), totals.landed.minus(totals.landed));
                 return (
                   <>
-                    <h2 className="text-sm font-extrabold">{GROUP_NAME[grpTab]}: finished goods that carry most of it</h2>
+                    <h2 className="text-sm font-semibold">{GROUP_NAME[grpTab]}: finished goods that carry most of it</h2>
                     <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
                       <table className="w-full text-sm">
                         <thead className="bg-sunken"><tr><th className={th}>Finished good</th><th className={thN}>Quantity</th><th className={thN}>{GROUP_NAME[grpTab]} / unit</th><th className={thN}>Value</th><th className={thN}>Share of {grpTab.toUpperCase()}</th></tr></thead>
                         <tbody>
                           {g.top.map((x) => (
                             <tr key={x.v.key} className="cursor-pointer border-t border-line/60 hover:bg-sunken" onClick={() => setOpen(x.v)}>
-                              <td className={td}><span className="font-mono font-bold">{x.v.row.Matnr}</span> <span className="text-muted">{x.v.row.Maktx}</span></td>
+                              <td className={td}><span className="font-mono font-semibold">{x.v.row.Matnr}</span> <span className="text-muted">{x.v.row.Maktx}</span></td>
                               <td className={tdN}>{fmtNum(x.v.qty, 0, 'X')} {x.v.row.Uom}</td>
                               <td className={tdN}>{fmtNum(x.value.div(x.v.qty), 4, 'INR')}</td><td className={tdN}>{fmtNum(x.value, 0, 'INR')}</td><td className={tdN}>{pct(x.pctOfGroup)}</td>
                             </tr>
@@ -322,7 +322,7 @@ function Screen() {
                         </tbody>
                       </table>
                     </div>
-                    <h2 className="text-sm font-extrabold">{GROUP_NAME[grpTab]}: components (what is consumed)</h2>
+                    <h2 className="text-sm font-semibold">{GROUP_NAME[grpTab]}: components (what is consumed)</h2>
                     {!q?.withComponents ? <p className="text-sm text-muted">Switch on &quot;Component breakup&quot; and press Run to see the {grpTab.toUpperCase()} components.</p> : cr.length === 0 ? (
                       <p className="flex items-center gap-2 text-sm text-muted">{state.running ? <><Spinner className="h-4 w-4" /> Costing the first batch of {COMP_BATCH} finished goods…</> : 'No component of this group from SAP for the loaded finished goods.'}</p>
                     ) : (
@@ -334,7 +334,7 @@ function Screen() {
                             <tbody>
                               {cr.slice(0, 100).map((c) => (
                                 <tr key={`${c.idnrk}|${c.uom}`} className="border-t border-line/60">
-                                  <td className={td}><span className="font-mono font-bold">{c.idnrk}</span> <span className="text-muted">{c.text}</span></td>
+                                  <td className={td}><span className="font-mono font-semibold">{c.idnrk}</span> <span className="text-muted">{c.text}</span></td>
                                   <td className={tdN}>{fmtNum(c.qty, 1, 'X')} {c.uom}</td><td className={tdN}>{c.cost.isZero() && c.noCostFgs ? NA : fmtNum(c.cost, 0, 'INR')}</td>
                                   <td className={tdN}>{c.avgRate ? fmtNum(c.avgRate, 4, 'INR') : NA}</td><td className={tdN}>{c.fgs} FG</td><td className={tdN}>{pct(sharePct(c.cost, crTotal))}</td>
                                 </tr>
@@ -365,7 +365,7 @@ function Screen() {
                       <tbody>
                         {compAgg.map((c) => (
                           <tr key={`${c.idnrk}|${c.uom}`} className="border-t border-line/60">
-                            <td className={td}><span className="font-mono font-bold">{c.idnrk}</span> <span className="text-muted">{c.text}</span></td><td className={td}>{c.grp}</td>
+                            <td className={td}><span className="font-mono font-semibold">{c.idnrk}</span> <span className="text-muted">{c.text}</span></td><td className={td}>{c.grp}</td>
                             <td className={tdN}>{fmtNum(c.qty, 1, 'X')} {c.uom}</td>
                             <td className={tdN}>{c.cost.isZero() && c.noCostFgs ? NA : fmtNum(c.cost, 0, 'INR')}{c.noCostFgs > 0 && <span className="ml-1 text-2xs text-warn" title="Some finished goods have no cost for this component from SAP">({c.noCostFgs} no cost)</span>}</td>
                             <td className={tdN}>{c.avgRate ? fmtNum(c.avgRate, 4, 'INR') : NA}</td><td className={tdN}>{c.fgs} FG</td><td className={tdN}>{pct(c.sharePct)}</td>
@@ -404,8 +404,8 @@ function Screen() {
                       <thead className="bg-sunken"><tr><th className={th}>Month</th><th className={thN}>Finished goods</th><th className={th}>Quantity</th><th className={thN}>RM</th><th className={thN}>PM</th><th className={thN}>Perfume</th><th className={thN}>Conversion</th><th className={thN}>Total value</th></tr></thead>
                       <tbody>
                         {trend.map((p) => (
-                          <tr key={p.key} className="border-t border-line/60"><td className={cx(td, 'font-bold')}>{p.label}</td><td className={tdN}>{p.fgs}</td><td className={td}>{p.qtyByUom.slice(0, 3).map((u) => `${fmtNum(u.qty, 0, 'X')} ${u.uom}`).join(' · ') || '—'}</td>
-                            <td className={tdN}>{fmtNum(p.rm, 0, 'INR')}</td><td className={tdN}>{fmtNum(p.pm, 0, 'INR')}</td><td className={tdN}>{fmtNum(p.perf, 0, 'INR')}</td><td className={tdN}>{fmtNum(p.conv, 0, 'INR')}</td><td className={cx(tdN, 'font-bold')}>{fmtNum(p.landed, 0, 'INR')}</td></tr>
+                          <tr key={p.key} className="border-t border-line/60"><td className={cx(td, 'font-semibold')}>{p.label}</td><td className={tdN}>{p.fgs}</td><td className={td}>{p.qtyByUom.slice(0, 3).map((u) => `${fmtNum(u.qty, 0, 'X')} ${u.uom}`).join(' · ') || '—'}</td>
+                            <td className={tdN}>{fmtNum(p.rm, 0, 'INR')}</td><td className={tdN}>{fmtNum(p.pm, 0, 'INR')}</td><td className={tdN}>{fmtNum(p.perf, 0, 'INR')}</td><td className={tdN}>{fmtNum(p.conv, 0, 'INR')}</td><td className={cx(tdN, 'font-semibold')}>{fmtNum(p.landed, 0, 'INR')}</td></tr>
                         ))}
                       </tbody>
                     </table>

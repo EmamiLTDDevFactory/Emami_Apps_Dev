@@ -34,12 +34,9 @@ const config: Config = {
       },
       fontSize: { '2xs': ['0.6875rem', '1rem'] },
       boxShadow: {
-        card: '0 1px 2px rgba(22,27,58,0.05), 0 4px 14px rgba(22,27,58,0.05)',
-        cardHover: '0 10px 28px rgba(22,27,58,0.12)',
-        pop: '0 20px 50px rgba(21,17,41,0.35)',
-        glow: '0 6px 18px rgba(67,56,202,0.30)',
-        glowOrange: '0 6px 18px rgba(249,115,22,0.35)',
-        glowSim: '0 6px 20px rgba(194,24,91,0.25)',
+        card: '0 1px 2px rgba(24,26,33,0.04)',
+        cardHover: '0 2px 8px rgba(24,26,33,0.08)',
+        pop: '0 12px 32px rgba(24,26,33,0.18)',
       },
       keyframes: {
         slideUp: { '0%': { opacity: '0', transform: 'translateY(6px)' }, '100%': { opacity: '1', transform: 'translateY(0)' } },

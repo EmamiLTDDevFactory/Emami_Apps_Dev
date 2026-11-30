@@ -220,7 +220,7 @@ function Screen() {
     return (
       <div className="mx-auto mt-10 max-w-md rounded-2xl border border-line bg-panel p-7 text-center shadow-card">
         <Lock size={24} className="mx-auto text-warn" aria-hidden />
-        <h1 className="mt-2 text-lg font-extrabold">Standard cost is for Admins</h1>
+        <h1 className="mt-2 text-lg font-semibold">Standard cost is for Admins</h1>
         <p className="mt-1 text-sm text-muted">Ask a Costing Cockpit Admin for access (Manage Access in the Emami Apps Admin Center).</p>
       </div>
     );
@@ -232,11 +232,11 @@ function Screen() {
     <>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-lg font-extrabold">Standard cost (CK13N)</h1>
+          <h1 className="text-lg font-semibold">Standard cost (CK13N)</h1>
           <p className="text-xs text-muted">The standard cost estimate of a material, like SAP CK13N. Amounts are per base unit, in the currency shown; SAP computes every figure.</p>
         </div>
         <div className="num text-right text-2xs text-muted">
-          <div>SAP system <span className="font-mono font-bold text-ink">{system || '—'}</span></div>
+          <div>SAP system <span className="font-mono font-semibold text-ink">{system || '—'}</span></div>
           {view && header && headerE?.status === 'done' && <div>Run {view.at.toLocaleTimeString('en-IN')} · {fmtMs(headerE.ms)} in SAP</div>}
         </div>
       </div>
@@ -268,7 +268,7 @@ function Screen() {
       {view && (
         <nav aria-label="Estimate path" className="flex flex-wrap items-center gap-1 text-sm">
           {stack.length > 0 && <Button size="sm" variant="ghost" onClick={back}><ArrowLeft size={13} /> Back</Button>}
-          {crumbs.map((m, i) => <span key={`${m}-${i}`} className="inline-flex items-center gap-1">{i > 0 && <ChevronRight size={12} className="text-faint" aria-hidden />}<span className={cx('font-mono', i === crumbs.length - 1 ? 'font-bold text-accent' : 'text-muted')} aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{m}</span></span>)}
+          {crumbs.map((m, i) => <span key={`${m}-${i}`} className="inline-flex items-center gap-1">{i > 0 && <ChevronRight size={12} className="text-faint" aria-hidden />}<span className={cx('font-mono', i === crumbs.length - 1 ? 'font-semibold text-accent' : 'text-muted')} aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{m}</span></span>)}
           <span className="text-xs text-faint">· plant {view.werks}</span>
         </nav>
       )}
@@ -288,7 +288,7 @@ function Screen() {
 
       {header && (
         <>
-          <Tabs<Tab> label="Cost estimate views" value={tab} onChange={setTab} tabs={[{ id: 'components', label: 'Cost components' }, { id: 'structure', label: 'Costing structure (all levels)' }, { id: 'items', label: 'Itemization' }, { id: 'bom', label: 'BOM costing (all costs)' }, { id: 'estimates', label: 'Estimates', badge: listRows ? <span className="rounded-full bg-sunken px-1.5 text-2xs font-bold">{listRows.length}</span> : undefined }]} />
+          <Tabs<Tab> label="Cost estimate views" value={tab} onChange={setTab} tabs={[{ id: 'components', label: 'Cost components' }, { id: 'structure', label: 'Costing structure (all levels)' }, { id: 'items', label: 'Itemization' }, { id: 'bom', label: 'BOM costing (all costs)' }, { id: 'estimates', label: 'Estimates', badge: listRows ? <span className="rounded-full bg-sunken px-1.5 text-2xs font-semibold">{listRows.length}</span> : undefined }]} />
           {tab === 'components' && (comps ? <ComponentsTab comps={comps} /> : <p className="text-sm text-muted">{compE?.status === 'error' ? 'The components could not be loaded.' : 'Loading the cost components…'}</p>)}
           {tab === 'structure' && (items ? <CostingStructureTab header={header} state={structure} /> : <p className="text-sm text-muted">{itemE?.status === 'error' ? 'The items could not be loaded.' : 'Loading the itemization from SAP…'}</p>)}
           {tab === 'bom' && <BomCostingPanel matnr={header.Matnr} werks={header.Werks} uom={header.Meeht} defaultQty={header.Losgr} />}

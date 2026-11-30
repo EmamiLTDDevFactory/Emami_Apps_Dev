@@ -18,7 +18,7 @@ import { useElapsed, useMarginRun } from '@/lib/margin/run';
 import { EROSION_WORD, HISTORY_DEFAULT_DAYS, SCENARIO_LINES, erosionKind, hasLine, historySeries, historySheet, sortHistory, type ErosionKind } from '@/lib/margin/historyView';
 import type { MarginHistory } from '@/lib/margin/types';
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -67,7 +67,7 @@ export default function HistoryScreen({ ctx }: { ctx: MarginCtx }) {
       {rows.length > 0 && (
         <>
           <section aria-label="COGM over time" className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
-            <h2 className="text-sm font-extrabold">COGM scenarios and current ratio over time</h2>
+            <h2 className="text-sm font-semibold">COGM scenarios and current ratio over time</h2>
             <p className="text-xs text-muted">COGM per selling unit in {curr || 'the price currency'} (left axis); current ratio in % of the selling price (right axis). A snapshot SAP has no value for is a gap in the line.</p>
             {series.length === 0 ? <p className="mt-2 text-sm text-muted">No snapshot has a date.</p> : (
               <div className="mt-2 h-72">

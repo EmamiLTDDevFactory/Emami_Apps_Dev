@@ -110,13 +110,13 @@ export default function MarginView() {
           <p className="mt-1 text-2xs text-muted">Type a material, or pick by Brand → Product → SKU → Material. SAP reads only these finished goods (up to {MAX_MATS}); sales org, channel, CRSSKU and invoice narrow it further.</p>
         </div>
         <label className="flex flex-col gap-1 text-xs font-semibold">Sales org
-          <input className={cx(inputCls, 'w-28 uppercase')} placeholder="EM01" value={vkorg} onChange={(e) => setVkorg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
+          <input className={cx(inputCls, 'w-28')} placeholder="EM01" value={vkorg} onChange={(e) => setVkorg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-semibold">Channel
-          <input className={cx(inputCls, 'w-24 uppercase')} placeholder="10, 20" value={vtweg} onChange={(e) => setVtweg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
+          <input className={cx(inputCls, 'w-24')} placeholder="10, 20" value={vtweg} onChange={(e) => setVtweg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-semibold">CRSSKU
-          <input className={cx(inputCls, 'w-40 uppercase')} placeholder="CRSSKU code" value={crssku} onChange={(e) => setCrssku(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
+          <input className={cx(inputCls, 'w-40')} placeholder="CRSSKU code" value={crssku} onChange={(e) => setCrssku(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-semibold">Invoice no.
           <input className={cx(inputCls, 'w-36')} placeholder="7880120981" inputMode="numeric" value={vbeln} onChange={(e) => setVbeln(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} title="One or more invoice numbers; the dates still apply" />
@@ -142,7 +142,7 @@ export default function MarginView() {
           </div>
           <div className="grid gap-3 lg:grid-cols-[360px_1fr]">
             <Card className="p-4">
-              <div className="flex items-center"><h3 className="text-sm font-extrabold">What if</h3>{changed && <Button size="sm" className="ml-auto" onClick={() => setDr(NO_DRIVERS)}>Reset</Button>}</div>
+              <div className="flex items-center"><h3 className="text-sm font-semibold">What if</h3>{changed && <Button size="sm" className="ml-auto" onClick={() => setDr(NO_DRIVERS)}>Reset</Button>}</div>
               <div className="mt-2 flex flex-col gap-2.5">
                 {SLIDERS.map((s) => (
                   <label key={s.k} className="flex flex-col gap-0.5 text-xs">
@@ -152,7 +152,7 @@ export default function MarginView() {
                 ))}
               </div>
               {dr.promo > 0 && <p className="mt-3 rounded-lg bg-sunken p-2 text-xs">{brk === null ? 'A promo of this size cannot be recovered by volume: the margin per piece is gone.' : `A ${dr.promo} % promo needs ${brk.toFixed(1)} % more volume to keep today's gross margin.`}</p>}
-              <h4 className="mt-4 text-xs font-extrabold uppercase tracking-wide text-muted">Which driver moves the margin most (+5 %)</h4>
+              <h4 className="mt-4 text-xs font-semibold tracking-wide text-muted">Which driver moves the margin most (+5 %)</h4>
               <ul className="mt-1 text-xs">
                 {sens.map((s) => <li key={s.driver} className="flex justify-between border-t border-line/60 py-1"><span>{s.label}</span><span className={cx('tabular-nums font-semibold', s.delta.gte(0) ? 'text-good' : 'text-bad')}>{s.delta.gte(0) ? '+' : ''}₹{lakh(s.delta, 3)} L</span></li>)}
               </ul>
@@ -160,7 +160,7 @@ export default function MarginView() {
             <div className="flex flex-col gap-3">
               <Waterfall base={base} scen={scen} changed={changed} budGap={budGap} />
               <Card className="p-4 text-sm">
-                <h3 className="text-sm font-extrabold">As per current COGM</h3>
+                <h3 className="text-sm font-semibold">As per current COGM</h3>
                 <p className="mt-1 text-xs text-muted">Load the data set (CSV with a header: Matnr and Cogm per piece, or Matnr, Rm, Pm, Pf, Oh per piece). It replaces the invoice RM, PM, perfume and overhead of each SKU it contains; scheme cost stays from the invoice.</p>
                 <div className="mt-2 flex flex-wrap items-center gap-3">
                   <input type="file" accept=".csv,.txt,.tsv" aria-label="Current COGM file" onChange={(e) => void onFile(e.target.files?.[0])} className="text-xs" />
@@ -170,8 +170,8 @@ export default function MarginView() {
                 {(fileMsg || cp?.error) && <p className="mt-1 text-xs text-muted">{cp?.error || fileMsg}</p>}
                 {hasCur && drivers.some((x) => !x.invoice.isZero() || !x.current.isZero()) && (
                   <table className="mt-3 w-full border-collapse text-xs">
-                    <thead><tr><th className="text-left text-2xs uppercase text-muted">Cost driver</th><th className={thCls}>Invoice (L)</th><th className={thCls}>Current (L)</th><th className={thCls}>Difference (L)</th></tr></thead>
-                    <tbody>{drivers.map((x) => <tr key={x.comp} className="border-t border-line/60"><td className="py-1">{x.label}</td><td className={tdCls}>{lakh(x.invoice, 3)}</td><td className={tdCls}>{lakh(x.current, 3)}</td><td className={cx(tdCls, 'font-bold', x.delta.gt(0) ? 'text-bad' : 'text-good')}>{lakh(x.delta, 3)}</td></tr>)}</tbody>
+                    <thead><tr><th className="text-left text-2xs text-muted">Cost driver</th><th className={thCls}>Invoice (L)</th><th className={thCls}>Current (L)</th><th className={thCls}>Difference (L)</th></tr></thead>
+                    <tbody>{drivers.map((x) => <tr key={x.comp} className="border-t border-line/60"><td className="py-1">{x.label}</td><td className={tdCls}>{lakh(x.invoice, 3)}</td><td className={tdCls}>{lakh(x.current, 3)}</td><td className={cx(tdCls, 'font-semibold', x.delta.gt(0) ? 'text-bad' : 'text-good')}>{lakh(x.delta, 3)}</td></tr>)}</tbody>
                   </table>
                 )}
               </Card>
@@ -189,7 +189,7 @@ export default function MarginView() {
             {by === 'cust' && <p className="mt-2 text-2xs text-muted">Customer lines use the invoice cost (the current COGM data set is by SKU).</p>}
           </Card>
           <Card className="p-4">
-            <h3 className="text-sm font-extrabold">Reading</h3>
+            <h3 className="text-sm font-semibold">Reading</h3>
             <AiNarrateSlot className="mb-2 mt-1" label="Explain the margin with AI" build={() => (ran ? marginSpec({ base, scen, groups, nbc, by: by === 'brand' ? 'brand' : by === 'prod' ? 'brand and product' : by === 'cat' ? 'product category' : by === 'sku' ? 'material' : 'customer', period: `${ran.from} to ${ran.to}`, sens }) : null)} />
             <ul className="mt-1 list-disc pl-5 text-xs">{notes.map((n, i) => <li key={i} className={n.tone === 'bad' ? 'text-bad' : n.tone === 'warn' ? 'text-warn' : n.tone === 'good' ? 'text-good' : ''}>{n.text}</li>)}</ul>
             <p className="mt-2 text-2xs text-muted">Gross margin = revenue - COGS; GM % = gross margin / revenue x 100. Channel margins: retailer = ZREM + ZTDP, distributor = ZDIM + ZTDM, super stockist = ZSSM + ZTSM. GST = JOIG + JOCG + JOSG. Budget cost is the latest approved version of the financial year, matched on CRSSKU + business vertical + scheme; SKUs without one are flagged NBC. Finished goods (FERT), INR invoices; invoices and debit memos add, cancellations and credit memos subtract.</p>
@@ -214,8 +214,8 @@ function Waterfall({ base, scen, changed, budGap }: { base: Result; scen: Result
       <table className="w-full min-w-[520px] border-collapse">
         <thead><tr><th className={cx(thCls, '!text-left')}>₹ lakh</th><th className={thCls}>As invoiced</th>{changed && <th className={thCls}>Scenario</th>}</tr></thead>
         <tbody>
-          {L.map((x) => <tr key={x.label} className={cx('border-t border-line/60', x.bold && 'font-extrabold')}><td className="px-2.5 py-1.5 text-left text-xs">{x.label}</td><td className={tdCls}>{lakh(x.get(base), 3)}</td>{changed && <td className={tdCls}>{lakh(x.get(scen), 3)}</td>}</tr>)}
-          <tr className="border-t border-line font-extrabold"><td className="px-2.5 py-1.5 text-left text-xs">GM %</td><td className={cx(tdCls, gmTone(base.gmPct))}>{pct(base.gmPct)}</td>{changed && <td className={cx(tdCls, gmTone(scen.gmPct))}>{pct(scen.gmPct)}</td>}</tr>
+          {L.map((x) => <tr key={x.label} className={cx('border-t border-line/60', x.bold && 'font-semibold')}><td className="px-2.5 py-1.5 text-left text-xs">{x.label}</td><td className={tdCls}>{lakh(x.get(base), 3)}</td>{changed && <td className={tdCls}>{lakh(x.get(scen), 3)}</td>}</tr>)}
+          <tr className="border-t border-line font-semibold"><td className="px-2.5 py-1.5 text-left text-xs">GM %</td><td className={cx(tdCls, gmTone(base.gmPct))}>{pct(base.gmPct)}</td>{changed && <td className={cx(tdCls, gmTone(scen.gmPct))}>{pct(scen.gmPct)}</td>}</tr>
           {budGap && <tr className="border-t border-line/60"><td className="px-2.5 py-1.5 text-left text-xs">COGS above (+) / below (-) budget cost, SKUs with a budget</td><td className={cx(tdCls, budGap.gt(0) ? 'text-bad' : 'text-good')} colSpan={changed ? 2 : 1}>{lakh(budGap, 3)}</td></tr>}
         </tbody>
       </table>
@@ -238,13 +238,13 @@ function GroupTable({ groups, material, onBreakup, onInvoices }: { groups: Group
             const nbc = g.lines.filter((l) => !l.bud && l.grain === 'S').length;
             return (
               <tr key={g.key} className="border-t border-line/60">
-                <td className="px-2.5 py-1.5 text-left text-xs font-bold" title={g.label}>{g.label}</td>
+                <td className="px-2.5 py-1.5 text-left text-xs font-semibold" title={g.label}>{g.label}</td>
                 <td className={tdCls}>{qty(g.scen.qty)}</td><td className={tdCls}>{val(g.scen.sp)}</td><td className={tdCls}>{val(g.scen.gross)}</td><td className={tdCls}>{val(g.scen.revenue)}</td><td className={tdCls}>{val(g.scen.cogs)}</td><td className={tdCls}>{val(g.scen.gm)}</td>
-                <td className={cx(tdCls, 'font-bold', gmTone(g.scen.gmPct))}>{pct(g.scen.gmPct)}</td>
+                <td className={cx(tdCls, 'font-semibold', gmTone(g.scen.gmPct))}>{pct(g.scen.gmPct)}</td>
                 <td className={tdCls}>{g.scen.qty.isZero() ? '-' : money(g.scen.gm.div(g.scen.qty))}</td>
                 <td className={cx(tdCls, g.scen.gm.gte(g.base.gm) ? 'text-good' : 'text-bad')}>{lakh(g.scen.gm.minus(g.base.gm), 3)}</td>
-                {material && onBreakup && <td className={tdCls}><button type="button" className="rounded-lg border border-line px-2 py-0.5 text-2xs font-bold text-accent hover:bg-sunken" onClick={() => onBreakup(g)}>Breakup</button>{onInvoices && <button type="button" className="ml-1 rounded-lg border border-line px-2 py-0.5 text-2xs font-bold text-accent hover:bg-sunken" onClick={() => onInvoices(g)}>Invoices</button>}</td>}
-                <td className={tdCls}>{g.lines[0]?.grain === 'C' ? '-' : nbc ? <span className="rounded-full bg-warn/15 px-2 py-0.5 text-2xs font-bold text-warn" title="No Budgeted Cost / trading goods">NBC {nbc}</span> : 'OK'}</td>
+                {material && onBreakup && <td className={tdCls}><button type="button" className="rounded-lg border border-line px-2 py-0.5 text-2xs font-semibold text-accent hover:bg-sunken" onClick={() => onBreakup(g)}>Breakup</button>{onInvoices && <button type="button" className="ml-1 rounded-lg border border-line px-2 py-0.5 text-2xs font-semibold text-accent hover:bg-sunken" onClick={() => onInvoices(g)}>Invoices</button>}</td>}
+                <td className={tdCls}>{g.lines[0]?.grain === 'C' ? '-' : nbc ? <span className="rounded-full bg-warn/15 px-2 py-0.5 text-2xs font-semibold text-warn" title="No Budgeted Cost / trading goods">NBC {nbc}</span> : 'OK'}</td>
               </tr>
             );
           })}

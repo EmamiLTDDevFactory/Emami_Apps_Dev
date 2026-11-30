@@ -30,7 +30,7 @@ export default function BomPlantsHint({ materials, selected, single, onPick }: {
   const add = (w: string) => onPick(single ? [w] : selected.includes(w) ? selected : [...selected, w]);
   return (
     <div className="mt-2 rounded-xl border border-line bg-sunken/40 p-2.5">
-      <p className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-bold text-ink"><Factory size={12} className="text-accent" /> BOM exists in these plants (click to select)</p>
+      <p className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-semibold text-ink"><Factory size={12} className="text-accent" /> BOM exists in these plants (click to select)</p>
       <div className="flex flex-wrap gap-1.5">
         {rows.map((p) => {
           const on = selected.includes(p.werks);

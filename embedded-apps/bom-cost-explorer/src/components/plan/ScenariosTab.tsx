@@ -106,22 +106,22 @@ export default function ScenariosTab({ ws }: { ws: PlanWorkspace }) {
 
       {!active ? <Card><Empty title="Create a scenario">Press New to start a what-if on this plan.</Empty></Card> : (
         <div className="flex min-w-0 flex-col gap-3">
-          <Card title={<input aria-label="Scenario name" className={cx(inputBase, 'h-8 w-72 font-bold')} value={active.name} onChange={(e) => update({ name: e.target.value })} />} actions={<Button size="sm" variant="ghost" onClick={() => update({ sap: {}, client: emptyClientWhatIf() })}><X size={13} /> Reset</Button>}>
+          <Card title={<input aria-label="Scenario name" className={cx(inputBase, 'h-8 w-72 font-semibold')} value={active.name} onChange={(e) => update({ name: e.target.value })} />} actions={<Button size="sm" variant="ghost" onClick={() => update({ sap: {}, client: emptyClientWhatIf() })}><X size={13} /> Reset</Button>}>
             <div className="grid gap-4 lg:grid-cols-2">
               <section>
-                <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">SAP what-ifs <span className="font-normal normal-case">(SAP runs again)</span></h4>
+                <h4 className="mb-2 text-xs font-semibold tracking-wide text-muted">SAP what-ifs <span className="font-normal normal-case">(SAP runs again)</span></h4>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <p className="mb-1 text-xs font-bold text-muted">Fallback</p>
+                    <p className="mb-1 text-xs font-semibold text-muted">Fallback</p>
                     <Segmented<string> size="sm" label="Fallback" value={active.sap.fallback === undefined ? '' : active.sap.fallback ? 'on' : 'off'} onChange={(v) => setSap({ fallback: v === '' ? undefined : v === 'on' })} options={[{ value: '', label: 'As plan' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]} />
                   </div>
                   <div>
-                    <p className="mb-1 text-xs font-bold text-muted">Material types</p>
+                    <p className="mb-1 text-xs font-semibold text-muted">Material types</p>
                     <Segmented<string> size="sm" label="Material types" value={active.sap.mtartFilter ?? ''} onChange={(v) => setSap({ mtartFilter: (v || undefined) as PlanSapWhatIf['mtartFilter'] })} options={[{ value: '', label: 'As plan' }, { value: 'A', label: 'All' }, { value: 'P', label: 'Pack' }, { value: 'R', label: 'RM+WIP' }]} />
                   </div>
                   <Field label="Donor plant" hint="Take rates from this plant">{(id) => <input id={id} className={inputCls} maxLength={4} value={active.sap.donorPlant ?? ''} onChange={(e) => setSap({ donorPlant: e.target.value.toUpperCase() || undefined })} />}</Field>
                   <div>
-                    <label className="flex items-center gap-2 text-xs font-bold text-muted"><input type="checkbox" checked={!!active.sap.prio} onChange={(e) => setSap({ prio: e.target.checked ? DEFAULT_PRIO.join(',') : undefined })} /> Own rate priority</label>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-muted"><input type="checkbox" checked={!!active.sap.prio} onChange={(e) => setSap({ prio: e.target.checked ? DEFAULT_PRIO.join(',') : undefined })} /> Own rate priority</label>
                     {active.sap.prio && <div className="mt-1"><PriorityList value={active.sap.prio.split(',')} onChange={(v) => setSap({ prio: v.join(',') })} all={DEFAULT_PRIO} /></div>}
                   </div>
                 </div>
@@ -135,12 +135,12 @@ export default function ScenariosTab({ ws }: { ws: PlanWorkspace }) {
               </section>
 
               <section>
-                <h4 className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-muted">Client what-ifs <SimTag /></h4>
+                <h4 className="mb-2 flex items-center gap-2 text-xs font-semibold tracking-wide text-muted">Client what-ifs <SimTag /></h4>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <Field label="Quantity × (all months)">{(id) => <input id={id} type="number" step="0.05" min="0" className={inputCls} value={active.client.overallMult} onChange={(e) => setClient({ overallMult: numIn(e.target.value, 1) })} />}</Field>
                   <Field label="Freight %">{(id) => <input id={id} type="number" className={inputCls} value={active.client.frtPct} onChange={(e) => setClient({ frtPct: numIn(e.target.value) })} />}</Field>
                 </div>
-                <p className="mb-1 mt-3 text-xs font-bold text-muted">Quantity × per month</p>
+                <p className="mb-1 mt-3 text-xs font-semibold text-muted">Quantity × per month</p>
                 <div className="grid grid-cols-6 gap-1">
                   {FISCAL_MONTHS.map((m, i) => (
                     <label key={m} className="text-2xs text-muted">{m}
@@ -148,7 +148,7 @@ export default function ScenariosTab({ ws }: { ws: PlanWorkspace }) {
                     </label>
                   ))}
                 </div>
-                <p className="mb-1 mt-3 text-xs font-bold text-muted">Rate % by source</p>
+                <p className="mb-1 mt-3 text-xs font-semibold text-muted">Rate % by source</p>
                 <div className="grid grid-cols-5 gap-1">
                   {SOURCES.map((s) => (
                     <label key={s} className="text-2xs text-muted">{sourceLabel(s)}
@@ -158,7 +158,7 @@ export default function ScenariosTab({ ws }: { ws: PlanWorkspace }) {
                 </div>
                 {currencies.length > 0 && (
                   <>
-                    <p className="mb-1 mt-3 text-xs font-bold text-muted">FX shock % (purchase currency)</p>
+                    <p className="mb-1 mt-3 text-xs font-semibold text-muted">FX shock % (purchase currency)</p>
                     <div className="grid grid-cols-5 gap-1">
                       {currencies.map((c) => (
                         <label key={c} className="text-2xs text-muted">{c}
@@ -174,7 +174,7 @@ export default function ScenariosTab({ ws }: { ws: PlanWorkspace }) {
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
               <section>
                 <div className="mb-1 flex items-center gap-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wide text-muted">Shift quantity between months</h4>
+                  <h4 className="text-xs font-semibold tracking-wide text-muted">Shift quantity between months</h4>
                   <Button size="sm" variant="ghost" onClick={() => setClient({ shifts: [...active.client.shifts, { from: 0, to: 1, pct: 10 }] })}><Plus size={12} /> Add</Button>
                 </div>
                 {active.client.shifts.map((s, n) => (
@@ -253,7 +253,7 @@ function RateOverrides({ leaves, value, onChange }: { leaves: PlanCostLine[]; va
   const byKey = useMemo(() => new Map(leaves.map((l) => [lineKey(l), l])), [leaves]);
   return (
     <section>
-      <h4 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">Rate override per row (rate/pc INR)</h4>
+      <h4 className="mb-1 text-xs font-semibold tracking-wide text-muted">Rate override per row (rate/pc INR)</h4>
       <div className="flex items-center gap-1.5">
         <select aria-label="Component row" className={cx(inputBase, 'h-7 min-w-0 flex-1 px-1 text-xs')} value={pick} onChange={(e) => { setPick(e.target.value); const l = byKey.get(e.target.value); if (l) setRate(l.SelRatePcInr); }}>
           <option value="">Choose a component…</option>

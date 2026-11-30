@@ -31,7 +31,7 @@ import { sourceLabel } from '@/lib/rates/sourceLabel';
 import { Button, Card, Drawer, Empty, Pill, Segmented, cx } from '../ui';
 import { FgStrips } from '../price-context/slots';
 
-const th = 'sticky top-0 z-10 bg-panel px-2 py-2 text-left text-2xs font-bold uppercase tracking-wide text-muted shadow-[0_1px_0_rgb(var(--line))]';
+const th = 'sticky top-0 z-10 bg-panel px-2 py-2 text-left text-2xs font-semibold tracking-wide text-muted shadow-[0_1px_0_rgb(var(--line))]';
 const thN = `${th} text-right`;
 const td = 'px-2 py-1.5 align-top';
 const tdN = `${td} num text-right whitespace-nowrap`;
@@ -193,7 +193,7 @@ function ElementTable({ title, cells, material, conversion, total, curr, fgQty, 
     );
   };
   const sum = (label: string, v: { loc: Decimal | null; inr: Decimal }, strong = false) => (
-    <tr className={cx('border-t border-line', strong ? 'bg-accent/[0.06] font-extrabold' : 'bg-sunken/50 font-bold')}>
+    <tr className={cx('border-t border-line', strong ? 'bg-accent/[0.06] font-semibold' : 'bg-sunken/50 font-semibold')}>
       <td className={td}>{label}</td><td className={td} />
       <td className={tdN}>{v.loc && curr ? `${fmtNum(v.loc, 2)} ${curr}` : '—'}</td><td className={tdN}>{fmtNum(v.inr, 2)}</td>
       {locPc && <td className={tdN}>{v.loc && perPc(v.loc) ? fmtRate(perPc(v.loc)!) : '—'}</td>}

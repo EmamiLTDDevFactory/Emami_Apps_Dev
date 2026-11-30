@@ -18,7 +18,7 @@ import { rateOutlook } from '@/lib/ai/forecast';
 import { rateOutlookSpec } from '@/lib/ai/builders/quality';
 
 const Stat = ({ k, v, sub, strong }: { k: string; v: string; sub?: string; strong?: boolean }) => (
-  <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">{k}</p><p className={cx('num text-lg', strong && 'font-extrabold text-accent')}>{v}</p>{sub && <p className="text-2xs text-muted">{sub}</p>}</div>
+  <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">{k}</p><p className={cx('num text-lg', strong && 'font-semibold text-accent')}>{v}</p>{sub && <p className="text-2xs text-muted">{sub}</p>}</div>
 );
 
 export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }: { matnr: string; bukrs: string; land1: string; title: string; onClose: () => void }) {
@@ -45,10 +45,10 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print" role="dialog" aria-modal="true" aria-label="Avg base price breakup">
-      <div className="absolute inset-0 bg-plum-deep/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-ink/50" onClick={onClose} />
       <div className="relative flex max-h-[92vh] w-full max-w-6xl flex-col rounded-2xl border border-line bg-panel shadow-pop">
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <div><p className="text-sm font-bold">Avg base price breakup — {stripZeros(matnr)}</p><p className="text-xs text-muted">{title} · company code {bukrs || '1000'} · country {land1}</p></div>
+          <div><p className="text-sm font-semibold">Avg base price breakup — {stripZeros(matnr)}</p><p className="text-xs text-muted">{title} · company code {bukrs || '1000'} · country {land1}</p></div>
           <Button size="sm" onClick={onClose}><X size={13} /> Close</Button>
         </div>
         <div className="overflow-auto p-4">
@@ -66,7 +66,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }
                 </div>
                 {outlook && (
                   <div className="mt-3 rounded-xl border border-line bg-sunken/30 p-3 text-xs">
-                    <p className="font-bold">Rate outlook (statistics on the purchase history, a suggestion for the budget-rate owner)</p>
+                    <p className="font-semibold">Rate outlook (statistics on the purchase history, a suggestion for the budget-rate owner)</p>
                     {outlook.enough && outlook.outlook !== null
                       ? <p className="mt-1 text-muted">Last month {outlook.latest !== null ? fmtNum(outlook.latest, 3) : '—'} · 3-month avg {outlook.avg3 !== null ? fmtNum(outlook.avg3, 3) : '—'} · 6-month avg {outlook.avg6 !== null ? fmtNum(outlook.avg6, 3) : '—'} · trend {fmtNum(outlook.slopePctPerMonth ?? 0, 2)} % a month · outlook for {outlook.horizon} months <b className="text-ink">{fmtNum(outlook.outlook, 3)}</b> (range {fmtNum(outlook.low ?? 0, 3)} to {fmtNum(outlook.high ?? 0, 3)} {cur} / {b.uom || 'unit'}). {outlook.reason}</p>
                       : <p className="mt-1 text-muted">{outlook.reason}</p>}
@@ -79,7 +79,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }
               <section aria-label="Charts" className="grid gap-4 lg:grid-cols-2">
                 <div className="rounded-xl border border-line p-3">
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-bold">Rate over time vs the weighted average ({cur} / {b.uom || 'unit'})</p>
+                    <p className="text-xs font-semibold">Rate over time vs the weighted average ({cur} / {b.uom || 'unit'})</p>
                     <Segmented size="sm" label="Rate chart" value={rateView} onChange={setRateView} options={[{ value: 'month', label: 'By month' }, { value: 'line', label: 'By PO line' }]} />
                   </div>
                   <div className="h-64">
@@ -104,7 +104,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }
                           <ZAxis type="number" dataKey="qty" range={[25, 500]} name="Quantity" />
                           <Tooltip {...tip} cursor={{ strokeDasharray: '3 3' }} content={({ payload }) => {
                             const d = payload?.[0]?.payload as { date: string; rate: number; qty: number; value: number; po: string; vendor: string } | undefined;
-                            return d ? <div style={tip.contentStyle} className="px-2 py-1"><div className="font-bold">PO {d.po} · {d.date}</div><div>{d.vendor}</div><div>Rate {fmtNum(d.rate, 3)} · qty {fmtNum(d.qty, 3)} {b.uom} · value {fmtNum(d.value, 2)}</div></div> : null;
+                            return d ? <div style={tip.contentStyle} className="px-2 py-1"><div className="font-semibold">PO {d.po} · {d.date}</div><div>{d.vendor}</div><div>Rate {fmtNum(d.rate, 3)} · qty {fmtNum(d.qty, 3)} {b.uom} · value {fmtNum(d.value, 2)}</div></div> : null;
                           }} />
                           <Scatter data={points} fill={t.series} fillOpacity={0.6} isAnimationActive={false} />
                           {b.avg !== null && <ReferenceLine y={b.avg} stroke={t.up} strokeDasharray="5 4" ifOverflow="extendDomain" label={{ value: `avg ${fmtNum(b.avg, 3)}`, fill: t.up, fontSize: 11, position: 'insideTopLeft' }} />}
@@ -115,7 +115,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }
                   <p className="mt-1 text-2xs text-muted">{rateView === 'month' ? 'Each month\'s rate is its total value ÷ total quantity; months with more quantity pull the average more.' : 'One dot per PO line; the bigger the dot, the bigger the quantity — large purchases decide the weighted average.'}</p>
                 </div>
                 <div className="rounded-xl border border-line p-3">
-                  <p className="mb-1 text-xs font-bold">Value and quantity by vendor</p>
+                  <p className="mb-1 text-xs font-semibold">Value and quantity by vendor</p>
                   <div className="h-64">
                     <ResponsiveContainer>
                       <BarChart data={vendors} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
@@ -136,7 +136,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }
               </section>
 
               <section aria-label="Purchase-order lines">
-                <p className="mb-1 text-xs font-bold">Purchase-order lines behind the average</p>
+                <p className="mb-1 text-xs font-semibold">Purchase-order lines behind the average</p>
                 <div className="max-h-[40vh] overflow-auto rounded-xl border border-line">
                   <table className="w-full border-collapse">
                     <thead className="sticky top-0 bg-sunken"><tr><th className={th}>PO date</th><th className={th}>PO</th><th className={th}>Item</th><th className={th}>Vendor</th><th className={th}>Plant</th><th className={cx(th, 'text-right')}>Quantity</th><th className={th}>UoM</th><th className={cx(th, 'text-right')}>Value ({cur})</th><th className={cx(th, 'text-right')}>Rate</th><th className={cx(th, 'text-right')}>Qty share</th></tr></thead>
@@ -149,7 +149,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }
                         </tr>
                       ))}
                     </tbody>
-                    <tfoot className="sticky bottom-0 bg-sunken font-extrabold"><tr><td className={td} colSpan={5}>Total</td><td className={cx(td, 'num text-right')}>{fmtNum(b.totalQty, 3)}</td><td className={td}>{b.uom}</td><td className={cx(td, 'num text-right')}>{fmtNum(b.totalValue, 2)}</td><td className={cx(td, 'num text-right text-accent')}>{b.avg === null ? '—' : fmtNum(b.avg, 3)}</td><td className={cx(td, 'num text-right')}>100%</td></tr></tfoot>
+                    <tfoot className="sticky bottom-0 bg-sunken font-semibold"><tr><td className={td} colSpan={5}>Total</td><td className={cx(td, 'num text-right')}>{fmtNum(b.totalQty, 3)}</td><td className={td}>{b.uom}</td><td className={cx(td, 'num text-right')}>{fmtNum(b.totalValue, 2)}</td><td className={cx(td, 'num text-right text-accent')}>{b.avg === null ? '—' : fmtNum(b.avg, 3)}</td><td className={cx(td, 'num text-right')}>100%</td></tr></tfoot>
                   </table>
                 </div>
               </section>

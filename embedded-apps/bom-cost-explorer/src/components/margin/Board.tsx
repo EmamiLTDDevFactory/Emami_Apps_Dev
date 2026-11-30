@@ -21,7 +21,7 @@ import { downloadBoard } from '@/lib/margin/boardExport';
 import { intersectPlants } from '@/lib/wac/view';
 import { loadSapConfig } from '@/lib/sap/config';
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted whitespace-nowrap';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted whitespace-nowrap';
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
 const NA = <span className="text-faint" title="No value from SAP">n/a</span>;
@@ -51,7 +51,7 @@ function Cell({ r, k }: { r: MarginRow; k: ColKey }) {
       const note = rowNote(r);
       return (
         <div className="min-w-[14rem]">
-          <span className="font-mono font-bold">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span> <span className="text-2xs text-faint">· {r.Werks}</span>
+          <span className="font-mono font-semibold">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span> <span className="text-2xs text-faint">· {r.Werks}</span>
           {note && <div className={cx('mt-0.5 flex items-start gap-1 text-2xs', r.Status ? 'text-warn' : 'text-muted')}>{r.Status ? <AlertTriangle size={11} className="mt-px shrink-0" aria-hidden /> : <Info size={11} className="mt-px shrink-0" aria-hidden />}<span className="min-w-0 break-words">{note}</span></div>}
         </div>
       );
@@ -131,7 +131,7 @@ function Screen({ email }: { email: string }) {
       {state.q && state.total > 1 && (
         <div className="flex flex-col gap-1" aria-live="polite">
           <div className="flex items-center justify-between text-xs text-muted"><span>{state.running ? 'Costing batch' : 'Batches'} <b>{Math.min(state.doneCount + (state.running ? 1 : 0), state.total)}</b> of {state.total} (25 finished goods each)</span><span>{state.doneCount} done</span></div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={state.total} aria-valuenow={state.doneCount} aria-label="Live batches done"><div className="h-full bg-accent transition-all" style={{ width: `${(state.doneCount / state.total) * 100}%` }} /></div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={state.total} aria-valuenow={state.doneCount} aria-label="Live batches done"><div className="h-full bg-accent transition-colors" style={{ width: `${(state.doneCount / state.total) * 100}%` }} /></div>
         </div>
       )}
       {state.running && state.doneCount === 0 && <p className="flex items-center gap-2 text-sm text-muted"><Spinner className="h-4 w-4" /> {sel.source === 'L' ? 'Live costing in SAP' : 'Reading the snapshot'}… {fmtMs(elapsed)}</p>}
@@ -152,12 +152,12 @@ function Screen({ email }: { email: string }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input className={cx(inputCls, 'w-64')} placeholder="Search finished good, plant, market…" aria-label="Search rows" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
-            <label className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-muted">Alert
+            <label className="flex items-center gap-1 text-xs font-semibold tracking-wide text-muted">Alert
               <select className="rounded-lg border border-line bg-panel px-2 py-1 text-sm normal-case" value={filters.severity} onChange={(e) => setFilters({ ...filters, severity: e.target.value as BoardFilters['severity'] })}>
                 <option value="all">All</option><option value="H">High</option><option value="M">Medium</option><option value="L">Low</option><option value="none">No alert</option>
               </select>
             </label>
-            <label className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-muted">Status
+            <label className="flex items-center gap-1 text-xs font-semibold tracking-wide text-muted">Status
               <select className="rounded-lg border border-line bg-panel px-2 py-1 text-sm normal-case" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value as BoardFilters['status'] })}>
                 <option value="all">All</option><option value="ok">OK</option><option value="P">No price</option><option value="S">No standard cost</option><option value="C">No current cost</option>
               </select>
@@ -180,12 +180,12 @@ function Screen({ email }: { email: string }) {
             <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
               <table className="w-full text-sm">
                 <thead className="bg-sunken">
-                  <tr><th className="w-6" />{groups.map((g) => <th key={g.group} colSpan={g.span} className="border-l border-line/60 px-2.5 py-1 text-center text-2xs font-extrabold uppercase tracking-wide text-ink">{g.group}</th>)}</tr>
+                  <tr><th className="w-6" />{groups.map((g) => <th key={g.group} colSpan={g.span} className="border-l border-line/60 px-2.5 py-1 text-center text-2xs font-semibold tracking-wide text-ink">{g.group}</th>)}</tr>
                   <tr>
                     <th />
                     {visible.map((c) => (
                       <th key={c.key} scope="col" aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={cx(th, c.numeric && 'text-right')}>
-                        <button type="button" className="inline-flex items-center gap-1 font-bold uppercase tracking-wide hover:text-ink" onClick={() => onSort(c.key)}>{c.label}{sort.key === c.key ? <span aria-hidden>{sort.dir === 'asc' ? '▲' : '▼'}</span> : null}</button>
+                        <button type="button" className="inline-flex items-center gap-1 font-semibold tracking-wide hover:text-ink" onClick={() => onSort(c.key)}>{c.label}{sort.key === c.key ? <span aria-hidden>{sort.dir === 'asc' ? '▲' : '▼'}</span> : null}</button>
                       </th>
                     ))}
                   </tr>

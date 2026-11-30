@@ -14,7 +14,7 @@ import { fetchCk } from '@/lib/ck/service';
 import { buildStructure, flatten, type StructNode } from '@/lib/ck/structure';
 import type { CkHeaderRow, CkItemRow } from '@/lib/ck/types';
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -85,7 +85,7 @@ export function CostingStructureTab({ header, state }: { header: CkHeaderRow; st
             <th className={th}>Costing structure</th><th className={thN}>Total value (released)</th><th className={thN}>Quantity</th><th className={th}>Resource</th><th className={thN}>Price / unit</th><th className={thN}>Costed again after release</th><th className={thN}>Change</th><th className={th}>Own estimate</th>
           </tr></thead>
           <tbody>
-            <tr className="border-t border-line bg-line/20 font-bold">
+            <tr className="border-t border-line bg-line/20 font-semibold">
               <td className={td}>{header.Matnr} {header.Maktx}</td><td className={tdN}>{fmtNum(headTotal.toFixed(2), 2, curr)} <span className="text-muted">{curr}</span></td><td className={tdN}>{fmtQty(header.Losgr)} {header.Meeht}</td><td className={td}>{header.Werks}</td><td className={tdN} /><td className={tdN} /><td className={tdN} /><td className={td}>{header.StatusTxt || header.Status}</td>
             </tr>
             {shown.map((n) => {
@@ -109,7 +109,7 @@ export function CostingStructureTab({ header, state }: { header: CkHeaderRow; st
                 </tr>
               );
             })}
-            <tr className="border-t border-line bg-line/10 font-bold"><td className={td}>Sum of the first-level lines</td><td className={tdN}>{fmtNum(released.toFixed(2), 2, curr)}</td><td colSpan={6} /></tr>
+            <tr className="border-t border-line bg-line/10 font-semibold"><td className={td}>Sum of the first-level lines</td><td className={tdN}>{fmtNum(released.toFixed(2), 2, curr)}</td><td colSpan={6} /></tr>
           </tbody>
         </table>
       </div>

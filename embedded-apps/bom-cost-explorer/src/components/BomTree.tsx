@@ -357,7 +357,7 @@ export default function BomTree({
         className="scroll-thin relative min-h-0 flex-1 overflow-auto"
       >
         <div style={{ width: totalWidth, minWidth: '100%' }}>
-          <div role="row" className="sticky top-0 z-20 grid border-b border-line bg-panel text-2xs font-semibold uppercase tracking-wide text-muted" style={{ gridTemplateColumns: template }}>
+          <div role="row" className="sticky top-0 z-20 grid border-b border-line bg-panel text-2xs font-semibold tracking-wide text-muted" style={{ gridTemplateColumns: template }}>
             <div role="columnheader" className="sticky left-0 z-10 bg-panel px-3 py-2">Structure</div>
             {cols.map((c) => (
               <div role="columnheader" key={c.id} className={cx('px-2 py-2', c.right && 'text-right')} title={c.title}>
@@ -483,9 +483,9 @@ const TreeRow = memo(function TreeRow({
         )}
         <span className={cx('shrink-0 font-mono text-xs', n.kind !== 'line' && 'text-ink')}>{n.kind === 'country' ? n.sub : n.label}</span>
         <span className="min-w-0 truncate text-xs text-muted">{n.kind === 'country' ? n.label : n.sub}</span>
-        {r && isSubcontractAssembly(r) && <span className="ml-1 shrink-0 rounded bg-accent/15 px-1 text-[10px] font-bold text-accent" title="Subcontracted assembly (special procurement 30): its own cost (the subcontracting charge) is included on top of its components">Subcontracting · cost included</span>}
-        {r?.Donor && <span className="ml-1 shrink-0 rounded bg-warn/15 px-1 text-[10px] font-bold text-warn" title={`Rate from donor plant ${r.Donor}`}>Donor plant {r.Donor}</span>}
-        {s?.overridden && <span className="ml-1 shrink-0 rounded bg-sim/15 px-1 text-[10px] font-bold text-sim">OVERRIDE</span>}
+        {r && isSubcontractAssembly(r) && <span className="ml-1 shrink-0 rounded bg-accent/15 px-1 text-[10px] font-semibold text-accent" title="Subcontracted assembly (special procurement 30): its own cost (the subcontracting charge) is included on top of its components">Subcontracting · cost included</span>}
+        {r?.Donor && <span className="ml-1 shrink-0 rounded bg-warn/15 px-1 text-[10px] font-semibold text-warn" title={`Rate from donor plant ${r.Donor}`}>Donor plant {r.Donor}</span>}
+        {s?.overridden && <span className="ml-1 shrink-0 rounded bg-sim/15 px-1 text-[10px] font-semibold text-sim">OVERRIDE</span>}
       </div>
       {cols.map((c) => (
         <div role="gridcell" key={c.id} className={cx('min-w-0 truncate px-2', c.right && 'text-right')}>

@@ -362,9 +362,9 @@ export default function Explorer() {
               <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={140} height={116} className="mx-auto" />
             </a>
             <AlertTriangle size={26} className="mx-auto mt-4 text-warn" />
-            <h1 className="mt-2 text-lg font-extrabold">{!cfg.ok ? "Costing Cockpit can't start" : 'Please open this app from Emami Apps'}</h1>
+            <h1 className="mt-2 text-lg font-semibold">{!cfg.ok ? "Costing Cockpit can't start" : 'Please open this app from Emami Apps'}</h1>
             <p className="mt-1 text-sm text-muted">{!cfg.ok ? cfg.error : 'Sign in to the Emami Apps hub first; your session comes from there.'}</p>
-            <a href="/" className="mt-5 inline-flex rounded-xl bg-gradient-to-br from-accent to-accent-deep px-5 py-2 text-sm font-bold text-white">Go to Emami Apps</a>
+            <a href="/" className="mt-5 inline-flex rounded-xl bg-accent px-5 py-2 text-sm font-semibold text-white">Go to Emami Apps</a>
           </div>
         </div>
       </div>
@@ -413,7 +413,7 @@ export default function Explorer() {
           <div className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card no-print" role="status" aria-live="polite">
             <div className="flex items-center gap-3 text-sm">
               <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-hidden />
-              <span className="font-bold">SAP is costing…</span>
+              <span className="font-semibold">SAP is costing…</span>
               {pwProgress ? (
                 <>
                   <span className="num text-xs text-accent">Batch {pwProgress.batch}/{pwProgress.batches} · {pwProgress.lines.toLocaleString('en-IN')} lines so far{etaText(pwProgress.etaMs) ? ` · ${etaText(pwProgress.etaMs)}` : ''}</span>
@@ -429,7 +429,7 @@ export default function Explorer() {
               )}
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken">
-              {pwProgress ? <div className="h-full rounded-full bg-gradient-to-r from-accent to-accent-deep transition-all" style={{ width: `${pwProgress.batches ? Math.max(3, ((pwProgress.headersDone) / Math.max(1, pwProgress.headersTotal)) * 100) : 3}%` }} /> : typical ? <div className="h-full rounded-full bg-gradient-to-r from-accent to-accent-deep transition-all" style={{ width: `${Math.min(95, (elapsed / typical) * 90)}%` }} /> : <div className="indeterminate h-full w-1/3 rounded-full bg-accent" />}
+              {pwProgress ? <div className="h-full rounded-full bg-accent transition-colors" style={{ width: `${pwProgress.batches ? Math.max(3, ((pwProgress.headersDone) / Math.max(1, pwProgress.headersTotal)) * 100) : 3}%` }} /> : typical ? <div className="h-full rounded-full bg-accent transition-colors" style={{ width: `${Math.min(95, (elapsed / typical) * 90)}%` }} /> : <div className="indeterminate h-full w-1/3 rounded-full bg-accent" />}
             </div>
           </div>
         )}
@@ -438,7 +438,7 @@ export default function Explorer() {
         {runner.status === 'error' && runner.error && ranQuery?.mode === mode && (
           <div className="rounded-2xl border border-bad/30 bg-bad/[0.05] px-4 py-3 text-sm" role="alert">
             <div className="flex items-start gap-2">
-              <span className="font-bold text-bad">SAP error:</span>
+              <span className="font-semibold text-bad">SAP error:</span>
               <span className="flex-1">{runner.error.message}</span>
               <Button size="sm" onClick={() => ranQuery && run(ranQuery)}>Retry</Button>
             </div>
@@ -460,16 +460,16 @@ export default function Explorer() {
             {JSON.stringify(query) !== JSON.stringify(ranQuery) && <Pill tone="warn" title="The selection was changed after this run">selection changed – run again</Pill>}
             {total && mode === 'B' && (
               <div className="ml-auto flex items-baseline gap-3 rounded-2xl border border-line bg-panel px-4 py-2 shadow-card">
-                <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-faint">Total</span>
-                <strong className="num text-lg font-extrabold">{fmtNum(total, 2)}</strong>
+                <span className="text-[10px] font-semibold tracking-[0.12em] text-faint">Total</span>
+                <strong className="num text-lg font-semibold">{fmtNum(total, 2)}</strong>
                 <span className="text-xs font-semibold text-muted">{groupCurr}{result?.plantWide ? ` · ${result.plantWide.headers.toLocaleString('en-IN')} headers` : ''}</span>
-                {simTotal && <><SimTag /><strong className="num sim-val text-lg font-extrabold">{fmtNum(simTotal, 2)}</strong></>}
+                {simTotal && <><SimTag /><strong className="num sim-val text-lg font-semibold">{fmtNum(simTotal, 2)}</strong></>}
                 {locTotals.map((t, i) => (
                   <span key={t.curr} className={cx('flex items-baseline gap-1.5', i === 0 && 'border-l border-line pl-3')} title={`Lines costed in ${t.curr}: ${fmtNum(t.loc, 2)} ${t.curr} = ${fmtNum(t.inr, 2)} ${groupCurr} of the total`}>
-                    {i === 0 && <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-faint">Local</span>}
-                    <strong className="num text-lg font-extrabold">{fmtNum(t.loc, 2)}</strong>
+                    {i === 0 && <span className="text-[10px] font-semibold tracking-[0.12em] text-faint">Local</span>}
+                    <strong className="num text-lg font-semibold">{fmtNum(t.loc, 2)}</strong>
                     <span className="text-xs font-semibold text-muted">{t.curr}</span>
-                    {t.simLoc && <><SimTag /><strong className="num sim-val text-lg font-extrabold">{fmtNum(t.simLoc, 2)}</strong></>}
+                    {t.simLoc && <><SimTag /><strong className="num sim-val text-lg font-semibold">{fmtNum(t.simLoc, 2)}</strong></>}
                   </span>
                 ))}
                 <span className="text-2xs text-muted" title="Rate source priority SAP used for this result">Priority: <b className="text-ink">{prioLabel(ranQuery.prio)}</b></span>

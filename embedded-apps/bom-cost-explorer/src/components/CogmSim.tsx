@@ -64,12 +64,12 @@ export default function CogmSim({ rows, sim, explQty, qtyMult }: { rows: CostLin
           return (
             <div key={b.key} className="rounded-xl border border-line">
               <div className="flex flex-wrap items-center gap-2 border-b border-line bg-sunken/50 px-3 py-2 text-xs">
-                <span className="font-mono font-bold">{b.headmat}</span><span className="text-muted">{b.headtxt}</span>
-                <span className="rounded bg-sunken px-1.5 text-[10px] font-bold text-muted">{b.hwerks}</span>
+                <span className="font-mono font-semibold">{b.headmat}</span><span className="text-muted">{b.headtxt}</span>
+                <span className="rounded bg-sunken px-1.5 text-[10px] font-semibold text-muted">{b.hwerks}</span>
                 <span className="ml-auto text-muted">INR per piece · {explQty} pc explosion</span>
               </div>
               <table className="w-full text-[13px]">
-                <thead className="text-[11px] font-bold uppercase tracking-wide text-faint">
+                <thead className="text-[11px] font-semibold tracking-wide text-faint">
                   <tr><th className="px-3 py-1.5 text-left">Element</th><th className="py-1.5 text-right">SAP Selected</th><th className="py-1.5 text-right">Simulated / manual <SimTag /></th><th className="px-3 py-1.5 text-right">Difference</th></tr>
                 </thead>
                 <tbody>
@@ -88,7 +88,7 @@ export default function CogmSim({ rows, sim, explQty, qtyMult }: { rows: CostLin
                       </tr>
                     );
                   })}
-                  <tr className="border-t-2 border-line bg-sunken/40 font-extrabold">
+                  <tr className="border-t-2 border-line bg-sunken/40 font-semibold">
                     <td className="px-3 py-1.5">COGM / pc</td><td className="num py-1.5 text-right">{fmtNum(tSap, 4)}</td><td className="num py-1.5 text-right">{fmtNum(tSim, 4)}</td>
                     <td className={cx('num px-3 py-1.5 text-right', delta.gt(0) ? 'text-bad' : delta.lt(0) ? 'text-good' : 'text-faint')}>{delta.isZero() ? '-' : `${delta.gt(0) ? '+' : ''}${fmtNum(delta, 4)} (${tSap.isZero() ? '-' : `${delta.div(tSap).times(100).toFixed(2)} %`})`}</td>
                   </tr>

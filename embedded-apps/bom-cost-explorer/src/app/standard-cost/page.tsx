@@ -10,7 +10,7 @@ export default function Page() {
     return (
       <div className="grid min-h-screen place-items-center bg-bg p-4">
         <div className="max-w-md rounded-2xl border border-line bg-panel p-7 text-center shadow-card">
-          <h1 className="text-lg font-extrabold">Standard cost (CK13N) is not enabled</h1>
+          <h1 className="text-lg font-semibold">Standard cost (CK13N) is not enabled</h1>
           <p className="mt-1 text-sm text-muted">This build was made without CK_ENABLED.</p>
         </div>
       </div>

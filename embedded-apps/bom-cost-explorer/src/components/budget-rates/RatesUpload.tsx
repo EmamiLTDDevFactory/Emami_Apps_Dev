@@ -94,7 +94,7 @@ export default function RatesUpload({ tableType, gjahr: gjahr0, defaultWerks }: 
           <Pill tone="good">{rows.length} rows loaded</Pill>
           <div className="mt-2 max-h-60 overflow-auto rounded-xl border border-line">
             <table className="w-full border-collapse text-xs">
-              <thead className="sticky top-0 bg-sunken"><tr>{keys.map((k) => <th key={k} className="whitespace-nowrap border-b border-line px-2 py-1 text-left font-bold">{k}</th>)}</tr></thead>
+              <thead className="sticky top-0 bg-sunken"><tr>{keys.map((k) => <th key={k} className="whitespace-nowrap border-b border-line px-2 py-1 text-left font-semibold">{k}</th>)}</tr></thead>
               <tbody>{rows.slice(0, 5).map((r, i) => <tr key={i} className="border-b border-line/60">{keys.map((k) => <td key={k} className="num whitespace-nowrap px-2 py-1">{String(r[k] ?? '')}</td>)}</tr>)}</tbody>
             </table>
           </div>

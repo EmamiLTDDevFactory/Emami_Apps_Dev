@@ -40,10 +40,10 @@ export default function SalesInvoices({ target, onClose }: { target: InvoiceTarg
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={`${r.vbeln}|${r.matnr}|${r.vtweg}|${r.vkorg}|${i}`} className="border-t border-line/60">
-                    <td className={`${tdCls} font-bold`}>{r.vbeln.replace(/^0+/, '')}</td><td className={tdCls}>{r.fkdat}</td><td className={tdCls}>{r.vkorg}</td><td className={tdCls}>{r.channel}</td>
-                    <td className="px-2.5 py-1.5 text-left text-xs"><span className="font-bold">{r.matnr.replace(/^0+/, '')}</span> <span className="text-muted" title={r.maktx}>{r.maktx}</span></td>
+                    <td className={`${tdCls} font-semibold`}>{r.vbeln.replace(/^0+/, '')}</td><td className={tdCls}>{r.fkdat}</td><td className={tdCls}>{r.vkorg}</td><td className={tdCls}>{r.channel}</td>
+                    <td className="px-2.5 py-1.5 text-left text-xs"><span className="font-semibold">{r.matnr.replace(/^0+/, '')}</span> <span className="text-muted" title={r.maktx}>{r.maktx}</span></td>
                     <td className={tdCls}>{money(r.soldQty, 0)}</td><td className={tdCls}>{lakh(r.gsv, 3)}</td><td className={tdCls}>{lakh(r.nsv, 3)}</td>
-                    <td className={tdCls}>{money(r.cogmPc)}</td><td className={tdCls}>{r.cogm.isZero() ? '-' : lakh(r.cogm, 3)}</td><td className={`${tdCls} font-bold ${BAND[r.band]}`}>{pct(r.gmPct)}</td>
+                    <td className={tdCls}>{money(r.cogmPc)}</td><td className={tdCls}>{r.cogm.isZero() ? '-' : lakh(r.cogm, 3)}</td><td className={`${tdCls} font-semibold ${BAND[r.band]}`}>{pct(r.gmPct)}</td>
                   </tr>
                 ))}
                 {rows.length === 0 && <tr><td colSpan={11} className="p-3 text-center text-xs text-muted">No invoices for this selection.</td></tr>}

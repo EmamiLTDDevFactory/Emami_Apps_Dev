@@ -64,7 +64,7 @@ export default function PlanDetail() {
     <PlanFrame active="plans">
       {plan === '' ? (
         <>
-          <Link href="/plan/" className="inline-flex items-center gap-1 text-xs font-bold text-accent hover:underline"><ArrowLeft size={13} /> Plans</Link>
+          <Link href="/plan/" className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"><ArrowLeft size={13} /> Plans</Link>
           <Card><Empty title="No plan chosen">Open a plan from the Plans list.</Empty></Card>
         </>
       ) : plan ? (
@@ -103,8 +103,8 @@ function PlanView({ plan, werks, email, tab, onTab }: { plan: string; werks: str
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <Link href="/plan/" className="inline-flex items-center gap-1 text-xs font-bold text-accent hover:underline"><ArrowLeft size={13} /> Plans</Link>
-        <h2 className="text-lg font-extrabold">{plan}</h2>
+        <Link href="/plan/" className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"><ArrowLeft size={13} /> Plans</Link>
+        <h2 className="text-lg font-semibold">{plan}</h2>
         {ws.role && <Pill tone={ws.canWrite ? 'accent' : 'neutral'} title="Your Manage Access role for Costing Cockpit">{ws.role}</Pill>}
         {running && <span className="inline-flex items-center gap-1.5 text-xs text-muted"><Spinner className="h-3.5 w-3.5" /> SAP is costing the plan…</span>}
         <Button size="sm" className="ml-auto" disabled={exporting} onClick={() => void doExport()} title="Excel: Breakup, Requirement, Checks, WIP and Parameters (what you have loaded)">

@@ -13,7 +13,7 @@ import { fmtNum, fmtPct, fmtSigned } from '@/lib/format';
 import { breakupSheet, poLineBreakup, type PoLineKey } from '@/lib/freight/poBreakup';
 import { fetchMigo, migoDocs, migoKey, usedMigoCols, type MigoRow } from '@/lib/freight/migo';
 
-const th = 'px-3 py-2 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-3 py-2 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-3 py-2 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -48,7 +48,7 @@ export default function PoBreakupDrawer({ rows, target, text, onClose }: { rows:
   };
   const vtone = b?.variance?.gt('0.000001') ? 'bad' : b?.variance?.lt('-0.000001') ? 'good' : undefined;
   return (
-    <Drawer open={!!target} onClose={onClose} width={1100} trapFocus title={target ? <div><div className="text-base font-bold">PO {target.po} · line {target.line}</div><div className="text-xs text-muted"><span className="font-mono font-bold text-accent">{target.material}</span> {text} · plant {target.plant}{target.cond ? ` · ${target.cond}` : ''}</div></div> : 'PO line breakup'}>
+    <Drawer open={!!target} onClose={onClose} width={1100} trapFocus title={target ? <div><div className="text-base font-semibold">PO {target.po} · line {target.line}</div><div className="text-xs text-muted"><span className="font-mono font-semibold text-accent">{target.material}</span> {text} · plant {target.plant}{target.cond ? ` · ${target.cond}` : ''}</div></div> : 'PO line breakup'}>
       {b && (
         <div className="flex flex-col gap-3 text-sm">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -81,13 +81,13 @@ export default function PoBreakupDrawer({ rows, target, text, onClose }: { rows:
                     <td className={tdN}>{fmtNum(i.amount, 2, 'INR')}</td>
                     <td className={tdN}>{i.rate ? inr(i.rate) : '—'}</td>
                     <td className={td}>{i.isMaxDate ? <Pill tone="accent">Max date</Pill> : ''}</td>
-                    <td className={td}>{i.vendor || i.vendorName ? <><span className="font-mono font-bold">{i.vendor}</span> <span className="text-muted">{i.vendorName}</span></> : '—'}</td>
+                    <td className={td}>{i.vendor || i.vendorName ? <><span className="font-mono font-semibold">{i.vendor}</span> <span className="text-muted">{i.vendorName}</span></> : '—'}</td>
                   </tr>
                 ))}
                 {!b.items.length && <tr><td colSpan={10} className="px-3 py-6 text-center text-muted">No postings were returned for this PO line.</td></tr>}
               </tbody>
               {b.items.length > 0 && (
-                <tfoot className="bg-sunken/60 font-bold">
+                <tfoot className="bg-sunken/60 font-semibold">
                   <tr className="border-t-2 border-line"><td className={td} colSpan={5}>Actual total</td><td className={tdN}>{fmtNum(b.actual.qty, 3)}</td><td className={tdN}>{fmtNum(b.actual.amount, 2, 'INR')}</td><td className={tdN}>{b.actual.rate ? inr(b.actual.rate) : '—'}</td><td colSpan={2} /></tr>
                   <tr className="border-t border-line"><td className={td} colSpan={5}>Standard total</td><td className={tdN}>{fmtNum(b.standard.qty, 3)}</td><td className={tdN}>{fmtNum(b.standard.amount, 2, 'INR')}</td><td className={tdN}>{b.standard.rate ? inr(b.standard.rate) : '—'}</td><td colSpan={2} /></tr>
                   <tr className="border-t border-line"><td className={td} colSpan={7}>Variance (INR / unit{b.variancePct ? ` · ${fmtPct(b.variancePct)}` : ''})</td><td className={cx(tdN, vtone === 'bad' && 'text-bad', vtone === 'good' && 'text-good')}>{b.variance ? fmtSigned(b.variance, 4) : '—'}</td><td colSpan={2} /></tr>
@@ -99,7 +99,7 @@ export default function PoBreakupDrawer({ rows, target, text, onClose }: { rows:
             <section className="rounded-2xl border border-line bg-panel shadow-card" aria-label="Goods receipt MIGO details">
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
                 <Truck size={15} className="text-accent" aria-hidden />
-                <span className="font-bold">Goods receipt details (MIGO)</span>
+                <span className="font-semibold">Goods receipt details (MIGO)</span>
                 <span className="text-xs text-muted">{grDocs.length} material document(s) · MIGO_BADI_EXAMP2 by document + year</span>
                 {migo.loading && migo.sig === grSig && <span className="ml-auto text-xs text-muted">Reading SAP…</span>}
               </div>
@@ -115,7 +115,7 @@ export default function PoBreakupDrawer({ rows, target, text, onClose }: { rows:
                     <tbody>
                       {migoRows.map(({ d, r }) => (
                         <tr key={migoKey(d.doc, d.year)} className="border-t border-line/60">
-                          <td className={cx(td, 'font-mono font-bold')}>{d.doc}</td>
+                          <td className={cx(td, 'font-mono font-semibold')}>{d.doc}</td>
                           <td className={cx(td, 'font-mono')}>{d.year}</td>
                           {r ? migoCols.map((c) => <td key={c.key} className={cx(c.num ? tdN : td, c.key === 'rem' ? 'min-w-[14rem]' : 'whitespace-nowrap')}>{c.text(r) || '—'}</td>)
                             : <td className={cx(td, 'text-muted')} colSpan={Math.max(1, migoCols.length)}>{migo.loading && migo.sig === grSig ? '…' : 'No MIGO details saved for this document.'}</td>}

@@ -6,13 +6,13 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 // Explicit class map: Tailwind purges dynamically built class names.
 const BTN: Record<string, string> = {
-  primary: 'bg-gradient-to-br from-accent to-accent-deep text-accent-ink border-transparent shadow-sm hover:-translate-y-px hover:shadow-glow',
-  cta: 'bg-orange text-white border-transparent shadow-sm hover:-translate-y-px hover:brightness-105 hover:shadow-glowOrange',
-  secondary: 'bg-panel text-ink border-line hover:border-accent/40 hover:bg-accent/5',
+  primary: 'bg-accent text-accent-ink border-transparent hover:bg-accent-deep',
+  cta: 'bg-accent text-accent-ink border-transparent hover:bg-accent-deep',
+  secondary: 'bg-panel text-ink border-line hover:bg-sunken',
   ghost: 'bg-transparent text-ink border-transparent hover:bg-sunken',
   danger: 'bg-panel text-bad border-bad/60 hover:bg-bad/10',
 };
-const SIZE: Record<string, string> = { sm: 'h-8 px-2.5 text-xs gap-1.5 rounded-lg', md: 'h-9 px-3.5 text-sm gap-1.5 rounded-xl' };
+const SIZE: Record<string, string> = { sm: 'h-8 px-2.5 text-xs gap-1.5 rounded-lg', md: 'h-9 px-3.5 text-sm gap-1.5 rounded-lg' };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BTN; size?: 'sm' | 'md' }>(
   function Button({ variant = 'secondary', size = 'md', className, ...p }, ref) {
@@ -21,7 +21,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
         ref={ref}
         type="button"
         {...p}
-        className={cx('inline-flex items-center justify-center border font-semibold whitespace-nowrap transition-all active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none', BTN[variant], SIZE[size], className)}
+        className={cx('inline-flex items-center justify-center border font-semibold whitespace-nowrap transition-colors active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none', BTN[variant], SIZE[size], className)}
       />
     );
   },
@@ -33,10 +33,10 @@ export const ACCENT_EDGE: Record<Accent, string> = { accent: 'border-l-accent', 
 
 export function Card({ title, actions, children, className, bodyClass, accent }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClass?: string; accent?: Accent }) {
   return (
-    <section className={cx('rounded-2xl border border-line bg-panel shadow-card transition-shadow duration-300 hover:shadow-cardHover', accent && cx('border-l-4', ACCENT_EDGE[accent]), className)}>
+    <section className={cx('rounded-xl border border-line bg-panel', accent && cx('border-l-4', ACCENT_EDGE[accent]), className)}>
       {(title || actions) && (
         <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-          <h3 className="text-sm font-extrabold tracking-tight">{title}</h3>
+          <h3 className="text-sm font-semibold ">{title}</h3>
           <div className="flex items-center gap-1.5">{actions}</div>
         </header>
       )}
@@ -64,19 +64,19 @@ export function SourceBadge({ source, sim }: { source: string; sim?: boolean }) 
 }
 
 export function SimTag({ className }: { className?: string }) {
-  return <span className={cx('rounded bg-sim/15 px-1 text-[10px] font-bold uppercase tracking-wider text-sim', className)} title="Simulated in the browser - not an SAP figure">sim</span>;
+  return <span className={cx('rounded bg-sim/15 px-1 text-[11px] font-medium text-sim', className)} title="Simulated in the browser - not an SAP figure">sim</span>;
 }
 
 export function Pill({ children, tone = 'neutral', title }: { children: ReactNode; tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'accent' | 'sim'; title?: string }) {
   const t = { neutral: 'bg-sunken text-muted', good: 'bg-good/15 text-good', warn: 'bg-warn/15 text-warn', bad: 'bg-bad/15 text-bad', accent: 'bg-accent/15 text-accent', sim: 'bg-sim/15 text-sim' }[tone];
-  return <span title={title} className={cx('inline-flex items-center rounded-full px-2 py-0.5 text-2xs font-bold', t)}>{children}</span>;
+  return <span title={title} className={cx('inline-flex items-center rounded-full px-2 py-0.5 text-2xs font-semibold', t)}>{children}</span>;
 }
 
 export function Field({ label, hint, error, children, className }: { label: string; hint?: string; error?: string; children: (id: string) => ReactNode; className?: string }) {
   const id = useId();
   return (
     <div className={cx('flex flex-col gap-1', className)}>
-      <label htmlFor={id} className="text-xs font-bold text-muted">{label}</label>
+      <label htmlFor={id} className="text-xs font-semibold text-muted">{label}</label>
       {children(id)}
       {error ? <p className="text-2xs text-bad" role="alert">{error}</p> : hint ? <p className="text-2xs text-faint">{hint}</p> : null}
     </div>
@@ -85,7 +85,7 @@ export function Field({ label, hint, error, children, className }: { label: stri
 
 /** Size-free input styling; inputCls adds the default size. Pass inputBase + your own h-/w- to
  * avoid two conflicting width classes. */
-export const inputBase = 'rounded-xl border border-line bg-panel px-3 text-sm text-ink transition-colors placeholder:text-faint hover:border-accent/40 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15';
+export const inputBase = 'rounded-lg border border-line bg-panel px-3 text-sm text-ink transition-colors placeholder:text-faint hover:border-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15';
 export const inputCls = `h-9 w-full ${inputBase}`;
 
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
@@ -97,7 +97,7 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={cx('relative h-5 w-9 shrink-0 rounded-full border transition', checked ? 'border-accent bg-gradient-to-r from-accent to-accent-deep shadow-glow' : 'border-line bg-line')}
+        className={cx('relative h-5 w-9 shrink-0 rounded-full border transition', checked ? 'border-accent bg-accent' : 'border-line bg-line')}
       >
         <span className={cx('absolute top-0.5 h-3.5 w-3.5 rounded-full bg-white shadow transition', checked ? 'left-[18px]' : 'left-0.5')} />
       </button>
@@ -109,7 +109,7 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
 export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs: { id: T; label: ReactNode; badge?: ReactNode }[]; value: T; onChange: (t: T) => void; label: string }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   return (
-    <div role="tablist" aria-label={label} className="scroll-thin flex w-full max-w-full gap-1 overflow-x-auto rounded-2xl border border-line bg-panel px-2 py-1.5 shadow-card">
+    <div role="tablist" aria-label={label} className="scroll-thin flex w-full max-w-full gap-1 overflow-x-auto rounded-xl border border-line bg-panel px-2 py-1.5">
       {tabs.map((t, i) => (
         <button
           key={t.id}
@@ -128,7 +128,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
             onChange(tabs[n].id);
             refs.current[n]?.focus();
           }}
-          className={cx('flex items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-bold transition', value === t.id ? 'bg-accent/10 text-accent ring-1 ring-inset ring-accent/15' : 'text-ink/70 hover:bg-sunken hover:text-ink')}
+          className={cx('flex items-center gap-1.5 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors', value === t.id ? 'bg-accent/10 text-accent ring-1 ring-inset ring-accent/15' : 'text-ink/70 hover:bg-sunken hover:text-ink')}
         >
           {t.label}
           {t.badge}
@@ -155,7 +155,7 @@ export function Skeleton({ rows = 8 }: { rows?: number }) {
 export function Empty({ title, children, icon = '∅' }: { title: string; children?: ReactNode; icon?: ReactNode }) {
   return (
     <div className="flex animate-pageIn flex-col items-center justify-center gap-2 px-6 py-16 text-center">
-      <div aria-hidden className="grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-accent/10 to-blue-500/10 text-2xl text-accent/70 shadow-card">{icon}</div>
+      <div aria-hidden className="grid h-14 w-14 place-items-center rounded-xl bg-sunken text-2xl text-muted">{icon}</div>
       <p className="font-medium">{title}</p>
       {children && <div className="max-w-md text-sm text-muted">{children}</div>}
     </div>
@@ -189,7 +189,7 @@ export function Drawer({ open, onClose, title, children, width = 720, trapFocus 
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex justify-end no-print" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Details'}>
-      <div className="absolute inset-0 animate-fadeIn bg-plum-deep/40 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="absolute inset-0 animate-fadeIn bg-ink/40" onClick={onClose} />
       <div ref={ref} tabIndex={-1} className="relative flex h-full w-full animate-slideIn flex-col border-l border-line bg-panel shadow-2xl outline-none" style={{ maxWidth: width }}>
         <div className="flex items-start justify-between gap-3 border-b border-line bg-sunken px-4 py-3">
           <div className="min-w-0">{title}</div>
@@ -217,9 +217,9 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="absolute inset-0 animate-fadeIn bg-plum-deep/50 backdrop-blur-sm" onClick={onClose} />
-      <div ref={ref} tabIndex={-1} className="relative w-full max-w-lg animate-slideUp rounded-2xl border border-line bg-panel shadow-pop outline-none">
-        <div className="border-b border-line bg-sunken px-4 py-3 text-sm font-extrabold">{title}</div>
+      <div className="absolute inset-0 animate-fadeIn bg-ink/50" onClick={onClose} />
+      <div ref={ref} tabIndex={-1} className="relative w-full max-w-lg animate-slideUp rounded-xl border border-line bg-panel shadow-pop outline-none">
+        <div className="border-b border-line bg-sunken px-4 py-3 text-sm font-semibold">{title}</div>
         <div className="max-h-[70vh] overflow-auto p-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>}
       </div>
@@ -230,13 +230,13 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
 export function Stat({ label, value, sub, tone, sim, title, icon }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'good' | 'warn' | 'bad'; sim?: boolean; title?: string; /** optional tinted icon tile (top right) */ icon?: ReactNode }) {
   const edge: Accent = sim ? 'sim' : tone === 'good' ? 'good' : tone === 'warn' ? 'orange' : tone === 'bad' ? 'bad' : 'accent';
   return (
-    <div className={cx('relative overflow-hidden rounded-2xl border border-l-4 border-line bg-panel px-4 py-3 shadow-card transition duration-300 hover:-translate-y-0.5 hover:shadow-cardHover', ACCENT_EDGE[edge])} title={title}>
+    <div className={cx('relative overflow-hidden rounded-xl border border-l-4 border-line bg-panel px-4 py-3', ACCENT_EDGE[edge])} title={title}>
       {icon && <span aria-hidden className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-xl bg-accent/10 text-accent">{icon}</span>}
-      <div className="flex items-center gap-1.5 text-2xs font-extrabold uppercase tracking-wider text-muted">
+      <div className="flex items-center gap-1.5 text-2xs font-semibold tracking-wider text-muted">
         {label}
         {sim && <SimTag />}
       </div>
-      <div className={cx('num mt-1.5 text-[26px] font-extrabold leading-tight tracking-tight', tone === 'good' && 'text-good', tone === 'warn' && 'text-warn', tone === 'bad' && 'text-bad', sim && 'sim-val')}>{value}</div>
+      <div className={cx('num mt-1.5 text-[26px] font-semibold leading-tight tracking-tight', tone === 'good' && 'text-good', tone === 'warn' && 'text-warn', tone === 'bad' && 'text-bad', sim && 'sim-val')}>{value}</div>
       {sub && <div className="num mt-0.5 text-2xs text-muted">{sub}</div>}
     </div>
   );
@@ -257,7 +257,7 @@ export function Segmented<T extends string | number | boolean>({ value, onChange
           className={cx(
             'flex-1 whitespace-nowrap rounded-lg font-semibold transition',
             size === 'sm' ? 'px-2 py-1 text-xs' : 'px-2.5 py-1.5 text-[13px]',
-            value === o.value ? 'bg-panel text-accent shadow-card ring-1 ring-line' : 'text-muted hover:text-ink',
+            value === o.value ? 'bg-panel text-accent ring-1 ring-line' : 'text-muted hover:text-ink',
           )}
         >
           {o.label}
