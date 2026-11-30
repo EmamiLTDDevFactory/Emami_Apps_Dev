@@ -215,11 +215,17 @@ async function deleteContact(id) {
  * Contacts that apply to a ticket (its desk or every desk; its priority or every priority), by level. Vendor-side
  * levels apply only to tickets a support vendor works (supportPartnerId set); client-side levels to every ticket.
  */
-async function contactsFor(t) {
-    const rows = await quiet(async () => (await pool.query(
-        `SELECT * FROM samadhan.escalation_contacts WHERE active AND ("workspaceId" IS NULL OR "workspaceId" = $1)
-           AND (cardinality(priorities) = 0 OR $2 = ANY(priorities)) AND (party = 'CLIENT' OR $3::boolean) ORDER BY level, id`,
-        [t.workspaceId ?? null, t.priority, Boolean(t.supportPartnerId)])).rows, []);
+async function contactsFor(t, preloaded = null) {
+    // The scheduled run passes every active contact once (preloaded) instead of one query per overdue ticket; the
+    // filter below is the same as the SQL one.
+    const rows = preloaded
+        ? preloaded.filter((r) => (r.workspaceId == null || (t.workspaceId != null && Number(r.workspaceId) === Number(t.workspaceId)))
+            && (!(r.priorities || []).length || r.priorities.some((p) => Number(p) === Number(t.priority)))
+            && (r.party === 'CLIENT' || Boolean(t.supportPartnerId)))
+        : await quiet(async () => (await pool.query(
+            `SELECT * FROM samadhan.escalation_contacts WHERE active AND ("workspaceId" IS NULL OR "workspaceId" = $1)
+               AND (cardinality(priorities) = 0 OR $2 = ANY(priorities)) AND (party = 'CLIENT' OR $3::boolean) ORDER BY level, id`,
+            [t.workspaceId ?? null, t.priority, Boolean(t.supportPartnerId)])).rows, []);
     const byLevel = new Map();
     for (const r of rows) byLevel.set(r.level, [...(byLevel.get(r.level) || []), r]);
     return byLevel;
@@ -264,8 +270,8 @@ async function escalateManually(ticketId, reason, agent) {
 async function runEscalations(now = new Date()) {
     const m = await model().catch(() => null);
     if (!m?.autoEscalate) return 0;
-    const any = await quiet(async () => Number((await pool.query('SELECT count(*) AS n FROM samadhan.escalation_contacts WHERE active')).rows[0].n), 0);
-    if (!any) return 0;
+    const contacts = await quiet(async () => (await pool.query('SELECT * FROM samadhan.escalation_contacts WHERE active ORDER BY level, id')).rows, []);
+    if (!contacts.length) return 0;
     const { rows } = await pool.query(
         `SELECT t.* FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"
          WHERE NOT s."isResolved" AND NOT s."isClosed" AND NOT s."pausesSla" AND NOT t.spam AND t."deletedAt" IS NULL
@@ -273,7 +279,7 @@ async function runEscalations(now = new Date()) {
     let n = 0;
     for (const t of rows) {
         const hoursPast = (now - new Date(t.resolutionDueAt)) / HOUR;
-        const byLevel = await contactsFor(t);
+        const byLevel = await contactsFor(t, contacts);
         const next = [...byLevel.keys()].filter((l) => l > (t.escalationLevel || 0)).sort((a, b) => a - b)[0];
         if (!next) continue;
         const due = byLevel.get(next).filter((c) => Number(c.afterHours) <= hoursPast);

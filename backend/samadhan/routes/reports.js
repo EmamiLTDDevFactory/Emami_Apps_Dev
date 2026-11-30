@@ -113,13 +113,21 @@ router.get('/dashboard/overview', wrap(async (req, res) => {
     const IST_DAY = `date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata')`;
     const OPEN = `JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE ${liveFor(req)} AND NOT s."isResolved"`;
     const [backlog, ageing, sla, csat, leaders, regionStatus, categories, sources, risk, hourly] = await Promise.all([
+        // One pass over the tickets that touch the window (created before its end and not resolved before its start),
+        // counted per day in memory - was three correlated sub-queries per day (90 table scans for 30 days).
         pool.query(
-            `SELECT to_char(d, 'YYYY-MM-DD') AS day,
-                    (SELECT count(*)::int FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."createdAt" < (d + interval '1 day') AT TIME ZONE 'Asia/Kolkata'
-                        AND (t."resolvedAt" IS NULL OR t."resolvedAt" >= (d + interval '1 day') AT TIME ZONE 'Asia/Kolkata')) AS open,
-                    (SELECT count(*)::int FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."createdAt" >= d AT TIME ZONE 'Asia/Kolkata' AND t."createdAt" < (d + interval '1 day') AT TIME ZONE 'Asia/Kolkata') AS created,
-                    (SELECT count(*)::int FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."resolvedAt" >= d AT TIME ZONE 'Asia/Kolkata' AND t."resolvedAt" < (d + interval '1 day') AT TIME ZONE 'Asia/Kolkata') AS resolved
-             FROM generate_series(${IST_DAY} - make_interval(days => $1 - 1), ${IST_DAY}, interval '1 day') AS d ORDER BY d`,
+            `WITH days AS (
+                 SELECT d, d AT TIME ZONE 'Asia/Kolkata' AS lo, (d + interval '1 day') AT TIME ZONE 'Asia/Kolkata' AS hi
+                 FROM generate_series(${IST_DAY} - make_interval(days => $1 - 1), ${IST_DAY}, interval '1 day') AS d),
+             x AS MATERIALIZED (
+                 SELECT t."createdAt" AS c, t."resolvedAt" AS r FROM samadhan.tickets t
+                 WHERE ${liveFor(req)} AND t."createdAt" < (SELECT max(hi) FROM days)
+                   AND (t."resolvedAt" IS NULL OR t."resolvedAt" >= (SELECT min(lo) FROM days)))
+             SELECT to_char(days.d, 'YYYY-MM-DD') AS day,
+                    count(x.c) FILTER (WHERE x.c < days.hi AND (x.r IS NULL OR x.r >= days.hi))::int AS open,
+                    count(x.c) FILTER (WHERE x.c >= days.lo AND x.c < days.hi)::int AS created,
+                    count(x.c) FILTER (WHERE x.r >= days.lo AND x.r < days.hi)::int AS resolved
+             FROM days LEFT JOIN x ON true GROUP BY days.d ORDER BY days.d`,
             [days],
         ),
         pool.query(
