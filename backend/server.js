@@ -982,6 +982,21 @@ apiRouter.use(require('./dbMonitor').dbMonitorRouter(requireAccessManager));
 
 apiRouter.get('/health', (req, res) => res.json({ success: true }));
 
+// Last-resort error handler (VAPT Nov 2026). Without it, an error no route caught (most often a
+// malformed or oversized JSON body rejected by express.json above) fell through to Express's default
+// handler, which, with NODE_ENV unset on the servers, answered with an HTML page containing the full
+// stack trace and server file paths. Same status code as before (400 bad JSON, 413 too large, else
+// 500), now with a generic JSON body; the detail goes to the server log only. Routes that already
+// send their own errors are unaffected.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+    const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+    console.error(`[server] ${req.method} ${req.originalUrl} -> ${status}:`, err?.stack || err);
+    if (res.headersSent) return next(err);
+    const error = status === 413 ? 'Request too large.' : status < 500 ? 'Bad request.' : 'Internal server error.';
+    res.status(status).json({ success: false, error });
+});
+
 if (require.main === module) {
     app.listen(port, () => {
         console.log(`Emami Apps hub auth backend listening on port ${port}`);
