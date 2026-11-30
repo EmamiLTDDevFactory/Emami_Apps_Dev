@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChangeLog, Detail, STATUS_CLS, dashChangeItems, dashChanges, dashDetail, fmtAge, fmtDur, fmtTs, levelLabel } from '@/lib/admin/dashApi';
-import { CrsRequest, PhRequest, fetchCrsRequests, fetchRequest } from '@/lib/phApi';
+import { CrsRequest, PhRequest, fetchCrsRequest, fetchRequest } from '@/lib/phApi';
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../../ui';
 import { IconCheck, IconClock, IconRefresh, IconX } from '../../icons';
@@ -29,10 +29,7 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
   useEffect(() => { closeRef.current?.focus(); }, []);
   useEffect(() => {
     setPh(null); setCrs(null);
-    if (d?.request.appId === 'CR') {
-      const key = transId.replace(/^0+/, '');
-      fetchCrsRequests(100).then((l) => setCrs(l.find((x) => x.transactionId.replace(/^0+/, '') === key) ?? null)).catch(() => setCrs(null));
-    }
+    if (d?.request.appId === 'CR') fetchCrsRequest(transId).then(setCrs).catch(() => setCrs(null));
     if (d?.request.appId === 'PH') fetchRequest(transId).then(setPh).catch(() => setPh(null));
   }, [d, transId]);
   useEffect(() => {
@@ -69,15 +66,7 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
                 <div><dt>Duplicate flag</dt><dd>{r.duplicate ? 'Yes' : 'No'}</dd></div>
               </dl>
 
-              {r.appId === 'CR' && crs && (
-                <dl className="kv">
-                  <div><dt>CRS product</dt><dd>{crs.crsProd} {crs.crsProdDesc}</dd></div>
-                  <div><dt>CRS group</dt><dd>{crs.prdGrp} {crs.prdGrpDesc}</dd></div>
-                  <div><dt>CRS SKU group</dt><dd>{crs.skuGrp} {crs.skuGrpDesc}</dd></div>
-                  <div><dt>Document attached</dt><dd>{crs.flName ? <>{crs.flName} <span className="muted">· {crs.flType}</span></> : '—'}</dd></div>
-                  {crs.comments && <div><dt>Comments</dt><dd>{crs.comments}</dd></div>}
-                </dl>
-              )}
+              {r.appId === 'CR' && crs && <CrsFilled crs={crs} />}
               {r.appId === 'PH' && ph && ph.scheme && <PhStructure ph={ph} />}
               {r.appId === 'PH' && ph && !ph.scheme && (
                 <PhFilled ph={ph} />
@@ -266,5 +255,29 @@ function PhFilled({ ph }: { ph: PhRequest }) {
         <tbody>{rows.map((r, i) => <tr key={i}><td>{PH_LEVELS[i]}</td><td className="mono">{r[0] || '—'}</td><td>{r[1] || '—'}</td></tr>)}</tbody>
       </table>
     </div>
+  );
+}
+
+/** CRS request as created: levels, who raised it and when, the attached document (name and mime type only) */
+function CrsFilled({ crs }: { crs: CrsRequest }) {
+  const day = (v: string) => (/^\d{8}$/.test(v) ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}` : v);
+  const rows: [string, string, string][] = [['CRS product', crs.crsProd, crs.crsProdDesc], ['CRS group', crs.prdGrp, crs.prdGrpDesc], ['CRS SKU group', crs.skuGrp, crs.skuGrpDesc]];
+  return (
+    <>
+      <div className="table-wrap">
+        <table className="table">
+          <caption className="muted" style={{ textAlign: 'left' }}>Created details</caption>
+          <thead><tr><th>Level</th><th>Code</th><th>Description</th></tr></thead>
+          <tbody>{rows.map(([n, c, d]) => <tr key={n}><td>{n}</td><td className="mono">{c || <span className="muted">generated after approval</span>}</td><td>{d || '—'}</td></tr>)}</tbody>
+        </table>
+      </div>
+      <dl className="kv">
+        <div><dt>Raised by</dt><dd>{crs.initiator}{crs.createdOn ? ` · ${day(crs.createdOn)}${crs.createdAt ? ` ${crs.createdAt.slice(0, 2)}:${crs.createdAt.slice(2, 4)}` : ''}` : ''}</dd></div>
+        <div><dt>Business vertical</dt><dd>{crs.busVert || '—'}</dd></div>
+        <div><dt>SKU size</dt><dd>{crs.skuSize && Number(crs.skuSize) > 0 ? `${Number(crs.skuSize)} ${crs.unit}` : '—'}</dd></div>
+        <div><dt>Comments</dt><dd>{crs.comments || '—'}</dd></div>
+        <div><dt>Attachment</dt><dd>{crs.flName ? <>{crs.flName} <span className="muted">· {crs.flType}</span></> : <span className="muted">None</span>}</dd></div>
+      </dl>
+    </>
   );
 }
