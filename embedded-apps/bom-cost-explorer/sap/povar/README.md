@@ -36,3 +36,9 @@ Everything active on EDS in EDSK9B0ER0 (task EDSK9B0ER1: ZPOVAR_S_ROW, ZCL_MM_PO
 UN07 orders (4 receipts; 11533: 19,718.49 / 6,048 = 3.2603 vs MBEW 4.98 S -> +34.53 %, CK13N 2.009421 FR -> -62.25 %) and the breakup of 11533 (8 PM components + 1 WIP; WIP not
 opened because EDS has no consumption of the WIP order). After an MPC change the service answered "Resource not found for the segment 'PoVarSet'" until `$metadata` was called once.
 EDS data is thin; compare numbers with ZMM_PCOST / ZMM_COST on QA or PRD after the transport is imported (not released yet).
+
+## 30.11.2026: SOBSL for the assembly clubbing (EDSK9B0ES3, task ES4)
+ZPOVAR_S_ROW gets `sobsl` (MARC-SOBSL), filled by ZCL_MM_PO_VARIANCE->components from MARC (material + plant of each consumed line);
+MPC_EXT povar_define publishes it as `Sobsl` (model stamp 20261130120000). The app (lib/povar/view.ts clubAssemblies) clubs an RM / PM assembly
+with its child items only when the consumed row has Sobsl '30'. Verified on EDS: order 11533, 150003952 = '30'.
+Note: mpc_povar_define.abap is now the live method (Sobsl added by hand, after gen_povar.py's output).

@@ -459,6 +459,14 @@
     lo_p->set_sortable( abap_false ).
     lo_p->set_nullable( abap_false ).
     lo_p->set_filterable( abap_true ).
+    lo_p = lo_et->create_property( iv_property_name = 'Sobsl' iv_abap_fieldname = 'SOBSL' ).
+    lo_p->set_type_edm_string( ).
+    lo_p->set_maxlength( iv_max_length = 2 ).
+    lo_p->set_creatable( abap_false ).
+    lo_p->set_updatable( abap_false ).
+    lo_p->set_sortable( abap_false ).
+    lo_p->set_nullable( abap_false ).
+    lo_p->set_filterable( abap_false ).
     lo_et->bind_structure( iv_structure_name = 'ZPOVAR_S_ROW' iv_bind_conversions = 'X' ).
     lo_es = lo_et->create_entity_set( 'PoVarSet' ).
     lo_es->set_creatable( abap_false ).

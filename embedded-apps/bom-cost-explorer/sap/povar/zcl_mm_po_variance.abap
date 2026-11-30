@@ -287,6 +287,9 @@ CLASS zcl_mm_po_variance IMPLEMENTATION.
     prices( EXPORTING it_keys = lt_keys IMPORTING et_batch = DATA(lt_batch) et_price = DATA(lt_price) ).
     SELECT matnr, matkl, meins FROM mara FOR ALL ENTRIES IN @lt_keys WHERE matnr = @lt_keys-matnr INTO TABLE @DATA(lt_mara).
     SORT lt_mara BY matnr.
+    " special procurement key of each material in its plant (30 = subcontracting): the app clubs such an assembly with its child items
+    SELECT matnr, werks, sobsl FROM marc FOR ALL ENTRIES IN @lt_keys WHERE matnr = @lt_keys-matnr AND werks = @lt_keys-werks INTO TABLE @DATA(lt_marc).
+    SORT lt_marc BY matnr werks.
 
     LOOP AT lt_d ASSIGNING FIELD-SYMBOL(<d>).
       READ TABLE lt_mara INTO DATA(ls_m) WITH KEY matnr = <d>-matnr BINARY SEARCH.
@@ -294,6 +297,8 @@ CLASS zcl_mm_po_variance IMPLEMENTATION.
       DATA(ls_r) = VALUE zpovar_s_row( aufnr = <d>-aufnr matnr = <d>-matnr maktx = <d>-maktx mtart = <d>-mtart matkl = ls_m-matkl werks = <d>-werks
                                        charg = <d>-charg level = <d>-level parent = <d>-matnr_par meins = <d>-meins base_uom = ls_m-meins fg_qty = lv_fgq ).
       ls_r-cat  = category( iv_mtart = <d>-mtart iv_matkl = ls_m-matkl ).
+      READ TABLE lt_marc INTO DATA(ls_mc) WITH KEY matnr = <d>-matnr werks = <d>-werks BINARY SEARCH.
+      IF sy-subrc = 0. ls_r-sobsl = ls_mc-sobsl. ENDIF.
       ls_r-conv = <d>-machine_cost + <d>-labour_cost + <d>-power_cost + <d>-steam_cost + <d>-conv_cost.
       lv_qty = <d>-menge. lv_val = <d>-dmbtr.
       " consumption may come signed (issue 261 negative): compare like with like

@@ -20,6 +20,8 @@ export const POVAR_FIELDS = {
   VarVal: ['VarVal', 'd'], VarFgPc: ['VarFgPc', 'd'], DiffPct: ['DiffPct', 'd'], Flag: ['Flag', 's'], Msg: ['Msg', 's'],
   // CK13N current standard estimate of the material and plant (ZCL_MM_CK_READER->pick), per base unit; order rows (O) and the finished-good row (H) only
   CkPc: ['CkPc', 'd'], CkKadky: ['CkKadky', 't'], CkStatus: ['CkStatus', 's'], CkKlvar: ['CkKlvar', 's'], CkDiffPct: ['CkDiffPct', 'd'], CkVarVal: ['CkVarVal', 'd'],
+  // MARC-SOBSL of the material in its plant (30 = subcontracting), EDSK9B0ES3; '' on a SAP without it
+  Sobsl: ['Sobsl', 's'],
 } as const satisfies FieldMap;
 
 export interface PoVarRow {
@@ -31,4 +33,6 @@ export interface PoVarRow {
   Bwtar: string; Vprsv: string; Peinh: string; Stprs: string; Verpr: string; StdPc: string; StdVal: string;
   VarVal: string; VarFgPc: string; DiffPct: string; Flag: string; Msg: string;
   CkPc: string; CkKadky: string | null; CkStatus: string; CkKlvar: string; CkDiffPct: string; CkVarVal: string;
+  /** MARC-SOBSL (30 = subcontracting); optional: absent on rows built by hand */
+  Sobsl?: string;
 }

@@ -410,7 +410,7 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
                       </tbody>
                     </table>
                   </div>
-                  <p className="text-2xs text-faint">CK13N = costing structure of the current standard estimate (as the Standard cost screen: released values, bulk / WIP opened to the last level) × {fmtNum(cmp.fgQty, 0, 'X')} pieces produced. Rate variance = actual value − CK13N rate × actual quantity; quantity variance = (actual − CK13N quantity) × CK13N rate. Conversion (CK13N ₹ {fmtNum(cmp.convCk, 0, 'INR')}) is not part of the component lines. An RM / PM assembly with its own BOM (subcontracted, SOBSL 30) that the order consumed is one line: its own cost and its child items clubbed, against its consumption.</p>
+                  <p className="text-2xs text-faint">CK13N = costing structure of the current standard estimate (as the Standard cost screen: released values, bulk / WIP opened to the last level) × {fmtNum(cmp.fgQty, 0, 'X')} pieces produced. Rate variance = actual value − CK13N rate × actual quantity; quantity variance = (actual − CK13N quantity) × CK13N rate. Conversion (CK13N ₹ {fmtNum(cmp.convCk, 0, 'INR')}) is not part of the component lines. An RM / PM assembly subcontracted in the plant (MARC-SOBSL 30) with its own BOM that the order consumed is one line: its own cost and its child items clubbed, against its consumption.</p>
                 </>
               )}
             </>

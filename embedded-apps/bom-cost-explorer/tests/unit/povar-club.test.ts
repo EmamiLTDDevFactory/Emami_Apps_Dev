@@ -12,7 +12,7 @@ const node = (matnr: string, mtart: string, qty: string, val: string, children: 
   id: `n${seq++}`, depth: 1, matnr, qty: D(qty), baseQty: D(qty), value: D(val), itemValue: D(val), own: null, basis: 'item', children,
   item: { Typps: typps, Idnrk: matnr, ItemTxt: `T${matnr}`, Mtart: mtart, Uom: 'PC' } as unknown as CkItemRow,
 });
-const comp = (matnr: string, qty: string, total: string): PoVarRow => ({ Grain: 'C', Matnr: matnr, Maktx: `T${matnr}`, Cat: 'P', Menge: qty, Meins: 'PC', Total: total } as unknown as PoVarRow);
+const comp = (matnr: string, qty: string, total: string, sobsl = '30'): PoVarRow => ({ Grain: 'C', Matnr: matnr, Maktx: `T${matnr}`, Cat: 'P', Menge: qty, Meins: 'PC', Total: total, Sobsl: sobsl } as unknown as PoVarRow);
 
 // FG 400022684: assembly 151047262 (PKGN, own BOM) = 151021908 (0.65) + 151047016 (0.07) + its own charge 0.30 -> 1.02 per piece; a cap bought as such
 const tree = () => [
@@ -43,6 +43,16 @@ describe('Variance check: assemblies clubbed with their child items', () => {
     const old = ckCompare([comp('151047262', '1000', '1050')], explosionFromStructure(nodes), D(1000));
     expect(old.lines.find((l) => l.matnr === '151047262')!.status).toBe('actual-only');
     expect(old.lines.find((l) => l.matnr === '151021908')!.status).toBe('ck-only');
+  });
+
+  it('clubs only a subcontracted assembly (MARC-SOBSL 30): without it, or on a SAP that does not send it, the assembly stays opened', () => {
+    const nodes = tree();
+    const noField = { ...comp('151047262', '1000', '1050') }; delete noField.Sobsl;
+    for (const r of [comp('151047262', '1000', '1050', ''), comp('151047262', '1000', '1050', '50'), noField]) {
+      const c = ckCompare([r], explosionFromStructure(nodes), D(1000), nodes);
+      expect(c.lines.some((l) => l.club)).toBe(false);
+      expect(c.lines.find((l) => l.matnr === '151047262')!.status).toBe('actual-only');
+    }
   });
 
   it('clubs only RM / PM types (a consumed bulk / semi-finished stays opened)', () => {

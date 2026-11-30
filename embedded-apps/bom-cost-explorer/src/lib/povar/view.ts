@@ -135,17 +135,19 @@ export interface CkCompare { lines: CkCompLine[]; rateVar: Decimal; qtyVar: Deci
 const catOfMtart = (m: string) => (['VERP', 'PKGN'].includes(String(m).toUpperCase()) ? 'P' : String(m).toUpperCase() === 'ROH' ? 'R' : 'O');
 /** RM / PM material types: an assembly of these types is clubbed with its child items. */
 export const CLUB_MTART = new Set(['ROH', 'VERP', 'PKGN']);
+/** MARC-SOBSL of a subcontracted material. */
+export const SUBCONTRACT_SOBSL = '30';
 
 /**
- * Club assemblies with their child items (user rule 30.11.2026, Variance check): an RM / PM material that has its own BOM (opened in the CK13N structure,
- * typically subcontracted, MARC-SOBSL 30) AND was consumed by the order as such is compared as ONE line: CK13N = its released value in the finished good's
+ * Club assemblies with their child items (user rule 30.11.2026, Variance check): an RM / PM material that is subcontracted (MARC-SOBSL 30 in its plant, sent by
+ * SAP on the consumed row), has its own BOM (opened in the CK13N structure) AND was consumed by the order as such is compared as ONE line: CK13N = its released value in the finished good's
  * estimate (own cost + child items), against its consumption. Its child items (and the activities below it) are then not separate lines. An assembly that
  * was not consumed (its items consumed instead) stays opened, as before. Per piece of the finished good, like the structure.
  */
 /** A child item of a clubbed assembly, per piece of the finished good. */
 export interface ClubChildPc { matnr: string; text: string; uom: string; qtyPc: Decimal; valPc: Decimal }
 export function clubAssemblies(nodes: StructNode[], comps: PoVarRow[]): { nodes: StructNode[]; clubs: Map<string, { children: ClubChildPc[]; valPc: Decimal }> } {
-  const consumed = new Set(comps.filter((r) => r.Grain === 'C').map((r) => strip(r.Matnr)));
+  const consumed = new Set(comps.filter((r) => r.Grain === 'C' && String(r.Sobsl ?? '').trim() === SUBCONTRACT_SOBSL).map((r) => strip(r.Matnr)));
   type Acc = { children: Map<string, ClubChildPc>; valPc: Decimal };
   const acc = new Map<string, Acc>();
   const cut = (ns: StructNode[]): StructNode[] => ns.map((n) => {
