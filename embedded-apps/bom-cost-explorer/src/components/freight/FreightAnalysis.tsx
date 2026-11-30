@@ -28,6 +28,7 @@ import {
 } from '@/lib/freight/analysis';
 import { loadStore, relativeOffsets, removeVariant, saveStore, setDefaultVariant, upsertVariant, variantDates, type FreightVariant, type VariantStore, EMPTY_STORE } from '@/lib/freight/variants';
 import type { PoLineKey } from '@/lib/freight/poBreakup';
+import { fetchMigoMany, grDocsByLine, lineMigoText, migoKey, poLineKey, usedMigoCols, type MigoRow } from '@/lib/freight/migo';
 import { DEFAULT_FREIGHT_DAYS, parsePurchOrgs, defaultInclFrt, freightDaysValue, fetchFreightAnalysis, selectionProblem, type AnalysisData, type AnalysisInput } from '@/lib/freight/analysisFetch';
 
 const th = 'px-3 py-2 text-left text-2xs font-bold uppercase tracking-wide text-muted';
@@ -234,6 +235,31 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
     const list = allPo.filter((r) => (!plant || r.plant === plant) && (show === 'all' || breachesLine(r, rule)) && (!t || `${r.material} ${r.text} ${r.po}`.toLowerCase().includes(t)));
     return sortPoLines(list, rule);
   }, [allPo, plant, show, q, rule]);
+  // PO view: MIGO details (MigoDtlSet) of the goods-receipt documents of the PO lines shown, read in batches and kept for the session of the results
+  const grByLine = useMemo(() => (enhanced ? grDocsByLine(scoped) : new Map<string, { doc: string; year: string }[]>()), [enhanced, scoped]);
+  const [migo, setMigo] = useState<Map<string, MigoRow>>(new Map());
+  const [migoState, setMigoState] = useState<{ asked: number; done: number; error: string }>({ asked: 0, done: 0, error: '' });
+  const migoAsked = useRef<Set<string>>(new Set());
+  useEffect(() => { migoAsked.current = new Set(); setMigo(new Map()); setMigoState({ asked: 0, done: 0, error: '' }); }, [data]);
+  const poDocs = useMemo(() => (view === 'po' ? poRows.flatMap((r) => grByLine.get(poLineKey(r.plant, r.material, r.po, r.line)) ?? []) : []), [view, poRows, grByLine]);
+  useEffect(() => {
+    const missing = poDocs.filter((d) => !migoAsked.current.has(migoKey(d.doc, d.year)));
+    if (!missing.length) return;
+    const ac = new AbortController();
+    setMigoState({ asked: missing.length, done: 0, error: '' });
+    void fetchMigoMany(missing, {
+      signal: ac.signal,
+      onPart: (part, asked) => {
+        if (ac.signal.aborted) return;
+        for (const d of asked) migoAsked.current.add(migoKey(d.doc, d.year));
+        if (part.size) setMigo((m) => { const n = new Map(m); for (const [k, v] of part) n.set(k, v); return n; });
+        setMigoState((st) => ({ ...st, done: st.done + asked.length }));
+      },
+    }).catch((e: unknown) => { if (!ac.signal.aborted) setMigoState((st) => ({ ...st, error: e instanceof Error ? e.message : String(e) })); });
+    return () => ac.abort();
+  }, [poDocs]);
+  const migoCols = useMemo(() => usedMigoCols([...migo.values()]), [migo]);
+  const docsOf = (r: { plant: string; material: string; po: string; line: string }) => grByLine.get(poLineKey(r.plant, r.material, r.po, r.line));
   const parties = useMemo(() => partiesOf(allPo), [allPo]);
   const plantRows = useMemo(() => plantCompare(allPo, rule), [allPo, rule]);
   const hidden = useMemo(() => linesOutsideRange(data.components, freightRows, ran.range), [data.components, freightRows, ran.range]);
@@ -248,8 +274,12 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
   /** the PO lines of one component: switches to the PO view filtered to it */
   const openPos = (r: { plant: string; material: string }) => { setPlant(r.plant); setQ(r.material); setShow('all'); setView('po'); };
 
+  /** the PO sheet with the goods-receipt documents and their MIGO details of each line (columns added at the end) */
+  const withMigo = (sh: ReturnType<typeof poLinesSheet>) => (!enhanced ? sh : { ...sh, cols: [...sh.cols,
+    { header: 'GR material document(s)', width: 24, get: (i: number) => (docsOf(poRows[i]) ?? []).map((d) => `${d.doc}/${d.year}`).join(', ') },
+    ...migoCols.map((c) => ({ header: `MIGO: ${c.label}`, width: c.key === 'rem' ? 40 : 18, get: (i: number) => lineMigoText(docsOf(poRows[i]), migo, c) }))] });
   const doExport = async (fmt: 'xlsx' | 'csv') => {
-    const sheet = view === 'plant' ? plantCompareSheet(plantRows) : view === 'material' ? materialWeightedSheet(matRows, rule, parties.byMaterial) : view === 'posting' ? postingsSheet(postingRows) : view === 'po' ? poLinesSheet(poRows, rule) : freightAnalysisSheet(rows, rule, parties.byComponent);
+    const sheet = view === 'plant' ? plantCompareSheet(plantRows) : view === 'material' ? materialWeightedSheet(matRows, rule, parties.byMaterial) : view === 'posting' ? postingsSheet(postingRows) : view === 'po' ? withMigo(poLinesSheet(poRows, rule)) : freightAnalysisSheet(rows, rule, parties.byComponent);
     const basisText = !(FREIGHT_ALL_ITEMS && enhanced) ? [] : [['Basis', basisOk ? (basis === 'all' ? 'All line items' : 'Max date per PO line') : 'All postings (no IsMaxDate)'], ['Postings', String(allPostings.length)], ['PO lines', String(allPo.length)], ['Components', String(totals.rows)]];
     await exportTable({
       fmt, name: view === 'plant' ? 'Freight analysis plant wise' : view === 'material' ? 'Freight analysis material wise' : view === 'posting' ? 'Freight analysis by posting' : view === 'po' ? 'Freight analysis PO wise' : 'Freight analysis', cols: sheet.cols, count: sheet.count,
@@ -403,10 +433,15 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
       </div>
       ) : view === 'po' ? (
       <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
+        {enhanced && (migoState.error || migoState.done < migoState.asked) && (
+          <div className={cx('border-b border-line px-3 py-1.5 text-xs', migoState.error ? 'text-bad' : 'text-muted')} role="status">
+            {migoState.error ? `Goods receipt (MIGO) details could not be read: ${migoState.error}` : `Reading goods receipt (MIGO) details… ${migoState.done} of ${migoState.asked} documents`}
+          </div>
+        )}
         <table className="w-full text-sm">
           <caption className="sr-only">Purchase order wise freight lines: standard and actual freight per unit, INR</caption>
           <thead className="bg-sunken/60">
-            <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>GST partner</th><th className={th}>Source / origin location</th><th className={th}>Transporter</th><th className={th} title="S = debit, H = credit">Shkzg</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th><th className={th}>FG material</th><th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
+            <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && migoCols.map((c) => <th key={c.key} className={c.num ? thN : th}>{c.label}</th>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
           </thead>
           <tbody>
             {poRows.map((r) => {
@@ -422,15 +457,12 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                   <td className={cx(td, 'whitespace-nowrap')}>{r.poDate}</td>
                   <td className={cx(td, 'font-mono')}>{r.cond || '—'}</td>
                   <td className={td}>{r.vendor || r.vendorName ? <><span className="font-mono font-bold">{r.vendor}</span> <span className="text-muted">{r.vendorName}</span></> : '—'}</td>
-                  <td className={cx(td, 'font-mono')}>{r.gstPartner || '—'}</td>
-                  <td className={td}>{r.placeOfSupply || '—'}</td>
-                  <td className={td}>{r.transportMode || '—'}</td>
-                  <td className={cx(td, 'font-mono')} title={r.shkzg === 'S' ? 'Debit' : r.shkzg === 'H' ? 'Credit' : r.shkzg === 'H/S' ? 'Debit and credit postings' : undefined}>{r.shkzg || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.accDoc || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.reference || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.companyCode || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.purchOrg || '—'}</td>
-                  <td className={cx(td, 'font-mono')}>{r.fgMaterial || '—'}</td>
+                  {enhanced && <td className={cx(td, 'whitespace-nowrap font-mono')}>{(docsOf(r) ?? []).map((d) => <div key={`${d.doc}|${d.year}`}>{d.doc}<span className="text-2xs text-muted"> {d.year}</span></div>)}{!docsOf(r)?.length && '—'}</td>}
+                  {enhanced && migoCols.map((c) => { const v = lineMigoText(docsOf(r), migo, c); return <td key={c.key} className={cx(c.num ? tdN : td, c.key === 'rem' ? 'min-w-[14rem]' : 'whitespace-nowrap')}>{v || '—'}</td>; })}
                   <td className={tdN}>{r.standardQty.gt(0) ? <>{fmtNum(r.standardQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
                   <td className={cx(tdN, 'font-semibold')}>{r.standardQty.gt(0) ? fmtNum(r.standardAmount, 2, 'INR') : '—'}</td>
                   <td className={tdN}>{r.actualQty.gt(0) ? <>{fmtNum(r.actualQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
@@ -446,7 +478,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                 </tr>
               );
             })}
-            {!poRows.length && <tr><td colSpan={enhanced ? 29 : 28} className="px-3 py-6 text-center text-muted">{allPo.length ? 'Nothing matches the filter.' : 'SAP returned no purchase order freight lines for these components in the date range.'}</td></tr>}
+            {!poRows.length && <tr><td colSpan={(enhanced ? 24 + migoCols.length : 22)} className="px-3 py-6 text-center text-muted">{allPo.length ? 'Nothing matches the filter.' : 'SAP returned no purchase order freight lines for these components in the date range.'}</td></tr>}
           </tbody>
         </table>
       </div>

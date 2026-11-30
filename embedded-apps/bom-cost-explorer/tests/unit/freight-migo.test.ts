@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIGO_CHUNK, migoDocs, migoExportCols, migoFilter, migoKey, usedMigoCols, type MigoRow } from '../../src/lib/freight/migo';
+import { MIGO_CHUNK, MIGO_COLS, grDocsByLine, lineMigoText, migoDocs, migoExportCols, migoFilter, migoKey, poLineKey, usedMigoCols, type MigoRow } from '../../src/lib/freight/migo';
 import { breakupSheet, poLineBreakup } from '../../src/lib/freight/poBreakup';
 import type { FreightRow } from '../../src/lib/sap/fields';
 
@@ -47,5 +47,24 @@ describe('MIGO details of goods-receipt documents', () => {
     expect(extra.map((c) => c.get(1))).toEqual(['KA25MC7335', 'LR9']);
     expect(extra.map((c) => c.get(0))).toEqual(['', '']);
     expect(migoExportCols(new Map(), () => 'x', () => '2024')).toEqual([]);
+  });
+
+  it('PO line view: goods-receipt documents per PO line and the distinct MIGO values of each field', () => {
+    const base = { Plant: 'UN13', Material: '000000000100000035', Purchasedocument: '5500613211', Purchaseline: '00010' };
+    const rows = [
+      { ...base, Vgabe: '1', Belnr: '5000804702', Gjahr: '2024' },
+      { ...base, Vgabe: '1', Belnr: '5000804702', Gjahr: '2024' }, // same document, another condition type
+      { ...base, Vgabe: '1', Belnr: '5000804703', Gjahr: '2024' },
+      { ...base, Vgabe: '2', Belnr: '5106072024', Gjahr: '2026' }, // invoice: not a material document
+      { ...base, Vgabe: '1', Belnr: '5000809999', Gjahr: '2024', UsedSrc: 'EXCLUDED' },
+    ];
+    const m = grDocsByLine(rows);
+    const k = poLineKey('UN13', '100000035', '5500613211', '10');
+    expect(m.get(k)).toEqual([{ doc: '5000804702', year: '2024' }, { doc: '5000804703', year: '2024' }]);
+    const migo = new Map([[migoKey('5000804702', '2024'), row({ Trno: 'KA25MC7335', Lrno: 'LR1' })], [migoKey('5000804703', '2024'), row({ Mblnr: '5000804703', Trno: 'KA25MC7335', Lrno: 'LR2' })]]);
+    const col = (key: string) => MIGO_COLS.find((c) => c.key === key)!;
+    expect(lineMigoText(m.get(k), migo, col('truck'))).toBe('KA25MC7335');
+    expect(lineMigoText(m.get(k), migo, col('lr'))).toBe('LR1, LR2');
+    expect(lineMigoText(undefined, migo, col('lr'))).toBe('');
   });
 });

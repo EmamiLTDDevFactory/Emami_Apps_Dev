@@ -112,3 +112,50 @@ export function migoExportCols(migo: Map<string, MigoRow> | null | undefined, do
   const rowOf = (i: number) => { const d = doc(i); return d ? migo.get(migoKey(d, year(i))) : undefined; };
   return usedMigoCols([...migo.values()]).map((c) => ({ header: `MIGO: ${c.label}`, width: c.key === 'rem' ? 40 : 16, get: (i: number) => { const r = rowOf(i); return r ? c.text(r) : ''; } }));
 }
+
+/* ------------------------------- PO line view: MIGO details per PO line ------------------------------- */
+const stripNum = (v: unknown) => tx(v).replace(/^0+(?=\d)/, '');
+/** Key of a PO line (plant, material, purchase order, line), leading zeros of material / PO / line ignored. */
+export const poLineKey = (plant: string, material: string, po: string, line: string) => [tx(plant), stripNum(material), stripNum(po), stripNum(line)].join('|');
+
+/** Goods-receipt material documents (EKBE Vgabe 1: Belnr / Gjahr) of every PO line of the rows, whatever the condition type. */
+export function grDocsByLine(rows: { Plant: string; Material: string; Purchasedocument: string; Purchaseline: string; Vgabe?: string | null; Belnr?: string | null; Gjahr?: string | null; UsedSrc?: string | null }[]): Map<string, MigoDoc[]> {
+  const out = new Map<string, MigoDoc[]>();
+  for (const r of rows) {
+    if (tx(r.Vgabe) !== '1' || tx(r.UsedSrc).toUpperCase() === 'EXCLUDED') continue;
+    const k = poLineKey(r.Plant, r.Material, r.Purchasedocument, r.Purchaseline);
+    out.set(k, [...(out.get(k) ?? []), { doc: tx(r.Belnr), year: tx(r.Gjahr) }]);
+  }
+  for (const [k, v] of out) out.set(k, migoDocs(v));
+  return out;
+}
+
+/** fetchMigo for many documents: MIGO_CHUNK per request, `parallel` requests at a time; `onPart` gets each answered chunk (for a progressive screen). */
+export async function fetchMigoMany(docs: MigoDoc[], opts: { signal?: AbortSignal; parallel?: number; onPart?: (part: Map<string, MigoRow>, asked: MigoDoc[]) => void } = {}): Promise<Map<string, MigoRow>> {
+  const list = migoDocs(docs);
+  const chunks: MigoDoc[][] = [];
+  for (let i = 0; i < list.length; i += MIGO_CHUNK) chunks.push(list.slice(i, i + MIGO_CHUNK));
+  const out = new Map<string, MigoRow>();
+  let next = 0;
+  const worker = async () => {
+    while (next < chunks.length && !opts.signal?.aborted) {
+      const c = chunks[next++];
+      const part = await fetchMigo(c, opts.signal);
+      for (const [k, v] of part) out.set(k, v);
+      opts.onPart?.(part, c);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.parallel ?? 3, chunks.length)) }, worker));
+  return out;
+}
+
+/** One MIGO field of a PO line: the distinct values of its goods-receipt documents, joined with ", " ('' when none). */
+export function lineMigoText(docs: MigoDoc[] | undefined, migo: Map<string, MigoRow>, col: MigoCol): string {
+  const vals: string[] = [];
+  for (const d of docs ?? []) {
+    const r = migo.get(migoKey(d.doc, d.year));
+    const v = r ? col.text(r) : '';
+    if (v && !vals.includes(v)) vals.push(v);
+  }
+  return vals.join(', ');
+}
