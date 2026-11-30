@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import {
-  PhRequest, PhTask, PhCostCenter, fetchCostCenters, fetchRequest, fetchTasks, phApprove, phAssignCostCenter, phFieldsOf, phReject, phSendBack,
+  PhRequest, PhTask, PhCostCenter, PhLevelRow, fetchCostCenters, fetchLevel, fetchRequest, fetchTasks, phApprove, phAssignCostCenter, phFieldsOf, phReject, phSendBack,
 } from '@/lib/phApi';
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../ui';
@@ -28,6 +28,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
   const [acting, setActing] = useState(false);
   const [cost, setCost] = useState('');
   const [actErr, setActErr] = useState('');
+  const [made, setMade] = useState<Record<string, PhLevelRow | null>>({});
   const [ccs, setCcs] = useState<PhCostCenter[]>([]);
 
   const load = useCallback(() => {
@@ -42,6 +43,19 @@ export default function PhRequestView({ transId }: { transId: string }) {
       .catch((e: Error) => { setError(e.message); setState('error'); });
   }, [transId]);
   useEffect(load, [load]);
+  useEffect(() => {
+    // what exists in T179 for this request's codes (level rows, path = codes of the levels so far)
+    setMade({});
+    if (!req || !req.scheme) return;
+    const codes = [req.banner, req.brand, req.product, req.sku, req.variant, req.scheme];
+    let path = '';
+    codes.forEach((c, i) => {
+      const parent = path; path += c;
+      const full = path;
+      fetchLevel(i, parent).then((rs) => setMade((m) => ({ ...m, [full]: rs.find((r) => r.prodh === full) ?? null })))
+        .catch(() => undefined);
+    });
+  }, [req]);
   useEffect(() => {
     if (task?.mode === 'C') fetchCostCenters("", 500).then(setCcs).catch(() => setCcs([]));
   }, [task?.mode]);
@@ -103,6 +117,31 @@ export default function PhRequestView({ transId }: { transId: string }) {
           </table>
         </div>
       </section>
+
+      {req.scheme && (
+        <section className="card card-flush">
+          <div className="card-bar"><div className="block-head"><h2>Created in the SAP hierarchy (T179)</h2></div></div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Product hierarchy</th><th>Level no.</th><th>Prod. desp.</th><th>In SAP</th></tr></thead>
+              <tbody>
+                {rows.map((r, i) => {
+                  const path = rows.slice(0, i + 1).map((x) => x[0]).join('');
+                  const hit = made[path];
+                  return (
+                    <tr key={path}>
+                      <td className="mono">{path}</td>
+                      <td>{String(i + 1).padStart(2, '0')}</td>
+                      <td>{hit?.text || r[1]}</td>
+                      <td>{hit ? 'Yes' : hit === null ? <span className="muted">not found</span> : <span className="muted">checking…</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className="card">
         {actErr && <p className="err small" role="alert" style={{ whiteSpace: 'pre-line' }}>{actErr}</p>}
