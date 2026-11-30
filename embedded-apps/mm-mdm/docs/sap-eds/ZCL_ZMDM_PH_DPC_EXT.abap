@@ -15,6 +15,8 @@ CLASS zcl_zmdm_ph_dpc_ext DEFINITION PUBLIC INHERITING FROM zcl_zmdm_ph_dpc CREA
     METHODS workitemset_get_entity      REDEFINITION.
 
   PRIVATE SECTION.
+    "! reads the hub's e-mail + key query options of this request and hands them to the core
+    METHODS capture_identity.
     "The service model's ABAP field names have no underscores (PRODUCTDESC), ours have (product_desc): CORRESPONDING would drop them
     METHODS req_out
       IMPORTING is_req TYPE zcl_mdm_ph_core=>ty_request
@@ -55,6 +57,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~execute_action.
+    capture_identity( ).
     IF iv_action_name CP 'Crs*'.
       copy_data_to_ref( EXPORTING is_data = crs_action( it_params = it_parameter iv_name = iv_action_name )
                         CHANGING cr_data = er_data ).
@@ -210,7 +213,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       product = is_req-product productdesc = is_req-product_desc sku = is_req-sku skudesc = is_req-sku_desc
       variant = is_req-variant variantdesc = is_req-variant_desc scheme = is_req-scheme schemedesc = is_req-scheme_desc
       hierarchy = is_req-hierarchy costcenter = is_req-cost_center costcenterdesc = is_req-cost_center_desc
-      step = is_req-step initiator = is_req-initiator message = is_req-message ).
+      step = is_req-step initiator = zcl_mdm_ph_core=>mail_of( is_req-initiator ) message = is_req-message ).
     IF is_req-created_on IS NOT INITIAL.
       rs_out-createdon = |{ is_req-created_on }{ is_req-created_at }|.
       rs_out-createdat = is_req-created_at.
@@ -228,10 +231,26 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD capture_identity.
+    DATA lv_mail TYPE string.
+    DATA lv_key  TYPE string.
+    IF mr_request_details IS BOUND.
+      LOOP AT mr_request_details->*-t_uri_query_parameter ASSIGNING FIELD-SYMBOL(<ls_qry>).
+        CASE to_lower( <ls_qry>-name ).
+          " the framework keeps query values percent-encoded
+          WHEN 'zphmail'. lv_mail = cl_http_utility=>unescape_url( <ls_qry>-value ).
+          WHEN 'zphkey'.  lv_key  = cl_http_utility=>unescape_url( <ls_qry>-value ).
+        ENDCASE.
+      ENDLOOP.
+    ENDIF.
+    zcl_mdm_ph_core=>set_identity( iv_mail = lv_mail iv_key = lv_key ).
+  ENDMETHOD.
+
+
   METHOD wi_out.
     rs_out = VALUE #(
       wiid = is_item-wi_id transactionid = is_item-transaction_id mode = is_item-mode text = is_item-text
-      status = is_item-status initiator = is_item-initiator ).
+      status = is_item-status initiator = zcl_mdm_ph_core=>mail_of( is_item-initiator ) ).
     IF is_item-created_on IS NOT INITIAL.
       rs_out-createdon = |{ is_item-created_on }000000|.
     ENDIF.
@@ -286,6 +305,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~get_entityset.
+    capture_identity( ).
     CASE iv_entity_set_name.
       WHEN 'CrsValueSet'.
         DATA(lv_level) = filter_value( it_filter = it_filter_select_options iv_prop = 'Level' ).
@@ -353,6 +373,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~get_entity.
+    capture_identity( ).
     IF iv_entity_set_name = 'CrsRequestSet'.
       DATA(lv_id) = VALUE string( it_key_tab[ name = 'TransactionId' ]-value OPTIONAL ).
       DATA(lt_req) = zcl_mdm_crs_core=>get_requests( iv_transaction_id = lv_id iv_max = 1 ).
@@ -375,6 +396,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~create_entity.
+    capture_identity( ).
     IF iv_entity_set_name = 'CrsRequestSet'.
       DATA ls_in TYPE zcl_zmdm_ph_mpc_ext=>ts_crsrequest.
       io_data_provider->read_entry_data( IMPORTING es_data = ls_in ).

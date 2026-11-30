@@ -59,12 +59,20 @@ const clean = (row) => {
 };
 
 /** GET <base>/<set>?$filter=..&$top=.. -> rows. $filter is built from the allowed parts only, never from raw client text. */
+/** The hub signs in to SAP as one technical user; the signed-in person travels as query options (zphmail + zphkey) that the SAP side
+ *  accepts only with the shared key (MM_PH_PROXY_SECRET). Without the key nothing is sent and SAP sees the technical user. */
+function identParams(caller) {
+    const key = env('MM_PH_PROXY_SECRET');
+    return key && caller && caller.user ? [`zphmail=${encodeURIComponent(caller.user)}`, `zphkey=${encodeURIComponent(key)}`] : [];
+}
+
 async function sapGet(caller, set, filters = [], top = 0) {
     if (!base()) throw new SapError('The SAP connection for the product hierarchy is not configured on the server (MM_PH_SAP_ODATA_BASE).', 503);
     const params = [];
     if (filters.length) params.push(`$filter=${encodeURIComponent(filters.join(' and '))}`);
     if (top > 0) params.push(`$top=${top}`);
     if (env('MM_PH_SAP_CLIENT')) params.push(`sap-client=${encodeURIComponent(env('MM_PH_SAP_CLIENT'))}`);
+    params.push(...identParams(caller));
     let res;
     try {
         res = await fetch(`${base()}/${set}${params.length ? `?${params.join('&')}` : ''}`, {
@@ -212,7 +220,8 @@ const CRS_PARAMS = [['CrsProd', 'crsProd', 10], ['CrsProdDesc', 'crsProdDesc', 4
 /** POST to the gateway with a CSRF token. `path` is relative to the service root; `json` is an entity body or null. */
 async function sapPost(caller, path, json = null) {
     if (!base()) throw new SapError('The SAP connection for the product hierarchy is not configured on the server (MM_PH_SAP_ODATA_BASE).', 503);
-    const client = env('MM_PH_SAP_CLIENT') ? `${path.includes('?') ? '&' : '?'}sap-client=${encodeURIComponent(env('MM_PH_SAP_CLIENT'))}` : '';
+    const extra = [...(env('MM_PH_SAP_CLIENT') ? [`sap-client=${encodeURIComponent(env('MM_PH_SAP_CLIENT'))}`] : []), ...identParams(caller)];
+    const client = extra.length ? `${path.includes('?') ? '&' : '?'}${extra.join('&')}` : '';
     const common = { 'X-Emami-User': caller.user, Accept: 'application/json' };
     let res;
     try {
