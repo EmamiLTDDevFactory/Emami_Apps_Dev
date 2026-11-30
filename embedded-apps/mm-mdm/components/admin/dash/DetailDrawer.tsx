@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChangeLog, Detail, STATUS_CLS, dashChangeItems, dashChanges, dashDetail, fmtAge, fmtDur, fmtTs, levelLabel } from '@/lib/admin/dashApi';
+import { PhRequest, fetchRequest } from '@/lib/phApi';
+import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../../ui';
 import { IconCheck, IconClock, IconRefresh, IconX } from '../../icons';
 
@@ -16,6 +18,7 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
   const [err, setErr] = useState('');
   const [tab, setTab] = useState<'steps' | 'log'>('steps');
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [ph, setPh] = useState<PhRequest | null>(null);
 
   const load = useCallback(() => {
     setState('loading');
@@ -23,6 +26,10 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
   }, [transId]);
   useEffect(() => { load(); setTab('steps'); }, [load]);
   useEffect(() => { closeRef.current?.focus(); }, []);
+  useEffect(() => {
+    setPh(null);
+    if (d?.request.appId === 'PH') fetchRequest(transId).then(setPh).catch(() => setPh(null));
+  }, [d, transId]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', k);
@@ -56,6 +63,11 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
                 <div><dt>Plant</dt><dd>{r.plant || '—'}</dd></div>
                 <div><dt>Duplicate flag</dt><dd>{r.duplicate ? 'Yes' : 'No'}</dd></div>
               </dl>
+
+              {r.appId === 'PH' && ph && ph.scheme && <PhStructure ph={ph} />}
+              {r.appId === 'PH' && ph && !ph.scheme && (
+                <PhFilled ph={ph} />
+              )}
 
               {r.flags.length > 0 && (
                 <div className="alert alert-warn" role="note">
@@ -200,6 +212,45 @@ function ChangeLogPanel({ transId }: { transId: string }) {
           {items.truncated && <p className="muted dd-note">First 500 of {items.total} items.</p>}
         </div>
       )}
+    </div>
+  );
+}
+
+
+const phRows = (ph: PhRequest) => [[ph.banner, ph.bannerDesc], [ph.brand, ph.brandDesc], [ph.product, ph.productDesc], [ph.sku, ph.skuDesc], [ph.variant, ph.variantDesc], [ph.scheme, ph.schemeDesc]];
+
+/** Created hierarchy, laid out like T179: path, level no., description */
+function PhStructure({ ph }: { ph: PhRequest }) {
+  const rows = phRows(ph);
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <caption className="muted" style={{ textAlign: 'left' }}>Filled by the user</caption>
+        <thead><tr><th>Product hierarchy</th><th>Level no.</th><th>Prod. desp.</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <td className="mono">{rows.slice(0, i + 1).map((x) => x[0]).join('')}</td>
+              <td>{String(i + 1).padStart(2, '0')}</td>
+              <td>{r[1]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Before final approval the codes are not generated yet: levels with what was typed */
+function PhFilled({ ph }: { ph: PhRequest }) {
+  const rows = phRows(ph);
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <caption className="muted" style={{ textAlign: 'left' }}>Filled by the user (codes are generated at final approval)</caption>
+        <thead><tr><th>Level</th><th>Code</th><th>Description</th></tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i}><td>{PH_LEVELS[i]}</td><td className="mono">{r[0] || '—'}</td><td>{r[1] || '—'}</td></tr>)}</tbody>
+      </table>
     </div>
   );
 }
