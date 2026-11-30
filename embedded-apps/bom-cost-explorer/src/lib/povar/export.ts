@@ -47,6 +47,9 @@ export function ckSheet(cmp: Map<string, CkCompare>): WacSheet {
       { header: 'Rate diff %', dp: 2, get: (i) => nd(rows[i].l.diffPct, 2) }, { header: 'Qty diff %', dp: 2, get: (i) => nd(rows[i].l.qtyPct, 2) },
       { header: 'Rate variance', dp: 2, curr: 'INR', get: (i) => nd(rows[i].l.rateVar, 2) }, { header: 'Qty variance', dp: 2, curr: 'INR', get: (i) => nd(rows[i].l.qtyVar, 2) },
       { header: 'Total variance', dp: 2, curr: 'INR', get: (i) => nd(rows[i].l.totVar, 2) },
+      // assemblies consumed as such (subcontracted, SOBSL 30): CK13N = own cost + child items
+      { header: 'Assembly own cost (CK13N)', dp: 2, curr: 'INR', get: (i) => (rows[i].l.club ? nd(rows[i].l.club!.ownVal, 2) : null) },
+      { header: 'Clubbed child items (CK13N)', width: 50, get: (i) => (rows[i].l.club ? rows[i].l.club!.children.map((c) => `${c.matnr} ${c.val.toFixed(2)}`).join(', ') : '') },
     ],
   };
 }

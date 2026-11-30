@@ -5,7 +5,8 @@
  */
 import Decimal from 'decimal.js';
 import type { PoVarRow } from './fields';
-import type { StdExplosion } from '../dash/ckItemVariance';
+import { explosionFromStructure, type StdExplosion } from '../dash/ckItemVariance';
+import { lastLevel, type StructNode } from '../ck/structure';
 
 export type Direction = 'both' | 'costlier' | 'cheaper';
 /** Which standard an order is flagged against: the MBEW price (as ZMM_PCOST), the CK13N current standard estimate, or either of them. */
@@ -124,10 +125,54 @@ export interface CkCompLine {
   status: 'both' | 'ck-only' | 'actual-only';
   /** the SAP row (MBEW side), when consumed */
   row: PoVarRow | null;
+  /** an assembly (RM / PM with its own BOM, e.g. subcontracted MARC-SOBSL 30) consumed as such: its CK13N value is its own cost plus its child items,
+   *  compared with its consumption (the child items are not separate lines). Values x pieces produced. */
+  club?: Club;
 }
+export interface ClubChild { matnr: string; text: string; uom: string; qty: Decimal; val: Decimal }
+export interface Club { children: ClubChild[]; /** child items together */ childVal: Decimal; /** the assembly's own cost (subcontracting charge, activities): CK13N value - child items */ ownVal: Decimal }
 export interface CkCompare { lines: CkCompLine[]; rateVar: Decimal; qtyVar: Decimal; totVar: Decimal; convCk: Decimal; fgQty: Decimal }
 const catOfMtart = (m: string) => (['VERP', 'PKGN'].includes(String(m).toUpperCase()) ? 'P' : String(m).toUpperCase() === 'ROH' ? 'R' : 'O');
-export function ckCompare(comps: PoVarRow[], exp: StdExplosion, fgQty: Decimal): CkCompare {
+/** RM / PM material types: an assembly of these types is clubbed with its child items. */
+export const CLUB_MTART = new Set(['ROH', 'VERP', 'PKGN']);
+
+/**
+ * Club assemblies with their child items (user rule 30.11.2026, Variance check): an RM / PM material that has its own BOM (opened in the CK13N structure,
+ * typically subcontracted, MARC-SOBSL 30) AND was consumed by the order as such is compared as ONE line: CK13N = its released value in the finished good's
+ * estimate (own cost + child items), against its consumption. Its child items (and the activities below it) are then not separate lines. An assembly that
+ * was not consumed (its items consumed instead) stays opened, as before. Per piece of the finished good, like the structure.
+ */
+/** A child item of a clubbed assembly, per piece of the finished good. */
+export interface ClubChildPc { matnr: string; text: string; uom: string; qtyPc: Decimal; valPc: Decimal }
+export function clubAssemblies(nodes: StructNode[], comps: PoVarRow[]): { nodes: StructNode[]; clubs: Map<string, { children: ClubChildPc[]; valPc: Decimal }> } {
+  const consumed = new Set(comps.filter((r) => r.Grain === 'C').map((r) => strip(r.Matnr)));
+  type Acc = { children: Map<string, ClubChildPc>; valPc: Decimal };
+  const acc = new Map<string, Acc>();
+  const cut = (ns: StructNode[]): StructNode[] => ns.map((n) => {
+    if (!n.children.length) return n;
+    if (n.matnr && CLUB_MTART.has(String(n.item.Mtart ?? '').toUpperCase()) && consumed.has(strip(n.matnr))) {
+      const k = strip(n.matnr);
+      const a = acc.get(k) ?? { children: new Map(), valPc: ZERO };
+      a.valPc = a.valPc.plus(n.itemValue);
+      for (const c of lastLevel(n.children)) {
+        if (c.item.Typps === 'E' || !c.matnr) continue;
+        const ck = strip(c.matnr);
+        const e = a.children.get(ck);
+        if (e) { e.qtyPc = e.qtyPc.plus(c.qty); e.valPc = e.valPc.plus(c.itemValue); } else a.children.set(ck, { matnr: ck, text: c.item.ItemTxt, uom: c.item.Uom || '', qtyPc: c.qty, valPc: c.itemValue });
+      }
+      acc.set(k, a);
+      return { ...n, children: [] };
+    }
+    return { ...n, children: cut(n.children) };
+  });
+  const out = cut(nodes);
+  return { nodes: out, clubs: new Map([...acc].map(([k, a]) => [k, { children: [...a.children.values()].sort((x, y) => y.valPc.comparedTo(x.valPc)), valPc: a.valPc }])) };
+}
+
+/** `nodes` (the CK13N structure, optional): when given, assemblies consumed as such are clubbed with their child items (clubAssemblies); without it, as before. */
+export function ckCompare(comps: PoVarRow[], expIn: StdExplosion, fgQty: Decimal, nodes?: StructNode[]): CkCompare {
+  const clubbed = nodes?.length ? clubAssemblies(nodes, comps) : null;
+  const exp = clubbed && clubbed.clubs.size ? explosionFromStructure(clubbed.nodes) : expIn;
   const act = new Map<string, { qty: Decimal; val: Decimal; row: PoVarRow }>();
   for (const r of comps) {
     if (r.Grain !== 'C') continue;
@@ -160,11 +205,18 @@ export function ckCompare(comps: PoVarRow[], exp: StdExplosion, fgQty: Decimal):
       diffPct: same && ckRate && actRate && !ckRate.isZero() ? ckRate.minus(actRate).div(ckRate).times(100) : null,
       qtyPct: same && ckQty && a && !ckQty.isZero() ? a.qty.minus(ckQty).div(ckQty).times(100) : null,
       status: a && s ? 'both' : s ? 'ck-only' : 'actual-only', row: a?.row ?? null,
+      ...(clubbed?.clubs.has(k) ? { club: clubOf(clubbed.clubs.get(k)!, ckVal ?? ZERO, fgQty) } : {}),
     });
   }
   lines.sort((x, y) => y.totVar.abs().comparedTo(x.totVar.abs()) || x.matnr.localeCompare(y.matnr));
   const sum = (f: (l: CkCompLine) => Decimal | null) => lines.reduce((t, l) => t.plus(f(l) ?? ZERO), ZERO);
   return { lines, rateVar: sum((l) => l.rateVar), qtyVar: sum((l) => l.qtyVar), totVar: sum((l) => l.totVar), convCk: exp.convPc.times(fgQty), fgQty };
+}
+
+function clubOf(c: { children: ClubChildPc[] }, ckVal: Decimal, fgQty: Decimal): Club {
+  const children = c.children.map((x) => ({ matnr: x.matnr, text: x.text, uom: x.uom, qty: x.qtyPc.times(fgQty), val: x.valPc.times(fgQty) }));
+  const childVal = children.reduce((t, x) => t.plus(x.val), ZERO);
+  return { children, childVal, ownVal: ckVal.minus(childVal) };
 }
 
 /* ------------------------------- causes across the checked orders ------------------------------- */

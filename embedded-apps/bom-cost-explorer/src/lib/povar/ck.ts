@@ -6,11 +6,12 @@
  */
 import Decimal from 'decimal.js';
 import { fetchCk } from '../ck/service';
-import { buildStructure } from '../ck/structure';
+import { buildStructure, type StructNode } from '../ck/structure';
 import { explosionFromStructure, type StdExplosion } from '../dash/ckItemVariance';
 import type { CkHeaderRow } from '../ck/types';
 
-export interface CkStd { head: CkHeaderRow | null; exp: StdExplosion }
+/** nodes = the costing structure itself (optional for callers that build a CkStd by hand): used to club subcontracted assemblies with their child items (view.ts clubAssemblies) */
+export interface CkStd { head: CkHeaderRow | null; exp: StdExplosion; nodes?: StructNode[] }
 const cache = new Map<string, Promise<CkStd>>();
 const key = (matnr: string, werks: string) => `${werks}|${matnr.replace(/^0+/, '')}`;
 
@@ -27,7 +28,7 @@ export function loadCkStd(matnr: string, werks: string): Promise<CkStd> {
       list: (m, w) => fetchCk('LIST', { matnr: m, werks: w }).then((x) => x.rows),
       items: (kk) => fetchCk('ITEM', { key: kk }).then((x) => x.rows),
     });
-    return { head, exp: explosionFromStructure(r.nodes) };
+    return { head, exp: explosionFromStructure(r.nodes), nodes: r.nodes };
   })();
   cache.set(k, p);
   p.catch(() => cache.delete(k));

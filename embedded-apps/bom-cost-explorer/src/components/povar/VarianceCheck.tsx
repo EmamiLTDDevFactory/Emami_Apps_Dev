@@ -127,7 +127,7 @@ function Screen() {
     try {
       const std = await loadCkStd(order.Matnr, order.Werks);
       const b = breakupOf(rows);
-      setCks((m) => new Map(m).set(aufnr, { status: 'done', cmp: ckCompare(rows!, std.exp, b.fgQty), kadky: std.head?.Kadky ?? null, klvar: std.head?.Klvar ?? '', status2: std.head?.Status ?? '', none: !std.head }));
+      setCks((m) => new Map(m).set(aufnr, { status: 'done', cmp: ckCompare(rows!, std.exp, b.fgQty, std.nodes), kadky: std.head?.Kadky ?? null, klvar: std.head?.Klvar ?? '', status2: std.head?.Status ?? '', none: !std.head }));
     } catch (e) {
       setCks((m) => new Map(m).set(aufnr, { status: 'error', error: (e as Error).message }));
     }
@@ -397,7 +397,9 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
                             <td className={td}><span className="font-mono">{l.matnr}</span><div className="max-w-[16rem] truncate text-2xs text-muted">{l.maktx}</div>
                               {l.status !== 'both' && <div className="text-2xs text-warn">{l.status === 'ck-only' ? 'In CK13N, not consumed' : 'Consumed, not in CK13N'}</div>}
                               {l.status === 'both' && l.actUom.toUpperCase() !== l.ckUom.toUpperCase() && <div className="text-2xs text-warn">Units differ ({l.actUom} / {l.ckUom}): total only</div>}
-                              {l.via && <div className="text-2xs text-faint">via {l.via}</div>}</td>
+                              {l.via && <div className="text-2xs text-faint">via {l.via}</div>}
+                              {l.club && <div className="mt-0.5 max-w-[20rem] text-2xs text-accent" title="Assembly with its own BOM (subcontracted, SOBSL 30): CK13N = own cost + child items, compared with the consumption of the assembly">
+                                Assembly, clubbed: own ₹ {fmtNum(l.club.ownVal, 0, 'INR')}{l.club.children.map((c) => <span key={c.matnr}> + <span className="font-mono">{c.matnr}</span> ₹ {fmtNum(c.val, 0, 'INR')}</span>)}</div>}</td>
                             <td className={td}>{CAT_LABEL[l.cat] ?? l.cat}</td>
                             <td className={cx(tdN, 'border-l border-line/60')}>{l.actQty ? <>{fmtNum(l.actQty, 3, 'X')} <span className="text-2xs text-muted">{l.actUom}</span></> : NA}</td><td className={tdN}>{money(l.actRate, 4)}</td><td className={tdN}>{money(l.actVal, 0)}</td>
                             <td className={cx(tdN, 'border-l border-line/60')}>{l.ckQty ? <>{fmtNum(l.ckQty, 3, 'X')} <span className="text-2xs text-muted">{l.ckUom}</span></> : NA}</td><td className={tdN}>{money(l.ckRate, 4)}</td><td className={tdN}>{money(l.ckVal, 0)}</td>
@@ -408,7 +410,7 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
                       </tbody>
                     </table>
                   </div>
-                  <p className="text-2xs text-faint">CK13N = costing structure of the current standard estimate (as the Standard cost screen: released values, bulk / WIP opened to the last level) × {fmtNum(cmp.fgQty, 0, 'X')} pieces produced. Rate variance = actual value − CK13N rate × actual quantity; quantity variance = (actual − CK13N quantity) × CK13N rate. Conversion (CK13N ₹ {fmtNum(cmp.convCk, 0, 'INR')}) is not part of the component lines.</p>
+                  <p className="text-2xs text-faint">CK13N = costing structure of the current standard estimate (as the Standard cost screen: released values, bulk / WIP opened to the last level) × {fmtNum(cmp.fgQty, 0, 'X')} pieces produced. Rate variance = actual value − CK13N rate × actual quantity; quantity variance = (actual − CK13N quantity) × CK13N rate. Conversion (CK13N ₹ {fmtNum(cmp.convCk, 0, 'INR')}) is not part of the component lines. An RM / PM assembly with its own BOM (subcontracted, SOBSL 30) that the order consumed is one line: its own cost and its child items clubbed, against its consumption.</p>
                 </>
               )}
             </>
