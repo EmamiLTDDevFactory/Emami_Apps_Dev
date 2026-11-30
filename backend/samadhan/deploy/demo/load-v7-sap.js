@@ -27,7 +27,7 @@ const REFS = [
     { system: 'SAP for Me Case', ref: '0000412345/2026', priority: 'High', status: 'In Process', days: 3 },
     { system: 'AMS Partner Ticket', ref: 'AMS-55120', priority: 'Medium', status: 'Customer Action', days: 1 },
     { system: 'SAP for Me Case', ref: '0000419876/2026', priority: 'Very High', status: 'Open', days: 0, justification: 'Billing stopped for all depots' },
-    { system: 'App Vendor (Salescode.AI, Arteria etc.)', ref: 'SC-20931', priority: 'Medium', status: 'In Process', days: 5 },
+    { system: 'App Vendor (Emami One, Arteria etc.)', ref: 'SC-20931', priority: 'Medium', status: 'In Process', days: 5 },
 ];
 
 async function main() {
