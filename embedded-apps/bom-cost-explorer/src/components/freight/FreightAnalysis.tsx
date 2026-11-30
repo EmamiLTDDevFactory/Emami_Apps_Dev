@@ -5,7 +5,7 @@
  * Data: lib/freight/analysisFetch.ts (RmPmRowSet for the components, FreightRowSet for the PO freight). The rule is applied
  * in the browser (lib/freight/analysis.ts), so changing it never calls SAP again.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { AlertTriangle, BellRing, FileSpreadsheet, Play, Square } from 'lucide-react';
 import PlanFrame from '../plan/PlanFrame';
@@ -30,6 +30,7 @@ import {
 import { loadStore, relativeOffsets, removeVariant, saveStore, setDefaultVariant, upsertVariant, variantDates, type FreightVariant, type VariantStore, EMPTY_STORE } from '@/lib/freight/variants';
 import type { PoLineKey } from '@/lib/freight/poBreakup';
 import { MIGO_COLS, fetchMigoMany, grDocsByLine, lineMigoText, lineMigoValues, migoKey, poLineKey, usedMigoCols, type MigoRow } from '@/lib/freight/migo';
+import { distKey, fetchDistances, lineDistances, migoPairs, type Dist } from '@/lib/freight/distance';
 import { fetchDeliveries, inTransitDays, poConfKey, type GoodsSupplier, type InboundDelivery } from '@/lib/freight/poConf';
 import { DEFAULT_FREIGHT_DAYS, parsePurchOrgs, defaultInclFrt, freightDaysValue, fetchFreightAnalysis, selectionProblem, type AnalysisData, type AnalysisInput } from '@/lib/freight/analysisFetch';
 
@@ -264,6 +265,42 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
     return () => ac.abort();
   }, [poDocs]);
   const migoCols = useMemo(() => usedMigoCols([...migo.values()]), [migo]);
+  // PO view: road km between the MIGO From and To places (hub backend, OpenStreetMap, kept per pair); shown right after "To" (else after "From")
+  const [dist, setDist] = useState<Map<string, Dist>>(new Map());
+  const distRef = useRef(dist);
+  distRef.current = dist;
+  const [distError, setDistError] = useState('');
+  useEffect(() => { setDist(new Map()); setDistError(''); }, [data]);
+  const distAnchor = migoCols.some((c) => c.key === 'to') ? 'to' : migoCols.some((c) => c.key === 'from') ? 'from' : '';
+  const distPairs = useMemo(() => (view === 'po' && enhanced && distAnchor ? migoPairs(poDocs.map((d) => migo.get(migoKey(d.doc, d.year))).filter((x): x is MigoRow => !!x)) : []), [view, enhanced, distAnchor, poDocs, migo]);
+  useEffect(() => {
+    const ask = () => distPairs.filter((p) => { const v = distRef.current.get(distKey(p.from, p.to)); return !v || v.status === 'pending'; });
+    if (!ask().length) return;
+    const ac = new AbortController();
+    void (async () => {
+      for (let round = 0; round < 10 && !ac.signal.aborted; round++) {
+        const missing = ask();
+        if (!missing.length) return;
+        try {
+          for (let i = 0; i < missing.length && !ac.signal.aborted; i += 200) {
+            const part = await fetchDistances(missing.slice(i, i + 200), ac.signal);
+            if (!ac.signal.aborted) setDist((m) => { const n = new Map(m); for (const [k, v] of part) n.set(k, v); distRef.current = n; return n; });
+          }
+          setDistError('');
+        } catch (e) {
+          if (!ac.signal.aborted) setDistError(e instanceof Error ? e.message : String(e));
+          return;
+        }
+        if (ask().length) await new Promise((r) => setTimeout(r, 2500));
+      }
+    })();
+    return () => ac.abort();
+  }, [distPairs]);
+  const DIST_TITLE = 'Road distance between the MIGO From and To places (OpenStreetMap, place centres): indicative, not the LR / e-way bill distance';
+  const distCell = (r: { plant: string; material: string; po: string; line: string }) => {
+    const { text, pending } = lineDistances(docsOf(r), migo, dist);
+    return <td className={tdN} title={text.length > 1 ? text.join('\n') : DIST_TITLE}>{text.length ? <>{text[0]}<More n={text.length - 1} /></> : pending && !distError ? <span className="text-faint">…</span> : '—'}</td>;
+  };
   // PO view: inbound deliveries of the PO lines shown (EKES via PoConfSet, ME23N > Confirmations): delivery, created on, delivery date, in-transit days
   const [dlv, setDlv] = useState<Map<string, InboundDelivery[]>>(new Map());
   const [supp, setSupp] = useState<Map<string, GoodsSupplier>>(new Map());
@@ -313,7 +350,8 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
   /** the PO sheet with the goods-receipt documents and their MIGO details of each line (columns added at the end) */
   const withMigo = (sh: ReturnType<typeof poLinesSheet>) => (!enhanced ? sh : { ...sh, cols: [...sh.cols,
     { header: 'GR material document(s)', width: 24, get: (i: number) => (docsOf(poRows[i]) ?? []).map((d) => `${d.doc}/${d.year}`).join(', ') },
-    ...migoCols.map((c) => ({ header: `MIGO: ${c.label}`, width: c.key === 'rem' ? 40 : 18, get: (i: number) => lineMigoText(docsOf(poRows[i]), migo, c) })),
+    ...migoCols.flatMap((c) => [{ header: `MIGO: ${c.label}`, width: c.key === 'rem' ? 40 : 18, get: (i: number) => lineMigoText(docsOf(poRows[i]), migo, c) },
+      ...(c.key === distAnchor ? [{ header: 'Road distance From - To (km, OpenStreetMap, indicative)', width: 22, get: (i: number) => lineDistances(docsOf(poRows[i]), migo, dist).text.join(', ') }] : [])]),
     { header: 'Goods supplier (EKKO-LIFNR)', width: 30, get: (i: number) => { const g = suppOf(poRows[i].po); return g ? `${g.lifnr} ${g.name}`.trim() : ''; } },
     { header: 'Inbound delivery', width: 16, get: (i: number) => dlvOf(poRows[i]).ds.map((d) => d.vbeln).join(', ') },
     { header: 'Delivery created on', width: 16, get: (i: number) => dlvOf(poRows[i]).ds.map((d) => d.createdOn || '-').join(', ') },
@@ -483,6 +521,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
             {dlvState.error ? `Inbound deliveries / goods supplier (PO confirmations) could not be read: ${dlvState.error}` : `Reading inbound deliveries… ${dlvState.done} of ${dlvState.asked} purchase orders`}
           </div>
         )}
+        {enhanced && distError && <div className="border-b border-line px-3 py-1.5 text-xs text-bad" role="status">Distances could not be worked out: {distError}</div>}
         {enhanced && (migoState.error || migoState.done < migoState.asked) && (
           <div className={cx('border-b border-line px-3 py-1.5 text-xs', migoState.error ? 'text-bad' : 'text-muted')} role="status">
             {migoState.error ? `Goods receipt (MIGO) details could not be read: ${migoState.error}` : `Reading goods receipt (MIGO) details… ${migoState.done} of ${migoState.asked} documents`}
@@ -491,7 +530,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         <table className="w-full text-xs leading-tight">
           <caption className="sr-only">Purchase order wise freight lines: standard and actual freight per unit, INR</caption>
           <thead>
-            <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && <><th className={th} title="Supplier of the goods: vendor of the purchase order (EKKO-LIFNR)">Goods supplier</th><th className={th} title="Inbound delivery of the PO line (ME23N > Confirmations, EKES)">Inb. delivery</th><th className={th} title="Inbound delivery created on (EKES)">Dlv. created</th><th className={th} title="Delivery date of the confirmation (EKES)">Dlv. date</th><th className={thN} title="Gate entry date (MIGO) - delivery created on, days">In transit (days)</th></>}{enhanced && migoCols.map((c) => <th key={c.key} className={c.num ? thN : th}>{c.label}</th>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
+            <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && <><th className={th} title="Supplier of the goods: vendor of the purchase order (EKKO-LIFNR)">Goods supplier</th><th className={th} title="Inbound delivery of the PO line (ME23N > Confirmations, EKES)">Inb. delivery</th><th className={th} title="Inbound delivery created on (EKES)">Dlv. created</th><th className={th} title="Delivery date of the confirmation (EKES)">Dlv. date</th><th className={thN} title="Gate entry date (MIGO) - delivery created on, days">In transit (days)</th></>}{enhanced && migoCols.map((c) => <Fragment key={c.key}><th className={c.num ? thN : th}>{c.label}</th>{c.key === distAnchor && <th className={thN} title={DIST_TITLE}>Distance (km)</th>}</Fragment>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
           </thead>
           <tbody>
             {poRows.map((r) => {
@@ -515,7 +554,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                   {enhanced && (() => { const { ds, transit } = dlvOf(r); const many = ds.length > 1; const tip = many ? ds.map((d, i) => `${d.vbeln}: created ${d.createdOn || '-'}, delivery ${d.deliveryDate || '-'}, in transit ${transit[i] ?? '-'} d`).join('\n') : undefined; const t0 = transit[0];
                     const g = suppOf(r.po);
                     return <><td className={cx(td, 'max-w-[14rem] truncate')} title={g ? `${g.lifnr} ${g.name}` : undefined}>{g ? <><span className="font-mono font-bold">{g.lifnr}</span> <span className="text-muted">{g.name}</span></> : '—'}</td><td className={cx(td, 'font-mono')} title={tip}>{ds.length ? <>{ds[0].vbeln}<More n={ds.length - 1} /></> : '—'}</td><td className={td} title={tip}>{ds[0]?.createdOn || '—'}{many && <More n={ds.length - 1} />}</td><td className={td} title={tip}>{ds[0]?.deliveryDate || '—'}{many && <More n={ds.length - 1} />}</td><td className={tdN} title={tip ?? (ds.length && (t0 === null || t0 === undefined) ? 'No gate entry date on or after the delivery creation' : undefined)}>{t0 === null || t0 === undefined ? '—' : t0}{many && <More n={ds.length - 1} />}</td></>; })()}
-                  {enhanced && migoCols.map((c) => { const vs = lineMigoValues(docsOf(r), migo, c); return <td key={c.key} className={cx(c.num ? tdN : td, 'max-w-[10rem] truncate')} title={vs.length > 1 || (vs[0]?.length ?? 0) > 18 ? vs.join('\n') : undefined}>{vs.length ? <>{vs[0]}<More n={vs.length - 1} /></> : '—'}</td>; })}
+                  {enhanced && migoCols.map((c) => { const vs = lineMigoValues(docsOf(r), migo, c); return <Fragment key={c.key}><td className={cx(c.num ? tdN : td, 'max-w-[10rem] truncate')} title={vs.length > 1 || (vs[0]?.length ?? 0) > 18 ? vs.join('\n') : undefined}>{vs.length ? <>{vs[0]}<More n={vs.length - 1} /></> : '—'}</td>{c.key === distAnchor && distCell(r)}</Fragment>; })}
                   <td className={tdN}>{r.standardQty.gt(0) ? <>{fmtNum(r.standardQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
                   <td className={cx(tdN, 'font-semibold')}>{r.standardQty.gt(0) ? fmtNum(r.standardAmount, 2, 'INR') : '—'}</td>
                   <td className={tdN}>{r.actualQty.gt(0) ? <>{fmtNum(r.actualQty, 3)} <span className="text-2xs text-muted">{r.unit}</span></> : <span className="text-faint">—</span>}</td>
@@ -531,7 +570,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                 </tr>
               );
             })}
-            {!poRows.length && <tr><td colSpan={(enhanced ? 29 + migoCols.length : 22)} className="px-3 py-6 text-center text-muted">{allPo.length ? 'Nothing matches the filter.' : 'SAP returned no purchase order freight lines for these components in the date range.'}</td></tr>}
+            {!poRows.length && <tr><td colSpan={(enhanced ? 29 + migoCols.length + (distAnchor ? 1 : 0) : 22)} className="px-3 py-6 text-center text-muted">{allPo.length ? 'Nothing matches the filter.' : 'SAP returned no purchase order freight lines for these components in the date range.'}</td></tr>}
           </tbody>
         </table>
       </div>

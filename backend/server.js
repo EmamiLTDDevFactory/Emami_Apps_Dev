@@ -96,6 +96,8 @@ apiRouter.use('/me/freight-mis', require('./freightMis'));
 apiRouter.use('/me/povar-mail', require('./povarMail'));
 // Diesel retail prices of the metros from PPAC, monthly average (Freight analysis > MIS); see dieselRates.js.
 apiRouter.use('/me/diesel-rates', require('./dieselRates'));
+// Road km between the MIGO From / To places (Freight analysis > PO view), OpenStreetMap, cached; see routeDistance.js.
+apiRouter.use('/me/route-distance', require('./routeDistance'));
 // Costing Cockpit AI proxy (Groq / Groq, key on the server); rides /api/me. See cockpitAi.js.
 apiRouter.use('/me/cockpit-ai', require('./cockpitAi'));
 // Cascade Pricing -> SAP ZMM_CASCADE_SRV (server side; the app is static). Rides /api/me; see cascadePricing.js.
