@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Source+Sans+3:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 /* =====================================================================
    Design tokens
@@ -14,7 +14,7 @@
   --ink: #181a21;
   --ink-2: #334155;
   --muted: #626774;
-  --faint: #94a3b8;
+  --faint: #6b7385;
   /* lines */
   --line: #e4e6eb;
   --line-soft: #eff0f3;
@@ -47,7 +47,7 @@
   --shadow-lg: 0 16px 40px -12px rgba(24, 26, 33, 0.22);
   --ring: 0 0 0 3px rgba(49, 87, 232, 0.18);
   /* type */
-  --sans: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sans: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 }
 
@@ -57,7 +57,7 @@ body {
   font-family: var(--sans); font-size: 14px; line-height: 1.5; color: var(--ink); background: var(--bg-grad);
   -webkit-font-smoothing: antialiased; font-feature-settings: 'cv11', 'ss01';
 }
-h1, h2, h3, h4 { margin: 0; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; }
+h1, h2, h3, h4 { font-family: 'Lexend', var(--sans); margin: 0; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; }
 h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
 h2 { font-size: 18px; }
 h3 { font-size: 15px; margin-bottom: 12px; }
@@ -1723,7 +1723,9 @@ button.dd-card:focus-visible { outline: 3px solid var(--accent); outline-offset:
    Theme: Costing Cockpit look (indigo/navy, plum side pane, banner header), compact density, phone-first responsive.
    Placed last on purpose: it overrides the earlier shell/table/form rules.
    ===================================================================== */
-body { font-size: 13.5px; line-height: 1.45; font-feature-settings: normal; }
+body { font-size: 14px; line-height: 1.5; font-feature-settings: normal; }
+button:not(:disabled), [role='button'], [role='tab'], summary, select, label[for] { cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bottom: 8px; }
 .shell { grid-template-columns: 248px minmax(0, 1fr); height: 100vh; height: 100dvh; background: var(--bg); }
 

@@ -29,8 +29,8 @@ const config: Config = {
         sim: v('sim'),
       },
       fontFamily: {
-        sans: ['Manrope', 'Inter', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
-        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+        sans: ['Fira Sans', 'Inter', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        mono: ['Fira Code', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       fontSize: { '2xs': ['0.6875rem', '1rem'] },
       boxShadow: {

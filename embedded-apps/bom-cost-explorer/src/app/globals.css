@@ -36,6 +36,8 @@
 
 html, body { height: 100%; }
 body { @apply bg-bg font-sans text-ink antialiased; }
+button:not(:disabled), [role='button'], [role='tab'], summary, select, label[for] { cursor: pointer; }
+.num, .font-mono { font-variant-numeric: tabular-nums; }
 .num { font-variant-numeric: tabular-nums; }
 
 /* The app canvas: flat bg. */
