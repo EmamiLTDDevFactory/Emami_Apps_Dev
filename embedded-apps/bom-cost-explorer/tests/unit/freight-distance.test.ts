@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distKey, lineDistances, migoPairs, placeKey, type Dist } from '../../src/lib/freight/distance';
+import { distKey, lineDistances, lineKm, migoPairs, placeKey, type Dist } from '../../src/lib/freight/distance';
 import { migoKey, type MigoRow } from '../../src/lib/freight/migo';
 
 const row = (o: Partial<MigoRow>): MigoRow => ({
@@ -26,5 +26,20 @@ describe('MIGO From / To road distance', () => {
     const docs = ['1', '2', '3'].map((doc) => ({ doc, year: '2026' }));
     expect(lineDistances(docs, migo, dist)).toEqual({ text: ['2,538 km', '0 km (same place)'], pending: true });
     expect(lineDistances(undefined, migo, dist)).toEqual({ text: [], pending: false });
+  });
+  it('one route per line for freight / km', () => {
+    const migo = new Map([
+      [migoKey('1', '2026'), row({ Mblnr: '1', DestiFrom: 'BHIWANDI', DestiTo: 'GUWAHATI' })],
+      [migoKey('2', '2026'), row({ Mblnr: '2', DestiFrom: 'guwahati', DestiTo: 'bhiwandi' })],
+      [migoKey('3', '2026'), row({ Mblnr: '3', DestiFrom: 'NOIDA', DestiTo: 'GUWAHATI' })],
+      [migoKey('4', '2026'), row({ Mblnr: '4', DestiFrom: 'GUWAHATI', DestiTo: 'GUWAHATI' })],
+    ]);
+    const dist = new Map<string, Dist>([[distKey('BHIWANDI', 'GUWAHATI'), { km: 2538.1, status: 'ok' }], [distKey('NOIDA', 'GUWAHATI'), { km: 1800, status: 'ok' }], [distKey('GUWAHATI', 'GUWAHATI'), { km: 0, status: 'same' }]]);
+    const d = (...n: string[]) => n.map((doc) => ({ doc, year: '2026' }));
+    expect(lineKm(d('1', '2'), migo, dist)).toEqual({ km: 2538.1, reason: '' });
+    expect(lineKm(d('1', '3'), migo, dist)).toEqual({ km: null, reason: 'several' });
+    expect(lineKm(d('4'), migo, dist)).toEqual({ km: null, reason: 'same' });
+    expect(lineKm(d('1'), migo, new Map()).reason).toBe('pending');
+    expect(lineKm([], migo, dist).reason).toBe('none');
   });
 });

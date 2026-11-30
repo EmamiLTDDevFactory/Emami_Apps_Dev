@@ -57,3 +57,20 @@ export async function fetchDistances(pairs: { from: string; to: string }[], sign
   for (const r of j.results ?? []) out.set(distKey(r.from, r.to), { km: r.km, status: r.status });
   return out;
 }
+
+/** The one road distance of a PO line (km > 0) for a per-km figure; null with the reason when there is none, it is 0, or its receipts went different routes. */
+export function lineKm(docs: MigoDoc[] | undefined, migo: Map<string, MigoRow>, dist: Map<string, Dist>): { km: number | null; reason: '' | 'none' | 'pending' | 'same' | 'several' } {
+  const kms = new Set<number>();
+  let pending = false, same = false;
+  for (const d of docs ?? []) {
+    const r = migo.get(migoKey(d.doc, d.year));
+    if (!r || !placeKey(r.DestiFrom) || !placeKey(r.DestiTo)) continue;
+    const v = dist.get(distKey(r.DestiFrom, r.DestiTo));
+    if (!v || v.status === 'pending') { pending = true; continue; }
+    if (v.status === 'same') { same = true; continue; }
+    if (v.km !== null && v.km > 0) kms.add(v.km);
+  }
+  if (kms.size > 1 || (kms.size === 1 && same)) return { km: null, reason: 'several' };
+  if (kms.size === 1) return { km: [...kms][0], reason: '' };
+  return { km: null, reason: pending ? 'pending' : same ? 'same' : 'none' };
+}

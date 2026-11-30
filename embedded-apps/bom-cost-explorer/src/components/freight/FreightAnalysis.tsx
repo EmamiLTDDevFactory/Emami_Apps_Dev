@@ -7,6 +7,7 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import type Decimal from 'decimal.js';
 import { AlertTriangle, BellRing, FileSpreadsheet, Play, Square } from 'lucide-react';
 import PlanFrame from '../plan/PlanFrame';
 import FreightMis from './FreightMis';
@@ -25,12 +26,12 @@ import { toDay } from '@/lib/wac/dates';
 import {
   DEFAULT_RULE, FREIGHT_TYPES, applyBasis, breachesLine, hasPostings, filterPurchOrgs, materialWeighted, materialWeightedSheet, sortMaterials, groupPoLines, postings, postingsSheet, FREIGHT_TYPE_LABEL, RULE_OPTIONS, ALL_DATES, analyseFreight, analysisTotals, breaches, freightAnalysisSheet, linesOutsideRange, poLines, poLinesSheet, ruleText, sortAnalysis, sortPoLines,
   partiesOf, partiesText, plantCompare, plantCompareSheet,
-  type Basis, type FreightType, type Rule, type RuleKind,
+  type Basis, type FreightType, type PoLine, type Rule, type RuleKind,
 } from '@/lib/freight/analysis';
 import { loadStore, relativeOffsets, removeVariant, saveStore, setDefaultVariant, upsertVariant, variantDates, type FreightVariant, type VariantStore, EMPTY_STORE } from '@/lib/freight/variants';
 import type { PoLineKey } from '@/lib/freight/poBreakup';
 import { MIGO_COLS, fetchMigoMany, grDocsByLine, lineMigoText, lineMigoValues, migoKey, poLineKey, usedMigoCols, type MigoRow } from '@/lib/freight/migo';
-import { distKey, fetchDistances, lineDistances, migoPairs, type Dist } from '@/lib/freight/distance';
+import { distKey, fetchDistances, lineDistances, lineKm, migoPairs, type Dist } from '@/lib/freight/distance';
 import { fetchDeliveries, inTransitDays, poConfKey, type GoodsSupplier, type InboundDelivery } from '@/lib/freight/poConf';
 import { DEFAULT_FREIGHT_DAYS, parsePurchOrgs, defaultInclFrt, freightDaysValue, fetchFreightAnalysis, selectionProblem, type AnalysisData, type AnalysisInput } from '@/lib/freight/analysisFetch';
 
@@ -296,10 +297,22 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
     })();
     return () => ac.abort();
   }, [distPairs]);
+  /** Freight / km of a PO line: net actual freight (INR) / its one road distance; the standard when the line has no actual yet */
+  const perKm = (r: PoLine): { v: Decimal | null; std: boolean; why: string } => {
+    const k = lineKm(docsOf(r), migo, dist);
+    const why = { '': '', none: 'No From / To places or distance', pending: 'Distance still being worked out', same: 'From and To are the same place', several: 'The receipts of this line went different routes' }[k.reason];
+    if (k.km === null) return { v: null, std: false, why };
+    const useStd = !r.actualQty.gt(0);
+    const amt = useStd ? (r.standardQty.gt(0) ? r.standardAmount : null) : r.actualAmount;
+    return amt ? { v: amt.div(k.km), std: useStd, why: '' } : { v: null, std: false, why: 'No freight amount on this line' };
+  };
+  const PERKM_TITLE = 'Freight per km = net actual freight of the line (INR) / road distance From - To; "std" = standard freight (no actual invoice yet). Indicative.';
   const DIST_TITLE = 'Road distance between the MIGO From and To places (OpenStreetMap, place centres): indicative, not the LR / e-way bill distance';
-  const distCell = (r: { plant: string; material: string; po: string; line: string }) => {
+  const distCell = (r: PoLine) => {
     const { text, pending } = lineDistances(docsOf(r), migo, dist);
-    return <td className={tdN} title={text.length > 1 ? text.join('\n') : DIST_TITLE}>{text.length ? <>{text[0]}<More n={text.length - 1} /></> : pending && !distError ? <span className="text-faint">…</span> : '—'}</td>;
+    const pk = perKm(r);
+    return <><td className={tdN} title={text.length > 1 ? text.join('\n') : DIST_TITLE}>{text.length ? <>{text[0]}<More n={text.length - 1} /></> : pending && !distError ? <span className="text-faint">…</span> : '—'}</td>
+      <td className={tdN} title={pk.why || PERKM_TITLE}>{pk.v ? <>{fmtNum(pk.v, 2, 'INR')}{pk.std && <span className="ml-1 text-[10px] text-muted">std</span>}</> : '—'}</td></>;
   };
   // PO view: inbound deliveries of the PO lines shown (EKES via PoConfSet, ME23N > Confirmations): delivery, created on, delivery date, in-transit days
   const [dlv, setDlv] = useState<Map<string, InboundDelivery[]>>(new Map());
@@ -351,7 +364,9 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
   const withMigo = (sh: ReturnType<typeof poLinesSheet>) => (!enhanced ? sh : { ...sh, cols: [...sh.cols,
     { header: 'GR material document(s)', width: 24, get: (i: number) => (docsOf(poRows[i]) ?? []).map((d) => `${d.doc}/${d.year}`).join(', ') },
     ...migoCols.flatMap((c) => [{ header: `MIGO: ${c.label}`, width: c.key === 'rem' ? 40 : 18, get: (i: number) => lineMigoText(docsOf(poRows[i]), migo, c) },
-      ...(c.key === distAnchor ? [{ header: 'Road distance From - To (km, OpenStreetMap, indicative)', width: 22, get: (i: number) => lineDistances(docsOf(poRows[i]), migo, dist).text.join(', ') }] : [])]),
+      ...(c.key === distAnchor ? [{ header: 'Road distance From - To (km, OpenStreetMap, indicative)', width: 22, get: (i: number) => lineDistances(docsOf(poRows[i]), migo, dist).text.join(', ') },
+        { header: 'Freight / km (INR; actual, else standard)', width: 16, dp: 2, curr: 'INR', get: (i: number) => { const p = perKm(poRows[i]); return p.v ? Number(p.v.toFixed(2)) : null; } },
+        { header: 'Freight / km basis', width: 12, get: (i: number) => { const p = perKm(poRows[i]); return p.v ? (p.std ? 'Standard' : 'Actual') : p.why; } }] : [])]),
     { header: 'Goods supplier (EKKO-LIFNR)', width: 30, get: (i: number) => { const g = suppOf(poRows[i].po); return g ? `${g.lifnr} ${g.name}`.trim() : ''; } },
     { header: 'Inbound delivery', width: 16, get: (i: number) => dlvOf(poRows[i]).ds.map((d) => d.vbeln).join(', ') },
     { header: 'Delivery created on', width: 16, get: (i: number) => dlvOf(poRows[i]).ds.map((d) => d.createdOn || '-').join(', ') },
@@ -530,7 +545,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         <table className="w-full text-xs leading-tight">
           <caption className="sr-only">Purchase order wise freight lines: standard and actual freight per unit, INR</caption>
           <thead>
-            <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && <><th className={th} title="Supplier of the goods: vendor of the purchase order (EKKO-LIFNR)">Goods supplier</th><th className={th} title="Inbound delivery of the PO line (ME23N > Confirmations, EKES)">Inb. delivery</th><th className={th} title="Inbound delivery created on (EKES)">Dlv. created</th><th className={th} title="Delivery date of the confirmation (EKES)">Dlv. date</th><th className={thN} title="Gate entry date (MIGO) - delivery created on, days">In transit (days)</th></>}{enhanced && migoCols.map((c) => <Fragment key={c.key}><th className={c.num ? thN : th}>{c.label}</th>{c.key === distAnchor && <th className={thN} title={DIST_TITLE}>Distance (km)</th>}</Fragment>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
+            <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && <><th className={th} title="Supplier of the goods: vendor of the purchase order (EKKO-LIFNR)">Goods supplier</th><th className={th} title="Inbound delivery of the PO line (ME23N > Confirmations, EKES)">Inb. delivery</th><th className={th} title="Inbound delivery created on (EKES)">Dlv. created</th><th className={th} title="Delivery date of the confirmation (EKES)">Dlv. date</th><th className={thN} title="Gate entry date (MIGO) - delivery created on, days">In transit (days)</th></>}{enhanced && migoCols.map((c) => <Fragment key={c.key}><th className={c.num ? thN : th}>{c.label}</th>{c.key === distAnchor && <><th className={thN} title={DIST_TITLE}>Distance (km)</th><th className={thN} title={PERKM_TITLE}>Freight / km (INR)</th></>}</Fragment>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
           </thead>
           <tbody>
             {poRows.map((r) => {
@@ -570,7 +585,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                 </tr>
               );
             })}
-            {!poRows.length && <tr><td colSpan={(enhanced ? 29 + migoCols.length + (distAnchor ? 1 : 0) : 22)} className="px-3 py-6 text-center text-muted">{allPo.length ? 'Nothing matches the filter.' : 'SAP returned no purchase order freight lines for these components in the date range.'}</td></tr>}
+            {!poRows.length && <tr><td colSpan={(enhanced ? 29 + migoCols.length + (distAnchor ? 2 : 0) : 22)} className="px-3 py-6 text-center text-muted">{allPo.length ? 'Nothing matches the filter.' : 'SAP returned no purchase order freight lines for these components in the date range.'}</td></tr>}
           </tbody>
         </table>
       </div>
