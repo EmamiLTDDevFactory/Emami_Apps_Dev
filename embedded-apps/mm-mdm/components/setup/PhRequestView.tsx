@@ -9,6 +9,13 @@ import {
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../ui';
 
+/** OData v2 dates arrive as "/Date(1796083200000)/" */
+const odataDay = (v: string | null): string => {
+  const m = /\/Date\((-?\d+)/.exec(String(v ?? ''));
+  if (m) return new Date(Number(m[1])).toISOString().slice(0, 10);
+  return String(v ?? '').slice(0, 10);
+};
+
 const STEP: Record<string, string> = { I: 'Raised', A: 'Waiting for approval', C: 'Waiting for cost centre', D: 'Done' };
 
 /** A product hierarchy request: what the initiator filled, and (for the approver) approve / send back / reject / assign cost centre. */
@@ -71,7 +78,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
           <Link href="/admin/worklist" className="btn btn-ghost btn-sm">Back to Work Inbox</Link>
         </div>
         <p className="muted">
-          {STEP[req.step] ?? req.step} · raised by {req.initiator}{req.createdOn ? ` on ${String(req.createdOn).slice(0, 10)}` : ''}
+          {STEP[req.step] ?? req.step} · raised by {req.initiator}{req.createdOn ? ` on ${odataDay(req.createdOn)}` : ''}
           {req.hierarchy ? ` · hierarchy ${req.hierarchy}` : ''}{req.costCenter ? ` · cost centre ${req.costCenter}${req.costCenterDesc ? ` (${req.costCenterDesc})` : ''}` : ''}
         </p>
       </section>

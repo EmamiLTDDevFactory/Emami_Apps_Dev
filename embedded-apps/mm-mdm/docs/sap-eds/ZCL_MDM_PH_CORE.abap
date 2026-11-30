@@ -459,8 +459,9 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     LOOP AT lt_worklist ASSIGNING FIELD-SYMBOL(<w>)
          WHERE wi_rh_task = c_task_approve OR wi_rh_task = c_task_cost.
       CHECK <w>-wi_text CP 'Product Hierarchy*'.
+      " The step is told by its text: the workflow uses task 122 or 124 for either step.
       DATA(lv_mode) = COND char1( WHEN <w>-wi_text CP |{ c_text_cost }*| THEN c_mode_cost
-                                  WHEN <w>-wi_rh_task = c_task_approve THEN c_mode_approve ).
+                                  ELSE c_mode_approve ).
       CHECK lv_mode IS NOT INITIAL.
       SELECT SINGLE top_wi_id, wi_aagent FROM swwwihead WHERE wi_id = @<w>-wi_id
         INTO @DATA(ls_top).
@@ -747,7 +748,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     ENDIF.
     DATA(lv_is_cost) = xsdbool( es_head-wi_text CP |{ c_text_cost }*| ).
     IF ( iv_mode = c_mode_cost AND lv_is_cost = abap_false )
-    OR ( iv_mode = c_mode_approve AND ( lv_is_cost = abap_true OR es_head-wi_rh_task <> c_task_approve ) ).
+    OR ( iv_mode = c_mode_approve AND lv_is_cost = abap_true ).
       RAISE EXCEPTION TYPE zcx_mdm_ph
         EXPORTING
           it_return = VALUE #(
