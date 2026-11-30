@@ -1,5 +1,13 @@
 # Samadhan v7 — Progress
 
+## 2026-11-30 — database load for 1000+ users (migration 7.14-perf)
+- Measured on dev: Samadhan did ~9x the buffer traffic of every other Devhubfactory schema combined (correlated
+  sub-queries, per-request writes, per-ticket lookups). Fixed in two commits: Overview backlog in one pass, watching /
+  own scope via IN, last-seen write every 2 min, escalation contacts once per run; then a shared read cache per data
+  scope (`lib/sharedCache.js`, change counter `tickets_gen` from 7.14-perf) for dashboard, overview, breakdown and view
+  counts, a one-pass dashboard, 5 time-window indexes and earlier autovacuum on busy tables. Dashboard polls `?poll=1`.
+- Shared files: none changed (Samadhan-owned paths only).
+
 ## 2026-11-26 — ITSM support model (migration 7.11-itsm)
 - Branch `feature/samadhan-itsm`. Support model, escalation matrix, vendor scorecard, ticket migration templates, asset master. Details: `ITSM-NOTES.md`.
 - Shared files: none changed (Samadhan-owned paths only).

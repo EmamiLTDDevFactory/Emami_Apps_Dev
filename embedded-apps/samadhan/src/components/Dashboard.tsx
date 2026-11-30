@@ -73,11 +73,11 @@ export default function Dashboard() {
   }, [layout, saveLayout]);
 
   // ---- data ----
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(async (poll = false) => {
     const seq = ++ovSeq.current;
     setOvBusy(true);
     try {
-      const o = await getOverview(daysRef.current);
+      const o = await getOverview(daysRef.current, poll);
       if (seq === ovSeq.current) { setOverview(o); setOvError(''); }
     } catch (e) {
       if (seq === ovSeq.current) setOvError(msg(e, 'Could not load the overview.'));
@@ -86,12 +86,18 @@ export default function Dashboard() {
     }
   }, []);
 
-  const load = useCallback(async () => {
+  // poll = the automatic refresh (not the first load or the refresh button): the server may answer from the copy it
+  // shares between everyone with the same scope. The overview (trends, ageing, leaderboard) moves slowly, so the
+  // automatic refresh reloads it every 5 minutes; opening the dashboard, the refresh button and the period always do.
+  const lastOverview = useRef(0);
+  const load = useCallback(async (poll = false) => {
     setBusy(true);
     try {
+      const overviewDue = !poll || Date.now() - lastOverview.current >= 5 * 60_000;
+      if (overviewDue) lastOverview.current = Date.now();
       const [d] = await Promise.allSettled([
-        getDashboard().then((x) => { setData(x); setError(''); return x; }),
-        loadOverview(),
+        getDashboard(poll).then((x) => { setData(x); setError(''); return x; }),
+        overviewDue ? loadOverview(poll) : Promise.resolve(),
       ]);
       if (d.status === 'rejected') setError(msg(d.reason, 'Could not load the dashboard.'));
       setLoadedAt(new Date().toISOString());
@@ -103,8 +109,8 @@ export default function Dashboard() {
   useEffect(() => {
     load();
     // Refresh every minute while the tab is visible; catch up at once when the agent comes back to it.
-    const id = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60_000);
-    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    const id = setInterval(() => { if (document.visibilityState === 'visible') load(true); }, 60_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') load(true); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVisible); };
   }, [load]);
@@ -175,7 +181,7 @@ export default function Dashboard() {
           )}
           <Button size="sm" onClick={() => setCustomise(true)} disabled={mine === undefined}><SlidersHorizontal size={13} /> Customise</Button>
           <Button size="sm" onClick={() => go('helpdesk')}><PieChart size={13} /> Helpdesk dashboard</Button>
-          <Button size="sm" onClick={load} disabled={busy}><RefreshCw size={13} className={busy ? 'motion-safe:animate-spin' : ''} /> Refresh</Button>
+          <Button size="sm" onClick={() => load()} disabled={busy}><RefreshCw size={13} className={busy ? 'motion-safe:animate-spin' : ''} /> Refresh</Button>
         </div>
       </div>
       {/* v7 Phase 7: service health while the service desks are on (Secondary Sales only = as before). */}
