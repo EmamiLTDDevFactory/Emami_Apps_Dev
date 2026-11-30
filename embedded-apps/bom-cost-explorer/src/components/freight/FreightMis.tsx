@@ -11,7 +11,7 @@ import { Button, Card, Field, Modal, Stat, cx, inputCls } from '../ui';
 import type { FreightRow } from '@/lib/sap/fields';
 import type { Component, DateRange } from '@/lib/freight/analysis';
 import { MIS_CATEGORIES, buildMis, categoryOf, fyStart, lakhs, misMonths, monthLabel, type MatGroup, type MisCategory } from '@/lib/freight/mis';
-import { DEFAULT_DIESEL, dieselAverage, downloadBuffer, fetchMatGroups, misTables, misWorkbook, parseEmails, sendMisMail, toBase64, type DieselRow, type Table } from '@/lib/freight/misReport';
+import { DEFAULT_DIESEL, dieselAverage, dieselRowsOf, downloadBuffer, fetchDieselMonthly, fetchMatGroups, misTables, misWorkbook, parseEmails, sendMisMail, toBase64, type DieselMonthly, type DieselRow, type Table } from '@/lib/freight/misReport';
 
 const th = 'sticky top-0 whitespace-nowrap bg-sunken px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted';
 const td = 'whitespace-nowrap px-2 py-1';
@@ -21,7 +21,7 @@ const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? (JSON.parse(v) as T) : d; } catch { return d; } },
   set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked */ } },
 };
-const K_DIESEL = 'freight-mis:diesel', K_MAP = 'freight-mis:category-map', K_MAIL = 'freight-mis:mail';
+const K_DIESEL = 'freight-mis:diesel-by-month', K_MAP = 'freight-mis:category-map', K_MAIL = 'freight-mis:mail';
 
 function MisTable({ t, bars }: { t: Table; bars?: boolean }) {
   return (
@@ -64,12 +64,33 @@ export default function FreightMis({ rows, components, plant, loaded }: { rows: 
   }, [materials]);
 
   const [overrides, setOverrides] = useState<Record<string, MisCategory>>(() => store.get(K_MAP, {}));
-  const [diesel, setDiesel] = useState<DieselRow[]>(() => store.get(K_DIESEL, DEFAULT_DIESEL));
+  // Diesel: the monthly average of PPAC's daily prices (hub backend); a value the person changes is kept for that month (this browser)
+  const [dieselManual, setDieselManual] = useState<Record<string, DieselRow[]>>(() => store.get(K_DIESEL, {}));
+  const [ppac, setPpac] = useState<{ month: string; data: DieselMonthly | null; busy: boolean; error: string }>({ month: '', data: null, busy: false, error: '' });
+  useEffect(() => {
+    if (!month) return;
+    const ac = new AbortController();
+    setPpac({ month, data: null, busy: true, error: '' });
+    fetchDieselMonthly(month, ac.signal).then((data) => { if (!ac.signal.aborted) setPpac({ month, data, busy: false, error: '' }); })
+      .catch((e: unknown) => { if (!ac.signal.aborted) setPpac({ month, data: null, busy: false, error: e instanceof Error ? e.message : String(e) }); });
+    return () => ac.abort();
+  }, [month]);
+  const ppacRows = ppac.month === month && ppac.data && ppac.data.cities.some((c) => c.average) ? dieselRowsOf(ppac.data) : null;
+  const dieselOwn = !!dieselManual[month];
+  const diesel: DieselRow[] = dieselManual[month] ?? ppacRows ?? DEFAULT_DIESEL;
+  const setDiesel = (rows: DieselRow[]) => setDieselManual((m) => ({ ...m, [month]: rows }));
+  const useppac = () => setDieselManual((m) => { const n = { ...m }; delete n[month]; return n; });
+  const ppacInfo = ppac.data && ppacRows ? (() => {
+    const c = ppac.data.cities.find((x) => x.average);
+    const posted = ppac.data.source.posted ? ppac.data.source.posted.split('-').reverse().join('.') : '';
+    return `Monthly average of PPAC's daily retail price of diesel (IOC), ${c?.days ?? 0} day(s)${c?.partial && c.to ? ` up to ${c.to.split('-').reverse().join('.')}` : ''}${posted ? `, PPAC table of ${posted}` : ''}.`;
+  })() : '';
+  const dieselNote = dieselOwn ? 'Diesel rates typed in the Costing Cockpit.' : ppacInfo || undefined;
   useEffect(() => store.set(K_MAP, overrides), [overrides]);
-  useEffect(() => store.set(K_DIESEL, diesel), [diesel]);
+  useEffect(() => store.set(K_DIESEL, dieselManual), [dieselManual]);
 
   const mis = useMemo(() => (month ? buildMis({ rows, components, groups, month, overrides, plant }) : null), [rows, components, groups, month, overrides, plant]);
-  const tables = useMemo(() => (mis ? misTables(mis, diesel) : []), [mis, diesel]);
+  const tables = useMemo(() => (mis ? misTables(mis, diesel, dieselNote) : []), [mis, diesel, dieselNote]);
   const ytdPartial = mis ? loaded.from > mis.ytdFrom : false;
   const usedGroups = useMemo(() => {
     const m = new Map<string, string>();
@@ -83,9 +104,10 @@ export default function FreightMis({ rows, components, plant, loaded }: { rows: 
     ['Plant', plant || 'All plants of the analysis'], ['Data loaded', `${loaded.from} to ${loaded.to}${ytdPartial ? ' (year to date is partial)' : ''}`],
     ['Mode', 'RBKP-ZTMODE of the freight invoice (FreightRowSet Ztmode)'], ['Category', 'Material group (MARA-MATKL) mapped to the MIS categories; see Category mapping'],
     ['Actual vs standard', 'PO lines with an invoice in the period: actual in the period vs the goods receipt (standard) freight of the same lines'],
+    ['Diesel rate', dieselNote ?? 'Typed in the Costing Cockpit'],
   ];
   const fileName = () => `freight-mis-${mis?.month ?? ''}.xlsx`;
-  const doExcel = async () => { if (mis) downloadBuffer(await misWorkbook(mis, diesel, groups, overrides, params()), fileName()); };
+  const doExcel = async () => { if (mis) downloadBuffer(await misWorkbook(mis, diesel, groups, overrides, params(), dieselNote), fileName()); };
 
   const [mailOpen, setMailOpen] = useState(false);
 
@@ -125,8 +147,16 @@ export default function FreightMis({ rows, components, plant, loaded }: { rows: 
       </div>
 
       <div className="grid gap-3 xl:grid-cols-2">
-        <Card title={<span className="text-sm">Diesel rate trend ({mon}) - typed here, not in SAP</span>}>
+        <Card title={<span className="text-sm">Diesel rate trend ({mon}) - monthly average, Rs / litre</span>}>
           <div className="space-y-1.5">
+            <p className="text-xs text-muted">
+              {ppac.busy ? 'Reading the PPAC diesel prices…'
+                : dieselOwn ? <>Changed by you for {mon}. <button type="button" className="text-accent underline-offset-2 hover:underline" onClick={useppac}>Use the PPAC averages</button></>
+                : ppacInfo ? <>{ppacInfo}{ppac.data?.source.url && <> <a className="text-accent underline-offset-2 hover:underline" href={ppac.data.source.url} target="_blank" rel="noreferrer noopener">Source</a></>}</>
+                : ppac.error ? <span className="text-bad">PPAC prices could not be read ({ppac.error}); type the rates.</span>
+                : `PPAC has no diesel price for ${mon} yet; type the rates.`}
+              {ppac.data?.warning && <span className="block text-warn">{ppac.data.warning}</span>}
+            </p>
             {diesel.map((d, i) => (
               <div key={i} className="flex gap-2">
                 <input aria-label="City" className={cx(inputCls, 'w-40')} value={d.city} onChange={(e) => setDiesel(diesel.map((x, j) => (j === i ? { ...x, city: e.target.value } : x)))} />
@@ -168,7 +198,7 @@ export default function FreightMis({ rows, components, plant, loaded }: { rows: 
         SAP has no separate Tanker / Rail-tanker mode and no normal-train rate, so the Tanker split and the Rajdhani / Duranto vs normal train comparison are not in this MIS.
         Consignments = freight invoice documents. Train = Rail Express + Rail Cargo / Parcel.
       </p>
-      <MailDialog open={mailOpen} onClose={() => setMailOpen(false)} mon={mon} tables={tables} build={() => misWorkbook(mis, diesel, groups, overrides, params())} fileName={fileName()} />
+      <MailDialog open={mailOpen} onClose={() => setMailOpen(false)} mon={mon} tables={tables} build={() => misWorkbook(mis, diesel, groups, overrides, params(), dieselNote)} fileName={fileName()} />
     </div>
   );
 }

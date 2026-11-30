@@ -30,7 +30,32 @@ export async function fetchMatGroups(materials: string[], signal?: AbortSignal):
 
 /* ------------------------------------------------ diesel (typed by the person) ------------------------------------------------ */
 export interface DieselRow { city: string; rate: string }
-export const DEFAULT_DIESEL: DieselRow[] = ['KOLKATA', 'DELHI', 'MUMBAI', 'CHENNAI'].map((city) => ({ city, rate: '' }));
+export const DIESEL_CITIES = ['KOLKATA', 'DELHI', 'MUMBAI', 'CHENNAI'];
+export const DEFAULT_DIESEL: DieselRow[] = DIESEL_CITIES.map((city) => ({ city, rate: '' }));
+
+/** Monthly average of PPAC's daily diesel retail price per metro (hub backend /me/diesel-rates, backend/dieselRates.js). */
+export interface DieselMonthly {
+  month: string;
+  cities: { city: string; average: string | null; days: number; min: string | null; max: string | null; from: string | null; to: string | null; partial: boolean }[];
+  source: { url: string; posted: string; fetchedAt: string; name: string };
+  warning?: string;
+}
+export async function fetchDieselMonthly(month: string, signal?: AbortSignal): Promise<DieselMonthly> {
+  let token = '';
+  try { token = localStorage.getItem(HUB_TOKEN_KEY) || ''; } catch { /* storage blocked */ }
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase()}/me/diesel-rates/monthly?month=${encodeURIComponent(month)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store', signal });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new Error('The diesel price service could not be reached.');
+  }
+  const j = (await res.json().catch(() => ({}))) as DieselMonthly & { success?: boolean; error?: string };
+  if (!res.ok || j.success === false) throw new Error(j.error || `Diesel prices could not be read (HTTP ${res.status}).`);
+  return j;
+}
+/** PPAC averages as MIS rows (Kolkata, Delhi, Mumbai, Chennai) */
+export const dieselRowsOf = (d: DieselMonthly): DieselRow[] => DIESEL_CITIES.map((city) => ({ city, rate: d.cities.find((c) => c.city === city)?.average ?? '' }));
 export function dieselAverage(rows: DieselRow[]): string {
   const v = rows.map((r) => Number(r.rate)).filter((n) => Number.isFinite(n) && n > 0);
   return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toFixed(2) : '';
@@ -42,7 +67,7 @@ export interface Table { title: string; head: string[]; rows: string[][]; foot?:
 const pctText = (v: { toFixed: (n: number) => string } | null) => (v ? `${v.toFixed(0)}%` : '');
 const vrow = (label: string, r: VersusRow) => [label, lakhs(r.actual), lakhs(r.standard), lakhs(r.diff), pctText(r.diffPct), lakhs(r.ytdStandard), lakhs(r.ytdDiff), pctText(r.ytdPct)];
 
-export function misTables(m: Mis, diesel: DieselRow[]): Table[] {
+export function misTables(m: Mis, diesel: DieselRow[], dieselNote?: string): Table[] {
   const mon = monthLabel(m.month), ytd = `YTD ${mon}`;
   const t: Table[] = [
     {
@@ -67,19 +92,19 @@ export function misTables(m: Mis, diesel: DieselRow[]): Table[] {
     })),
   ];
   const dz = diesel.filter((d) => d.city.trim() || d.rate.trim());
-  if (dz.some((d) => d.rate.trim())) t.push({ title: 'Diesel rate trend', head: ['City', 'Rate', 'Month'], rows: dz.map((d) => [d.city, d.rate, mon]), foot: ['Average', dieselAverage(dz), ''] });
+  if (dz.some((d) => d.rate.trim())) t.push({ title: 'Diesel rate trend', head: ['City', 'Rate', 'Month'], rows: dz.map((d) => [d.city, d.rate, mon]), foot: ['Average', dieselAverage(dz), ''], note: dieselNote });
   return t;
 }
 
 /* ------------------------------------------------ Excel ------------------------------------------------ */
-export async function misWorkbook(m: Mis, diesel: DieselRow[], groups: Map<string, MatGroup>, overrides: Record<string, MisCategory>, params: [string, string][]): Promise<ArrayBuffer> {
+export async function misWorkbook(m: Mis, diesel: DieselRow[], groups: Map<string, MatGroup>, overrides: Record<string, MisCategory>, params: [string, string][], dieselNote?: string): Promise<ArrayBuffer> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Costing Cockpit';
   wb.created = new Date();
   const ws = wb.addWorksheet('Freight MIS');
   ws.columns = [{ width: 34 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 12 }, { width: 14 }, { width: 14 }, { width: 10 }];
-  for (const t of misTables(m, diesel)) {
+  for (const t of misTables(m, diesel, dieselNote)) {
     const title = ws.addRow([sanitizeCell(t.title)]);
     title.font = { bold: true, size: 12 };
     const h = ws.addRow(t.head.map(sanitizeCell));

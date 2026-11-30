@@ -94,6 +94,8 @@ apiRouter.use('/me/cost-watch', require('./costWatch'));
 apiRouter.use('/me/freight-mis', require('./freightMis'));
 // Daily Variance check mail (Costing Cockpit > Variance check): 09:00 IST job + rule maintenance; see povarMail.js.
 apiRouter.use('/me/povar-mail', require('./povarMail'));
+// Diesel retail prices of the metros from PPAC, monthly average (Freight analysis > MIS); see dieselRates.js.
+apiRouter.use('/me/diesel-rates', require('./dieselRates'));
 // Costing Cockpit AI proxy (Groq / Groq, key on the server); rides /api/me. See cockpitAi.js.
 apiRouter.use('/me/cockpit-ai', require('./cockpitAi'));
 // Cascade Pricing -> SAP ZMM_CASCADE_SRV (server side; the app is static). Rides /api/me; see cascadePricing.js.
