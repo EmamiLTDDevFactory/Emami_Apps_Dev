@@ -172,6 +172,22 @@ async function searchDirectory(q, limit = 10, { withOrg = false } = {}) {
         .slice(0, limit);
 }
 
+/** Whole-organisation people search straight from Entra ID (Graph), for pickers that must reach people who are not
+ * Emami Apps users (e.g. the CCB's "Raised by"). Prefix match on name, mail or UPN; enabled accounts with a mailbox only. */
+async function searchOrg(q, limit = 10) {
+    if (!configured()) return [];
+    const esc = q.replace(/'/g, "''");
+    const filter = `startswith(displayName,'${esc}') or startswith(mail,'${esc}') or startswith(userPrincipalName,'${esc}')`;
+    const params = new URLSearchParams({ $filter: filter, $select: 'mail,userPrincipalName,displayName,jobTitle,department,accountEnabled', $top: '25' });
+    const res = await fetch(`https://graph.microsoft.com/v1.0/users?${params}`, { headers: { Authorization: `Bearer ${await graphToken()}` } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Graph ${res.status} ${data?.error?.code || ''}`.trim());
+    return (data.value || [])
+        .filter((u) => u.accountEnabled !== false && u.mail && EMAIL_RE.test(u.mail))
+        .map((u) => ({ name: u.displayName || u.mail, email: String(u.mail).toLowerCase(), jobTitle: u.jobTitle || null, department: u.department || null }))
+        .slice(0, limit);
+}
+
 /** The verified email from an Emami Apps session token, or '' (magic-link tokens carry a `purpose` and are refused). */
 function sessionEmail(req) {
     const match = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
@@ -190,7 +206,17 @@ router.get('/me/directory-search', async (req, res) => {
     const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
     if (q.length < 2) return res.json({ success: true, configured: true, people: [] });
     try {
-        res.json({ success: true, configured: true, people: await searchDirectory(q) });
+        const people = await searchDirectory(q);
+        if (req.query.org === '1' && people.length < 10) {
+            // Whole organisation: add Entra ID people who are not (yet) Emami Apps users. A Graph failure keeps the user-base hits.
+            try {
+                const seen = new Set(people.map((p) => p.email));
+                for (const p of await searchOrg(q)) if (!seen.has(p.email) && people.length < 10) people.push(p);
+            } catch (err) {
+                console.error('[org-profile] Organisation search failed:', err.message);
+            }
+        }
+        res.json({ success: true, configured: true, people });
     } catch (err) {
         console.error('[org-profile] User search failed:', err.message);
         res.status(502).json({ success: false, configured: true, error: 'Could not search Emami Apps users right now.' });

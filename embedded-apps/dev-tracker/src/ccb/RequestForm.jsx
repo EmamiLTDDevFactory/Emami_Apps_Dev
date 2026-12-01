@@ -61,7 +61,7 @@ export default function RequestForm({ request, attachments = [], onClose, onSave
   async function save(intent) {
     setError('');
     // Older requests keep a typed name until someone changes it.
-    if (form.requestedBy && !form.requestedByEmail && form.requestedBy !== request?.requestedBy) return setError('Pick the person who raised the requirement from the list of Emami Apps users.');
+    if (form.requestedBy && !form.requestedByEmail && form.requestedBy !== request?.requestedBy) return setError('Pick the person who raised the requirement from the directory.');
     if (form.sapSystem === 'SAP' && !form.changeTypes.length) return setError('Under IT landscape, choose whether the SAP change is Workbench, Customizing or both.');
     if (!isLead && form.moduleLeadName && !form.moduleLeadEmail && form.moduleLeadName !== (request?.moduleLeadName || request?.moduleLeadEmail)) return setError('Pick the Module Lead from the list of Emami Apps users, or clear the field.');
     setBusy(intent);
@@ -121,10 +121,11 @@ export default function RequestForm({ request, attachments = [], onClose, onSave
               {functionOptions.map((f) => <option key={f} value={f}>{f}</option>)}
             </select>
           </Field>
-          <Field label="Raised by (function)" required group hint="Search active Emami Apps users and pick the person who raised the requirement.">
+          <Field label="Raised by (function)" required group hint="Search the organisation directory and pick the person who raised the requirement.">
             <DirectoryPicker
               value={{ name: form.requestedBy, email: form.requestedByEmail }}
               exclude={pickExclude}
+              org
               onChange={(p) => setForm((f) => ({ ...f, requestedBy: p.name, requestedByEmail: p.email }))}
             />
           </Field>

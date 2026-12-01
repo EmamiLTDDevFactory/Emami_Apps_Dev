@@ -301,7 +301,7 @@ export function Prose({ children }) {
  * so a saved field always holds a directory person (name typed by hand only when the directory is unavailable).
  */
 // `exclude(person)` hides people who must not be picked for this field (e.g. IT SPOCs).
-export function DirectoryPicker({ value, onChange, placeholder = 'Search by name or email…', disabled, exclude }) {
+export function DirectoryPicker({ value, onChange, placeholder = 'Search by name or email…', disabled, exclude, org = false }) {
   const [text, setText] = useState(value?.name || '');
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
@@ -324,12 +324,12 @@ export function DirectoryPicker({ value, onChange, placeholder = 'Search by name
     const my = ++seq.current;
     setState('loading');
     const t = setTimeout(() => {
-      searchDirectory(q)
+      searchDirectory(q, { org })
         .then((d) => { if (my !== seq.current) return; setResults(exclude ? d.people.filter((p) => !exclude(p)) : d.people); setActive(0); setState(d.configured === false ? 'off' : 'done'); })
         .catch(() => { if (my === seq.current) { setResults([]); setState('error'); } });
     }, 250);
     return () => clearTimeout(t);
-  }, [text, open, value?.email, value?.name]);
+  }, [text, open, value?.email, value?.name, org]);
 
   const pick = (p) => { onChange({ name: p.name, email: p.email }); setText(p.name); setOpen(false); };
 
@@ -359,7 +359,7 @@ export function DirectoryPicker({ value, onChange, placeholder = 'Search by name
           {state === 'loading' && <div className="ccb-picker-note"><span className="ccb-spin" /> Searching Emami Apps users…</div>}
           {state === 'error' && <div className="ccb-picker-note">User search is unavailable right now.</div>}
           {state === 'off' && <div className="ccb-picker-note">User search is not available on this server.</div>}
-          {state === 'done' && !results.length && <div className="ccb-picker-note">No active Emami Apps user matches “{text.trim()}”.</div>}
+          {state === 'done' && !results.length && <div className="ccb-picker-note">{org ? 'No one in the organisation directory matches' : 'No active Emami Apps user matches'} “{text.trim()}”.</div>}
           {state === 'done' && results.map((p, i) => (
             <button type="button" role="option" aria-selected={i === active} key={p.email} className={`ccb-picker-row${i === active ? ' active' : ''}`}
               onMouseEnter={() => setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(p)}>

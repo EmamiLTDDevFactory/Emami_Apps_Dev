@@ -110,10 +110,10 @@ export async function downloadAttachment(requestId, a) {
 export const removeAttachment = (requestId, attId) => call(`/requests/${requestId}/attachments/${attId}`, { method: 'DELETE' });
 
 /** People search over active Emami Apps users (Admin Center), names from Entra ID — backend/orgProfile.js. */
-export async function searchDirectory(q) {
+export async function searchDirectory(q, { org = false } = {}) {
   let token = null;
   try { token = localStorage.getItem(HUB_TOKEN_STORAGE_KEY); } catch { /* storage blocked */ }
-  const res = await fetch(`${ACCESS_API_BASE}/me/directory-search?q=${encodeURIComponent(q)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`${ACCESS_API_BASE}/me/directory-search?q=${encodeURIComponent(q)}${org ? '&org=1' : ''}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.success) throw new CcbError(data?.error || 'Could not search the directory.', res.status);
   return data;
