@@ -1,5 +1,18 @@
 # Samadhan v7 — Progress
 
+## 2026-12-01 — centralised service desk (migrations 7.15-open-set, 7.16-intake)
+- Scale: open working set (isOpen / isActive by triggers, covering partial indexes, REINDEX CONCURRENTLY after commit
+  via the new `afterCommit` hook in db/migrate.js), history counter `tickets_hist_gen`, capped list totals, one-pass
+  Breakdown, leaderboard from small aggregates, SLA check only for tickets with something to do, escalation only for
+  tickets that can climb. Benchmark on 3 lakh tickets (local, scratchpad bench/): see the session summary.
+- Intake: `lib/classifier.js` (TF-IDF k-NN on confirmed tickets), `lib/intake.js` (applied in createTicket before
+  severity / routing / SLA / acknowledgement), `GET /tickets/suggest`, Item level, categorySource / categoryConfidence.
+- UI: top navigation (`components/AppShell.tsx`), "+ New" by record type, simplified New ticket, Item in TicketFields.
+- Self-service: `routes/self.js` (mounted before requireAccess), `components/SelfService.tsx`, role Requester.
+- Training data: `deploy/demo/extract-infra-training.js` + `load-infra-training.js` (run.sh load-/remove-infra-training).
+- **Shared files** (Samadhan lines only): `backend/server.js` VALID_ROLES_BY_APP.samadhan + 'Requester';
+  `hub-next/src/components/admin/adminShared.tsx` samadhan roles + 'Requester'.
+
 ## 2026-11-30 — database load for 1000+ users (migration 7.14-perf)
 - Measured on dev: Samadhan did ~9x the buffer traffic of every other Devhubfactory schema combined (correlated
   sub-queries, per-request writes, per-ticket lookups). Fixed in two commits: Overview backlog in one pass, watching /

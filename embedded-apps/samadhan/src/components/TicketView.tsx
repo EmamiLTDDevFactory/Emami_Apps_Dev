@@ -81,6 +81,8 @@ const toForm = (t: Ticket): Editable => ({
   // v7 Phase 3
   applicationId: t.applicationId ? String(t.applicationId) : '',
   recordClass: t.recordClass ?? '',
+  // 7.16: the third classification level (Category > Sub-category > Item).
+  item: t.item ?? '',
   impact: t.impact ? String(t.impact) : '',
   urgency: t.urgency ? String(t.urgency) : '',
 });
@@ -565,6 +567,7 @@ function Properties({ ticket: t, reload }: Props & { reload: () => Promise<void>
       if (k === 'statusId' || k === 'priority' || k === 'applicationId') patch[k] = Number(v);
       else if (k === 'groupId' || k === 'agentId' || k === 'impact' || k === 'urgency') patch[k] = v ? Number(v) : null;
       else if (k === 'tags') patch.tags = v.split(',').map((x) => x.trim()).filter(Boolean);
+      else if (k === 'item') patch.item = v || null;
       else patch[k] = v;
     }
     setBusy(true);

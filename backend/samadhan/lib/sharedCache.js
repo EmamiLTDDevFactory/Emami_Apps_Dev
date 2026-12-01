@@ -27,16 +27,24 @@ const store = new Map(); // key -> { gen, at, value }
 const flying = new Map(); // key|gen -> Promise
 
 let genFlight = null;
-/** Current ticket generation (one tiny read; requests arriving together share it). null = no sequence: do not cache. */
-async function ticketsGen() {
+/**
+ * Current generations (one tiny read; requests arriving together share it): { all, hist }. `all` moves on any change
+ * the summaries read; `hist` (7.15-open-set) only when whole-history counts or data scopes can change - new / deleted
+ * tickets, status, spam, trash, assignment, desk, app, confidentiality, watchers, group members. Without 7.15 `hist`
+ * follows `all`. null = no counter at all (7.14 rolled back): do not cache.
+ */
+async function generations() {
     if (!genFlight) {
-        genFlight = pool.query(`SELECT last_value::text || CASE WHEN is_called THEN 'c' ELSE '' END AS g FROM samadhan.tickets_gen`)
-            .then((r) => r.rows[0]?.g ?? null)
+        const seq = (name) => `(SELECT last_value::text || CASE WHEN is_called THEN 'c' ELSE '' END FROM samadhan.${name})`;
+        const sql = require('./openSet').enabled() ? `SELECT ${seq('tickets_gen')} AS a, ${seq('tickets_hist_gen')} AS h` : `SELECT ${seq('tickets_gen')} AS a`;
+        genFlight = pool.query(sql)
+            .then((r) => (r.rows[0]?.a ? { all: r.rows[0].a, hist: r.rows[0].h ?? r.rows[0].a } : null))
             .catch((err) => { if (err.code !== '42P01') console.error('[samadhan] cache generation:', err.message); return null; })
             .finally(() => { genFlight = null; });
     }
     return genFlight;
 }
+const ticketsGen = async () => (await generations())?.all ?? null;
 
 // A query parameter, not a header: a new header would need the shared hub server's CORS allow-list changed.
 const isPoll = (req) => req?.query?.poll === '1';
@@ -45,9 +53,10 @@ const isPoll = (req) => req?.query?.poll === '1';
  * The cached value for `key`, or fn() (made once even if many ask at the same moment). `req` decides whether a
  * slightly older result is fine (background poll) or the result must match the current generation.
  */
-async function cached(key, req, fn) {
-    const gen = await ticketsGen();
-    if (gen === null) return fn();
+async function cached(key, req, fn, { history = false } = {}) {
+    const g = await generations();
+    if (g === null) return fn();
+    const gen = history ? g.hist : g.all;
     const now = Date.now();
     const hit = store.get(key);
     if (hit && now - hit.at < MAX_AGE_MS && (hit.gen === gen || (isPoll(req) && now - hit.at < POLL_STALE_MS))) return hit.value;

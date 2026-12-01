@@ -274,8 +274,17 @@ async function runEscalations(now = new Date()) {
     if (!contacts.length) return 0;
     const { rows } = await pool.query(
         `SELECT t.* FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"
-         WHERE NOT s."isResolved" AND NOT s."isClosed" AND NOT s."pausesSla" AND NOT t.spam AND t."deletedAt" IS NULL
-           AND t."resolutionDueAt" IS NOT NULL AND t."resolutionDueAt" < $1 ORDER BY t."resolutionDueAt" LIMIT 500`, [now]);
+         WHERE NOT s."isResolved"${require('./openSet').OPEN()} AND NOT s."isClosed" AND NOT s."pausesSla" AND NOT t.spam AND t."deletedAt" IS NULL
+           AND t."resolutionDueAt" IS NOT NULL AND t."resolutionDueAt" < $1
+           -- Only tickets that can climb now: a higher level that applies to them (desk, priority, vendor) whose hours
+           -- past due are reached. Without this, the 500 oldest overdue tickets - already at the top level - filled every
+           -- run and newer overdue tickets were never escalated once more than 500 were overdue.
+           AND EXISTS (SELECT 1 FROM samadhan.escalation_contacts c WHERE c.active AND c.level > t."escalationLevel"
+                         AND (c."workspaceId" IS NULL OR c."workspaceId" = t."workspaceId")
+                         AND (cardinality(c.priorities) = 0 OR t.priority = ANY(c.priorities))
+                         AND (c.party = 'CLIENT' OR t."supportPartnerId" IS NOT NULL)
+                         AND t."resolutionDueAt" <= $1::timestamptz - c."afterHours" * interval '1 hour')
+         ORDER BY t."resolutionDueAt" LIMIT 500`, [now]);
     let n = 0;
     for (const t of rows) {
         const hoursPast = (now - new Date(t.resolutionDueAt)) / HOUR;

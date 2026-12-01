@@ -79,7 +79,7 @@ async function runTimeTriggers(now = new Date()) {
     const rules = await rulesFor('TIME');
     if (!rules.length) return 0;
     const { rows } = await pool.query(
-        `SELECT t.* FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE NOT s."isClosed" AND NOT t.spam AND t."deletedAt" IS NULL`,
+        `SELECT t.* FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE NOT s."isClosed"${require('./openSet').ACTIVE()} AND NOT t.spam AND t."deletedAt" IS NULL`,
     );
     let fired = 0;
     for (const r of rules) {

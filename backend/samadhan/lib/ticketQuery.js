@@ -1,6 +1,8 @@
 'use strict';
 const { ACTIVITY_KINDS } = require('../constants');
 const { fail } = require('./util');
+// Open working set (7.15): the flags go next to the status conditions so open views use the partial indexes.
+const { ACTIVE, DONE, OPEN } = require('./openSet');
 
 // Ticket list filters, views and sorts - one place for the list, the view counts and the export, so they always agree.
 
@@ -11,27 +13,34 @@ const IST_TODAY = `date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME 
 
 /** View id -> SQL condition (me = the signed-in agent's parameter). */
 // §J: default or AI classification, or keywords below the confidence threshold («0.8»). Backfilled tickets are not included.
-const NEEDS_CLASSIFICATION = `(t."classificationSource" IN ('default', 'ai') OR (t."classificationSource" = 'keyword' AND COALESCE(t."classificationConfidence", 0) < 0.8))`;
+const NEEDS_CLASSIFICATION_BASE = `t."classificationSource" IN ('default', 'ai') OR (t."classificationSource" = 'keyword' AND COALESCE(t."classificationConfidence", 0) < 0.8)`;
+// 7.16: also tickets the intake classifier looked at and was not sure enough about (no category set, its confidence
+// kept) - the central desk's triage queue. A ticket a person logged without a category is not one of them.
+const needsClassification = () => (require('./intake').enabled()
+    ? `(${NEEDS_CLASSIFICATION_BASE} OR (t."categorySource" IS NULL AND t."categoryConfidence" IS NOT NULL AND COALESCE(t.category, '') = ''))`
+    : `(${NEEDS_CLASSIFICATION_BASE})`);
+// Kept for importers of the constant: the condition before 7.16.
+const NEEDS_CLASSIFICATION = `(${NEEDS_CLASSIFICATION_BASE})`;
 const VIEWS = {
     '': () => LIVE,
     all: () => LIVE,
-    mine: (me) => `${LIVE} AND t."agentId" = ${me} AND NOT s."isClosed"`,
-    unassigned: () => `${LIVE} AND t."agentId" IS NULL AND NOT s."isResolved"`,
-    open: () => `${LIVE} AND NOT s."isResolved"`,
+    mine: (me) => `${LIVE} AND t."agentId" = ${me} AND NOT s."isClosed"${ACTIVE()}`,
+    unassigned: () => `${LIVE} AND t."agentId" IS NULL AND NOT s."isResolved"${OPEN()}`,
+    open: () => `${LIVE} AND NOT s."isResolved"${OPEN()}`,
     // Pending: waiting on someone else (a status that pauses the SLA), not yet resolved.
-    pending: () => `${LIVE} AND s."pausesSla" AND NOT s."isResolved"`,
-    overdue: () => `${LIVE} AND NOT s."isResolved" AND ${OVERDUE}`,
-    resolved: () => `${LIVE} AND s."isResolved"`,
-    my_overdue: (me) => `${LIVE} AND t."agentId" = ${me} AND NOT s."isResolved" AND ${OVERDUE}`,
-    due_today: () => `${LIVE} AND NOT s."isResolved" AND t."resolutionDueAt" >= ${IST_TODAY} AND t."resolutionDueAt" < ${IST_TODAY} + interval '1 day'`,
-    urgent_high: () => `${LIVE} AND t.priority >= 3 AND NOT s."isResolved"`,
-    my_groups: (me) => `${LIVE} AND NOT s."isResolved" AND t."groupId" IN (SELECT "groupId" FROM samadhan.group_members WHERE "agentId" = ${me})`,
+    pending: () => `${LIVE} AND s."pausesSla" AND NOT s."isResolved"${OPEN()}`,
+    overdue: () => `${LIVE} AND NOT s."isResolved"${OPEN()} AND ${OVERDUE}`,
+    resolved: () => `${LIVE} AND s."isResolved"${DONE()}`,
+    my_overdue: (me) => `${LIVE} AND t."agentId" = ${me} AND NOT s."isResolved"${OPEN()} AND ${OVERDUE}`,
+    due_today: () => `${LIVE} AND NOT s."isResolved"${OPEN()} AND t."resolutionDueAt" >= ${IST_TODAY} AND t."resolutionDueAt" < ${IST_TODAY} + interval '1 day'`,
+    urgent_high: () => `${LIVE} AND t.priority >= 3 AND NOT s."isResolved"${OPEN()}`,
+    my_groups: (me) => `${LIVE} AND NOT s."isResolved"${OPEN()} AND t."groupId" IN (SELECT "groupId" FROM samadhan.group_members WHERE "agentId" = ${me})`,
     // IN (not a correlated EXISTS): the watcher list is read once per query, not once per ticket (the view counts
     // evaluate every view over every ticket).
     watching: (me) => `${LIVE} AND t.id IN (SELECT w."ticketId" FROM samadhan.ticket_watchers w WHERE w."agentId" = ${me})`,
     today: () => `${LIVE} AND t."createdAt" >= ${IST_TODAY}`,
     // v7 Phase 3 (§J): open tickets whose application was not set by a person, a subject tag or a sender rule.
-    needs_classification: () => `${LIVE} AND NOT s."isResolved" AND ${NEEDS_CLASSIFICATION}`,
+    needs_classification: () => `${LIVE} AND NOT s."isResolved"${OPEN()} AND ${needsClassification()}`,
     spam: () => 't.spam AND t."deletedAt" IS NULL',
     trash: () => 't."deletedAt" IS NOT NULL',
 };
@@ -168,7 +177,7 @@ function ticketFilter(qy, agentId, scope = null) {
     for (const [k, col] of [['applicationId', 't."applicationId"'], ['workspaceId', 't."workspaceId"']]) {
         if (qy[k]) { const ids = ints(qy[k]); if (ids.length) where.push(`${col} = ANY(${p(ids)}::int[])`); }
     }
-    if (qy.needsClassification === '1') where.push(NEEDS_CLASSIFICATION);
+    if (qy.needsClassification === '1') where.push(needsClassification());
     // v7 Phase 4: SAP details and external references.
     for (const [k, col] of [['sapSystem', '"sapSystem"'], ['tcode', 'tcode'], ['environment', 'environment']]) {
         if (qy[k]) where.push(`EXISTS (SELECT 1 FROM samadhan.ticket_sap_details sd WHERE sd."ticketId" = t.id AND sd.${col} = ANY(${p(texts(qy[k]))}::text[]))`);

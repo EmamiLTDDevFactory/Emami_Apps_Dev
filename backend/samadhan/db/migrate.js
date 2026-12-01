@@ -27,6 +27,23 @@ const PERF_INDEXES = [
     ['notifications_created_idx', 'notifications', '("createdAt")'],
     ['csat_responses_created_idx', 'csat_responses', '("createdAt")'],
 ];
+// 7.15-open-set: partial indexes on the open / active tickets (live = not spam, not in trash) and the covering count index.
+const LIVE_SET = 'NOT spam AND "deletedAt" IS NULL';
+// Every column the open views, the dashboard, the Overview and the data scopes read: with them all in the index the
+// open-queue counts and dashboards are index-only scans and never read the (wide) ticket rows.
+const OPEN_SET_COLS = 'id, "workspaceId", "applicationId", "agentId", "groupId", severity, priority, "createdAt", "resolutionDueAt", "firstResponseDueAt", "firstRespondedAt", "classificationSource", "classificationConfidence", category, region, confidential';
+const OPEN_SET_INDEXES = [
+    ['tickets_open_set_idx', `("statusId") INCLUDE (${OPEN_SET_COLS}) WHERE "isOpen" AND ${LIVE_SET}`],
+    ['tickets_active_set_idx', `("statusId") INCLUDE ("isOpen", ${OPEN_SET_COLS}) WHERE "isActive" AND ${LIVE_SET}`],
+    ['tickets_open_agent_idx', `("agentId") WHERE "isActive" AND ${LIVE_SET}`],
+    ['tickets_open_group_idx', `("groupId") WHERE "isOpen" AND ${LIVE_SET}`],
+    ['tickets_open_due_idx', `("resolutionDueAt") WHERE "isOpen" AND ${LIVE_SET}`],
+    ['tickets_unresolved_created_idx', '("createdAt") INCLUDE (spam, "deletedAt", id, "workspaceId", "applicationId", "agentId", "groupId", confidential) WHERE "resolvedAt" IS NULL'],
+    ['tickets_counts_idx', '("isOpen", spam, "deletedAt") INCLUDE (id, "workspaceId", "applicationId", "agentId", "groupId", confidential)'],
+];
+const HIST_GEN_TABLES = ['ticket_statuses', 'ticket_watchers', 'group_members', 'workspaces', 'applications'];
+// 7.16-intake: Secondary Sales fields no longer needed to resolve (type, category + function and RCA stay required).
+const INTAKE_OPTIONAL = ['region', 'distributorCode', 'distributorName', 'salesOrg', 'state', 'depot', 'asmName', 'depotCoordinator', 'l2Agent'];
 const PERF_VACUUM = [
     ['tickets', { autovacuum_vacuum_scale_factor: 0.05, autovacuum_analyze_scale_factor: 0.02 }],
     ['notifications', { autovacuum_vacuum_scale_factor: 0.05 }],
@@ -1316,6 +1333,122 @@ const MIGRATIONS = [
             return 'Performance counter, indexes and autovacuum settings removed';
         },
     },
+    {
+        // The open working set (2026-12-01): what ServiceNow ("active"), Zendesk and Freshdesk (solved / unsolved) do so
+        // queue screens stay fast with lakhs of tickets. tickets."isOpen" (status not resolved) and "isActive" (status
+        // not closed) are kept by triggers - on a ticket's status change and when an Admin changes a status's flags -
+        // and partial indexes cover only open tickets, so dashboards, counts, board, SLA and escalation read the open
+        // tickets instead of the whole history. A covering index answers the whole-history counts (All, Resolved, Spam,
+        // Trash) without reading ticket rows, and a second counter (tickets_hist_gen) moves only when those can change
+        // (new / deleted tickets, status, spam, trash, scope columns), so they are not recounted on every edit.
+        // lib/openSet.js adds the flags next to the existing status conditions; with this step rolled back the
+        // queries are exactly the old ones. Columns, triggers, indexes and the counter are removed by down.
+        id: '7.15-open-set',
+        describe: 'Open working set: isOpen / isActive flags kept by triggers, partial indexes on open tickets, covering count index, history counter',
+        async up(client) {
+            const S = ident(activeSchema());
+            const T = activeSchema();
+            await q(client, `ALTER TABLE ${S}.tickets ADD COLUMN IF NOT EXISTS "isOpen" boolean NOT NULL DEFAULT true, ADD COLUMN IF NOT EXISTS "isActive" boolean NOT NULL DEFAULT true`);
+            const r = await q(client, `UPDATE ${S}.tickets t SET "isOpen" = NOT s."isResolved", "isActive" = NOT s."isClosed" FROM ${S}.ticket_statuses s
+                                       WHERE s.id = t."statusId" AND (t."isOpen" IS DISTINCT FROM NOT s."isResolved" OR t."isActive" IS DISTINCT FROM NOT s."isClosed")`);
+            await q(client, `CREATE OR REPLACE FUNCTION ${S}.ticket_state_sync() RETURNS trigger LANGUAGE plpgsql AS $f$
+                BEGIN
+                    SELECT NOT s."isResolved", NOT s."isClosed" INTO NEW."isOpen", NEW."isActive" FROM ${S}.ticket_statuses s WHERE s.id = NEW."statusId";
+                    NEW."isOpen" := COALESCE(NEW."isOpen", true); NEW."isActive" := COALESCE(NEW."isActive", true);
+                    RETURN NEW;
+                END $f$`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_state_sync ON ${S}.tickets`);
+            await q(client, `CREATE TRIGGER samadhan_state_sync BEFORE INSERT OR UPDATE OF "statusId" ON ${S}.tickets FOR EACH ROW EXECUTE FUNCTION ${S}.ticket_state_sync()`);
+            await q(client, `CREATE OR REPLACE FUNCTION ${S}.status_state_sync() RETURNS trigger LANGUAGE plpgsql AS $f$
+                BEGIN
+                    UPDATE ${S}.tickets SET "isOpen" = NOT NEW."isResolved", "isActive" = NOT NEW."isClosed" WHERE "statusId" = NEW.id;
+                    RETURN NULL;
+                END $f$`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_status_state_sync ON ${S}.ticket_statuses`);
+            await q(client, `CREATE TRIGGER samadhan_status_state_sync AFTER UPDATE OF "isResolved", "isClosed" ON ${S}.ticket_statuses FOR EACH ROW
+                             WHEN (OLD."isResolved" IS DISTINCT FROM NEW."isResolved" OR OLD."isClosed" IS DISTINCT FROM NEW."isClosed") EXECUTE FUNCTION ${S}.status_state_sync()`);
+            for (const [name, def] of OPEN_SET_INDEXES) await q(client, `CREATE INDEX IF NOT EXISTS ${name} ON ${S}.tickets ${def}`);
+            // History counter: moves only when whole-history counts (and data scopes) can change.
+            await q(client, `CREATE SEQUENCE IF NOT EXISTS ${S}.tickets_hist_gen`);
+            await q(client, `CREATE OR REPLACE FUNCTION ${S}.bump_tickets_hist_gen() RETURNS trigger LANGUAGE plpgsql AS $f$
+                             BEGIN PERFORM nextval('${S}.tickets_hist_gen'); RETURN NULL; END $f$`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump ON ${S}.tickets`);
+            await q(client, `CREATE TRIGGER samadhan_hist_bump AFTER INSERT OR DELETE OR TRUNCATE ON ${S}.tickets FOR EACH STATEMENT EXECUTE FUNCTION ${S}.bump_tickets_hist_gen()`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump_upd ON ${S}.tickets`);
+            await q(client, `CREATE TRIGGER samadhan_hist_bump_upd AFTER UPDATE OF "statusId", spam, "deletedAt", "agentId", "groupId", "workspaceId", "applicationId", confidential
+                             ON ${S}.tickets FOR EACH STATEMENT EXECUTE FUNCTION ${S}.bump_tickets_hist_gen()`);
+            for (const t of HIST_GEN_TABLES) {
+                if (!(await q(client, 'SELECT to_regclass($1) AS t', [`${T}.${t}`])).rows[0].t) continue;
+                await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump ON ${S}.${t}`);
+                await q(client, `CREATE TRIGGER samadhan_hist_bump AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON ${S}.${t} FOR EACH STATEMENT EXECUTE FUNCTION ${S}.bump_tickets_hist_gen()`);
+            }
+            return `Open working set: ${r.rowCount} tickets flagged, ${OPEN_SET_INDEXES.length} indexes, history counter on ${HIST_GEN_TABLES.length + 1} tables`;
+        },
+        // The flags are filled in the same transaction that builds the indexes, so the build also had to index every
+        // row's superseded version (on 3 lakh tickets: 35 MB instead of 2 MB per index). Once committed those versions
+        // are gone: rebuild the indexes compactly without blocking anyone (REINDEX CONCURRENTLY, outside a transaction).
+        async afterCommit(client) {
+            const S = ident(activeSchema());
+            for (const [name] of OPEN_SET_INDEXES) await q(client, `REINDEX INDEX CONCURRENTLY ${S}.${name}`);
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            const T = activeSchema();
+            for (const t of HIST_GEN_TABLES) {
+                if ((await q(client, 'SELECT to_regclass($1) AS t', [`${T}.${t}`])).rows[0].t) await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump ON ${S}.${t}`);
+            }
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump ON ${S}.tickets`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump_upd ON ${S}.tickets`);
+            await q(client, `DROP FUNCTION IF EXISTS ${S}.bump_tickets_hist_gen()`);
+            await q(client, `DROP SEQUENCE IF EXISTS ${S}.tickets_hist_gen`);
+            for (const [name] of OPEN_SET_INDEXES) await q(client, `DROP INDEX IF EXISTS ${S}.${name}`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_status_state_sync ON ${S}.ticket_statuses`);
+            await q(client, `DROP FUNCTION IF EXISTS ${S}.status_state_sync()`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_state_sync ON ${S}.tickets`);
+            await q(client, `DROP FUNCTION IF EXISTS ${S}.ticket_state_sync()`);
+            await q(client, `ALTER TABLE ${S}.tickets DROP COLUMN IF EXISTS "isOpen", DROP COLUMN IF EXISTS "isActive"`);
+            return 'Open working set removed (queries fall back to the status join)';
+        },
+    },
+    {
+        // Centralised intake (2026-12-01): a third classification level (Category > Sub-category > Item, as in the
+        // support vendor's tool and ServiceNow), where the category came from (a person or the intake classifier) and
+        // how sure it was; fewer fields required to resolve on Secondary Sales (distributor / depot / ASM / coordinator
+        // / L2 agent become optional - type, category and the RCA stay); and an acknowledgement that tells the
+        // requester the type, category, priority, team and SLA times. Only values still equal to the seeded ones are
+        // changed; settings 'seed.7.16' records them and down puts them back.
+        id: '7.16-intake',
+        describe: 'Intake: Item level, category source / confidence, fewer required fields on Secondary Sales, acknowledgement with priority and SLA',
+        async up(client) {
+            const S = ident(activeSchema());
+            const m = { relaxed: [], template: false };
+            await q(client, `ALTER TABLE ${S}.tickets ADD COLUMN IF NOT EXISTS item text, ADD COLUMN IF NOT EXISTS "categorySource" text, ADD COLUMN IF NOT EXISTS "categoryConfidence" numeric(4,2)`);
+            await q(client, `CREATE INDEX IF NOT EXISTS tickets_category_path_idx ON ${S}.tickets ("workspaceId", category, "function", item)`);
+            const r = await q(client, `UPDATE ${S}.field_definitions SET required = false WHERE key = ANY($1::text[]) AND required RETURNING key`, [INTAKE_OPTIONAL]);
+            m.relaxed = r.rows.map((x) => x.key);
+            const { ACK_OLD, ACK_NEW } = require('../lib/intakeSeed');
+            const t = await q(client, `UPDATE ${S}.email_templates SET body = $2 WHERE key = 'requester.ticket_received' AND body = $1 RETURNING key`, [ACK_OLD, ACK_NEW]);
+            m.template = t.rows.length > 0;
+            for (const [key, value] of [['classification.autoThreshold', 0.6], ['classification.autoCategory', true]]) {
+                await q(client, `INSERT INTO ${S}.settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, [key, JSON.stringify(value)]);
+            }
+            await q(client, `INSERT INTO ${S}.settings (key, value) VALUES ('seed.7.16', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(m)]);
+            return `Intake: Item level added, ${m.relaxed.length} Secondary Sales fields made optional, acknowledgement ${m.template ? 'updated' : 'kept (edited by an Admin)'}`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            const m = (await q(client, `SELECT value FROM ${S}.settings WHERE key = 'seed.7.16'`)).rows[0]?.value || {};
+            if (m.relaxed?.length) await q(client, `UPDATE ${S}.field_definitions SET required = true WHERE key = ANY($1::text[])`, [m.relaxed]);
+            if (m.template) {
+                const { ACK_OLD, ACK_NEW } = require('../lib/intakeSeed');
+                await q(client, `UPDATE ${S}.email_templates SET body = $1 WHERE key = 'requester.ticket_received' AND body = $2`, [ACK_OLD, ACK_NEW]);
+            }
+            await q(client, `DELETE FROM ${S}.settings WHERE key IN ('seed.7.16', 'classification.autoThreshold', 'classification.autoCategory')`);
+            await q(client, `DROP INDEX IF EXISTS ${S}.tickets_category_path_idx`);
+            await q(client, `ALTER TABLE ${S}.tickets DROP COLUMN IF EXISTS item, DROP COLUMN IF EXISTS "categorySource", DROP COLUMN IF EXISTS "categoryConfidence"`);
+            return 'Intake changes put back';
+        },
+    },
 ];
 
 async function applied(client, schema) {
@@ -1343,6 +1476,9 @@ async function run(id, dir) {
             await q(client, `INSERT INTO ${ident(schema)}.schema_migrations_held (id) VALUES ($1) ON CONFLICT DO NOTHING`, [id]);
         }
         await q(client, 'COMMIT');
+        // Work that cannot run inside a transaction (e.g. REINDEX CONCURRENTLY), after the step is committed. A failure
+        // here never undoes the step - it is only housekeeping - and is reported.
+        if (dir === 'up' && m.afterCommit) await m.afterCommit(client).catch((err) => console.warn(`[samadhan] ${id} after commit: ${err.message}`));
         return note;
     } catch (err) {
         await q(client, 'ROLLBACK').catch(() => {});

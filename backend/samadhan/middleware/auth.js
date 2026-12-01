@@ -35,6 +35,12 @@ async function requireAccess(req, res, next) {
         await ready;
         // The 'samadhan' grant (lib/access.js).
         const grant = { rows: [await grantFor(email)].filter(Boolean) };
+        // Requesters (Manage Access role "Requester", or everyone when self-service is open to all) use the
+        // self-service screens (routes/self.js), never the agent ones: the app switches on selfService.
+        const openToAll = !grant.rows.length && (await require('../lib/util').setting('selfService.openToAll')) === true;
+        if (grant.rows[0]?.role === 'Requester' || openToAll) {
+            return res.status(403).json({ success: false, selfService: true, error: 'Samadhan agent screens are for the service desk team. Use self-service to raise and follow your requests.' });
+        }
         if (!grant.rows.length) return res.status(403).json({ success: false, error: 'You do not have access to Samadhan. Ask an admin to grant it in Manage Access.' });
         // The grant's role is the source of truth; older 'User' grants count as Agent.
         const role = ROLES.includes(grant.rows[0].role) ? grant.rows[0].role : 'Agent';

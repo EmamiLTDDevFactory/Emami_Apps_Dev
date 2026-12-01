@@ -655,13 +655,14 @@ admin.get('/access', wrap(async (req, res) => {
          ORDER BY (g.role IS NULL), g.role, coalesce(p.name, u.email) LIMIT 300`,
         params,
     );
-    res.json({ success: true, users: rows, roles: ROLES });
+    // 'Requester': an end user who uses self-service only (routes/self.js) - never an agent.
+    res.json({ success: true, users: rows, roles: [...ROLES, 'Requester'] });
 }));
 
 admin.put('/access/:email', wrap(async (req, res) => {
     const email = String(req.params.email || '').trim().toLowerCase();
     const role = req.body?.role;
-    if (!ROLES.includes(role)) throw fail(400, `Role must be one of: ${ROLES.join(', ')}.`);
+    if (!ROLES.includes(role) && role !== 'Requester') throw fail(400, `Role must be one of: ${[...ROLES, 'Requester'].join(', ')}.`);
     const user = await pool.query('SELECT 1 FROM emami_apps.authorized_users WHERE email = $1', [email]);
     if (!user.rows.length) throw fail(404, 'That person is not an Emami Apps user yet - add them in Manage Access first.');
     const before = await grantFor(email);
@@ -675,7 +676,7 @@ admin.put('/access/:email', wrap(async (req, res) => {
          ON CONFLICT (email, app_id) DO UPDATE SET role = EXCLUDED.role`,
         [email, appId, role],
     );
-    await pool.query('UPDATE samadhan.agents SET role = $2 WHERE lower(email) = $1', [email, role]);
+    if (role !== 'Requester') await pool.query('UPDATE samadhan.agents SET role = $2 WHERE lower(email) = $1', [email, role]);
     if (before?.role !== role) accessHistory({ targetEmail: email, changedBy: req.verifiedEmail, changeType: 'APP_ROLE', appId, oldValue: before?.role ?? null, newValue: role });
     clearGrantCache();
     await audit(req.verifiedEmail, 'access_role_set', { email, from: before?.role ?? null, to: role });
