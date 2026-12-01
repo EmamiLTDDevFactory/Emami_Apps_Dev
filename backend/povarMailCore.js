@@ -6,6 +6,9 @@
      PoVarSet DiffPct / CkDiffPct = (standard - actual) / standard x 100   -> NEGATIVE = costlier than standard
      VarVal / CkVarVal            = actual - standard (INR)                -> POSITIVE = costlier
      a row counts against a standard only when SAP valued it (standard and actual per piece both non-zero)
+     Std / pc          = CkPc: the latest RELEASED cost estimate (CK13N, status FR); SAP's fallback to an unreleased estimate is not used
+     Current standard  = StdPc: the CMAP, MBEW STPRS when price control S, VERPR when V
+   The component breakup is listed on material code.
    Money in exact decimals through costWatchCore's Dec (scaled BigInt).
 */
 const { Dec, toBig } = require('./costWatchCore');
@@ -19,7 +22,7 @@ const nz = (v) => B(v) !== 0n;
 
 const CAT = { R: 'Raw material', P: 'Packing material', F: 'Perfume', W: 'WIP / bulk', O: 'Other' };
 const DIR_TEXT = { both: 'either way', costlier: 'costlier than standard', cheaper: 'cheaper than standard' };
-const BASIS_TEXT = { mbew: 'MBEW price', ck: 'CK13N estimate', either: 'MBEW price or CK13N estimate' };
+const BASIS_TEXT = { mbew: 'current standard (CMAP)', ck: 'Std / pc (latest released costing)', either: 'Std / pc (latest released costing) or current standard (CMAP)' };
 
 /* ---------- OData ---------- */
 const str = (v) => `'${String(v).replace(/'/g, "''")}'`;
@@ -39,7 +42,8 @@ function breakupFilter(aufnr) {
 
 /* ---------- flags (mirror of the app) ---------- */
 const hasStd = (r) => nz(r.StdPc) && nz(r.ActPc);
-const hasCk = (r) => nz(r.CkPc) && nz(r.ActPc);
+const ckReleased = (r) => { const s = tx(r.CkStatus).toUpperCase(); return !s || s === 'FR'; };
+const hasCk = (r) => nz(r.CkPc) && nz(r.ActPc) && ckReleased(r);
 const pctBig = (pct) => toBig(String(pct));
 function over(diff, pct, dir) {
     if (Dec.abs(diff) < pctBig(pct)) return false;
@@ -98,9 +102,10 @@ function analyseBreakup(rows) {
 function explain(o, b) {
     const lines = [];
     const q = `${qty(o.Menge)} ${tx(o.Meins)}`.trim();
-    if (hasStd(o)) lines.push(`Actual cost Rs ${inr(B(o.ActPc), 4)} per piece against the MBEW standard Rs ${inr(B(o.StdPc), 4)}: ${diffWords(o.DiffPct)} (${B(o.VarVal) >= 0n ? '+' : ''}Rs ${inr(B(o.VarVal))} on ${q}).`);
-    else lines.push(`SAP has no MBEW standard for this finished good in the plant, so the MBEW comparison is not possible.`);
-    if (hasCk(o)) lines.push(`Against the CK13N estimate Rs ${inr(B(o.CkPc), 4)} per piece: ${diffWords(o.CkDiffPct)} (${B(o.CkVarVal) >= 0n ? '+' : ''}Rs ${inr(B(o.CkVarVal))}).`);
+    if (hasCk(o)) lines.push(`Actual cost Rs ${inr(B(o.ActPc), 4)} per piece against the Std / pc (latest released costing) Rs ${inr(B(o.CkPc), 4)}: ${diffWords(o.CkDiffPct)} (${B(o.CkVarVal) >= 0n ? '+' : ''}Rs ${inr(B(o.CkVarVal))} on ${q}).`);
+    else lines.push(tx(o.CkPc) && !ckReleased(o) ? `The finished good has no released cost estimate (newest estimate status ${tx(o.CkStatus)}), so there is no Std / pc.` : 'SAP has no released cost estimate for this finished good in the plant, so there is no Std / pc.');
+    if (hasStd(o)) lines.push(`Against the current standard (CMAP, ${tx(o.Vprsv) === 'V' ? 'moving average price' : 'standard price'}) Rs ${inr(B(o.StdPc), 4)} per piece: ${diffWords(o.DiffPct)} (${B(o.VarVal) >= 0n ? '+' : ''}Rs ${inr(B(o.VarVal))}).`);
+    else lines.push('SAP has no current standard (CMAP) for this finished good in the plant.');
     const total = B(o.Total);
     if (total !== 0n) {
         const parts = [['RM', o.Rm], ['PM', o.Pm], ['Perfume', o.Perf], ['Other', o.Oth], ['Conversion', o.Conv]]
@@ -112,12 +117,12 @@ function explain(o, b) {
     if (b.error) { lines.push(`The component breakup (ZMM_COST) could not be read: ${b.error}`); return lines; }
     const up = b.comps.filter((r) => B(r.VarVal) > 0n).slice(0, 3);
     const down = b.comps.filter((r) => B(r.VarVal) < 0n).slice(0, 2);
-    const desc = (r) => `${strip(r.Matnr)} ${tx(r.Maktx)} (${CAT[tx(r.Cat)] || tx(r.Cat) || 'component'}): ${qty(r.Menge)} ${tx(r.Meins)} at Rs ${inr(B(r.ActPc), 4)} against MBEW Rs ${inr(B(r.StdPc), 4)}, ${diffWords(r.DiffPct)} = ${B(r.VarVal) >= 0n ? '+' : ''}Rs ${inr(B(r.VarVal))}`;
-    if (up.length) lines.push(`Main reasons (components consumed above their standard rate): ${up.map(desc).join('; ')}.`);
+    const desc = (r) => `${strip(r.Matnr)} ${tx(r.Maktx)} (${CAT[tx(r.Cat)] || tx(r.Cat) || 'component'}): ${qty(r.Menge)} ${tx(r.Meins)} at Rs ${inr(B(r.ActPc), 4)} against its current standard Rs ${inr(B(r.StdPc), 4)}, ${diffWords(r.DiffPct)} = ${B(r.VarVal) >= 0n ? '+' : ''}Rs ${inr(B(r.VarVal))}`;
+    if (up.length) lines.push(`Main reasons (components consumed above their current standard rate): ${up.map(desc).join('; ')}.`);
     if (down.length) lines.push(`Partly offset by: ${down.map(desc).join('; ')}.`);
     if (!up.length && !down.length) lines.push('The consumed components are at their standard rates; the difference comes from the finished good\'s own standard (price update, quantity or conversion).');
-    if (b.comps.length) lines.push(`All components together are ${b.compVar >= 0n ? '+' : ''}Rs ${inr(b.compVar)} against their MBEW rates.`);
-    if (b.noStd.length) lines.push(`${b.noStd.length} component(s) have no MBEW rate and could not be compared: ${b.noStd.slice(0, 5).map((r) => strip(r.Matnr)).join(', ')}${b.noStd.length > 5 ? ' ...' : ''}.`);
+    if (b.comps.length) lines.push(`All components together are ${b.compVar >= 0n ? '+' : ''}Rs ${inr(b.compVar)} against their current standard (CMAP) rates.`);
+    if (b.noStd.length) lines.push(`${b.noStd.length} component(s) have no current standard (CMAP) rate and could not be compared: ${b.noStd.slice(0, 5).map((r) => strip(r.Matnr)).join(', ')}${b.noStd.length > 5 ? ' ...' : ''}.`);
     return lines;
 }
 
@@ -148,26 +153,27 @@ function mailHtml(rule, data) {
         return `<div>${intro}<p style="font:13px Arial,sans-serif">No process order crossed the threshold. Nothing to review today.</p>${data.messages.length ? `<p style="font:12px Arial,sans-serif;color:#667085">SAP notes: ${esc(data.messages.slice(0, 5).join(' | '))}</p>` : ''}${footer(rule, data)}</div>`;
     }
     const sum = f.reduce((t, r) => t + (hasStd(r) ? B(r.VarVal) : 0n), 0n);
+    const sumCk = f.reduce((t, r) => t + (hasCk(r) ? B(r.CkVarVal) : 0n), 0n);
     const summary = `<p style="font:bold 14px Arial,sans-serif;margin:16px 0 4px">Summary</p>`
-        + `<p style="font:12px Arial,sans-serif;margin:0 0 6px;color:#475467">Diff % = (standard - actual) / standard, as ZMM_PCOST: <span style="color:#b42318">red = costlier</span>, <span style="color:#067647">green = cheaper</span> than standard. Variance in Rs = actual - standard.</p>`
-        + table(['#', 'Process order', 'Plant', 'Finished good', 'Qty', 'Actual / pc', 'MBEW / pc', 'Diff % MBEW', 'Variance Rs (MBEW)', 'CK13N / pc', 'Diff % CK13N'],
+        + `<p style="font:12px Arial,sans-serif;margin:0 0 6px;color:#475467">Std / pc = latest released cost estimate (CK13N); current standard = CMAP (MBEW standard price for price control S, moving average price for V). Diff % = (standard - actual) / standard, as ZMM_PCOST: <span style="color:#b42318">red = costlier</span>, <span style="color:#067647">green = cheaper</span> than standard. Variance in Rs = actual - standard.</p>`
+        + table(['#', 'Process order', 'Plant', 'Finished good', 'Qty', 'Actual / pc', 'Std / pc (released costing)', 'Diff %', 'Variance Rs', 'Current std / pc (CMAP)', 'Diff %', 'Variance Rs'],
             f.map((r, i) => [String(i + 1), `<b>${esc(strip(r.Aufnr))}</b>`, esc(r.Werks), `${esc(strip(r.Matnr))}<br><span style="color:#667085">${esc(r.Maktx)}</span>`, `${esc(qty(r.Menge))} ${esc(r.Meins)}`,
-                esc(inr(B(r.ActPc), 4)), hasStd(r) ? esc(inr(B(r.StdPc), 4)) : 'n/a', hasStd(r) ? `<span style="${tone(r.DiffPct)}">${esc(fix(B(r.DiffPct), 2))}</span>` : 'n/a',
-                hasStd(r) ? esc(inr(B(r.VarVal))) : 'n/a', hasCk(r) ? esc(inr(B(r.CkPc), 4)) : 'n/a', hasCk(r) ? `<span style="${tone(r.CkDiffPct)}">${esc(fix(B(r.CkDiffPct), 2))}</span>` : 'n/a']), [4, 5, 6, 7, 8, 9, 10])
-        + `<p style="font:12px Arial,sans-serif">Total variance of these receipts against MBEW: <b>Rs ${esc(inr(sum))}</b>.</p>`;
+                esc(inr(B(r.ActPc), 4)), hasCk(r) ? esc(inr(B(r.CkPc), 4)) : 'n/a', hasCk(r) ? `<span style="${tone(r.CkDiffPct)}">${esc(fix(B(r.CkDiffPct), 2))}</span>` : 'n/a', hasCk(r) ? esc(inr(B(r.CkVarVal))) : 'n/a',
+                hasStd(r) ? esc(inr(B(r.StdPc), 4)) : 'n/a', hasStd(r) ? `<span style="${tone(r.DiffPct)}">${esc(fix(B(r.DiffPct), 2))}</span>` : 'n/a', hasStd(r) ? esc(inr(B(r.VarVal))) : 'n/a']), [4, 5, 6, 7, 8, 9, 10, 11])
+        + `<p style="font:12px Arial,sans-serif">Total variance of these receipts: <b>Rs ${esc(inr(sumCk))}</b> against the Std / pc (released costing), <b>Rs ${esc(inr(sum))}</b> against the current standard (CMAP).</p>`;
     const details = f.slice(0, data.limit || f.length).map((r, i) => {
         const b = data.breakups.get(strip(r.Aufnr));
         const why = explain(r, b).map((l) => `<li style="margin:2px 0">${esc(l)}</li>`).join('');
         const head = table(['Process order', 'Plant', 'Finished good', 'Batch', 'Material doc.', 'Posting date', 'Quantity', 'Price control'],
             [[`<b>${esc(strip(r.Aufnr))}</b>`, esc(r.Werks), `${esc(strip(r.Matnr))} ${esc(r.Maktx)}`, esc(r.Charg), esc(strip(r.Mblnr)), esc(day(r.Budat)), `${esc(qty(r.Menge))} ${esc(r.Meins)}`, esc(r.Vprsv)]])
-            + table(['RM', 'PM', 'Perfume', 'Other', 'Conversion', 'Total actual', 'Actual / pc', 'MBEW / pc', 'Diff % MBEW', 'CK13N / pc', 'Diff % CK13N'],
-                [[inr(B(r.Rm)), inr(B(r.Pm)), inr(B(r.Perf)), inr(B(r.Oth)), inr(B(r.Conv)), `<b>${esc(inr(B(r.Total)))}</b>`, esc(inr(B(r.ActPc), 4)), hasStd(r) ? esc(inr(B(r.StdPc), 4)) : 'n/a',
-                    hasStd(r) ? `<span style="${tone(r.DiffPct)}">${esc(fix(B(r.DiffPct), 2))}</span>` : 'n/a', hasCk(r) ? esc(inr(B(r.CkPc), 4)) : 'n/a', hasCk(r) ? `<span style="${tone(r.CkDiffPct)}">${esc(fix(B(r.CkDiffPct), 2))}</span>` : 'n/a'].map((c) => (c.startsWith('<') ? c : esc(c)))], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+            + table(['RM', 'PM', 'Perfume', 'Other', 'Conversion', 'Total actual', 'Actual / pc', 'Std / pc (released costing)', 'Diff %', 'Current std / pc (CMAP)', 'Diff %'],
+                [[inr(B(r.Rm)), inr(B(r.Pm)), inr(B(r.Perf)), inr(B(r.Oth)), inr(B(r.Conv)), `<b>${esc(inr(B(r.Total)))}</b>`, esc(inr(B(r.ActPc), 4)), hasCk(r) ? esc(inr(B(r.CkPc), 4)) : 'n/a',
+                    hasCk(r) ? `<span style="${tone(r.CkDiffPct)}">${esc(fix(B(r.CkDiffPct), 2))}</span>` : 'n/a', hasStd(r) ? esc(inr(B(r.StdPc), 4)) : 'n/a', hasStd(r) ? `<span style="${tone(r.DiffPct)}">${esc(fix(B(r.DiffPct), 2))}</span>` : 'n/a'].map((c) => (c.startsWith('<') ? c : esc(c)))], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
         let comps = '';
         if (b && !b.error && b.comps.length) {
-            const top = b.comps.slice(0, 10);
-            comps = `<p style="font:bold 12px Arial,sans-serif;margin:8px 0 2px">Components behind it (ZMM_COST, against MBEW; biggest variance first${b.comps.length > 10 ? `, top 10 of ${b.comps.length}` : ''})</p>`
-                + table(['Component', 'Description', 'Type', 'Consumed', 'Actual rate', 'MBEW rate', 'Diff %', 'Variance Rs', 'Note'],
+            const top = [...b.comps].sort((x, y) => strip(x.Matnr).localeCompare(strip(y.Matnr), 'en', { numeric: true })).slice(0, 40);
+            comps = `<p style="font:bold 12px Arial,sans-serif;margin:8px 0 2px">Cost breakup (ZMM_COST, components against their current standard (CMAP), on material code${b.comps.length > 40 ? `, first 40 of ${b.comps.length}` : ''})</p>`
+                + table(['Component', 'Description', 'Type', 'Consumed', 'Actual rate', 'Current std rate (CMAP)', 'Diff %', 'Variance Rs', 'Note'],
                     top.map((c) => [esc(strip(c.Matnr)), esc(c.Maktx), esc(CAT[tx(c.Cat)] || c.Cat), `${esc(qty(c.Menge))} ${esc(c.Meins)}`, esc(inr(B(c.ActPc), 4)), esc(inr(B(c.StdPc), 4)),
                         `<span style="${tone(c.DiffPct)}">${esc(fix(B(c.DiffPct), 2))}</span>`, `<b>${esc(inr(B(c.VarVal)))}</b>`, esc([tx(c.Flag), tx(c.Msg)].filter(Boolean).join(' - '))]), [3, 4, 5, 6, 7]);
         }
@@ -197,4 +203,4 @@ function emails(v) {
     return { ok: [...new Set(list.filter((x) => EMAIL_RE.test(x)))], bad: list.filter((x) => !EMAIL_RE.test(x)) };
 }
 
-module.exports = { ordersFilter, breakupFilter, crosses, hasStd, hasCk, flaggedReceipts, analyseBreakup, explain, mailHtml, subject, istYesterday, emails, inr, diffWords, esc };
+module.exports = { ordersFilter, breakupFilter, crosses, hasStd, hasCk, ckReleased, flaggedReceipts, analyseBreakup, explain, mailHtml, subject, istYesterday, emails, inr, diffWords, esc };

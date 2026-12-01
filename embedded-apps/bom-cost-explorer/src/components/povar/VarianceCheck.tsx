@@ -29,7 +29,7 @@ import { DEFAULT_VAR_PCT } from '@/lib/povar/flag';
 import type { PoVarRow } from '@/lib/povar/fields';
 import { buildOrdersFilter, fetchBreakup, fetchOrders, type DateType, type OrdersQuery } from '@/lib/povar/service';
 import { loadCkStd } from '@/lib/povar/ck';
-import { BASIS_LABEL, CAT_LABEL, DIRECTION_LABEL, PRICE_CONTROL, breakupOf, causes, ckCompare, crosses, dec, hasCk, hasStd, orderStats, shareOf, sortReceipts, splitRows, strip, yesterday, type Basis, type CkCompare, type Direction } from '@/lib/povar/view';
+import { BASIS_LABEL, CAT_LABEL, CK_RELEASED, DIRECTION_LABEL, PRICE_CONTROL, ckReleased, breakupOf, causes, ckCompare, crosses, dec, hasCk, hasStd, orderStats, shareOf, sortReceipts, splitRows, strip, yesterday, type Basis, type CkCompare, type Direction } from '@/lib/povar/view';
 import { causesSheet, ckSheet, componentsSheet, ordersSheet } from '@/lib/povar/export';
 
 const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
@@ -162,8 +162,9 @@ function Screen() {
       ['Plants', q.plants.join(', ') || 'all authorised'], ['Dates', `${q.dateFrom} to ${q.dateTo} (${q.dateType === 'P' ? 'posting date' : 'created / changed on, as ZMM_PCOST'})`],
       ['Materials', (q.materials ?? []).join(', ')], ['Process orders', (q.orders ?? []).join(', ')],
       ['Threshold', `${pct} % (${DIRECTION_LABEL[dir]}, on ${BASIS_LABEL[basis]})`], ['Diff %', '(standard - actual) / standard x 100: negative = costlier than standard (ZMM_PCOST formula)'],
-      ['MBEW standard', 'MBEW price of the batch valuation type, divided by the price unit: STPRS when price control S, VERPR when V'],
-      ['CK13N standard', 'Current standard estimate of the finished good (as the Standard cost screen); components from its costing structure, every level, released values, x pieces produced'],
+      ['Std / pc', 'Latest released cost estimate of the finished good (CK13N, status FR; an unreleased estimate is not used); components from its costing structure, every level, released values, x pieces produced'],
+      ['Current standard (CMAP)', 'MBEW price of the batch valuation type, divided by the price unit: STPRS when price control S, VERPR when V'],
+      ['Component order', 'Material code'],
     ], 'variance-check');
   };
 
@@ -185,7 +186,7 @@ function Screen() {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold">Process order variance</h1>
-          <p className="text-xs text-muted">ZMM_PCOST and ZMM_COST in one place: process orders whose cost per piece is more than {pct} % away from standard (MBEW and CK13N), and the components behind it.</p>
+          <p className="text-xs text-muted">ZMM_PCOST and ZMM_COST in one place: process orders whose cost per piece is more than {pct} % away from the Std / pc (latest released costing, CK13N) or the current standard (CMAP: MBEW STPRS for price control S, VERPR for V), and the components behind it.</p>
         </div>
         <div className="flex items-start gap-3">
           <Button size="sm" onClick={() => setMailPane(true)} title="Recipients and settings of the automatic 09:00 variance mail"><Mail size={14} /> Daily mail</Button>
@@ -239,7 +240,7 @@ function Screen() {
               {(id) => <input id={id} type="number" min={0} step={0.5} className={cx(inputCls, 'w-24')} value={pct} onChange={(e) => setPct(Math.max(0, Number(e.target.value) || 0))} />}
             </Field>
             <Field label="Against">
-              {() => <Segmented size="sm" label="Standard" value={basis} onChange={setBasis} options={(['either', 'mbew', 'ck'] as Basis[]).map((b) => ({ value: b, label: BASIS_LABEL[b] }))} />}
+              {() => <Segmented size="sm" label="Standard" value={basis} onChange={setBasis} options={(['either', 'ck', 'mbew'] as Basis[]).map((b) => ({ value: b, label: BASIS_LABEL[b] }))} />}
             </Field>
             <Field label="Direction">
               {() => <Segmented size="sm" label="Direction" value={dir} onChange={setDir} options={(['both', 'costlier', 'cheaper'] as Direction[]).map((d) => ({ value: d, label: DIRECTION_LABEL[d] }))} />}
@@ -257,7 +258,7 @@ function Screen() {
             <Stat label={`Over ${pct} %`} value={fmtNum(stats.flagged, 0, 'X')} tone={stats.flagged ? 'warn' : 'good'} sub={`${BASIS_LABEL[basis]} · ${DIRECTION_LABEL[dir]}`} />
             <Stat label="Costlier" value={fmtNum(stats.costlier, 0, 'X')} tone={stats.costlier ? 'bad' : undefined} sub="actual above standard" />
             <Stat label="Variance (flagged)" value={<>₹ {fmtNum(stats.varFlagged, 0, 'INR')}</>} tone={stats.varFlagged.isPositive() ? 'bad' : 'good'} sub="actual − standard, value" />
-            <Stat label="No standard" value={fmtNum(stats.noStd, 0, 'X')} sub={basis === 'ck' ? 'no CK13N estimate or no cost' : basis === 'mbew' ? 'no MBEW price or no cost' : 'neither MBEW nor CK13N'} />
+            <Stat label="No standard" value={fmtNum(stats.noStd, 0, 'X')} sub={basis === 'ck' ? 'no released costing or no cost' : basis === 'mbew' ? 'no CMAP price or no cost' : 'neither released costing nor CMAP'} />
           </div>
 
           <Tabs label="Variance check views" value={tab} onChange={setTab} tabs={[{ id: 'orders', label: 'Process orders (ZMM_PCOST)' }, { id: 'causes', label: 'Causes across orders (ZMM_COST)', badge: causeRows.length ? <span className="text-2xs">{causeRows.length}</span> : undefined }]} />
@@ -272,11 +273,11 @@ function Screen() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-sunken">
-                      <tr><th className={th} colSpan={6} /><th className={cx(thN, 'border-l border-line')} colSpan={3}>Actual PO cost (as ZMM_PCOST)</th><th className={cx(thN, 'border-l border-line')} colSpan={3}>CK13N current standard</th><th className={th} /></tr>
+                      <tr><th className={th} colSpan={6} /><th className={cx(thN, 'border-l border-line')} colSpan={3} title="Latest released cost estimate of the finished good (CK13N, status FR)">Std / pc = latest released costing (CK13N)</th><th className={cx(thN, 'border-l border-line')} colSpan={3} title="CMAP: MBEW STPRS when price control S, VERPR when V (as ZMM_PCOST)">Current standard = CMAP (MBEW)</th><th className={th} /></tr>
                       <tr>
                         <th className={th}>Process order</th><th className={th}>Plant</th><th className={th}>Material</th><th className={th}>Batch</th><th className={thN}>Quantity</th><th className={thN}>Actual / pc</th>
                         <th className={cx(thN, 'border-l border-line')}>Std / pc</th><th className={thN}>Diff %</th><th className={thN}>Variance</th>
-                        <th className={cx(thN, 'border-l border-line')}>CK13N / pc</th><th className={thN}>Diff %</th><th className={thN}>Variance</th><th className={th}>Breakup</th>
+                        <th className={cx(thN, 'border-l border-line')}>Current std / pc</th><th className={thN}>Diff %</th><th className={thN}>Variance</th><th className={th}>Breakup</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -288,10 +289,10 @@ function Screen() {
                             <td className={td}><span className="font-mono">{strip(r.Matnr)}</span><div className="max-w-[20rem] truncate text-2xs text-muted">{r.Maktx}</div></td>
                             <td className={cx(td, 'font-mono')}>{r.Charg}</td><td className={tdN}>{fmtNum(r.Menge, 0, 'X')} <span className="text-2xs text-muted">{r.Meins}</span></td>
                             <td className={cx(tdN, 'font-semibold')}>{money(r.ActPc, 2)}</td>
-                            <td className={cx(tdN, 'border-l border-line/60')} title={PRICE_CONTROL[r.Vprsv] ?? ''}>{hasStd(r) ? money(r.StdPc, 2) : <span className="text-2xs text-warn">{FLAG_TEXT[r.Flag] ?? 'n/a'}</span>}</td>
-                            <td className={tdN}><Diff v={hasStd(r) ? r.DiffPct : null} pct={pct} /></td><td className={tdN}>{hasStd(r) ? <Var v={r.VarVal} /> : NA}</td>
-                            <td className={cx(tdN, 'border-l border-line/60')} title={r.CkKadky ? `Costing date ${fmtDate(r.CkKadky)} · ${r.CkKlvar} · status ${r.CkStatus}` : 'No CK13N estimate'}>{hasCk(r) ? money(r.CkPc, 2) : <span className="text-2xs text-warn">No estimate</span>}</td>
+                            <td className={cx(tdN, 'border-l border-line/60')} title={r.CkKadky ? `Costing date ${fmtDate(r.CkKadky)} · ${r.CkKlvar} · status ${r.CkStatus}${ckReleased(r) ? '' : ` (not released: ₹ ${fmtNum(r.CkPc, 2, 'INR')})`}` : 'No CK13N estimate'}>{hasCk(r) ? money(r.CkPc, 2) : <span className="text-2xs text-warn">{r.CkKadky && !ckReleased(r) ? 'Not released' : 'No released costing'}</span>}</td>
                             <td className={tdN}><Diff v={hasCk(r) ? r.CkDiffPct : null} pct={pct} /></td><td className={tdN}>{hasCk(r) ? <Var v={r.CkVarVal} /> : NA}</td>
+                            <td className={cx(tdN, 'border-l border-line/60')} title={`CMAP: ${PRICE_CONTROL[r.Vprsv] ?? ''}`}>{hasStd(r) ? money(r.StdPc, 2) : <span className="text-2xs text-warn">{FLAG_TEXT[r.Flag] ?? 'n/a'}</span>}</td>
+                            <td className={tdN}><Diff v={hasStd(r) ? r.DiffPct : null} pct={pct} /></td><td className={tdN}>{hasStd(r) ? <Var v={r.VarVal} /> : NA}</td>
                             <td className={td}>{b?.status === 'loading' ? <Spinner className="h-3.5 w-3.5" /> : b?.status === 'done' ? <span className="text-2xs font-semibold text-good">checked</span> : b?.status === 'error' ? <span className="text-2xs text-bad">failed</span> : <ChevronRight size={14} className="text-muted" />}</td>
                           </tr>
                         );
@@ -312,11 +313,11 @@ function Screen() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-sunken">
-                      <tr><th className={th} colSpan={5} /><th className={cx(thN, 'border-l border-line')} colSpan={3}>vs CK13N</th><th className={cx(thN, 'border-l border-line')} colSpan={4}>vs MBEW</th></tr>
+                      <tr><th className={th} colSpan={5} /><th className={cx(thN, 'border-l border-line')} colSpan={3}>vs Std / pc (released costing)</th><th className={cx(thN, 'border-l border-line')} colSpan={4}>vs current standard (CMAP)</th></tr>
                       <tr>
                         <th className={th}>Component</th><th className={th}>Category</th><th className={th}>Plant</th><th className={thN}>Orders</th><th className={thN}>Actual qty</th>
                         <th className={cx(thN, 'border-l border-line')}>Rate var.</th><th className={thN}>Qty var.</th><th className={thN}>Total</th>
-                        <th className={cx(thN, 'border-l border-line')}>Actual rate</th><th className={thN}>MBEW rate</th><th className={thN}>Diff %</th><th className={thN}>Variance</th>
+                        <th className={cx(thN, 'border-l border-line')}>Actual rate</th><th className={thN}>CMAP rate</th><th className={thN}>Diff %</th><th className={thN}>Variance</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -356,10 +357,10 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label="Actual / pc (ZMM_PCOST)" value={<>₹ {fmtNum(row.ActPc, 2, 'INR')}</>} sub={`${fmtNum(row.Menge, 0, 'X')} ${row.Meins} · batch ${row.Charg}`} />
-        <Stat label="MBEW / pc" value={hasStd(row) ? <>₹ {fmtNum(row.StdPc, 2, 'INR')}</> : 'n/a'} sub={PRICE_CONTROL[row.Vprsv] ?? 'no MBEW price'} />
-        <Stat label="Diff % vs MBEW" value={<Diff v={hasStd(row) ? row.DiffPct : null} pct={pct} />} sub={hasStd(row) ? <>₹ {fmtNum(row.VarVal, 0, 'INR')} variance</> : '—'} />
-        <Stat label="CK13N / pc" value={hasCk(row) ? <>₹ {fmtNum(row.CkPc, 2, 'INR')}</> : 'n/a'} sub={row.CkKadky ? `${fmtDate(row.CkKadky)} · ${row.CkKlvar} · ${row.CkStatus}` : 'no current estimate'} />
-        <Stat label="Diff % vs CK13N" value={<Diff v={hasCk(row) ? row.CkDiffPct : null} pct={pct} />} sub={hasCk(row) ? <>₹ {fmtNum(row.CkVarVal, 0, 'INR')} variance</> : '—'} />
+        <Stat label="Std / pc (released costing)" value={hasCk(row) ? <>₹ {fmtNum(row.CkPc, 2, 'INR')}</> : 'n/a'} sub={row.CkKadky ? `${fmtDate(row.CkKadky)} · ${row.CkKlvar} · ${row.CkStatus}${ckReleased(row) ? '' : ' (not released)'}` : 'no released costing'} />
+        <Stat label="Diff % vs Std / pc" value={<Diff v={hasCk(row) ? row.CkDiffPct : null} pct={pct} />} sub={hasCk(row) ? <>₹ {fmtNum(row.CkVarVal, 0, 'INR')} variance</> : '—'} />
+        <Stat label="Current std / pc (CMAP)" value={hasStd(row) ? <>₹ {fmtNum(row.StdPc, 2, 'INR')}</> : 'n/a'} sub={PRICE_CONTROL[row.Vprsv] ?? 'no MBEW price'} />
+        <Stat label="Diff % vs current std" value={<Diff v={hasStd(row) ? row.DiffPct : null} pct={pct} />} sub={hasStd(row) ? <>₹ {fmtNum(row.VarVal, 0, 'INR')} variance</> : '—'} />
       </div>
       <p className="text-xs text-muted">Cost split in ZMB31_POUTILITY: RM ₹ {fmtNum(row.Rm, 0, 'INR')} · PM ₹ {fmtNum(row.Pm, 0, 'INR')} · Perfume ₹ {fmtNum(row.Perf, 0, 'INR')} · Conversion ₹ {fmtNum(row.Conv, 0, 'INR')}{dec(row.Oth)?.isZero() === false && <> · Other ₹ {fmtNum(row.Oth, 0, 'INR')}</>}{dec(row.Cons)?.isZero() === false && <> · Consumer scheme ₹ {fmtNum(row.Cons, 0, 'INR')}</>}{dec(row.Trd)?.isZero() === false && <> · Trade scheme ₹ {fmtNum(row.Trd, 0, 'INR')}</>}</p>
 
@@ -369,7 +370,7 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
         <>
           {b.messages.map((m) => <p key={m.Msg} className="rounded-xl border border-warn/40 bg-warn/5 px-3 py-2 text-sm">{m.Msg}</p>)}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Segmented size="sm" label="Compare components with" value={view} onChange={setView} options={[{ value: 'ck', label: 'CK13N (rate + quantity)' }, { value: 'mbew', label: 'MBEW price (rate)' }]} />
+            <Segmented size="sm" label="Compare components with" value={view} onChange={setView} options={[{ value: 'ck', label: 'Std / pc - released costing (rate + quantity)' }, { value: 'mbew', label: 'Current standard - CMAP (rate)' }]} />
             <Segmented size="sm" label="Components shown" value={all} onChange={setAll} options={[{ value: false, label: 'With a variance' }, { value: true, label: 'All' }]} />
           </div>
 
@@ -378,18 +379,19 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
               {(!ck || ck.status === 'loading') && <p className="flex items-center gap-2 text-sm text-muted"><Spinner className="h-4 w-4" /> Reading the CK13N costing structure (every level)…</p>}
               {ck?.status === 'error' && <p role="alert" className="flex items-start gap-2 text-sm"><AlertTriangle size={14} className="mt-0.5 text-bad" aria-hidden />CK13N: {ck.error} <Button size="sm" onClick={onRetry}>Retry</Button></p>}
               {ck?.status === 'done' && ck.none && <p className="rounded-xl border border-warn/40 bg-warn/5 px-3 py-2 text-sm">No current CK13N estimate for {strip(row.Matnr)} in plant {row.Werks}: compare with MBEW instead.</p>}
+              {ck?.status === 'done' && !ck.none && ck.status2 && ck.status2.toUpperCase() !== CK_RELEASED && <p className="rounded-xl border border-warn/40 bg-warn/5 px-3 py-2 text-sm">{strip(row.Matnr)} has no released cost estimate in plant {row.Werks}: below is the newest estimate (status {ck.status2}), not a released Std / pc. Compare with the current standard (CMAP) as well.</p>}
               {cmp && ck?.status === 'done' && !ck.none && (
                 <>
                   <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                     <Stat label="Rate variance" value={<Var v={cmp.rateVar} />} sub="paid more / less per unit than CK13N" />
                     <Stat label="Quantity variance" value={<Var v={cmp.qtyVar} />} sub="used more / less than CK13N" />
                     <Stat label="Materials total" value={<Var v={cmp.totVar} />} sub={!cmp.fgQty.isZero() ? <>₹ {fmtNum(cmp.totVar.div(cmp.fgQty), 4, 'INR')} per piece</> : '—'} />
-                    <Stat label="CK13N estimate" value={ck.kadky ? fmtDate(ck.kadky) : '—'} sub={`${ck.klvar} · status ${ck.status2} · ${fmtNum(cmp.fgQty, 0, 'X')} pcs`} />
+                    <Stat label="Released costing (CK13N)" value={ck.kadky ? fmtDate(ck.kadky) : '—'} sub={`${ck.klvar} · status ${ck.status2}${ck.status2 && ck.status2.toUpperCase() !== CK_RELEASED ? ' - NOT released' : ''} · ${fmtNum(cmp.fgQty, 0, 'X')} pcs`} />
                   </div>
                   <div className="overflow-x-auto rounded-xl border border-line">
                     <table className="w-full text-sm">
                       <thead className="bg-sunken">
-                        <tr><th className={th} colSpan={2} /><th className={cx(thN, 'border-l border-line')} colSpan={3}>Actual (ZMM_COST)</th><th className={cx(thN, 'border-l border-line')} colSpan={3}>CK13N × pieces produced</th><th className={cx(thN, 'border-l border-line')} colSpan={5}>Variance (actual − CK13N)</th></tr>
+                        <tr><th className={th} colSpan={2} /><th className={cx(thN, 'border-l border-line')} colSpan={3}>Actual (ZMM_COST)</th><th className={cx(thN, 'border-l border-line')} colSpan={3}>Released costing (CK13N) × pieces produced</th><th className={cx(thN, 'border-l border-line')} colSpan={5}>Variance (actual − released costing)</th></tr>
                         <tr>
                           <th className={th}>Component</th><th className={th}>Category</th>
                           <th className={cx(thN, 'border-l border-line')}>Qty</th><th className={thN}>Rate</th><th className={thN}>Value</th>
@@ -416,7 +418,7 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
                       </tbody>
                     </table>
                   </div>
-                  <p className="text-2xs text-faint">CK13N = costing structure of the current standard estimate (as the Standard cost screen: released values, bulk / WIP opened to the last level) × {fmtNum(cmp.fgQty, 0, 'X')} pieces produced. Rate variance = actual value − CK13N rate × actual quantity; quantity variance = (actual − CK13N quantity) × CK13N rate. Conversion (CK13N ₹ {fmtNum(cmp.convCk, 0, 'INR')}) is not part of the component lines. An RM / PM assembly subcontracted in the plant (MARC-SOBSL 30) with its own BOM that the order consumed is one line: its own cost and its child items clubbed, against its consumption.</p>
+                  <p className="text-2xs text-faint">Sorted on material code. Released costing = costing structure of the latest released cost estimate (CK13N, as the Standard cost screen: released values, bulk / WIP opened to the last level) × {fmtNum(cmp.fgQty, 0, 'X')} pieces produced. Rate variance = actual value − CK13N rate × actual quantity; quantity variance = (actual − CK13N quantity) × CK13N rate. Conversion (CK13N ₹ {fmtNum(cmp.convCk, 0, 'INR')}) is not part of the component lines. An RM / PM assembly subcontracted in the plant (MARC-SOBSL 30) with its own BOM that the order consumed is one line: its own cost and its child items clubbed, against its consumption.</p>
                 </>
               )}
             </>
@@ -424,13 +426,13 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
 
           {view === 'mbew' && (
             <>
-              <p className="text-sm">Components against MBEW price: variance <b><Var v={b.compVar} /></b> on {fmtNum(b.fgQty, 0, 'X')} pieces
+              <p className="text-sm">Components against the current standard (CMAP, MBEW): variance <b><Var v={b.compVar} /></b> on {fmtNum(b.fgQty, 0, 'X')} pieces
                 {!b.fgQty.isZero() && <> = <b>₹ {fmtNum(b.compVar.div(b.fgQty), 4, 'INR')}</b> per piece</>}{b.noStd > 0 && <span className="text-warn"> · {b.noStd} without an MBEW price</span>}.</p>
               <div className="overflow-x-auto rounded-xl border border-line">
                 <table className="w-full text-sm">
                   <thead className="bg-sunken"><tr>
                     <th className={th}>Component</th><th className={th}>Category</th><th className={th}>Via</th><th className={thN}>Quantity</th><th className={thN}>Actual value</th>
-                    <th className={thN}>Actual rate</th><th className={thN}>MBEW rate</th><th className={thN}>Diff %</th><th className={thN}>Variance</th><th className={thN}>Per FG pc</th><th className={thN}>Share</th>
+                    <th className={thN}>Actual rate</th><th className={thN}>Current std rate (CMAP)</th><th className={thN}>Diff %</th><th className={thN}>Variance</th><th className={thN}>Per FG pc</th><th className={thN}>Share</th>
                   </tr></thead>
                   <tbody>
                     {b.comps.filter((r) => all || crosses(r, pct, 'both')).map((r) => {
@@ -449,7 +451,7 @@ function OrderBreakup({ row, state, ck, pct, onRetry }: { row: PoVarRow; state: 
                   </tbody>
                 </table>
               </div>
-              <p className="text-2xs text-faint">MBEW rate = price of the component batch&apos;s valuation type ÷ price unit (STPRS for price control S, VERPR for V). Variance = actual value − MBEW rate × actual quantity (rate effect only).</p>
+              <p className="text-2xs text-faint">Current std rate (CMAP) = MBEW price of the component batch&apos;s valuation type ÷ price unit: STPRS when price control S, VERPR when V. Variance = actual value − CMAP rate × actual quantity (rate effect only). Sorted on material code.</p>
             </>
           )}
 

@@ -11,7 +11,10 @@ import { lastLevel, type StructNode } from '../ck/structure';
 export type Direction = 'both' | 'costlier' | 'cheaper';
 /** Which standard an order is flagged against: the MBEW price (as ZMM_PCOST), the CK13N current standard estimate, or either of them. */
 export type Basis = 'mbew' | 'ck' | 'either';
-export const BASIS_LABEL: Record<Basis, string> = { mbew: 'MBEW (as ZMM_PCOST)', ck: 'CK13N', either: 'MBEW or CK13N' };
+/** ck = "Std / pc": the latest RELEASED cost estimate (CK13N); mbew = "Current standard / pc": the CMAP, MBEW STPRS when price control S, VERPR when V */
+export const BASIS_LABEL: Record<Basis, string> = { mbew: 'Current standard (CMAP)', ck: 'Std / pc (released costing)', either: 'Released costing or CMAP' };
+/** KEKO-FEH_STA of a released cost estimate */
+export const CK_RELEASED = 'FR';
 export const DIRECTION_LABEL: Record<Direction, string> = { both: 'Both ways', costlier: 'Costlier than standard', cheaper: 'Cheaper than standard' };
 export const CAT_LABEL: Record<string, string> = { R: 'Raw material', P: 'Packing material', F: 'Perfume', W: 'WIP / bulk', O: 'Other' };
 export const PRICE_CONTROL: Record<string, string> = { S: 'Standard price (STPRS)', V: 'Moving average (VERPR)' };
@@ -23,12 +26,18 @@ export const dec = (v: string | null | undefined): Decimal | null => {
 };
 const z = (v: string | null | undefined) => dec(v) ?? ZERO;
 export const strip = (v: string) => String(v ?? '').trim().replace(/^0+(?=\d)/, '');
+/** material codes in number order when both are numbers (100006393 before 151021908), else as text */
+export const byMaterial = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true });
 
 /** A row SAP could value (it has a standard price and an actual cost). */
 export const hasStd = (r: PoVarRow): boolean => !!dec(r.StdPc) && !z(r.StdPc).isZero() && !!dec(r.ActPc) && !z(r.ActPc).isZero();
 
 /** A row SAP could compare with CK13N (an estimate was found and there is an actual cost). */
-export const hasCk = (r: PoVarRow): boolean => !!dec(r.CkPc) && !z(r.CkPc).isZero() && !!dec(r.ActPc) && !z(r.ActPc).isZero();
+/** The CK13N estimate SAP picked is a released one (status FR). SAP falls back to the newest estimate when none is released: that one is not the "Std / pc".
+ *  A row without a status (built by hand, or an SAP that does not send it) counts as released. */
+export const ckReleased = (r: Pick<PoVarRow, 'CkStatus'>): boolean => { const s = String(r.CkStatus ?? '').trim().toUpperCase(); return !s || s === CK_RELEASED; };
+/** A row SAP could compare with the latest released costing (a released estimate was found and there is an actual cost). */
+export const hasCk = (r: PoVarRow): boolean => !!dec(r.CkPc) && !z(r.CkPc).isZero() && !!dec(r.ActPc) && !z(r.ActPc).isZero() && ckReleased(r);
 
 const over = (d: Decimal, pct: number, dir: Direction) => !d.abs().lt(pct) && (dir === 'both' || (dir === 'costlier' ? d.isNegative() : d.isPositive()));
 /** Whether a row's Diff % crosses the threshold in the chosen direction, against the chosen standard. Rows without that standard never do. */
@@ -95,7 +104,8 @@ export interface Breakup {
 }
 export function breakupOf(rows: PoVarRow[]): Breakup {
   const comps = rows.filter((r) => r.Grain === 'C');
-  const sorted = [...comps].sort((a, b) => z(b.VarVal).abs().comparedTo(z(a.VarVal).abs()) || strip(a.Matnr).localeCompare(strip(b.Matnr)));
+  // sorted on material code (as asked for the cost breakup), not on the size of the variance
+  const sorted = [...comps].sort((a, b) => byMaterial(strip(a.Matnr), strip(b.Matnr)));
   const header = rows.find((r) => r.Grain === 'H') ?? null;
   return {
     header, comps: sorted, wip: rows.filter((r) => r.Grain === 'W'), messages: rows.filter((r) => r.Grain === 'M'),
@@ -210,7 +220,7 @@ export function ckCompare(comps: PoVarRow[], expIn: StdExplosion, fgQty: Decimal
       ...(clubbed?.clubs.has(k) ? { club: clubOf(clubbed.clubs.get(k)!, ckVal ?? ZERO, fgQty) } : {}),
     });
   }
-  lines.sort((x, y) => y.totVar.abs().comparedTo(x.totVar.abs()) || x.matnr.localeCompare(y.matnr));
+  lines.sort((x, y) => byMaterial(x.matnr, y.matnr)); // material code order, as the cost breakup
   const sum = (f: (l: CkCompLine) => Decimal | null) => lines.reduce((t, l) => t.plus(f(l) ?? ZERO), ZERO);
   return { lines, rateVar: sum((l) => l.rateVar), qtyVar: sum((l) => l.qtyVar), totVar: sum((l) => l.totVar), convCk: exp.convPc.times(fgQty), fgQty };
 }

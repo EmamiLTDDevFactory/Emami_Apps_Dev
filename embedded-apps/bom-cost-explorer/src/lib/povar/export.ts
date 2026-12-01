@@ -3,7 +3,7 @@
  *  sanitizeCell inside downloadWacWorkbook (formula injection guard). exceljs is loaded on demand. */
 import type { WacSheet } from '../wac/export';
 import type { PoVarRow } from './fields';
-import { CAT_LABEL, dec, strip, type Cause, type CkCompare } from './view';
+import { CAT_LABEL, byMaterial, ckReleased, dec, hasCk, strip, type Cause, type CkCompare } from './view';
 
 const n = (v: string | null | undefined, dp = 6) => { const d = dec(v ?? ''); return d ? Number(d.toFixed(dp)) : null; };
 const nd = (v: { toFixed: (dp: number) => string } | null, dp = 6) => (v ? Number(v.toFixed(dp)) : null);
@@ -22,11 +22,12 @@ export function ordersSheet(rows: PoVarRow[], flagged: (r: PoVarRow) => boolean)
       { header: 'Conversion', dp: 2, curr: 'INR', get: (i) => n(rows[i].Conv, 2) }, { header: 'Consumer scheme', dp: 2, curr: 'INR', get: (i) => n(rows[i].Cons, 2) },
       { header: 'Trade scheme', dp: 2, curr: 'INR', get: (i) => n(rows[i].Trd, 2) }, { header: 'Total cost', dp: 2, curr: 'INR', get: (i) => n(rows[i].Total, 2) },
       { header: 'Actual / pc', dp: 4, curr: 'INR', get: (i) => n(rows[i].ActPc, 4) }, { header: 'Price control', get: (i) => rows[i].Vprsv },
-      { header: 'Valuation type', get: (i) => rows[i].Bwtar }, { header: 'Standard / pc (MBEW)', dp: 4, curr: 'INR', get: (i) => n(rows[i].StdPc, 4) },
-      { header: 'Diff % (std - actual) / std', dp: 2, get: (i) => n(rows[i].DiffPct, 2) }, { header: 'Variance value (actual - std)', dp: 2, curr: 'INR', get: (i) => n(rows[i].VarVal, 2) },
-      { header: 'CK13N / pc', dp: 4, curr: 'INR', get: (i) => n(rows[i].CkPc, 4) }, { header: 'CK13N costing date', get: (i) => rows[i].CkKadky ?? '' },
-      { header: 'CK13N variant / status', get: (i) => [rows[i].CkKlvar, rows[i].CkStatus].filter(Boolean).join(' / ') },
-      { header: 'Diff % vs CK13N', dp: 2, get: (i) => n(rows[i].CkDiffPct, 2) }, { header: 'Variance vs CK13N', dp: 2, curr: 'INR', get: (i) => n(rows[i].CkVarVal, 2) },
+      { header: 'Valuation type', get: (i) => rows[i].Bwtar },
+      { header: 'Std / pc (latest released costing, CK13N)', dp: 4, curr: 'INR', get: (i) => (hasCk(rows[i]) ? n(rows[i].CkPc, 4) : null) }, { header: 'Costing date', get: (i) => rows[i].CkKadky ?? '' },
+      { header: 'Costing variant / status', get: (i) => [rows[i].CkKlvar, rows[i].CkStatus].filter(Boolean).join(' / ') + (rows[i].CkKadky && !ckReleased(rows[i]) ? ' (not released)' : '') },
+      { header: 'Diff % vs Std / pc', dp: 2, get: (i) => (hasCk(rows[i]) ? n(rows[i].CkDiffPct, 2) : null) }, { header: 'Variance vs Std / pc', dp: 2, curr: 'INR', get: (i) => (hasCk(rows[i]) ? n(rows[i].CkVarVal, 2) : null) },
+      { header: 'Current standard / pc (CMAP: MBEW)', dp: 4, curr: 'INR', get: (i) => n(rows[i].StdPc, 4) },
+      { header: 'Diff % vs current standard', dp: 2, get: (i) => n(rows[i].DiffPct, 2) }, { header: 'Variance vs current standard', dp: 2, curr: 'INR', get: (i) => n(rows[i].VarVal, 2) },
       { header: 'Flag', get: (i) => rows[i].Flag }, { header: 'Note', width: 50, get: (i) => rows[i].Msg },
     ],
   };
@@ -35,15 +36,15 @@ export function ordersSheet(rows: PoVarRow[], flagged: (r: PoVarRow) => boolean)
 export function ckSheet(cmp: Map<string, CkCompare>): WacSheet {
   const rows = [...cmp.entries()].flatMap(([aufnr, c]) => c.lines.map((l) => ({ aufnr, l, fg: c.fgQty })));
   return {
-    name: 'Components vs CK13N', count: rows.length, cols: [
+    name: 'Components vs Std pc', count: rows.length, cols: [
       { header: 'Process order', get: (i) => strip(rows[i].aufnr) }, { header: 'FG pieces', dp: 0, get: (i) => nd(rows[i].fg, 3) },
       { header: 'Component', get: (i) => rows[i].l.matnr }, { header: 'Description', width: 36, get: (i) => rows[i].l.maktx }, { header: 'Category', get: (i) => CAT_LABEL[rows[i].l.cat] ?? rows[i].l.cat },
       { header: 'Via (bulk / WIP)', get: (i) => rows[i].l.via },
       { header: 'Status', get: (i) => ({ both: '', 'ck-only': 'In CK13N, not consumed', 'actual-only': 'Consumed, not in CK13N' })[rows[i].l.status] },
       { header: 'Actual qty', dp: 3, get: (i) => nd(rows[i].l.actQty, 3) }, { header: 'Actual unit', get: (i) => rows[i].l.actUom },
       { header: 'Actual rate', dp: 4, curr: 'INR', get: (i) => nd(rows[i].l.actRate, 4) }, { header: 'Actual value', dp: 2, curr: 'INR', get: (i) => nd(rows[i].l.actVal, 2) },
-      { header: 'CK13N qty', dp: 3, get: (i) => nd(rows[i].l.ckQty, 3) }, { header: 'CK13N unit', get: (i) => rows[i].l.ckUom },
-      { header: 'CK13N rate', dp: 4, curr: 'INR', get: (i) => nd(rows[i].l.ckRate, 4) }, { header: 'CK13N value', dp: 2, curr: 'INR', get: (i) => nd(rows[i].l.ckVal, 2) },
+      { header: 'Released costing qty', dp: 3, get: (i) => nd(rows[i].l.ckQty, 3) }, { header: 'Released costing unit', get: (i) => rows[i].l.ckUom },
+      { header: 'Released costing rate', dp: 4, curr: 'INR', get: (i) => nd(rows[i].l.ckRate, 4) }, { header: 'Released costing value', dp: 2, curr: 'INR', get: (i) => nd(rows[i].l.ckVal, 2) },
       { header: 'Rate diff %', dp: 2, get: (i) => nd(rows[i].l.diffPct, 2) }, { header: 'Qty diff %', dp: 2, get: (i) => nd(rows[i].l.qtyPct, 2) },
       { header: 'Rate variance', dp: 2, curr: 'INR', get: (i) => nd(rows[i].l.rateVar, 2) }, { header: 'Qty variance', dp: 2, curr: 'INR', get: (i) => nd(rows[i].l.qtyVar, 2) },
       { header: 'Total variance', dp: 2, curr: 'INR', get: (i) => nd(rows[i].l.totVar, 2) },
@@ -55,7 +56,9 @@ export function ckSheet(cmp: Map<string, CkCompare>): WacSheet {
 }
 
 export function componentsSheet(breakups: Map<string, PoVarRow[]>): WacSheet {
-  const rows = [...breakups.entries()].flatMap(([aufnr, rs]) => rs.filter((r) => r.Grain !== 'M').map((r) => ({ aufnr, r })));
+  // each order: finished good, then WIP, then components, each on material code
+  const rank: Record<string, number> = { H: 0, W: 1, C: 2 };
+  const rows = [...breakups.entries()].flatMap(([aufnr, rs]) => rs.filter((r) => r.Grain !== 'M').sort((a, b) => (rank[a.Grain] ?? 3) - (rank[b.Grain] ?? 3) || byMaterial(strip(a.Matnr), strip(b.Matnr))).map((r) => ({ aufnr, r })));
   return {
     name: 'Components', count: rows.length, cols: [
       { header: 'Process order', get: (i) => strip(rows[i].aufnr) }, { header: 'Line', get: (i) => ({ H: 'Finished good', W: 'WIP / bulk', C: 'Component' } as Record<string, string>)[rows[i].r.Grain] ?? rows[i].r.Grain },
@@ -64,7 +67,7 @@ export function componentsSheet(breakups: Map<string, PoVarRow[]>): WacSheet {
       { header: 'Category', get: (i) => CAT_LABEL[rows[i].r.Cat] ?? rows[i].r.Cat }, { header: 'Plant', get: (i) => rows[i].r.Werks }, { header: 'Batch', get: (i) => rows[i].r.Charg },
       { header: 'Quantity', dp: 3, get: (i) => n(rows[i].r.Menge, 3) }, { header: 'Unit', get: (i) => rows[i].r.Meins },
       { header: 'Actual value', dp: 2, curr: 'INR', get: (i) => n(rows[i].r.Total, 2) }, { header: 'Actual rate', dp: 4, curr: 'INR', get: (i) => n(rows[i].r.ActPc, 4) },
-      { header: 'Price control', get: (i) => rows[i].r.Vprsv }, { header: 'Standard rate (MBEW)', dp: 4, curr: 'INR', get: (i) => n(rows[i].r.StdPc, 4) },
+      { header: 'Price control', get: (i) => rows[i].r.Vprsv }, { header: 'Current standard rate (CMAP: MBEW)', dp: 4, curr: 'INR', get: (i) => n(rows[i].r.StdPc, 4) },
       { header: 'Diff % (std - actual) / std', dp: 2, get: (i) => n(rows[i].r.DiffPct, 2) }, { header: 'Variance value (actual - std x qty)', dp: 2, curr: 'INR', get: (i) => n(rows[i].r.VarVal, 2) },
       { header: 'Variance per FG piece', dp: 4, curr: 'INR', get: (i) => n(rows[i].r.VarFgPc, 4) }, { header: 'FG quantity', dp: 3, get: (i) => n(rows[i].r.FgQty, 3) },
       { header: 'Flag', get: (i) => rows[i].r.Flag }, { header: 'Note', width: 50, get: (i) => rows[i].r.Msg },
