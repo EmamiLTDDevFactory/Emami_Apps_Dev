@@ -4,7 +4,7 @@ import Topbar from '../shared/Topbar.jsx';
 import { useDevTrackerSession } from '../shared/useDevTrackerSession.js';
 import { useNotifications } from '../shared/useNotifications.js';
 import {
-  apiWorkLogList, apiWorkLogEvents, apiWorkLogCreate, apiWorkLogUpdate, apiWorkLogAddEvent, apiWorkLogDelete, getCurrentUserEmail,
+  apiWorkLogList, apiWorkLogChanges, apiWorkLogEvents, apiWorkLogCreate, apiWorkLogUpdate, apiWorkLogAddEvent, apiWorkLogDelete, getCurrentUserEmail,
 } from '../shared/api.js';
 import { PlusIcon, DownloadIcon, SearchIcon } from '../shared/icons.jsx';
 
@@ -14,6 +14,7 @@ const STATUSES = ['Open', 'In progress', 'Blocked', 'Done', "Won't do"];
 const PRIORITIES = ['Low', 'Medium', 'High', 'Critical'];
 const ENVS = ['', 'DEV', 'PRD', 'EDS', 'NGD', 'NGQ', 'NWP', 'Local'];
 const APPS = ['Hub', 'Admin Center', 'Audit & CAPA', 'Auditee Response', 'BOM Costing Cockpit', 'Budget Rates', 'Cascade Pricing', 'CCB', 'CAPEX', 'Costing Dashboard', 'CRS Product Grouping', 'Freight', 'Gate Entry', 'IBD Provision Tracking', 'Material Docs', 'mm-mdm', 'Mediclaim', 'PO Deviation Approval', 'Rate Auction', 'SAP Agent', 'Term Policy', 'Trip Trail', 'Variance Check', 'Access Requests', 'DB Dashboard', 'Dev Tracker', 'Backend / Infra', 'Other'];
+const SAP_TYPES = ['SAP', 'Non-SAP'];
 const OPEN = { Open: 1, 'In progress': 1, Blocked: 1 };
 
 const pad = (n) => (n < 10 ? `0${n}` : `${n}`);
@@ -43,7 +44,7 @@ function csvCell(v) {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
-const emptyForm = (owner) => ({ type: 'Task', date: todayStr(), title: '', app: '', env: '', status: 'Open', priority: 'Medium', ref: '', hours: '', owner: owner || '', notes: '' });
+const emptyForm = (owner) => ({ type: 'Task', date: todayStr(), startDate: '', endDate: '', title: '', app: '', env: '', sapType: '', status: 'Open', priority: 'Medium', ref: '', hours: '', owner: owner || '', functionOwner: '', developer: '', notes: '' });
 
 export default function WorkLog() {
   const email = getCurrentUserEmail();
@@ -57,6 +58,10 @@ export default function WorkLog() {
   const [fType, setFType] = useState('');
   const [fApp, setFApp] = useState('');
   const [fStatus, setFStatus] = useState('');
+  const [fSap, setFSap] = useState('');
+  const [view, setView] = useState('entries'); // 'entries' | 'changes'
+  const [changes, setChanges] = useState(null);
+  const [changesError, setChangesError] = useState('');
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState(null);
   const [events, setEvents] = useState({});
@@ -77,6 +82,19 @@ export default function WorkLog() {
     return () => { cancelled = true; };
   }, [email, isAdmin]);
 
+  useEffect(() => {
+    if (view !== 'changes' || isAdmin !== true) return undefined;
+    let cancelled = false;
+    setChangesError('');
+    apiWorkLogChanges(email).then((d) => { if (!cancelled) setChanges(d || []); }).catch((e) => { if (!cancelled) setChangesError(e.message); });
+    return () => { cancelled = true; };
+  }, [view, email, isAdmin, rows]);
+
+  const shownChanges = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (changes || []).filter((c) => !needle || `${c.issueId || ''} ${c.title || ''} ${c.text} ${c.by || ''}`.toLowerCase().indexOf(needle) >= 0);
+  }, [changes, q]);
+
   const t = todayStr();
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -85,10 +103,11 @@ export default function WorkLog() {
       if (fType && e.type !== fType) return false;
       if (fApp && e.app !== fApp) return false;
       if (fStatus && e.status !== fStatus) return false;
-      if (needle && `${e.title} ${e.notes} ${e.ref} ${e.app} ${e.owner}`.toLowerCase().indexOf(needle) < 0) return false;
+      if (fSap && e.sapType !== fSap) return false;
+      if (needle && `${e.issueId} ${e.title} ${e.notes} ${e.ref} ${e.app} ${e.owner} ${e.functionOwner} ${e.developer}`.toLowerCase().indexOf(needle) < 0) return false;
       return true;
     });
-  }, [rows, range, fType, fApp, fStatus, q, t]);
+  }, [rows, range, fType, fApp, fStatus, fSap, q, t]);
 
   const days = useMemo(() => {
     const map = new Map();
@@ -142,7 +161,7 @@ export default function WorkLog() {
   }
 
   function exportCsv() {
-    const cols = ['date', 'type', 'app', 'env', 'title', 'status', 'priority', 'ref', 'owner', 'hours', 'notes'];
+    const cols = ['issueId', 'date', 'startDate', 'endDate', 'type', 'sapType', 'app', 'env', 'title', 'status', 'priority', 'ref', 'owner', 'functionOwner', 'developer', 'hours', 'notes'];
     const text = [cols.join(',')].concat(filtered.map((e) => cols.map((c) => csvCell(e[c])).join(','))).join('\n');
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -164,7 +183,7 @@ export default function WorkLog() {
             <h1 className="page-title">Work Log</h1>
             <p className="page-header-sub">{longDate(t)}. Daily tasks, bugs, deployments, SAP transports, incidents and decisions across Emami Apps.</p>
           </div>
-          {isAdmin && (
+          {isAdmin && view === 'entries' && (
             <div className="wl-head-actions">
               <button type="button" className="btn btn-ghost btn-sm" onClick={exportCsv} disabled={!filtered.length}><DownloadIcon size={14} /> Export CSV</button>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setForm(emptyForm(profileName || email))}><PlusIcon size={14} /> New entry</button>
@@ -172,10 +191,51 @@ export default function WorkLog() {
           )}
         </div>
 
+        {isAdmin && (
+          <div className="wl-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={view === 'entries'} className={view === 'entries' ? 'on' : ''} onClick={() => setView('entries')}>Entries</button>
+            <button type="button" role="tab" aria-selected={view === 'changes'} className={view === 'changes' ? 'on' : ''} onClick={() => setView('changes')}>Change log</button>
+          </div>
+        )}
+
         {isAdmin === false && <div className="wl-empty">The Work Log is for Dev Tracker admins. Ask an admin for access if you need it.</div>}
         {error && <div className="wl-error" role="alert">{error}</div>}
 
-        {isAdmin && (
+        {isAdmin && view === 'changes' && (
+          <>
+            <div className="wl-filters">
+              <div className="wl-search">
+                <SearchIcon size={15} />
+                <input type="text" placeholder="Search by issue id, title, change or person…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the change log" />
+              </div>
+            </div>
+            {changesError && <div className="wl-error" role="alert">{changesError}</div>}
+            {!changes && !changesError && <div className="wl-empty">Loading the change log…</div>}
+            {changes && !shownChanges.length && <div className="wl-empty">No changes recorded yet.</div>}
+            {shownChanges.length > 0 && (
+              <div className="wl-table-wrap">
+                <table className="wl-table">
+                  <thead><tr><th>When</th><th>Changed by</th><th>Issue</th><th>Change</th><th>Details</th></tr></thead>
+                  <tbody>
+                    {shownChanges.map((c) => (
+                      <tr key={c.id}>
+                        <td className="mono wl-when">{stamp(c.at)}</td>
+                        <td>{c.by || 'Someone'}</td>
+                        <td><span className="mono wl-id">{c.issueId || '—'}</span> {c.title}</td>
+                        <td><span className={`wl-pill wl-k-${c.kind}`}>{c.kind === 'change' ? (c.field ? c.text.split(':')[0] : 'Change') : c.kind === 'created' ? 'Created' : c.kind === 'deleted' ? 'Deleted' : 'Update'}</span></td>
+                        <td className="wl-change">{c.kind === 'change' && c.field && c.field !== 'notes'
+                          ? (<><span className="wl-old">{c.oldValue || '—'}</span> → <span className="wl-new">{c.newValue || '—'}</span></>)
+                          : c.text}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+
+        {isAdmin && view === 'entries' && (
           <>
             <div className="wl-filters">
               <div className="wl-search">
@@ -193,6 +253,7 @@ export default function WorkLog() {
               <select value={fType} onChange={(e) => setFType(e.target.value)} aria-label="Type"><option value="">All types</option>{TYPES.map((x) => <option key={x}>{x}</option>)}</select>
               <select value={fApp} onChange={(e) => setFApp(e.target.value)} aria-label="App"><option value="">All apps</option>{appOptions.map((x) => <option key={x}>{x}</option>)}</select>
               <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} aria-label="Status"><option value="">Any status</option>{STATUSES.map((x) => <option key={x}>{x}</option>)}</select>
+              <select value={fSap} onChange={(e) => setFSap(e.target.value)} aria-label="SAP or Non-SAP"><option value="">SAP and Non-SAP</option>{SAP_TYPES.map((x) => <option key={x}>{x}</option>)}</select>
             </div>
 
             <div className="wl-summary">
@@ -219,10 +280,11 @@ export default function WorkLog() {
                           onKeyDown={(k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); toggle(e.id); } }}>
                           <span className={`wl-pill wl-t-${cls(e.type)}`}>{e.type}</span>
                           <div className="wl-main-text">
-                            <div className="wl-title">{e.title}</div>
+                            <div className="wl-title"><span className="mono wl-id">{e.issueId}</span> {e.title}</div>
                             <div className="wl-meta">
-                              {e.app && <span>{e.app}</span>}{e.env && <span>{e.env}</span>}{e.ref && <span className="mono">{e.ref}</span>}
-                              {e.owner && <span>{e.owner}</span>}{e.hours ? <span>{e.hours} h</span> : null}
+                              {e.sapType && <span className="wl-sap">{e.sapType}</span>}{e.app && <span>{e.app}</span>}{e.env && <span>{e.env}</span>}{e.ref && <span className="mono">{e.ref}</span>}
+                              {(e.startDate || e.endDate) && <span>{e.startDate || '…'} → {e.endDate || '…'}</span>}
+                              {e.owner && <span>Owner: {e.owner}</span>}{e.functionOwner && <span>Function owner: {e.functionOwner}</span>}{e.developer && <span>Dev: {e.developer}</span>}{e.hours ? <span>{e.hours} h</span> : null}
                               {(e.priority === 'High' || e.priority === 'Critical') && <span className={`wl-p-${e.priority}`}>{e.priority}</span>}
                               {carried && <span className="wl-carry">carried from {e.date}</span>}
                             </div>
@@ -266,7 +328,10 @@ export default function WorkLog() {
             <h2>{form.id ? 'Edit entry' : 'New entry'}</h2>
             <div className="wl-grid">
               <div className="wl-field"><label htmlFor="wl-type">Type</label><select id="wl-type" value={form.type} onChange={setF('type')}>{TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
-              <div className="wl-field"><label htmlFor="wl-date">Date</label><input id="wl-date" type="date" required value={form.date} onChange={setF('date')} /></div>
+              <div className="wl-field"><label htmlFor="wl-sap">SAP / Non-SAP</label><select id="wl-sap" required value={form.sapType} onChange={setF('sapType')}><option value="" disabled>Select…</option>{SAP_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
+              <div className="wl-field"><label htmlFor="wl-date">Log date</label><input id="wl-date" type="date" required value={form.date} onChange={setF('date')} /></div>
+              <div className="wl-field"><label htmlFor="wl-start">Start date</label><input id="wl-start" type="date" value={form.startDate} max={form.endDate || undefined} onChange={setF('startDate')} /></div>
+              <div className="wl-field"><label htmlFor="wl-end">End date</label><input id="wl-end" type="date" value={form.endDate} min={form.startDate || undefined} onChange={setF('endDate')} /></div>
               <div className="wl-field wl-full"><label htmlFor="wl-title">Title</label><input id="wl-title" required maxLength={200} autoFocus value={form.title} onChange={setF('title')} placeholder="What happened or needs doing" /></div>
               <div className="wl-field"><label htmlFor="wl-app">App</label><input id="wl-app" list="wl-apps" value={form.app} onChange={setF('app')} placeholder="Pick or type an app" /><datalist id="wl-apps">{appOptions.map((x) => <option key={x} value={x} />)}</datalist></div>
               <div className="wl-field"><label htmlFor="wl-env">Environment</label><select id="wl-env" value={form.env} onChange={setF('env')}>{ENVS.map((x) => <option key={x} value={x}>{x || 'None'}</option>)}</select></div>
@@ -275,6 +340,8 @@ export default function WorkLog() {
               <div className="wl-field"><label htmlFor="wl-ref">Reference</label><input id="wl-ref" maxLength={120} value={form.ref} onChange={setF('ref')} placeholder="TR no, commit, ticket, PR" /></div>
               <div className="wl-field"><label htmlFor="wl-hours">Hours spent</label><input id="wl-hours" type="number" min="0" max="24" step="0.25" value={form.hours} onChange={setF('hours')} /></div>
               <div className="wl-field"><label htmlFor="wl-owner">Owner</label><input id="wl-owner" maxLength={60} value={form.owner} onChange={setF('owner')} /></div>
+              <div className="wl-field"><label htmlFor="wl-fowner">Function owner</label><input id="wl-fowner" maxLength={60} value={form.functionOwner} onChange={setF('functionOwner')} placeholder="Business owner of the function" /></div>
+              <div className="wl-field"><label htmlFor="wl-dev">Developer</label><input id="wl-dev" maxLength={60} value={form.developer} onChange={setF('developer')} placeholder="Who is building it" /></div>
               <div className="wl-field wl-full"><label htmlFor="wl-notes">Notes</label><textarea id="wl-notes" maxLength={5000} value={form.notes} onChange={setF('notes')} placeholder="Details, root cause, steps, links" /></div>
             </div>
             <div className="wl-actions">

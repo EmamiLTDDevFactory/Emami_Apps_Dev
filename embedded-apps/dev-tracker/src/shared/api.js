@@ -351,3 +351,6 @@ export async function apiWorkLogAddEvent(id, text, email) {
 export async function apiWorkLogDelete(id, email) {
   return json(await fetch(`${API_BASE}/work-log/${id}`, { method: 'DELETE', headers: { ...authHeaders(email) } }));
 }
+export async function apiWorkLogChanges(email) {
+  return json(await fetch(`${API_BASE}/work-log/changes`, { headers: { ...authHeaders(email) } }));
+}
