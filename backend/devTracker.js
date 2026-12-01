@@ -1547,4 +1547,7 @@ Use "answer" whenever the user is asking a question about the data (counts, comp
     }
 });
 
+// Work Log (the dev team's daily log) — own tables, own file; Dev Tracker Admin only.
+require('./devLog').register(router, { requireAdmin: requireDevTrackerAdmin });
+
 module.exports = router;
