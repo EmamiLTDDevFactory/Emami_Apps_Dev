@@ -357,29 +357,6 @@ export default function CrsLive() {
         )}
 
         <div className="card su-recent">
-          <h4>Waiting for my approval {tasks.length > 0 && <span className="su-tag">{tasks.length}</span>}</h4>
-          {tasks.length === 0 ? <p className="muted small">Nothing is waiting for you.</p> : (
-            <ul>
-              {tasks.map((t) => {
-                const r = requests.find((x) => x.transactionId === t.transactionId);
-                return (
-                  <li key={t.wiId}>
-                    <span className="mono su-recent-code">{t.transactionId.replace(/^0+/, '')}</span>
-                    <span className="su-recent-text">{r ? `${r.crsProdDesc} › ${r.prdGrpDesc} › ${r.skuGrpDesc}` : t.text}</span>
-                    <small className="muted">{t.initiator}{r ? ` · ${sapAgo(r.createdOn, r.createdAt)}` : ''}</small>
-                    {r?.flName && <small className="muted"><IconFile size={12} /> {r.flName} · {r.flType}</small>}
-                    <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8, marginTop: 6 }}>
-                      <button type="button" className="btn btn-primary btn-sm" disabled={acting === t.wiId} onClick={() => act('approve', t)}>Approve</button>
-                      <button type="button" className="btn btn-ghost btn-sm btn-danger-ghost" disabled={acting === t.wiId} onClick={() => act('reject', t)}>Reject</button>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-
-        <div className="card su-recent">
           <h4>Recent requests</h4>
           {requests.length === 0 ? <p className="muted small">No requests yet.</p> : (
             <ul>

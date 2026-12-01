@@ -51,10 +51,7 @@ export default function HierarchyCrs({ only }: { only?: Mode }) {
             <h1>{mode === 'crs' ? 'CRS Product Grouping' : 'Product Hierarchy'}</h1>
           </div>
         </div>
-        {mode === 'crs' && (<p className="muted su-lead">
-          Set up the product hierarchy and CRS grouping before you create the material. New hierarchy codes are available in the
-          {' '}<Link href="/master/material/new" className="su-link">new material request</Link> right after you submit them.
-        </p>)}
+
       </div>
 
       {!only && <div className="su-modes" role="radiogroup" aria-label="What do you want to create?">
@@ -571,7 +568,7 @@ function CrsForm({ version, mounted, onCreated }: { version: number; mounted: bo
   return (
     <div className="su-layout">
       <section className="card su-card" aria-labelledby="crs-form-title">
-        <FormBanner title="CRS Product Group Creation" sub="Choose existing CRS codes with F4 or enter new ones, then size, unit and business vertical." />
+        <FormBanner title="CRS Product Group Creation" />
         <h3 id="crs-form-title" className="sr-only">CRS grouping</h3>
         <div className="su-rows">
           {CRS_FIELDS.map((f) => (
