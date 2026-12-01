@@ -51,10 +51,10 @@ export default function HierarchyCrs({ only }: { only?: Mode }) {
             <h1>{mode === 'crs' ? 'CRS Product Grouping' : 'Product Hierarchy'}</h1>
           </div>
         </div>
-        <p className="muted su-lead">
+        {mode === 'crs' && (<p className="muted su-lead">
           Set up the product hierarchy and CRS grouping before you create the material. New hierarchy codes are available in the
           {' '}<Link href="/master/material/new" className="su-link">new material request</Link> right after you submit them.
-        </p>
+        </p>)}
       </div>
 
       {!only && <div className="su-modes" role="radiogroup" aria-label="What do you want to create?">
@@ -98,12 +98,12 @@ export default function HierarchyCrs({ only }: { only?: Mode }) {
 /* Shared: SAP-style form banner and code + description row             */
 /* ------------------------------------------------------------------ */
 
-function FormBanner({ title, sub }: { title: string; sub: string }) {
+function FormBanner({ title, sub }: { title: string; sub?: string }) {
   return (
     <div className="su-banner">
       <div>
         <h2>{title}</h2>
-        <p>{sub}</p>
+        {sub && <p>{sub}</p>}
       </div>
     </div>
   );
@@ -373,7 +373,7 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
   return (
     <div className="su-layout">
       <section className="card su-card" aria-labelledby="ph-form-title">
-        <FormBanner title="MDM Product Hierarchy Creation" sub="Choose the banner and brand, then describe the product, SKU, variant and scheme – SAP generates their codes after the final approver." />
+        <FormBanner title="MDM Product Hierarchy Creation" />
         <h3 id="ph-form-title" className="sr-only">Product hierarchy levels</h3>
         {loadErrors.length > 0 && <p className="err su-msg" role="alert">{loadErrors[0]}</p>}
         {liveError && <p className="err su-msg" role="alert" style={{ whiteSpace: 'pre-line' }}>{liveError}</p>}
@@ -451,7 +451,6 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
           </ol>
         </div>
 
-        {phLive() && <PhInbox version={version} onChanged={() => { phReset(); onCreated(); }} />}
 
         {last && (
           <div className="card su-done">
@@ -485,81 +484,6 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Live: waiting for me (approve, assign cost centre, reject, send back) */
-/* ------------------------------------------------------------------ */
-
-function PhInbox({ version, onChanged }: { version: number; onChanged: () => void }) {
-  const { notify } = useMdm();
-  const [tasks, setTasks] = useState<PhTask[]>([]);
-  const [reqs, setReqs] = useState<PhRequest[]>([]);
-  const [cost, setCost] = useState<Record<string, string>>({});
-  const [acting, setActing] = useState('');
-  const [error, setError] = useState('');
-
-  const load = () => {
-    fetchTasks().then(setTasks).catch((e: Error) => setError(e.message));
-    fetchRequests({ top: 50 }).then(setReqs).catch(() => undefined);
-  };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(load, [version]);
-
-  async function run(t: PhTask, what: 'approve' | 'cost' | 'reject' | 'back') {
-    const r = reqs.find((x) => x.transactionId === t.transactionId);
-    setActing(t.wiId); setError('');
-    try {
-      let res: PhRequest;
-      if (what === 'approve') {
-        if (!r) throw new Error('The request details are not loaded yet. Refresh and try again.');
-        res = await phApprove(t.wiId, phFieldsOf([
-          { code: r.banner, text: r.bannerDesc }, { code: r.brand, text: r.brandDesc }, { code: r.product, text: r.productDesc },
-          { code: r.sku, text: r.skuDesc }, { code: r.variant, text: r.variantDesc }, { code: r.scheme, text: r.schemeDesc }]));
-      } else if (what === 'cost') {
-        const cc = (cost[t.wiId] || '').trim().toUpperCase();
-        if (!cc) throw new Error('Enter the cost centre first.');
-        res = await phAssignCostCenter(t.wiId, cc);
-      } else res = what === 'reject' ? await phReject(t.wiId) : await phSendBack(t.wiId);
-      notify('success', res.message || 'Done');
-      load(); onChanged();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'The action failed.');
-    } finally { setActing(''); }
-  }
-
-  return (
-    <div className="card su-recent">
-      <h4>Waiting for my action {tasks.length > 0 && <span className="su-tag">{tasks.length}</span>}</h4>
-      {error && <p className="err small" role="alert" style={{ whiteSpace: 'pre-line' }}>{error}</p>}
-      {tasks.length === 0 ? <p className="muted small">Nothing is waiting for you.</p> : (
-        <ul>
-          {tasks.map((t) => {
-            const r = reqs.find((x) => x.transactionId === t.transactionId);
-            return (
-              <li key={t.wiId}>
-                <span className="mono su-recent-code">{t.transactionId.replace(/^0+/, '')}</span>
-                <span className="su-recent-text">{r ? [r.bannerDesc, r.brandDesc, r.productDesc, r.skuDesc].filter(Boolean).join(' › ') : t.text}</span>
-                <small className="muted">{t.mode === 'C' ? 'Assign cost centre' : 'Approve'} · {t.initiator}</small>
-                {t.mode === 'C' ? (
-                  <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8, marginTop: 6 }}>
-                    <input aria-label="Cost centre" placeholder="BEH0000000" maxLength={10} value={cost[t.wiId] ?? ''} style={{ width: 130 }}
-                      onChange={(e) => setCost((c) => ({ ...c, [t.wiId]: e.target.value }))} />
-                    <button type="button" className="btn btn-primary btn-sm" disabled={acting === t.wiId} onClick={() => run(t, 'cost')}>Assign</button>
-                  </span>
-                ) : (
-                  <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8, marginTop: 6 }}>
-                    <button type="button" className="btn btn-primary btn-sm" disabled={acting === t.wiId} onClick={() => run(t, 'approve')}>Approve</button>
-                    <button type="button" className="btn btn-ghost btn-sm" disabled={acting === t.wiId} onClick={() => run(t, 'back')}>Send back</button>
-                    <button type="button" className="btn btn-ghost btn-sm btn-danger-ghost" disabled={acting === t.wiId} onClick={() => run(t, 'reject')}>Reject</button>
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* CRS product grouping                                                 */
