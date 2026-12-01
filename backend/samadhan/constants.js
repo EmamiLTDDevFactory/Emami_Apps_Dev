@@ -49,7 +49,8 @@ const EDITABLE_FIELDS = [
     'rootCauseCategory', 'resolutionCode',
 ];
 // v7 Phase 3: applicationId (workspace follows), recordClass, impact, urgency.
-const PATCHABLE = ['subject', 'statusId', 'priority', 'groupId', 'agentId', 'tags', ...EDITABLE_FIELDS, 'applicationId', 'recordClass', 'impact', 'urgency', 'confidential'];
+// 7.16: item (the third classification level, under category > function).
+const PATCHABLE = ['subject', 'statusId', 'priority', 'groupId', 'agentId', 'tags', ...EDITABLE_FIELDS, 'applicationId', 'recordClass', 'impact', 'urgency', 'confidential', 'item'];
 const MAIL_ENABLED = String(env('MAIL_ENABLED', 'false') || 'false').toLowerCase() === 'true';
 const WHATSAPP = {
     enabled: String(env('WHATSAPP_ENABLED', 'false') || 'false').toLowerCase() === 'true',

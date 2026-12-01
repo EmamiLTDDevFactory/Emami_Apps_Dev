@@ -20,7 +20,7 @@ const RULES = [
     ['GET', '/contacts/search', 'ticket.view'], ['PATCH', '/me/availability', ANY], ['GET', '/meta', ANY], ['GET', '/distributors/lookup', 'ticket.view'],
     // tickets.js
     ['GET', '/tickets', 'ticket.view'], ['GET', '/tickets/counts', 'ticket.view'], ['GET', '/tickets/export', 'ticket.export'],
-    ['GET', '/tickets/export/columns', 'ticket.view'], ['POST', '/tickets', (req) => ['ticket.create', ...(req.body?.parentId ? ['ticket.child'] : [])]], ['GET', '/tickets/:id', 'ticket.view'],
+    ['GET', '/tickets/export/columns', 'ticket.view'], ['GET', '/tickets/suggest', 'ticket.create'], ['POST', '/tickets', (req) => ['ticket.create', ...(req.body?.parentId ? ['ticket.child'] : [])]], ['GET', '/tickets/:id', 'ticket.view'],
     ['PATCH', '/tickets/:id', (req) => {
         const b = req.body ?? {};
         return ['ticket.edit', ...(b.agentId !== undefined || b.groupId !== undefined ? ['ticket.assign'] : []),

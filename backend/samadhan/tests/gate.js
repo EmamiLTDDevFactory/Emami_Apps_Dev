@@ -281,6 +281,20 @@ async function e2e() {
         apiSuite('after migrate down 7.14-perf (no shared cache)', 'samadhan', 'samadhan_test', 'samadhan');
         await stopBackend(); migrate('samadhan_test', 'up', '7.14-perf'); await startBackend('samadhan_test');
         authzSuite('after migrate up 7.14-perf again', 'samadhan_test', 'samadhan');
+        // 7.15-open-set rollback: without the flags every query is the plain status join - the same suite must pass;
+        // then up again (flags back-filled on the used database) and the cockpit suite.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.15-open-set'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.15-open-set (no open working set)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.15-open-set'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.15-open-set again', 'samadhan_test', 'samadhan');
+        // 7.16-intake rollback: no Item level, no category source, the old required fields and acknowledgement - the
+        // suite must pass; then up again on the used database.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.16-intake'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.16-intake (no intake classifier columns)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.16-intake'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.16-intake again', 'samadhan_test', 'samadhan');
         }
         if (wantDb('attach')) {
         // Attachments: 7.1-attachments down and up again on a new database, then the attachment suite (empty file folder).
@@ -297,8 +311,9 @@ async function e2e() {
         // v7 Phase 3: 7.2-workspaces down and up again on a new database (seeds + backfill re-run), then the suite.
         freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
         // Newest first: 7.6 / 7.9 tables reference the workspaces and applications.
-        migrate('samadhan_test', 'down', '7.13-emami-one'); migrate('samadhan_test', 'down', '7.12-cmdb'); migrate('samadhan_test', 'down', '7.11-itsm'); migrate('samadhan_test', 'down', '7.9-integrations'); migrate('samadhan_test', 'down', '7.6-change'); migrate('samadhan_test', 'down', '7.3-generic'); migrate('samadhan_test', 'down', '7.2-workspaces');
-        migrate('samadhan_test', 'up', '7.2-workspaces'); migrate('samadhan_test', 'up', '7.3-generic'); migrate('samadhan_test', 'up', '7.6-change'); migrate('samadhan_test', 'up', '7.9-integrations'); migrate('samadhan_test', 'up', '7.11-itsm'); migrate('samadhan_test', 'up', '7.12-cmdb'); migrate('samadhan_test', 'up', '7.13-emami-one');
+        // 7.15 / 7.16 indexes use the desk columns: newest first.
+        migrate('samadhan_test', 'down', '7.16-intake'); migrate('samadhan_test', 'down', '7.15-open-set'); migrate('samadhan_test', 'down', '7.13-emami-one'); migrate('samadhan_test', 'down', '7.12-cmdb'); migrate('samadhan_test', 'down', '7.11-itsm'); migrate('samadhan_test', 'down', '7.9-integrations'); migrate('samadhan_test', 'down', '7.6-change'); migrate('samadhan_test', 'down', '7.3-generic'); migrate('samadhan_test', 'down', '7.2-workspaces');
+        migrate('samadhan_test', 'up', '7.2-workspaces'); migrate('samadhan_test', 'up', '7.3-generic'); migrate('samadhan_test', 'up', '7.6-change'); migrate('samadhan_test', 'up', '7.9-integrations'); migrate('samadhan_test', 'up', '7.11-itsm'); migrate('samadhan_test', 'up', '7.12-cmdb'); migrate('samadhan_test', 'up', '7.13-emami-one'); migrate('samadhan_test', 'up', '7.15-open-set'); migrate('samadhan_test', 'up', '7.16-intake');
         await startBackend('samadhan_test');
         run('Workspaces suite (applications, references, classification, scope)', process.execPath, [path.join(__dirname, 'workspaces.api.test.js')], {
             env: { ...SAFE_ENV, SAMADHAN_TEST_ALLOW: '1', SAMADHAN_TEST_API: `http://localhost:${API_PORT}/api/samadhan`, SAMADHAN_TEST_PG: `postgres://postgres@localhost:${PG_PORT}/samadhan_test` },
@@ -309,7 +324,10 @@ async function e2e() {
         if (wantDb('sap')) {
         // v7 Phase 4: 7.4-sap down and up again on a new database (its seed manifest removed and re-applied), then the SAP suite.
         freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        // 7.15 / 7.16 indexes use the confidential column: newest first.
+        migrate('samadhan_test', 'down', '7.16-intake'); migrate('samadhan_test', 'down', '7.15-open-set');
         migrate('samadhan_test', 'down', '7.4-sap'); migrate('samadhan_test', 'up', '7.4-sap');
+        migrate('samadhan_test', 'up', '7.15-open-set'); migrate('samadhan_test', 'up', '7.16-intake');
         await startBackend('samadhan_test');
         run('SAP suite (SAP details, external refs, masters, confidential, desk routing)', process.execPath, [path.join(__dirname, 'sap.api.test.js')], {
             env: { ...SAFE_ENV, SAMADHAN_TEST_ALLOW: '1', SAMADHAN_TEST_API: `http://localhost:${API_PORT}/api/samadhan`, SAMADHAN_TEST_PG: `postgres://postgres@localhost:${PG_PORT}/samadhan_test` },

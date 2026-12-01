@@ -1,5 +1,31 @@
 # Samadhan changelog
 
+## v7.16 — centralised service desk: intake, new navigation, self-service (2026-12-01)
+
+- **Top navigation**: the service desks as a horizontal menu (All · Secondary Sales · SAP · Infra & IT · Digital Apps ·
+  S/4 Programme); the chosen desk's sections below it (everyday screens in a row, Control and Govern as menus); the
+  person's status and preferences in the account menu. No sidebar: every screen gets the full width.
+- **"+ New" by type**: Incident, Service request, Access request, Problem, Change request (RFC), Query. The type tiles
+  now show on every desk (Secondary Sales too), with a new "A recurring problem" tile.
+- **Shorter New ticket**: requester, subject and an email *or* a phone number; app optional (Samadhan picks the desk);
+  Samadhan's suggestion as you type (desk › category › sub-category › item, % sure, Apply); desk fields under
+  "More details", group / agent / status under "Assign manually".
+- **Intake classifier** (`lib/classifier.js`, `lib/intake.js`): every ticket without a category - mail, WhatsApp,
+  portal, self-service, phone - is matched against the tickets classified before (TF-IDF, top-15 vote, all on the
+  server). At ≥ 60 % (Admin setting) it sets desk, category, sub-category, item, type and resolver group before
+  severity, priority, routing, round robin, SLA and the acknowledgement; below that the ticket waits in "Needs
+  classification". People's corrections teach it. Tested on 8,101 vendor tickets: category set for 74 % (86 % right).
+- **Third level "Item"** (Category › Sub-category › Item) on tickets, the forms and the properties panel.
+- **Acknowledgement e-mail** now states the ticket number, type, desk, category, priority, assigned team, first
+  response and target resolution times, and a status link.
+- **Fewer required fields**: Secondary Sales no longer needs region, distributor code / name, sales org, state, depot,
+  ASM, depot coordinator or L2 agent to resolve (type, category › function and RCA stay).
+- **Self-service** for end users (new Samadhan role **Requester**): four plain choices, a short form, suggested
+  answers from the knowledge base, their own tickets with status, SLA times and replies (never private notes).
+- **Open working set** (7.15): `isOpen` / `isActive` flags kept by triggers, covering partial indexes, a history
+  counter; on 3 lakh tickets the dashboard reads 1,624 pages instead of 76,338.
+- Migrations `7.15-open-set` and `7.16-intake` (both with down). Infra training data: `run.sh load-infra-training`.
+
 ## v7.14 — database load for 1000+ users (2026-11-30)
 
 - Dashboard, Overview, Breakdown and the ticket view counters are made once per data scope and shared between everyone

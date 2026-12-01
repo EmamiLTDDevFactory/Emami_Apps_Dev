@@ -125,6 +125,8 @@ export interface WorkspaceFields { fields: FieldDef[]; tree: CategoryNode[] }
 export interface CategoryNode {
   value: string;
   children: string[];
+  /** 7.16: the third level (Item) per sub-category, when the desk has one (e.g. Infra & IT). */
+  items?: Record<string, string[]>;
 }
 
 export interface Meta {
@@ -202,6 +204,10 @@ export interface TicketRow {
   tags: string[];
   category: string | null;
   function: string | null;
+  /** 7.16: third classification level; where the category came from ('manual' / 'suggested') and how sure. */
+  item?: string | null;
+  categorySource?: string | null;
+  categoryConfidence?: number | string | null;
   region: string | null;
   distributorCode: string | null;
   distributorName: string | null;

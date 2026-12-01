@@ -199,7 +199,7 @@ export interface TicketQuery {
   page?: number;
   pageSize?: number;
 }
-export const listTickets = (q: TicketQuery) => get<{ items: TicketRow[]; total: number; page: number; pageSize: number }>(`/tickets${qs({ ...q })}`);
+export const listTickets = (q: TicketQuery) => get<{ items: TicketRow[]; total: number; totalCapped?: boolean; page: number; pageSize: number }>(`/tickets${qs({ ...q })}`);
 export const getCounts = () => get<{ counts: Counts }>('/tickets/counts').then((r) => r.counts);
 export const getTicket = (id: number) => get<TicketDetail>(`/tickets/${id}`);
 export const createTicket = (body: Json) => request<{ ticket: Ticket }>('POST', '/tickets', body).then((r) => r.ticket);
@@ -465,6 +465,35 @@ export const dismissCandidate = (id: number) => request('POST', `/problem-candid
 export const duplicateHints = (q: { applicationId: number; subject?: string; tcode?: string; errorText?: string; serverName?: string }) =>
   get<{ items: DuplicateHint[] }>(`/duplicates${qs(Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])))}`).then((r) => r.items);
 export const serviceHealth = () => get<ServiceHealth & { success: boolean }>('/service-health');
+
+// ---------- Self-service (end users with the Requester role; routes/self.js) ----------
+export interface SelfTicket {
+  id: number; ref: string; subject: string; statusName: string; isResolved: boolean; isClosed: boolean; typeLabel: string; priorityLabel: string;
+  category: string | null; function: string | null; deskName: string | null; applicationName: string | null; groupName: string | null; agentName: string | null;
+  createdAt: string; updatedAt: string; firstResponseDueAt: string | null; resolutionDueAt: string | null; firstRespondedAt: string | null; resolvedAt: string | null;
+  description?: string;
+}
+export interface SelfMe { me: { name: string; email: string; role: string; isAgent: boolean }; apps: { id: number; code: string; name: string; workspaceName: string | null }[]; counts: { open: number; all: number }; helpdesk: { name: string; email?: string; phone?: string } }
+export const selfMe = () => get<SelfMe>('/self/me');
+export const selfTickets = (status: 'open' | 'closed' | '' = '') => get<{ items: SelfTicket[] }>(`/self/tickets${qs({ status: status || undefined })}`).then((r) => r.items);
+export const selfTicket = (id: number) => get<{ ticket: SelfTicket; conversation: { id: number; mine: boolean; author: string; html: string; at: string }[] }>(`/self/tickets/${id}`);
+export const selfCreate = (b: { subject: string; description: string; recordClass?: string; applicationId?: number | null; phone?: string }) =>
+  request<{ ticket: { id: number; ref: string; subject: string; typeLabel: string; priorityLabel: string; deskName: string | null; groupName: string | null; resolutionDueAt: string | null; firstResponseDueAt: string | null } }>('POST', '/self/tickets', b).then((r) => r.ticket);
+export const selfReply = (id: number, text: string) => request('POST', `/self/tickets/${id}/reply`, { text });
+export const selfSuggest = (subject: string, description = '') =>
+  get<{ suggestion: { deskName: string | null; category: string; function: string | null; typeLabel: string | null } | null }>(`/self/suggest${qs({ subject, description: description.slice(0, 500) || undefined })}`).then((r) => r.suggestion);
+export const selfArticles = (q: string) => get<{ items: { id: number; title: string; excerpt: string }[] }>(`/self/articles${qs({ q })}`).then((r) => r.items);
+
+// 7.16 intake: what the intake classifier would set for a subject / description (the same engine classifies mail).
+export interface ClassSuggestion {
+  workspaceId: number; applicationId: number; workspaceName: string | null; applicationName: string | null;
+  category: string; function: string | null; item: string | null; type: string | null; recordClass: string | null; groupId: number | null;
+  categoryConfidence: number; subConfidence: number; itemConfidence: number; confidence: number;
+}
+export const suggestClassification = (q: { subject: string; description?: string; applicationId?: number | null }) =>
+  get<{ suggestion: { best: ClassSuggestion; alternatives: ClassSuggestion[]; threshold: number; corpus: number } | null }>(
+    `/tickets/suggest${qs({ subject: q.subject, description: (q.description ?? '').slice(0, 500) || undefined, applicationId: q.applicationId ?? undefined })}`,
+  ).then((r) => r.suggestion);
 
 // ---------- v7 Phase 8: S/4HANA Programme ----------
 export const saveProgram = (ticketId: number, b: Partial<ProgramDetails>) => request<{ program: ProgramDetails }>('PUT', `/tickets/${ticketId}/program`, b).then((r) => r.program);

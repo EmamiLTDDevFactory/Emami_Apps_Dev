@@ -36,6 +36,8 @@ const router = express.Router();
 router.use(require('./routes/jobs'));
 // Requester portal and WhatsApp webhook: no hub sign-in, their own limits (routes/public.js).
 router.use(require('./routes/public'));
+// Self-service for end users (Requester role): their own tickets only, its own sign-in check (routes/self.js).
+router.use(require('./routes/self'));
 // Signed 5-minute file links and the portal upload (routes/attachments.js) - checked by their own tokens.
 router.use(require('./routes/attachments').publicRouter);
 // v7 Phase 9: inbound integrations (Cloud ALM, monitoring) - their own API key / token (routes/integrations.js).
