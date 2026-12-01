@@ -43,17 +43,6 @@ export default function HierarchyCrs({ only }: { only?: Mode }) {
 
   return (
     <div className="page">
-      <div className="page-top">
-        <div className="page-title">
-          <span className="page-icon" aria-hidden><IconTree size={22} /></span>
-          <div>
-            <span className="tcode-chip">{mode === 'crs' ? CRS_TCODE : SETUP_TCODE}</span>
-            <h1>{mode === 'crs' ? 'CRS Product Grouping' : 'Product Hierarchy'}</h1>
-          </div>
-        </div>
-
-      </div>
-
       {!only && <div className="su-modes" role="radiogroup" aria-label="What do you want to create?">
         {modes.map((m) => {
           const on = m.id === mode;
