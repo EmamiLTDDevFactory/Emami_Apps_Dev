@@ -118,3 +118,13 @@ export async function searchDirectory(q) {
   if (!res.ok || !data?.success) throw new CcbError(data?.error || 'Could not search the directory.', res.status);
   return data;
 }
+
+/** Function (department) names from Entra ID via the hub backend — backend/orgProfile.js. */
+export async function directoryFunctions() {
+  let token = null;
+  try { token = localStorage.getItem(HUB_TOKEN_STORAGE_KEY); } catch { /* storage blocked */ }
+  const res = await fetch(`${ACCESS_API_BASE}/me/directory-functions`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) throw new CcbError(data?.error || 'Could not load the functions.', res.status);
+  return data.functions || [];
+}

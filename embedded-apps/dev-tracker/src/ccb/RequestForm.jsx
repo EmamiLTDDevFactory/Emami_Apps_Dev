@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ccbApi } from './api.js';
+import { ccbApi, directoryFunctions } from './api.js';
 import { apiMasterData, getCurrentUserEmail } from '../shared/api.js';
 import { activeValues } from '../shared/masterData.js';
 import { Button, DirectoryPicker, Field, Modal } from './ui.jsx';
@@ -30,7 +30,7 @@ export default function RequestForm({ request, attachments = [], onClose, onSave
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e }));
   const cat = CATEGORY_META[form.category];
-  // Requesting functions are maintained by admins in Master Data (category 'requestingFunction').
+  // Requesting functions come from the organisation directory (Graph departments), falling back to Master Data.
   // IT SPOCs (and the person logging) are never the function's requester or the Module Lead, unless they are a Module Lead.
   const [notPickable, setNotPickable] = useState({ spocs: new Set(), leads: new Set(), me: (getCurrentUserEmail() || '').toLowerCase() });
   useEffect(() => {
@@ -46,9 +46,14 @@ export default function RequestForm({ request, attachments = [], onClose, onSave
   const [functions, setFunctions] = useState(null);
   const [areas, setAreas] = useState(null); // Dev Tracker's Area master data, grouped SAP / Non-SAP
   useEffect(() => {
+    // Functions come from the organisation directory (Microsoft Graph departments); Master Data is the fallback.
+    directoryFunctions()
+      .then((list) => (list.length ? list : Promise.reject(new Error('empty'))))
+      .catch(() => apiMasterData(getCurrentUserEmail()).then((rows) => activeValues(rows, 'requestingFunction')).catch(() => []))
+      .then(setFunctions);
     apiMasterData(getCurrentUserEmail())
-      .then((rows) => { setFunctions(activeValues(rows, 'requestingFunction')); setAreas((rows || []).filter((r) => r.category === 'area' && r.active)); })
-      .catch(() => { setFunctions([]); setAreas([]); });
+      .then((rows) => { setAreas((rows || []).filter((r) => r.category === 'area' && r.active)); })
+      .catch(() => setAreas([]));
   }, []);
   // An edited request keeps its function even if an admin has since retired that value.
   const functionOptions = functions && form.requestingFunction && !functions.includes(form.requestingFunction) ? [form.requestingFunction, ...functions] : functions || [];
@@ -110,7 +115,7 @@ export default function RequestForm({ request, attachments = [], onClose, onSave
           <Field label="Title" required wide>
             <input className="ccb-input" value={form.title} onChange={set('title')} maxLength={200} placeholder="e.g. Credit limit check on depot sales orders" />
           </Field>
-          <Field label="Requesting function" required hint={functions && !functions.length ? 'No functions set up yet — an admin adds them in Master Data › Requesting Function.' : undefined}>
+          <Field label="Requesting function" required hint={functions && !functions.length ? 'No functions found in the organisation directory.' : undefined}>
             <select className="ccb-select" value={form.requestingFunction} onChange={set('requestingFunction')} disabled={functions === null || !functionOptions.length}>
               <option value="">{functions === null ? 'Loading…' : 'Select the function'}</option>
               {functionOptions.map((f) => <option key={f} value={f}>{f}</option>)}

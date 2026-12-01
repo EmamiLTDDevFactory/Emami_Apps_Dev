@@ -197,6 +197,23 @@ router.get('/me/directory-search', async (req, res) => {
     }
 });
 
+/** Function (department) names from Entra ID, for pickers such as the Change Control Board's "Requesting function":
+ * the distinct, non-empty Graph departments of the active Emami Apps users. */
+router.get('/me/directory-functions', async (req, res) => {
+    if (!sessionEmail(req)) return res.status(401).json({ success: false, error: 'Sign in to Emami Apps first.' });
+    try {
+        const names = new Map();
+        for (const p of await getUserBase()) {
+            const d = String(p.department || '').trim();
+            if (d && !names.has(d.toLowerCase())) names.set(d.toLowerCase(), d);
+        }
+        res.json({ success: true, configured: configured(), functions: [...names.values()].sort((a, b) => a.localeCompare(b)) });
+    } catch (err) {
+        console.error('[org-profile] Function list failed:', err.message);
+        res.status(502).json({ success: false, configured: true, error: 'Could not load functions right now.' });
+    }
+});
+
 /** People page — any signed-in user can find any active Emami Apps user by name, email, title or department.
  * Basic directory data only (name, email, job title, department); max 50 per search. */
 router.get('/me/people', async (req, res) => {
