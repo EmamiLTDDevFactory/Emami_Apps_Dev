@@ -297,12 +297,13 @@ router.post('/crs/validate', handle('crs-validate', async (req) => {
 
 router.post('/crs/requests', handle('crs-initiate', async (req) => {
     const b = req.body || {};
-    // only the document's name and mime type are kept in SAP (ZMDM_CR_CREATE); its content is not sent or stored
-    if (!String(b.flName || '').trim()) throw new SapError('Attach the supporting document (flName is required).', 400);
+    // SAP stores the file in AL11 /sftproot/CRS_GRP and its name and mime type in ZMDM_CR_CREATE
+    const data = String(b.flData || '');
+    if (!String(b.flName || '').trim() || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new SapError('Attach the supporting document (flName and flData as base64).', 400);
     const body = {
         CrsProd: param(b.crsProd, 10), CrsProdDesc: param(b.crsProdDesc, 40), PrdGrp: param(b.prdGrp, 3), PrdGrpDesc: param(b.prdGrpDesc, 40),
         SkuGrp: param(b.skuGrp, 3), SkuGrpDesc: param(b.skuGrpDesc, 40), BusVert: param(b.busVert, 2), SkuSize: param(b.skuSize, 20),
-        Unit: param(b.unit, 3), Comments: param(b.comments, 255), FlName: param(b.flName, 128), FlType: param(b.flType || 'application/octet-stream', 128),
+        Unit: param(b.unit, 3), Comments: param(b.comments, 255), FlName: param(b.flName, 128), FlType: param(b.flType || 'application/octet-stream', 128), FlData: data,
     };
     return mapCrsRequest(await sapPost(req.caller, 'CrsRequestSet', body));
 }));

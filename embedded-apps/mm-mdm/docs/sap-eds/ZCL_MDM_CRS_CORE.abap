@@ -133,6 +133,8 @@ CLASS zcl_mdm_crs_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS unlock_codegen.
     CLASS-METHODS file_path
       IMPORTING iv_name        TYPE clike
+                iv_trans       TYPE clike OPTIONAL
+                iv_flat        TYPE abap_bool OPTIONAL
       RETURNING VALUE(rv_path) TYPE string.
     CLASS-METHODS recipients
       IMPORTING iv_vertical          TYPE clike
@@ -178,7 +180,19 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
                      WHEN 'EQS' THEN `/sftproot/CRS_GRP/EQS/`
                      WHEN 'EPR' THEN `/sftproot/CRS_GRP/EPR/`
                      ELSE `/sftproot/CRS_GRP/EDS/` ).
-    rv_path = |{ lv_dir }_{ iv_name }|.
+    IF iv_flat = abap_true.
+      lv_dir = `/sftproot/CRS_GRP/`.
+    ENDIF.
+    " file name only (no path parts), safe characters, prefixed with the transaction id so requests never overwrite each other
+    DATA(lv_name) = CONV string( iv_name ).
+    IF lv_name CA '/\'.
+      lv_name = substring_after( val = replace( val = lv_name sub = `\` with = `/` occ = 0 ) sub = `/` occ = -1 ).
+    ENDIF.
+    lv_name = replace( val = lv_name regex = `[^A-Za-z0-9._ -]` with = `_` occ = 0 ).
+    IF lv_name IS INITIAL OR lv_name = `.` OR lv_name = `..`.
+      lv_name = `file`.
+    ENDIF.
+    rv_path = |{ lv_dir }{ condense( CONV string( iv_trans ) ) }_{ lv_name }|.
     CONDENSE rv_path.
   ENDMETHOD.
 
@@ -513,17 +527,14 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
     DATA lv_wi TYPE swr_struct-workitemid.
     DATA lv_trans TYPE /inowits/transid.
 
-    " the pre-check (CrsValidate) carries no file; the document's name is required when the request is raised
-    IF cs_request-fl_name IS INITIAL.
+    " the pre-check (CrsValidate) carries no file; the document is required when the request is raised
+    IF cs_request-fl_name IS INITIAL OR cs_request-fl_data IS INITIAL.
       RAISE EXCEPTION TYPE zcx_mdm_ph
         EXPORTING
           it_return = VALUE #( ( type = 'E' message = 'Please upload file to proceed' field = 'FlName' ) ).
     ENDIF.
     validate( EXPORTING iv_mode = c_mode_initiate CHANGING cs_request = cs_request ).
     check_authority( iv_prod = cs_request-crs_prod iv_group = cs_request-prd_grp ).
-
-    " the document itself is not stored: FL_NAME / FL_TYPE (name and mime type) go to ZMDM_CR_CREATE with the request
-    CLEAR cs_request-fl_data.
 
     CALL FUNCTION '/INOWITS/M_TRANSID_GENERATE'
       EXPORTING
@@ -532,6 +543,22 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
       IMPORTING
         ev_trans_id = lv_trans.
     DATA(lv_trans_c) = |{ lv_trans ALPHA = OUT }|.
+
+    " the document goes to AL11 /sftproot/CRS_GRP/<system>/<trans id>_<file name>; name and mime type also go to ZMDM_CR_CREATE
+    DATA(lv_path) = file_path( iv_name = cs_request-fl_name iv_trans = lv_trans_c ).
+    OPEN DATASET lv_path FOR OUTPUT IN BINARY MODE.
+    IF sy-subrc <> 0.
+      lv_path = file_path( iv_name = cs_request-fl_name iv_trans = lv_trans_c iv_flat = abap_true ).
+      OPEN DATASET lv_path FOR OUTPUT IN BINARY MODE.
+    ENDIF.
+    IF sy-subrc <> 0.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING
+          it_return = VALUE #( ( type = 'E' message = |The attachment could not be stored on the server ({ lv_path })| ) ).
+    ENDIF.
+    TRANSFER cs_request-fl_data TO lv_path.
+    CLOSE DATASET lv_path.
+    CLEAR cs_request-fl_data.
 
     start_workflow( EXPORTING is_request = cs_request iv_trans = lv_trans
                     IMPORTING ev_wi_id = lv_wi ev_init_mail = lv_init_mail

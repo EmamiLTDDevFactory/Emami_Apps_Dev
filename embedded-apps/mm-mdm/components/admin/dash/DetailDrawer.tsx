@@ -293,7 +293,7 @@ function CrsFilled({ crs }: { crs: CrsRequest }) {
           <span aria-hidden style={{ display: 'grid', placeItems: 'center', width: 44, height: 52, borderRadius: 6, border: '1px solid currentColor', fontWeight: 700, fontSize: 11 }}>
             {mimeLabel(crs.flType)}
           </span>
-          <span><strong>{crs.flName}</strong><br /><small className="muted">{crs.flType} · only the name and type are kept in SAP, the content is not stored</small></span>
+          <span><strong>{crs.flName}</strong><br /><small className="muted">{crs.flType} · file stored in SAP AL11 (/sftproot/CRS_GRP)</small></span>
         </div>
       ) : <p className="muted">None</p>}
     </>
