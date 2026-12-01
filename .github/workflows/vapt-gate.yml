@@ -1,0 +1,39 @@
+name: VAPT gate
+
+# Runs scripts/vapt-gate.js on what each push / pull request changes (docs/VAPT_STANDARDS.md):
+# npm audit (no critical/high in production dependencies, except .vapt-allowlist.json) and the
+# hard code rules. A red X here means the change does not meet the VAPT standard. The Amplify
+# build runs the same gate and will not deploy an app that fails it.
+# To make this a merge blocker: Settings > Branches > main > Require status checks > "vapt-gate".
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  vapt-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Work out what changed
+        id: base
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "ref=${{ github.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${{ github.event.before }}" 2>/dev/null; then
+            echo "ref=${{ github.event.before }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD~1)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: VAPT gate (changed packages and files)
+        if: github.event_name != 'workflow_dispatch'
+        run: node scripts/vapt-gate.js --changed "${{ steps.base.outputs.ref }}"
+      - name: VAPT gate (whole repo, manual run)
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/vapt-gate.js --all

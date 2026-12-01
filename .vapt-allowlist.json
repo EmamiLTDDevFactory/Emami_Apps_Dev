@@ -1,0 +1,14 @@
+{
+  "_readme": "Advisories accepted by the VAPT gate (scripts/vapt-gate.js). Each entry needs: package, advisory (GHSA id as npm audit prints it), paths (package folders it applies to), reason, mitigation, approvedBy, expires (YYYY-MM-DD). Expired entries stop being accepted automatically. Keep this list short — fixing is always preferred. See docs/VAPT_STANDARDS.md.",
+  "allow": [
+    {
+      "package": "pdfjs-dist",
+      "advisory": "GHSA-wgrm-67xf-hhpq",
+      "paths": ["embedded-apps/payment-tracking", "embedded-apps/expense"],
+      "reason": "pdfjs-dist 4.x changes the PDF API these apps use for invoice attachments; migration not yet scheduled.",
+      "mitigation": "getDocument({ ..., isEvalSupported: false }) in src/lib/pdfAttachment.ts (vendor mitigation for CVE-2024-4367); enforced by the gate's pdfjs-eval-enabled rule.",
+      "approvedBy": "VAPT response Nov 2026 (Security Team informed)",
+      "expires": "2027-06-30"
+    }
+  ]
+}

@@ -10,7 +10,10 @@
   },
   "scripts": {
     "deploy:lambdas": "node scripts/deploy-lambdas.js",
-    "build:embedded": "node scripts/build-embedded-apps.js"
+    "build:embedded": "node scripts/build-embedded-apps.js",
+    "vapt": "node scripts/vapt-gate.js --all",
+    "vapt:changed": "node scripts/vapt-gate.js --changed origin/main",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "overrides": {
     "glob": "^14.0.6",

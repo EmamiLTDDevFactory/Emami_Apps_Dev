@@ -2,6 +2,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
+const { runGate } = require('./vapt-gate');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const EMBEDDED_APPS_DIR = path.join(REPO_ROOT, 'embedded-apps');
@@ -267,6 +268,15 @@ async function main() {
     // immediately followed by another app's output), since there's an await
     // in between. One call per app keeps each app's whole block atomic.
     let log = `\n=== [${app}] npm install ===\n`;
+    // VAPT gate (scripts/vapt-gate.js, docs/VAPT_STANDARDS.md): an app is only built and deployed
+    // if its dependencies (and any server/ or backend/ package inside it) have no critical/high
+    // advisory and its code passes the hard rules. Runs only for apps being rebuilt in this deploy.
+    const appRel = path.relative(REPO_ROOT, appDir);
+    const appPkgDirs = execFileSync('git', ['ls-files', '--', `${appRel}/**/package-lock.json`, `${appRel}/package-lock.json`], { cwd: REPO_ROOT, encoding: 'utf8' })
+      .split('\n').filter(Boolean).map((f) => path.dirname(f)).filter((d) => !d.split('/').includes('node_modules'));
+    if (!runGate({ dirs: appPkgDirs.length ? [...new Set(appPkgDirs)] : [appRel], label: app })) {
+      throw Object.assign(new Error(`VAPT gate failed for ${app}`), { output: `\n[${app}] VAPT gate failed - see the report above. Not building or deploying this app.\n` });
+    }
     try {
       log += await runCommand(`npm install --legacy-peer-deps --cache "${NPM_CACHE_DIR}" --no-audit --no-fund`, appDir, env);
       log += `\n=== [${app}] npm run build ===\n`;
