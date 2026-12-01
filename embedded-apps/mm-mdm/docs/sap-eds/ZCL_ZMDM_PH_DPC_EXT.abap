@@ -356,6 +356,13 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
             ASSIGNING FIELD-SYMBOL(<r>).
           APPEND crs_out( <r> ) TO lt_rq.
         ENDLOOP.
+        " the attached document's content only when asked for one request (query option zphfile=X): the preview of the T-ID
+        IF lines( lt_rq ) = 1 AND filter_value( it_filter = it_filter_select_options iv_prop = 'TransactionId' ) IS NOT INITIAL
+           AND mr_request_details IS BOUND.
+          LOOP AT mr_request_details->*-t_uri_query_parameter ASSIGNING FIELD-SYMBOL(<ls_f>) WHERE name = 'zphfile' AND value = 'X'.
+            lt_rq[ 1 ]-fldata = zcl_mdm_crs_core=>read_file( iv_trans = lt_rq[ 1 ]-transactionid iv_name = lt_rq[ 1 ]-flname ).
+          ENDLOOP.
+        ENDIF.
         IF is_paging-skip > 0.
           DELETE lt_rq TO is_paging-skip.
         ENDIF.

@@ -6,6 +6,7 @@ import { ChangeLog, Detail, STATUS_CLS, dashChangeItems, dashChanges, dashDetail
 import { CrsRequest, PhRequest, fetchCrsRequest, fetchRequest } from '@/lib/phApi';
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../../ui';
+import AttachmentPreview from '../../setup/AttachmentPreview';
 import { IconCheck, IconClock, IconRefresh, IconX } from '../../icons';
 
 const PHASE_TEXT: Record<string, string> = { done: 'done', pending: 'waiting now', rejected: 'rejected', todo: 'not reached' };
@@ -296,6 +297,7 @@ function CrsFilled({ crs }: { crs: CrsRequest }) {
           <span><strong>{crs.flName}</strong><br /><small className="muted">{crs.flType} · file stored in SAP AL11 (/sftproot/CRS_GRP)</small></span>
         </div>
       ) : <p className="muted">None</p>}
+      {crs.flName && <AttachmentPreview transId={crs.transactionId} name={crs.flName} type={crs.flType} />}
     </>
   );
 }

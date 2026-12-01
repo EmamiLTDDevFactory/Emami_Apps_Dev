@@ -81,6 +81,12 @@ CLASS zcl_mdm_crs_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
                 iv_max             TYPE i DEFAULT 100
       RETURNING VALUE(rt_requests) TYPE tt_request.
 
+    "! content of the document attached to a request, from AL11 (/sftproot/CRS_GRP); empty when the file is not there
+    CLASS-METHODS read_file
+      IMPORTING iv_trans       TYPE clike
+                iv_name        TYPE clike
+      RETURNING VALUE(rv_data) TYPE xstring.
+
     CLASS-METHODS get_inbox
       RETURNING VALUE(rt_items) TYPE tt_work_item
       RAISING   zcx_mdm_ph.
@@ -276,6 +282,26 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
         comments = <r>-comments fl_name = <r>-fl_name fl_type = <r>-fl_type
         step = COND #( WHEN <r>-approver_ind = 'X' THEN 'C' ELSE 'A' )
         initiator = <r>-ernam created_on = <r>-erdat created_at = <r>-ertim ) TO rt_requests.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD read_file.
+    DATA lv_x TYPE xstring.
+    DATA(lv_trans) = |{ iv_trans ALPHA = OUT }|.
+    DATA(lt_paths) = VALUE string_table(
+      ( file_path( iv_name = iv_name iv_trans = lv_trans ) )
+      ( file_path( iv_name = iv_name iv_trans = lv_trans iv_flat = abap_true ) )
+      ( file_path( iv_name = iv_name ) ) ).                      "files written before the transaction id prefix existed
+    LOOP AT lt_paths INTO DATA(lv_path).
+      OPEN DATASET lv_path FOR INPUT IN BINARY MODE.
+      IF sy-subrc = 0.
+        CLEAR lv_x.
+        READ DATASET lv_path INTO lv_x MAXIMUM LENGTH 4194304.
+        CLOSE DATASET lv_path.
+        rv_data = lv_x.
+        RETURN.
+      ENDIF.
     ENDLOOP.
   ENDMETHOD.
 

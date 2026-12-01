@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { CrsRequest, CrsTask, crsApprove, crsReject, fetchCrsRequest, fetchCrsTasks } from '@/lib/phApi';
 import { IconFile } from '../icons';
+import AttachmentPreview from './AttachmentPreview';
 import { ErrorState, LoadingState } from '../ui';
 
 const odataDay = (v: string | null | undefined): string => {
@@ -86,6 +87,7 @@ export default function CrsRequestView({ transId }: { transId: string }) {
           <div><dt>Comments</dt><dd>{req.comments || '-'}</dd></div>
           <div><dt>Document attached</dt><dd>{req.flName ? <><IconFile size={14} /> {req.flName} <span className="muted">· {req.flType}</span></> : <span className="muted">None</span>}</dd></div>
         </dl>
+        {req.flName && <div style={{ padding: '0 16px 16px' }}><AttachmentPreview transId={req.transactionId} name={req.flName} type={req.flType} /></div>}
       </section>
 
       <section className="card">

@@ -66,13 +66,13 @@ function identParams(caller) {
     return key && caller && caller.user ? [`zphmail=${encodeURIComponent(caller.user)}`, `zphkey=${encodeURIComponent(key)}`] : [];
 }
 
-async function sapGet(caller, set, filters = [], top = 0) {
+async function sapGet(caller, set, filters = [], top = 0, extra = []) {
     if (!base()) throw new SapError('The SAP connection for the product hierarchy is not configured on the server (MM_PH_SAP_ODATA_BASE).', 503);
     const params = [];
     if (filters.length) params.push(`$filter=${encodeURIComponent(filters.join(' and '))}`);
     if (top > 0) params.push(`$top=${top}`);
     if (env('MM_PH_SAP_CLIENT')) params.push(`sap-client=${encodeURIComponent(env('MM_PH_SAP_CLIENT'))}`);
-    params.push(...identParams(caller));
+    params.push(...identParams(caller), ...extra);
     let res;
     try {
         res = await fetch(`${base()}/${set}${params.length ? `?${params.join('&')}` : ''}`, {
@@ -284,6 +284,19 @@ router.get('/crs/requests/:id', handle('crs-request-one', async (req) => {
     const r = rows.find((x) => String(x.transactionId || '').replace(/^0+/, '') === id);
     if (!r) throw new SapError(`Request ${id} was not found or is not visible to you.`, 404);
     return r;
+}));
+
+// the attached document of a CRS request (kept in AL11 by SAP): { name, type, data (base64) } for the preview; only for a request the caller can see
+router.get('/crs/requests/:id/file', handle('crs-request-file', async (req) => {
+    const id = String(req.params.id || '').replace(/^0+/, '');
+    if (!/^\d{1,20}$/.test(id)) throw new SapError('The request number is not valid.', 400);
+    const rows = await sapGet(req.caller, 'CrsRequestSet', [`TransactionId eq ${q(id)}`], 5, ['zphfile=X']);
+    const r = rows.find((x) => String(x.TransactionId || '').replace(/^0+/, '') === id);
+    if (!r) throw new SapError(`Request ${id} was not found or is not visible to you.`, 404);
+    const data = String(r.FlData || '');
+    if (!data) throw new SapError('The document is not available on the SAP server.', 404);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new SapError('The document could not be read.', 502);
+    return { name: r.FlName, type: r.FlType, data };
 }));
 
 router.get('/crs/tasks', handle('crs-tasks', async (req) => (await sapGet(req.caller, 'CrsWorkItemSet')).map(mapCrsTask)));
