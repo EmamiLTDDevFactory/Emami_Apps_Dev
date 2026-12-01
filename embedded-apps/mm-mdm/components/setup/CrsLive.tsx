@@ -263,13 +263,7 @@ export default function CrsLive() {
 
   return (
     <div className="su-layout">
-      <section className="card su-card" aria-labelledby="crs-live-title">
-        <div className="su-banner">
-          <div>
-            <h2 id="crs-live-title">CRS Product Group Creation</h2>
-            <p>Pick existing CRS codes with F4, or leave a code blank and describe a new one – SAP gives it a number when the request is approved.</p>
-          </div>
-        </div>
+      <section className="card su-card" aria-label="CRS product group creation">
         {loadError && <p className="err su-msg" role="alert">{loadError}</p>}
         {formError && <p className="err su-msg" role="alert" style={{ whiteSpace: 'pre-line' }}>{formError}</p>}
 
