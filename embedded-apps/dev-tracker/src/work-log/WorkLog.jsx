@@ -65,7 +65,8 @@ export default function WorkLog() {
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState(null);
   const [events, setEvents] = useState({});
-  const [updText, setUpdText] = useState('');
+  const [remark, setRemark] = useState({ text: '', hours: '', env: '', ref: '', priority: 'Medium' });
+  const [hiddenDays, setHiddenDays] = useState({}); // `${entryId}|${date}` -> true when that day is collapsed
   const [form, setForm] = useState(null); // null = closed, else { id?, ...fields }
   const [saving, setSaving] = useState(false);
   const [confirmDel, setConfirmDel] = useState(null);
@@ -125,12 +126,15 @@ export default function WorkLog() {
   const appOptions = useMemo(() => Array.from(new Set([...APPS, ...rows.map((r) => r.app).filter(Boolean)])).sort(), [rows]);
 
   function patchRow(saved) { setRows((rs) => (rs.some((r) => r.id === saved.id) ? rs.map((r) => (r.id === saved.id ? saved : r)) : [saved, ...rs])); }
+  function setRemarkFor(entry) {
+    setRemark({ text: '', hours: '', env: entry ? entry.env : '', ref: entry ? entry.ref : '', priority: entry ? entry.priority : 'Medium' });
+  }
   async function loadEvents(id) {
     try { const ev = await apiWorkLogEvents(id, email); setEvents((m) => ({ ...m, [id]: ev })); } catch { /* history is secondary */ }
   }
   function toggle(id) {
     if (openId === id) { setOpenId(null); return; }
-    setOpenId(id); setUpdText(''); setConfirmDel(null); loadEvents(id);
+    setOpenId(id); setRemarkFor(rows.find((r) => r.id === id)); setConfirmDel(null); loadEvents(id);
   }
 
   async function submitForm(ev) {
@@ -151,9 +155,9 @@ export default function WorkLog() {
     } catch (e) { setError(e.message); }
   }
   async function addUpdate(entry) {
-    const text = updText.trim();
-    if (!text) return;
-    try { await apiWorkLogAddEvent(entry.id, text, email); setUpdText(''); loadEvents(entry.id); } catch (e) { setError(e.message); }
+    if (!remark.text.trim()) return;
+    setError('');
+    try { await apiWorkLogAddEvent(entry.id, { ...remark, text: remark.text.trim() }, email); setRemarkFor(entry); loadEvents(entry.id); } catch (e) { setError(e.message); }
   }
   async function remove(entry) {
     if (confirmDel !== entry.id) { setConfirmDel(entry.id); return; }
@@ -222,7 +226,7 @@ export default function WorkLog() {
                         <td className="mono wl-when">{stamp(c.at)}</td>
                         <td>{c.by || 'Someone'}</td>
                         <td><span className="mono wl-id">{c.issueId || '—'}</span> {c.title}</td>
-                        <td><span className={`wl-pill wl-k-${c.kind}`}>{c.kind === 'change' ? (c.field ? c.text.split(':')[0] : 'Change') : c.kind === 'created' ? 'Created' : c.kind === 'deleted' ? 'Deleted' : 'Update'}</span></td>
+                        <td><span className={`wl-pill wl-k-${c.kind}`}>{c.kind === 'change' ? (c.field ? c.text.split(':')[0] : 'Change') : c.kind === 'created' ? 'Created' : c.kind === 'deleted' ? 'Deleted' : 'Remark'}</span></td>
                         <td className="wl-change">{c.kind === 'change' && c.field && c.field !== 'notes'
                           ? (<><span className="wl-old">{c.oldValue || '—'}</span> → <span className="wl-new">{c.newValue || '—'}</span></>)
                           : c.text}</td>
@@ -300,16 +304,68 @@ export default function WorkLog() {
                               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForm({ ...emptyForm(), ...e, hours: e.hours == null ? '' : e.hours })}>Edit</button>
                               <button type="button" className="btn btn-ghost btn-sm wl-danger" onClick={() => remove(e)}>{confirmDel === e.id ? 'Click again to delete' : 'Delete'}</button>
                             </div>
-                            <div className="wl-hist">
-                              {(events[e.id] || []).slice().reverse().map((x) => (
-                                <div key={x.id}><span className="mono wl-when">{stamp(x.at)}</span><span>{x.text}{x.by ? <span className="wl-none"> ({x.by})</span> : null}</span></div>
-                              ))}
-                            </div>
-                            <div className="wl-add">
-                              <input type="text" placeholder="Add a work-log update" maxLength={500} value={updText} aria-label="Work-log update"
-                                onChange={(ev) => setUpdText(ev.target.value)} onKeyDown={(k) => { if (k.key === 'Enter') { k.preventDefault(); addUpdate(e); } }} />
-                              <button type="button" className="btn btn-ghost btn-sm" onClick={() => addUpdate(e)}>Add</button>
-                            </div>
+                            {(() => {
+                              const evs = events[e.id] || [];
+                              const remarks = evs.filter((x) => x.kind === 'update').sort((a, b) => (a.at < b.at ? 1 : -1));
+                              const byDay = new Map();
+                              remarks.forEach((x) => { const d = ymd(new Date(x.at)); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(x); });
+                              const total = remarks.reduce((sum, x) => sum + (x.hours || 0), 0);
+                              const history = evs.filter((x) => x.kind !== 'update').slice().reverse();
+                              return (
+                                <>
+                                  <div className="wl-rem-head"><h3>Remarks log <span className="mono wl-id">{e.issueId}</span></h3>
+                                    <span className="wl-none">{remarks.length} {remarks.length === 1 ? 'remark' : 'remarks'}{total ? `, ${Math.round(total * 100) / 100} h` : ''}</span></div>
+                                  {!remarks.length && <p className="wl-none">No remarks yet. Each remark is stamped with the date and time when you save it.</p>}
+                                  {Array.from(byDay.entries()).map(([day, list]) => {
+                                    const key = `${e.id}|${day}`, hidden = !!hiddenDays[key];
+                                    const dh = list.reduce((sum, x) => sum + (x.hours || 0), 0);
+                                    return (
+                                      <div className="wl-rem-day" key={day}>
+                                        <button type="button" className="wl-rem-day-h" aria-expanded={!hidden} onClick={() => setHiddenDays((m) => ({ ...m, [key]: !m[key] }))}>
+                                          <span>{hidden ? '▸' : '▾'} {longDate(day)}</span>
+                                          <span className="wl-none">{list.length} {list.length === 1 ? 'remark' : 'remarks'}{dh ? `, ${Math.round(dh * 100) / 100} h` : ''}</span>
+                                        </button>
+                                        {!hidden && list.map((x) => (
+                                          <div className="wl-rem" key={x.id}>
+                                            <div className="wl-rem-meta">
+                                              <span className="mono wl-when">{new Date(x.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</span>
+                                              {x.by && <span>{x.by}</span>}
+                                              {x.sapType && <span className="wl-sap">{x.sapType}</span>}
+                                              {x.app && <span>{x.app}</span>}
+                                              {x.env && <span>{x.env}</span>}
+                                              {x.priority && <span>{x.priority}</span>}
+                                              {x.ref && <span className="mono">{x.ref}</span>}
+                                              {x.hours ? <span>{x.hours} h</span> : null}
+                                            </div>
+                                            <div className="wl-rem-text">{x.text}</div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    );
+                                  })}
+                                  <div className="wl-rem-form">
+                                    <textarea placeholder="Add a remark. The date and time are recorded automatically." maxLength={1200} value={remark.text} aria-label="Remark"
+                                      onChange={(ev) => setRemark((r) => ({ ...r, text: ev.target.value }))} />
+                                    <div className="wl-rem-fields">
+                                      <div className="wl-field"><label htmlFor={`rh-${e.id}`}>Hours spent</label><input id={`rh-${e.id}`} type="number" min="0" max="24" step="0.25" value={remark.hours} onChange={(ev) => setRemark((r) => ({ ...r, hours: ev.target.value }))} /></div>
+                                      <div className="wl-field"><label htmlFor={`re-${e.id}`}>Environment</label><select id={`re-${e.id}`} value={remark.env} onChange={(ev) => setRemark((r) => ({ ...r, env: ev.target.value }))}>{ENVS.map((x) => <option key={x} value={x}>{x || 'None'}</option>)}</select></div>
+                                      <div className="wl-field"><label htmlFor={`rp-${e.id}`}>Priority</label><select id={`rp-${e.id}`} value={remark.priority} onChange={(ev) => setRemark((r) => ({ ...r, priority: ev.target.value }))}>{PRIORITIES.map((x) => <option key={x}>{x}</option>)}</select></div>
+                                      <div className="wl-field"><label htmlFor={`rr-${e.id}`}>Reference</label><input id={`rr-${e.id}`} maxLength={120} value={remark.ref} onChange={(ev) => setRemark((r) => ({ ...r, ref: ev.target.value }))} /></div>
+                                    </div>
+                                    <div className="wl-actions"><span className="wl-none">{e.sapType || 'SAP / Non-SAP not set'} · {e.app || 'No app'}</span><button type="button" className="btn btn-primary btn-sm" onClick={() => addUpdate(e)} disabled={!remark.text.trim()}>Add remark</button></div>
+                                  </div>
+                                  {history.length > 0 && (
+                                    <details className="wl-hist-wrap"><summary>Change history ({history.length})</summary>
+                                      <div className="wl-hist">
+                                        {history.map((x) => (
+                                          <div key={x.id}><span className="mono wl-when">{stamp(x.at)}</span><span>{x.text}{x.by ? <span className="wl-none"> ({x.by})</span> : null}</span></div>
+                                        ))}
+                                      </div>
+                                    </details>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                         )}
                       </div>

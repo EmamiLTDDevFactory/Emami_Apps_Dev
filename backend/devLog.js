@@ -70,6 +70,10 @@ async function initSchema() {
     await pool.query('ALTER TABLE dev_tracker.work_log_events ADD COLUMN IF NOT EXISTS new_value text');
     await pool.query('ALTER TABLE dev_tracker.work_log_events ADD COLUMN IF NOT EXISTS issue_no integer');
     await pool.query('ALTER TABLE dev_tracker.work_log_events ADD COLUMN IF NOT EXISTS title text');
+    // A remark (kind 'update') carries what was true when it was written, so the date-wise log reads as a diary.
+    for (const col of ['hours numeric(5,2)', 'env text', 'ref text', 'priority text', 'sap_type text', 'app text']) {
+        await pool.query(`ALTER TABLE dev_tracker.work_log_events ADD COLUMN IF NOT EXISTS ${col}`);
+    }
     await pool.query(`UPDATE dev_tracker.work_log_events e SET issue_no = w.issue_no, title = w.title
                       FROM dev_tracker.work_log w WHERE w.id = e.entry_id AND e.issue_no IS NULL`);
     await pool.query('CREATE INDEX IF NOT EXISTS work_log_events_entry_idx ON dev_tracker.work_log_events (entry_id, at)');
@@ -115,18 +119,22 @@ function clean(body, creating) {
     return { value: v };
 }
 
-async function addEvent(client, entry, kind, text, email, change) {
+async function addEvent(client, entry, kind, text, email, change, remark) {
+    // `at` is stamped by the database (DEFAULT now()), never taken from the client.
     await client.query(
-        `INSERT INTO dev_tracker.work_log_events (id, entry_id, issue_no, title, kind, text, by_email, field, old_value, new_value)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO dev_tracker.work_log_events (id, entry_id, issue_no, title, kind, text, by_email, field, old_value, new_value,
+            hours, env, ref, priority, sap_type, app)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
         [crypto.randomUUID(), entry.id, entry.issueNo, entry.title, kind, text.slice(0, 1200), email || null,
-            change ? change.field : null, change ? change.oldValue : null, change ? change.newValue : null]
+            change ? change.field : null, change ? change.oldValue : null, change ? change.newValue : null,
+            remark ? remark.hours : null, remark ? remark.env : null, remark ? remark.ref : null, remark ? remark.priority : null,
+            remark ? remark.sapType : null, remark ? remark.app : null]
     );
 }
 
 const shown = (x) => (x == null || x === '' ? '' : String(x));
 const EVENT_SELECT = `SELECT e.id, e.at, e.kind, e.text, e.field, e.old_value AS "oldValue", e.new_value AS "newValue",
-    e.entry_id AS "entryId", CASE WHEN e.issue_no IS NULL THEN NULL ELSE 'WL-' || lpad(e.issue_no::text, 4, '0') END AS "issueId", e.title,
+    e.hours::float AS hours, e.env, e.ref, e.priority, e.sap_type AS "sapType", e.app, e.entry_id AS "entryId", CASE WHEN e.issue_no IS NULL THEN NULL ELSE 'WL-' || lpad(e.issue_no::text, 4, '0') END AS "issueId", e.title,
     COALESCE(u.name, e.by_email) AS "by"
     FROM dev_tracker.work_log_events e LEFT JOIN emami_apps.users u ON u.email = e.by_email`;
 
@@ -229,12 +237,25 @@ function register(router, { requireAdmin }) {
     });
 
     router.post('/work-log/:id/events', requireAdmin, async (req, res) => {
-        const text = String((req.body && req.body.text) || '').trim();
-        if (!text) return res.status(400).json({ error: 'Update text is required.' });
+        const b = req.body || {};
+        const text = String(b.text || '').trim().slice(0, 1200);
+        if (!text) return res.status(400).json({ error: 'Remark text is required.' });
         try {
             const found = await pool.query(`${SELECT} WHERE id = $1`, [req.params.id]);
             if (!found.rows.length) return res.status(404).json({ error: 'Entry not found' });
-            await addEvent(pool, found.rows[0], 'update', text, req.verifiedEmail);
+            const entry = found.rows[0];
+            // Environment, priority and reference default to the entry's own; SAP / Non-SAP and App are always the entry's.
+            const env = b.env == null ? entry.env : String(b.env).trim();
+            const priority = b.priority == null || b.priority === '' ? entry.priority : String(b.priority).trim();
+            if (!ENVS.includes(env)) return res.status(400).json({ error: 'Unknown environment.' });
+            if (!PRIORITIES.includes(priority)) return res.status(400).json({ error: 'Unknown priority.' });
+            let hours = null;
+            if (b.hours !== '' && b.hours != null) {
+                hours = Number(b.hours);
+                if (!Number.isFinite(hours) || hours < 0 || hours > 24) return res.status(400).json({ error: 'Hours must be between 0 and 24.' });
+            }
+            const ref = b.ref == null ? entry.ref : String(b.ref).trim().slice(0, 120);
+            await addEvent(pool, entry, 'update', text, req.verifiedEmail, null, { hours, env, ref, priority, sapType: entry.sapType, app: entry.app });
             await pool.query('UPDATE dev_tracker.work_log SET updated_at = now() WHERE id = $1', [req.params.id]);
             res.status(201).json({ ok: true });
         } catch (err) {

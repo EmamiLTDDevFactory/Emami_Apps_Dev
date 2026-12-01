@@ -345,8 +345,8 @@ export async function apiWorkLogCreate(fields, email) {
 export async function apiWorkLogUpdate(id, fields, email) {
   return json(await fetch(`${API_BASE}/work-log/${id}`, { method: 'PUT', headers: jsonHeaders(email), body: JSON.stringify(fields) }));
 }
-export async function apiWorkLogAddEvent(id, text, email) {
-  return json(await fetch(`${API_BASE}/work-log/${id}/events`, { method: 'POST', headers: jsonHeaders(email), body: JSON.stringify({ text }) }));
+export async function apiWorkLogAddEvent(id, remark, email) {
+  return json(await fetch(`${API_BASE}/work-log/${id}/events`, { method: 'POST', headers: jsonHeaders(email), body: JSON.stringify(remark) }));
 }
 export async function apiWorkLogDelete(id, email) {
   return json(await fetch(`${API_BASE}/work-log/${id}`, { method: 'DELETE', headers: { ...authHeaders(email) } }));
