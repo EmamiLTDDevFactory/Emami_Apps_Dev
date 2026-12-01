@@ -42,9 +42,6 @@ export default function DashboardScreen() {
     if (applied.transId) q.transId = applied.transId;
     if (applied.user) q.user = applied.user;
     if (applied.status === 'inprogress') q.statusGroup = 'inprogress'; else if (applied.status) q.status = applied.status;
-    if (applied.mtype) q.mtype = applied.mtype;
-    if (applied.plant) q.plant = applied.plant;
-    if (applied.genField2) q.genField2 = applied.genField2;
     if (applied.objValue) q.objValue = applied.objValue;
     if (applied.text) q.text = applied.text;
     if (applied.duplicate) q.duplicate = applied.duplicate;
@@ -119,9 +116,6 @@ export default function DashboardScreen() {
               <option value="inprogress">In progress (01+02+04)</option>
             </select>
           </label>
-          <label>Material type<input value={form.mtype} onChange={(e) => setF('mtype', e.target.value)} placeholder="e.g. FERT" /></label>
-          <label>Plant<input value={form.plant} onChange={(e) => setF('plant', e.target.value)} placeholder="e.g. UN13" /></label>
-          <label>Routing field 2<input value={form.genField2} onChange={(e) => setF('genField2', e.target.value)} placeholder="GEN_FIELD2" /></label>
           <label>SAP code<input value={form.objValue} onChange={(e) => setF('objValue', e.target.value)} placeholder="Material number" /></label>
           <label>Description<input value={form.text} onChange={(e) => setF('text', e.target.value)} placeholder="Contains…" /></label>
           <label>Duplicate

@@ -356,21 +356,6 @@ export default function CrsLive() {
           </div>
         )}
 
-        <div className="card su-recent">
-          <h4>Recent requests</h4>
-          {requests.length === 0 ? <p className="muted small">No requests yet.</p> : (
-            <ul>
-              {requests.slice(0, 8).map((r) => (
-                <li key={r.transactionId}>
-                  <span className="mono su-recent-code">{r.transactionId.replace(/^0+/, '')}</span>
-                  <span className="su-recent-text">{r.crsProdDesc} › {r.prdGrpDesc} › {r.skuGrpDesc}</span>
-                  {r.flName && <small className="muted"><IconFile size={12} /> {r.flName} · {r.flType}</small>}
-                  <small className="muted">{r.step === 'C' ? `Created ${r.crsProd}/${r.prdGrp}/${r.skuGrp}` : 'Waiting for approval'} · {r.initiator} · {sapAgo(r.createdOn, r.createdAt)}</small>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
       </aside>
     </div>
   );
