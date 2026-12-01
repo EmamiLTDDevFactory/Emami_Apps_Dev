@@ -223,6 +223,29 @@ router.get('/me/directory-search', async (req, res) => {
     }
 });
 
+/** Distinct departments across the whole organisation (Entra ID), cached; reaches functions (e.g. Sales) whose
+ * people are not Emami Apps users. Paged, enabled accounts with a mailbox only. */
+let orgDepts = { at: 0, names: [] };
+async function orgDepartments() {
+    if (!configured()) return [];
+    if (Date.now() - orgDepts.at < 6 * 60 * 60 * 1000) return orgDepts.names;
+    const names = new Map();
+    let url = 'https://graph.microsoft.com/v1.0/users?' + new URLSearchParams({ $select: 'department,mail,accountEnabled', $top: '999' });
+    const token = await graphToken();
+    for (let page = 0; url && page < 30; page++) {
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(`Graph ${res.status} ${data?.error?.code || ''}`.trim());
+        for (const u of data.value || []) {
+            const d = String(u.department || '').trim();
+            if (d && u.mail && u.accountEnabled !== false && !names.has(d.toLowerCase())) names.set(d.toLowerCase(), d);
+        }
+        url = data['@odata.nextLink'] || null;
+    }
+    orgDepts = { at: Date.now(), names: [...names.values()] };
+    return orgDepts.names;
+}
+
 /** Function (department) names from Entra ID, for pickers such as the Change Control Board's "Requesting function":
  * the distinct, non-empty Graph departments of the active Emami Apps users. */
 router.get('/me/directory-functions', async (req, res) => {
@@ -232,6 +255,11 @@ router.get('/me/directory-functions', async (req, res) => {
         for (const p of await getUserBase()) {
             const d = String(p.department || '').trim();
             if (d && !names.has(d.toLowerCase())) names.set(d.toLowerCase(), d);
+        }
+        try {
+            for (const d of await orgDepartments()) if (!names.has(d.toLowerCase())) names.set(d.toLowerCase(), d);
+        } catch (err) {
+            console.error('[org-profile] Organisation departments failed:', err.message);
         }
         res.json({ success: true, configured: configured(), functions: [...names.values()].sort((a, b) => a.localeCompare(b)) });
     } catch (err) {
