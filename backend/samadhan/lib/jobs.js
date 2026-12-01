@@ -13,14 +13,17 @@ const { setting, updateRow } = require('./util');
 
 async function runSlaChecks(now = new Date()) {
     const lead = Number((await setting('sla.reminderMinutes')) ?? 30) * MIN;
-    // Only tickets that are due within the reminder lead time or already late and not yet flagged - not every open
-    // ticket - are loaded, so the check stays cheap however large the queue grows.
+    // Only tickets with something to do are loaded: a reminder that is due (not sent, due within the lead time, not yet
+    // late) or a breach not yet flagged - exactly the four cases below. (Earlier, a late ticket whose reminder was never
+    // sent - it was already late - matched every run and was reloaded every 5 minutes for nothing.)
     const { rows } = await pool.query(
         `SELECT t.id FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"
          WHERE NOT s."pausesSla" AND NOT t.spam AND t."deletedAt" IS NULL AND (
-               (t."firstRespondedAt" IS NULL AND t."firstResponseDueAt" <= $1 AND (NOT t."frReminded" OR NOT t."frViolated"))
-            OR (t."resolvedAt" IS NULL AND t."resolutionDueAt" <= $1 AND (NOT t."resReminded" OR NOT t."resViolated")))`,
-        [new Date(now.getTime() + lead)],
+               (t."firstRespondedAt" IS NULL AND ((NOT t."frReminded" AND t."firstResponseDueAt" > $1 AND t."firstResponseDueAt" <= $2)
+                                                  OR (NOT t."frViolated" AND t."firstResponseDueAt" < $1)))
+            OR (t."resolvedAt" IS NULL AND ((NOT t."resReminded" AND t."resolutionDueAt" > $1 AND t."resolutionDueAt" <= $2)
+                                            OR (NOT t."resViolated" AND t."resolutionDueAt" < $1))))`,
+        [now, new Date(now.getTime() + lead)],
     );
     for (const { id } of rows) {
         const t = await loadTicket(id);
