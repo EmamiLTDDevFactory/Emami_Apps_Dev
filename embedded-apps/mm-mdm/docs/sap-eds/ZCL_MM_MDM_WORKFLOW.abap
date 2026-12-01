@@ -254,8 +254,14 @@ CLASS ZCL_MM_MDM_WORKFLOW IMPLEMENTATION.
     check( lt_msg ).
     CLEAR lt_msg.
 
-    "3. Complete the initiator step, which passes the request to the first reviewer
-    "   (to confirm in a debug run: the old SUBMIT completes the work item returned by the start)
+    "3. Complete the initiator step only when the workflow has one. /INOWITS/CL_WF=>MAT_START answers ev_is_next_lvl = 'X'
+    "   when the maintained levels of the request have no initiator level (type I): the work item of the first
+    "   reviewer (L1) then already exists and must wait for its own agent. Completing the returned work item in that case
+    "   would approve L1 as the technical user and send the request straight on to L2.
+    IF lv_nxt = 'X'.
+      ms_mail-next_level = lv_nxt.
+      RETURN.
+    ENDIF.
     /inowits/cl_wf=>complete(
       EXPORTING iv_workitem_id = lv_wid iv_workitem_text = lv_text
       IMPORTING ev_initiator_mail_id = ms_mail-initiator_mail et_mail_id = ms_mail-mail_ids ev_is_next_lvl = lv_nxt
