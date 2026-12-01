@@ -55,6 +55,7 @@
     "decode-uri-component": "^0.5.1",
     "minimatch": "^11.0.9",
     "expo-router": "$expo-router",
-    "expo-linking": "$expo-linking"
+    "expo-linking": "$expo-linking",
+    "cross-spawn": "^7.1.2"
   }
 }
