@@ -2044,3 +2044,5 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .tdx-panel .dd-factions { height: 30px; align-items: center; justify-content: flex-start; }
 .tdx-panel .dd-factions .btn { height: 30px; }
 @media (max-width: 640px) { .dd-filters.tdx-panel { margin: 0 14px 12px; grid-template-columns: 1fr 1fr; } }
+
+.banner-icon { display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; background: var(--accent-soft, #eef1fb); color: var(--accent, #3157e8); border: 1px solid var(--accent-line, #c7d0f5); }

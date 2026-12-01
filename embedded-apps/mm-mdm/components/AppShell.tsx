@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { FormEvent, ReactNode, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { CRS_PATH, CRS_TCODE, DOMAINS, SETUP_PATH, SETUP_TCODE, resolveTcode } from '@/lib/tcodes';
-import { DOMAIN_ICONS, IconChart, IconCheck, IconClock, IconHome, IconLayers, IconMenu, IconTree } from './icons';
+import { DOMAIN_ICONS, IconChart, IconCheck, IconClock, IconGrid, IconHome, IconLayers, IconMenu, IconTree } from './icons';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
@@ -42,6 +42,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const domainHit = DOMAINS.find((d) => pathname.startsWith(`/master/${d.id}`));
   const pageTitle = adminHit ? adminHit.label : pathname.startsWith(CRS_PATH) ? 'CRS Product Grouping' : pathname.startsWith(SETUP_PATH) ? 'Product Hierarchy' : domainHit ? domainHit.label : 'Master Data';
   const pageSub = adminHit ? `Administration · ${adminHit.tcode}` : pathname.startsWith(CRS_PATH) ? CRS_TCODE : pathname.startsWith(SETUP_PATH) ? SETUP_TCODE : domainHit ? domainHit.tcode : 'Governance portal';
+  const PageIcon = adminHit ? adminHit.Icon : pathname.startsWith(CRS_PATH) ? IconGrid : pathname.startsWith(SETUP_PATH) ? IconTree : domainHit ? (DOMAIN_ICONS[domainHit.id] ?? IconHome) : IconHome;
   const initials = user.name.split(' ').filter(Boolean).map((p) => p[0]).join('').slice(0, 3) || '?';
   const role = sessionState === 'loading' ? 'Signing in…' : sessionState === 'error' ? 'Not connected' : user.department || user.roles.join(', ') || 'Signed in';
 
@@ -119,6 +120,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <div aria-hidden className="banner-line" />
           <div className="banner">
             <button className="nav-toggle" onClick={() => setNavOpen((o) => !o)} aria-label="Toggle navigation" aria-expanded={navOpen}><IconMenu /></button>
+            <span className="banner-icon" aria-hidden><PageIcon size={20} /></span>
             <div className="banner-title">
               <h1>{pageTitle}</h1>
               <p>{pageSub}</p>
