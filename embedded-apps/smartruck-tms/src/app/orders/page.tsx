@@ -7,6 +7,7 @@ import { Card, Field, KV, Modal, PageHead, RowMenu, StatusPill, Table, Pill, fmt
 import ShipmentDetail from '../../components/ShipmentDetail';
 import { Search } from 'lucide-react';
 import type { Order } from '../../lib/types';
+import { ewbState } from '../../lib/eway';
 
 import Combobox from '../../components/Combobox';
 import { carrierLabel, carrierLabelOf, carrierOptions, filterOptions } from '../../lib/labels';
@@ -70,6 +71,11 @@ export default function Orders() {
         <div><div className="mb-2 text-sm font-extrabold">Stops</div><div className="grid gap-2 md:grid-cols-2">{vo.stops.map((s, i) => <div key={i} className="rounded-xl bg-cream p-3 text-sm"><b>{s.type === 'P' ? 'Pickup' : 'Delivery'} {vo.stops.slice(0, i + 1).filter((x) => x.type === s.type).length}</b> — {loc(s.locId)?.city}, {loc(s.locId)?.state}<div className="hint">Scheduled {fmtDT(s.at)}</div></div>)}</div></div>
         <div><div className="mb-2 text-sm font-extrabold">Shipments ({shipsOf(vo).length})</div>{shipsOf(vo).length === 0 ? <p className="hint">No shipments yet — allocate a carrier{vo.mode === 'BID' ? ' or award the bid' : ''}.</p> :
           <Table rows={shipsOf(vo)} rowKey={(s) => s.sin} onRow={(s) => setShip(s.sin)} cols={[{ h: 'SIN', r: (s) => <b>{s.sin}</b> }, { h: 'Status', r: (s) => <StatusPill s={s.status} /> }, { h: 'Carrier', r: (s) => t.db.carriers.find((c) => c.id === s.carrierId)?.shortName }, { h: 'Vehicle', r: (s) => s.vehicleNo }, { h: 'Freight', r: (s) => inr(s.freight), align: 'right' }]} />}</div>
+        {(() => { const rows = shipsOf(vo).flatMap((sh) => (sh.invoices ?? []).map((i) => ({ i, sh }))); return (
+          <div><div className="mb-2 text-sm font-extrabold">Invoices &amp; e-way bills ({rows.length}){shipsOf(vo)[0]?.indentId ? <span className="hint font-semibold"> · from indent {shipsOf(vo)[0].indentId}{shipsOf(vo)[0].indentItem ? `-${shipsOf(vo)[0].indentItem}` : ''}</span> : null}</div>
+            {rows.length === 0 ? <p className="hint">No invoice attached yet. The depot puts the billing invoice on the vehicle (Shipments → trip → Invoices); its e-way bill is read from SAP and is mandatory.</p> :
+              <Table rows={rows} rowKey={(r) => `${r.sh.sin}-${r.i.no}`} cols={[{ h: 'Billing doc', r: (r) => <b>{r.i.no}</b> }, { h: 'Trip / vehicle', r: (r) => `${r.sh.sin} · ${r.sh.vehicleNo}` }, { h: 'Customer', r: (r) => r.i.customer }, { h: 'Cases', r: (r) => r.i.cases, align: 'right' }, { h: 'Value', r: (r) => inr(r.i.value), align: 'right' },
+                { h: 'E-way bill', r: (r) => <b>{r.i.ewbNo || '—'}</b> }, { h: 'Status', r: (r) => { const e = ewbState(r.i, t.now); return <Pill tone={e.tone}>{e.text}</Pill>; } }]} />}</div>); })()}
         {vo.remarks.length > 0 && <div><div className="mb-1 text-sm font-extrabold">Remarks</div><ul className="list-disc space-y-1 pl-5 text-sm">{vo.remarks.map((r, i) => <li key={i}>{r}</li>)}</ul></div>}
       </div></Modal>)}
 

@@ -19,7 +19,7 @@ CLASS zcl_ztms_mpc IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD get_last_modified.
-    CONSTANTS lc_gen_date_time TYPE timestamp VALUE '20261129230000'.
+    CONSTANTS lc_gen_date_time TYPE timestamp VALUE '20261201120000'.
     rv_last_modified = super->get_last_modified( ).
     IF rv_last_modified < lc_gen_date_time.
       rv_last_modified = lc_gen_date_time.
@@ -467,6 +467,27 @@ CLASS zcl_ztms_mpc IMPLEMENTATION.
     lo_property = lo_entity_type->create_property( iv_property_name = 'InstaVehicle' iv_abap_fieldname = 'INSTAVEHICLE' ).
     lo_property->set_type_edm_string( ).
     lo_property->set_maxlength( iv_max_length = 15 ).
+    lo_property = lo_entity_type->create_property( iv_property_name = 'EwbNo' iv_abap_fieldname = 'EWBNO' ).
+    lo_property->set_type_edm_string( ).
+    lo_property->set_maxlength( iv_max_length = 20 ).
+    lo_property = lo_entity_type->create_property( iv_property_name = 'EwbDate' iv_abap_fieldname = 'EWBDATE' ).
+    lo_property->set_type_edm_datetime( ).
+    lo_property->/iwbep/if_mgw_odata_annotatabl~create_annotation( iv_annotation_namespace = /iwbep/if_mgw_med_odata_types=>gc_sap_namespace )->add( iv_key = 'display-format' iv_value = 'Date' ).
+    lo_property = lo_entity_type->create_property( iv_property_name = 'EwbValid' iv_abap_fieldname = 'EWBVALID' ).
+    lo_property->set_type_edm_datetime( ).
+    lo_property->/iwbep/if_mgw_odata_annotatabl~create_annotation( iv_annotation_namespace = /iwbep/if_mgw_med_odata_types=>gc_sap_namespace )->add( iv_key = 'display-format' iv_value = 'Date' ).
+    lo_property = lo_entity_type->create_property( iv_property_name = 'EwbValidTime' iv_abap_fieldname = 'EWBVALIDTIME' ).
+    lo_property->set_type_edm_string( ).
+    lo_property->set_maxlength( iv_max_length = 6 ).
+    lo_property = lo_entity_type->create_property( iv_property_name = 'EwbStatus' iv_abap_fieldname = 'EWBSTATUS' ).
+    lo_property->set_type_edm_string( ).
+    lo_property->set_maxlength( iv_max_length = 1 ).
+    lo_property = lo_entity_type->create_property( iv_property_name = 'EwbVehicle' iv_abap_fieldname = 'EWBVEHICLE' ).
+    lo_property->set_type_edm_string( ).
+    lo_property->set_maxlength( iv_max_length = 20 ).
+    lo_property = lo_entity_type->create_property( iv_property_name = 'EwbMsg' iv_abap_fieldname = 'EWBMSG' ).
+    lo_property->set_type_edm_string( ).
+    lo_property->set_maxlength( iv_max_length = 120 ).
     lo_property = lo_entity_type->create_property( iv_property_name = 'Message' iv_abap_fieldname = 'MESSAGE' ).
     lo_property->set_type_edm_string( ).
     lo_property->set_maxlength( iv_max_length = 255 ).

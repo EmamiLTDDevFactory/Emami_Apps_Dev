@@ -92,7 +92,10 @@ const map = {
     // ZSMART_VEH replacement: billing document on a trip vehicle (figures as ZSMART_VEH), Trip Trail / Instavans vehicle holding it
     tripInvoice: (r) => ({ no: str(r.Vbeln), delivery: str(r.Vbelv), plant: str(r.Werks), date: sapDate(r.Fkdat), customer: str(r.Kunnr), customerName: str(r.Name1), cancelled: isX(r.Cancelled),
         cases: Number(r.Cases) || 0, value: Number(r.Value) || 0, currency: str(r.Waers) || 'INR', grossKg: Number(r.GrossKg) || 0, netKg: Number(r.NetKg) || 0,
-        ttSin: str(r.TtSin), ttVehicle: str(r.TtVehicle), instaSin: str(r.InstaSin), instaVehicle: str(r.InstaVehicle), message: str(r.Message) }),
+        ttSin: str(r.TtSin), ttVehicle: str(r.TtVehicle), instaSin: str(r.InstaSin), instaVehicle: str(r.InstaVehicle),
+        // e-way bill from ZEWAY_BILL_LOG: number, date, valid until (date + time), status (A active, C cancelled), vehicle on the bill, SAP's message
+        ewbNo: str(r.EwbNo), ewbDate: sapDate(r.EwbDate), ewbValid: sapDate(r.EwbValid), ewbValidTime: str(r.EwbValidTime), ewbStatus: str(r.EwbStatus), ewbVehicle: str(r.EwbVehicle), ewbMsg: str(r.EwbMsg),
+        message: str(r.Message) }),
     tripVehicleBody: (v) => ({ Sin: v.sin, ShipmentId: v.shipmentId || '', Werks: v.plant, VehicleNo: String(v.vehicleNo || '').toUpperCase().slice(0, 15), Delivery: v.delivery || '', VehExit: v.exit ? 'E' : '',
         Invoices: (v.invoices || []).join(','), Count: '', Target: '', Ok: '', Message: '' }),
     parallel: (r) => ({ no: str(r.Vbeln), plant: str(r.Werks), ttSin: str(r.TtSin), ttVehicle: str(r.TtVehicle), ttOn: sapDate(r.TtOn), instaSin: str(r.InstaSin), instaVehicle: str(r.InstaVehicle), instaOn: sapDate(r.InstaOn), status: str(r.Status) }),

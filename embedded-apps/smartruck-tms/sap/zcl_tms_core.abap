@@ -492,6 +492,14 @@ CLASS zcl_tms_core IMPLEMENTATION.
     ENDIF.
     rs_inv-fkdat = ls_k-fkdat. rs_inv-kunnr = ls_k-kunag. rs_inv-waers = ls_k-waerk.
     rs_inv-cancelled = COND #( WHEN ls_k-fksto IS NOT INITIAL THEN 'X' ).
+    " e-way bill of this invoice (ZEWAY_BILL_LOG, key DOC_NUMBER = billing document). Status A = active, C = cancelled; the caller decides what is acceptable.
+    DATA lv_ewb_time TYPE tims.
+    SELECT SINGLE eway_bill_no, eway_bill_date, ewb_valid_date, ewb_valid_time, ewb_status, vehicle_no, ewb_error
+      FROM zeway_bill_log INTO ( @rs_inv-ewbno, @rs_inv-ewbdate, @rs_inv-ewbvalid, @lv_ewb_time, @rs_inv-ewbstatus, @rs_inv-ewbvehicle, @rs_inv-ewbmsg )
+      WHERE doc_number = @iv_vbeln.
+    IF sy-subrc = 0.
+      rs_inv-ewbvalidtime = lv_ewb_time.
+    ENDIF.
     SELECT SINGLE name1 FROM kna1 INTO @rs_inv-name1 WHERE kunnr = @ls_k-kunag.
     SELECT posnr, matnr, fkimg, vrkme, netwr, mwsbp, brgew, ntgew, gewei, werks FROM vbrp INTO TABLE @DATA(lt_p) WHERE vbeln = @iv_vbeln.
     IF lt_p IS INITIAL.

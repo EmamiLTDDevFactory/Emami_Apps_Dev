@@ -1,5 +1,6 @@
 'use client';
 
+import { ewbState } from '../lib/eway';
 import React, { useState } from 'react';
 import { useTms } from '../lib/store';
 import { openFile } from '../lib/liveApi';
@@ -73,7 +74,7 @@ export default function TripPanel({ s }: { s: Shipment }) {
         <Card title="Deliveries and ECC shipment">
           {s.deliveries?.length ? <div className="mb-3 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left text-xs text-inkSoft"><th className="py-1">Delivery</th><th>Ship-to</th><th>Cartons</th><th>Weight kg</th><th>Volume m³</th><th>Source</th><th>E-invoice / E-way</th></tr></thead><tbody>
             {s.deliveries.map((d) => <tr key={d.no} className="border-t border-border/60"><td className="py-1 font-bold">{d.no}</td><td>{d.shipTo}</td><td>{d.cartons}</td><td>{d.weightKg}</td><td>{d.volumeM3}</td><td><Pill tone={d.source === 'sap' ? 'green' : 'amber'}>{d.source}</Pill></td><td className="hint">{d.irn ? 'IRN ✓' : '—'} {d.ewbNo ? `· EWB ${d.ewbNo}${d.ewbValid ? ` till ${d.ewbValid}` : ''}` : ''}</td></tr>)}</tbody></table></div> : <p className="hint mb-3">No deliveries linked yet.</p>}
-          <div className="grid gap-2 md:grid-cols-4">
+          <div className="grid gap-2 md:grid-cols-5">
             <input className="input md:col-span-2" placeholder="Delivery numbers, comma separated" value={dl} onChange={(e) => setDl(e.target.value)} />
             {sapSim && <><input className="input" placeholder="Cartons (each)" value={man.cartons} onChange={(e) => setMan({ ...man, cartons: e.target.value })} /><input className="input" placeholder="Weight kg (each)" value={man.weightKg} onChange={(e) => setMan({ ...man, weightKg: e.target.value })} /><input className="input" placeholder="Volume m³ (each)" value={man.volumeM3} onChange={(e) => setMan({ ...man, volumeM3: e.target.value })} /></>}
             <Btn kind="btn-ghost" onClick={() => { const nos = dl.split(/[\s,]+/).filter(Boolean); void go({ type: 'linkDeliveries', sin: s.sin, deliveries: nos, manual: sapSim ? nos.map((no) => ({ no, shipTo: '', cartons: Number(man.cartons), weightKg: Number(man.weightKg), volumeM3: Number(man.volumeM3) })) : undefined }, 'Deliveries linked'); }}>Link deliveries</Btn>
@@ -88,24 +89,26 @@ export default function TripPanel({ s }: { s: Shipment }) {
 
       {staff && s.status !== 'Cancelled' && s.vehicleNo && s.vehicleNo !== '—' && (
         <Card title="Invoices on this vehicle" right={s.sapVehicle ? <Pill tone={s.sapVehicle.ok ? (s.sapVehicle.simulated ? 'amber' : 'green') : 'red'}>{s.sapVehicle.ok ? (s.sapVehicle.simulated ? 'SAP simulated' : `In SAP · ${fmtDT(s.sapVehicle.at)}`) : 'Not in SAP yet'}</Pill> : null}>
-          <p className="hint mb-2">Replaces the Instavans step (ZSMART_VEH). During the parallel run Trip Trail keeps its own SAP record; the Instavans vehicle is shown only to compare.</p>
+          <p className="hint mb-2">Replaces the Instavans step (ZSMART_VEH). During the parallel run Trip Trail keeps its own SAP record; the Instavans vehicle is shown only to compare. <b>The e-way bill is mandatory</b>: it is read from SAP (ZEWAY_BILL_LOG) for each invoice, an invoice without an active e-way bill cannot be put on the vehicle, and the vehicle cannot depart without it.</p>
           {s.sapVehicle && !s.sapVehicle.ok && <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-red">{s.sapVehicle.message}<Btn kind="btn-ghost" onClick={() => void go({ type: 'syncTripVehicle', sin: s.sin }, 'Sent to SAP')}>Retry</Btn></div>}
-          {s.invoices?.length ? <div className="mb-3 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left text-xs text-inkSoft"><th className="py-1">Billing doc</th><th>Date</th><th>Customer</th><th>Cases</th><th>Value</th><th>Gross / net kg</th><th>Instavans vehicle</th><th /></tr></thead><tbody>
+          {s.invoices?.length ? <div className="mb-3 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left text-xs text-inkSoft"><th className="py-1">Billing doc</th><th>Date</th><th>Customer</th><th>Cases</th><th>Value</th><th>Gross / net kg</th><th>E-way bill (SAP)</th><th>Instavans vehicle</th><th /></tr></thead><tbody>
             {s.invoices.map((i) => <tr key={i.no} className="border-t border-border/60"><td className="py-1 font-bold">{i.no}</td><td>{i.date}</td><td>{i.customer}</td><td>{i.cases}</td><td>{inr(i.value)}</td><td>{i.grossKg} / {i.netKg}</td>
+              <td>{(() => { const e = ewbState(i, t.now); return <div><b>{i.ewbNo || '—'}</b> <Pill tone={e.tone}>{e.text}</Pill>{i.ewbVehicle && !same(i.ewbVehicle, s.vehicleNo) ? <div className="text-[11px] text-amber">Bill is on vehicle {i.ewbVehicle}</div> : null}</div>; })()}</td>
               <td>{i.instavans ? <span>{i.instavans.vehicle} <Pill tone={same(i.instavans.vehicle, s.vehicleNo) ? 'green' : 'amber'}>{same(i.instavans.vehicle, s.vehicleNo) ? 'same' : 'different'}</Pill></span> : <span className="hint">—</span>}</td>
               <td>{!closed && <button className="btn-ghost !py-0.5 text-xs" disabled={busy} onClick={() => { if (confirm(`Remove ${i.no} from this vehicle?`)) void saveInv(invNos.filter((n) => n !== i.no), `${i.no} removed`); }}>Remove</button>}</td></tr>)}
-            <tr className="border-t border-border font-bold"><td className="py-1">Total</td><td /><td /><td>{Math.round(s.invoices.reduce((a, i) => a + i.cases, 0) * 100) / 100}</td><td>{inr(s.invoices.reduce((a, i) => a + i.value, 0))}</td><td>{Math.round(s.invoices.reduce((a, i) => a + i.grossKg, 0) * 10) / 10} / {Math.round(s.invoices.reduce((a, i) => a + i.netKg, 0) * 10) / 10}</td><td /><td /></tr>
+            <tr className="border-t border-border font-bold"><td className="py-1">Total</td><td /><td /><td>{Math.round(s.invoices.reduce((a, i) => a + i.cases, 0) * 100) / 100}</td><td>{inr(s.invoices.reduce((a, i) => a + i.value, 0))}</td><td>{Math.round(s.invoices.reduce((a, i) => a + i.grossKg, 0) * 10) / 10} / {Math.round(s.invoices.reduce((a, i) => a + i.netKg, 0) * 10) / 10}</td><td /><td /><td /></tr>
           </tbody></table></div> : <p className="mb-3 text-sm text-inkSoft">No invoices on this vehicle yet.</p>}
           {!closed && <div className="grid gap-2 md:grid-cols-4">
             <input className="input md:col-span-2" placeholder="Billing document numbers, comma separated" value={bill} onChange={(e) => setBill(e.target.value)} />
             <Btn onClick={() => { const add = bill.split(/[\s,]+/).filter(Boolean); void saveInv([...invNos, ...add], 'Invoices saved').then((r) => { if (r) setBill(''); }); }} disabled={!bill.trim()}>Add invoices</Btn>
+            <Btn kind="btn-ghost" disabled={!s.invoices?.length || busy} onClick={() => void go({ type: 'refreshTripEway', sin: s.sin }, 'E-way bills refreshed from SAP')}>Refresh e-way bills</Btn>
             <Btn kind="btn-ghost" disabled={!s.deliveries?.length} onClick={async () => { setBusy(true); try { const r = await t.cmd<{ rows: NonNullable<typeof found> }>({ type: 'findTripInvoices', sin: s.sin }); if (r) setFound(r.rows); } finally { setBusy(false); } }}>Find from deliveries</Btn>
           </div>}
           {found && <div className="mt-3 rounded-lg border border-border p-2 text-sm">
             {found.length === 0 ? <p className="hint">The linked deliveries are not billed yet.</p> : <>
               {found.map((f) => <div key={f.no} className="flex flex-wrap items-center gap-2 py-0.5"><b>{f.no.replace(/^0+/, '')}</b><span className="hint">delivery {f.delivery?.replace(/^0+/, '')} · {f.cases} cases · {inr(f.value)}</span>
-                {f.message ? <Pill tone="red">{f.message}</Pill> : f.ttSin ? <Pill tone="amber">on {f.ttVehicle}</Pill> : invNos.includes(f.no.replace(/^0+/, '')) ? <Pill tone="green">on this vehicle</Pill> : null}</div>)}
-              <div className="mt-2 flex gap-2"><Btn onClick={() => { const add = found.filter((f) => !f.message && !f.ttSin).map((f) => f.no.replace(/^0+/, '')); void saveInv([...new Set([...invNos, ...add])], 'Invoices saved').then((r) => { if (r) setFound(null); }); }} disabled={!found.some((f) => !f.message && !f.ttSin && !invNos.includes(f.no.replace(/^0+/, '')))}>Add these to the vehicle</Btn><Btn kind="btn-ghost" onClick={() => setFound(null)}>Close</Btn></div></>}
+                {f.message ? <Pill tone="red">{f.message}</Pill> : !ewbState(f, t.now).ok ? <Pill tone="red">{ewbState(f, t.now).text === 'No e-way bill' ? 'No e-way bill yet - generate it first' : `E-way bill ${ewbState(f, t.now).text.toLowerCase()}`}</Pill> : f.ttSin ? <Pill tone="amber">on {f.ttVehicle}</Pill> : invNos.includes(f.no.replace(/^0+/, '')) ? <Pill tone="green">on this vehicle</Pill> : null}</div>)}
+              <div className="mt-2 flex gap-2"><Btn onClick={() => { const add = found.filter((f) => !f.message && !f.ttSin && ewbState(f, t.now).ok).map((f) => f.no.replace(/^0+/, '')); void saveInv([...new Set([...invNos, ...add])], 'Invoices saved').then((r) => { if (r) setFound(null); }); }} disabled={!found.some((f) => !f.message && !f.ttSin && ewbState(f, t.now).ok && !invNos.includes(f.no.replace(/^0+/, '')))}>Add these to the vehicle</Btn><Btn kind="btn-ghost" onClick={() => setFound(null)}>Close</Btn></div></>}
           </div>}
         </Card>
       )}

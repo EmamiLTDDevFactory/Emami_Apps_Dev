@@ -32,6 +32,24 @@ function checkFile(f) {
     return { size: buf.length, mime, name };
 }
 
+/** E-way bill of a billing document as SAP holds it (ZEWAY_BILL_LOG): usable = has a number, not cancelled / rejected, not expired. */
+const ewbUntilMs = (x) => (x.ewbValid ? Date.parse(`${x.ewbValid}T${String(x.ewbValidTime || '235959').replace(/(\d\d)(\d\d)(\d\d)/, '$1:$2:$3')}+05:30`) : 0);
+function ewbProblem(x, nowMs) {
+    if (!x.ewbNo) return 'has no e-way bill in SAP (ZEWAY_BILL_LOG) yet - generate the e-way bill first';
+    if (['C', 'X', 'R'].includes(String(x.ewbStatus || '').toUpperCase())) return `e-way bill ${x.ewbNo} is not active (${String(x.ewbStatus).toUpperCase() === 'C' ? 'cancelled' : 'rejected'})`;
+    const until = ewbUntilMs(x);
+    if (until && until < nowMs) return `e-way bill ${x.ewbNo} expired on ${x.ewbValid}`;
+    return '';
+}
+const ewbFields = (x) => ({ ewbNo: x.ewbNo || '', ewbDate: x.ewbDate || '', ewbValid: x.ewbValid || '', ewbValidTime: x.ewbValidTime || '', ewbStatus: x.ewbStatus || '', ewbVehicle: x.ewbVehicle || '' });
+/** The trip carries the e-way bill of its invoices: first number, earliest expiry (the existing expiry sweep warns before it runs out). */
+function syncTripEway(s) {
+    const inv = (s.invoices || []).filter((i) => i.ewbNo);
+    s.ewayNo = inv.length ? inv.map((i) => i.ewbNo).join(', ').slice(0, 60) : s.ewayNo;
+    const ends = inv.map(ewbUntilMs).filter(Boolean);
+    if (ends.length) { const min = Math.min(...ends); const iso = new Date(min).toISOString(); if (s.ewayExpiry !== iso) { s.ewayExpiry = iso; delete s.ewayWarned; } }
+}
+
 function build(k, outward) {
     const { fail, need, can, inScope, isVendor, str, num, iso, id, log, notify, sees, shipOf, locOf, km, project, completeOrderIfDone, ingestPing } = k;
     /** SAP key of a trip vehicle in ZTMS_TRIP_* (and in ZINSTA_* after cutover): never the same shape as an Instavans SIN (AVQ.../BLU...). */
@@ -233,20 +251,44 @@ function build(k, outward) {
             if (nos.length) {
                 const r = await deps.sap.tripInvoices({ billing: nos, plant });
                 if (r.simulated) fail('SAP is not connected, so billing documents cannot be checked.', 503);
+                const noEwb = [];
                 for (const no of nos) {
                     const x = r.rows.find((y) => y.no.replace(/^0+/, '') === no) || fail(`Billing document ${no} was not found in SAP.`, 404);
                     if (x.message) fail(x.message, 409);
                     if (x.ttSin && x.ttSin !== sapSinOf(s)) fail(`Billing document ${no} is already on Trip Trail vehicle ${x.ttVehicle} (${x.ttSin}).`, 409);
-                    rows.push({ no, plant: x.plant, date: x.date, customer: x.customerName || x.customer, cases: x.cases, value: x.value, currency: x.currency, grossKg: x.grossKg, netKg: x.netKg,
+                    const pr = ewbProblem(x, now); if (pr) noEwb.push(`${no} ${pr}`);
+                    rows.push({ no, plant: x.plant, date: x.date, customer: x.customerName || x.customer, cases: x.cases, value: x.value, currency: x.currency, grossKg: x.grossKg, netKg: x.netKg, ...ewbFields(x),
                         ...(x.instaSin ? { instavans: { sin: x.instaSin, vehicle: x.instaVehicle } } : {}) });
                 }
+                // the e-way bill number is mandatory: the invoice goes on the vehicle (and against its order) only with an active, unexpired e-way bill from ZEWAY_BILL_LOG
+                if (noEwb.length) fail(`The e-way bill is mandatory. ${noEwb.join('; ')}.`, 409);
             }
             const before = (s.invoices || []).map((i) => i.no);
             s.invoices = rows;
             s.invoicePlant = rows[0] ? rows[0].plant : plant;
-            log(s, now, u.name, `Invoices on vehicle: ${nos.length ? nos.join(', ') : 'none'}${before.length ? ` (was ${before.join(', ')})` : ''}`);
+            syncTripEway(s);
+            log(s, now, u.name, `Invoices on vehicle: ${nos.length ? rows.map((i) => `${i.no} (E-way ${i.ewbNo})`).join(', ') : 'none'}${before.length ? ` (was ${before.join(', ')})` : ''}`);
             const sap = await pushVehicle(s, deps, now);
             return { count: rows.length, sap };
+        },
+
+        /** Re-read the e-way bills of the invoices on the vehicle from SAP (ZEWAY_BILL_LOG): picks up a bill generated later, a vehicle update, an extension or a cancellation. */
+        async refreshTripEway(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin);
+            if (isVendor(u)) fail('Only the depot or HO can do this.', 403);
+            const inv = s.invoices || [];
+            if (!inv.length) fail('There are no invoices on this vehicle.', 409);
+            const r = await deps.sap.tripInvoices({ billing: inv.map((i) => i.no), plant: s.invoicePlant || inv[0].plant || '' });
+            if (r.simulated) fail('SAP is not connected, so the e-way bills cannot be read.', 503);
+            const problems = [];
+            for (const i of inv) {
+                const x = r.rows.find((y) => y.no.replace(/^0+/, '') === i.no); if (x) Object.assign(i, ewbFields(x));
+                const pr = ewbProblem(i, now); if (pr) problems.push({ no: i.no, problem: pr });
+            }
+            syncTripEway(s);
+            log(s, now, u.name, `E-way bills refreshed from SAP${problems.length ? `: ${problems.map((p) => `${p.no} ${p.problem}`).join('; ')}` : ''}`);
+            return { count: inv.length, problems };
         },
 
         /** Re-send the trip vehicle to SAP (after SAP was unreachable). */
@@ -380,6 +422,13 @@ function build(k, outward) {
             if (s.status !== 'Assigned') fail('Only a trip with an assigned vehicle can depart.', 409);
             if (!s.loading) fail('Do the loading check before departure.', 409);
             if (!['NotNeeded', 'Approved'].includes(s.loading.approval)) fail(`The loading check is ${s.loading.approval.toLowerCase()}; departure is blocked.`, 409);
+            // an indent trip leaves only with its invoice(s) on the vehicle, each with an active e-way bill (TMS_EWAY_AT_DEPARTURE=off lifts this)
+            if (s.indentId && process.env.TMS_EWAY_AT_DEPARTURE !== 'off') {
+                const invs = s.invoices || [];
+                if (!invs.length) fail('Put the billing invoice(s) on this vehicle first. The e-way bill number is mandatory before departure.', 409);
+                const bad = invs.map((i) => ({ no: i.no, p: ewbProblem(i, now) })).filter((x) => x.p);
+                if (bad.length) fail(`The e-way bill is mandatory before departure. ${bad.map((x) => `${x.no} ${x.p}`).join('; ')}.`, 409);
+            }
             const lr = str(c.lrNo, 20).toUpperCase();
             if (!/^[A-Z0-9][A-Z0-9\-/]{2,19}$/.test(lr)) fail('Enter a valid LR number (3-20 letters, digits, - or /).');
             if (db.shipments.some((x) => x.sin !== s.sin && x.carrierId === s.carrierId && x.status !== 'Cancelled' && String(x.lr).toUpperCase() === lr)) fail(`LR ${lr} is already used by this vendor.`, 409);

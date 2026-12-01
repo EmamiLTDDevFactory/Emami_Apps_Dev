@@ -44,6 +44,9 @@ ENT = [
   ('Kunnr','kunnr',S,10,False,'c'),('Name1','name1',S,35,False,'c'),('Cancelled','cancelled',S,1,False,'c'),
   ('Cases','cases',D,13,False,'p'),('Value','value',D,13,False,'p'),('Waers','waers',S,5,False,'c'),('GrossKg','grosskg',D,13,False,'p'),('NetKg','netkg',D,13,False,'p'),
   ('TtSin','ttsin',S,50,False,'c'),('TtVehicle','ttvehicle',S,15,False,'c'),('InstaSin','instasin',S,50,False,'c'),('InstaVehicle','instavehicle',S,15,False,'c'),
+  # e-way bill of the invoice from ZEWAY_BILL_LOG (key DOC_NUMBER = billing document): number, date, valid until, status (A active, C cancelled), vehicle on the bill, SAP's message
+  ('EwbNo','ewbno',S,20,False,'c'),('EwbDate','ewbdate',DT,0,False,'d'),('EwbValid','ewbvalid',DT,0,False,'d'),('EwbValidTime','ewbvalidtime',S,6,False,'c'),('EwbStatus','ewbstatus',S,1,False,'c'),
+  ('EwbVehicle','ewbvehicle',S,20,False,'c'),('EwbMsg','ewbmsg',S,120,False,'c'),
   ('Message','message',S,255,False,'c')]),
  # Create-only, idempotent: Invoices = the vehicle's COMPLETE current list (comma separated); SAP adds, refreshes and flags removed ones (LOEKZ).
  # Writes ZTMS_TRIP_VEH / ZTMS_TRIP_INV; ZINSTA_VEHICLE_H/I only when TVARVC ZTMS_INSTA_WRITE = 'X' (cutover, off during the parallel run).
