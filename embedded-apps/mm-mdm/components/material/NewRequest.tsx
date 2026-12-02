@@ -111,10 +111,12 @@ export default function NewRequest() {
     setErrors((e) => { const { [k]: _gone, ...rest } = e; return rest; });
   }
 
-  const required = KEY_FIELDS.filter((f) => f.required);
+  // Product hierarchy is mandatory only for FERT
+  const isReq = (k: FieldKey) => !!KEY_FIELD_BY_KEY[k]?.required || (k === 'prodHierarchy' && data.materialType === 'FERT');
+  const required = KEY_FIELDS.filter((f) => isReq(f.key));
   const missing = (k: FieldKey) => !data[k]?.trim();
   const complete = required.every((f) => !missing(f.key));
-  const fieldMsg = (k: FieldKey) => errors[k] ?? (tried && KEY_FIELD_BY_KEY[k]?.required && missing(k) ? `${KEY_FIELD_BY_KEY[k]!.label} is required` : undefined);
+  const fieldMsg = (k: FieldKey) => errors[k] ?? (tried && isReq(k) && missing(k) ? `${KEY_FIELD_BY_KEY[k]!.label} is required` : undefined);
 
   async function runDuplicates(): Promise<DuplicateHit[] | null> {
     setBusy('dup');
@@ -267,7 +269,7 @@ export default function NewRequest() {
               <div className="grid-form key-grid">
                 <VerticalPick value={data.businessVertical} division={data.division} map={divMap} mapsLoaded={divLoaded} onChange={(v) => set('businessVertical', v)} />
                 {kf('scheme')}
-                <ProductHierarchyField id="k-prodHierarchy" value={data.prodHierarchy} onChange={(v) => set('prodHierarchy', v)} error={fieldMsg('prodHierarchy')} />
+                <ProductHierarchyField id="k-prodHierarchy" value={data.prodHierarchy} onChange={(v) => set('prodHierarchy', v)} error={fieldMsg('prodHierarchy')} required={isReq('prodHierarchy')} />
               </div>
             </FieldGroup>
             <FieldGroup icon={<IconDoc size={14} />} title="Description" last>
