@@ -272,8 +272,8 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   // `${date}_in` or `${date}_out` while that punch's geolocation lookup is in flight.
   const [locatingKey, setLocatingKey] = useState<string | null>(null);
-  const saveTimer = useRef<ReturnType<typeof setTimeout>>();
-  const savedAtTimer = useRef<ReturnType<typeof setTimeout>>();
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const savedAtTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Whichever of these is actually visible at the current breakpoint (the other stays unmounted-
   // looking via CSS only, so scrollIntoView on it is a harmless no-op) - used to jump straight to
   // today's row/card on open instead of leaving a daily user to scroll and find it themselves.

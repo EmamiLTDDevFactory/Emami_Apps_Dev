@@ -130,15 +130,15 @@ export default function ComponentSimulator({ rows, query, lines, rates }: { rows
       }>
         <div className="flex flex-wrap items-end gap-3">
           {CATEGORIES.map((c) => (
-            <label key={c} className="flex flex-col gap-1 text-2xs font-semibold uppercase tracking-wide text-muted">
+            <label key={c} className="flex flex-col gap-1 text-2xs font-semibold tracking-wide text-muted">
               {CATEGORY_LABEL[c]} %
-              <input type="number" step="0.1" aria-label={`${CATEGORY_LABEL[c]} cost change %`} className={cx(inputBase, 'h-8 w-24 text-right text-xs normal-case', s.catPct[c] ? 'border-sim font-bold text-sim' : '')} placeholder="0" value={s.catPct[c] || ''} onChange={(e) => setCatPct(c, e.target.value)} />
+              <input type="number" step="0.1" aria-label={`${CATEGORY_LABEL[c]} cost change %`} className={cx(inputBase, 'h-8 w-24 text-right text-xs normal-case', s.catPct[c] ? 'border-sim font-semibold text-sim' : '')} placeholder="0" value={s.catPct[c] || ''} onChange={(e) => setCatPct(c, e.target.value)} />
             </label>
           ))}
           <p className="min-w-[220px] flex-1 text-xs text-muted">Enter + for an increase, − for a decrease. Most specific wins: a change for one FG, then a component code (all FGs), then its category.</p>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-2xs font-semibold uppercase tracking-wide text-muted">Quick scenarios</span>
+          <span className="text-2xs font-semibold tracking-wide text-muted">Quick scenarios</span>
           {PRESETS.map((pr) => (
             <button key={pr.id} type="button" title={pr.hint} onClick={() => setS((x) => ({ ...x, catPct: { ...pr.catPct } }))}
               className={cx('rounded-full border px-2.5 py-0.5 font-semibold', JSON.stringify(s.catPct) === JSON.stringify(pr.catPct) ? 'border-sim bg-sim/10 text-sim' : 'border-line text-muted hover:text-ink')}>{pr.label}</button>
@@ -178,7 +178,7 @@ export default function ComponentSimulator({ rows, query, lines, rates }: { rows
                     <td className={tdNum}>{c.affected}</td>
                     <td className={tdNum}>{fmtNum(c.base, 2)}</td>
                     <td className={cx(tdNum, 'sim-val')}>{fmtNum(c.sim, 2)}</td>
-                    <td className={cx(tdNum, 'font-bold', tone(c.delta))}>{fmtSigned(c.delta, 2)}</td>
+                    <td className={cx(tdNum, 'font-semibold', tone(c.delta))}>{fmtSigned(c.delta, 2)}</td>
                     <td className={cx(tdNum, tone(c.delta))}>{signedPct(c.deltaPct)}</td>
                   </tr>
                 ))}
@@ -283,10 +283,10 @@ export default function ComponentSimulator({ rows, query, lines, rates }: { rows
                     <td className={tdNum}>{fmtQty(c.qty)} <span className="text-faint">{c.meins}</span></td>
                     <td className={tdNum}>{c.basePc ? fmtRate(c.basePc) : '—'}</td>
                     <td className={tdNum}>
-                      <input type="number" step="0.1" aria-label={`Change % for ${c.idnrk}`} className={cx(inputBase, 'h-7 w-20 px-2 text-right text-xs', s.compPct[c.idnrk] ? 'border-sim font-bold text-sim' : '')} placeholder={viaCat ? String(s.catPct[c.cat]) : '0'} value={s.compPct[c.idnrk] ?? ''} disabled={s.compPc[c.idnrk] !== undefined} onChange={(e) => setCompPct(c.idnrk, e.target.value)} />
+                      <input type="number" step="0.1" aria-label={`Change % for ${c.idnrk}`} className={cx(inputBase, 'h-7 w-20 px-2 text-right text-xs', s.compPct[c.idnrk] ? 'border-sim font-semibold text-sim' : '')} placeholder={viaCat ? String(s.catPct[c.cat]) : '0'} value={s.compPct[c.idnrk] ?? ''} disabled={s.compPc[c.idnrk] !== undefined} onChange={(e) => setCompPct(c.idnrk, e.target.value)} />
                     </td>
                     <td className={tdNum}>
-                      <input type="number" step="0.0001" min="0" aria-label={`New cost per unit for ${c.idnrk}`} className={cx(inputBase, 'h-7 w-24 px-2 text-right text-xs', s.compPc[c.idnrk] !== undefined ? 'border-sim font-bold text-sim' : '')} placeholder="—" value={s.compPc[c.idnrk] ?? ''} onChange={(e) => setCompPc(c.idnrk, e.target.value)} />
+                      <input type="number" step="0.0001" min="0" aria-label={`New cost per unit for ${c.idnrk}`} className={cx(inputBase, 'h-7 w-24 px-2 text-right text-xs', s.compPc[c.idnrk] !== undefined ? 'border-sim font-semibold text-sim' : '')} placeholder="—" value={s.compPc[c.idnrk] ?? ''} onChange={(e) => setCompPc(c.idnrk, e.target.value)} />
                     </td>
                     <td className={cx(tdNum, !c.delta.isZero() && 'sim-val')}>{c.simPc ? fmtRate(c.simPc) : '—'}</td>
                     <td className={tdNum}>{fmtNum(c.base, 2)}</td>
@@ -352,7 +352,7 @@ function ProductLines({ rows, pkey, s, onPct, onPc, onReset }: { rows: PlanCostL
     <tr className="bg-sunken/50">
       <td colSpan={11} className="px-3 py-2">
         <div className="mb-1.5 flex flex-wrap items-center gap-3 text-2xs text-muted">
-          <span className="font-bold uppercase tracking-wide">Components of this FG · {comps.length}</span>
+          <span className="font-semibold tracking-wide">Components of this FG · {comps.length}</span>
           <span>Change % or new cost here applies to <b>this FG only</b> (wins over the all-FG and category changes).</span>
           <label className="ml-auto flex items-center gap-1"><input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} /> Only changed</label>
         </div>
@@ -370,8 +370,8 @@ function ProductLines({ rows, pkey, s, onPct, onPc, onReset }: { rows: PlanCostL
                     <td className={tdNum}>{fmtQty(c.qty)} {c.l.Meins}</td>
                     <td className={tdNum}>{total.gt(0) ? `${c.base.div(total).times(100).toFixed(1)}%` : '—'}</td>
                     <td className={tdNum}>{c.qty.gt(0) ? fmtRate(c.base.div(c.qty)) : '—'}</td>
-                    <td className={tdNum}><input type="number" step="0.1" aria-label={`Change % for ${c.l.Idnrk} in this FG`} className={cx(inputBase, 'h-6 w-16 px-1.5 text-right text-2xs', s.fgPct?.[c.key] ? 'border-sim font-bold text-sim' : '')} placeholder="0" value={s.fgPct?.[c.key] ?? ''} disabled={s.fgPc?.[c.key] !== undefined} onChange={(e) => onPct(c.key, e.target.value)} /></td>
-                    <td className={tdNum}><input type="number" step="0.0001" min="0" aria-label={`New cost per unit for ${c.l.Idnrk} in this FG`} className={cx(inputBase, 'h-6 w-20 px-1.5 text-right text-2xs', s.fgPc?.[c.key] !== undefined ? 'border-sim font-bold text-sim' : '')} placeholder="—" value={s.fgPc?.[c.key] ?? ''} onChange={(e) => onPc(c.key, e.target.value)} /></td>
+                    <td className={tdNum}><input type="number" step="0.1" aria-label={`Change % for ${c.l.Idnrk} in this FG`} className={cx(inputBase, 'h-6 w-16 px-1.5 text-right text-2xs', s.fgPct?.[c.key] ? 'border-sim font-semibold text-sim' : '')} placeholder="0" value={s.fgPct?.[c.key] ?? ''} disabled={s.fgPc?.[c.key] !== undefined} onChange={(e) => onPct(c.key, e.target.value)} /></td>
+                    <td className={tdNum}><input type="number" step="0.0001" min="0" aria-label={`New cost per unit for ${c.l.Idnrk} in this FG`} className={cx(inputBase, 'h-6 w-20 px-1.5 text-right text-2xs', s.fgPc?.[c.key] !== undefined ? 'border-sim font-semibold text-sim' : '')} placeholder="—" value={s.fgPc?.[c.key] ?? ''} onChange={(e) => onPc(c.key, e.target.value)} /></td>
                     <td className={tdCls}>{ch ? <Pill tone="sim">{ch.kind === 'pct' ? signedPct(D(ch.pct)) : `= ${ch.pc.toFixed(2)}`} · {SCOPE[ch.from]}</Pill> : <span className="text-faint">—</span>}</td>
                     <td className={cx(tdNum, !d.isZero() && 'sim-val')}>{c.qty.gt(0) ? fmtRate(c.sim.div(c.qty)) : '—'}</td>
                     <td className={tdNum}>{fmtNum(c.base, 2)}</td>
@@ -393,7 +393,7 @@ function WhereUsedRow({ c, onOpenFg }: { c: ComponentRow; onOpenFg: (key: string
   return (
     <tr className="bg-sunken/50">
       <td colSpan={11} className="px-3 py-2">
-        <div className="mb-1.5 text-2xs font-bold uppercase tracking-wide text-muted">Used in {c.usedIn.length} FG{c.usedIn.length === 1 ? '' : 's'}</div>
+        <div className="mb-1.5 text-2xs font-semibold tracking-wide text-muted">Used in {c.usedIn.length} FG{c.usedIn.length === 1 ? '' : 's'}</div>
         <table className="w-full text-2xs">
           <thead><tr><th className={thCls}>FG</th><th className={thCls}>Country · Plant</th><th className={thNum}>Component qty</th><th className={thNum}>Component cost INR</th><th className={thNum}>Share of FG cost</th><th className={thNum}>Simulated INR</th><th className={thNum}>Impact INR</th><th className={thCls} /></tr></thead>
           <tbody>

@@ -330,3 +330,27 @@ export async function apiSprintComplete(id, moveTo, email) {
 export async function apiSprintDelete(id, email) {
   return json(await fetch(`${API_BASE}/sprints/${id}`, { method: 'DELETE', headers: { ...authHeaders(email) } }));
 }
+
+// --- Work Log (dev team's daily log; Dev Tracker Admin only) ------------------
+const jsonHeaders = (email) => ({ 'Content-Type': 'application/json', ...authHeaders(email) });
+export async function apiWorkLogList(email) {
+  return json(await fetch(`${API_BASE}/work-log`, { headers: { ...authHeaders(email) } }));
+}
+export async function apiWorkLogEvents(id, email) {
+  return json(await fetch(`${API_BASE}/work-log/${id}/events`, { headers: { ...authHeaders(email) } }));
+}
+export async function apiWorkLogCreate(fields, email) {
+  return json(await fetch(`${API_BASE}/work-log`, { method: 'POST', headers: jsonHeaders(email), body: JSON.stringify(fields) }));
+}
+export async function apiWorkLogUpdate(id, fields, email) {
+  return json(await fetch(`${API_BASE}/work-log/${id}`, { method: 'PUT', headers: jsonHeaders(email), body: JSON.stringify(fields) }));
+}
+export async function apiWorkLogAddEvent(id, remark, email) {
+  return json(await fetch(`${API_BASE}/work-log/${id}/events`, { method: 'POST', headers: jsonHeaders(email), body: JSON.stringify(remark) }));
+}
+export async function apiWorkLogDelete(id, email) {
+  return json(await fetch(`${API_BASE}/work-log/${id}`, { method: 'DELETE', headers: { ...authHeaders(email) } }));
+}
+export async function apiWorkLogChanges(email) {
+  return json(await fetch(`${API_BASE}/work-log/changes`, { headers: { ...authHeaders(email) } }));
+}

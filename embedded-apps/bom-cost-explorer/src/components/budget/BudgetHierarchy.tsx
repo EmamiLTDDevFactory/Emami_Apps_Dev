@@ -20,7 +20,7 @@ import { type Decimal } from '@/lib/cost/decimal';
 import { useMgmt } from '@/lib/client/useHierNames';
 
 const safe = <T,>(f: () => T): T | null => { try { return f(); } catch { return null; } };
-const th = 'sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2 text-right text-2xs font-extrabold uppercase text-muted';
+const th = 'sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2 text-right text-2xs font-semibold text-muted';
 const td = 'num border-b border-line/60 px-2.5 py-1.5 text-right';
 const v = (d: Decimal | null, dp = 4) => (d ? fmtNum(d, dp, 'X') : <span className="text-faint">—</span>);
 const num = (d: Decimal | null, dp = 4) => (d ? Number(d.toFixed(dp)) : null);
@@ -89,8 +89,8 @@ export default function BudgetHierarchy({ runQ, email }: { runQ: BudgetQuery | n
         <Segmented<HierLevelKey> size="sm" label="Level" value={level} onChange={setLevel} options={(Object.keys(LEVEL_LABEL) as HierLevelKey[]).map((k) => ({ value: k, label: LEVEL_LABEL[k] }))} />
         <input className={cx(inputCls, 'w-56')} placeholder="Search name or code" aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="flex-1" />
-        <label className="text-2xs font-bold text-muted">Last year from <input type="date" className={cx(inputCls, 'ml-1 w-36')} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-2xs font-bold text-muted">to <input type="date" className={cx(inputCls, 'ml-1 w-36')} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="text-2xs font-semibold text-muted">Last year from <input type="date" className={cx(inputCls, 'ml-1 w-36')} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="text-2xs font-semibold text-muted">to <input type="date" className={cx(inputCls, 'ml-1 w-36')} value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <Button size="sm" variant="primary" disabled={ly.status === 'loading' || !from || !to} onClick={() => void loadLy()}><History size={13} /> {withLy ? 'Reload' : 'Compare with'} last year</Button>
       </div>
       <p className="mb-2 text-2xs text-muted">Averages are simple averages of the latest FG of each CRS SKU, plant, material type, scheme and year (in INR per pc); plan qty and plan cost are totals. Last year = produced-quantity weighted actual average per CRS SKU, plant and material type (the scheme is not in that data); the variance compares budget with last year on the FGs that were produced last year.</p>

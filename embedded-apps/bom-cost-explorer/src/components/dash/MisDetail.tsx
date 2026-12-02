@@ -43,7 +43,7 @@ export function MisFgTable({ rows, showBrand = false, bn, pn, byProduct = false,
           {groups.map((g) => (
             <Fragment key={g.key}>
               {byProduct && (
-                <tr className="border-t border-line bg-sunken/60 font-bold">
+                <tr className="border-t border-line bg-sunken/60 font-semibold">
                   <td colSpan={showBrand ? 2 : 1} className="px-2.5 py-1.5 text-left text-xs">{pn ? pn(g.prodha) || g.prodha || '(no product)' : g.prodha || '(no product)'} <span className="font-normal text-muted">· {g.rows.length} finished good(s)</span></td>
                   <td className={tdCls}>{g.qty.toNumber().toLocaleString('en-IN', { maximumFractionDigits: 0 })}</td><td className={tdCls} /><td className={tdCls} />{rg.any && <td className={tdCls} />}
                   <td className={tdCls}>{lakh(g.bud, 2)}</td><td className={tdCls}>{lakh(g.act, 2)}</td>
@@ -56,14 +56,14 @@ export function MisFgTable({ rows, showBrand = false, bn, pn, byProduct = false,
                 const bud = D(r.YtmBudget), cmp = D(r.YtmActualCmp), v = cmp.minus(bud), p = has && bud.gt(0) ? v.div(bud).times(100) : null;
                 return (
                   <tr key={`${r.Matnr}-${r.Zbrand}`} className={cx('border-t border-line/60', !has && 'bg-warn/[0.06]', onOpen && 'cursor-pointer hover:bg-sunken')} onClick={onOpen ? () => onOpen(r) : undefined} title={onOpen ? 'Open the production (process orders, documents, components) of this finished good' : undefined}>
-                    {showBrand && <td className="px-2.5 py-1.5 text-left text-xs font-bold">{bn ? bn(r.Zbrand) || r.Zbrand : r.Zbrand}</td>}
-                    <td className={cx('px-2.5 py-1.5 text-left text-xs', byProduct && 'pl-6')}><span className="font-bold">{r.Matnr.replace(/^0+/, '')}</span> <span className="text-muted">{r.Maktx}</span> <DocButtons matnr={r.Matnr} compact /></td>
+                    {showBrand && <td className="px-2.5 py-1.5 text-left text-xs font-semibold">{bn ? bn(r.Zbrand) || r.Zbrand : r.Zbrand}</td>}
+                    <td className={cx('px-2.5 py-1.5 text-left text-xs', byProduct && 'pl-6')}><span className="font-semibold">{r.Matnr.replace(/^0+/, '')}</span> <span className="text-muted">{r.Maktx}</span> <DocButtons matnr={r.Matnr} compact /></td>
                     <td className={tdCls}>{D(r.YtmQty).toNumber().toLocaleString('en-IN', { maximumFractionDigits: 0 })}</td>
                     <td className={tdCls}>{D(r.ActPc).gt(0) ? n4(D(r.ActPc)) : '-'}</td>
                     <td className={tdCls}>{has && D(r.BudPc).gt(0) ? n4(D(r.BudPc)) : <span className="font-semibold text-warn">no budget</span>}</td>
                     {rg.any && (() => { const x = rg.get(r.Matnr, r.Werks); return <td className={tdCls} title={x ? `${x.items} rigid item(s), saved ZRIGID rate${x.flag === 'OK' ? '' : ` (${x.flag})`}` : undefined}>{x ? <>{n4(x.perPc)} <span className="text-2xs text-muted">({n4(x.resin)} | {n4(x.conv)})</span></> : '-'}</td>; })()}
                     <td className={tdCls}>{has ? lakh(bud, 2) : '-'}</td><td className={tdCls}>{lakh(D(r.YtmActual), 2)}</td>
-                    <td className={cx(tdCls, 'font-bold', BAND[bandOf(p)])}>{p ? `${p.toFixed(1)} %` : '-'}</td>
+                    <td className={cx(tdCls, 'font-semibold', BAND[bandOf(p)])}>{p ? `${p.toFixed(1)} %` : '-'}</td>
                     <td className="px-2.5 py-1.5 text-left text-2xs text-muted">{r.BudSrc}</td>
                   </tr>
                 );

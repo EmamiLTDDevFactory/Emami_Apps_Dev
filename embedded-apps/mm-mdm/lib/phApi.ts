@@ -42,7 +42,7 @@ export class PhApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, payload?: unknown): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'PUT', path: string, payload?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${apiBase()}${path}`, {
@@ -82,13 +82,26 @@ export interface PhRequest {
 }
 export interface PhTask { wiId: string; transactionId: string; mode: string; text: string; status: string; initiator: string; createdOn: string | null }
 
-export const fetchLevel = (level: number, parent = '') =>
-  get<PhLevelRow[]>(`/levels?level=${level + 1}${parent ? `&parent=${encodeURIComponent(parent)}` : ''}`);
-export const fetchCostCenters = (text = '') => get<PhCostCenter[]>(`/cost-centers${text ? `?text=${encodeURIComponent(text)}` : ''}`);
+export const fetchLevel = (level: number, parent = '', activeOnly = false) =>
+  get<PhLevelRow[]>(`/levels?level=${level + 1}${parent ? `&parent=${encodeURIComponent(parent)}` : ''}${activeOnly ? '&activeOnly=1' : ''}`);
+
+/** Hierarchy masters maintenance (Product, SKU, Variant, Scheme): list with status, switch active / deactive */
+export interface PhMaster extends PhLevelRow { active: boolean; changedBy: string; changedAt: string | null }
+export const fetchMasters = (level: number, f: { code?: string; text?: string; status?: string } = {}) => {
+  const q = [`level=${level}`, ...Object.entries(f).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)].join('&');
+  return get<{ level: number; rows: PhMaster[] }>(`/ph/masters?${q}`);
+};
+export const setMasterStatus = (level: number, prodhs: string[], active: boolean) =>
+  request<{ updated: number; active: boolean }>('POST', '/ph/masters/status', { level, prodhs, active }).then((r) => { phReset(); return r; });
+export const fetchCostCenters = (text = '', top = 0) => {
+  const q = [text ? `text=${encodeURIComponent(text)}` : '', top ? `top=${top}` : ''].filter(Boolean).join('&');
+  return get<PhCostCenter[]>(`/cost-centers${q ? `?${q}` : ''}`);
+};
 export const fetchRequests = (opts: { initiator?: string; step?: string; top?: number } = {}) => {
   const q = Object.entries(opts).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
   return get<PhRequest[]>(`/requests${q ? `?${q}` : ''}`);
 };
+export const fetchRequest = (id: string) => get<PhRequest>(`/requests/${encodeURIComponent(id)}`);
 export const fetchTasks = () => get<PhTask[]>('/tasks');
 
 /* ------------------------------------------------------------------ */
@@ -140,6 +153,8 @@ export const fetchCrsVerticals = () => get<CrsVertical[]>('/crs/verticals');
 export const fetchCrsValues = (level: 1 | 2 | 3, prod = '', group = '') =>
   get<CrsValueRow[]>(`/crs/values?level=${level}${prod ? `&prod=${encodeURIComponent(prod)}` : ''}${group ? `&group=${encodeURIComponent(group)}` : ''}`);
 export const fetchCrsRequests = (top = 20) => get<CrsRequest[]>(`/crs/requests?top=${top}`);
+export const fetchCrsRequest = (id: string) => get<CrsRequest>(`/crs/requests/${encodeURIComponent(id)}`);
+export const fetchCrsFile = (id: string) => get<{ name: string; type: string; data: string }>(`/crs/requests/${encodeURIComponent(id)}/file`);
 export const fetchCrsTasks = () => get<CrsTask[]>('/crs/tasks');
 export const crsValidate = (fields: CrsFields, mode: 'I' | 'A' = 'I') =>
   request<{ ok: boolean; message: string; request: CrsRequest }>('POST', '/crs/validate', { mode, ...fields });
@@ -200,5 +215,45 @@ export function phLoadCode(code: string): Promise<void> {
   return Promise.all(codes.map((_, i) => phLoad(i, codes))).then(() => undefined);
 }
 
+/* F4 help: every value of a level, whatever is chosen above it (as the Web Dynpro search helps: T179 of the level, own code + text) */
+const allCache = new Map<number, Opt[]>();
+const allInflight = new Map<number, Promise<void>>();
+export const phAllCached = (level: number): Opt[] | undefined => allCache.get(level);
+export const phAllLoading = (level: number) => allInflight.has(level);
+export function phLoadAll(level: number): Promise<void> {
+  if (allCache.has(level)) return Promise.resolve();
+  const running = allInflight.get(level);
+  if (running) return running;
+  const p = fetchLevel(level, '', level >= 2) // Product .. Scheme: active masters only
+    .then((rows) => {
+      // same as the Web Dynpro OVS: the level's own code (PRODHA) and text, duplicates on code + text removed
+      const seen = new Set<string>();
+      const opts = rows.filter((r) => r.code && !seen.has(`${r.code}|${r.text}`) && seen.add(`${r.code}|${r.text}`)).map((r) => ({ value: r.code, label: r.text }));
+      allCache.set(level, opts.sort((a, b) => a.value.localeCompare(b.value)));
+    })
+    .catch(() => undefined)
+    .finally(() => { allInflight.delete(level); emit(); });
+  allInflight.set(level, p);
+  return p;
+}
+
 /** Forget what was loaded (after a write, or a manual refresh) */
-export function phReset() { cache.clear(); errors.clear(); emit(); }
+export function phReset() { cache.clear(); errors.clear(); allCache.clear(); emit(); }
+
+
+/* ------------------------------------------------------------------ */
+/* Master maintenance: division <-> business vertical, description rule */
+/* ------------------------------------------------------------------ */
+
+export interface DivVerticalRow { division: string; vertical: string; changedBy: string; changedAt: string | null }
+export interface DescRuleRow { vertical: string; prefix: string; changedBy: string; changedAt: string | null }
+export const fetchDivVertical = () => get<{ rows: DivVerticalRow[] }>('/maint/div-vertical');
+export const saveDivVertical = (division: string, verticals: string[]) => request<{ division: string; verticals: string[] }>('PUT', '/maint/div-vertical', { division, verticals });
+export interface VsorgDcRow { vertical: string; salesOrg: string; distChan: string; changedBy: string; changedAt: string | null }
+export const fetchVsorgDc = () => get<{ rows: VsorgDcRow[] }>('/maint/vsorg-dc');
+export const saveVsorgDc = (vertical: string, salesOrg: string, channels: string[]) => request<{ vertical: string; salesOrg: string; channels: string[] }>('PUT', '/maint/vsorg-dc', { vertical, salesOrg, channels });
+export interface VertSorgRow { vertical: string; salesOrg: string; changedBy: string; changedAt: string | null }
+export const fetchVertSorg = () => get<{ rows: VertSorgRow[] }>('/maint/vert-sorg');
+export const saveVertSorg = (vertical: string, salesOrgs: string[]) => request<{ vertical: string; salesOrgs: string[] }>('PUT', '/maint/vert-sorg', { vertical, salesOrgs });
+export const fetchDescRules = () => get<{ rows: DescRuleRow[] }>('/maint/desc-rules');
+export const saveDescRule = (vertical: string, prefixes: string[]) => request<{ vertical: string; prefixes: string[] }>('PUT', '/maint/desc-rules', { vertical, prefixes });

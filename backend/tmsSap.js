@@ -73,10 +73,15 @@ const results = (j) => (j && j.d && (j.d.results || (Array.isArray(j.d) ? j.d : 
 
 // ===================================================================================================================== MAPPING
 // Everything below knows the SAP names. Adjust here (and only here) when the contract changes.
-const SET = { vendor: 'VendorSet', customer: 'CustomerSet', poso: 'PoSoCheckSet', invoice: 'FreightInvoiceSet', payment: 'PaymentStatusSet', outDelivery: 'OutDeliverySet', outShipment: 'OutShipmentSet', lane: 'LaneSet', tripInvoice: 'TripInvoiceSet', tripVehicle: 'TripVehicleSet', parallel: 'ParallelCheckSet', freightCond: 'FreightCondSet' };
+const SET = { vendor: 'VendorSet', customer: 'CustomerSet', poso: 'PoSoCheckSet', invoice: 'FreightInvoiceSet', payment: 'PaymentStatusSet', outDelivery: 'OutDeliverySet', outShipment: 'OutShipmentSet', lane: 'LaneSet', tripInvoice: 'TripInvoiceSet', tripVehicle: 'TripVehicleSet', parallel: 'ParallelCheckSet', freightCond: 'FreightCondSet',
+    // --- Distribution Planning feed (docs/DISTRIBUTION_PLANNING.md; ABAP sap/zcl_tms_dp.abap) ---
+    dpMaterial: 'DpMaterialSet', dpStock: 'DpStockSet', dpLot: 'DpLotSet', dpSto: 'DpStoSet', dpOpenOrder: 'DpOpenOrderSet', dpSale: 'DpSaleSet', dpTransit: 'DpTransitSet',
+    plant: 'PlantSet', depot: 'DepotSet', txnSync: 'TxnSyncSet', stoCreate: 'StoCreateSet', poStep: 'PoStepSet' };
 
 const map = {
-    vendor: (r) => ({ code: str(r.Lifnr), name: str(r.Name1), paymentTerms: str(r.Zterm) ? `Net ${parseInt(str(r.Zterm).replace(/\D/g, ''), 10) || 30}` : '', blocked: isX(r.Sperr) || isX(r.Loevm) }),
+    vendor: (r) => ({ code: str(r.Lifnr), name: str(r.Name1), paymentTerms: str(r.Zterm) ? `Net ${parseInt(str(r.Zterm).replace(/\D/g, ''), 10) || 30}` : '', blocked: isX(r.Sperr) || isX(r.Loevm), email: str(r.Email).toLowerCase(), mobile: str(r.Mobile) }),
+    // PlantSet (T001W + ADRC). state = SAP region code (e.g. WBL); the state NAME comes from the geo table in tmsPlants.js.
+    plant: (r) => ({ code: str(r.Werks).toUpperCase(), name: str(r.Name1), name2: str(r.Name2), street: str(r.Stras), pincode: str(r.Pstlz), city: str(r.Ort01), region: str(r.Regio), country: str(r.Land1), addressNo: str(r.Adrnr), calendar: str(r.Fabkl), timeZone: str(r.TimeZone), cityCode: str(r.CityCode), email: str(r.Email).toLowerCase() }),
     customer: (r) => ({ code: str(r.Kunnr), name: str(r.Name1), zone: str(r.Zone) }),
     /** The app's invoice -> FreightInvoiceSet. ExtRef is the idempotency key: SAP returns the existing document for a repeat. */
     invoiceBody: (i) => ({ ExtRef: str(i.extRef), Lifnr: str(i.vendor), Amount: Number(i.amount).toFixed(2), Waers: 'INR', InvDate: toSapDate(i.invoiceDate), Werks: str(i.unit), Sin: str(i.sin), Miro: str(i.miro) }),
@@ -87,7 +92,10 @@ const map = {
     // ZSMART_VEH replacement: billing document on a trip vehicle (figures as ZSMART_VEH), Trip Trail / Instavans vehicle holding it
     tripInvoice: (r) => ({ no: str(r.Vbeln), delivery: str(r.Vbelv), plant: str(r.Werks), date: sapDate(r.Fkdat), customer: str(r.Kunnr), customerName: str(r.Name1), cancelled: isX(r.Cancelled),
         cases: Number(r.Cases) || 0, value: Number(r.Value) || 0, currency: str(r.Waers) || 'INR', grossKg: Number(r.GrossKg) || 0, netKg: Number(r.NetKg) || 0,
-        ttSin: str(r.TtSin), ttVehicle: str(r.TtVehicle), instaSin: str(r.InstaSin), instaVehicle: str(r.InstaVehicle), message: str(r.Message) }),
+        ttSin: str(r.TtSin), ttVehicle: str(r.TtVehicle), instaSin: str(r.InstaSin), instaVehicle: str(r.InstaVehicle),
+        // e-way bill from ZEWAY_BILL_LOG: number, date, valid until (date + time), status (A active, C cancelled), vehicle on the bill, SAP's message
+        ewbNo: str(r.EwbNo), ewbDate: sapDate(r.EwbDate), ewbValid: sapDate(r.EwbValid), ewbValidTime: str(r.EwbValidTime), ewbStatus: str(r.EwbStatus), ewbVehicle: str(r.EwbVehicle), ewbMsg: str(r.EwbMsg),
+        message: str(r.Message) }),
     tripVehicleBody: (v) => ({ Sin: v.sin, ShipmentId: v.shipmentId || '', Werks: v.plant, VehicleNo: String(v.vehicleNo || '').toUpperCase().slice(0, 15), Delivery: v.delivery || '', VehExit: v.exit ? 'E' : '',
         Invoices: (v.invoices || []).join(','), Count: '', Target: '', Ok: '', Message: '' }),
     parallel: (r) => ({ no: str(r.Vbeln), plant: str(r.Werks), ttSin: str(r.TtSin), ttVehicle: str(r.TtVehicle), ttOn: sapDate(r.TtOn), instaSin: str(r.InstaSin), instaVehicle: str(r.InstaVehicle), instaOn: sapDate(r.InstaOn), status: str(r.Status) }),
@@ -104,7 +112,8 @@ const map = {
 
 // ===================================================================================================================== SIMULATED
 const sim = {
-    vendors: [['100200', 'Elite Roadways Pvt. Ltd.'], ['100207', 'Gati Freight Carriers'], ['100214', 'Shree Maruti Courier']],
+    vendors: [['100200', 'Elite Roadways Pvt. Ltd.', 'dispatch@eliteroadways.example', '+919830011001'], ['100207', 'Gati Freight Carriers', '', ''], ['100214', 'Shree Maruti Courier', 'ops@shreemaruti.example', '']],
+    plants: [['UN13', 'EMAMI LIMITED', 'Guwahati', '781101', 'IN'], ['DP15', 'EMAMI LIMITED', 'Howrah', '711302', 'IN']],
     docNo: (extRef) => `19${String([...String(extRef)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)).padStart(8, '0').slice(-8)}`,
 };
 
@@ -112,8 +121,15 @@ const sim = {
 const service = {
     simulated: () => !isConfigured(),
     async vendors(caller) {
-        if (!isConfigured()) return sim.vendors.map(([code, name]) => ({ code, name, paymentTerms: 'Net 30', blocked: false }));
+        if (!isConfigured()) return sim.vendors.map(([code, name, email, mobile]) => ({ code, name, paymentTerms: 'Net 30', blocked: false, email, mobile }));
         return results(await request(caller, 'GET', `${SET.vendor}?$filter=${encodeURIComponent("Transporter eq 'X'")}`)).map(map.vendor).filter((v) => v.code);
+    },
+    /** Plants of SAP (T001W + ADRC) -> { simulated, rows[] }. q.codes (optional array) asks for those plants only; without it all plants (<= 5000) are read. */
+    async plants(q = {}, caller) {
+        if (!isConfigured()) return { simulated: true, rows: [] };
+        const codes = (Array.isArray(q.codes) ? q.codes : q.codes ? [q.codes] : []).map((c) => String(c).trim().toUpperCase()).filter((c) => /^[A-Z0-9]{1,4}$/.test(c));
+        const f = codes.length ? `$filter=${encodeURIComponent(`(${codes.slice(0, 50).map((c) => `Werks eq ${enc(c)}`).join(' or ')})`)}` : '$top=5000';
+        return { simulated: false, rows: results(await request(caller, 'GET', `${SET.plant}?${f}`)).map(map.plant).filter((p) => p.code) };
     },
     async customers(caller) {
         if (!isConfigured()) return [{ code: 'R40010', name: 'Reliance Retail', zone: 'West' }];
@@ -174,6 +190,28 @@ const service = {
         const d = (((await request(caller, 'POST', SET.tripVehicle, map.tripVehicleBody(v))) || {}).d) || {};
         return { ok: isX(d.Ok), target: str(d.Target), count: Number(d.Count) || 0, message: str(d.Message) };
     },
+    /** Mirror of a Trip Trail transaction: one row into one of the ZTMS_* mirror tables (POST TxnSyncSet). -> { ok, message } ; { ok: true, simulated: true } when SAP is not connected. */
+    async mirrorWrite({ table, key, row }, caller) {
+        if (!isConfigured()) return { ok: true, simulated: true };
+        const d = (((await request(caller, 'POST', SET.txnSync, { Entity: String(table), Ekey: String(key).slice(0, 60), Row: JSON.stringify(row), Ok: '', Message: '' })) || {}).d) || {};
+        return { ok: isX(d.Ok), message: str(d.Message) };
+    },
+    /** Stock transport order for one supplying -> receiving plant pair with many materials (POST StoCreateSet, BAPI_PO_CREATE1). test = SAP only checks, nothing is created.
+        o = { ref (max 12, makes a repeat harmless), supplier, receiver, items: [{ matnr, qty }], test } -> { ok, poNumber, existing, message }. SAP's refusal comes as a SapError with SAP's text. */
+    async createSto(o, caller) {
+        if (!isConfigured()) throw new SapError('SAP is not connected, so no PO can be created or checked.', 503);
+        const d = (((await request(caller, 'POST', SET.stoCreate, { Extref: String(o.ref).slice(0, 12), Supplier: o.supplier, Receiver: o.receiver, Items: JSON.stringify(o.items), TestRun: o.test ? 'X' : '', PoNumber: '', Existing: '', Ok: '', Message: '' })) || {}).d) || {};
+        return { ok: isX(d.Ok), poNumber: str(d.PoNumber), docType: str(d.DocType), existing: isX(d.Existing), message: str(d.Message) };
+    },
+    /** One SAP step of the PO process (POST PoStepSet, ZCL_TMS_PROC): step = OBD | SHIPMENT | BILLING | STATUS. test = SAP runs the whole BAPI and rolls it back. SAP's refusal is a SapError with SAP's text.
+        -> { ok, message, result } (result = the JSON SAP answered, numbers trimmed). */
+    async poStep({ step, ref, params, test }, caller) {
+        if (!isConfigured()) throw new SapError('SAP is not connected, so this step cannot be run.', 503);
+        const d = (((await request(caller, 'POST', SET.poStep, { Step: String(step), Extref: String(ref).slice(0, 30), Params: JSON.stringify(params || {}), TestRun: test ? 'X' : '', Result: '', Ok: '', Message: '' })) || {}).d) || {};
+        let result = {}; try { result = d.Result ? JSON.parse(d.Result) : {}; } catch { result = {}; }
+        const trim = (o) => { if (o && typeof o === 'object') for (const k of Object.keys(o)) o[k] = typeof o[k] === 'string' ? o[k].trim() : trim(o[k]) || o[k]; return o; };
+        return { ok: isX(d.Ok), message: str(d.Message).replace(/\s+(?=[.,])/g, '').trim(), result: trim(result) };
+    },
     /** Parallel run with Instavans: invoices on either side in the last `days` days. */
     async parallelCheck(q, caller) {
         if (!isConfigured()) return { simulated: true, rows: [] };
@@ -190,6 +228,21 @@ const service = {
         const top = Math.min(5000, Math.max(1, Number(q.top) || 500)), skip = Math.max(0, Number(q.skip) || 0);
         const url = `${SET.freightCond}?${f ? `$filter=${encodeURIComponent(f)}&` : ''}$top=${top}${skip ? `&$skip=${skip}` : ''}`;
         return { simulated: false, rows: results(await request(caller, 'GET', url)).map(map.freightCond).filter((r) => r.condRecord) };
+    },
+    /** Distribution Planning feed: reads ALL pages of one Dp*Set and returns the RAW OData rows (backend/tmsPlanning.js maps them).
+        set = a SET.dp* name; filter = OData $filter text (build values with _test.enc); pageSize <= 5000; maxRows is a safety stop. Each page needs the
+        filter SAP demands (Werks / Matnr / Spart, Datum ge for DpSaleSet). -> { simulated, rows[], pages } */
+    async dpFetch(set, filter, caller, { pageSize = 5000, maxRows = 500000 } = {}) {
+        if (!isConfigured()) return { simulated: true, rows: [], pages: 0 };
+        const size = Math.min(5000, Math.max(1, Number(pageSize) || 5000)), rows = [];
+        let pages = 0;
+        for (let skip = 0; rows.length < maxRows; skip += size) {
+            const q = `${set}?${filter ? `$filter=${encodeURIComponent(filter)}&` : ''}$top=${size}${skip ? `&$skip=${skip}` : ''}`;
+            const got = results(await request(caller, 'GET', q)); pages++;
+            rows.push(...got);
+            if (got.length < size) break;
+        }
+        return { simulated: false, rows, pages };
     },
     /** docs[] -> { [doc]: { cleared, clearingDoc } } */
     async paymentStatus(docs, caller) {

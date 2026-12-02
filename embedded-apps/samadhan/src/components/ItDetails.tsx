@@ -106,7 +106,7 @@ export function ItCard({ ticketId, it, deskKey, reload }: { ticketId: number; it
   const rows = it ? [...itSpecFor(deskKey), { key: 'usersAffected' as Key, label: 'Users affected' }]
     .map((f) => [f.label, it[f.key] != null && it[f.key] !== '' ? String(it[f.key]) : null] as const).filter(([, v]) => v) : [];
   return (
-    <Card title={deskKey === 'INFRA_IT' ? 'IT details' : 'App details'} sub={it?.updatedAt ? `Updated ${fmtDateTime(it.updatedAt)}` : deskKey === 'INFRA_IT' ? 'Server, asset, site' : 'Layer, URL, status, correlation id'}
+    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5">{deskKey === 'INFRA_IT' ? 'IT details' : 'App details'}</span>} sub={it?.updatedAt ? `Updated ${fmtDateTime(it.updatedAt)}` : deskKey === 'INFRA_IT' ? 'Server, asset, site' : 'Layer, URL, status, correlation id'}
       actions={can('ticket.edit') && !editing && <Button size="sm" onClick={() => setEditing(true)}><Pencil size={13} /> Edit</Button>}>
       <div data-testid="it-card">
         {editing ? (

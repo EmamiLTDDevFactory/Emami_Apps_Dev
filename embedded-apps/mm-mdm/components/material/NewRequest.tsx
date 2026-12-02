@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { FieldKey, MaterialData } from '@/lib/types';
 import { DESCRIPTION_MAX, KEY_FIELDS, KEY_FIELD_BY_KEY, LONG_TEXT_MAX, KeyFieldDef } from '@/lib/keyFields';
@@ -13,6 +13,7 @@ import {
 } from '@/lib/mmApi';
 import { useValueHelp } from '@/lib/mmValueHelp';
 import { hierarchyText } from '@/lib/valueHelps';
+import { fetchDescRules, fetchDivVertical, fetchVertSorg, fetchVsorgDc } from '@/lib/phApi';
 import { vhText } from '@/lib/mmValueHelp';
 import { LongTextField, ProductHierarchyField, ValueHelpField } from '../ValueHelp';
 import KeyField from './KeyField';
@@ -24,6 +25,7 @@ import {
 const emptyData = (): MaterialData => {
   const d = { materialNumber: '' } as MaterialData;
   for (const f of KEY_FIELDS) d[f.key] = '';
+  d.industrySector = 'F';           // fixed: every material is created in industry sector F
   return d;
 };
 
@@ -49,6 +51,56 @@ export default function NewRequest() {
   const [general, setGeneral] = useState('');
   const [busy, setBusy] = useState<'' | 'dup' | 'desc' | 'draft' | 'submit'>('');
   const [tried, setTried] = useState(false);
+  // Maintained in Master maintenance: business verticals of a division, and the starting text of the description per vertical
+  const [divMap, setDivMap] = useState<Record<string, string[]>>({});
+  const [descRules, setDescRules] = useState<Record<string, string[]>>({});
+  const [divLoaded, setDivLoaded] = useState(false);
+  const [sorgMap, setSorgMap] = useState<Record<string, string[]>>({});
+  const [sorgLoaded, setSorgLoaded] = useState(false);
+  const [dcMap, setDcMap] = useState<Record<string, string[]>>({});
+  const [dcLoaded, setDcLoaded] = useState(false);
+  const [prefixSel, setPrefixSel] = useState('');
+  useEffect(() => {
+    fetchDivVertical().then((r) => {
+      const m: Record<string, string[]> = {};
+      for (const x of r.rows) (m[x.division] ??= []).push(x.vertical);
+      setDivMap(m); setDivLoaded(true);
+    }).catch(() => undefined);
+    fetchVertSorg().then((r) => {
+      const m: Record<string, string[]> = {};
+      for (const x of r.rows) (m[x.vertical] ??= []).push(x.salesOrg);
+      setSorgMap(m); setSorgLoaded(true);
+    }).catch(() => undefined);
+    fetchVsorgDc().then((r) => {
+      const m: Record<string, string[]> = {};
+      for (const x of r.rows) (m[`${x.vertical}|${x.salesOrg}`] ??= []).push(x.distChan);
+      setDcMap(m); setDcLoaded(true);
+    }).catch(() => undefined);
+    fetchDescRules().then((r) => {
+      const m: Record<string, string[]> = {};
+      for (const x of r.rows) (m[x.vertical] ??= []).push(x.prefix);
+      setDescRules(m);
+    }).catch(() => undefined);
+  }, []);
+  const rulePrefixes = descRules[data.businessVertical] ?? [];
+  // The start of the description is fixed by the rule of the business vertical: the user types the rest
+  const prefix = rulePrefixes.includes(prefixSel) ? prefixSel : rulePrefixes[0] ?? '';
+  const lead = prefix ? `${prefix}${/[\s\-/]$/.test(prefix) ? '' : ' '}` : '';
+  const startsWithLead = (t: string) => !!lead && t.toUpperCase().startsWith(lead.toUpperCase());
+  const descRest = lead ? (startsWithLead(data.description) ? data.description.slice(lead.length) : '') : data.description;
+  const prevLead = useRef('');
+  useEffect(() => {
+    // vertical (or prefix) changed: swap the old fixed start for the new one, keeping what the user typed
+    const old = prevLead.current;
+    prevLead.current = lead;
+    if (old === lead) return;
+    const cur = data.description;
+    const body = old && cur.toUpperCase().startsWith(old.toUpperCase()) ? cur.slice(old.length) : cur;
+    const next = lead ? (body.trim() ? `${lead}${body.trim()}`.slice(0, DESCRIPTION_MAX) : '') : body;
+    if (next !== cur) set('description', next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lead]);
+  const startsOk = (text: string) => !rulePrefixes.length || rulePrefixes.some((p) => text.replace(/\s+/g, ' ').trim().toUpperCase().startsWith(p));
 
   // Any change to the description or type invalidates the last duplicate check
   useEffect(() => { setDups(null); setDupAck(false); }, [data.description, data.materialType]);
@@ -57,6 +109,7 @@ export default function NewRequest() {
     setData((d) => {
       const next: MaterialData = { ...d, [k]: v };
       // A dependent list is no longer valid when its parent changes
+      if (k === 'materialType') next.materialGroup = '';    // the material groups follow the material type
       if (k === 'plant') { next.storageLocation = ''; next.warehouseNo = ''; next.storageType = ''; }
       if (k === 'salesOrg') next.distChannel = '';
       if (k === 'warehouseNo') next.storageType = '';
@@ -65,10 +118,12 @@ export default function NewRequest() {
     setErrors((e) => { const { [k]: _gone, ...rest } = e; return rest; });
   }
 
-  const required = KEY_FIELDS.filter((f) => f.required);
+  // Product hierarchy is mandatory only for FERT
+  const isReq = (k: FieldKey) => !!KEY_FIELD_BY_KEY[k]?.required || (k === 'prodHierarchy' && data.materialType === 'FERT');
+  const required = KEY_FIELDS.filter((f) => isReq(f.key));
   const missing = (k: FieldKey) => !data[k]?.trim();
   const complete = required.every((f) => !missing(f.key));
-  const fieldMsg = (k: FieldKey) => errors[k] ?? (tried && KEY_FIELD_BY_KEY[k]?.required && missing(k) ? `${KEY_FIELD_BY_KEY[k]!.label} is required` : undefined);
+  const fieldMsg = (k: FieldKey) => errors[k] ?? (tried && isReq(k) && missing(k) ? `${KEY_FIELD_BY_KEY[k]!.label} is required` : undefined);
 
   async function runDuplicates(): Promise<DuplicateHit[] | null> {
     setBusy('dup');
@@ -87,7 +142,7 @@ export default function NewRequest() {
     setGeneral('');
     try {
       const r = await buildDescription({ ...groups, description: data.description.trim(), manufacturerPart: mfrPart.trim() });
-      set('description', r.text);
+      set('description', lead && !startsWithLead(r.text) ? `${lead}${r.text}`.slice(0, DESCRIPTION_MAX) : r.text);
       if (r.truncated) notify('warning', `The description was shortened to ${DESCRIPTION_MAX} characters`);
     } catch (e) {
       setGeneral(e instanceof Error ? e.message : 'The description could not be built.');
@@ -101,6 +156,11 @@ export default function NewRequest() {
       setGeneral('Complete the required key data first.');
       return;
     }
+    if (!startsOk(data.description)) {
+      setErrors((e) => ({ ...e, description: `For business vertical ${data.businessVertical} the description must start with ${rulePrefixes.map((p) => `"${p}"`).join(' or ')}` }));
+      setGeneral('The material description does not follow the rule of the business vertical.');
+      return;
+    }
     const hits = dups ?? (await runDuplicates());
     if (hits === null) return;
     if (hits.length && !dupAck) { setGeneral('Possible duplicates found. Review them and confirm before continuing.'); return; }
@@ -110,7 +170,7 @@ export default function NewRequest() {
     try {
       const views = ALL_SAP_VIEWS.filter((sv) => VIEWS.some((v) => selectedViews.has(v.id) && SAP_VIEWS_OF[v.id].includes(sv)));
       const started = await startRequest({
-        materialType: data.materialType, industrySector: data.industrySector, description: data.description.trim(),
+        materialType: data.materialType, industrySector: 'F', description: data.description.trim(), businessVertical: data.businessVertical || undefined,
         mainGroup: groups.mainGroup, subGroup: groups.subGroup, subSubGroup: groups.subSubGroup, manufacturerPart: mfrPart.trim(),
         plant: data.plant, storageLocation: data.storageLocation, salesOrg: data.salesOrg, distributionChannel: data.distChannel, views, draft: true,
       });
@@ -207,16 +267,16 @@ export default function NewRequest() {
             <FieldGroup icon={<IconTag size={14} />} title="Classification">
               <div className="grid-form key-grid">
                 {kf('materialType')}
-                {kf('industrySector')}
+                <KeyField def={KEY_FIELD_BY_KEY.industrySector as KeyFieldDef} data={data} onChange={() => undefined} readOnlyValue />
                 {kf('materialGroup')}
                 {kf('division')}
               </div>
             </FieldGroup>
             <FieldGroup icon={<IconChart size={14} />} title="Commercial">
               <div className="grid-form key-grid">
-                {kf('businessVertical')}
+                <VerticalPick value={data.businessVertical} division={data.division} map={divMap} mapsLoaded={divLoaded} onChange={(v) => set('businessVertical', v)} />
                 {kf('scheme')}
-                <ProductHierarchyField id="k-prodHierarchy" value={data.prodHierarchy} onChange={(v) => set('prodHierarchy', v)} error={fieldMsg('prodHierarchy')} />
+                <ProductHierarchyField id="k-prodHierarchy" value={data.prodHierarchy} onChange={(v) => set('prodHierarchy', v)} error={fieldMsg('prodHierarchy')} required={isReq('prodHierarchy')} />
               </div>
             </FieldGroup>
             <FieldGroup icon={<IconDoc size={14} />} title="Description" last>
@@ -239,17 +299,24 @@ export default function NewRequest() {
                     Material description<span className="req">*</span><span className="tech">MAKTX</span>
                   </label>
                   <div className="desc-input">
+                    {rulePrefixes.length > 1 && (
+                      <select aria-label="Description starts with" value={prefix} onChange={(e) => setPrefixSel(e.target.value)} style={{ maxWidth: 180 }}>
+                        {rulePrefixes.map((p) => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    )}
+                    {rulePrefixes.length === 1 && <span className="pill pill-accent" title="Fixed by the description rule of the business vertical">{lead}</span>}
                     <input
                       id="k-description"
-                      value={data.description}
-                      maxLength={DESCRIPTION_MAX}
-                      onChange={(e) => set('description', e.target.value)}
-                      placeholder="e.g. GLOWRA COLD CREAM 100ML"
+                      value={descRest}
+                      maxLength={Math.max(0, DESCRIPTION_MAX - lead.length)}
+                      onChange={(e) => set('description', lead ? (e.target.value.trim() ? `${lead}${e.target.value}` : '') : e.target.value)}
+                      placeholder={lead ? 'rest of the description' : 'e.g. GLOWRA COLD CREAM 100ML'}
                       aria-invalid={!!fieldMsg('description')}
                     />
                     <span className={`desc-count ${descLen >= DESCRIPTION_MAX ? 'desc-full' : ''}`}>{descLen}/{DESCRIPTION_MAX}</span>
                   </div>
                   <span className="desc-meter" aria-hidden><span style={{ width: `${(descLen / DESCRIPTION_MAX) * 100}%` }} /></span>
+                  {rulePrefixes.length > 0 && <small className="muted">The start is fixed by the rule of the business vertical: {rulePrefixes.join(' / ')}</small>}
                   {fieldMsg('description') && <small className="err">{fieldMsg('description')}</small>}
                 </div>
                 <LongTextField value={data.longText} onChange={(v) => set('longText', v)} max={LONG_TEXT_MAX} error={fieldMsg('longText')} />
@@ -294,29 +361,13 @@ export default function NewRequest() {
             </FieldGroup>
             <FieldGroup icon={<IconTruck size={14} />} title="Sales" last>
               <div className="grid-form key-grid">
-                {kf('salesOrg')}
-                {kf('distChannel')}
+                <SalesOrgPick value={data.salesOrg} vertical={data.businessVertical} map={sorgMap} mapsLoaded={sorgLoaded} onChange={(v) => set('salesOrg', v)} />
+                <DistChannelPick value={data.distChannel} vertical={data.businessVertical} salesOrg={data.salesOrg} map={dcMap} mapsLoaded={dcLoaded} onChange={(v) => set('distChannel', v)} />
               </div>
             </FieldGroup>
           </section>
 
-          <section className="card nr-card" id="sec-4">
-            <SectionHead n={4} title="Views" text="The views this request carries. SAP shows each level only what its field control allows." done />
-            <div className="view-pick">
-              {VIEWS.map((v) => (
-                <label key={v.id} className="check">
-                  <input
-                    type="checkbox"
-                    checked={selectedViews.has(v.id)}
-                    disabled={!!v.mandatory}
-                    onChange={(e) => setSelectedViews((s) => { const n = new Set(s); if (e.target.checked) n.add(v.id); else n.delete(v.id); return n; })}
-                  />
-                  {v.label}
-                </label>
-              ))}
-            </div>
-          </section>
-
+          {/* every view of the material stays part of the request: no selection on this screen */}
           {general && (
             <div className="alert alert-error" role="alert"><p>{general}</p></div>
           )}
@@ -374,6 +425,111 @@ export default function NewRequest() {
           </section>
         </aside>
       </div>
+    </>
+  );
+}
+
+/**
+ * Business vertical of the division: the verticals maintained for the division (Master maintenance); one is chosen for you,
+ * several are offered, none maintained = every business vertical.
+ */
+function VerticalPick({ value, division, map, mapsLoaded, onChange }: { value: string; division: string; map: Record<string, string[]>; mapsLoaded: boolean; onChange: (v: string) => void }) {
+  const vh = useValueHelp('ZBUS_GRP', {}, true, 'verticals');
+  const mapped = division ? map[division] ?? [] : [];
+ 
+  const options = mapped.length ? vh.options.filter((o) => mapped.includes(o.value)) : [];
+  const only = mapped.length && options.length === 1 ? options[0].value : '';
+  useEffect(() => {
+    if (!vh.options.length) return;
+    if (only && value !== only) onChange(only);
+    else if (value && !options.some((o) => o.value === value)) onChange('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [division, only, vh.options.length, mapped.join(',')]);
+  const unmapped = !!division && !mapped.length && mapsLoaded;
+  const hint = !division ? 'Choose the division first' : vh.loading ? 'Loading the list from SAP…' : vh.error || (unmapped ? 'Please map Division to Business Verticle' : options.length === 0 ? 'No business vertical available' : undefined);
+  return (
+    <>
+      <ValueHelpField
+        id="k-businessVertical"
+        label="Business vertical"
+        tech="ZBUSINESS"
+        value={value}
+        options={options}
+        onChange={onChange}
+        disabled={!division || vh.loading || !!vh.error || options.length === 0}
+        disabledHint={hint}
+      />
+      {unmapped && <small className="err" role="alert">Please map Division to Business Verticle</small>}
+    </>
+  );
+}
+
+/**
+ * Sales organization of the business vertical: the ones maintained for the vertical (Master maintenance); one is chosen for you,
+ * several are offered as a list. A vertical without a mapping leaves the field blank with a message; no vertical = every sales org.
+ */
+function SalesOrgPick({ value, vertical, map, mapsLoaded, onChange }: { value: string; vertical: string; map: Record<string, string[]>; mapsLoaded: boolean; onChange: (v: string) => void }) {
+  const vh = useValueHelp('VKORG', {}, true);
+  const mapped = vertical ? map[vertical] ?? [] : [];
+  const unmapped = !!vertical && !mapped.length && mapsLoaded;
+  const options = !vertical ? vh.options : mapped.length ? vh.options.filter((o) => mapped.includes(o.value)) : [];
+  const only = vertical && mapped.length && options.length === 1 ? options[0].value : '';
+  useEffect(() => {
+    if (!vh.options.length) return;
+    if (only && value !== only) onChange(only);
+    else if (value && !options.some((o) => o.value === value)) onChange('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vertical, only, vh.options.length, mapped.join(','), mapsLoaded]);
+  const hint = vh.loading ? 'Loading the list from SAP…' : vh.error || (unmapped ? 'Please map Business Verticle to Sales Org' : options.length === 0 ? 'No sales organization available' : undefined);
+  return (
+    <>
+      <ValueHelpField
+        id="k-salesOrg"
+        label="Sales org"
+        tech="VKORG"
+        required
+        value={value}
+        options={options}
+        onChange={onChange}
+        disabled={vh.loading || !!vh.error || options.length === 0}
+        disabledHint={hint}
+      />
+      {unmapped && <small className="err" role="alert">Please map Business Verticle to Sales Org</small>}
+    </>
+  );
+}
+
+/**
+ * Distribution channel of the sales org of the business vertical (Master maintenance): one is chosen for you, several are offered.
+ * A pair without a mapping leaves the field blank with a message; without a business vertical the channels of the sales org (SAP) show.
+ */
+function DistChannelPick({ value, vertical, salesOrg, map, mapsLoaded, onChange }: { value: string; vertical: string; salesOrg: string; map: Record<string, string[]>; mapsLoaded: boolean; onChange: (v: string) => void }) {
+  const vh = useValueHelp('VTWEG', { vkorg: salesOrg }, !!salesOrg);
+  const mapped = vertical && salesOrg ? map[`${vertical}|${salesOrg}`] ?? [] : [];
+  const unmapped = !!vertical && !!salesOrg && !mapped.length && mapsLoaded;
+  const options = !vertical ? vh.options : mapped.length ? vh.options.filter((o) => mapped.includes(o.value)) : [];
+  const only = vertical && mapped.length && options.length === 1 ? options[0].value : '';
+  useEffect(() => {
+    if (!salesOrg || !vh.options.length) return;
+    if (only && value !== only) onChange(only);
+    else if (value && !options.some((o) => o.value === value)) onChange('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vertical, salesOrg, only, vh.options.length, mapped.join(','), mapsLoaded]);
+  const hint = !salesOrg ? 'Choose a sales org first' : vh.loading ? 'Loading the list from SAP…' : vh.error || (unmapped ? 'Please map Sales Org to Distribution Channel' : options.length === 0 ? 'No distribution channel available' : undefined);
+  return (
+    <>
+      <ValueHelpField
+        id="k-distChannel"
+        label="Distr. channel"
+        tech="VTWEG"
+        required
+        value={value}
+        options={options}
+        onChange={onChange}
+        disabled={!salesOrg || vh.loading || !!vh.error || options.length === 0}
+        disabledHint={hint}
+      />
+      {unmapped && <small className="err" role="alert">Please map Sales Org to Distribution Channel</small>}
     </>
   );
 }

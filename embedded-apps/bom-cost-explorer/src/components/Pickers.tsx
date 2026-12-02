@@ -100,7 +100,7 @@ function ChipInput({
               onMouseEnter={() => setActive(i)}
               className={cx('mx-1 flex cursor-pointer items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-sm', i === active && 'bg-accent/10')}
             >
-              <span className="font-mono text-xs font-bold text-accent">{o.value}</span>
+              <span className="font-mono text-xs font-semibold text-accent">{o.value}</span>
               <span className="truncate">{o.label}</span>
               {o.sub && <span className="ml-auto shrink-0 text-2xs text-faint">{o.sub}</span>}
             </li>
@@ -212,7 +212,7 @@ export function PriorityList({ value, onChange, all }: { value: string[]; onChan
             className={cx('flex cursor-grab items-center gap-2 rounded-xl border border-line bg-panel px-2.5 py-1.5 text-xs shadow-card transition hover:border-accent/40', drag === i && 'opacity-50')}
           >
             <span className="w-4 text-faint" aria-hidden>⋮⋮</span>
-            <span className="grid h-5 w-5 place-items-center rounded-full bg-accent/10 text-[10px] font-extrabold text-accent">{i + 1}</span>
+            <span className="grid h-5 w-5 place-items-center rounded-full bg-accent/10 text-[10px] font-semibold text-accent">{i + 1}</span>
             <span className="h-2 w-2 rounded-sm" style={{ background: `var(--src-${s.toLowerCase().replace('inforec', 'inforec')})` }} aria-hidden />
             <span className="font-semibold">{s}</span>
             <span className="ml-auto flex gap-0.5">

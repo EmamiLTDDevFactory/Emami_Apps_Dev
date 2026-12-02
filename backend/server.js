@@ -40,11 +40,18 @@ const FRONTEND_ORIGINS = (process.env.FRONTEND_ORIGIN || 'http://localhost:8081'
 // PUT added for Dev Tracker's item-edit route (devTracker.js) — same class of gap as the
 // DELETE/PATCH one above, additive only, doesn't change any existing route's behavior.
 app.use(cors({ origin: FRONTEND_ORIGINS, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }));
+// CAPEX Portal documents (DocXferSet) need more headroom than the 6mb global default below: SAP
+// caps a file at DOC_MAX_MB (10), and base64 + JSON field overhead adds roughly another third on
+// top of that (see lib/documents.ts / capex.js's own comments). A route-level express.json() can't
+// raise the limit once the global parser below has already consumed the body, so this one is
+// mounted first, scoped to just this path, ahead of the catch-all — every other route's effective
+// limit is unchanged (still whatever the global default below allows).
+app.use('/api/me/capex', express.json({ limit: '16mb' }));
 // 6mb (not the old 2mb) because this now also covers userProfile.js's profile-photo upload — a
 // 512x512 image encoded as a base64 data URI, plus JSON/base64 overhead, needs more headroom than
 // the earlier 2mb ceiling (itself raised from 10kb for saml-sso.js's metadata upload). Once this
 // global parser has consumed the body, a route-level express.json() can't raise the limit again
-// (body-parser skips re-parsing a body it already parsed).
+// (body-parser skips re-parsing a body it already parsed) — see the capex-specific exemption above.
 app.use(express.json({ limit: '6mb' }));
 
 const apiRouter = express.Router();
@@ -74,6 +81,10 @@ try {
     const samadhan = require('./samadhan');
     apiRouter.use('/samadhan', samadhan);
     if (samadhan.TRANSPORT_PATH) apiRouter.use(samadhan.TRANSPORT_PATH, samadhan);
+    // Samadhan only: a malformed or oversized JSON body on a Samadhan path gets a short JSON error, not the Express
+    // stack page (errors skip routers, so this is app-level and limited to Samadhan's own paths).
+    app.use('/api/samadhan', samadhan.errorHandler);
+    if (samadhan.TRANSPORT_PATH) app.use('/api' + samadhan.TRANSPORT_PATH, samadhan.errorHandler);
 } catch (err) {
     console.error('[samadhan] failed to load, Samadhan is unavailable:', err.message);
     apiRouter.use('/samadhan', (req, res) => res.status(503).json({ success: false, error: 'Samadhan is temporarily unavailable.' }));
@@ -83,6 +94,14 @@ try {
 apiRouter.use('/me/notifications', require('./notifications').router);
 // Daily cost watch (Costing Cockpit): rides the existing nginx /api/me rule; see costWatch.js.
 apiRouter.use('/me/cost-watch', require('./costWatch'));
+// Freight MIS mail (Costing Cockpit > Freight analysis > MIS): sent only when the person presses Send; see freightMis.js.
+apiRouter.use('/me/freight-mis', require('./freightMis'));
+// Daily Variance check mail (Costing Cockpit > Variance check): 09:00 IST job + rule maintenance; see povarMail.js.
+apiRouter.use('/me/povar-mail', require('./povarMail'));
+// Diesel retail prices of the metros from PPAC, monthly average (Freight analysis > MIS); see dieselRates.js.
+apiRouter.use('/me/diesel-rates', require('./dieselRates'));
+// Road km between the MIGO From / To places (Freight analysis > PO view), OpenStreetMap, cached; see routeDistance.js.
+apiRouter.use('/me/route-distance', require('./routeDistance'));
 // Costing Cockpit AI proxy (Groq / Groq, key on the server); rides /api/me. See cockpitAi.js.
 apiRouter.use('/me/cockpit-ai', require('./cockpitAi'));
 // Cascade Pricing -> SAP ZMM_CASCADE_SRV (server side; the app is static). Rides /api/me; see cascadePricing.js.
@@ -185,7 +204,7 @@ async function requireAccessManager(req, res, next) {
  * (fm-po-deviation) has no Admin/User distinction — everyone granted access gets the single
  * 'User' role. Costing Cockpit (bom-cost-explorer) adds Planner: may upload and edit production plans
  * (Admin may too; SAP's own authority check still applies). */
-const VALID_ROLES_BY_APP = { 'audit-capa': ['CQA', 'Depot', 'View'], 'payment-tracking': ['User', 'Admin', 'Finance', 'Super Admin'], 'fm-po-deviation': ['User'], 'bom-cost-explorer': ['User', 'Admin', 'Planner'], 'samadhan': ['Agent', 'Supervisor', 'Admin'] };
+const VALID_ROLES_BY_APP = { 'audit-capa': ['CQA', 'Depot', 'View'], 'payment-tracking': ['User', 'Admin', 'Finance', 'Super Admin'], 'fm-po-deviation': ['User'], 'bom-cost-explorer': ['User', 'Admin', 'Planner'], 'samadhan': ['Agent', 'Supervisor', 'Admin', 'Requester'] };
 const { APP_TILES, normalizeTiles } = require('./appTiles');
 const DEFAULT_VALID_ROLES = ['User', 'Admin'];
 function validRolesForApp(appId) {
@@ -962,7 +981,25 @@ apiRouter.use(require('./changeControl').ccbRolesAdminRouter(requireAccessManage
 // login page). A Super Admin approves or rejects each app-role line and an approval grants it automatically. See accessRequests.js.
 apiRouter.use(require('./accessRequests').accessRequestsRouter({ requireAccessManager, validRolesForApp, defaultGrantedApps: DEFAULT_GRANTED_APPS }));
 
+// DB Dashboard (Super Admin / Admin): Postgres health, size per app, optimisation findings, server + load balancer, PRD and DEV. See dbMonitor.js.
+apiRouter.use(require('./dbMonitor').dbMonitorRouter(requireAccessManager));
+
 apiRouter.get('/health', (req, res) => res.json({ success: true }));
+
+// Last-resort error handler (VAPT Nov 2026). Without it, an error no route caught (most often a
+// malformed or oversized JSON body rejected by express.json above) fell through to Express's default
+// handler, which, with NODE_ENV unset on the servers, answered with an HTML page containing the full
+// stack trace and server file paths. Same status code as before (400 bad JSON, 413 too large, else
+// 500), now with a generic JSON body; the detail goes to the server log only. Routes that already
+// send their own errors are unaffected.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+    const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+    console.error(`[server] ${req.method} ${req.originalUrl} -> ${status}:`, err?.stack || err);
+    if (res.headersSent) return next(err);
+    const error = status === 413 ? 'Request too large.' : status < 500 ? 'Bad request.' : 'Internal server error.';
+    res.status(status).json({ success: false, error });
+});
 
 if (require.main === module) {
     app.listen(port, () => {

@@ -41,7 +41,7 @@ const runId = (f: SoUrlState) => JSON.stringify([[...f.materials].sort(), f.vkor
 const listQuery = (f: SoUrlState): SoQuery => ({ materials: f.materials.slice(0, SO_MAX_MATERIALS), vkorg: f.vkorg, vtweg: f.vtweg, segment: f.segment ? [f.segment] : [], daysBack: f.days });
 const safeFilter = (q: SoQuery, set: 'AREA' | 'FILTER'): string | null => { try { return buildSoFilter(q, set); } catch { return null; } };
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -59,7 +59,7 @@ function CostCells({ r }: { r: SoPriceRow }) {
   return (
     <>
       <td className={tdN}><Amount v={r.RmCost} curr={r.Curr} unit={r.Uom} /></td><td className={tdN}><Amount v={r.PmCost} curr={r.Curr} unit={r.Uom} /></td><td className={tdN}><Amount v={r.PerfCost} curr={r.Curr} unit={r.Uom} /></td>
-      <td className={cx(tdN, 'font-bold')} title={src ?? undefined}>
+      <td className={cx(tdN, 'font-semibold')} title={src ?? undefined}>
         <Amount v={r.PcTotal} curr={r.Curr} unit={r.Uom} />
         {has && src && <div className="max-w-[16rem] whitespace-normal text-2xs font-normal text-muted">{src}</div>}
       </td>
@@ -72,7 +72,7 @@ function CostCells({ r }: { r: SoPriceRow }) {
 }
 function RoleBadge({ role }: { role: string }) {
   if (role !== 'MRP' && role !== 'SP') return null;
-  return <span className={cx('rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase', role === 'MRP' ? 'bg-accent/15 text-accent' : 'bg-good/15 text-good')}>{roleLabel(role)}</span>;
+  return <span className={cx('rounded px-1.5 py-0.5 text-[10px] font-semibold', role === 'MRP' ? 'bg-accent/15 text-accent' : 'bg-good/15 text-good')}>{roleLabel(role)}</span>;
 }
 function Copy({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
@@ -96,7 +96,7 @@ function PricingPanel({ row, f, ctx }: { row: SoPriceRow; f: SoUrlState; ctx: st
   if (!lines.length) return <p className="text-sm text-muted">SAP returned no pricing lines for this order item.</p>;
   return (
     <div className="overflow-x-auto rounded-xl border border-line">
-      <p className="px-2.5 py-1.5 text-xs text-muted">Pricing of order <span className="font-mono font-bold">{row.Vbeln}</span> item <span className="font-mono">{row.Posnr}</span>, as in the VA03 condition screen.</p>
+      <p className="px-2.5 py-1.5 text-xs text-muted">Pricing of order <span className="font-mono font-semibold">{row.Vbeln}</span> item <span className="font-mono">{row.Posnr}</span>, as in the VA03 condition screen.</p>
       <table className="w-full text-sm">
         <thead className="bg-sunken"><tr><th className={th}>Step</th><th className={th}>Counter</th><th className={th}>Condition</th><th className={th}>Text</th><th className={thN}>Rate</th><th className={thN}>Per</th><th className={th}>Unit</th><th className={thN}>Value</th><th className={th}>Currency</th><th className={th}>Note</th></tr></thead>
         <tbody>
@@ -105,10 +105,10 @@ function PricingPanel({ row, f, ctx }: { row: SoPriceRow; f: SoUrlState; ctx: st
             const grey = st !== 'normal';
             return (
               <tr key={`${l.Stunr}|${l.Zaehk}|${i}`} className={cx('border-t border-line/60', grey && 'text-faint', l.Role === 'MRP' && !grey && 'bg-accent/[0.06]', l.Role === 'SP' && !grey && 'bg-good/[0.07]')}>
-                <td className={cx(td, 'font-mono')}>{l.Stunr}</td><td className={cx(td, 'font-mono')}>{l.Zaehk}</td><td className={cx(td, 'font-mono font-bold')}>{l.Kschl}</td><td className={td}>{l.Txt}</td>
+                <td className={cx(td, 'font-mono')}>{l.Stunr}</td><td className={cx(td, 'font-mono')}>{l.Zaehk}</td><td className={cx(td, 'font-mono font-semibold')}>{l.Kschl}</td><td className={td}>{l.Txt}</td>
                 <td className={tdN}>{l.Kbetr ? fmtNum(l.Kbetr, 4, l.Waers) : NA}</td><td className={tdN}>{l.Kpein ? fmtNum(l.Kpein, 0, 'X') : NA}</td><td className={td}>{l.Kmein || '—'}</td>
                 <td className={tdN}>{l.Kwert ? fmtNum(l.Kwert, 2, l.Waers) : NA}</td><td className={td}>{l.Waers}</td>
-                <td className={td}><RoleBadge role={l.Role} />{grey && <span className="ml-1 rounded bg-sunken px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted">{LINE_STATE_LABEL[st]}</span>}</td>
+                <td className={td}><RoleBadge role={l.Role} />{grey && <span className="ml-1 rounded bg-sunken px-1.5 py-0.5 text-[10px] font-semibold text-muted">{LINE_STATE_LABEL[st]}</span>}</td>
               </tr>
             );
           })}
@@ -126,7 +126,7 @@ function RowDetails({ row, f, ctx }: { row: SoPriceRow; f: SoUrlState; ctx: stri
     <div className="flex flex-col gap-3">
       <div role="tablist" aria-label="Row details" className="flex gap-1">
         {([['pricing', 'Pricing of the selected order'], ['bom', 'BOM costing (all costs)']] as const).map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={sub === k} onClick={() => setSub(k)} className={cx('rounded-full border px-3 py-1 text-xs font-bold', sub === k ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{label}</button>
+          <button key={k} role="tab" aria-selected={sub === k} onClick={() => setSub(k)} className={cx('rounded-full border px-3 py-1 text-xs font-semibold', sub === k ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{label}</button>
         ))}
       </div>
       {sub === 'pricing' && <PricingPanel row={row} f={f} ctx={ctx} />}
@@ -156,7 +156,7 @@ function ProcedureTab({ rows }: { rows: SoPriceRow[] }) {
           <table className="w-full text-sm">
             <thead className="bg-sunken"><tr><th className={th}>Step</th><th className={th}>Counter</th><th className={th}>Condition</th><th className={th}>Text</th><th className={th}>Used for</th></tr></thead>
             <tbody>
-              {steps.map((s, i) => <tr key={`${s.Stunr}|${s.Zaehl}|${i}`} className={cx('border-t border-line/60', s.Role === 'MRP' && 'bg-accent/[0.06]', s.Role === 'SP' && 'bg-good/[0.07]')}><td className={cx(td, 'font-mono')}>{s.Stunr}</td><td className={cx(td, 'font-mono')}>{s.Zaehl}</td><td className={cx(td, 'font-mono font-bold')}>{s.Kschl}</td><td className={td}>{s.Txt}</td><td className={td}><RoleBadge role={s.Role} /></td></tr>)}
+              {steps.map((s, i) => <tr key={`${s.Stunr}|${s.Zaehl}|${i}`} className={cx('border-t border-line/60', s.Role === 'MRP' && 'bg-accent/[0.06]', s.Role === 'SP' && 'bg-good/[0.07]')}><td className={cx(td, 'font-mono')}>{s.Stunr}</td><td className={cx(td, 'font-mono')}>{s.Zaehl}</td><td className={cx(td, 'font-mono font-semibold')}>{s.Kschl}</td><td className={td}>{s.Txt}</td><td className={td}><RoleBadge role={s.Role} /></td></tr>)}
               {!steps.length && <tr><td colSpan={5} className="px-3 py-5 text-center text-muted">SAP returned no steps for this procedure.</td></tr>}
             </tbody>
           </table>
@@ -183,8 +183,8 @@ function RulesTab() {
               {(entry.data ?? []).map((c, i) => (
                 <tr key={i} className={cx('border-t border-line/60', c.Excl && 'text-faint')}>
                   <td className={td}><span className="font-mono">{c.Vkorg}</span> {c.OrgTxt}</td><td className={td}><span className="font-mono">{c.Vtweg}</span> {c.ChnTxt}</td><td className={cx(td, 'font-mono')}>{c.Auart}</td><td className={cx(td, 'font-mono')}>{c.Kalsm}</td>
-                  <td className={td}><span className="font-mono font-bold">{c.KschlSp}</span> {c.SpTxt}</td><td className={td}><span className="font-mono font-bold">{c.KschlMrp}</span> {c.MrpTxt}</td><td className={td}>{c.SpBasis}{c.SpAbs ? ` (${c.SpAbs})` : ''}</td><td className={td}>{c.Fallback || '—'}</td>
-                  <td className={td}>{c.Segment ? `${c.Segment}${c.SegTxt ? ` - ${c.SegTxt}` : ''}` : '—'}</td><td className={td}>{c.Excl ? <span className="rounded bg-sunken px-1.5 py-0.5 text-[10px] font-bold uppercase">never counted</span> : 'counted'}</td><td className={td}>{c.Text}</td><td className={td}>{c.ChBy}</td>
+                  <td className={td}><span className="font-mono font-semibold">{c.KschlSp}</span> {c.SpTxt}</td><td className={td}><span className="font-mono font-semibold">{c.KschlMrp}</span> {c.MrpTxt}</td><td className={td}>{c.SpBasis}{c.SpAbs ? ` (${c.SpAbs})` : ''}</td><td className={td}>{c.Fallback || '—'}</td>
+                  <td className={td}>{c.Segment ? `${c.Segment}${c.SegTxt ? ` - ${c.SegTxt}` : ''}` : '—'}</td><td className={td}>{c.Excl ? <span className="rounded bg-sunken px-1.5 py-0.5 text-[10px] font-semibold">never counted</span> : 'counted'}</td><td className={td}>{c.Text}</td><td className={td}>{c.ChBy}</td>
                 </tr>
               ))}
             </tbody>
@@ -311,7 +311,7 @@ function Screen() {
     return (
       <div className="mx-auto mt-10 max-w-md rounded-2xl border border-line bg-panel p-7 text-center shadow-card">
         <Lock size={24} className="mx-auto text-warn" aria-hidden />
-        <h1 className="mt-2 text-lg font-extrabold">Sales price is for Admins</h1>
+        <h1 className="mt-2 text-lg font-semibold">Sales price is for Admins</h1>
         <p className="mt-1 text-sm text-muted">Ask a Costing Cockpit Admin for access (Manage Access in the Emami Apps Admin Center).</p>
       </div>
     );
@@ -324,17 +324,17 @@ function Screen() {
     <>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-lg font-extrabold">Sales price</h1>
+          <h1 className="text-lg font-semibold">Sales price</h1>
           <p className="text-xs text-muted">MRP and selling price from the latest sales order, per material unit, with the full pricing of that order. SAP chooses the order and computes every figure.</p>
         </div>
         <div className="num text-right text-2xs text-muted">
-          <div>SAP system <span className="font-mono font-bold text-ink">{system || '—'}</span></div>
+          <div>SAP system <span className="font-mono font-semibold text-ink">{system || '—'}</span></div>
           {ran && entry?.status === 'done' && <div>Run {ran.at.toLocaleTimeString('en-IN')} · {fmtMs(entry.ms)} in SAP</div>}
         </div>
       </div>
 
       <div className="rounded-2xl border border-line bg-panel shadow-card">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-bold">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold">
           {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} Selection
           <span className="ml-2 truncate text-xs font-normal text-muted">{form.materials.length} material{form.materials.length === 1 ? '' : 's'} · {form.vkorg.join(', ') || 'no sales organisation'} · {form.days} days{form.segment ? ` · segment ${form.segment}` : ''}</span>
         </button>
@@ -394,7 +394,7 @@ function Screen() {
                     </tr></thead>
                     {groups.map((g) => (
                       <tbody key={g.label}>
-                        <tr className="bg-sunken/60"><td colSpan={20} className="px-2.5 py-1.5 text-xs font-extrabold uppercase tracking-wide text-ink">Segment: {g.label} <span className="font-normal text-muted">({g.rows.length})</span></td></tr>
+                        <tr className="bg-sunken/60"><td colSpan={20} className="px-2.5 py-1.5 text-xs font-semibold tracking-wide text-ink">Segment: {g.label} <span className="font-normal text-muted">({g.rows.length})</span></td></tr>
                         {g.rows.map((r) => {
                           const k = priceKey(r);
                           const isOpen = expanded.has(k);
@@ -405,10 +405,10 @@ function Screen() {
                                 className="cursor-pointer border-t border-line/60 hover:bg-accent/5 focus:bg-accent/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
                                 onClick={() => toggleRow(k)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleRow(k); } }}>
                                 <td className={td} aria-hidden>{isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
-                                <td className={td}><span className="font-mono font-bold text-accent">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span></td>
+                                <td className={td}><span className="font-mono font-semibold text-accent">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span></td>
                                 <td className={td}><span className="font-mono">{r.Vkorg}</span>/<span className="font-mono">{r.Vtweg}</span></td>
                                 <td className={td}><span className="font-mono">{r.Auart}</span> <span className="text-muted">{r.AuartTxt}</span></td>
-                                <td className={tdN}><Amount v={r.Mrp} curr={r.Curr} unit={r.Uom} /></td><td className={cx(tdN, 'font-bold')}><Amount v={r.Sp} curr={r.Curr} unit={r.Uom} /></td>
+                                <td className={tdN}><Amount v={r.Mrp} curr={r.Curr} unit={r.Uom} /></td><td className={cx(tdN, 'font-semibold')}><Amount v={r.Sp} curr={r.Curr} unit={r.Uom} /></td>
                                 <td className={cx(td, 'font-mono')}>{r.SpCond || '—'}</td><td className={tdN}><Amount v={r.NetPrice} curr={r.Curr} unit={r.Uom} /></td>
                                 <CostCells r={r} />
                                 <td className={cx(td, 'whitespace-nowrap font-mono')}>{r.Vbeln ? <>{r.Vbeln}/{r.Posnr}<Copy text={`${r.Vbeln}/${r.Posnr}`} label={`Copy order ${r.Vbeln} item ${r.Posnr}`} /></> : NA}</td>
@@ -434,7 +434,7 @@ function Screen() {
               )}
               {rows.length > 0 && (
                 <div className="rounded-2xl border border-line bg-panel p-4 shadow-card">
-                  <h2 className="mb-1 text-sm font-bold">Compare with cost (SAP)</h2>
+                  <h2 className="mb-1 text-sm font-semibold">Compare with cost (SAP)</h2>
                   <p className="mb-2 text-xs text-muted">SAP costs the finished goods live and relates the selling price to the cost. The amount remaining after manufacturing cost is SAP&apos;s figure.</p>
                   <CompareWithCost materials={Array.from(new Set(rows.map((r) => r.Matnr)))} selection={{ vkorg: ran.f.vkorg, vtweg: ran.f.vtweg, segment: ran.f.segment ? [ran.f.segment] : [], daysBack: ran.f.days, auart: ran.f.auart, pstyv: ran.f.pstyv, kdgrp: ran.f.kdgrp, kunnr: ran.f.kunnr }} onRows={setCogmRows} />
                 </div>

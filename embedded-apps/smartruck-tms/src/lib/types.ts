@@ -14,6 +14,8 @@ export interface Loc { id: string; city: string; state: string; zone: string; la
 export interface Carrier {
   id: string; name: string; code: string; type: string; shortName: string; paymentTerms: string;
   weightage: number; blocked: boolean; rating: number; fleet: number; lanes: string[]; rejectionPct: number; fulfilledPct: number;
+  /** Transporter e-mail(s) for indent mails (one address or several separated by , or ;). Missing = the mail shows 'No e-mail'. */
+  email?: string;
 }
 export interface Customer { id: string; name: string; rCode: string; zone: string; contact: string; csl: string; segment: string }
 export interface Stop { type: 'P' | 'D'; locId: string; at: string; actual?: string }
@@ -40,12 +42,19 @@ export interface Shipment {
   /** Outward tracking (live): trip fields */
   /** Billing documents on the vehicle (replaces Instavans / ZSMART_VEH); instavans = the Instavans vehicle holding it during the parallel run. */
   invoices?: TripInvoice[]; invoicePlant?: string; sapVehicle?: { ok: boolean; at: string; message: string; target?: string; simulated?: boolean };
-  indentId?: string; freightRate?: { rate: number; per: string; currency: string }; shippingType?: string; deliveries?: Delivery[]; eccShipmentNo?: string; eccCost?: { net: number; tax: number; currency: string; status: string; at: string; source: string };
+  /** PO process (docs: Saved plans -> STO PO): SAP documents created or found for this trip, and the last status read from SAP. */
+  obd?: { number: string; items: { item: string; matnr: string; qty: number }[]; shipPoint?: string; at: string; by: string };
+  sapShipment?: { number: string; route?: string; at: string; by: string };
+  billing?: { number: string; type?: string; existing?: boolean; at: string; by: string };
+  sapStatus?: { at: string; po?: { ordered: number; onDelivery: number; received: number; receivedAll: boolean }; delivery?: { no: string; goodsIssued: boolean; goodsIssueDate?: string; route?: string }; billing?: { no: string; type?: string; odn?: string; value?: number; cancelled?: boolean }; shipment?: { no: string; route?: string; carrier?: string; stage?: string }; cost?: { no: string; net?: number; settled?: string; servicePo?: string; entrySheet?: string }; ses?: { no: string } };
+  indentId?: string; indentItem?: number; freightRate?: { rate: number; per: string; currency: string }; shippingType?: string; deliveries?: Delivery[]; eccShipmentNo?: string; eccCost?: { net: number; tax: number; currency: string; status: string; at: string; source: string };
   loading?: Loading; sealNo?: string; departedAt?: string; arrivedAt?: string; plannedArrival?: string; etaAt?: string; delayFlag?: boolean; events?: TrackEvent[];
   receipt?: Receipt; pod?: { fileId: string; name: string; at: string; by: string }; driverConsent?: { at: string; by: string; version: string }; ulipCheck?: { ok: boolean; simulated: boolean; at: string };
   trackToken?: string; departPhoto?: string; pos?: { lat: number; lon: number; at: string; speed: number; source: string }; material: string; qty: number; customerId: string; log: Activity[]; gpsReason?: string; delayReason?: string;
 }
-export interface TripInvoice { no: string; plant: string; date: string; customer: string; cases: number; value: number; currency: string; grossKg: number; netKg: number; instavans?: { sin: string; vehicle: string } }
+export interface TripInvoice { no: string; plant: string; date: string; customer: string; cases: number; value: number; currency: string; grossKg: number; netKg: number; instavans?: { sin: string; vehicle: string };
+  /** E-way bill from SAP table ZEWAY_BILL_LOG (mandatory): number, date, valid until, status (A active / C cancelled), vehicle on the bill. */
+  ewbNo?: string; ewbDate?: string; ewbValid?: string; ewbValidTime?: string; ewbStatus?: string; ewbVehicle?: string; ewbMsg?: string }
 export interface Delivery { no: string; plant?: string; shipTo: string; cartons: number; weightKg: number; volumeM3: number; source: 'sap' | 'manual'; irn?: string; ewbNo?: string; ewbValid?: string }
 export interface Loading { weightKg: number; volumeM3: number; weightPct: number; volumePct: number; effectivePct: number; minPct: number; reason: string; approval: 'NotNeeded' | 'Pending' | 'Approved' | 'Rejected'; approvedBy?: string; at: string; by: string }
 export interface TrackEvent { at: string; source: 'ULIP' | 'Manual' | 'System'; place: string; lat: number; lon: number; note?: string; by?: string }
@@ -55,13 +64,28 @@ export interface VehicleType { code: string; name: string; maxWeightKg: number; 
  *  vehicleType is set only when ADD01 is a truck code, otherwise the rate applies to every vehicle. per = rate unit (KG = per kg gross weight). */
 export interface LaneVendor {
   carrierId: string; priority: number; rate: number; currency?: string; per?: string; perQty?: number; vehicleType?: string; shippingType?: string;
-  sapVehicle?: string; rateBasis?: string; sdabw?: string; shtyp?: string; route?: string; condTable?: string; condRecord?: string; source?: 'sap';
+  sapVehicle?: string; zdays?: string; validTo?: string; rateBasis?: string; sdabw?: string; shtyp?: string; route?: string; condTable?: string; condRecord?: string; source?: 'sap';
 }
 export interface Lane { id: string; fromLocId: string; toLocId: string; distanceKm: number; transitH: number; vendors: LaneVendor[]; sapRoutes?: string[]; syncedAt?: string }
 export interface Offer { carrierId: string; offeredAt: string; expiresAt: string; response: 'Pending' | 'Accepted' | 'Rejected' | 'Timed out' | 'Withdrawn'; reason?: string; respondedAt?: string; rate: number; per?: string; currency?: string }
+/** One driver / vehicle of an indent item (the vendor fills these three fields; `vehicles` rows per item). */
+export interface IndentUnit { driver: string; phone: string; vehicleNo: string }
+export type IndentItemStatus = 'Pending' | 'Submitted' | 'Rejected' | 'Expired' | 'Cancelled';
+/** A transporter line of an indent: same indent number, item numbers 10, 20, 30 ... (shown IND123-10). docs/PHASE1_TRIP_TRAIL_DOC.md */
+export interface IndentItem {
+  itemNo: number; carrierId: string; cases: number; vehicles: number; qty: number; requiredAt: string; rate: number; per?: string; currency?: string;
+  status: IndentItemStatus; expiresAt: string; units: IndentUnit[]; submittedAt?: string; rejectReason?: string; orderId?: string; sins?: string[];
+  mail?: { to?: string; sent: boolean; simulated?: boolean; error?: string; at?: string };
+  /** Set on a Rejected / Expired line HO has re-offered: the item number of the new line. The old line stops counting. */
+  replacedBy?: number;
+}
 export interface Indent {
   id: string; unitId: string; laneId: string; fromLocId: string; toLocId: string; customerId: string; vehicleType: string; shippingType?: string; vehicles: number; requiredAt: string; deliveries: string[];
-  material: string; qty: number; status: 'Draft' | 'Open' | 'Allocated' | 'Vehicle Assigned' | 'Cancelled'; offers: Offer[]; escalated?: boolean; orderId?: string; sin?: string; createdAt: string; createdBy: string; remarks: string[];
+  material: string; qty: number; status: 'Draft' | 'Open' | 'Allocated' | 'Partly allocated' | 'Vehicle Assigned' | 'Cancelled'; offers: Offer[]; escalated?: boolean; orderId?: string; sin?: string; createdAt: string; createdBy: string; remarks: string[];
+  /** Phase 1: total cases and the transporter items. Absent on legacy single-transporter indents. */
+  cases?: number; items?: IndentItem[];
+  /** The STO PO this indent serves (Distribution Planning: saved plan -> PO). */
+  poRef?: { planId: number; poKey: string; poNumber: string };
 }
 export interface TmsSettings { offerTimeoutH: number; capacityMinPct: number; invoiceTolerancePct: number; delayMarginH: number; unlinkedAlertH: number; invoiceMailbox: string; consentVersion: string; consentText: string }
 export interface Invoice {
@@ -102,5 +126,6 @@ export const ROLE_PERMS: Record<string, { label: string; perms: { key: string; l
   'Depot User': { label: 'Depot User', perms: [{ key: 'indent.create', label: 'Raise indents' }, { key: 'indent.cancel', label: 'Cancel indents' }, { key: 'trip.manage', label: 'Link deliveries, loading check, receipt, POD' }] },
   'Depot Head': { label: 'Depot Head', perms: [{ key: 'trip.manage', label: 'Trip work' }, { key: 'loading.approve', label: 'Approve under-loaded vehicles' }, { key: 'charges.approve', label: 'Approve unloading / detention' }, { key: 'indent.create', label: 'Raise indents' }] },
   'HO Logistics': { label: 'HO Logistics', perms: [{ key: 'lane.manage', label: 'Lanes, vehicle types, SAP lane sync' }, { key: 'indent.override', label: 'Override capacity / offer to a vendor' }, { key: 'invoice.review', label: 'Review out-of-tolerance invoices' }, { key: 'settings.manage', label: 'Thresholds and mailbox' }, { key: 'trip.manage', label: 'Trip work' }] },
+  'Distribution Planner': { label: 'Distribution Planner', perms: [{ key: 'plan.view', label: 'View Distribution Planning' }, { key: 'plan.run', label: 'Refresh from SAP, upload forecast' }, { key: 'plan.save', label: 'Save a plan' }, { key: 'plan.po', label: 'Check and create STO POs in SAP' }] },
   'Admin': { label: 'Admin', perms: [{ key: 'user.manage', label: 'Manage Users' }, { key: '*', label: 'All permissions' }] },
 };

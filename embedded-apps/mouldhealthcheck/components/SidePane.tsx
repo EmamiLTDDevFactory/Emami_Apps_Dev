@@ -208,7 +208,9 @@ const go = (route: string) => {
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, zIndex: 999, elevation: 999 },
+  // Same values as StyleSheet.absoluteFillObject, spelled out: React Native 0.86's types no longer
+  // declare absoluteFillObject (react-native-web still ships it at runtime).
+  overlay: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, zIndex: 999, elevation: 999 },
   backdrop: { backgroundColor: "rgba(28,28,40,0.55)" },
   pane: {
     position: "absolute",

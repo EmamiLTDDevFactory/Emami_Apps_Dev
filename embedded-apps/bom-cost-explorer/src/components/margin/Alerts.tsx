@@ -22,11 +22,11 @@ import { loadSapConfig } from '@/lib/sap/config';
 
 function Pills<T extends string>({ label, items, value, onChange, render }: { label: string; items: readonly T[]; value: T[]; onChange: (v: T[]) => void; render?: (i: T) => React.ReactNode }) {
   return (
-    <fieldset className="flex flex-col gap-1"><legend className="text-2xs font-bold uppercase tracking-wide text-muted">{label}</legend>
+    <fieldset className="flex flex-col gap-1"><legend className="text-2xs font-semibold tracking-wide text-muted">{label}</legend>
       <div className="flex flex-wrap gap-1.5">
         {items.map((i) => {
           const on = value.includes(i);
-          return <button key={i} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== i) : [...value, i])} className={cx('inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold', on ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{on && <span aria-hidden>✓</span>}{render ? render(i) : i}</button>;
+          return <button key={i} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== i) : [...value, i])} className={cx('inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold', on ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{on && <span aria-hidden>✓</span>}{render ? render(i) : i}</button>;
         })}
       </div>
     </fieldset>

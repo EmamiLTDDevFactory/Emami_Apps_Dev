@@ -57,7 +57,7 @@ function TutorialPlayer({ onClose }: { onClose: () => void }) {
         </div>
         <div className="flex w-full flex-col border-t border-line lg:w-72 lg:border-l lg:border-t-0">
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
-            <span className="text-sm font-bold">Tutorial · chapters</span>
+            <span className="text-sm font-semibold">Tutorial · chapters</span>
             <button type="button" aria-label="Close tutorial" onClick={onClose} className="rounded p-1 text-muted hover:bg-sunken hover:text-ink"><X size={16} /></button>
           </div>
           <ol className="scroll-thin max-h-60 overflow-y-auto p-2 text-sm lg:max-h-none lg:flex-1">

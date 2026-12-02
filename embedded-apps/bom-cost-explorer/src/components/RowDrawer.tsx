@@ -21,7 +21,7 @@ import MouldDrawer from './rigid/MouldDrawer';
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mb-5">
-      <h4 className="mb-2 text-2xs font-semibold uppercase tracking-wide text-muted">{title}</h4>
+      <h4 className="mb-2 text-2xs font-semibold tracking-wide text-muted">{title}</h4>
       {children}
     </section>
   );
@@ -124,7 +124,7 @@ export default function RowDrawer({
               {rateOptionsState?.status === 'error'
                 ? <>Rate options could not be loaded right now ({rateOptionsState.note}). </>
                 : <>Rate options are not available from SAP for this system. SAP&apos;s selected rate is shown above{r.SrcCount > 1 ? ` (SAP reports ${r.SrcCount} sources for this component)` : ''}. </>}
-              {rateOptionsState && <button type="button" onClick={rateOptionsState.onRetest} className="font-bold text-accent hover:underline">Re-test</button>}
+              {rateOptionsState && <button type="button" onClick={rateOptionsState.onRetest} className="font-semibold text-accent hover:underline">Re-test</button>}
             </div>
           )}
         </Section>
@@ -136,7 +136,7 @@ export default function RowDrawer({
           <>
             <div className="scroll-thin overflow-x-auto rounded-xl border border-line">
               <table className="w-full border-collapse text-xs">
-                <thead className="bg-sunken text-[11px] font-bold uppercase tracking-wide text-faint">
+                <thead className="bg-sunken text-[11px] font-semibold tracking-wide text-faint">
                   <tr>
                     <th className="px-2.5 py-2 text-left">Source</th>
                     {withVendor && <th className="px-2 py-2 text-left">Vendor</th>}

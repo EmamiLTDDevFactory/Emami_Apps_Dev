@@ -168,7 +168,12 @@ function fieldsFor(defs, choices, overrides, ws) {
     });
     const category = defs.find((d) => d.key === 'category');
     const cats = category ? pickFor(category.id) : [];
-    const tree = cats.filter((c) => c.parentId === null).map((p) => ({ value: p.value, children: choices.filter((c) => c.parentId === p.id).map((c) => c.value) }));
+    // 7.16: a third level (Item) under a sub-category, as items: { "<sub-category>": ["<item>", ...] } (only when any).
+    const tree = cats.filter((c) => c.parentId === null).map((p) => {
+        const subs = choices.filter((c) => c.parentId === p.id);
+        const items = Object.fromEntries(subs.map((c) => [c.value, choices.filter((x) => x.parentId === c.id).map((x) => x.value)]).filter(([, l]) => l.length));
+        return { value: p.value, children: subs.map((c) => c.value), ...(Object.keys(items).length ? { items } : {}) };
+    });
     return { fields, tree };
 }
 

@@ -6,7 +6,7 @@ import { useValueHelp } from '@/lib/mmValueHelp';
 import { MaterialData } from '@/lib/types';
 import { ValueHelpField } from '../ValueHelp';
 
-const PARENT_TEXT: Record<string, string> = { plant: 'Choose a plant first', salesOrg: 'Choose a sales org first', warehouseNo: 'Choose a warehouse first' };
+const PARENT_TEXT: Record<string, string> = { materialType: 'Choose a material type first', plant: 'Choose a plant first', salesOrg: 'Choose a sales org first', warehouseNo: 'Choose a warehouse first' };
 
 /**
  * One key-data field with its live SAP value help. The list is loaded when the field first shows (and again when the field it depends on

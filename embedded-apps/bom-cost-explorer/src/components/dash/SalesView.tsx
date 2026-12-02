@@ -90,13 +90,13 @@ export default function SalesView() {
           <p className="mt-1 text-2xs text-muted">Type a material, or pick by Brand → Product → SKU → Material (up to 50). Empty = every finished good.</p>
         </div>
         <label className="flex flex-col gap-1 text-xs font-semibold">Plants (blank = all)
-          <input className={cx(inputCls, 'w-64 uppercase')} placeholder="All plants (blank) or EM02, UN13" value={plants} onChange={(e) => setPlants(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
+          <input className={cx(inputCls, 'w-64')} placeholder="All plants (blank) or EM02, UN13" value={plants} onChange={(e) => setPlants(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-semibold">Sales org
-          <input className={cx(inputCls, 'w-28 uppercase')} placeholder="EM01" value={vkorg} onChange={(e) => setVkorg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
+          <input className={cx(inputCls, 'w-28')} placeholder="EM01" value={vkorg} onChange={(e) => setVkorg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-semibold">Channel
-          <input className={cx(inputCls, 'w-24 uppercase')} placeholder="10, 20" value={vtweg} onChange={(e) => setVtweg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
+          <input className={cx(inputCls, 'w-24')} placeholder="10, 20" value={vtweg} onChange={(e) => setVtweg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-semibold">Invoice no.
           <input className={cx(inputCls, 'w-36')} placeholder="90046171" inputMode="numeric" value={vbeln} onChange={(e) => setVbeln(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
@@ -126,7 +126,7 @@ export default function SalesView() {
           <BrandTable rows={brands} products={products} tot={tot} bn={hn.brand} pn={hn.product} onProduct={(b, p) => { setBrand(b); setProduct(p); }} />
           <Card className="p-3">
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-extrabold">Net realization vs COGM by SKU and channel</h3>
+              <h3 className="text-sm font-semibold">Net realization vs COGM by SKU and channel</h3>
               <select aria-label="Filter by brand" className={cx(inputBase, 'h-9 ml-auto w-56')} value={brand} onChange={(e) => setBrand(e.target.value)}>
                 <option value="">All brands</option>{brands.map((b) => <option key={b.brand} value={b.brand}>{hn.brand(b.brand) || '(none)'}</option>)}
               </select>
@@ -150,7 +150,7 @@ function BrandTable({ rows, products, tot, bn, pn, onProduct }: { rows: Row[]; p
   const toggle = (b: string) => setOpen((x) => { const n = new Set(x); if (n.has(b)) n.delete(b); else n.add(b); return n; });
   const cells = (b: Row) => (<>
     <td className={tdCls}>{money(b.soldQty, 0)}</td><td className={tdCls}>{lakh(b.gsv)}</td><td className={tdCls}>{lakh(b.deductions)}</td><td className={tdCls}>{lakh(b.nsv)}</td>
-    <td className={tdCls}>{lakh(b.cogm)}</td><td className={tdCls}>{lakh(b.gm)}</td><td className={cx(tdCls, 'font-bold', BAND[b.band])}>{pct(b.gmPct)}</td></>);
+    <td className={tdCls}>{lakh(b.cogm)}</td><td className={tdCls}>{lakh(b.gm)}</td><td className={cx(tdCls, 'font-semibold', BAND[b.band])}>{pct(b.gmPct)}</td></>);
   return (
     <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
       <table className="w-full min-w-[960px] border-collapse">
@@ -162,7 +162,7 @@ function BrandTable({ rows, products, tot, bn, pn, onProduct }: { rows: Row[]; p
           {rows.map((b) => (
             <Fragment key={b.brand || '-'}>
               <tr className="cursor-pointer border-t border-line/60 hover:bg-sunken" onClick={() => toggle(b.brand)} aria-expanded={open.has(b.brand)}>
-                <td className="px-2.5 py-1.5 text-left text-xs font-bold"><span className="mr-1 inline-block w-3 text-faint">{open.has(b.brand) ? '▾' : '▸'}</span>{bn(b.brand) || '(none)'}</td>
+                <td className="px-2.5 py-1.5 text-left text-xs font-semibold"><span className="mr-1 inline-block w-3 text-faint">{open.has(b.brand) ? '▾' : '▸'}</span>{bn(b.brand) || '(none)'}</td>
                 {cells(b)}
                 <td className="px-2.5 py-1.5 text-left text-2xs text-muted">{b.msg}</td>
               </tr>
@@ -176,7 +176,7 @@ function BrandTable({ rows, products, tot, bn, pn, onProduct }: { rows: Row[]; p
             </Fragment>
           ))}
         </tbody>
-        <tfoot><tr className="border-t border-line font-extrabold">
+        <tfoot><tr className="border-t border-line font-semibold">
           <td className="px-2.5 py-1.5 text-left text-xs">All brands</td><td className={tdCls}>{money(tot.soldQty, 0)}</td><td className={tdCls}>{lakh(tot.gsv)}</td><td className={tdCls}>{lakh(tot.deductions)}</td><td className={tdCls}>{lakh(tot.nsv)}</td>
           <td className={tdCls}>{lakh(tot.cogm)}</td><td className={tdCls}>{lakh(tot.gm)}</td><td className={tdCls}>{pct(tot.gmPct)}</td><td />
         </tr></tfoot>
@@ -197,11 +197,11 @@ function SkuTable({ rows, bn, pn, onOpen }: { rows: Row[]; bn: (c: string) => st
         <tbody>
           {rows.map((s) => (
             <tr key={`${s.matnr}|${s.vtweg}|${s.vkorg}`} className="cursor-pointer border-t border-line/60 hover:bg-sunken" onClick={() => onOpen(s)} title="Open the invoices of this line">
-              <td className="px-2.5 py-1.5 text-left text-xs"><span className="font-bold">{s.matnr.replace(/^0+/, '')}</span> <span className="text-muted" title={s.maktx}>{s.maktx}</span></td>
+              <td className="px-2.5 py-1.5 text-left text-xs"><span className="font-semibold">{s.matnr.replace(/^0+/, '')}</span> <span className="text-muted" title={s.maktx}>{s.maktx}</span></td>
               <td className="px-2.5 py-1.5 text-left text-xs">{bn(s.brand) || '(none)'}</td><td className="px-2.5 py-1.5 text-left text-xs">{pn(s.prodha) || s.prodha}</td><td className="px-2.5 py-1.5 text-left text-xs">{s.vkorg}</td><td className="px-2.5 py-1.5 text-left text-xs">{s.channel}</td>
               <td className={tdCls}>{money(s.soldQty, 0)}</td><td className={tdCls}>{money(s.netRealPc)}</td><td className={tdCls}>{money(s.cogmPc)}</td><td className={tdCls}>{money(s.gmPc)}</td>
-              <td className={cx(tdCls, 'font-bold', BAND[s.band])}>{pct(s.gmPct)}</td>
-              <td className={tdCls}><span className={cx('rounded-full px-2 py-0.5 text-2xs font-bold', PILL[s.band])}>{ALERT[s.band]}</span></td>
+              <td className={cx(tdCls, 'font-semibold', BAND[s.band])}>{pct(s.gmPct)}</td>
+              <td className={tdCls}><span className={cx('rounded-full px-2 py-0.5 text-2xs font-semibold', PILL[s.band])}>{ALERT[s.band]}</span></td>
             </tr>
           ))}
         </tbody>
@@ -216,7 +216,7 @@ function PvmBridge({ steps, pvm, err }: { steps: PvmStep[]; pvm: PvmRow[] | null
   if (!pvm) return null;
   if (!steps.length) return (
     <Card className="p-4 text-sm">
-      <h3 className="text-base font-extrabold">Price-volume-mix-cost bridge: budget to actual gross margin</h3>
+      <h3 className="text-base font-semibold">Price-volume-mix-cost bridge: budget to actual gross margin</h3>
       <p className="mt-2 text-muted">{note || 'No sales budget found.'}</p>
       <p className="mt-1 text-xs text-muted">The bridge compares actual with the approved sales budget (ZSALES_BUD_TGT: quantity, net realisation and COGM per piece by SKU and channel, per financial year and version, status A).</p>
     </Card>
@@ -224,7 +224,7 @@ function PvmBridge({ steps, pvm, err }: { steps: PvmStep[]; pvm: PvmRow[] | null
   const max = steps.reduce((m, s) => (s.value.abs().gt(m) ? s.value.abs() : m), steps[0].value.abs());
   return (
     <Card className="p-4">
-      <h3 className="text-base font-extrabold">Price-volume-mix-cost bridge: budget to actual gross margin (₹ lakh)</h3>
+      <h3 className="text-base font-semibold">Price-volume-mix-cost bridge: budget to actual gross margin (₹ lakh)</h3>
       {note && <p className="mb-2 mt-1 text-xs text-muted">{note}</p>}
       <div className="flex flex-col gap-1.5">
         {steps.map((s) => (

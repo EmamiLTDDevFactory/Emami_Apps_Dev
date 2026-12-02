@@ -20,7 +20,7 @@ const RULES = [
     ['GET', '/contacts/search', 'ticket.view'], ['PATCH', '/me/availability', ANY], ['GET', '/meta', ANY], ['GET', '/distributors/lookup', 'ticket.view'],
     // tickets.js
     ['GET', '/tickets', 'ticket.view'], ['GET', '/tickets/counts', 'ticket.view'], ['GET', '/tickets/export', 'ticket.export'],
-    ['GET', '/tickets/export/columns', 'ticket.view'], ['POST', '/tickets', (req) => ['ticket.create', ...(req.body?.parentId ? ['ticket.child'] : [])]], ['GET', '/tickets/:id', 'ticket.view'],
+    ['GET', '/tickets/export/columns', 'ticket.view'], ['GET', '/tickets/suggest', 'ticket.create'], ['POST', '/tickets', (req) => ['ticket.create', ...(req.body?.parentId ? ['ticket.child'] : [])]], ['GET', '/tickets/:id', 'ticket.view'],
     ['PATCH', '/tickets/:id', (req) => {
         const b = req.body ?? {};
         return ['ticket.edit', ...(b.agentId !== undefined || b.groupId !== undefined ? ['ticket.assign'] : []),
@@ -74,6 +74,12 @@ const RULES = [
     ['GET', '/tickets/:id/escalations', 'ticket.view'], ['POST', '/tickets/:id/escalate', 'ticket.edit'], ['PUT', '/tickets/:id/support-vendor', 'ticket.edit'],
     ['GET', '/analytics/vendors', 'screen.analytics'],
     ['GET', '/admin/migration/:kind/template', 'admin.migration'], ['POST', '/admin/migration/:kind/import', 'admin.migration'],
+    // cmdb.js (configuration management, migration 7.12) and the ITSM overview
+    ['GET', '/cmdb', 'ticket.view'], ['GET', '/cmdb/search', 'ticket.view'], ['GET', '/cmdb/:cid', 'ticket.view'],
+    ['POST', '/cmdb', 'cmdb.manage'], ['POST', '/cmdb/import', 'cmdb.manage'], ['POST', '/cmdb/:cid/verify', 'cmdb.manage'],
+    ['POST', '/cmdb/:cid/relations', 'cmdb.manage'], ['DELETE', '/cmdb/:cid/relations/:rid', 'cmdb.manage'],
+    ['GET', '/tickets/:id/cis', 'ticket.view'], ['POST', '/tickets/:id/cis', 'ticket.edit'], ['DELETE', '/tickets/:id/cis/:cid', 'ticket.edit'],
+    ['GET', '/itsm/overview', 'screen.dashboard'],
     // program.js (v7 Phase 8)
     ['GET', '/tickets/:id/program', 'ticket.view'], ['PUT', '/tickets/:id/program', 'ticket.edit'], ['GET', '/program/overview', 'screen.dashboard'],
     ['GET', '/duplicates', 'ticket.create'], ['GET', '/service-health', 'screen.dashboard'],
@@ -192,7 +198,8 @@ async function permissionGate(req, res, next) {
         // A ticket number in the path must be plain digits (or a named route such as "bulk"): "1e5", "100000.0" or
         // "0x186a0" would otherwise pass the scope check below and still become ticket 100000 in the handler.
         const seg = /^\/tickets\/([^/]+)/.exec(req.path)?.[1];
-        if (seg !== undefined && !/^(?:[1-9]\d{0,9}|[a-z][a-z-]*)$/.test(seg)) return res.status(404).json({ success: false, error: 'Ticket not found.' });
+        // ... and within the integer range: a larger number can't be a ticket (404, never a database error).
+        if (seg !== undefined && (!/^(?:[1-9]\d{0,9}|[a-z][a-z-]*)$/.test(seg) || Number(seg) > 2147483647)) return res.status(404).json({ success: false, error: 'Ticket not found.' });
         const rule = ruleFor(req.method, req.path);
         if (!rule) return res.status(403).json({ success: false, error: 'This action is not available.' });
         let needed = typeof rule.key === 'function' ? rule.key(req) : rule.key;
@@ -222,7 +229,7 @@ async function withinScope(req) {
     const ids = [];
     const m = /^\/tickets\/(\d+)(?:\/|$)/.exec(req.path);
     if (m) ids.push(Number(m[1]));
-    if (/^\/tickets\/(bulk|\d+\/(merge|links))$/.test(req.path) && Array.isArray(req.body?.ids)) ids.push(...req.body.ids.map(Number).filter(Number.isInteger));
+    if (/^\/tickets\/(bulk|\d+\/(merge|links))$/.test(req.path) && Array.isArray(req.body?.ids)) ids.push(...req.body.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 2147483647)); // others can't exist
     for (const id of [...new Set(ids)]) {
         if (!(await ticketVisible(pool, req, id))) return false;
     }

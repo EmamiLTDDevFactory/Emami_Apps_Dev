@@ -6,6 +6,10 @@ frontend:
         # hub-next (Next.js) is the site now — see the build phase below. The old root
         # node_modules (react-native/expo, for the RN hub's `expo export --platform web`) and that
         # export step are no longer part of this build; only hub-next's own deps are installed.
+        # VAPT gate (docs/VAPT_STANDARDS.md): hub-next must have no critical/high advisory and pass the
+        # code rules, or the deploy stops here. Embedded apps are gated per app inside build:embedded.
+        # Emergency only: an admin can set VAPT_GATE=warn in the Amplify console (remove right after).
+        - node scripts/vapt-gate.js --dirs hub-next
         - cd hub-next && npm install --no-audit --no-fund && cd ..
     build:
       commands:

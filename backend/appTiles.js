@@ -9,6 +9,7 @@
 const APP_TILES = {
     'bom-cost-explorer': [
         { id: 'mode-B', label: 'BOM costing', group: 'Costing' },
+        { id: 'pm-costing', label: 'BOM costing (only packing material)', group: 'Costing' },
         { id: 'mode-C', label: 'Plant comparison', group: 'Costing' },
         { id: 'mode-R', label: 'Rates', group: 'Analysis' },
         { id: 'mode-F', label: 'Freight per PO', group: 'Analysis' },
@@ -21,6 +22,7 @@ const APP_TILES = {
         { id: 'ck', label: 'Standard cost', group: 'Analysis' },
         { id: 'so', label: 'Sales price', group: 'Analysis' },
         { id: 'dash', label: 'Costing dashboard', group: 'Analysis' },
+        { id: 'povar', label: 'Process order variance', group: 'Variance check' },
         { id: 'margin', label: 'Margin (all screens)', group: 'Margin' },
         { id: 'budget', label: 'Budget costing', group: 'Budget' },
         { id: 'budget-rates', label: 'Component rates', group: 'Budget' },

@@ -64,6 +64,21 @@ CLASS zcl_mdm_ph_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
     CLASS-METHODS class_constructor.
 
+    "! The Emami Apps hub signs in to SAP as one technical user; it sends the real user's e-mail (and a shared key)
+    "! as query options. SET_IDENTITY keeps them for this request, ACTING_USER turns them into the SAP user.
+    CLASS-METHODS set_identity
+      IMPORTING iv_mail TYPE clike
+                iv_key  TYPE clike.
+    "! SAP user to act for: SY-UNAME, unless the trusted technical user brought a valid key and an e-mail
+    "! that belongs to exactly one active SAP user.
+    CLASS-METHODS acting_user
+      RETURNING VALUE(rv_user) TYPE syuname
+      RAISING   zcx_mdm_ph.
+    "! E-mail address of an SAP user (lower case); the user id itself when none is maintained.
+    CLASS-METHODS mail_of
+      IMPORTING iv_user        TYPE clike
+      RETURNING VALUE(rv_mail) TYPE string.
+
     CLASS-METHODS get_level_values
       IMPORTING iv_level         TYPE i
                 iv_code          TYPE clike OPTIONAL
@@ -118,6 +133,11 @@ CLASS zcl_mdm_ph_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
       RAISING   zcx_mdm_ph.
 
   PRIVATE SECTION.
+    CONSTANTS c_fallback_key TYPE string VALUE '@@PHKEY@@'.
+    CLASS-DATA gv_proxy_mail TYPE string.
+    CLASS-DATA gv_proxy_key  TYPE string.
+    CLASS-DATA gv_proxy_user TYPE syuname.
+    CLASS-DATA gv_proxy_done TYPE abap_bool.
     TYPES:
       BEGIN OF ty_level_def,
         level    TYPE i,
@@ -216,6 +236,8 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
           ENDIF.
         ENDLOOP.
 
+        DATA(lv_need_cost) = need_cost_center( cs_request ).   " before this request's own rows are written
+
         " 2. rows for the path; existing nodes are never overwritten (F3)
         DATA(lv_path) = ``.
         LOOP AT gt_levels ASSIGNING <l>.
@@ -240,7 +262,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
         DATA(lv_trans_c) = |{ ls_ph-transaction_id ALPHA = OUT }|.
         /inowits/cl_wf=>complete(
           EXPORTING iv_workitem_id = iv_wi_id
-                    iv_workitem_text = |Product Hierarchy & Costcenter assignment Req from { sy-uname } with ref to Transcation ID { lv_trans_c }|
+                    iv_workitem_text = |Product Hierarchy & Costcenter assignment Req from { acting_user( ) } with ref to Transcation ID { lv_trans_c }|
           IMPORTING et_message = lt_msg ev_initiator_mail_id = lv_init_mail
                     et_mail_id = lt_mail_ids ev_is_next_lvl = lv_next_lvl ).
         IF line_exists( lt_msg[ msg_type = 'E' ] ).
@@ -273,7 +295,8 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     send_mail(
       iv_subject = |Prd.Hier.creation req. ref.to Trans id { lv_trans_c }|
       it_lines = VALUE #( ( line = 'Dear Sir/Madam,' )
-        ( line = |New Product Hierarchy successfully created, please assign Brand Cost Centre by using the MDM portal against transaction id { lv_trans_c }.| )
+        ( line = COND string( WHEN lv_need_cost = abap_true THEN |New Product Hierarchy successfully created, please assign Brand Cost Centre by using the MDM portal against transaction id { lv_trans_c }.|
+                                   ELSE |New Product Hierarchy successfully created against transaction id { lv_trans_c }. Cost centre already exists, no assignment needed.| ) )
         ( line = |Product Hierarchy: { lv_full }| )
         ( line = |Product: { cs_request-banner }{ cs_request-brand }{ cs_request-product } { cs_request-product_desc }| )
         ( line = 'Regards,' ) ( line = 'MDM' ) ( line = 'Note:' )
@@ -288,7 +311,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     cs_request-initiator = ls_ph-ernam.
     cs_request-created_on = ls_ph-erdat.
     cs_request-created_at = ls_ph-ertim.
-    cs_request-step = 'C'.
+    cs_request-step = COND #( WHEN lv_need_cost = abap_true THEN 'C' ELSE 'D' ).
     cs_request-message = |Product Hierarchy created successfully. Reference Transaction ID is { lv_trans_c }|.
     IF lt_return IS NOT INITIAL.
       cs_request-message = |{ cs_request-message } ({ lt_return[ 1 ]-message })|.
@@ -317,8 +340,8 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     TRANSLATE lv_kostl TO UPPER CASE.
     IF lv_kostl IS INITIAL.
       add_msg( EXPORTING iv_text = 'Provide Costcenter' iv_field = 'CostCenter' CHANGING ct_return = lt_return ).
-    ELSEIF strlen( lv_kostl ) <> 10 OR lv_kostl(3) <> 'BEH'.          " F8
-      add_msg( EXPORTING iv_text = 'Costcenter should have 10 characters and start with BEH'
+    ELSEIF strlen( lv_kostl ) < 4 OR lv_kostl(3) <> 'BEH'.
+      add_msg( EXPORTING iv_text = 'Costcenter should start with BEH'
                          iv_field = 'CostCenter' CHANGING ct_return = lt_return ).
     ELSE.
       SELECT SINGLE ltext FROM cskt WHERE kostl = @lv_kostl AND spras = @sy-langu INTO @DATA(lv_ctext).
@@ -341,7 +364,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     DATA(lv_trans_c) = |{ ls_ph-transaction_id ALPHA = OUT }|.
     /inowits/cl_wf=>complete(
       EXPORTING iv_workitem_id = iv_wi_id
-                iv_workitem_text = |Product Hierarchy costcenter assignment req from { sy-uname } with ref to Transcation ID { lv_trans_c }|
+                iv_workitem_text = |Product Hierarchy costcenter assignment req from { acting_user( ) } with ref to Transcation ID { lv_trans_c }|
       IMPORTING et_message = lt_msg ev_initiator_mail_id = lv_init_mail
                 et_mail_id = lt_mail_ids ev_is_next_lvl = lv_next_lvl ).
     IF line_exists( lt_msg[ msg_type = 'E' ] ).
@@ -407,6 +430,92 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD set_identity.
+    gv_proxy_mail = condense( CONV string( iv_mail ) ).
+    gv_proxy_key  = condense( CONV string( iv_key ) ).
+    CLEAR: gv_proxy_user, gv_proxy_done.
+  ENDMETHOD.
+
+
+  METHOD acting_user.
+    rv_user = sy-uname.
+    IF gv_proxy_mail IS INITIAL.
+      RETURN.
+    ENDIF.
+    IF gv_proxy_done = abap_true.
+      IF gv_proxy_user IS NOT INITIAL.
+        rv_user = gv_proxy_user.
+      ENDIF.
+      RETURN.
+    ENDIF.
+    gv_proxy_done = abap_true.
+
+    " 1. the shared key must be configured (STVARV ZMDM_PH_PROXY_SECRET) and match, otherwise the channel is off
+    SELECT SINGLE low FROM tvarvc WHERE name = 'ZMDM_PH_PROXY_SECRET' AND type = 'P' AND numb = '0000'
+      INTO @DATA(lv_secret).
+    DATA(lv_rc) = sy-subrc.
+    DATA(lv_secret_s) = condense( CONV string( lv_secret ) ).
+    IF lv_rc <> 0 OR lv_secret_s = ''.
+      " no STVARV row: the key written into the class at deploy time (placeholder in the repo copy)
+      lv_secret_s = c_fallback_key.
+    ENDIF.
+    IF lv_secret_s = '' OR lv_secret_s CP '@@*' OR lv_secret_s <> gv_proxy_key.
+      RETURN.
+    ENDIF.
+
+    " 2. only the trusted technical user (STVARV ZMDM_PH_PROXY_USERS, default WDA_AUDIT) may speak for someone else
+    SELECT low FROM tvarvc WHERE name = 'ZMDM_PH_PROXY_USERS' AND type = 'S' INTO TABLE @DATA(lt_trusted).
+    IF lt_trusted IS INITIAL.
+      lt_trusted = VALUE #( ( low = 'WDA_AUDIT' ) ).
+    ENDIF.
+    IF NOT line_exists( lt_trusted[ low = sy-uname ] ).
+      RETURN.
+    ENDIF.
+
+    " 3. exactly one active SAP user with this e-mail
+    DATA(lv_low)  = to_lower( gv_proxy_mail ).
+    DATA(lv_high) = to_upper( gv_proxy_mail ).
+    SELECT DISTINCT u~bname
+      FROM usr21 AS u
+      INNER JOIN adr6 AS a ON a~addrnumber = u~addrnumber AND a~persnumber = u~persnumber
+      INNER JOIN usr02 AS x ON x~bname = u~bname
+      WHERE ( a~smtp_addr = @lv_low OR a~smtp_addr = @lv_high ) AND x~uflag = 0
+      INTO TABLE @DATA(lt_hit).
+    IF lines( lt_hit ) = 0.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING
+          it_return = VALUE #(
+          ( type = 'E' message = |No active SAP user has the e-mail { gv_proxy_mail }. Ask MDM support to maintain it in SU01.| ) ).
+    ELSEIF lines( lt_hit ) > 1.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING
+          it_return = VALUE #(
+          ( type = 'E' message = |More than one active SAP user has the e-mail { gv_proxy_mail }.| ) ).
+    ENDIF.
+    gv_proxy_user = lt_hit[ 1 ]-bname.
+    rv_user = gv_proxy_user.
+  ENDMETHOD.
+
+
+  METHOD mail_of.
+    DATA(lv_user) = CONV xubname( iv_user ).
+    rv_mail = condense( CONV string( iv_user ) ).
+    IF lv_user IS INITIAL.
+      RETURN.
+    ENDIF.
+    SELECT a~smtp_addr
+      FROM usr21 AS u
+      INNER JOIN adr6 AS a ON a~addrnumber = u~addrnumber AND a~persnumber = u~persnumber
+      WHERE u~bname = @lv_user AND a~smtp_addr <> ''
+      ORDER BY a~flgdefault DESCENDING
+      INTO @DATA(lv_smtp) UP TO 1 ROWS.
+    ENDSELECT.
+    IF sy-subrc = 0.
+      rv_mail = to_lower( condense( CONV string( lv_smtp ) ) ).
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD class_constructor.
     gt_levels = VALUE #(
       ( level = 1 code_fld = 'BANNER'  desc_fld = 'BANNER_DESC'  title = 'Banner'  len = 2 )
@@ -445,7 +554,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     DATA lt_worklist TYPE STANDARD TABLE OF swr_wihdr.
     CALL FUNCTION 'SAP_WAPI_CREATE_WORKLIST'
       EXPORTING
-        user     = sy-uname
+        user     = acting_user( )
       TABLES
         worklist = lt_worklist
       EXCEPTIONS
@@ -459,8 +568,9 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     LOOP AT lt_worklist ASSIGNING FIELD-SYMBOL(<w>)
          WHERE wi_rh_task = c_task_approve OR wi_rh_task = c_task_cost.
       CHECK <w>-wi_text CP 'Product Hierarchy*'.
+      " The step is told by its text: the workflow uses task 122 or 124 for either step.
       DATA(lv_mode) = COND char1( WHEN <w>-wi_text CP |{ c_text_cost }*| THEN c_mode_cost
-                                  WHEN <w>-wi_rh_task = c_task_approve THEN c_mode_approve ).
+                                  ELSE c_mode_approve ).
       CHECK lv_mode IS NOT INITIAL.
       SELECT SINGLE top_wi_id, wi_aagent FROM swwwihead WHERE wi_id = @<w>-wi_id
         INTO @DATA(ls_top).
@@ -605,7 +715,8 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     /inowits/cl_wf=>start(
       EXPORTING iv_app_id = c_app_id iv_gen_type = CONV #( cs_request-banner )
                 iv_gen_field = lv_gen_field iv_trans_id = lv_trans
-                iv_workitem_text = |Product Hierarchy Creation Req from { sy-uname } with ref to Transcation ID { lv_trans_c }|
+                iv_workitem_text = |Product Hierarchy Creation Req from { acting_user( ) } with ref to Transcation ID { lv_trans_c }|
+                iv_uname = acting_user( )
                 assign_costcenter = lv_cost_flag
       IMPORTING ev_workitem_id = lv_wi et_message = lt_msg
                 ev_initiator_mail_id = lv_init_mail et_mail_id = lt_mail_ids
@@ -626,7 +737,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
       sku = cs_request-sku sku_desc = cs_request-sku_desc
       variant = cs_request-variant variant_desc = cs_request-variant_desc
       scheme = cs_request-scheme scheme_desc = cs_request-scheme_desc
-      erdat = sy-datum ernam = sy-uname ertim = sy-timlo ).
+      erdat = sy-datum ernam = acting_user( ) ertim = sy-timlo ).
     MODIFY zmdm_ph_create FROM ls_row.
     IF sy-subrc <> 0.
       ROLLBACK WORK.
@@ -649,7 +760,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
     cs_request-transaction_id = lv_trans.
     cs_request-wi_id = lv_wi.
-    cs_request-initiator = sy-uname.
+    cs_request-initiator = acting_user( ).
     cs_request-created_on = sy-datum.
     cs_request-created_at = sy-timlo.
     cs_request-step = 'A'.
@@ -679,6 +790,14 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
   METHOD need_cost_center.
     DATA(lv_key) = |{ is_request-banner }{ is_request-brand }{ is_request-product }|.
+    " product (level 3) already in T179 -> its cost centre exists / is not asked again
+    IF strlen( condense( lv_key ) ) > 0.
+      SELECT SINGLE prodh FROM t179 WHERE stufe = 3 AND prodh = @lv_key INTO @DATA(lv_l3).
+      IF sy-subrc = 0.
+        rv_need = abap_false.
+        RETURN.
+      ENDIF.
+    ENDIF.
     SELECT SINGLE kostl FROM zprod_hierarchy WHERE prodha = @lv_key INTO @DATA(lv_kostl).
     rv_need = xsdbool( sy-subrc <> 0 OR lv_kostl IS INITIAL ).
   ENDMETHOD.
@@ -726,7 +845,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     DATA lt_worklist TYPE STANDARD TABLE OF swr_wihdr.
     CALL FUNCTION 'SAP_WAPI_CREATE_WORKLIST'
       EXPORTING
-        user     = sy-uname
+        user     = acting_user( )
       TABLES
         worklist = lt_worklist
       EXCEPTIONS
@@ -747,7 +866,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     ENDIF.
     DATA(lv_is_cost) = xsdbool( es_head-wi_text CP |{ c_text_cost }*| ).
     IF ( iv_mode = c_mode_cost AND lv_is_cost = abap_false )
-    OR ( iv_mode = c_mode_approve AND ( lv_is_cost = abap_true OR es_head-wi_rh_task <> c_task_approve ) ).
+    OR ( iv_mode = c_mode_approve AND lv_is_cost = abap_true ).
       RAISE EXCEPTION TYPE zcx_mdm_ph
         EXPORTING
           it_return = VALUE #(
@@ -949,7 +1068,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
       ENDIF.
 
       IF <code> IS NOT INITIAL.
-        IF <code> CN '0123456789'.
+        IF CONV string( <code> ) CN '0123456789'.
           add_msg( EXPORTING iv_text = |{ <l>-title }: only digits are allowed|
                              iv_field = lv_field CHANGING ct_return = lt_return ).
           CONTINUE.

@@ -17,11 +17,11 @@ function Bar({ fgs, costCurr }: { fgs: Fg[]; costCurr?: string }) {
     <div className="flex flex-col gap-1.5" role="group" aria-label="Price context of the finished goods shown">
       {shown.map((f) => (
         <div key={`${f.plant}|${f.matnr}`} className="flex flex-wrap items-start gap-2">
-          <span className="w-44 shrink-0 truncate text-xs"><span className="font-mono font-bold text-accent">{f.matnr}</span>{f.text && <span className="text-muted"> {f.text}</span>}{f.plant && <span className="text-faint"> · {f.plant}</span>}</span>
+          <span className="w-44 shrink-0 truncate text-xs"><span className="font-mono font-semibold text-accent">{f.matnr}</span>{f.text && <span className="text-muted"> {f.text}</span>}{f.plant && <span className="text-faint"> · {f.plant}</span>}</span>
           <PriceStrip matnr={f.matnr} plant={f.plant} costCurr={costCurr} />
         </div>
       ))}
-      {fgs.length > FIRST && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="self-start text-xs font-bold text-accent underline">{all ? 'Show fewer' : `Show all ${fgs.length} finished goods`}</button>}
+      {fgs.length > FIRST && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="self-start text-xs font-semibold text-accent underline">{all ? 'Show fewer' : `Show all ${fgs.length} finished goods`}</button>}
     </div>
     </PriceScope>
   );

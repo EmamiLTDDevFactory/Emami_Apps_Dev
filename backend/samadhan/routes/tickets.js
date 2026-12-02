@@ -10,6 +10,8 @@ const { LIVE, VIEWS, VIEW_IDS, liveFor, scopeSql, ticketFilter } = require('../l
 const { assertResolvable, hideTickets, linkTickets, mergeTickets, presence, runScenario, setWatching } = require('../lib/ticketOps');
 const { audit, fail, intOrNull, logActivity, stripTags, textToHtml, touchActivity, updateRow, wrap } = require('../lib/util');
 const { checkApplicationChange } = require('../lib/workspaces');
+const { cached } = require('../lib/sharedCache');
+const openSet = require('../lib/openSet');
 const { RECORD_CLASSES } = require('../lib/workspaceSeed');
 
 /** v7 Phase 3 values: impact / urgency 1-4 (or empty), record class from the list. */
@@ -32,35 +34,107 @@ const router = express.Router();
 router.get('/tickets', wrap(async (req, res) => {
     const { where, params, order } = ticketFilter(req.query, req.agent.id, req.scope);
     const pageSize = Math.min(200, Math.max(10, Number(req.query.pageSize) || 50));
-    const page = Math.max(1, Number(req.query.page) || 1);
+    // Whole pages, at most 1000 deep: 'page=1e400' or a huge page must not reach OFFSET (VAPT).
+    const page = Math.min(1000, Math.max(1, Math.floor(Number(req.query.page)) || 1));
     const [items, total] = await Promise.all([
         pool.query(`SELECT ${LIST_COLUMNS} ${LIST_FROM} ${where} ORDER BY ${order}, t.id DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`, params),
-        pool.query(`SELECT count(*)::int AS n ${LIST_FROM} ${where}`, params),
+        listTotal(req, where, params),
     ]);
-    res.json({ success: true, items: items.rows, total: total.rows[0].n, page, pageSize });
+    res.json({ success: true, items: items.rows, total: total.n, ...(total.capped ? { totalCapped: true } : {}), page, pageSize });
 }));
 
-/** Counts for every built-in view, plus the caller's own and shared saved views (keyed "saved:<id>"). */
-router.get('/tickets/counts', wrap(async (req, res) => {
-    const [builtIn, saved] = await Promise.all([
-        pool.query(
-            `SELECT ${VIEW_IDS.map((v) => `count(*) FILTER (WHERE ${VIEWS[v]('$1')})::int AS "${v}"`).join(', ')}, count(*) FILTER (WHERE ${LIVE})::int AS "all"
-             FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"${scopeSql(req.scope, req.agent.id) ? ` WHERE ${scopeSql(req.scope, req.agent.id)}` : ''}`,
-            [req.agent.id],
-        ),
-        pool.query('SELECT id, query FROM samadhan.saved_views WHERE "ownerAgentId" = $1 OR shared ORDER BY id LIMIT 30', [req.agent.id]),
+/**
+ * The list's "of N": counted up to LIST_COUNT_CAP and shared between everyone asking the same thing until a ticket
+ * changes - like large help desks, which show "10,000+" rather than count lakhs of rows on every page load. Paging
+ * beyond the cap is still possible with filters; the export has its own limit.
+ */
+const LIST_COUNT_CAP = 10000;
+const listTotal = (req, where, params) => cached(`list|${where}|${JSON.stringify(params)}`, req, async () => {
+    const n = (await pool.query(`SELECT count(*)::int AS n FROM (SELECT 1 ${LIST_FROM} ${where} LIMIT ${LIST_COUNT_CAP + 1}) x`, params)).rows[0].n;
+    return n > LIST_COUNT_CAP ? { n: LIST_COUNT_CAP, capped: true } : { n };
+});
+
+// Views that depend on who is asking (mine, my overdue, my groups, watching) and the queue-wide ones.
+const PERSONAL_VIEWS = VIEW_IDS.filter((v) => VIEWS[v]('{{me}}').includes('{{me}}'));
+const QUEUE_VIEWS = VIEW_IDS.filter((v) => !PERSONAL_VIEWS.includes(v));
+// With the open working set (7.15): the open-queue views are counted over the open tickets only; "today" by its date
+// index; All / Resolved / Spam / Trash from the covering count index, recounted only when the history counter moves.
+const OPEN_VIEWS = QUEUE_VIEWS.filter((v) => VIEWS[v]().includes('NOT s."isResolved"'));
+const HISTORY_VIEWS = { resolved: `${LIVE} AND NOT t."isOpen"`, spam: 't.spam AND t."deletedAt" IS NULL', trash: 't."deletedAt" IS NOT NULL' };
+if (QUEUE_VIEWS.some((v) => !OPEN_VIEWS.includes(v) && v !== 'today' && !HISTORY_VIEWS[v])) throw new Error('tickets/counts: a view has no counting rule');
+const COUNT_FROM = 'FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"';
+
+async function queueCounts(req, scope) {
+    const and = scope ? ` AND ${scope}` : '';
+    if (!openSet.enabled()) {
+        return cached(`counts|${IST_DAY()}|${scope}`, req, async () => (await pool.query(
+            `SELECT ${QUEUE_VIEWS.map((v) => `count(*) FILTER (WHERE ${VIEWS[v]()})::int AS "${v}"`).join(', ')}, count(*) FILTER (WHERE ${LIVE})::int AS "all"
+             ${COUNT_FROM}${scope ? ` WHERE ${scope}` : ''}`,
+        )).rows[0]);
+    }
+    const [open, today, history] = await Promise.all([
+        cached(`counts-open|${IST_DAY()}|${scope}`, req, async () => (await pool.query(
+            `SELECT ${OPEN_VIEWS.map((v) => `count(*) FILTER (WHERE ${VIEWS[v]()})::int AS "${v}"`).join(', ')}
+             ${COUNT_FROM} WHERE t."isOpen" AND ${LIVE}${and}`,
+        )).rows[0]),
+        cached(`counts-today|${IST_DAY()}|${scope}`, req, async () => (await pool.query(
+            `SELECT count(*)::int AS n FROM samadhan.tickets t WHERE ${VIEWS.today()}${and}`,
+        )).rows[0].n),
+        cached(`counts-history|${scope}`, req, async () => (await pool.query(
+            `SELECT count(*) FILTER (WHERE ${LIVE})::int AS "all", ${Object.entries(HISTORY_VIEWS).map(([v, w]) => `count(*) FILTER (WHERE ${w})::int AS "${v}"`).join(', ')}
+             FROM samadhan.tickets t${scope ? ` WHERE ${scope}` : ''}`,
+        )).rows[0], { history: true }),
     ]);
-    const counts = { ...builtIn.rows[0] };
+    return { ...open, today, ...history };
+}
+
+/**
+ * 7.16 intake: what the intake classifier would set for this subject / description - New ticket shows it as the agent
+ * types (the same engine classifies mail, WhatsApp and portal tickets). Read-only; nothing is stored.
+ */
+router.get('/tickets/suggest', wrap(async (req, res) => {
+    const subject = String(req.query.subject ?? '').slice(0, 300);
+    const description = String(req.query.description ?? '').slice(0, 600);
+    if (subject.trim().length < 4) return res.json({ success: true, suggestion: null });
+    const c = await require('../lib/workspaces').catalog();
+    const appId = Number(req.query.applicationId) || null;
+    const workspaceId = appId ? c.byId?.get(appId)?.workspaceId ?? null : null;
+    const s = await require('../lib/classifier').suggest({ subject, description, workspaceId });
+    if (!s?.best) return res.json({ success: true, suggestion: null });
+    const label = (x) => ({ ...x, applicationName: c.byId?.get(Number(x.applicationId))?.name ?? null, workspaceName: c.wsById?.get(Number(x.workspaceId))?.name ?? null });
+    res.json({ success: true, suggestion: { best: label(s.best), alternatives: s.alternatives.map(label), threshold: await require('../lib/intake').threshold(), corpus: s.corpus } });
+}));
+
+/**
+ * Counts for every built-in view, plus the caller's own and shared saved views (keyed "saved:<id>"). The queue-wide
+ * counts and the saved-view counts are shared between everyone with the same data scope (lib/sharedCache.js); the
+ * personal views are small index reads per person.
+ */
+router.get('/tickets/counts', wrap(async (req, res) => {
+    const scope = scopeSql(req.scope, req.agent.id);
+    const me = req.agent.id;
+    const [queue, personal, saved] = await Promise.all([
+        queueCounts(req, scope),
+        Promise.all(PERSONAL_VIEWS.map(async (v) => [v, (await pool.query(`SELECT count(*)::int AS n ${COUNT_FROM} WHERE ${VIEWS[v]('$1')}${scope ? ` AND ${scope}` : ''}`, [me])).rows[0].n])),
+        pool.query('SELECT id, query FROM samadhan.saved_views WHERE "ownerAgentId" = $1 OR shared ORDER BY id LIMIT 30', [me]),
+    ]);
+    const mineBy = new Map(personal);
+    const counts = {};
+    for (const v of VIEW_IDS) counts[v] = mineBy.has(v) ? mineBy.get(v) : queue[v];
+    counts.all = queue.all;
     await Promise.all(saved.rows.map(async (v) => {
         try {
-            const f = ticketFilter(v.query ?? {}, req.agent.id, req.scope);
-            counts[`saved:${v.id}`] = (await pool.query(`SELECT count(*)::int AS n ${LIST_FROM} ${f.where}`, f.params)).rows[0].n;
+            const f = ticketFilter(v.query ?? {}, me, req.scope);
+            counts[`saved:${v.id}`] = await cached(`saved|${IST_DAY()}|${f.where}|${JSON.stringify(f.params)}`, req,
+                async () => (await pool.query(`SELECT count(*)::int AS n ${LIST_FROM} ${f.where}`, f.params)).rows[0].n);
         } catch {
             counts[`saved:${v.id}`] = null;
         }
     }));
     res.json({ success: true, counts });
 }));
+// Cache keys carry the India date, so "today" / "due today" counts never outlive their day.
+const IST_DAY = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 // Export: the list's filters, the columns the person picked. Supervisors and admins (it carries requester details).
 const EXPORT_COLUMNS = {
@@ -133,13 +207,17 @@ function cleanFields(body) {
 
 router.post('/tickets', wrap(async (req, res) => {
     const b = req.body ?? {};
-    const subject = String(b.subject || '').trim();
-    const requesterName = String(b.requesterName || '').trim();
-    const requesterEmail = String(b.requesterEmail || '').trim().toLowerCase();
+    // Same limits as storage (subject 500), applied before the intake classifier sees them (VAPT: no oversized input).
+    const subject = String(b.subject || '').trim().slice(0, 500);
+    const requesterName = String(b.requesterName || '').trim().slice(0, 200);
+    const requesterEmail = String(b.requesterEmail || '').trim().toLowerCase().slice(0, 254);
     if (!subject || !requesterName) throw fail(400, 'Subject and requester name are needed.');
-    // A ticket logged on someone's behalf needs their email: replies, the acknowledgement and the portal use it.
-    if (!requesterEmail) throw fail(400, 'Requester email is needed.');
-    if (!EMAIL_RE.test(requesterEmail)) throw fail(400, 'Requester email is not valid.');
+    // 7.16: a way to reach the requester - their email (replies, the acknowledgement, the portal) or, for phone /
+    // walk-in callers without one, their phone number.
+    const requesterPhone = String(b.requesterPhone || '').trim();
+    if (!requesterEmail && !requesterPhone) throw fail(400, 'Requester email (or phone number) is needed.');
+    if (requesterEmail && !EMAIL_RE.test(requesterEmail)) throw fail(400, 'Requester email is not valid.');
+    if (!requesterEmail && !PHONE_RE.test(requesterPhone)) throw fail(400, 'Enter a valid phone number for the requester.');
     const source = (await sources()).includes(b.source) ? b.source : 'Phone';
     const fields = cleanFields(b);
     const statusId = intOrNull(b.statusId);
@@ -318,7 +396,7 @@ router.post('/tickets/:id/classify', wrap(async (req, res) => {
  */
 router.post('/tickets/bulk', wrap(async (req, res) => {
     const b = req.body ?? {};
-    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger))];
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 2147483647))];
     if (!ids.length) throw fail(400, 'Select at least one ticket.');
     if (ids.length > 100) throw fail(400, 'Select at most 100 tickets at a time.');
     const action = String(b.action || '');
@@ -330,7 +408,7 @@ router.post('/tickets/bulk', wrap(async (req, res) => {
         if (action === 'purge') await audit(req.verifiedEmail, 'tickets_purged', { ids: done });
     } else if (action === 'watch' || action === 'unwatch') {
         for (const id of ids) {
-            try { await setWatching(id, req.agent.id, action === 'watch'); done.push(id); } catch (e) { failed.push({ id, error: e.message }); }
+            try { await setWatching(id, req.agent.id, action === 'watch'); done.push(id); } catch (e) { failed.push({ id, error: e.status && e.status < 500 ? e.message : 'Could not update.' }); }
         }
     } else if (action === 'merge') {
         if (ids.length < 2) throw fail(400, 'Select two or more tickets to merge.');

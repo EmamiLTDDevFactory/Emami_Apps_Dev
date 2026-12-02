@@ -44,8 +44,8 @@ export default function SplitDrawer({ q, row, appUser, ctx, onClose }: { q: Budg
   return (
     <Drawer open={!!row} onClose={onClose} width={1100} title={row && (
       <div>
-        <div className="font-mono text-xs font-bold text-accent">{row.Matnr} · {row.Werks}</div>
-        <div className="truncate text-sm font-extrabold">{row.Maktx}</div>
+        <div className="font-mono text-xs font-semibold text-accent">{row.Matnr} · {row.Werks}</div>
+        <div className="truncate text-sm font-semibold">{row.Maktx}</div>
       </div>
     )}>
       {row && (
@@ -88,7 +88,7 @@ export default function SplitDrawer({ q, row, appUser, ctx, onClose }: { q: Budg
               {!rows.length ? <Empty title="No components">SAP returned no BOM rows for this finished good.</Empty> : (
                 <div className="scroll-thin max-h-[58vh] overflow-auto rounded-2xl border border-line">
                   <table className="w-full border-separate border-spacing-0 text-[13px]">
-                    <thead><tr className="text-left text-2xs font-extrabold uppercase text-muted">
+                    <thead><tr className="text-left text-2xs font-semibold text-muted">
                       {(tab === 'components'
                         ? ['Group', 'Component', 'Description', 'Type', 'Origin', 'C/T', 'Qty (incl. scrap)', 'Unit', 'B-Net landed', 'Act net landed', 'B-Cost / pc', 'Proj / pc', 'Act / pc', ...(rb ? ['Selected / pc', 'C-Map / pc'] : []), 'Info-record rate (info only)', 'Vendor']
                         : ['Component', 'Machine', 'Labour', 'Power', 'Steam', '3P conv.', 'Machine hrs', 'Labour hrs', 'Power', 'Steam', 'Activity base qty']).map((h, i) => (
@@ -98,7 +98,7 @@ export default function SplitDrawer({ q, row, appUser, ctx, onClose }: { q: Budg
                       {ordered.map((r) => { const b = bucketOf(r); return (
                         <tr key={r.Rowid} style={tab === 'components' ? { backgroundColor: `${BUCKET_COLOR[b]}14`, boxShadow: `inset 3px 0 0 ${BUCKET_COLOR[b]}` } : undefined} className={tab === 'components' ? undefined : 'odd:bg-panel even:bg-sunken/40'}>
                           {tab === 'components' ? (<>
-                            <td className="border-b border-line/60 px-2.5 py-1.5"><span className="rounded-full px-2 py-0.5 text-2xs font-bold text-white" style={{ background: BUCKET_COLOR[b] }} title={BUCKET_HINT[b]}>{BUCKET_LABEL[b]}</span></td>
+                            <td className="border-b border-line/60 px-2.5 py-1.5"><span className="rounded-full px-2 py-0.5 text-2xs font-semibold text-white" style={{ background: BUCKET_COLOR[b] }} title={BUCKET_HINT[b]}>{BUCKET_LABEL[b]}</span></td>
                             <td className="whitespace-nowrap border-b border-line/60 px-2.5 py-1.5 font-mono text-xs" style={{ paddingLeft: 10 + Math.max(0, r.Stufe - 1) * 16 }}>{r.ItemCode}</td>
                             <td className="border-b border-line/60 px-2.5 py-1.5">{r.ItemDesc}</td>
                             <td className="border-b border-line/60 px-2.5 py-1.5">{r.Mtart}</td>
@@ -122,7 +122,7 @@ export default function SplitDrawer({ q, row, appUser, ctx, onClose }: { q: Budg
                       ); })}
                     </tbody>
                     {tab === 'components' && (
-                      <tfoot><tr className="font-bold">
+                      <tfoot><tr className="font-semibold">
                         <td colSpan={10} className="sticky bottom-0 border-t border-line bg-sunken px-2.5 py-2 text-right">Total of the split (budget from zcomponent rates)</td>
                         <td className="num sticky bottom-0 border-t border-line bg-sunken px-2.5 py-2 text-right">{fmtNum(tot.budget, 4, 'X')}</td>
                         <td className="num sticky bottom-0 border-t border-line bg-sunken px-2.5 py-2 text-right">{fmtNum(tot.projected, 4, 'X')}</td>

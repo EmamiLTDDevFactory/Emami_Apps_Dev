@@ -41,6 +41,10 @@ checked by hand, and the gate is green.
 | 21 | **CSAT links didn't expire.** | They work for 30 days after they are sent. |
 | 22 | **The problem-candidates list wasn't filtered by scope.** | A candidate is shown, and can be turned into a problem, only when all its tickets are in the caller's scope. |
 
+## Third round (2026-12-02): VAPT readiness
+
+20 more items (V1-V20) were fixed in code added since this review: ITSM, CMDB, intake, self-service and the frontend stack. The OWASP Top 10 mapping and the residual items are in `VAPT-READINESS.md`.
+
 ## Still open
 
 - ~~`xlsx` 0.18.5 has known file-parsing CVEs (CVE-2023-30533, CVE-2024-22363)~~ - **fixed**: 0.20.3 (official SheetJS build from `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`, SHA-256 `8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8`, no install scripts, no dependencies) is kept in `embedded-apps/samadhan/vendor/` and installed as a `file:` dependency, so every build (this PC, Amplify) installs exactly that file and never fetches it from a URL.

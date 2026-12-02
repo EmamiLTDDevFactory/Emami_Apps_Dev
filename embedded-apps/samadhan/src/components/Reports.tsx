@@ -329,7 +329,7 @@ export default function Reports() {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-xl font-extrabold tracking-tight">Daily report</h2>
+        <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">Daily report</h2>
         <p className="text-sm text-muted">Tickets created in the date range (IST), in the 36-column order of the daily report template. Filter on any column, choose the columns, and save the setup as a variant. Includes requesters&apos; phone numbers and emails - supervisors and admins only.</p>
       </div>
 

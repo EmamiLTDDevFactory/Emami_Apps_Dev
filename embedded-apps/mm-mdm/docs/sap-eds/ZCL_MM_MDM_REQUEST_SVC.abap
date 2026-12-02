@@ -117,7 +117,9 @@ CLASS ZCL_MM_MDM_REQUEST_SVC IMPLEMENTATION.
       RETURN.
     ENDIF.
     "Reviewer or approver: request in progress and an open work item of the user
-    IF lv_st = zif_mm_mdm_types=>gc_status-in_progress
+    "(a request whose workflow was started while its status stayed 00 is treated like a requested one)
+    IF ( lv_st = zif_mm_mdm_types=>gc_status-in_progress OR lv_st = zif_mm_mdm_types=>gc_status-requested
+         OR ( lv_st = zif_mm_mdm_types=>gc_status-draft AND ls_hdr-top_wi_id IS NOT INITIAL ) )
        AND zcl_mm_mdm_workflow=>get_open_workitem( iv_transid = iv_transid iv_app_id = iv_app_id iv_user = iv_user ) IS NOT INITIAL.
       rs_allowed = VALUE #( edit = abap_true validate = abap_true approve = abap_true send_back = abap_true reject = abap_true forward = abap_true ).
     ENDIF.

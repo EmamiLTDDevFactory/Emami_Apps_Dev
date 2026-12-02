@@ -35,6 +35,8 @@ export interface ActionResult { RowsActed: number; Message: string }
 export interface BudHistGroup {
   key: string; Matnr: string; Maktx: string; Land1: string; Mtart: string; Matkl: string; Segment: Segment; BaseUom: string; Currency: string;
   NetQty: number; NetValue: number; AvgRate: number; CtryValue: number; Matcat: string; plants: BudHistRow[];
+  /** not bought in the window, only consumed (261): AvgRate is the moving average price, quantity nil, no last purchase price */
+  MapOnly?: boolean;
 }
 
 /** BudRateSrcDtlSet (filters Matnr + Land1 + Bukrs, all required): one row per source of a material. BASE = weighted average base price (material + country level),
@@ -56,6 +58,8 @@ export const LAST_PRICE_MODES: { v: LastPriceMode; label: string }[] = [
 export interface BasePrcRow {
   Rowid: number; Matnr: string; Ebeln: string; Ebelp: string; Podate: string; Vendor: string; Plant: string; Matdesc: string; Baseunit: string; Qtybase: number;
   Doccurr: string; Valuedoc: number; Localcurr: string; Valuelocal: number; Valuegroup: number; Wtdavglocal: number; Wtdavggroup: number; Rowtype: string;
+  /** vendor name (LFA1-NAME1); '' / absent where SAP does not send it yet */
+  Vendname?: string;
 }
 
 /** FrtDtlSet (filters Matnr + Land1 + HistFrom + HistTo, Bukrs not needed): one row per freight condition type of a material in a country over the history window

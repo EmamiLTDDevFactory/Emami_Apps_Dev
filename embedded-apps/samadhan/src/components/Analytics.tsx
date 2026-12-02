@@ -91,7 +91,7 @@ function AnalyticsScreen() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-xl font-extrabold tracking-tight">Analytics</h2>
+          <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">Analytics</h2>
           <p className="text-sm text-muted">Team performance, volume, territory, satisfaction and calls. Times are business hours.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

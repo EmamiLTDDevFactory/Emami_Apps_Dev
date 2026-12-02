@@ -2,7 +2,7 @@ import {
   Landmark, Truck, Activity, Receipt, Home, LayoutGrid, Star,
   HelpCircle, CircleUserRound, ShieldCheck, ClipboardCheck, TrendingUp, Code2, PackageSearch, Wallet,
   CalendarClock, FileCheck2, HeartPulse, LineChart, ScanSearch, ShieldAlert, FileSpreadsheet, FileSearch, Gavel, Calculator, Hourglass,
-  Bot, DoorOpen, UserCog, LifeBuoy, Layers, Contact, MessageSquareReply, Route, Megaphone, KeyRound, ShoppingCart,
+  Database, Bot, DoorOpen, UserCog, LifeBuoy, Layers, Contact, MessageSquareReply, Route, Megaphone, KeyRound, ShoppingCart,
 } from 'lucide-react';
 import type { AppItem, NavItem, CategoryFilter } from '../types';
 
@@ -107,6 +107,7 @@ export const NAV: NavItem[] = [
   { id: 'Help', label: 'Help & Support', icon: HelpCircle },
   { id: 'Settings', label: 'My Profile', icon: CircleUserRound },
   { id: 'UserAccess', label: 'Admin Center', icon: ShieldCheck },
+  { id: 'DbDashboard', label: 'DB Dashboard', icon: Database },
 ];
 
 /** Maps a nav item id to its real route — kept alongside NAV rather than folded into it since
@@ -121,6 +122,7 @@ export const NAV_ROUTES: Record<string, string> = {
   Help: '/help',
   Settings: '/settings',
   UserAccess: '/manage-access',
+  DbDashboard: '/db-dashboard',
   SsoConfig: '/manage-access/sso',
   Administration: '/administration',
 };

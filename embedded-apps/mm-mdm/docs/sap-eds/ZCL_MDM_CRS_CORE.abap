@@ -81,6 +81,12 @@ CLASS zcl_mdm_crs_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
                 iv_max             TYPE i DEFAULT 100
       RETURNING VALUE(rt_requests) TYPE tt_request.
 
+    "! content of the document attached to a request, from AL11 (/sftproot/CRS_GRP); empty when the file is not there
+    CLASS-METHODS read_file
+      IMPORTING iv_trans       TYPE clike
+                iv_name        TYPE clike
+      RETURNING VALUE(rv_data) TYPE xstring.
+
     CLASS-METHODS get_inbox
       RETURNING VALUE(rt_items) TYPE tt_work_item
       RAISING   zcx_mdm_ph.
@@ -133,6 +139,8 @@ CLASS zcl_mdm_crs_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS unlock_codegen.
     CLASS-METHODS file_path
       IMPORTING iv_name        TYPE clike
+                iv_trans       TYPE clike OPTIONAL
+                iv_flat        TYPE abap_bool OPTIONAL
       RETURNING VALUE(rv_path) TYPE string.
     CLASS-METHODS recipients
       IMPORTING iv_vertical          TYPE clike
@@ -151,7 +159,8 @@ CLASS zcl_mdm_crs_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
       EXPORTING ev_wi_id       TYPE swr_struct-workitemid
                 ev_init_mail   TYPE string
                 et_mail_ids    TYPE /inowits/m_mail_id_tt
-                et_message     TYPE /inowits/wf_msg_tt.
+                et_message     TYPE /inowits/wf_msg_tt
+      RAISING   zcx_mdm_ph.
 ENDCLASS.
 
 
@@ -177,7 +186,19 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
                      WHEN 'EQS' THEN `/sftproot/CRS_GRP/EQS/`
                      WHEN 'EPR' THEN `/sftproot/CRS_GRP/EPR/`
                      ELSE `/sftproot/CRS_GRP/EDS/` ).
-    rv_path = |{ lv_dir }_{ iv_name }|.
+    IF iv_flat = abap_true.
+      lv_dir = `/sftproot/CRS_GRP/`.
+    ENDIF.
+    " file name only (no path parts), safe characters, prefixed with the transaction id so requests never overwrite each other
+    DATA(lv_name) = CONV string( iv_name ).
+    IF lv_name CA '/\'.
+      lv_name = substring_after( val = replace( val = lv_name sub = `\` with = `/` occ = 0 ) sub = `/` occ = -1 ).
+    ENDIF.
+    lv_name = replace( val = lv_name regex = `[^A-Za-z0-9._ -]` with = `_` occ = 0 ).
+    IF lv_name IS INITIAL OR lv_name = `.` OR lv_name = `..`.
+      lv_name = `file`.
+    ENDIF.
+    rv_path = |{ lv_dir }{ condense( CONV string( iv_trans ) ) }_{ lv_name }|.
     CONDENSE rv_path.
   ENDMETHOD.
 
@@ -265,11 +286,32 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD read_file.
+    DATA lv_x TYPE xstring.
+    DATA(lv_trans) = |{ iv_trans ALPHA = OUT }|.
+    DATA(lt_paths) = VALUE string_table(
+      ( file_path( iv_name = iv_name iv_trans = lv_trans ) )
+      ( file_path( iv_name = iv_name iv_trans = lv_trans iv_flat = abap_true ) )
+      ( file_path( iv_name = iv_name ) ) ).                      "files written before the transaction id prefix existed
+    LOOP AT lt_paths INTO DATA(lv_path).
+      OPEN DATASET lv_path FOR INPUT IN BINARY MODE.
+      IF sy-subrc = 0.
+        CLEAR lv_x.
+        READ DATASET lv_path INTO lv_x MAXIMUM LENGTH 4194304.
+        CLOSE DATASET lv_path.
+        rv_data = lv_x.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD get_inbox.
     DATA lt_worklist TYPE STANDARD TABLE OF swr_wihdr.
+    DATA(lv_actor) = zcl_mdm_ph_core=>acting_user( ).
     CALL FUNCTION 'SAP_WAPI_CREATE_WORKLIST'
       EXPORTING
-        user     = sy-uname
+        user     = lv_actor
       TABLES
         worklist = lt_worklist
       EXCEPTIONS
@@ -332,7 +374,9 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
             IF lv_n > lv_max. lv_max = lv_n. ENDIF.
           ENDIF.
         ENDLOOP.
-        rv_code = |{ CONV i( lv_max + 1 ) WIDTH = 3 ALIGN = RIGHT PAD = `0` }|.
+        " SKU group: one leading zero up to 99 (1 -> 01, 12 -> 012), from 100 on the plain number
+        DATA(lv_next) = CONV i( lv_max + 1 ).
+        rv_code = COND #( WHEN lv_next <= 99 THEN |0{ lv_next }| ELSE |{ lv_next }| ).
     ENDCASE.
   ENDMETHOD.
 
@@ -443,10 +487,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
       ENDIF.
     ENDIF.
 
-    " the initiator must attach the supporting document
-    IF iv_mode = c_mode_initiate AND ( cs_request-fl_name IS INITIAL OR cs_request-fl_data IS INITIAL ).
-      add_msg( EXPORTING iv_text = 'Please upload file to proceed' iv_field = 'FlName' CHANGING ct_return = lt_return ).
-    ENDIF.
+    " the initiator must attach the supporting document; only its name and mime type are kept (no content)
 
     raise_if_errors( lt_return ).
   ENDMETHOD.
@@ -472,7 +513,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
 
 
   METHOD start_workflow.
-    DATA(lv_text) = |{ c_text_prefix } from { sy-uname } with ref to Transcation ID { |{ iv_trans ALPHA = OUT }| }|.
+    DATA(lv_text) = |{ c_text_prefix } from { zcl_mdm_ph_core=>acting_user( ) } with ref to Transcation ID { |{ iv_trans ALPHA = OUT }| }|.
     DATA(lv_field) = CONV /inowits/wf_gen_field( '' ).
     DATA lv_assign TYPE char1.
     DATA lv_next TYPE char1.
@@ -482,12 +523,14 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
         /inowits/cl_wf=>start(
           EXPORTING iv_app_id = c_app_id iv_gen_type = CONV #( is_request-bus_vert )
                     iv_gen_field = lv_field iv_trans_id = iv_trans iv_workitem_text = lv_text
+                    iv_uname = zcl_mdm_ph_core=>acting_user( )
                     iv_simulate = 'X' assign_costcenter = lv_assign
           IMPORTING ev_workitem_id = ev_wi_id et_message = et_message ).
       ELSE.
         /inowits/cl_wf=>start(
           EXPORTING iv_app_id = c_app_id iv_gen_type = CONV #( is_request-bus_vert )
                     iv_gen_field = lv_field iv_trans_id = iv_trans iv_workitem_text = lv_text
+                    iv_uname = zcl_mdm_ph_core=>acting_user( )
                     assign_costcenter = lv_assign
           IMPORTING ev_workitem_id = ev_wi_id et_message = et_message
                     ev_initiator_mail_id = ev_init_mail et_mail_id = et_mail_ids
@@ -510,19 +553,14 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
     DATA lv_wi TYPE swr_struct-workitemid.
     DATA lv_trans TYPE /inowits/transid.
 
-    validate( EXPORTING iv_mode = c_mode_initiate CHANGING cs_request = cs_request ).
-    check_authority( iv_prod = cs_request-crs_prod iv_group = cs_request-prd_grp ).
-
-    " the file goes to the same application server directory as before
-    DATA(lv_path) = file_path( cs_request-fl_name ).
-    OPEN DATASET lv_path FOR OUTPUT IN BINARY MODE.
-    IF sy-subrc <> 0.
+    " the pre-check (CrsValidate) carries no file; the document is required when the request is raised
+    IF cs_request-fl_name IS INITIAL OR cs_request-fl_data IS INITIAL.
       RAISE EXCEPTION TYPE zcx_mdm_ph
         EXPORTING
-          it_return = VALUE #( ( type = 'E' message = |The attachment could not be stored on the server ({ lv_path })| ) ).
+          it_return = VALUE #( ( type = 'E' message = 'Please upload file to proceed' field = 'FlName' ) ).
     ENDIF.
-    TRANSFER cs_request-fl_data TO lv_path.
-    CLOSE DATASET lv_path.
+    validate( EXPORTING iv_mode = c_mode_initiate CHANGING cs_request = cs_request ).
+    check_authority( iv_prod = cs_request-crs_prod iv_group = cs_request-prd_grp ).
 
     CALL FUNCTION '/INOWITS/M_TRANSID_GENERATE'
       EXPORTING
@@ -531,6 +569,22 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
       IMPORTING
         ev_trans_id = lv_trans.
     DATA(lv_trans_c) = |{ lv_trans ALPHA = OUT }|.
+
+    " the document goes to AL11 /sftproot/CRS_GRP/<system>/<trans id>_<file name>; name and mime type also go to ZMDM_CR_CREATE
+    DATA(lv_path) = file_path( iv_name = cs_request-fl_name iv_trans = lv_trans_c ).
+    OPEN DATASET lv_path FOR OUTPUT IN BINARY MODE.
+    IF sy-subrc <> 0.
+      lv_path = file_path( iv_name = cs_request-fl_name iv_trans = lv_trans_c iv_flat = abap_true ).
+      OPEN DATASET lv_path FOR OUTPUT IN BINARY MODE.
+    ENDIF.
+    IF sy-subrc <> 0.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING
+          it_return = VALUE #( ( type = 'E' message = |The attachment could not be stored on the server ({ lv_path })| ) ).
+    ENDIF.
+    TRANSFER cs_request-fl_data TO lv_path.
+    CLOSE DATASET lv_path.
+    CLEAR cs_request-fl_data.
 
     start_workflow( EXPORTING is_request = cs_request iv_trans = lv_trans
                     IMPORTING ev_wi_id = lv_wi ev_init_mail = lv_init_mail
@@ -550,7 +604,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
       zskusize = cs_request-sku_size meins = cs_request-unit
       fl_name = cs_request-fl_name fl_type = cs_request-fl_type
       initiator_ind = 'X'
-      erdat = sy-datum ernam = sy-uname ertim = sy-timlo ).
+      erdat = sy-datum ernam = zcl_mdm_ph_core=>acting_user( ) ertim = sy-timlo ).
     MODIFY zmdm_cr_create FROM ls_row.
     IF sy-subrc <> 0.
       ROLLBACK WORK.
@@ -573,7 +627,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
     CLEAR cs_request-fl_data.
     cs_request-transaction_id = lv_trans.
     cs_request-wi_id = lv_wi.
-    cs_request-initiator = sy-uname.
+    cs_request-initiator = zcl_mdm_ph_core=>acting_user( ).
     cs_request-created_on = sy-datum.
     cs_request-created_at = sy-timlo.
     cs_request-step = 'A'.
@@ -583,9 +637,10 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
 
   METHOD read_work_item.
     DATA lt_worklist TYPE STANDARD TABLE OF swr_wihdr.
+    DATA(lv_actor) = zcl_mdm_ph_core=>acting_user( ).
     CALL FUNCTION 'SAP_WAPI_CREATE_WORKLIST'
       EXPORTING
-        user     = sy-uname
+        user     = lv_actor
       TABLES
         worklist = lt_worklist
       EXCEPTIONS
@@ -695,7 +750,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
         DATA(lv_trans_c) = |{ ls_cr-transaction_id ALPHA = OUT }|.
         /inowits/cl_wf=>complete(
           EXPORTING iv_workitem_id = iv_wi_id
-                    iv_workitem_text = |{ c_text_prefix } from { sy-uname } with ref to Transcation ID { lv_trans_c }|
+                    iv_workitem_text = |{ c_text_prefix } from { zcl_mdm_ph_core=>acting_user( ) } with ref to Transcation ID { lv_trans_c }|
           IMPORTING et_message = lt_msg ev_initiator_mail_id = lv_init_mail
                     et_mail_id = lt_mail_ids ev_is_next_lvl = lv_next_lvl ).
         IF line_exists( lt_msg[ msg_type = 'E' ] ).

@@ -44,10 +44,10 @@ function WhyDialog({ scen, matnr, descr, onClose }: { scen: PkgScen; matnr: stri
   const valid = zbas.filter((r) => windowVerdict(r, scen.KeyDate).ok);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print" role="dialog" aria-modal="true" aria-label="Why no rate">
-      <div className="absolute inset-0 bg-plum-deep/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-ink/50" onClick={onClose} />
       <div className="relative flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-line bg-panel shadow-pop">
         <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
-          <div className="min-w-0"><p className="text-sm font-bold">Why no rate — <span className="font-mono">{stripZeros(matnr)}</span> {descr}</p>
+          <div className="min-w-0"><p className="text-sm font-semibold">Why no rate — <span className="font-mono">{stripZeros(matnr)}</span> {descr}</p>
             <p className="text-xs text-muted">Scenario key date {showDate(scen.KeyDate)} · plant {scen.Werks || 'all'} · rate priority {scen.Prio || '—'}</p></div>
           <Button size="sm" onClick={onClose}><X size={13} /> Close</Button>
         </div>

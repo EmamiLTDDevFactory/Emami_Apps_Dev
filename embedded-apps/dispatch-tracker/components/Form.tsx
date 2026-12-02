@@ -63,7 +63,7 @@ export function DateField({
   // Use a real HTML date input there instead; native platforms keep the RN picker below.
   if (Platform.OS === 'web') {
     return (
-      // @ts-expect-error — raw DOM element, valid under react-native-web
+      // @ts-ignore — raw DOM element, valid under react-native-web (ts-ignore: newer RN types no longer flag it)
       <input
         type="date"
         value={toInputDate(value)}

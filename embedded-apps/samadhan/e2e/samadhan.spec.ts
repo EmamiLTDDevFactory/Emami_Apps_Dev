@@ -33,15 +33,45 @@ async function signIn(page: Page, who: Persona) {
   }, [who.token, who.email]);
 }
 
+// The section menu (2026-12-01 top navigation): everyday screens as buttons, Control and Govern as drop-down menus.
 async function nav(page: Page) {
-  const isMobile = (page.viewportSize()?.width ?? 1000) < 1024;
-  if (isMobile) await page.getByRole('button', { name: 'Open menu' }).click();
-  return page.getByRole('navigation', { name: 'Sections' });
+  const n = page.getByRole('navigation', { name: 'Sections' });
+  // The menu exists once the app has loaded: wait for it (count() below does not wait).
+  await expect(n.getByRole('button', { name: 'Back' })).toBeVisible({ timeout: 15_000 });
+  return n;
+}
+
+/** How many entries for `label` the person can reach: the buttons plus both drop-down menus (opened, then closed). */
+async function entries(page: Page, label: string) {
+  const n = await nav(page);
+  const re = new RegExp(`^${label}\\b`);
+  let count = await n.getByRole('button', { name: re }).count();
+  for (const g of ['Control', 'Govern']) {
+    const m = n.getByRole('button', { name: g, exact: true });
+    if (!(await m.count())) continue;
+    await m.click();
+    count += await page.getByRole('menuitem', { name: re }).count();
+    await page.keyboard.press('Escape');
+  }
+  return count;
 }
 
 async function openScreen(page: Page, label: string) {
   const n = await nav(page);
-  await n.getByRole('button', { name: new RegExp(`^${label}`) }).first().click();
+  const re = new RegExp(`^${label}`);
+  const direct = n.getByRole('button', { name: re }).first();
+  if (await direct.count()) {
+    await direct.click();
+  } else {
+    for (const g of ['Control', 'Govern']) {
+      const m = n.getByRole('button', { name: g, exact: true });
+      if (!(await m.count())) continue;
+      await m.click();
+      const item = page.getByRole('menuitem', { name: re }).first();
+      if (await item.count()) { await item.click(); break; }
+      await page.keyboard.press('Escape');
+    }
+  }
   await page.waitForLoadState('networkidle');
 }
 
@@ -56,9 +86,7 @@ for (const [persona, visible, hidden] of [
     await page.goto('/apps/samadhan/');
     // The first load after the test servers start can take longer than 5 s on a busy PC (seen in 3 gate runs).
     await expect(page.getByRole('navigation', { name: 'Sections' }).or(page.getByRole('button', { name: 'Open menu' })).first()).toBeVisible({ timeout: 15_000 });
-    const n = await nav(page);
-    for (const label of hidden) await expect(n.getByRole('button', { name: new RegExp(`^${label}\\b`) })).toHaveCount(0);
-    if ((page.viewportSize()?.width ?? 1000) < 1024) await page.getByRole('button', { name: 'Close menu' }).click();
+    for (const label of hidden) expect(await entries(page, label), label).toBe(0);
     for (const label of visible) await openScreen(page, label);
     await expect(page.locator('body')).not.toContainText(/se[t]u\b/i);
     expect(problems).toEqual([]);
@@ -124,8 +152,8 @@ test('an Agent cannot use Admin: no menu entry, and the Admin API answers 403', 
   const problems = watch(page);
   await signIn(page, data.agent);
   await page.goto('/apps/samadhan/');
-  const n = await nav(page);
-  await expect(n.getByRole('button', { name: /^Admin\b/ })).toHaveCount(0);
+  await expect(await nav(page)).toBeVisible({ timeout: 15_000 });
+  expect(await entries(page, 'Admin')).toBe(0);
   for (const base of [data.api]) {
     const r = await request.get(`${base}/admin/agents`, { headers: { Authorization: `Bearer ${data.agent.token}` } });
     expect(r.status(), base).toBe(403);
@@ -299,7 +327,6 @@ test('Admin: service desks on shows the desk switcher; the new Admin tabs load',
     await desks.getByRole('checkbox', { name: 'SAP & Primary Sales enabled' }).check();
     await desks.getByRole('checkbox', { name: 'Service desks on' }).check();
     await expect(desks.getByText('Service desks are ON')).toBeVisible();
-    if ((page.viewportSize()?.width ?? 1000) < 1024) await page.getByRole('button', { name: 'Open menu' }).click();
     const switcher = page.getByTestId('workspace-switcher');
     await expect(switcher.getByRole('radio', { name: 'SAP & Primary Sales' })).toBeVisible();
     await switcher.getByRole('radio', { name: 'SAP & Primary Sales' }).click();
@@ -563,5 +590,33 @@ test('ITSM: support model, ticket migration templates, support & escalation card
     if (infra) await write('PUT', `/admin/workspaces/${infra.id}`, { enabled: false });
     await write('PUT', '/me/preferences', { workspace: null });
   }
+  expect(problems).toEqual([]);
+});
+
+test('Service overview, CMDB and the menu groups', async ({ page }) => {
+  const problems = watch(page);
+  await signIn(page, data.admin);
+  await page.goto('/apps/samadhan/?screen=itsm');
+  await expect(page.getByRole('navigation', { name: 'Sections' }).or(page.getByRole('button', { name: 'Open menu' })).first()).toBeVisible({ timeout: 15_000 });
+  for (const g of ['Control', 'Govern']) await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: g, exact: true })).toBeVisible();
+  // "+ New" offers the record types; picking one opens New ticket with that type chosen.
+  await page.getByTestId('new-menu').getByRole('button').click();
+  for (const t of [/^Incident/, /^Service request/, /^Problem/, /^Change request/]) await expect(page.getByRole('menuitem', { name: t })).toBeVisible();
+  await page.getByRole('menuitem', { name: /^Problem/ }).click();
+  await expect(page.getByTestId('need-PROBLEM')).toHaveAttribute('aria-checked', 'true');
+  await page.goto('/apps/samadhan/?screen=itsm');
+  const ov = page.getByTestId('itsm-overview');
+  await expect(ov).toContainText('Incident Management');
+  await expect(ov).toContainText('Problem Management');
+  await expect(ov).toContainText('Service Configuration Management (CMDB)');
+  await expect(ov).toContainText('Workflows');
+  await page.goto('/apps/samadhan/?screen=cmdb');
+  const list = page.getByTestId('cmdb');
+  await expect(list).toContainText('APP-');
+  await list.locator('tbody tr').first().click();
+  await expect(page.getByTestId('ci-detail')).toContainText('History');
+  await page.goto(`/apps/samadhan/?ticket=${data.ticketId}`);
+  await expect(page.getByTestId('ci-card')).toBeVisible();
+  await expect(page.locator('[data-itsm]')).toHaveCount(0); // no ITSM labels on the screens
   expect(problems).toEqual([]);
 });

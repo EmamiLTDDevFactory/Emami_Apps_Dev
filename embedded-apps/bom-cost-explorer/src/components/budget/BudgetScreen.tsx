@@ -225,7 +225,7 @@ function InitiateModal({ open, onClose, q, rows, email, onOpenApprovals }: { ope
         <div className="flex flex-col gap-3 text-sm">
           {blocked && <p className="rounded-xl border border-warn/40 bg-warn/10 px-3 py-2" role="alert">{INITIATE_BLOCKED}</p>}
           <p>SAP saves the <b>{rows.length}</b> lines of the run you are looking at ({ids.length} plant run{ids.length === 1 ? '' : 's'}: {q.plants.join(', ')}) as a new version. The browser sends only the run references, never an amount.</p>
-          <label className="flex flex-col gap-1 text-xs font-bold text-muted">Remarks (shown to the approver)
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">Remarks (shown to the approver)
             <input className={inputCls} maxLength={100} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
           </label>
           <p className="text-2xs text-faint">A run stays available in SAP for a limited time. If SAP says it is no longer available, run again.</p>

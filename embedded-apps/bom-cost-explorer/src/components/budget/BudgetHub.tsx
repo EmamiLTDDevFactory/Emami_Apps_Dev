@@ -52,7 +52,7 @@ function Hub() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-lg font-extrabold">Budget</h1>
+        <h1 className="text-lg font-semibold">Budget</h1>
         <Tabs<BudgetTab> label="Budget" value={tab} onChange={select} tabs={tabs.map((id) => ({ id, label: BUDGET_TAB_LABEL[id] }))} />
       </div>
       {panel('run', <BudgetScreen email={email} role={role} onRun={setRunQ} onOpenApprovals={tabs.includes('approvals') ? openApprovals : undefined} />)}

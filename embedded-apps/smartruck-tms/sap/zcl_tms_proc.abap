@@ -1,0 +1,341 @@
+"! Steps of the Ambala to Jaipur style STO process after the PO exists (sap/zcl_tms_sto.abap makes the PO): OBD from the PO, shipment for the OBD(s), invoice from the OBD and a STATUS read
+"! of everything (goods receipt, shipment, invoice, shipment cost, SES). Params and result are JSON. TestRun = 'X' runs the BAPI and ROLLS BACK: SAP's own checks, nothing is kept.
+"! No custom posting logic: BAPI_OUTB_DELIVERY_CREATE_STO, BAPI_SHIPMENT_CREATE, BAPI_BILLINGDOC_CREATEMULTIPLE. Shipment costing and SES are made by SAP's existing enhancements
+"! (ZSD_SHIPMENT_COSTING, ZSD_SHIP_COST_SES_INTEGRATE); this class only reports their result.
+CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    CLASS-METHODS run
+      IMPORTING is_in TYPE zcl_tms_ty=>ts_postep
+      RETURNING VALUE(rs_out) TYPE zcl_tms_ty=>ts_postep.
+  PRIVATE SECTION.
+    TYPES: BEGIN OF ty_item,
+             item TYPE string,
+             qty  TYPE p LENGTH 13 DECIMALS 3,
+           END OF ty_item,
+           tt_item TYPE STANDARD TABLE OF ty_item WITH DEFAULT KEY,
+           BEGIN OF ty_obd_in,
+             po         TYPE string,
+             ship_point TYPE string,
+             items      TYPE tt_item,
+           END OF ty_obd_in,
+           tt_str TYPE STANDARD TABLE OF string WITH DEFAULT KEY,
+           BEGIN OF ty_shp_in,
+             deliveries TYPE tt_str,
+             carrier    TYPE string,
+             vehicle    TYPE string,
+             ext1       TYPE string,
+             ship_type  TYPE string,
+           END OF ty_shp_in,
+           BEGIN OF ty_bill_in,
+             delivery TYPE string,
+           END OF ty_bill_in,
+           BEGIN OF ty_stat_in,
+             po       TYPE string,
+             delivery TYPE string,
+             shipment TYPE string,
+           END OF ty_stat_in.
+    CLASS-METHODS obd IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS shipment IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS billing IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS status IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS ebeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE ebeln.
+    CLASS-METHODS vbeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE vbeln.
+    CLASS-METHODS errors_of IMPORTING it_ret TYPE bapiret2_t RETURNING VALUE(rv) TYPE string.
+ENDCLASS.
+
+CLASS zcl_tms_proc IMPLEMENTATION.
+
+  METHOD ebeln_of.
+    rv = condense( iv ).
+    rv = |{ rv ALPHA = IN }|.
+  ENDMETHOD.
+
+  METHOD vbeln_of.
+    rv = condense( iv ).
+    rv = |{ rv ALPHA = IN }|.
+  ENDMETHOD.
+
+  METHOD errors_of.
+    LOOP AT it_ret INTO DATA(ls_r) WHERE type = 'E' OR type = 'A'.
+      rv = |{ rv }{ COND string( WHEN rv IS NOT INITIAL THEN ' | ' ) }{ ls_r-message }|.
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD run.
+    rs_out = is_in.
+    CLEAR: rs_out-ok, rs_out-message, rs_out-result.
+    TRY.
+        CASE to_upper( condense( CONV string( is_in-step ) ) ).
+          WHEN 'OBD'.
+            obd( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'SHIPMENT'.
+            shipment( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'BILLING'.
+            billing( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'STATUS'.
+            status( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN OTHERS.
+            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, BILLING or STATUS.|.
+        ENDCASE.
+      CATCH cx_root INTO DATA(lx).
+        CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+        CLEAR rs_out-ok.
+        rs_out-message = |SAP stopped this step: { lx->get_text( ) }|.
+    ENDTRY.
+  ENDMETHOD.
+
+  METHOD obd.
+    DATA ls_in TYPE ty_obd_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_po) = ebeln_of( ls_in-po ).
+    SELECT SINGLE reswk, bsakz FROM ekko WHERE ebeln = @lv_po INTO @DATA(ls_h).
+    IF sy-subrc <> 0 OR ls_h-bsakz <> 'T'.
+      cs_out-message = |{ ls_in-po } is not a stock transport order.|.
+      RETURN.
+    ENDIF.
+    IF ls_in-items IS INITIAL.
+      cs_out-message = `Give the PO items and quantities for the delivery.`.
+      RETURN.
+    ENDIF.
+    " shipping point: the supplying plant's (same code as the plant in this company), else its first assigned one
+    DATA(lv_vstel) = CONV vstel( to_upper( condense( ls_in-ship_point ) ) ).
+    IF lv_vstel IS INITIAL.
+      SELECT SINGLE vstel FROM tvswz WHERE werks = @ls_h-reswk AND vstel = @ls_h-reswk INTO @lv_vstel.
+      IF sy-subrc <> 0.
+        SELECT SINGLE vstel FROM tvswz WHERE werks = @ls_h-reswk INTO @lv_vstel.
+      ENDIF.
+    ENDIF.
+    IF lv_vstel IS INITIAL.
+      cs_out-message = |No shipping point is assigned to plant { ls_h-reswk }.|.
+      RETURN.
+    ENDIF.
+    DATA lt_sto TYPE STANDARD TABLE OF bapidlvreftosto WITH DEFAULT KEY.
+    LOOP AT ls_in-items INTO DATA(ls_i).
+      DATA(lv_item) = CONV ebelp( ls_i-item ).
+      lv_item = |{ lv_item ALPHA = IN }|.
+      SELECT SINGLE meins FROM ekpo WHERE ebeln = @lv_po AND ebelp = @lv_item INTO @DATA(lv_uom).
+      IF sy-subrc <> 0.
+        cs_out-message = |PO { lv_po } has no item { lv_item }.|.
+        RETURN.
+      ENDIF.
+      SELECT SUM( menge ) AS menge, SUM( glmng ) AS glmng FROM eket WHERE ebeln = @lv_po AND ebelp = @lv_item INTO @DATA(ls_q).
+      IF ls_i-qty <= 0 OR ls_i-qty > ls_q-menge - ls_q-glmng.
+        cs_out-message = |Item { lv_item }: { ls_i-qty } is not within the quantity still to be delivered ({ ls_q-menge - ls_q-glmng }).|.
+        RETURN.
+      ENDIF.
+      APPEND VALUE #( ref_doc = lv_po ref_item = lv_item dlv_qty = ls_i-qty sales_unit = lv_uom ) TO lt_sto.
+    ENDLOOP.
+    DATA: lt_ret  TYPE STANDARD TABLE OF bapiret2 WITH DEFAULT KEY,
+          lt_dlv  TYPE STANDARD TABLE OF bapishpdelivnumb WITH DEFAULT KEY,
+          lt_crt  TYPE STANDARD TABLE OF bapidlvitemcreated WITH DEFAULT KEY,
+          lv_deliv TYPE bapishpdelivnumb-deliv_numb,
+          lv_num  TYPE bapidlvcreateheader-num_deliveries,
+          lv_due  TYPE bapidlvcreateheader-due_date.
+    lv_due = sy-datum + 30.
+    CALL FUNCTION 'BAPI_OUTB_DELIVERY_CREATE_STO'
+      EXPORTING ship_point = lv_vstel due_date = lv_due
+      IMPORTING delivery = lv_deliv num_deliveries = lv_num
+      TABLES stock_trans_items = lt_sto deliveries = lt_dlv created_items = lt_crt return = lt_ret.
+    DATA(lv_err) = errors_of( lt_ret ).
+    IF lv_err IS NOT INITIAL OR lv_deliv IS INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = COND #( WHEN lv_err IS NOT INITIAL THEN lv_err ELSE `SAP did not create a delivery (nothing is due for the given items).` ).
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: a delivery with { lines( lt_crt ) } item(s) would be created from shipping point { lv_vstel }. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"delivery":"{ lv_deliv ALPHA = OUT }","shipPoint":"{ lv_vstel }","items":{ lines( lt_crt ) }\}|.
+    cs_out-message = |Delivery { lv_deliv ALPHA = OUT } created.|.
+  ENDMETHOD.
+
+  METHOD shipment.
+    DATA ls_in TYPE ty_shp_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    IF ls_in-deliveries IS INITIAL.
+      cs_out-message = `Give the delivery number(s) for the shipment.`.
+      RETURN.
+    ENDIF.
+    DATA: ls_head TYPE bapishipmentheader,
+          lt_item TYPE STANDARD TABLE OF bapishipmentitem WITH DEFAULT KEY,
+          lt_ret  TYPE STANDARD TABLE OF bapiret2 WITH DEFAULT KEY,
+          lv_vstel TYPE vstel,
+          lv_route TYPE route,
+          lv_tknum TYPE bapishipmentids-shipmentnum.
+    LOOP AT ls_in-deliveries INTO DATA(lv_d).
+      DATA(lv_dl) = vbeln_of( lv_d ).
+      SELECT SINGLE vstel, route FROM likp WHERE vbeln = @lv_dl INTO @DATA(ls_l).
+      IF sy-subrc <> 0.
+        cs_out-message = |Delivery { lv_d } was not found.|.
+        RETURN.
+      ENDIF.
+      SELECT SINGLE tknum FROM vttp WHERE vbeln = @lv_dl INTO @DATA(lv_on).
+      IF sy-subrc = 0.
+        cs_out-message = |Delivery { lv_d } is already on shipment { lv_on ALPHA = OUT }.|.
+        RETURN.
+      ENDIF.
+      IF lv_vstel IS INITIAL.
+        lv_vstel = ls_l-vstel.
+        lv_route = ls_l-route.
+      ENDIF.
+      APPEND VALUE #( delivery = lv_dl ) TO lt_item.
+    ENDLOOP.
+    DATA(lv_carrier) = CONV lifnr( condense( ls_in-carrier ) ).
+    lv_carrier = |{ lv_carrier ALPHA = IN }|.
+    ls_head = VALUE #( shipment_type = COND #( WHEN ls_in-ship_type IS NOT INITIAL THEN ls_in-ship_type ELSE 'ZSD1' ) trans_plan_pt = lv_vstel shipment_route = lv_route
+                       service_agent_id = lv_carrier container_id = to_upper( condense( ls_in-vehicle ) ) external_id_1 = ls_in-ext1 shipping_type = '01' ).
+    CALL FUNCTION 'BAPI_SHIPMENT_CREATE'
+      EXPORTING headerdata = ls_head
+      IMPORTING transport = lv_tknum
+      TABLES itemdata = lt_item return = lt_ret.
+    DATA(lv_err) = errors_of( lt_ret ).
+    IF lv_err IS NOT INITIAL OR lv_tknum IS INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = COND #( WHEN lv_err IS NOT INITIAL THEN lv_err ELSE `SAP did not create a shipment.` ).
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: a { ls_head-shipment_type } shipment on route { lv_route } with { lines( lt_item ) } delivery(ies) would be created. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"shipment":"{ lv_tknum ALPHA = OUT }","route":"{ lv_route }","planningPoint":"{ lv_vstel }"\}|.
+    cs_out-message = |Shipment { lv_tknum ALPHA = OUT } created.|.
+  ENDMETHOD.
+
+  METHOD billing.
+    DATA ls_in TYPE ty_bill_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_dl) = vbeln_of( ls_in-delivery ).
+    SELECT SINGLE lfart, wadat_ist FROM likp WHERE vbeln = @lv_dl INTO @DATA(ls_l).
+    IF sy-subrc <> 0.
+      cs_out-message = |Delivery { ls_in-delivery } was not found.|.
+      RETURN.
+    ENDIF.
+    SELECT SINGLE vbeln FROM vbfa WHERE vbelv = @lv_dl AND vbtyp_n = 'M' INTO @DATA(lv_bill).
+    IF sy-subrc = 0.
+      cs_out-ok = 'X'.
+      cs_out-result = |\{"billing":"{ lv_bill ALPHA = OUT }","existing":true\}|.
+      cs_out-message = |Delivery { ls_in-delivery } is already billed: { lv_bill ALPHA = OUT }.|.
+      RETURN.
+    ENDIF.
+    IF ls_l-wadat_ist IS INITIAL OR ls_l-wadat_ist = '00000000'.
+      cs_out-message = |Delivery { ls_in-delivery } has no goods issue yet; the invoice follows the goods issue.|.
+      RETURN.
+    ENDIF.
+    " billing type of a stock transfer delivery (what the depots bill with today: ZBST); TVARVC ZTMS_STO_FKART overrides
+    DATA(lv_fkart) = CONV fkart( zcl_tms_core=>get_param( iv_name = 'ZTMS_STO_FKART' iv_default = 'ZBST' ) ).
+    DATA: lt_bill TYPE STANDARD TABLE OF bapivbrk WITH DEFAULT KEY,
+          lt_ok   TYPE STANDARD TABLE OF bapivbrksuccess WITH DEFAULT KEY,
+          lt_ret  TYPE STANDARD TABLE OF bapiret1 WITH DEFAULT KEY,
+          lt_er   TYPE STANDARD TABLE OF bapivbrkerrors WITH DEFAULT KEY.
+    APPEND VALUE #( ref_doc = lv_dl ref_doc_ca = 'J' doc_type = lv_fkart bill_date = sy-datum ) TO lt_bill.
+    CALL FUNCTION 'BAPI_BILLINGDOC_CREATEMULTIPLE'
+      EXPORTING testrun = is_in-testrun
+      TABLES billingdatain = lt_bill return = lt_ret errors = lt_er success = lt_ok.
+    DATA lv_err TYPE string.
+    LOOP AT lt_ret INTO DATA(ls_r) WHERE type = 'E' OR type = 'A'.
+      lv_err = |{ lv_err }{ COND string( WHEN lv_err IS NOT INITIAL THEN ' | ' ) }{ ls_r-message }|.
+    ENDLOOP.
+    IF lv_err IS INITIAL AND lt_er IS NOT INITIAL.
+      lv_err = `The billing document could not be created (see SAP's billing log for the delivery).`.
+    ENDIF.
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: delivery { ls_in-delivery } can be billed as { lv_fkart }. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    READ TABLE lt_ok INTO DATA(ls_ok) INDEX 1.
+    IF sy-subrc <> 0 OR ls_ok-bill_doc IS INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = `SAP did not return a billing document.`.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"billing":"{ ls_ok-bill_doc ALPHA = OUT }","billingType":"{ lv_fkart }"\}|.
+    cs_out-message = |Billing document { ls_ok-bill_doc ALPHA = OUT } created. The e-way bill follows in ZEWAY_BILL_LOG.|.
+  ENDMETHOD.
+
+  METHOD status.
+    DATA ls_in TYPE ty_stat_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_json) = ``.
+    " goods receipt on the PO (MIGO at the receiving depot)
+    IF ls_in-po IS NOT INITIAL.
+      DATA(lv_po) = ebeln_of( ls_in-po ).
+      SELECT SUM( menge ) AS ordered, SUM( glmng ) AS on_delivery, SUM( wemng ) AS received FROM eket WHERE ebeln = @lv_po INTO @DATA(ls_q).
+      DATA(lv_all) = COND string( WHEN ls_q-received >= ls_q-ordered AND ls_q-ordered > 0 THEN 'true' ELSE 'false' ).
+      lv_json = |"po":\{"ordered":{ ls_q-ordered },"onDelivery":{ ls_q-on_delivery },"received":{ ls_q-received },|.
+      lv_json = |{ lv_json }"receivedAll":{ lv_all }\}|.
+    ENDIF.
+    DATA(lv_d) = vbeln_of( ls_in-delivery ).
+    IF ls_in-delivery IS NOT INITIAL.
+      SELECT SINGLE wadat_ist, route, vstel FROM likp WHERE vbeln = @lv_d INTO @DATA(ls_l).
+      IF sy-subrc = 0.
+        DATA(lv_gi) = COND string( WHEN ls_l-wadat_ist IS NOT INITIAL AND ls_l-wadat_ist <> '00000000' THEN 'true' ELSE 'false' ).
+        lv_json = |{ lv_json }{ COND string( WHEN lv_json IS NOT INITIAL THEN ',' ) }"delivery":\{"no":"{ lv_d ALPHA = OUT }","goodsIssued":{ lv_gi },|.
+        lv_json = |{ lv_json }"goodsIssueDate":"{ ls_l-wadat_ist }","route":"{ ls_l-route }"\}|.
+        SELECT SINGLE vbeln FROM vbfa WHERE vbelv = @lv_d AND vbtyp_n = 'M' INTO @DATA(lv_bill).
+        IF sy-subrc = 0.
+          SELECT SINGLE fkart, xblnr, netwr, fksto FROM vbrk WHERE vbeln = @lv_bill INTO @DATA(ls_b).
+          lv_json = |{ lv_json },"billing":\{"no":"{ lv_bill ALPHA = OUT }","type":"{ ls_b-fkart }","odn":"{ ls_b-xblnr }","value":{ ls_b-netwr },"cancelled":{ COND string( WHEN ls_b-fksto IS NOT INITIAL THEN 'true' ELSE 'false' ) }\}|.
+        ENDIF.
+        SELECT SINGLE lblni FROM essr WHERE lblne = @lv_d AND loekz = @space INTO @DATA(lv_ses).
+        IF sy-subrc = 0.
+          lv_json = |{ lv_json },"ses":\{"no":"{ lv_ses }"\}|.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+    IF ls_in-shipment IS NOT INITIAL.
+      DATA(lv_t) = CONV tknum( condense( ls_in-shipment ) ).
+      lv_t = |{ lv_t ALPHA = IN }|.
+      SELECT SINGLE tdlnr, route, sttrg, signi FROM vttk WHERE tknum = @lv_t INTO @DATA(ls_s).
+      IF sy-subrc = 0.
+        lv_json = |{ lv_json }{ COND string( WHEN lv_json IS NOT INITIAL THEN ',' ) }"shipment":\{"no":"{ lv_t ALPHA = OUT }","route":"{ ls_s-route }","carrier":"{ ls_s-tdlnr }","stage":"{ ls_s-sttrg }"\}|.
+        SELECT SINGLE fknum, netwr, stabr, lblni, ebeln FROM vfkp WHERE rebel = @lv_t INTO @DATA(ls_c).
+        IF sy-subrc = 0.
+          lv_json = |{ lv_json },"cost":\{"no":"{ ls_c-fknum }","net":{ ls_c-netwr },"settled":"{ ls_c-stabr }","servicePo":"{ ls_c-ebeln }","entrySheet":"{ ls_c-lblni }"\}|.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{{ lv_json }\}|.
+    cs_out-message = `Status read.`.
+  ENDMETHOD.
+
+ENDCLASS.

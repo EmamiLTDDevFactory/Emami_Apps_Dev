@@ -162,7 +162,7 @@ export default function ExplainDrawer({ open, onClose, rows, query, system, user
             <div className="flex flex-col gap-2 rounded-xl border border-line bg-sunken/30 p-3 leading-relaxed">
               {state.answer.paragraphs.map((p, i) => <p key={i}><FactText text={p.text} byId={byId} onHover={setHover} /></p>)}
               {(state.answer.checks ?? []).length > 0 && (
-                <div><div className="text-2xs font-bold uppercase tracking-wide text-muted">What to check</div>
+                <div><div className="text-2xs font-semibold tracking-wide text-muted">What to check</div>
                   <ul className="ml-4 list-disc">{state.answer.checks!.map((p, i) => <li key={i}><FactText text={p.text} byId={byId} onHover={setHover} /></li>)}</ul></div>
               )}
             </div>
@@ -197,7 +197,7 @@ export default function ExplainDrawer({ open, onClose, rows, query, system, user
 }
 
 function Box({ label, v, tone = '' }: { label: string; v: string; tone?: string }) {
-  return <div className="rounded-xl border border-line bg-panel px-3 py-2"><div className="text-2xs font-semibold uppercase tracking-wide text-muted">{label}</div><div className={cx('num text-lg font-bold', tone)}>{v}</div></div>;
+  return <div className="rounded-xl border border-line bg-panel px-3 py-2"><div className="text-2xs font-semibold tracking-wide text-muted">{label}</div><div className={cx('num text-lg font-semibold', tone)}>{v}</div></div>;
 }
 
 /** Text with [F#] ids turned into chips that show the fact on hover. */
@@ -212,7 +212,7 @@ export function FactText({ text, byId, onHover }: { text: string; byId: Map<stri
         return (
           <span key={i} tabIndex={0} title={f ? `${f.label}: ${f.display} ${f.unit} (${f.source})` : 'unknown fact'}
             onMouseEnter={() => onHover?.(m[1])} onMouseLeave={() => onHover?.(null)} onFocus={() => onHover?.(m[1])} onBlur={() => onHover?.(null)}
-            className="mx-0.5 inline-flex cursor-help items-center rounded bg-accent/10 px-1 align-baseline text-[10px] font-bold text-accent">{m[1]}</span>
+            className="mx-0.5 inline-flex cursor-help items-center rounded bg-accent/10 px-1 align-baseline text-[10px] font-semibold text-accent">{m[1]}</span>
         );
       })}
     </>

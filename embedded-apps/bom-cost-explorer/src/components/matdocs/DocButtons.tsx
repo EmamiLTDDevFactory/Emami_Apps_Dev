@@ -22,8 +22,8 @@ export default function DocButtons({ matnr, compact = false }: { matnr: string; 
   }, [ok, matnr]);
   if (!ok || (!docs.spec && !docs.art)) return null;
   const btn = compact
-    ? 'inline-flex h-5 items-center gap-0.5 rounded-full border border-line bg-panel px-1.5 text-[10px] font-bold text-ink hover:border-accent hover:bg-accent/10'
-    : 'inline-flex h-7 items-center gap-1 rounded-full border border-line bg-panel px-2.5 text-2xs font-bold text-ink transition hover:border-accent hover:bg-accent/10';
+    ? 'inline-flex h-5 items-center gap-0.5 rounded-full border border-line bg-panel px-1.5 text-[10px] font-semibold text-ink hover:border-accent hover:bg-accent/10'
+    : 'inline-flex h-7 items-center gap-1 rounded-full border border-line bg-panel px-2.5 text-2xs font-semibold text-ink transition hover:border-accent hover:bg-accent/10';
   const b = (d: MatDoc | undefined, label: string, Icon: typeof FileText) => d && (
     <button type="button" className={btn} title={`${label}: ${d.title}${d.created ? ` (attached ${d.created})` : ''}${d.versions > 1 ? `, ${d.versions} versions` : ''}`} aria-label={`${label} of ${d.matnr}`}
       onClick={(e) => { e.stopPropagation(); setOpen(d); }}><Icon size={compact ? 10 : 13} aria-hidden /> {label}</button>

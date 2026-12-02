@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminApiError, getAdminSession } from '@/lib/admin/adminApi';
 import { UwlMeta, UwlPage, UwlQuery, uwlAll, uwlMeta, uwlMy, UwlItem } from '@/lib/admin/uwlApi';
-import { ErrorState, LoadingState, StatCards } from '../ui';
-import { IconAlert, IconClock, IconFile, IconInbox, IconRefresh, IconUsers } from '../icons';
+import { ErrorState, LoadingState } from '../ui';
+import { IconFile, IconInbox, IconRefresh, IconUsers } from '../icons';
 import UwlTable, { SortKey } from './uwl/uwlTable';
 
 const PAGE = 50;
@@ -12,7 +12,7 @@ const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
 const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
 
 interface Filters { app: string; initiator: string; agent: string; from: string; to: string; status: string; level: string; q: string; breached: boolean; staleOnly: boolean; allDates: boolean }
-const fresh = (): Filters => ({ app: '', initiator: '', agent: '', from: daysAgo(30), to: isoDay(new Date()), status: '', level: '', q: '', breached: false, staleOnly: false, allDates: false });
+const fresh = (): Filters => ({ app: '', initiator: '', agent: '', from: `${daysAgo(30)}T00:00`, to: `${isoDay(new Date())}T23:59`, status: '', level: '', q: '', breached: false, staleOnly: false, allDates: false });
 
 const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 function exportCsv(items: UwlItem[]) {
@@ -29,7 +29,7 @@ export default function WorklistScreen() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [tab, setTab] = useState<'my' | 'all'>('my');
   const [meta, setMeta] = useState<UwlMeta | null>(null);
-  const [f, setF] = useState<Filters>(fresh);
+  const [f, setF] = useState<Filters>(() => ({ ...fresh(), allDates: true }));
   const [applied, setApplied] = useState<Filters>(f);
   const [sort, setSort] = useState<{ k: SortKey; dir: 'asc' | 'desc' }>({ k: 'created', dir: 'desc' });
   const [skip, setSkip] = useState(0);
@@ -50,7 +50,7 @@ export default function WorklistScreen() {
     if (tab === 'all') {
       Object.assign(q, { initiator: applied.initiator, agent: applied.agent, status: applied.status, level: applied.level, q: applied.q, breached: applied.breached, staleOnly: applied.staleOnly });
       if (applied.allDates) q.allDates = true; else { q.from = applied.from; q.to = applied.to; }
-    }
+    } else if (!applied.allDates) { q.from = applied.from; q.to = applied.to; }
     return q;
   }, [applied, sort, skip, tab]);
 
@@ -67,13 +67,12 @@ export default function WorklistScreen() {
   useEffect(() => { if (isAdmin !== null) load(); }, [isAdmin, load]);
 
   const apply = (e?: React.FormEvent) => { e?.preventDefault(); setSkip(0); setApplied(f); };
-  const reset = () => { const n = fresh(); setF(n); setApplied(n); setSkip(0); };
+  const reset = () => { const n = { ...fresh(), allDates: tab === 'my' }; setF(n); setApplied(n); setSkip(0); };
   const onSort = (k: SortKey) => { setSkip(0); setSort((s) => (s.k === k ? { k, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { k, dir: k === 'created' || k === 'age' ? 'desc' : 'asc' })); };
-  const switchTab = (t: 'my' | 'all') => { setTab(t); setSkip(0); setPage(null); };
+  const switchTab = (t: 'my' | 'all') => { const n = { ...fresh(), allDates: t === 'my' }; setF(n); setApplied(n); setTab(t); setSkip(0); setPage(null); }; // my work: every open item unless a date is chosen
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((o) => ({ ...o, [k]: v }));
 
   if (isAdmin === null) return <section className="card"><LoadingState /></section>;
-  const c = page?.counts;
   const from = page && page.total > 0 ? page.skip + 1 : 0;
   const to = page ? Math.min(page.skip + page.top, page.total) : 0;
 
@@ -94,15 +93,6 @@ export default function WorklistScreen() {
         </div>
       </section>
 
-      {c && state !== 'error' && (
-        <StatCards items={[
-          { label: tab === 'my' ? 'Waiting for me' : 'Open work items', value: c.open, icon: <IconInbox />, tone: 'blue' as const },
-          { label: 'SLA breached', value: c.breached, icon: <IconAlert />, tone: 'amber' as const },
-          { label: `Stale (over ${page!.staleDays} days)`, value: c.stale, icon: <IconClock />, tone: 'violet' as const },
-          { label: 'Oldest (days)', value: c.oldestDays, icon: <IconClock />, tone: 'green' as const },
-        ]} />
-      )}
-
       <section className="card card-flush">
         <form className="wl-filters" onSubmit={apply}>
           <label>App
@@ -111,6 +101,9 @@ export default function WorklistScreen() {
               {(meta?.apps ?? []).map((a) => <option key={a.key} value={a.key}>{a.key} · {a.label} ({a.n})</option>)}
             </select>
           </label>
+          <label>Created from (date &amp; time)<input type="datetime-local" value={f.from} disabled={f.allDates} onChange={(e) => set('from', e.target.value)} /></label>
+          <label>Created to (date &amp; time)<input type="datetime-local" value={f.to} disabled={f.allDates} onChange={(e) => set('to', e.target.value)} /></label>
+          <label className="wl-check"><input type="checkbox" checked={f.allDates} onChange={(e) => set('allDates', e.target.checked)} /> All dates</label>
           {tab === 'all' && (
             <>
               <label>Initiated by<input value={f.initiator} onChange={(e) => set('initiator', e.target.value)} placeholder="User id or name" /></label>
@@ -127,11 +120,8 @@ export default function WorklistScreen() {
                   {(meta?.levels ?? []).filter((l) => l.key).map((l) => <option key={l.key} value={l.key}>{l.label}</option>)}
                 </select>
               </label>
-              <label>Created from<input type="date" value={f.from} disabled={f.allDates} onChange={(e) => set('from', e.target.value)} /></label>
-              <label>Created to<input type="date" value={f.to} disabled={f.allDates} onChange={(e) => set('to', e.target.value)} /></label>
               <label>Search<input value={f.q} onChange={(e) => set('q', e.target.value)} placeholder="Request no., object or text" /></label>
               <div className="wl-checks">
-                <label className="wl-check"><input type="checkbox" checked={f.allDates} onChange={(e) => set('allDates', e.target.checked)} /> All dates</label>
                 <label className="wl-check"><input type="checkbox" checked={f.breached} onChange={(e) => set('breached', e.target.checked)} /> SLA breached only</label>
                 <label className="wl-check"><input type="checkbox" checked={f.staleOnly} onChange={(e) => set('staleOnly', e.target.checked)} /> Stale only</label>
               </div>
@@ -142,7 +132,7 @@ export default function WorklistScreen() {
             <button type="button" className="btn btn-ghost btn-sm" onClick={reset}>Reset</button>
           </div>
         </form>
-        {tab === 'all' && !applied.allDates && <p className="muted wl-hint">Showing items created from {applied.from || 'the start'} to {applied.to || 'today'} (the old worklist defaulted to the last 30 days). Tick &quot;All dates&quot; to include the old backlog.</p>}
+        {!applied.allDates && <p className="muted wl-hint">Showing items created from {(applied.from || 'the start').replace('T', ' ')} to {(applied.to || 'today').replace('T', ' ')} Tick &quot;All dates&quot; to include everything.</p>}
         {page?.note && <p className="wl-note" role="status">{page.note}</p>}
 
         {state === 'loading' && <LoadingState />}
@@ -167,22 +157,6 @@ export default function WorklistScreen() {
         )}
       </section>
 
-      {tab === 'all' && c && state === 'ready' && c.byAgent.length > 0 && (
-        <section className="card">
-          <h3>Open items by agent (top {c.byAgent.length}, current filter)</h3>
-          <ul className="wl-bars">
-            {c.byAgent.map((a) => (
-              <li key={a.key}>
-                <button type="button" className="wl-bar" onClick={() => { const n = { ...f, agent: a.key }; setF(n); setApplied(n); setSkip(0); }} title="Filter by this agent">
-                  <span className="wl-bar-name">{a.label}{a.label !== a.key ? ` (${a.key})` : ''}</span>
-                  <span className="wl-bar-track"><i style={{ width: `${Math.max(3, (a.n / c.byAgent[0].n) * 100)}%` }} /></span>
-                  <span className="wl-bar-n">{a.n}{a.breached ? ` · ${a.breached} late` : ''}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
     </>
   );
 }

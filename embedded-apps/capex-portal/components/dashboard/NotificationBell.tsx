@@ -41,7 +41,7 @@ export default function NotificationBell() {
         {unread.length > 0 && <span className="absolute -right-1 -top-1 min-w-[1.1rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-[1.1rem] text-white">{unread.length > 99 ? '99+' : unread.length}</span>}
       </button>
       {open && (
-        <div className="glass absolute right-0 z-40 mt-2 max-h-[70vh] w-[min(92vw,22rem)] overflow-y-auto rounded-xl shadow-pop">
+        <div className="glass absolute right-0 z-40 mt-2 max-h-[70vh] w-[min(92vw,22rem)] overflow-y-auto rounded-xl text-sap-ink shadow-pop">
           <div className="flex items-center justify-between border-b border-sap-line px-3 py-2 text-[12px] font-extrabold">
             Notifications
             {unread.length > 0 && <button type="button" disabled={busy} className="text-[11px] font-bold text-plum" onClick={() => run(async () => { for (const n of unread) await fn('MarkNotificationsRead', { NotifId: n.Notifid }); reload(); })}>Mark all read</button>}

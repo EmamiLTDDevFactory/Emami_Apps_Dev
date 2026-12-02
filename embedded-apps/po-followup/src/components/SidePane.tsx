@@ -105,7 +105,13 @@ export default function SidePane({ isOpen, onClose, title, subtitle, items, acti
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    // Same values as StyleSheet.absoluteFillObject, spelled out: React Native 0.86's types no
+    // longer declare absoluteFillObject (react-native-web still ships it at runtime).
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
     zIndex: 999,
     elevation: 999,
   },

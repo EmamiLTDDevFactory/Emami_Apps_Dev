@@ -51,7 +51,13 @@ function literal(type, v) {
         case 'Edm.Int16': case 'Edm.Int32': case 'Edm.Int64': case 'Edm.Byte': return String(parseInt(v, 10) || 0);
         case 'Edm.Decimal': case 'Edm.Double': case 'Edm.Single': { const n = Number(v); return Number.isFinite(n) ? String(n) : '0'; }
         case 'Edm.DateTime': return `datetime'${String(v).replace(/'/g, '')}'`;
-        default: return `'${String(v).replace(/'/g, "''")}'`;
+        // '&' confirmed (2026-12-02, isolated test against SAP with a non-existent CpeId) to break every write
+        // through the gateway's encoded-path route, however it's escaped: something between here and SAP decodes
+        // it back to a literal '&' before SAP's own query-string split runs, which then cuts the value in two
+        // ("Malformed URI literal syntax"). Spaces and every other character tested fine. No encoding fixes this
+        // from our side, so '&' is swapped for 'and' as the only proper stopgap, at the one place that already
+        // escapes every Edm.String function-import parameter value.
+        default: return `'${String(v).replace(/'/g, "''").replace(/&/g, 'and')}'`;
     }
 }
 
@@ -101,7 +107,12 @@ async function send(method, path, queryParts, email, body, admin) {
     // Through the Azure gateway a write's query string is dropped, so it travels as an encoded path (the proxy turns it back).
     // A direct SAP host (local testing) needs the plain query.
     const viaGateway = /\/api\/[A-Z0-9]{3}\//i.test(`${base}/`);
-    const url = write && viaGateway ? `${base}/${path}%3F${encodeURIComponent(query)}` : `${base}/${path}${query ? `?${query}` : ''}`;
+    // `query` is already correctly percent-encoded per value (callFunction/read encode each value once). Only the
+    // real "?" needs disguising as "%3F" so the proxy doesn't see/drop a query string - re-encoding `query` itself
+    // here double-encodes every value (confirmed live: AssetDesc arrived at SAP as PLANT%2520%2526%2520MACHINERY,
+    // i.e. space and & encoded twice), which SAP then rejects as "Malformed URI literal syntax" for anything with
+    // a space, &, @ etc. in it (plain alphanumeric values were unaffected, which is why this went unnoticed).
+    const url = write && viaGateway ? `${base}/${path}%3F${query}` : `${base}/${path}${query ? `?${query}` : ''}`;
     const once = async (t) => fetch(url, {
         method,
         headers: {

@@ -58,6 +58,7 @@ CLASS zcl_mm_mdm_adm_uwl DEFINITION PUBLIC FINAL CREATE PUBLIC.
              stale          TYPE abap_bool,
              orphan         TYPE abap_bool,
              cd             TYPE swwwihead-wi_cd,
+             ts             TYPE c LENGTH 14,
            END OF ty_item.
     TYPES tt_item TYPE STANDARD TABLE OF ty_item WITH DEFAULT KEY.
     TYPES: BEGIN OF ty_cnt,
@@ -72,6 +73,7 @@ CLASS zcl_mm_mdm_adm_uwl DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS users_of_email IMPORTING iv_email TYPE string RETURNING VALUE(rt_users) TYPE string_table.
     CLASS-METHODS load RETURNING VALUE(rt_item) TYPE tt_item.
     CLASS-METHODS date_iso IMPORTING iv_date TYPE d RETURNING VALUE(rv_iso) TYPE string.
+    CLASS-METHODS parse_ts IMPORTING iv_iso TYPE string iv_end TYPE abap_bool OPTIONAL RETURNING VALUE(rv_ts) TYPE string.
     CLASS-METHODS parse_iso IMPORTING iv_iso TYPE string RETURNING VALUE(rv_date) TYPE d.
     CLASS-METHODS do_my IMPORTING is_req TYPE ty_req RETURNING VALUE(rv_json) TYPE string.
     CLASS-METHODS do_all IMPORTING is_req TYPE ty_req RETURNING VALUE(rv_json) TYPE string.
@@ -140,6 +142,24 @@ CLASS zcl_mm_mdm_adm_uwl IMPLEMENTATION.
     rv_iso = |{ iv_date(4) }-{ iv_date+4(2) }-{ iv_date+6(2) }|.
   ENDMETHOD.
 
+  METHOD parse_ts.
+    " 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:MM[:SS]' -> YYYYMMDDHHMMSS (date only: start / end of that day)
+    DATA(lv) = iv_iso.
+    REPLACE ALL OCCURRENCES OF '-' IN lv WITH ''.
+    REPLACE ALL OCCURRENCES OF ':' IN lv WITH ''.
+    REPLACE ALL OCCURRENCES OF 'T' IN lv WITH ''.
+    lv = replace( val = lv sub = ` ` with = `` occ = 0 ).
+    IF strlen( lv ) >= 8 AND lv CO '0123456789'.
+      rv_ts = lv.
+      CASE strlen( lv ).
+        WHEN 8.  rv_ts = lv && COND string( WHEN iv_end = abap_true THEN '235959' ELSE '000000' ).
+        WHEN 12. rv_ts = lv && COND string( WHEN iv_end = abap_true THEN '59' ELSE '00' ).
+        WHEN 14.
+        WHEN OTHERS. CLEAR rv_ts.
+      ENDCASE.
+    ENDIF.
+  ENDMETHOD.
+
   METHOD parse_iso.
     DATA(lv) = replace( val = iv_iso sub = '-' with = '' occ = 0 ).
     IF strlen( lv ) = 8 AND lv CO '0123456789'.
@@ -148,7 +168,7 @@ CLASS zcl_mm_mdm_adm_uwl IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD load.
-    SELECT w~wi_id, w~top_wi_id, w~wi_rh_task, w~wi_text, w~wi_cd,
+    SELECT w~wi_id, w~top_wi_id, w~wi_rh_task, w~wi_text, w~wi_cd, w~wi_ct,
            t~transid, t~app_id, t~status, t~obj_value, t~user_id AS init_user
       FROM swwwihead AS w
       INNER JOIN /inowits/m_trans AS t ON t~top_wi_id = w~top_wi_id
@@ -199,7 +219,8 @@ CLASS zcl_mm_mdm_adm_uwl IMPLEMENTATION.
       ls_i-obj_value = condense( CONV string( ls_w-obj_value ) ).
       ls_i-req_status = ls_w-status.
       ls_i-cd = ls_w-wi_cd.
-      ls_i-created = date_iso( ls_w-wi_cd ).
+      ls_i-created = |{ date_iso( ls_w-wi_cd ) } { ls_w-wi_ct(2) }:{ ls_w-wi_ct+2(2) }|.
+      ls_i-ts = |{ ls_w-wi_cd }{ ls_w-wi_ct }|.
       ls_i-age_days = sy-datum - ls_w-wi_cd.
       ls_i-stale = xsdbool( ls_i-age_days > c_stale_days ).
       ls_i-app_name = COND #( WHEN line_exists( lt_app[ domvalue_l = ls_w-app_id ] ) THEN lt_app[ domvalue_l = ls_w-app_id ]-ddtext ELSE ls_w-app_id ).
@@ -262,7 +283,7 @@ CLASS zcl_mm_mdm_adm_uwl IMPLEMENTATION.
     DATA(lv_sort) = COND string( WHEN is_req-sort IS INITIAL THEN 'created' ELSE to_lower( is_req-sort ) ).
     DATA(lv_desc) = xsdbool( to_lower( is_req-dir ) = 'desc' OR ( is_req-dir IS INITIAL AND lv_sort = 'created' ) ).
     DATA(lv_field) = SWITCH string( lv_sort
-      WHEN 'created' THEN 'CD' WHEN 'age' THEN 'AGE_DAYS' WHEN 'app' THEN 'APP_ID' WHEN 'level' THEN 'LEVEL'
+      WHEN 'created' THEN 'TS' WHEN 'age' THEN 'AGE_DAYS' WHEN 'app' THEN 'APP_ID' WHEN 'level' THEN 'LEVEL'
       WHEN 'status' THEN 'REQ_STATUS' WHEN 'agent' THEN 'AGENTS' WHEN 'initiator' THEN 'INITIATOR_NAME'
       WHEN 'request' THEN 'TRANS_ID' WHEN 'text' THEN 'TEXT' ELSE 'CD' ).
     DATA lt_sort TYPE abap_sortorder_tab.
@@ -320,6 +341,8 @@ CLASS zcl_mm_mdm_adm_uwl IMPLEMENTATION.
     ENDIF.
     DATA(lt_all) = load( ).
     DATA lt_my TYPE tt_item.
+    DATA(lv_from) = parse_ts( is_req-from ).
+    DATA(lv_to) = parse_ts( iv_iso = is_req-to iv_end = abap_true ).
     LOOP AT lt_all INTO DATA(ls_i).
       DATA(lv_hit) = abap_false.
       LOOP AT lt_users INTO DATA(lv_u).
@@ -335,6 +358,8 @@ CLASS zcl_mm_mdm_adm_uwl IMPLEMENTATION.
       ENDLOOP.
       CHECK lv_hit = abap_true.
       IF is_req-app IS NOT INITIAL AND ls_i-app_id <> is_req-app. CONTINUE. ENDIF.
+      IF lv_from IS NOT INITIAL AND ls_i-ts < lv_from. CONTINUE. ENDIF.
+      IF lv_to IS NOT INITIAL AND ls_i-ts > lv_to. CONTINUE. ENDIF.
       APPEND ls_i TO lt_my.
     ENDLOOP.
     rv_json = page_json( is_req = is_req it_item = lt_my it_users = lt_users iv_scope = 'my' ).
@@ -355,11 +380,13 @@ CLASS zcl_mm_mdm_adm_uwl IMPLEMENTATION.
         RETURN.
       ENDIF.
     ENDIF.
-    DATA(lv_from) = parse_iso( ls_req-from ).
-    DATA(lv_to) = parse_iso( ls_req-to ).
+    DATA(lv_from) = parse_ts( ls_req-from ).
+    DATA(lv_to) = parse_ts( iv_iso = ls_req-to iv_end = abap_true ).
     IF ls_req-all_dates <> abap_true AND lv_from IS INITIAL AND lv_to IS INITIAL.
-      lv_from = sy-datum - 30. lv_to = sy-datum.    "same default as the old UWL: last 30 days
-      ls_req-from = date_iso( lv_from ). ls_req-to = date_iso( lv_to ).
+      DATA lv_d30 TYPE d.
+      lv_d30 = sy-datum - 30.                      "same default as the old UWL: last 30 days
+      lv_from = |{ lv_d30 }000000|. lv_to = |{ sy-datum }235959|.
+      ls_req-from = date_iso( lv_d30 ). ls_req-to = date_iso( sy-datum ).
     ENDIF.
     DATA(lv_ini) = to_upper( condense( ls_req-initiator ) ).
     DATA(lv_agt) = to_upper( condense( ls_req-agent ) ).
@@ -375,8 +402,8 @@ CLASS zcl_mm_mdm_adm_uwl IMPLEMENTATION.
         ENDLOOP.
         CHECK lv_hit = abap_true.
       ENDIF.
-      IF lv_from IS NOT INITIAL AND ls_i-cd < lv_from. CONTINUE. ENDIF.
-      IF lv_to IS NOT INITIAL AND ls_i-cd > lv_to. CONTINUE. ENDIF.
+      IF lv_from IS NOT INITIAL AND ls_i-ts < lv_from. CONTINUE. ENDIF.
+      IF lv_to IS NOT INITIAL AND ls_i-ts > lv_to. CONTINUE. ENDIF.
       IF ls_req-app IS NOT INITIAL AND ls_i-app_id <> ls_req-app. CONTINUE. ENDIF.
       IF ls_req-status IS NOT INITIAL AND ls_i-req_status <> ls_req-status. CONTINUE. ENDIF.
       IF ls_req-level IS NOT INITIAL AND ls_i-level <> to_upper( ls_req-level ). CONTINUE. ENDIF.

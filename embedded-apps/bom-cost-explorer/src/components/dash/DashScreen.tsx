@@ -78,14 +78,14 @@ export default function DashScreen() {
   return (
     <PlanFrame active="dash">
       <div className="mx-auto flex w-full max-w-[1800px] flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3"><h2 className="text-lg font-extrabold">Costing dashboard</h2><AskDashButton /></div>
+        <div className="flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold">Costing dashboard</h2><AskDashButton /></div>
         <Tabs label="Costing dashboard" tabs={TABS} value={tab} onChange={setTab} />
 
         {tab === 'mis' && (
           <>
             <div className="flex flex-wrap items-end gap-2">
               <label className="flex flex-col gap-1 text-xs font-semibold">Plants
-                <input className={cx(inputCls, 'w-56 uppercase')} placeholder="UN13, UN08" value={plants} onChange={(e) => setPlants(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
+                <input className={cx(inputCls, 'w-56')} placeholder="UN13, UN08" value={plants} onChange={(e) => setPlants(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void run()} />
               </label>
               <label className="flex flex-col gap-1 text-xs font-semibold">As of
                 <input type="date" className={cx(inputCls, 'w-40')} value={asOf} onChange={(e) => setAsOf(e.target.value)} />
@@ -129,21 +129,21 @@ export default function DashScreen() {
           <>
             <MarginView />
             <Card className="p-4 text-sm">
-              <h3 className="text-base font-extrabold">More margin reports</h3>
+              <h3 className="text-base font-semibold">More margin reports</h3>
               <p className="mt-1 text-muted">This is already built as the Cost and margin report (cost per piece against the latest MRP and selling price, ratios, margin %, simulation at a rate type) and the Margin module (board, alerts E1-E9, portfolio, history). Open them from here; nothing is duplicated in the dashboard.</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Link href="/cost-report/">Cost and margin report</Link><Link href="/margin/">Margin board</Link><Link href="/margin/alerts/">Margin alerts</Link><Link href="/margin/portfolio/">Portfolio</Link>
               </div>
             </Card>
             <Card className="p-4 text-sm">
-              <h3 className="text-base font-extrabold">Alert bands by SKU category</h3>
+              <h3 className="text-base font-semibold">Alert bands by SKU category</h3>
               <p className="mt-1 text-muted">The Sales view colours each SKU's gross margin % with the bands in SAP table ZMIS_ALERT_THR (metric GM, one row per material group; a blank group is the default, now red below 18 %, amber below 22 %). Change the rows there; no release is needed.</p>
             </Card>
           </>
         )}
         {tab === 'budget' && (
           <Card className="p-4 text-sm">
-            <h3 className="mb-1 text-base font-extrabold">Budget and rates</h3>
+            <h3 className="mb-1 text-base font-semibold">Budget and rates</h3>
             <p className="text-muted">Budget versions, approval and the rate preparation screens already exist; open them here.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Link href="/budget-cost/">Budget cost of finished goods</Link><Link href="/budget-rates/">Component rates</Link><Link href="/budget-rate-management/">Raw material budget rates</Link><Link href="/pkg/">Packing budget rate</Link>
@@ -154,13 +154,13 @@ export default function DashScreen() {
         {tab === 'ai' && <AiExtras />}
         {tab === 'ai' && (
           <Card className="p-4">
-            <h3 className="mb-1 text-base font-extrabold">Notes from the numbers</h3>
+            <h3 className="mb-1 text-base font-semibold">Notes from the numbers</h3>
             <p className="mb-3 text-xs text-muted">Rule-based: each note only states what the MIS figures show (brand red above 3 % over budget, amber above 2 %). No language model writes these notes; the AI tools above use Groq on the screens' figures.</p>
             {!rows ? <p className="text-sm text-muted">Run the MIS tab first; the notes are made from its result.</p>
               : !notes.length ? <p className="text-sm text-muted">Nothing to flag: no brand is above the amber threshold and every finished good has a budget.</p>
               : <ul className="flex flex-col gap-2">{notes.map((n, i) => (
                 <li key={i} className="rounded-xl border border-line bg-panel px-3 py-2 text-sm">
-                  <div className="flex items-center justify-between text-2xs font-bold uppercase tracking-wide text-accent"><span>{n.type}</span><span className="text-muted">{n.role}</span></div>
+                  <div className="flex items-center justify-between text-2xs font-semibold tracking-wide text-accent"><span>{n.type}</span><span className="text-muted">{n.role}</span></div>
                   <div className="mt-1">{n.text}</div>
                 </li>))}</ul>}
           </Card>
@@ -189,7 +189,7 @@ function MisTable({ brands, tot, bn, pn, onFg, detail, busy, err, onNeed }: { br
       </div>
       {warn && (
         <div className="rounded-2xl border border-warn/40 bg-warn/[0.05] p-3">
-          <p className="mb-2 text-xs font-bold text-warn">Finished goods with actual cost but no approved budget (left out of the budget comparison). The last column says which budget key was looked for in ZMM_FBUDCOST_SUM.</p>
+          <p className="mb-2 text-xs font-semibold text-warn">Finished goods with actual cost but no approved budget (left out of the budget comparison). The last column says which budget key was looked for in ZMM_FBUDCOST_SUM.</p>
           {detail ? <MisFgTable rows={noBud} showBrand bn={bn} onOpen={onFg} /> : <p className="text-xs text-muted">{busy ? 'Loading…' : 'Not loaded.'}</p>}
         </div>
       )}
@@ -206,11 +206,11 @@ function MisTable({ brands, tot, bn, pn, onFg, detail, busy, err, onNeed }: { br
           {brands.map((b) => (
             <Fragment key={b.brand || '-'}>
               <tr className="cursor-pointer border-t border-line/60 hover:bg-sunken" onClick={() => toggle(b.brand)} aria-expanded={open.has(b.brand)}>
-                <td className="px-2.5 py-1.5 text-left text-xs font-bold"><span className="mr-1 inline-block w-3 text-faint">{open.has(b.brand) ? '▾' : '▸'}</span>{bn(b.brand) || '(none)'}</td>
+                <td className="px-2.5 py-1.5 text-left text-xs font-semibold"><span className="mr-1 inline-block w-3 text-faint">{open.has(b.brand) ? '▾' : '▸'}</span>{bn(b.brand) || '(none)'}</td>
                 <td className={td}>{b.fgCnt}</td>
                 {cell(b.ftm)}{cell(b.ytm)}
                 <td className={td}>{lakh(b.ytm.variance)}</td>
-                <td className={cx(td, 'font-bold', BAND[b.band])}>{pct(b.ytm.variancePct)}</td>
+                <td className={cx(td, 'font-semibold', BAND[b.band])}>{pct(b.ytm.variancePct)}</td>
                 <td className="px-2.5 py-1.5 text-left text-2xs text-muted">{b.msg}</td>
               </tr>
               {open.has(b.brand) && (
@@ -222,7 +222,7 @@ function MisTable({ brands, tot, bn, pn, onFg, detail, busy, err, onNeed }: { br
           ))}
         </tbody>
         <tfoot>
-          <tr className="border-t border-line font-extrabold">
+          <tr className="border-t border-line font-semibold">
             <td className="px-2.5 py-1.5 text-left text-xs">All brands</td><td className={td}>{brands.reduce((s, b) => s + b.fgCnt, 0)}</td>
             {cell(tot.ftm)}{cell(tot.ytm)}
             <td className={td}>{lakh(tot.ytm.variance)}</td><td className={td}>{pct(tot.ytm.variancePct)}</td><td />

@@ -627,7 +627,7 @@ const load = async () => {
                   { backgroundColor: 'transparent', overflow: 'hidden' }
                 ]}
 >
-<GlassSurface tint="light" intensity="chip" borderRadius={0} style={StyleSheet.absoluteFillObject as any} />
+<GlassSurface tint="light" intensity="chip" borderRadius={0} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 } as any} /* = StyleSheet.absoluteFillObject (no longer in RN 0.86 types) */ />
 <View style={styles.cardHead}>
 <Text style={styles.taskNo}>{index + 1}</Text>
 <Text style={styles.task}>{item.task}</Text>

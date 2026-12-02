@@ -22,7 +22,7 @@ import { ItCard } from './ItDetails';
 import { ApprovalsCard, ChangeCard, TransportsCard } from './Change';
 import { DeclareMajorButton, MajorIncidentBanner, PirCard, ProblemCard } from './Problem';
 import { ProgramCard } from './Program';
-import { IncidentLifecycle, SupportCard } from './Itsm';
+import { CiCard, IncidentLifecycle, SupportCard } from './Itsm';
 import { sizeOf } from '@/lib/files';
 
 /**
@@ -81,6 +81,8 @@ const toForm = (t: Ticket): Editable => ({
   // v7 Phase 3
   applicationId: t.applicationId ? String(t.applicationId) : '',
   recordClass: t.recordClass ?? '',
+  // 7.16: the third classification level (Category > Sub-category > Item).
+  item: t.item ?? '',
   impact: t.impact ? String(t.impact) : '',
   urgency: t.urgency ? String(t.urgency) : '',
 });
@@ -141,6 +143,7 @@ function TicketScreen({ data, reload }: { data: TicketDetail; reload: () => Prom
           <TicketAssist ticket={t} reload={reload} />
           <Properties ticket={t} reload={reload} />
           <SupportCard ticket={t} reload={reload} />
+          <CiCard ticketId={t.id} />
           {showSap && <SapCard ticketId={t.id} sap={data.sap} reload={reload} />}
           {showProgram && <ProgramCard ticketId={t.id} program={data.program} isDefect={t.recordClass === 'DEFECT'} reload={reload} />}
           {showPir && <PirCard ticket={t} pir={data.pir} reload={reload} />}
@@ -564,6 +567,7 @@ function Properties({ ticket: t, reload }: Props & { reload: () => Promise<void>
       if (k === 'statusId' || k === 'priority' || k === 'applicationId') patch[k] = Number(v);
       else if (k === 'groupId' || k === 'agentId' || k === 'impact' || k === 'urgency') patch[k] = v ? Number(v) : null;
       else if (k === 'tags') patch.tags = v.split(',').map((x) => x.trim()).filter(Boolean);
+      else if (k === 'item') patch.item = v || null;
       else patch[k] = v;
     }
     setBusy(true);
@@ -588,7 +592,7 @@ function Properties({ ticket: t, reload }: Props & { reload: () => Promise<void>
   const fromMatrix = matrixPriority(meta, wsId, Number(form.impact) || null, Number(form.urgency) || null);
   const hasApps = (meta.applications?.length ?? 0) > 0;
   return (
-    <Card title="Properties" sub={matrix ? 'Priority follows Impact × Urgency' : 'Severity and priority follow Category → Function'} actions={changed.length > 0 && <Pill tone="warn">{changed.length} unsaved</Pill>}>
+    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5">Properties</span>} sub={matrix ? 'Priority follows Impact × Urgency' : 'Severity and priority follow Category → Function'} actions={changed.length > 0 && <Pill tone="warn">{changed.length} unsaved</Pill>}>
       <div className="space-y-3">
         {hasApps && (
           <div className="grid grid-cols-2 gap-3">

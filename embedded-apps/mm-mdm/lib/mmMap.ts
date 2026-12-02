@@ -127,7 +127,7 @@ const KEY_BINDING: Record<string, { entity: string; field: string; kind?: Bindin
   industrySector: { entity: 'Material', field: 'MBRSH' },
   materialGroup: { entity: 'Material', field: 'MATKL' },
   businessVertical: { entity: 'Material', field: 'ZBUSINESS' },
-  scheme: { entity: 'Material', field: 'ZZSCHEME' },
+  scheme: { entity: 'Material', field: 'ZSCHEME' },
   prodHierarchy: { entity: 'Material', field: 'PRDHA' },
   division: { entity: 'Material', field: 'SPART' },
   description: { entity: 'Description', field: 'MAKTX' },

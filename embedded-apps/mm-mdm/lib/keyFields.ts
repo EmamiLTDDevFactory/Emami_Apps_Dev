@@ -27,9 +27,9 @@ export interface KeyFieldDef {
 export const KEY_FIELDS: KeyFieldDef[] = [
   { key: 'materialType', label: 'Material type', tech: 'MTART', required: true, help: { name: 'MTART' }, section: 'key' },
   { key: 'industrySector', label: 'Industry sector', tech: 'MBRSH', required: true, help: { name: 'MBRSH' }, section: 'key' },
-  { key: 'materialGroup', label: 'Material group', tech: 'MATKL', required: true, help: { name: 'MATKL' }, section: 'key' },
+  { key: 'materialGroup', label: 'Material group', tech: 'MATKL', required: true, help: { name: 'MATKL', params: { mtart: 'materialType' } }, section: 'key' },
   { key: 'businessVertical', label: 'Business vertical', tech: 'ZBUSINESS', required: false, help: { name: 'ZBUS_GRP', source: 'verticals' }, section: 'key' },
-  { key: 'scheme', label: 'Scheme', tech: 'ZZSCHEME', required: false, help: { name: 'ZZSCHEME', soft: true }, section: 'key' },
+  { key: 'scheme', label: 'Scheme', tech: 'ZSCHEME', required: true, help: { name: 'ZSCHEME' }, section: 'key' },
   { key: 'prodHierarchy', label: 'Prod. hierarchy', tech: 'PRDHA', required: false, section: 'key' },
   { key: 'division', label: 'Division', tech: 'SPART', required: true, help: { name: 'SPART' }, section: 'key' },
   { key: 'description', label: 'Material description', tech: 'MAKTX', required: true, section: 'key' },

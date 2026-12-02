@@ -32,10 +32,30 @@ const { rateLimit } = require('./middleware/rateLimit');
 
 const router = express.Router();
 
+// VAPT hardening for every Samadhan API answer (the file download route sets its own, stricter headers later):
+// nothing is cached by browsers or proxies, no MIME sniffing, no framing, no referrer, and Express isn't advertised.
+router.use((req, res, next) => {
+    res.removeHeader('X-Powered-By');
+    res.set({
+        'Cache-Control': 'no-store',
+        Pragma: 'no-cache',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'no-referrer',
+        'Cross-Origin-Resource-Policy': 'same-site',
+    });
+    next();
+});
+// Only the methods the API uses; TRACE / CONNECT and the like get a plain 405.
+const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
+router.use((req, res, next) => (METHODS.has(req.method) ? next() : res.status(405).json({ success: false, error: 'Method not allowed.' })));
+
 // Scheduler entry point - authenticates itself (admin session or internal secret), so it sits before requireAccess.
 router.use(require('./routes/jobs'));
 // Requester portal and WhatsApp webhook: no hub sign-in, their own limits (routes/public.js).
 router.use(require('./routes/public'));
+// Self-service for end users (Requester role): their own tickets only, its own sign-in check (routes/self.js).
+router.use(require('./routes/self'));
 // Signed 5-minute file links and the portal upload (routes/attachments.js) - checked by their own tokens.
 router.use(require('./routes/attachments').publicRouter);
 // v7 Phase 9: inbound integrations (Cloud ALM, monitoring) - their own API key / token (routes/integrations.js).
@@ -67,6 +87,8 @@ router.use(require('./routes/integrations').router);
 router.use(require('./routes/analyticsDesks'));
 // ITSM support model (7.11): Admin > Support model, ticket support vendor / escalations, vendor scorecard, ticket migration.
 router.use(require('./routes/itsm'));
+// Configuration management (CMDB, 7.12) and the ITSM overview.
+router.use(require('./routes/cmdb'));
 
 // ---------- Transport route ----------
 // The dev web server forwards only one older route name to this backend until its own /api/samadhan block is added
@@ -76,8 +98,21 @@ router.use(require('./routes/itsm'));
 const TRANSPORT_PATH = '/setu';
 function transportRoute(req, res, next) { next(); }
 
+// Last stop for errors thrown outside a route's own handling (oversized upload, malformed body, a bug): a short JSON
+// message and the right status - never the Express HTML page with a stack trace. The detail goes to the server log.
+// eslint-disable-next-line no-unused-vars
+function errorHandler(err, req, res, next) {
+    const status = Number(err?.status || err?.statusCode) || 500;
+    if (status >= 500) console.error('[samadhan] unhandled', req.method, req.path, err?.stack || err);
+    if (res.headersSent) return;
+    const message = status === 413 ? 'The file or request is too large.' : status < 500 ? 'Bad request.' : 'Something went wrong. Please try again.';
+    res.status(status >= 400 && status < 600 ? status : 500).json({ success: false, error: message });
+}
+router.use(errorHandler);
+
 module.exports = router;
 module.exports.TRANSPORT_PATH = TRANSPORT_PATH;
 module.exports.legacyAlias = transportRoute; // server.js written by an older deploy script calls this
+module.exports.errorHandler = errorHandler; // server.js also mounts it at app level for body-parser errors on Samadhan paths
 module.exports.ready = ready;
 module.exports.initSchema = initSchema;

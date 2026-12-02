@@ -655,13 +655,14 @@ admin.get('/access', wrap(async (req, res) => {
          ORDER BY (g.role IS NULL), g.role, coalesce(p.name, u.email) LIMIT 300`,
         params,
     );
-    res.json({ success: true, users: rows, roles: ROLES });
+    // 'Requester': an end user who uses self-service only (routes/self.js) - never an agent.
+    res.json({ success: true, users: rows, roles: [...ROLES, 'Requester'] });
 }));
 
 admin.put('/access/:email', wrap(async (req, res) => {
     const email = String(req.params.email || '').trim().toLowerCase();
     const role = req.body?.role;
-    if (!ROLES.includes(role)) throw fail(400, `Role must be one of: ${ROLES.join(', ')}.`);
+    if (!ROLES.includes(role) && role !== 'Requester') throw fail(400, `Role must be one of: ${[...ROLES, 'Requester'].join(', ')}.`);
     const user = await pool.query('SELECT 1 FROM emami_apps.authorized_users WHERE email = $1', [email]);
     if (!user.rows.length) throw fail(404, 'That person is not an Emami Apps user yet - add them in Manage Access first.');
     const before = await grantFor(email);
@@ -675,7 +676,14 @@ admin.put('/access/:email', wrap(async (req, res) => {
          ON CONFLICT (email, app_id) DO UPDATE SET role = EXCLUDED.role`,
         [email, appId, role],
     );
-    await pool.query('UPDATE samadhan.agents SET role = $2 WHERE lower(email) = $1', [email, role]);
+    if (role === 'Requester') {
+        // A Requester only uses self-service: their agent account (if any) stops getting tickets, round robin and
+        // internal notifications at once (VAPT: no internal data for someone who lost agent access).
+        await pool.query(`UPDATE samadhan.agents SET active = false, availability = 'UNAVAILABLE' WHERE lower(email) = $1 AND active`, [email]);
+    } else if (!before || before.role === 'Requester') {
+        // Agent access given (again) after Requester or after removal: the account switched off then comes back.
+        await pool.query('UPDATE samadhan.agents SET role = $2, active = true WHERE lower(email) = $1', [email, role]);
+    } else await pool.query('UPDATE samadhan.agents SET role = $2 WHERE lower(email) = $1', [email, role]);
     if (before?.role !== role) accessHistory({ targetEmail: email, changedBy: req.verifiedEmail, changeType: 'APP_ROLE', appId, oldValue: before?.role ?? null, newValue: role });
     clearGrantCache();
     await audit(req.verifiedEmail, 'access_role_set', { email, from: before?.role ?? null, to: role });
@@ -692,6 +700,8 @@ admin.delete('/access/:email', wrap(async (req, res) => {
     }
     // Removing access removes the grant under either id.
     await pool.query('DELETE FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = ANY($2::text[])', [email, APP_IDS]);
+    // No access: the agent account stops getting tickets and internal notifications (history is kept).
+    await pool.query(`UPDATE samadhan.agents SET active = false, availability = 'UNAVAILABLE' WHERE lower(email) = $1 AND active`, [email]);
     clearGrantCache();
     accessHistory({ targetEmail: email, changedBy: req.verifiedEmail, changeType: 'APP_ROLE', appId: before.app_id, oldValue: before.role, newValue: null });
     await audit(req.verifiedEmail, 'access_removed', { email, role: before.role });

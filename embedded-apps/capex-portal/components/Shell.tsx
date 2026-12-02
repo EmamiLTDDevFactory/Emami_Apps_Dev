@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  ArrowLeft, Banknote, ClipboardCheck, ClipboardList, FileBarChart, FilePlus2, FileText, History, Landmark, LayoutDashboard, Menu, PackageCheck,
+  ArrowLeft, Banknote, ClipboardCheck, ClipboardList, FileBarChart, FilePlus2, FileText, History, Landmark, LayoutDashboard, LogOut, Menu, PackageCheck,
   ReceiptText, Settings2, ShieldCheck, ShoppingCart, User, CalendarDays, Wallet, X, type LucideIcon,
 } from 'lucide-react';
 import { NAV } from '@/lib/nav';
@@ -96,8 +96,24 @@ function Frame({ children }: { children: ReactNode }) {
   const [today, setToday] = useState('');
   useEffect(() => setOpen(false), [path]);
   useEffect(() => setToday(new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })), []);
+  // Number inputs shouldn't change value on an incidental scroll while the page itself is being scrolled.
+  useEffect(() => {
+    const onWheel = () => {
+      const el = document.activeElement;
+      if (el instanceof HTMLInputElement && el.type === 'number') el.blur();
+    };
+    document.addEventListener('wheel', onWheel, { passive: true });
+    return () => document.removeEventListener('wheel', onWheel);
+  }, []);
   const here = NAV.filter((n) => path === n.href || (n.href !== '/' && path.startsWith(n.href))).sort((a, b) => b.href.length - a.href.length)[0];
   const back = () => { if (window.history.length > 1) window.history.back(); else window.location.href = '/'; };
+  const logout = () => {
+    try {
+      window.localStorage.removeItem('emami_apps_session_token');
+      window.localStorage.removeItem('emami_apps_user_email');
+    } catch { /* ignore */ }
+    window.location.href = '/';
+  };
 
   return (
     <div className="flex h-screen overflow-clip bg-brand">
@@ -118,6 +134,7 @@ function Frame({ children }: { children: ReactNode }) {
             {s.active && !s.loading && !s.error && <span className="rounded-full bg-white/10 ring-1 ring-white/25"><NotificationBell /></span>}
             <span className="hidden items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 ring-1 ring-white/25 sm:flex"><User size={12} /><span className="max-w-[160px] truncate text-xs font-bold">{s.fullName || s.userId || 'Guest'}</span></span>
             <span className="hidden items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 ring-1 ring-white/25 md:flex"><CalendarDays size={12} /><span className="text-xs font-bold">{today}</span></span>
+            <button type="button" onClick={logout} aria-label="Logout" title="Logout" className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/30 bg-white/10 text-white transition hover:bg-white/20"><LogOut size={16} /></button>
           </div>
         </header>
         <main className="scroll-thin min-h-0 flex-1 overflow-y-auto">

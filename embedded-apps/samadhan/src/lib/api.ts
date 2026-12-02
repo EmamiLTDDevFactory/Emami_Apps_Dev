@@ -16,6 +16,7 @@ import type {
   AccessUser, Overview, ReportVariantConfig, Role, Variant, Workspace, Application, MatrixCell, PriorityMode, SapDetails, ExternalRef, RefMaster, ItDetails, PortalApplication, Transport, ChangeDetails, Approval, ApprovalChain, CatalogItem, ChangeWindow, CalendarChange,
   MyApproval, RegisterData, PublicApproval, PortalCatalogItem, Pir, KnownError, ProblemCandidate, DuplicateHint, ServiceHealth, ProgramDetails, ProgramOverview, IntegrationsOverview, SolmanResult, DeskAnalytics,
   SupportModelData, TicketEscalation, VendorScore, MigrationKind, MigrationTemplate, MigrationResult,
+  CiRef, CmdbList, CiDetail, ItsmOverviewData,
 } from './types';
 
 const API_HOST = 'https://audit-capa-api.emamiapps.in';
@@ -198,7 +199,7 @@ export interface TicketQuery {
   page?: number;
   pageSize?: number;
 }
-export const listTickets = (q: TicketQuery) => get<{ items: TicketRow[]; total: number; page: number; pageSize: number }>(`/tickets${qs({ ...q })}`);
+export const listTickets = (q: TicketQuery) => get<{ items: TicketRow[]; total: number; totalCapped?: boolean; page: number; pageSize: number }>(`/tickets${qs({ ...q })}`);
 export const getCounts = () => get<{ counts: Counts }>('/tickets/counts').then((r) => r.counts);
 export const getTicket = (id: number) => get<TicketDetail>(`/tickets/${id}`);
 export const createTicket = (body: Json) => request<{ ticket: Ticket }>('POST', '/tickets', body).then((r) => r.ticket);
@@ -248,8 +249,9 @@ export const articleFeedback = (id: number, helpful: boolean) => request('POST',
 
 // ---------- Board, dashboard, reports ----------
 export const getBoard = (q: { mine?: string; groupId?: string; workspaceId?: string }) => get<{ items: TicketRow[] }>(`/board${qs(q)}`).then((r) => r.items);
-export const getDashboard = () => get<Dashboard>('/dashboard');
-export const getOverview = (days = 30) => get<Overview>(`/dashboard/overview${qs({ days })}`);
+// poll = a background refresh: the server may answer from its shared copy made a few seconds earlier (lib/sharedCache.js).
+export const getDashboard = (poll = false) => get<Dashboard>(`/dashboard${poll ? '?poll=1' : ''}`);
+export const getOverview = (days = 30, poll = false) => get<Overview>(`/dashboard/overview${qs({ days, poll: poll ? 1 : undefined })}`);
 export const getVariants = (kind: 'report') => get<{ variants: Variant[] }>(`/variants${qs({ kind })}`).then((r) => r.variants);
 export const saveVariant = (b: { id?: number; kind: 'report'; name: string; shared: boolean; config: ReportVariantConfig }) => request<{ id: number }>('POST', '/variants', b).then((r) => r.id);
 export const deleteVariant = (id: number) => request('DELETE', `/variants/${id}`);
@@ -310,11 +312,11 @@ export const admin = {
 
 // ---------- v7 attachments (backend routes/attachments.js) ----------
 /** Sends one file as the raw request body (its name in X-File-Name). Same sign-in and route fallback as request(). */
-async function sendFile<T>(path: string, file: Blob, name: string, signedIn = true): Promise<T> {
+async function sendFile<T>(path: string, file: Blob, name: string, signedIn = true, extraHeaders: Record<string, string> = {}): Promise<T> {
   let res: Response;
   const send = (route: string) => fetch(`${apiBase()}/${route}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(name), ...(signedIn ? { Authorization: `Bearer ${getHubToken()}` } : {}) },
+    headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(name), ...extraHeaders, ...(signedIn ? { Authorization: `Bearer ${getHubToken()}` } : {}) },
     body: file,
   });
   try {
@@ -342,7 +344,8 @@ export const attachmentUrl = async (ticketId: number, id: number, inline = false
   return `${apiBase()}/${prefix}/${r.url}${inline ? '?inline=1' : ''}`;
 };
 export const portalUpload = (ticketId: number, token: string, file: Blob, name: string) =>
-  sendFile<{ attachment: { id: number; fileName: string; size: number } }>(`/portal/tickets/${ticketId}/attachments?token=${encodeURIComponent(token)}`, file, name, false).then((r) => r.attachment);
+  // The upload token goes in a header, not the address, so it never lands in web server or proxy logs.
+  sendFile<{ attachment: { id: number; fileName: string; size: number } }>(`/portal/tickets/${ticketId}/attachments`, file, name, false, { 'X-Upload-Token': token }).then((r) => r.attachment);
 
 // ---------- v7 Authorization cockpit (Admin only; backend routes/authz.js) ----------
 export interface AuthzProfile { id: number | null; code: string; name: string; description?: string | null; mode: 'add' | 'restrict' | 'base'; keys: string[]; active: boolean; system: boolean; users?: number; scopePreset?: Record<string, unknown> }
@@ -464,6 +467,35 @@ export const duplicateHints = (q: { applicationId: number; subject?: string; tco
   get<{ items: DuplicateHint[] }>(`/duplicates${qs(Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])))}`).then((r) => r.items);
 export const serviceHealth = () => get<ServiceHealth & { success: boolean }>('/service-health');
 
+// ---------- Self-service (end users with the Requester role; routes/self.js) ----------
+export interface SelfTicket {
+  id: number; ref: string; subject: string; statusName: string; isResolved: boolean; isClosed: boolean; typeLabel: string; priorityLabel: string;
+  category: string | null; function: string | null; deskName: string | null; applicationName: string | null; groupName: string | null; agentName: string | null;
+  createdAt: string; updatedAt: string; firstResponseDueAt: string | null; resolutionDueAt: string | null; firstRespondedAt: string | null; resolvedAt: string | null;
+  description?: string;
+}
+export interface SelfMe { me: { name: string; email: string; role: string; isAgent: boolean }; apps: { id: number; code: string; name: string; workspaceName: string | null }[]; counts: { open: number; all: number }; helpdesk: { name: string; email?: string; phone?: string } }
+export const selfMe = () => get<SelfMe>('/self/me');
+export const selfTickets = (status: 'open' | 'closed' | '' = '') => get<{ items: SelfTicket[] }>(`/self/tickets${qs({ status: status || undefined })}`).then((r) => r.items);
+export const selfTicket = (id: number) => get<{ ticket: SelfTicket; conversation: { id: number; mine: boolean; author: string; html: string; at: string }[] }>(`/self/tickets/${id}`);
+export const selfCreate = (b: { subject: string; description: string; recordClass?: string; applicationId?: number | null; phone?: string }) =>
+  request<{ ticket: { id: number; ref: string; subject: string; typeLabel: string; priorityLabel: string; deskName: string | null; groupName: string | null; resolutionDueAt: string | null; firstResponseDueAt: string | null } }>('POST', '/self/tickets', b).then((r) => r.ticket);
+export const selfReply = (id: number, text: string) => request('POST', `/self/tickets/${id}/reply`, { text });
+export const selfSuggest = (subject: string, description = '') =>
+  get<{ suggestion: { deskName: string | null; category: string; function: string | null; typeLabel: string | null } | null }>(`/self/suggest${qs({ subject, description: description.slice(0, 500) || undefined })}`).then((r) => r.suggestion);
+export const selfArticles = (q: string) => get<{ items: { id: number; title: string; excerpt: string }[] }>(`/self/articles${qs({ q })}`).then((r) => r.items);
+
+// 7.16 intake: what the intake classifier would set for a subject / description (the same engine classifies mail).
+export interface ClassSuggestion {
+  workspaceId: number; applicationId: number; workspaceName: string | null; applicationName: string | null;
+  category: string; function: string | null; item: string | null; type: string | null; recordClass: string | null; groupId: number | null;
+  categoryConfidence: number; subConfidence: number; itemConfidence: number; confidence: number;
+}
+export const suggestClassification = (q: { subject: string; description?: string; applicationId?: number | null }) =>
+  get<{ suggestion: { best: ClassSuggestion; alternatives: ClassSuggestion[]; threshold: number; corpus: number } | null }>(
+    `/tickets/suggest${qs({ subject: q.subject, description: (q.description ?? '').slice(0, 500) || undefined, applicationId: q.applicationId ?? undefined })}`,
+  ).then((r) => r.suggestion);
+
 // ---------- v7 Phase 8: S/4HANA Programme ----------
 export const saveProgram = (ticketId: number, b: Partial<ProgramDetails>) => request<{ program: ProgramDetails }>('PUT', `/tickets/${ticketId}/program`, b).then((r) => r.program);
 export const programOverview = (days = 30, testCycle?: string) => get<ProgramOverview & { success: boolean }>(`/program/overview${qs({ days: String(days), ...(testCycle ? { testCycle } : {}) })}`);
@@ -495,6 +527,22 @@ export const vendorScorecard = (days: number) => get<{ items: VendorScore[] }>(`
 export const migrationTemplate = (kind: MigrationKind) => get<{ template: MigrationTemplate }>(`/admin/migration/${kind}/template`).then((r) => r.template);
 export const migrationImport = (kind: MigrationKind, rows: string[][], dryRun: boolean, slaFrom: 'import' | 'logged') =>
   request<MigrationResult>('POST', `/admin/migration/${kind}/import`, { rows, dryRun, slaFrom });
+
+// Configuration management (CMDB, 7.12) and the ITSM overview.
+export const cmdbApi = {
+  list: (q: Record<string, string>) => get<CmdbList>(`/cmdb${qs(q)}`),
+  get: (id: number) => get<CiDetail>(`/cmdb/${id}`),
+  save: (b: Record<string, unknown>) => request<{ id: number }>('POST', '/cmdb', b),
+  verify: (id: number) => request('POST', `/cmdb/${id}/verify`),
+  relate: (id: number, toId: number, kind: string) => request('POST', `/cmdb/${id}/relations`, { toId, kind }),
+  unrelate: (id: number, relId: number) => request('DELETE', `/cmdb/${id}/relations/${relId}`),
+  importRows: (rows: Record<string, string>[], dryRun: boolean) => request<{ dryRun: boolean; total: number; added: number; updated: number; errors: { line: number; code: string | null; error: string }[] }>('POST', '/cmdb/import', { rows, dryRun }),
+  search: (q: string) => get<{ items: CiRef[] }>(`/cmdb/search${qs({ q })}`).then((r) => r.items),
+  forTicket: (ticketId: number) => get<{ linked: CiRef[]; suggestions: CiRef[]; ready: boolean }>(`/tickets/${ticketId}/cis`),
+  link: (ticketId: number, ciId: number) => request('POST', `/tickets/${ticketId}/cis`, { ciId }),
+  unlink: (ticketId: number, ciId: number) => request('DELETE', `/tickets/${ticketId}/cis/${ciId}`),
+};
+export const itsmOverview = () => get<ItsmOverviewData>('/itsm/overview');
 
 export const publicApproval = (token: string) => get<{ approval: PublicApproval }>(`/portal/approval/${encodeURIComponent(token)}`).then((r) => r.approval);
 export const publicDecide = (token: string, decision: string, comment: string) => request('POST', `/portal/approval/${encodeURIComponent(token)}`, { decision, comment });

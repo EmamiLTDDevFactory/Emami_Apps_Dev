@@ -2,10 +2,10 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { DragEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { DragEvent, type JSX, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMdm } from '@/lib/store';
 import {
-  PhRequest, PhTask, fetchRequests, fetchTasks, phApprove, phAssignCostCenter, phError, phFieldsOf, phInitiate, phLive, phLoad,
+  PhRequest, PhTask, fetchRequests, fetchTasks, phAllCached, phAllLoading, phApprove, phAssignCostCenter, phError, phFieldsOf, phInitiate, phLive, phLoad, phLoadAll,
   phReject, phReset, phSendBack, phSubscribe, phTick, phValidate,
 } from '@/lib/phApi';
 import { BUSINESS_VERTICALS, Opt, PH_LENGTH, PH_LEVELS, getHierarchyOptions, helpText, phSegLen } from '@/lib/valueHelps';
@@ -43,20 +43,6 @@ export default function HierarchyCrs({ only }: { only?: Mode }) {
 
   return (
     <div className="page">
-      <div className="page-top">
-        <div className="page-title">
-          <span className="page-icon" aria-hidden><IconTree size={22} /></span>
-          <div>
-            <span className="tcode-chip">{mode === 'crs' ? CRS_TCODE : SETUP_TCODE}</span>
-            <h1>{mode === 'crs' ? 'CRS Product Grouping' : 'Product Hierarchy'}</h1>
-          </div>
-        </div>
-        <p className="muted su-lead">
-          Set up the product hierarchy and CRS grouping before you create the material. New hierarchy codes are available in the
-          {' '}<Link href="/master/material/new" className="su-link">new material request</Link> right after you submit them.
-        </p>
-      </div>
-
       {!only && <div className="su-modes" role="radiogroup" aria-label="What do you want to create?">
         {modes.map((m) => {
           const on = m.id === mode;
@@ -98,12 +84,12 @@ export default function HierarchyCrs({ only }: { only?: Mode }) {
 /* Shared: SAP-style form banner and code + description row             */
 /* ------------------------------------------------------------------ */
 
-function FormBanner({ title, sub }: { title: string; sub: string }) {
+function FormBanner({ title, sub }: { title: string; sub?: string }) {
   return (
     <div className="su-banner">
       <div>
         <h2>{title}</h2>
-        <p>{sub}</p>
+        {sub && <p>{sub}</p>}
       </div>
     </div>
   );
@@ -123,11 +109,16 @@ interface CodeRowProps {
   error?: string;
   /** Suggested next free code (shown while the field is empty) */
   suggest?: string;
+  /** F4 list independent of what is chosen above (value = full path); picking fills the levels above as well */
+  helpOptions?: Opt[];
+  helpLoading?: boolean;
+  onHelp?: () => void;
+  onPickFull?: (path: string, label: string) => void;
   onChange: (code: string, text: string) => void;
 }
 
 /** Code with F4 help + description. An existing code fills its description; a new code asks for one. */
-function CodeRow({ id, label, tech, code, text, options, len, numeric, disabled, disabledHint, error, suggest, onChange }: CodeRowProps) {
+function CodeRow({ id, label, tech, code, text, options, len, numeric, disabled, disabledHint, error, suggest, helpOptions, helpLoading, onHelp, onPickFull, onChange }: CodeRowProps) {
   const [raw, setRaw] = useState(code);
   const [open, setOpen] = useState(false);
   useEffect(() => setRaw(code), [code]);
@@ -162,14 +153,14 @@ function CodeRow({ id, label, tech, code, text, options, len, numeric, disabled,
             onChange={(e) => setRaw(numeric ? e.target.value.replace(/\D/g, '') : e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
             onBlur={(e) => commit(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'F4') { e.preventDefault(); setOpen(true); }
+              if (e.key === 'F4') { e.preventDefault(); onHelp?.(); setOpen(true); }
               if (e.key === 'Enter') { e.preventDefault(); commit(raw); }
             }}
             spellCheck={false}
             autoComplete="off"
             aria-invalid={!!error}
           />
-          <button type="button" className="vh-btn" onClick={() => setOpen(true)} disabled={disabled || options.length === 0} aria-label={`Search ${label} (F4)`} title={options.length ? 'Existing values (F4)' : 'No existing values at this level'}>
+          <button type="button" className="vh-btn" onClick={() => { onHelp?.(); setOpen(true); }} disabled={helpOptions ? false : disabled || options.length === 0} aria-label={`Search ${label} (F4)`} title="Existing values (F4)">
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="1" y="4" width="9" height="9" rx="1" /><path d="M4 4V1.5A.5.5 0 0 1 4.5 1h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H10" /></svg>
           </button>
         </div>
@@ -203,11 +194,61 @@ function CodeRow({ id, label, tech, code, text, options, len, numeric, disabled,
       {open && (
         <ValueHelpDialog
           title={label}
-          options={options}
+          options={helpOptions ?? options}
+          loading={helpLoading}
           current={code}
-          onPick={(v) => { setOpen(false); onChange(v, options.find((o) => o.value === v)?.label ?? ''); }}
+          currentLabel={helpOptions ? text : undefined}
+          onPick={(v, l) => { setOpen(false); if (helpOptions && onPickFull) onPickFull(v, l); else onChange(v, options.find((o) => o.value === v)?.label ?? l); }}
           onClose={() => setOpen(false)}
         />
+      )}
+    </div>
+  );
+}
+
+interface DescRowProps {
+  id: string; label: string; code: string; text: string; options: Opt[]; disabled?: boolean; disabledHint?: string; error?: string;
+  helpOptions: Opt[]; helpLoading?: boolean; onHelp: () => void; onPickFull: (path: string, label: string) => void;
+  onChange: (code: string, text: string) => void;
+}
+
+/** Product / SKU / Variant / Scheme: the requester types the description, SAP gives the code after the final approver (an existing node can still be picked with F4) */
+function DescRow({ id, label, code, text, options, disabled, disabledHint, error, helpOptions, helpLoading, onHelp, onPickFull, onChange }: DescRowProps) {
+  const [open, setOpen] = useState(false);
+  const existing = !!code;
+  void options;
+  return (
+    <div className={`su-row ${disabled ? 'su-row-off' : ''} ${error ? 'field-error' : ''} field`}>
+      <label htmlFor={id} className="su-label">{label}</label>
+      <div className="su-inputs">
+        <div className="vh-input su-desc-wide">
+          <input
+            id={id}
+            value={text}
+            disabled={disabled || existing}
+            maxLength={DESC_MAX}
+            placeholder={`Description of the new ${label.toLowerCase()}`}
+            onChange={(e) => onChange('', e.target.value)}
+            aria-invalid={!!error}
+            autoComplete="off"
+          />
+          <button type="button" className="vh-btn" onClick={() => { onHelp(); setOpen(true); }} aria-label={`Pick an existing ${label} (F4)`} title="Pick an existing value (F4)">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="1" y="4" width="9" height="9" rx="1" /><path d="M4 4V1.5A.5.5 0 0 1 4.5 1h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H10" /></svg>
+          </button>
+        </div>
+        {existing ? (
+          <>
+            <span className="su-state su-state-existing">Existing {code}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange('', '')}>Create new instead</button>
+          </>
+        ) : text.trim() ? (
+          <span className="su-state su-state-new" title="SAP generates the code when the final approver approves">New · code after final approval</span>
+        ) : null}
+      </div>
+      {disabled && disabledHint ? <small className="muted su-msg">{disabledHint}</small> : error ? <small className="err su-msg">{error}</small> : null}
+      {open && (
+        <ValueHelpDialog title={label} options={helpOptions} loading={helpLoading} current={code} currentLabel={text}
+          onPick={(v, l) => { setOpen(false); onPickFull(v, l); }} onClose={() => setOpen(false)} />
       )}
     </div>
   );
@@ -245,26 +286,34 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
   }, [codes.join('|')]);
   const loadErrors = phLive() ? PH_LEVELS.map((_, i) => phError(i, codes)).filter(Boolean) : [];
   // Options per level, given the codes above (a new parent has no existing children)
-  const opts = useMemo(() => PH_LEVELS.map((_, i) => getHierarchyOptions(i, codes)),
+  const opts = useMemo(() => PH_LEVELS.map((_, i) => (codes.slice(0, i).every((c, j) => c.length === phSegLen(j)) ? getHierarchyOptions(i, codes) : [])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [codes.join('|'), version, phVer]);
 
+  const LAST_CODED = 1; // Banner and Brand are chosen by code; Product to Scheme get their code from SAP after the final approver
+  const allOpts = useMemo(() => PH_LEVELS.map((_, i) => phAllCached(i) ?? []), [phVer]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = levels.map((l, i) => {
-    const filledAbove = levels.slice(0, i).every((x, j) => new RegExp(`^\\d{${phSegLen(j)}}$`).test(x.code) && !/^0+$/.test(x.code));
-    const isNew = !!l.code && !opts[i].some((o) => o.value === l.code);
+    const filledAbove = levels.slice(0, i).every((x, j) => (j <= LAST_CODED
+      ? new RegExp(`^\\d{${phSegLen(j)}}$`).test(x.code) && !/^0+$/.test(x.code)
+      : !!x.code || !!x.text.trim()));
+    const isNew = i <= LAST_CODED ? !!l.code && !opts[i].some((o) => o.value === l.code) : !l.code;
     let error = '';
     if (filledAbove) {
-      if (!l.code) error = `Enter the ${PH_LEVELS[i].toLowerCase()} code`;
+      if (i > LAST_CODED) {
+        if (!l.code && !l.text.trim()) error = `Enter the ${PH_LEVELS[i].toLowerCase()} description`;
+      } else if (!l.code) error = `Enter the ${PH_LEVELS[i].toLowerCase()} code`;
       else if (!new RegExp(`^\\d{${phSegLen(i)}}$`).test(l.code) || /^0+$/.test(l.code)) error = `Use a ${phSegLen(i)}-digit code from ${'1'.padStart(phSegLen(i), '0')} to ${'9'.repeat(phSegLen(i))}`;
       else if (isNew && !l.text.trim()) error = `Describe the new ${PH_LEVELS[i].toLowerCase()}`;
     }
-    return { ...l, enabled: filledAbove, isNew, error };
+    const shownText = l.text || (i > LAST_CODED && l.code ? opts[i].find((o) => o.value === l.code)?.label ?? '' : '');
+    if (!filledAbove) error = `Fill the ${PH_LEVELS[i - 1].toLowerCase()} first`;
+    return { ...l, text: shownText, enabled: filledAbove, isNew, error };
   });
 
   const complete = rows.every((r) => r.enabled && !r.error);
   const anyNew = rows.some((r) => r.isNew);
-  const code = complete ? codes.join('') : '';
-  const exists = complete && !anyNew;
+  const pending = rows.some((r) => !r.code);
+  const code = complete && !pending ? codes.join('') : '';
 
   function set(i: number, c: string, t: string) {
     // Changing a level clears every level below it
@@ -291,9 +340,13 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
   function submit() {
     setTried(true);
     if (!complete) { notify('error', 'Fill every level of the product hierarchy'); return; }
-    if (exists) { notify('error', `Product hierarchy ${code} already exists`); return; }
     if (phLive()) { void submitLive(); return; }
-    const rec = createHierarchy(rows.map((r) => ({ code: r.code, text: r.isNew ? r.text.trim() : r.text, isNew: r.isNew })), user.name);
+    const filled: string[] = [];
+    const rec = createHierarchy(rows.map((r, i) => {
+      const c = r.code || nextFree(getHierarchyOptions(i, filled.concat(Array(PH_LEVELS.length - filled.length).fill(''))), phSegLen(i));
+      filled.push(c);
+      return { code: c, text: r.isNew ? r.text.trim() : r.text, isNew: r.isNew };
+    }), user.name);
     notify('success', `Product hierarchy ${rec.code} created (${rec.newLevels.length} new node${rec.newLevels.length === 1 ? '' : 's'})`);
     setLast(rec.code);
     setLevels(emptyLevels());
@@ -306,12 +359,27 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
   return (
     <div className="su-layout">
       <section className="card su-card" aria-labelledby="ph-form-title">
-        <FormBanner title="MDM Product Hierarchy Creation" sub="Pick an existing code with F4 or type a new one – everything below a new level is new as well." />
+        <FormBanner title="MDM Product Hierarchy Creation" />
         <h3 id="ph-form-title" className="sr-only">Product hierarchy levels</h3>
         {loadErrors.length > 0 && <p className="err su-msg" role="alert">{loadErrors[0]}</p>}
         {liveError && <p className="err su-msg" role="alert" style={{ whiteSpace: 'pre-line' }}>{liveError}</p>}
         <div className="su-rows">
-          {rows.map((r, i) => (
+          {rows.map((r, i) => (i > LAST_CODED ? (
+            <DescRow
+              key={PH_LEVELS[i]}
+              id={`ph-${i}`}
+              label={PH_LEVELS[i]}
+              code={r.code}
+              text={r.text}
+              options={r.enabled ? opts[i] : []}
+              helpOptions={allOpts[i]}
+              helpLoading={phAllLoading(i)}
+              onHelp={() => { void phLoadAll(i); }}
+              onPickFull={(c, t) => set(i, c, t)}
+              error={tried ? r.error : ''}
+              onChange={(c, t) => set(i, c, t)}
+            />
+          ) : (
             <CodeRow
               key={PH_LEVELS[i]}
               id={`ph-${i}`}
@@ -321,31 +389,33 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
               options={r.enabled ? opts[i] : []}
               len={phSegLen(i)}
               numeric
-              disabled={!r.enabled}
-              disabledHint={i > 0 ? `Fill ${PH_LEVELS[i - 1].toLowerCase()} first` : undefined}
               error={tried ? r.error : r.code && r.error && !r.error.startsWith('Describe') ? r.error : ''}
               suggest={mounted && r.enabled ? nextFree(opts[i], phSegLen(i)) : undefined}
+              helpOptions={allOpts[i]}
+              helpLoading={phAllLoading(i)}
+              onHelp={() => { void phLoadAll(i); }}
+              onPickFull={(c, t) => set(i, c, t)}
               onChange={(c, t) => set(i, c, t)}
             />
-          ))}
+          )))}
           <div className="su-row field">
             <span className="su-label">Product hierarchy<span className="tech">PRDHA</span></span>
             <div className="su-inputs">
               <div className="ph-code su-ph-code" aria-live="polite" aria-label={`Product hierarchy ${codes.join('')}`}>
                 {PH_LEVELS.map((name, i) => (
                   <span key={name} className={rows[i].code && !(rows[i].error && rows[i].code) ? 'ph-seg-on' : 'ph-seg-off'} title={name}>
-                    {rows[i].code || '·'.repeat(phSegLen(i))}
+                    {rows[i].code || (i > LAST_CODED && rows[i].text.trim() ? '…' : '·'.repeat(phSegLen(i)))}
                   </span>
                 ))}
                 <span className="ph-len">{codes.join('').length}/{PH_LENGTH}</span>
               </div>
             </div>
-            {exists && <small className="warn-text su-msg">This hierarchy already exists – it can be used in material creation as it is.</small>}
+            {pending && complete && <small className="su-msg muted">The codes of Product, SKU, Variant and Scheme are generated by SAP after the final approver approves.</small>}
           </div>
         </div>
         <div className="su-actions">
           <button type="button" className="btn btn-ghost" onClick={() => { setLevels(emptyLevels()); setTried(false); }}><IconRefresh size={15} /> Clear</button>
-          <button type="button" className="btn btn-primary btn-lg" onClick={submit} disabled={exists || busy}><IconCheck size={16} /> {busy ? 'Submitting…' : 'Submit'}</button>
+          <button type="button" className="btn btn-primary btn-lg" onClick={submit} disabled={busy}><IconCheck size={16} /> {busy ? 'Submitting…' : 'Submit'}</button>
         </div>
       </section>
 
@@ -358,16 +428,15 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
                 <span className="su-node-dot" aria-hidden />
                 <span className="su-node-text">
                   <small>{PH_LEVELS[i]}</small>
-                  <strong>{r.code ? (r.text || (r.isNew ? 'New – add a description' : '')) : '—'}</strong>
+                  <strong>{r.code || r.text.trim() ? (r.text || (r.isNew ? 'New – add a description' : '')) : '—'}</strong>
                 </span>
-                {r.code && <span className="mono su-node-code">{r.code}</span>}
+                {r.code ? <span className="mono su-node-code">{r.code}</span> : i > LAST_CODED && r.text.trim() ? <span className="su-tag" title="Generated after the final approver">code pending</span> : null}
                 {r.isNew && <span className="su-tag">New</span>}
               </li>
             ))}
           </ol>
         </div>
 
-        {phLive() && <PhInbox version={version} onChanged={() => { phReset(); onCreated(); }} />}
 
         {last && (
           <div className="card su-done">
@@ -401,81 +470,6 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Live: waiting for me (approve, assign cost centre, reject, send back) */
-/* ------------------------------------------------------------------ */
-
-function PhInbox({ version, onChanged }: { version: number; onChanged: () => void }) {
-  const { notify } = useMdm();
-  const [tasks, setTasks] = useState<PhTask[]>([]);
-  const [reqs, setReqs] = useState<PhRequest[]>([]);
-  const [cost, setCost] = useState<Record<string, string>>({});
-  const [acting, setActing] = useState('');
-  const [error, setError] = useState('');
-
-  const load = () => {
-    fetchTasks().then(setTasks).catch((e: Error) => setError(e.message));
-    fetchRequests({ top: 50 }).then(setReqs).catch(() => undefined);
-  };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(load, [version]);
-
-  async function run(t: PhTask, what: 'approve' | 'cost' | 'reject' | 'back') {
-    const r = reqs.find((x) => x.transactionId === t.transactionId);
-    setActing(t.wiId); setError('');
-    try {
-      let res: PhRequest;
-      if (what === 'approve') {
-        if (!r) throw new Error('The request details are not loaded yet. Refresh and try again.');
-        res = await phApprove(t.wiId, phFieldsOf([
-          { code: r.banner, text: r.bannerDesc }, { code: r.brand, text: r.brandDesc }, { code: r.product, text: r.productDesc },
-          { code: r.sku, text: r.skuDesc }, { code: r.variant, text: r.variantDesc }, { code: r.scheme, text: r.schemeDesc }]));
-      } else if (what === 'cost') {
-        const cc = (cost[t.wiId] || '').trim().toUpperCase();
-        if (!cc) throw new Error('Enter the cost centre first.');
-        res = await phAssignCostCenter(t.wiId, cc);
-      } else res = what === 'reject' ? await phReject(t.wiId) : await phSendBack(t.wiId);
-      notify('success', res.message || 'Done');
-      load(); onChanged();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'The action failed.');
-    } finally { setActing(''); }
-  }
-
-  return (
-    <div className="card su-recent">
-      <h4>Waiting for my action {tasks.length > 0 && <span className="su-tag">{tasks.length}</span>}</h4>
-      {error && <p className="err small" role="alert" style={{ whiteSpace: 'pre-line' }}>{error}</p>}
-      {tasks.length === 0 ? <p className="muted small">Nothing is waiting for you.</p> : (
-        <ul>
-          {tasks.map((t) => {
-            const r = reqs.find((x) => x.transactionId === t.transactionId);
-            return (
-              <li key={t.wiId}>
-                <span className="mono su-recent-code">{t.transactionId.replace(/^0+/, '')}</span>
-                <span className="su-recent-text">{r ? [r.bannerDesc, r.brandDesc, r.productDesc, r.skuDesc].filter(Boolean).join(' › ') : t.text}</span>
-                <small className="muted">{t.mode === 'C' ? 'Assign cost centre' : 'Approve'} · {t.initiator}</small>
-                {t.mode === 'C' ? (
-                  <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8, marginTop: 6 }}>
-                    <input aria-label="Cost centre" placeholder="BEH0000000" maxLength={10} value={cost[t.wiId] ?? ''} style={{ width: 130 }}
-                      onChange={(e) => setCost((c) => ({ ...c, [t.wiId]: e.target.value }))} />
-                    <button type="button" className="btn btn-primary btn-sm" disabled={acting === t.wiId} onClick={() => run(t, 'cost')}>Assign</button>
-                  </span>
-                ) : (
-                  <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8, marginTop: 6 }}>
-                    <button type="button" className="btn btn-primary btn-sm" disabled={acting === t.wiId} onClick={() => run(t, 'approve')}>Approve</button>
-                    <button type="button" className="btn btn-ghost btn-sm" disabled={acting === t.wiId} onClick={() => run(t, 'back')}>Send back</button>
-                    <button type="button" className="btn btn-ghost btn-sm btn-danger-ghost" disabled={acting === t.wiId} onClick={() => run(t, 'reject')}>Reject</button>
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* CRS product grouping                                                 */
@@ -563,7 +557,7 @@ function CrsForm({ version, mounted, onCreated }: { version: number; mounted: bo
   return (
     <div className="su-layout">
       <section className="card su-card" aria-labelledby="crs-form-title">
-        <FormBanner title="CRS Product Group Creation" sub="Choose existing CRS codes with F4 or enter new ones, then size, unit and business vertical." />
+        <FormBanner title="CRS Product Group Creation" />
         <h3 id="crs-form-title" className="sr-only">CRS grouping</h3>
         <div className="su-rows">
           {CRS_FIELDS.map((f) => (

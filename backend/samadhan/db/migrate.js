@@ -18,6 +18,39 @@ const { CONFIGURED, activeSchema } = require('./pool');
 const q = (client, text, params) => client.query(text, params);
 const ident = (s) => `"${String(s).replace(/"/g, '""')}"`;
 
+// 7.14-perf: tables whose changes move the shared-cache counter (lib/sharedCache.js), new indexes and autovacuum settings.
+const PERF_GEN_TABLES = ['tickets', 'ticket_statuses', 'activities', 'csat_responses', 'ticket_watchers', 'group_members', 'groups', 'workspaces', 'applications'];
+const PERF_INDEXES = [
+    ['tickets_resolved_at_idx', 'tickets', '("resolvedAt") WHERE "resolvedAt" IS NOT NULL'],
+    ['tickets_first_responded_at_idx', 'tickets', '("firstRespondedAt") WHERE "firstRespondedAt" IS NOT NULL'],
+    ['activities_created_idx', 'activities', '("createdAt")'],
+    ['notifications_created_idx', 'notifications', '("createdAt")'],
+    ['csat_responses_created_idx', 'csat_responses', '("createdAt")'],
+];
+// 7.15-open-set: partial indexes on the open / active tickets (live = not spam, not in trash) and the covering count index.
+const LIVE_SET = 'NOT spam AND "deletedAt" IS NULL';
+// Every column the open views, the dashboard, the Overview and the data scopes read: with them all in the index the
+// open-queue counts and dashboards are index-only scans and never read the (wide) ticket rows.
+const OPEN_SET_COLS = 'id, "workspaceId", "applicationId", "agentId", "groupId", severity, priority, "createdAt", "resolutionDueAt", "firstResponseDueAt", "firstRespondedAt", "classificationSource", "classificationConfidence", category, region, confidential';
+const OPEN_SET_INDEXES = [
+    ['tickets_open_set_idx', `("statusId") INCLUDE (${OPEN_SET_COLS}) WHERE "isOpen" AND ${LIVE_SET}`],
+    ['tickets_active_set_idx', `("statusId") INCLUDE ("isOpen", ${OPEN_SET_COLS}) WHERE "isActive" AND ${LIVE_SET}`],
+    ['tickets_open_agent_idx', `("agentId") WHERE "isActive" AND ${LIVE_SET}`],
+    ['tickets_open_group_idx', `("groupId") WHERE "isOpen" AND ${LIVE_SET}`],
+    ['tickets_open_due_idx', `("resolutionDueAt") WHERE "isOpen" AND ${LIVE_SET}`],
+    ['tickets_unresolved_created_idx', '("createdAt") INCLUDE (spam, "deletedAt", id, "workspaceId", "applicationId", "agentId", "groupId", confidential) WHERE "resolvedAt" IS NULL'],
+    ['tickets_counts_idx', '("isOpen", spam, "deletedAt") INCLUDE (id, "workspaceId", "applicationId", "agentId", "groupId", confidential)'],
+];
+const HIST_GEN_TABLES = ['ticket_statuses', 'ticket_watchers', 'group_members', 'workspaces', 'applications'];
+// 7.16-intake: Secondary Sales fields no longer needed to resolve (type, category + function and RCA stay required).
+const INTAKE_OPTIONAL = ['region', 'distributorCode', 'distributorName', 'salesOrg', 'state', 'depot', 'asmName', 'depotCoordinator', 'l2Agent'];
+const PERF_VACUUM = [
+    ['tickets', { autovacuum_vacuum_scale_factor: 0.05, autovacuum_analyze_scale_factor: 0.02 }],
+    ['notifications', { autovacuum_vacuum_scale_factor: 0.05 }],
+    ['agents', { autovacuum_vacuum_scale_factor: 0.1 }],
+    ['ticket_presence', { autovacuum_vacuum_scale_factor: 0.02 }],
+];
+
 async function ensureTable(client, schema) {
     await q(client, `CREATE TABLE IF NOT EXISTS ${ident(schema)}.schema_migrations (
         id text PRIMARY KEY, "appliedAt" timestamptz NOT NULL DEFAULT now(), note text)`);
@@ -1064,6 +1097,358 @@ const MIGRATIONS = [
             return 'Support model removed';
         },
     },
+    {
+        // Configuration management / CMDB (2026-11-27): configuration items with identity, class, lifecycle status,
+        // owner / user, site, support vendor and hosting; relationships between CIs; a history of every change (status
+        // accounting and audit); the CIs a ticket affects. Starts filled from the ASSET and SERVER masters and one
+        // "Application / Service" CI per active application (copies - the masters stay as they are).
+        // Down drops the four new tables (the copies go with them).
+        id: '7.12-cmdb',
+        describe: 'CMDB: configuration items, relationships, history, ticket links; seeded from the asset / server masters and applications',
+        async up(client) {
+            const S = ident(activeSchema());
+            const { classFromTag } = require('../lib/cmdbSeed');
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.config_items (
+                id serial PRIMARY KEY,
+                code text NOT NULL,
+                name text NOT NULL,
+                "ciClass" text NOT NULL DEFAULT 'Other',
+                status text NOT NULL DEFAULT 'In use',
+                criticality text NOT NULL DEFAULT 'Medium',
+                environment text,
+                "siteLocation" text,
+                department text,
+                "assignedName" text,
+                "assignedEmail" text,
+                "ownerGroupId" int REFERENCES ${S}.groups(id) ON DELETE SET NULL,
+                "supportPartnerId" int REFERENCES ${S}.support_partners(id) ON DELETE SET NULL,
+                "hostingPartnerId" int REFERENCES ${S}.support_partners(id) ON DELETE SET NULL,
+                "applicationId" int REFERENCES ${S}.applications(id) ON DELETE SET NULL,
+                manufacturer text, model text, "serialNo" text, "ipAddress" text, version text,
+                "purchaseDate" date, "warrantyEnd" date,
+                notes text,
+                "lastVerifiedAt" timestamptz, "lastVerifiedBy" text,
+                "seedKey" text,
+                "createdAt" timestamptz NOT NULL DEFAULT now(),
+                "updatedAt" timestamptz NOT NULL DEFAULT now())`);
+            await q(client, `CREATE UNIQUE INDEX IF NOT EXISTS config_items_code_uq ON ${S}.config_items (lower(code))`);
+            await q(client, `CREATE INDEX IF NOT EXISTS config_items_class_idx ON ${S}.config_items ("ciClass", status)`);
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.ci_relations (
+                id serial PRIMARY KEY,
+                "fromId" int NOT NULL REFERENCES ${S}.config_items(id) ON DELETE CASCADE,
+                "toId" int NOT NULL REFERENCES ${S}.config_items(id) ON DELETE CASCADE,
+                kind text NOT NULL,
+                "createdAt" timestamptz NOT NULL DEFAULT now(),
+                UNIQUE ("fromId", "toId", kind), CHECK ("fromId" <> "toId"))`);
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.ci_history (
+                id bigserial PRIMARY KEY,
+                "ciId" int NOT NULL REFERENCES ${S}.config_items(id) ON DELETE CASCADE,
+                action text NOT NULL,
+                details jsonb NOT NULL DEFAULT '{}',
+                "byAgentId" int REFERENCES ${S}.agents(id) ON DELETE SET NULL,
+                "createdAt" timestamptz NOT NULL DEFAULT now())`);
+            await q(client, `CREATE INDEX IF NOT EXISTS ci_history_ci_idx ON ${S}.ci_history ("ciId", id DESC)`);
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.ticket_cis (
+                "ticketId" int NOT NULL REFERENCES ${S}.tickets(id) ON DELETE CASCADE,
+                "ciId" int NOT NULL REFERENCES ${S}.config_items(id) ON DELETE CASCADE,
+                "addedBy" int REFERENCES ${S}.agents(id) ON DELETE SET NULL,
+                "createdAt" timestamptz NOT NULL DEFAULT now(),
+                PRIMARY KEY ("ticketId", "ciId"))`);
+            await q(client, `CREATE INDEX IF NOT EXISTS ticket_cis_ci_idx ON ${S}.ticket_cis ("ciId")`);
+            // Start from what Samadhan already knows (copies; the masters are untouched).
+            let n = 0;
+            const hasMasters = (await q(client, 'SELECT to_regclass($1) AS t', [`${activeSchema()}.ref_masters`])).rows[0].t;
+            if (hasMasters) {
+                const rows = (await q(client, `SELECT kind, code, description, "parentCode" FROM ${S}.ref_masters WHERE kind IN ('ASSET', 'SERVER') AND active`)).rows;
+                for (const r of rows) {
+                    const cls = r.kind === 'SERVER' ? 'Server (physical)' : classFromTag(r.code);
+                    const x = await q(client, `INSERT INTO ${S}.config_items (code, name, "ciClass", "siteLocation", "seedKey") VALUES ($1, $2, $3, $4, '7.12')
+                                               ON CONFLICT (lower(code)) DO NOTHING RETURNING id`, [r.code, (r.description || r.code).slice(0, 300), cls, r.parentCode]);
+                    n += x.rowCount;
+                }
+            }
+            const apps = (await q(client, `SELECT id, code, name, criticality FROM ${S}.applications WHERE active`)).rows;
+            for (const a of apps) {
+                const crit = ['Low', 'Medium', 'High', 'Critical'].find((c) => c.toLowerCase() === String(a.criticality || '').toLowerCase()) || 'Medium';
+                const x = await q(client, `INSERT INTO ${S}.config_items (code, name, "ciClass", criticality, "applicationId", "seedKey") VALUES ($1, $2, 'Application / Service', $3, $4, '7.12')
+                                           ON CONFLICT (lower(code)) DO NOTHING RETURNING id`, [`APP-${a.code}`, a.name, crit, a.id]);
+                n += x.rowCount;
+            }
+            return `CMDB ready: ${n} configuration items from the masters and applications`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            for (const t of ['ticket_cis', 'ci_history', 'ci_relations', 'config_items']) await q(client, `DROP TABLE IF EXISTS ${S}.${t}`);
+            return 'CMDB removed';
+        },
+    },
+    {
+        // Emami One (2026-11-30): the Salescode.AI apps are renamed Emami One (same codes, so references keep working;
+        // only names still equal to the seeded ones change), their vendor becomes Emami One and they get Emami One
+        // search keywords; three new Secondary Sales apps (Merchandising, Rural, D2R); the desk description, the
+        // external-system value and the two interface masters drop the old name. Every changed row is recorded in
+        // settings 'seed.7.13'; down puts each one back. A new app that tickets already use is switched off instead.
+        id: '7.13-emami-one',
+        describe: 'Emami One: Salescode.AI apps renamed (DMS, Market B2B, Supervisor, SFA, B2C); new Merchandising, Rural, D2R apps; SalesCode dropdown values renamed',
+        async up(client) {
+            const S = ident(activeSchema());
+            const { EMAMI_ONE_APPS, EMAMI_ONE_DESC, EMAMI_ONE_RENAMES, SEC_SALES_DESC } = require('../lib/workspaceSeed');
+            const ws = (await q(client, `SELECT id FROM ${S}.workspaces WHERE key = 'SEC_SALES'`)).rows[0]?.id;
+            if (!ws) return 'No Secondary Sales desk - nothing to change';
+            const m = { renamed: [], appIds: [], ciIds: [], desc: false, refs: 0, masters: [] };
+            const hasVendor = (await q(client, `SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'applications' AND column_name = 'vendor'`, [activeSchema()])).rows.length > 0;
+            for (const [code, seeded, name, aliases] of EMAMI_ONE_RENAMES) {
+                const cur = (await q(client, `SELECT id, name, aliases${hasVendor ? ', vendor' : ''} FROM ${S}.applications WHERE code = $1`, [code])).rows[0];
+                if (!cur || cur.name !== seeded) continue;
+                const add = aliases.filter((a) => !(cur.aliases || []).includes(a));
+                await q(client, `UPDATE ${S}.applications SET name = $2, aliases = aliases || $3::text[]${hasVendor ? ", vendor = CASE WHEN vendor = 'Salescode.AI' THEN 'Emami One' ELSE vendor END" : ''} WHERE id = $1`, [cur.id, name, add]);
+                m.renamed.push({ id: cur.id, name: seeded, vendor: cur.vendor ?? null, added: add });
+            }
+            let pos = Number((await q(client, `SELECT COALESCE(max(position), 0) AS p FROM ${S}.applications`)).rows[0].p);
+            for (const [code, name, aliases] of EMAMI_ONE_APPS) {
+                const r = await q(client, `INSERT INTO ${S}.applications (code, name, "workspaceId", aliases, active, position, "seedKey"${hasVendor ? ', vendor' : ''})
+                                           VALUES ($1, $2, $3, $4, true, $5, $6${hasVendor ? ", 'Emami One'" : ''}) ON CONFLICT (code) DO NOTHING RETURNING id`, [code, name, ws, aliases, ++pos, `7.13:${code}`]);
+                m.appIds.push(...r.rows.map((x) => x.id));
+            }
+            const d = await q(client, `UPDATE ${S}.workspaces SET description = $2 WHERE id = $1 AND description = $3 RETURNING id`, [ws, EMAMI_ONE_DESC, SEC_SALES_DESC]);
+            m.desc = d.rows.length > 0;
+            const has = async (t) => (await q(client, 'SELECT to_regclass($1) AS t', [`${activeSchema()}.${t}`])).rows[0].t;
+            if (await has('ticket_external_refs')) {
+                m.refs = (await q(client, `UPDATE ${S}.ticket_external_refs SET system = 'App Vendor (Emami One, Arteria etc.)' WHERE system = 'App Vendor (Salescode.AI, Arteria etc.)'`)).rowCount;
+            }
+            if (await has('ref_masters')) {
+                for (const [code, from, to] of [['SC-SFA', 'Salescode.AI SFA order inbound', 'Emami One SFA order inbound'], ['SC-DMS', 'Salescode.AI DMS sync', 'Emami One DMS sync']]) {
+                    const r = await q(client, `UPDATE ${S}.ref_masters SET description = $3 WHERE kind = 'INTERFACE' AND code = $1 AND description = $2 RETURNING id`, [code, from, to]);
+                    if (r.rows.length) m.masters.push([code, from]);
+                }
+            }
+            if (await has('config_items')) {
+                for (const id of m.appIds) {
+                    const r = await q(client, `INSERT INTO ${S}.config_items (code, name, "ciClass", "applicationId", "seedKey")
+                                               SELECT 'APP-' || code, name, 'Application / Service', id, '7.13' FROM ${S}.applications WHERE id = $1
+                                               ON CONFLICT (lower(code)) DO NOTHING RETURNING id`, [id]);
+                    m.ciIds.push(...r.rows.map((x) => x.id));
+                }
+                // The CMDB service CIs of the renamed apps follow the new names.
+                for (const r of m.renamed) await q(client, `UPDATE ${S}.config_items c SET name = a.name FROM ${S}.applications a WHERE a.id = $1 AND c."applicationId" = a.id AND c."ciClass" = 'Application / Service' AND c.name = $2`, [r.id, r.name]);
+            }
+            // SalesCode dropdown values -> Emami One, everywhere they are stored (choices, tickets, severity rules, and the
+            // rules / views / variants that name them), so reports and history stay in one value.
+            const { emamiOneValue } = require('../lib/workspaceSeed');
+            const found = new Set();
+            const collect = async (sql) => { for (const r of (await q(client, sql)).rows) if (r.v) found.add(r.v); };
+            await collect(`SELECT DISTINCT value AS v FROM ${S}.field_choices WHERE value ~* '^sales ?code'`);
+            for (const col of ['type', 'category', 'function', 'l2Agent']) await collect(`SELECT DISTINCT "${col}" AS v FROM ${S}.tickets WHERE "${col}" ~* '^sales ?code'`);
+            await collect(`SELECT DISTINCT category AS v FROM ${S}.severity_rules WHERE category ~* '^sales ?code'`);
+            m.values = [...found].map((v) => [v, emamiOneValue(v)]).filter(([, to]) => to);
+            const jsonCols = [['saved_views', 'query'], ['variants', 'config'], ['automation_rules', 'conditions'], ['automation_rules', 'actions'], ['scenarios', 'actions']];
+            for (const [from, to] of m.values) {
+                await q(client, `UPDATE ${S}.field_choices c SET value = $2 WHERE value = $1
+                                 AND NOT EXISTS (SELECT 1 FROM ${S}.field_choices x WHERE x."fieldId" = c."fieldId" AND x."parentId" IS NOT DISTINCT FROM c."parentId" AND x.value = $2)`, [from, to]);
+                for (const col of ['type', 'category', 'function', 'l2Agent']) await q(client, `UPDATE ${S}.tickets SET "${col}" = $2 WHERE "${col}" = $1`, [from, to]);
+                await q(client, `UPDATE ${S}.severity_rules r SET category = $2 WHERE category = $1 AND NOT EXISTS (SELECT 1 FROM ${S}.severity_rules x WHERE x.category = $2 AND x."function" = r."function")`, [from, to]);
+                await q(client, `UPDATE ${S}.severity_rules r SET "function" = $2 WHERE "function" = $1 AND NOT EXISTS (SELECT 1 FROM ${S}.severity_rules x WHERE x."function" = $2 AND x.category = r.category)`, [from, to]);
+                for (const [t, c] of jsonCols) {
+                    await q(client, `UPDATE ${S}.${t} SET "${c}" = replace("${c}"::text, $1, $2)::jsonb WHERE "${c}"::text LIKE '%' || $1 || '%'`, [JSON.stringify(from), JSON.stringify(to)]);
+                }
+            }
+            await q(client, `INSERT INTO ${S}.settings (key, value) VALUES ('seed.7.13', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(m)]);
+            return `Emami One: ${m.renamed.length} apps renamed, ${m.appIds.length} added, ${m.values.length} SalesCode values renamed`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            const { EMAMI_ONE_DESC, SEC_SALES_DESC } = require('../lib/workspaceSeed');
+            const m = (await q(client, `SELECT value FROM ${S}.settings WHERE key = 'seed.7.13'`)).rows[0]?.value || {};
+            const has = async (t) => (await q(client, 'SELECT to_regclass($1) AS t', [`${activeSchema()}.${t}`])).rows[0].t;
+            const hasVendor = (await q(client, `SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'applications' AND column_name = 'vendor'`, [activeSchema()])).rows.length > 0;
+            for (const [from, to] of m.values || []) {
+                await q(client, `UPDATE ${S}.field_choices SET value = $1 WHERE value = $2`, [from, to]);
+                for (const col of ['type', 'category', 'function', 'l2Agent']) await q(client, `UPDATE ${S}.tickets SET "${col}" = $1 WHERE "${col}" = $2`, [from, to]);
+                await q(client, `UPDATE ${S}.severity_rules SET category = $1 WHERE category = $2`, [from, to]);
+                await q(client, `UPDATE ${S}.severity_rules SET "function" = $1 WHERE "function" = $2`, [from, to]);
+                for (const [t, c] of [['saved_views', 'query'], ['variants', 'config'], ['automation_rules', 'conditions'], ['automation_rules', 'actions'], ['scenarios', 'actions']]) {
+                    await q(client, `UPDATE ${S}.${t} SET "${c}" = replace("${c}"::text, $2, $1)::jsonb WHERE "${c}"::text LIKE '%' || $2 || '%'`, [JSON.stringify(from), JSON.stringify(to)]);
+                }
+            }
+            for (const r of m.renamed || []) {
+                if (await has('config_items')) await q(client, `UPDATE ${S}.config_items c SET name = $2 FROM ${S}.applications a WHERE a.id = $1 AND c."applicationId" = a.id AND c."ciClass" = 'Application / Service' AND c.name = a.name`, [r.id, r.name]);
+                await q(client, `UPDATE ${S}.applications SET name = $2, aliases = ARRAY(SELECT x FROM unnest(aliases) x WHERE NOT (x = ANY($3::text[])))${hasVendor ? ', vendor = $4' : ''} WHERE id = $1`,
+                    hasVendor ? [r.id, r.name, r.added || [], r.vendor] : [r.id, r.name, r.added || []]);
+            }
+            if (await has('config_items')) await q(client, `DELETE FROM ${S}.config_items WHERE id = ANY($1::int[])`, [m.ciIds || []]);
+            const ids = m.appIds || [];
+            await q(client, `UPDATE ${S}.applications SET active = false WHERE id = ANY($1::int[]) AND EXISTS (SELECT 1 FROM ${S}.tickets t WHERE t."applicationId" = applications.id)`, [ids]);
+            await q(client, `DELETE FROM ${S}.applications a WHERE a.id = ANY($1::int[]) AND NOT EXISTS (SELECT 1 FROM ${S}.tickets t WHERE t."applicationId" = a.id)`, [ids]);
+            if (m.desc) await q(client, `UPDATE ${S}.workspaces SET description = $1 WHERE key = 'SEC_SALES' AND description = $2`, [SEC_SALES_DESC, EMAMI_ONE_DESC]);
+            if (m.refs && await has('ticket_external_refs')) await q(client, `UPDATE ${S}.ticket_external_refs SET system = 'App Vendor (Salescode.AI, Arteria etc.)' WHERE system = 'App Vendor (Emami One, Arteria etc.)'`);
+            if (await has('ref_masters')) for (const [code, from] of m.masters || []) await q(client, `UPDATE ${S}.ref_masters SET description = $2 WHERE kind = 'INTERFACE' AND code = $1`, [code, from]);
+            await q(client, `DELETE FROM ${S}.settings WHERE key = 'seed.7.13'`);
+            return 'Emami One changes put back';
+        },
+    },
+    {
+        // Database load for 1000+ signed-in users (2026-11-30). Nothing about the data changes:
+        //  - tickets_gen: a sequence advanced by a statement trigger on every change to the tables the dashboards and
+        //    view counts read (tickets, statuses, activities, CSAT, watchers, group members, groups, desks, apps).
+        //    lib/sharedCache.js keeps those results in memory per data scope until the number moves, so many people
+        //    viewing the same numbers cost one database run. nextval() takes no row lock and is not rolled back.
+        //  - indexes for the time-window reads (resolved / first response today, last 3 days of activity, the
+        //    30-day bell purge, CSAT by date) that otherwise scan whole tables;
+        //  - autovacuum earlier on the tables updated all day (tickets, notifications, agents, ticket presence), so
+        //    dead rows are reclaimed before the tables and indexes grow (storage and cache cost).
+        id: '7.14-perf',
+        describe: 'Performance: ticket change counter for the shared read cache, time-window indexes, earlier autovacuum on busy tables',
+        async up(client) {
+            const S = ident(activeSchema());
+            const has = async (t) => (await q(client, 'SELECT to_regclass($1) AS t', [`${activeSchema()}.${t}`])).rows[0].t;
+            await q(client, `CREATE SEQUENCE IF NOT EXISTS ${S}.tickets_gen`);
+            await q(client, `CREATE OR REPLACE FUNCTION ${S}.bump_tickets_gen() RETURNS trigger LANGUAGE plpgsql AS $f$
+                             BEGIN PERFORM nextval('${S}.tickets_gen'); RETURN NULL; END $f$`);
+            let triggers = 0;
+            for (const t of PERF_GEN_TABLES) {
+                if (!(await has(t))) continue;
+                await q(client, `DROP TRIGGER IF EXISTS samadhan_gen_bump ON ${S}.${t}`);
+                await q(client, `CREATE TRIGGER samadhan_gen_bump AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON ${S}.${t}
+                                 FOR EACH STATEMENT EXECUTE FUNCTION ${S}.bump_tickets_gen()`);
+                triggers++;
+            }
+            for (const [name, table, def] of PERF_INDEXES) {
+                if (await has(table)) await q(client, `CREATE INDEX IF NOT EXISTS ${name} ON ${S}.${table} ${def}`);
+            }
+            for (const [table, opts] of PERF_VACUUM) {
+                if (await has(table)) await q(client, `ALTER TABLE ${S}.${table} SET (${Object.entries(opts).map(([k, v]) => `${k} = ${v}`).join(', ')})`);
+            }
+            return `Performance: change counter on ${triggers} tables, ${PERF_INDEXES.length} indexes, autovacuum tuned on ${PERF_VACUUM.length} tables`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            const has = async (t) => (await q(client, 'SELECT to_regclass($1) AS t', [`${activeSchema()}.${t}`])).rows[0].t;
+            for (const t of PERF_GEN_TABLES) if (await has(t)) await q(client, `DROP TRIGGER IF EXISTS samadhan_gen_bump ON ${S}.${t}`);
+            await q(client, `DROP FUNCTION IF EXISTS ${S}.bump_tickets_gen()`);
+            await q(client, `DROP SEQUENCE IF EXISTS ${S}.tickets_gen`);
+            for (const [name] of PERF_INDEXES) await q(client, `DROP INDEX IF EXISTS ${S}.${name}`);
+            for (const [table, opts] of PERF_VACUUM) {
+                if (await has(table)) await q(client, `ALTER TABLE ${S}.${table} RESET (${Object.keys(opts).join(', ')})`);
+            }
+            return 'Performance counter, indexes and autovacuum settings removed';
+        },
+    },
+    {
+        // The open working set (2026-12-01): what ServiceNow ("active"), Zendesk and Freshdesk (solved / unsolved) do so
+        // queue screens stay fast with lakhs of tickets. tickets."isOpen" (status not resolved) and "isActive" (status
+        // not closed) are kept by triggers - on a ticket's status change and when an Admin changes a status's flags -
+        // and partial indexes cover only open tickets, so dashboards, counts, board, SLA and escalation read the open
+        // tickets instead of the whole history. A covering index answers the whole-history counts (All, Resolved, Spam,
+        // Trash) without reading ticket rows, and a second counter (tickets_hist_gen) moves only when those can change
+        // (new / deleted tickets, status, spam, trash, scope columns), so they are not recounted on every edit.
+        // lib/openSet.js adds the flags next to the existing status conditions; with this step rolled back the
+        // queries are exactly the old ones. Columns, triggers, indexes and the counter are removed by down.
+        id: '7.15-open-set',
+        describe: 'Open working set: isOpen / isActive flags kept by triggers, partial indexes on open tickets, covering count index, history counter',
+        async up(client) {
+            const S = ident(activeSchema());
+            const T = activeSchema();
+            await q(client, `ALTER TABLE ${S}.tickets ADD COLUMN IF NOT EXISTS "isOpen" boolean NOT NULL DEFAULT true, ADD COLUMN IF NOT EXISTS "isActive" boolean NOT NULL DEFAULT true`);
+            const r = await q(client, `UPDATE ${S}.tickets t SET "isOpen" = NOT s."isResolved", "isActive" = NOT s."isClosed" FROM ${S}.ticket_statuses s
+                                       WHERE s.id = t."statusId" AND (t."isOpen" IS DISTINCT FROM NOT s."isResolved" OR t."isActive" IS DISTINCT FROM NOT s."isClosed")`);
+            await q(client, `CREATE OR REPLACE FUNCTION ${S}.ticket_state_sync() RETURNS trigger LANGUAGE plpgsql AS $f$
+                BEGIN
+                    SELECT NOT s."isResolved", NOT s."isClosed" INTO NEW."isOpen", NEW."isActive" FROM ${S}.ticket_statuses s WHERE s.id = NEW."statusId";
+                    NEW."isOpen" := COALESCE(NEW."isOpen", true); NEW."isActive" := COALESCE(NEW."isActive", true);
+                    RETURN NEW;
+                END $f$`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_state_sync ON ${S}.tickets`);
+            await q(client, `CREATE TRIGGER samadhan_state_sync BEFORE INSERT OR UPDATE OF "statusId" ON ${S}.tickets FOR EACH ROW EXECUTE FUNCTION ${S}.ticket_state_sync()`);
+            await q(client, `CREATE OR REPLACE FUNCTION ${S}.status_state_sync() RETURNS trigger LANGUAGE plpgsql AS $f$
+                BEGIN
+                    UPDATE ${S}.tickets SET "isOpen" = NOT NEW."isResolved", "isActive" = NOT NEW."isClosed" WHERE "statusId" = NEW.id;
+                    RETURN NULL;
+                END $f$`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_status_state_sync ON ${S}.ticket_statuses`);
+            await q(client, `CREATE TRIGGER samadhan_status_state_sync AFTER UPDATE OF "isResolved", "isClosed" ON ${S}.ticket_statuses FOR EACH ROW
+                             WHEN (OLD."isResolved" IS DISTINCT FROM NEW."isResolved" OR OLD."isClosed" IS DISTINCT FROM NEW."isClosed") EXECUTE FUNCTION ${S}.status_state_sync()`);
+            for (const [name, def] of OPEN_SET_INDEXES) await q(client, `CREATE INDEX IF NOT EXISTS ${name} ON ${S}.tickets ${def}`);
+            // History counter: moves only when whole-history counts (and data scopes) can change.
+            await q(client, `CREATE SEQUENCE IF NOT EXISTS ${S}.tickets_hist_gen`);
+            await q(client, `CREATE OR REPLACE FUNCTION ${S}.bump_tickets_hist_gen() RETURNS trigger LANGUAGE plpgsql AS $f$
+                             BEGIN PERFORM nextval('${S}.tickets_hist_gen'); RETURN NULL; END $f$`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump ON ${S}.tickets`);
+            await q(client, `CREATE TRIGGER samadhan_hist_bump AFTER INSERT OR DELETE OR TRUNCATE ON ${S}.tickets FOR EACH STATEMENT EXECUTE FUNCTION ${S}.bump_tickets_hist_gen()`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump_upd ON ${S}.tickets`);
+            await q(client, `CREATE TRIGGER samadhan_hist_bump_upd AFTER UPDATE OF "statusId", spam, "deletedAt", "agentId", "groupId", "workspaceId", "applicationId", confidential
+                             ON ${S}.tickets FOR EACH STATEMENT EXECUTE FUNCTION ${S}.bump_tickets_hist_gen()`);
+            for (const t of HIST_GEN_TABLES) {
+                if (!(await q(client, 'SELECT to_regclass($1) AS t', [`${T}.${t}`])).rows[0].t) continue;
+                await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump ON ${S}.${t}`);
+                await q(client, `CREATE TRIGGER samadhan_hist_bump AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON ${S}.${t} FOR EACH STATEMENT EXECUTE FUNCTION ${S}.bump_tickets_hist_gen()`);
+            }
+            return `Open working set: ${r.rowCount} tickets flagged, ${OPEN_SET_INDEXES.length} indexes, history counter on ${HIST_GEN_TABLES.length + 1} tables`;
+        },
+        // The flags are filled in the same transaction that builds the indexes, so the build also had to index every
+        // row's superseded version (on 3 lakh tickets: 35 MB instead of 2 MB per index). Once committed those versions
+        // are gone: rebuild the indexes compactly without blocking anyone (REINDEX CONCURRENTLY, outside a transaction).
+        async afterCommit(client) {
+            const S = ident(activeSchema());
+            for (const [name] of OPEN_SET_INDEXES) await q(client, `REINDEX INDEX CONCURRENTLY ${S}.${name}`);
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            const T = activeSchema();
+            for (const t of HIST_GEN_TABLES) {
+                if ((await q(client, 'SELECT to_regclass($1) AS t', [`${T}.${t}`])).rows[0].t) await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump ON ${S}.${t}`);
+            }
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump ON ${S}.tickets`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_hist_bump_upd ON ${S}.tickets`);
+            await q(client, `DROP FUNCTION IF EXISTS ${S}.bump_tickets_hist_gen()`);
+            await q(client, `DROP SEQUENCE IF EXISTS ${S}.tickets_hist_gen`);
+            for (const [name] of OPEN_SET_INDEXES) await q(client, `DROP INDEX IF EXISTS ${S}.${name}`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_status_state_sync ON ${S}.ticket_statuses`);
+            await q(client, `DROP FUNCTION IF EXISTS ${S}.status_state_sync()`);
+            await q(client, `DROP TRIGGER IF EXISTS samadhan_state_sync ON ${S}.tickets`);
+            await q(client, `DROP FUNCTION IF EXISTS ${S}.ticket_state_sync()`);
+            await q(client, `ALTER TABLE ${S}.tickets DROP COLUMN IF EXISTS "isOpen", DROP COLUMN IF EXISTS "isActive"`);
+            return 'Open working set removed (queries fall back to the status join)';
+        },
+    },
+    {
+        // Centralised intake (2026-12-01): a third classification level (Category > Sub-category > Item, as in the
+        // support vendor's tool and ServiceNow), where the category came from (a person or the intake classifier) and
+        // how sure it was; fewer fields required to resolve on Secondary Sales (distributor / depot / ASM / coordinator
+        // / L2 agent become optional - type, category and the RCA stay); and an acknowledgement that tells the
+        // requester the type, category, priority, team and SLA times. Only values still equal to the seeded ones are
+        // changed; settings 'seed.7.16' records them and down puts them back.
+        id: '7.16-intake',
+        describe: 'Intake: Item level, category source / confidence, fewer required fields on Secondary Sales, acknowledgement with priority and SLA',
+        async up(client) {
+            const S = ident(activeSchema());
+            const m = { relaxed: [], template: false };
+            await q(client, `ALTER TABLE ${S}.tickets ADD COLUMN IF NOT EXISTS item text, ADD COLUMN IF NOT EXISTS "categorySource" text, ADD COLUMN IF NOT EXISTS "categoryConfidence" numeric(4,2)`);
+            await q(client, `CREATE INDEX IF NOT EXISTS tickets_category_path_idx ON ${S}.tickets ("workspaceId", category, "function", item)`);
+            const r = await q(client, `UPDATE ${S}.field_definitions SET required = false WHERE key = ANY($1::text[]) AND required RETURNING key`, [INTAKE_OPTIONAL]);
+            m.relaxed = r.rows.map((x) => x.key);
+            const { ACK_OLD, ACK_NEW } = require('../lib/intakeSeed');
+            const t = await q(client, `UPDATE ${S}.email_templates SET body = $2 WHERE key = 'requester.ticket_received' AND body = $1 RETURNING key`, [ACK_OLD, ACK_NEW]);
+            m.template = t.rows.length > 0;
+            for (const [key, value] of [['classification.autoThreshold', 0.6], ['classification.autoCategory', true]]) {
+                await q(client, `INSERT INTO ${S}.settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, [key, JSON.stringify(value)]);
+            }
+            await q(client, `INSERT INTO ${S}.settings (key, value) VALUES ('seed.7.16', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(m)]);
+            return `Intake: Item level added, ${m.relaxed.length} Secondary Sales fields made optional, acknowledgement ${m.template ? 'updated' : 'kept (edited by an Admin)'}`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            const m = (await q(client, `SELECT value FROM ${S}.settings WHERE key = 'seed.7.16'`)).rows[0]?.value || {};
+            if (m.relaxed?.length) await q(client, `UPDATE ${S}.field_definitions SET required = true WHERE key = ANY($1::text[])`, [m.relaxed]);
+            if (m.template) {
+                const { ACK_OLD, ACK_NEW } = require('../lib/intakeSeed');
+                await q(client, `UPDATE ${S}.email_templates SET body = $1 WHERE key = 'requester.ticket_received' AND body = $2`, [ACK_OLD, ACK_NEW]);
+            }
+            await q(client, `DELETE FROM ${S}.settings WHERE key IN ('seed.7.16', 'classification.autoThreshold', 'classification.autoCategory')`);
+            await q(client, `DROP INDEX IF EXISTS ${S}.tickets_category_path_idx`);
+            await q(client, `ALTER TABLE ${S}.tickets DROP COLUMN IF EXISTS item, DROP COLUMN IF EXISTS "categorySource", DROP COLUMN IF EXISTS "categoryConfidence"`);
+            return 'Intake changes put back';
+        },
+    },
 ];
 
 async function applied(client, schema) {
@@ -1091,6 +1476,9 @@ async function run(id, dir) {
             await q(client, `INSERT INTO ${ident(schema)}.schema_migrations_held (id) VALUES ($1) ON CONFLICT DO NOTHING`, [id]);
         }
         await q(client, 'COMMIT');
+        // Work that cannot run inside a transaction (e.g. REINDEX CONCURRENTLY), after the step is committed. A failure
+        // here never undoes the step - it is only housekeeping - and is reported.
+        if (dir === 'up' && m.afterCommit) await m.afterCommit(client).catch((err) => console.warn(`[samadhan] ${id} after commit: ${err.message}`));
         return note;
     } catch (err) {
         await q(client, 'ROLLBACK').catch(() => {});

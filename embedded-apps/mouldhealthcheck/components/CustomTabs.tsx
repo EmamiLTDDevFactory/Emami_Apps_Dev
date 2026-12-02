@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
+// Type only (erased at build time): Expo Router 57 ships its own copy of React Navigation's bottom tabs,
+// and its Tabs tabBar prop is typed against that copy, not the standalone @react-navigation package.
+import type { BottomTabBarProps } from "expo-router/build/react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBreakpoint, SIDEBAR_WIDTH } from "@/utils/responsive";

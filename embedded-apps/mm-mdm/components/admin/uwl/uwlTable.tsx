@@ -18,6 +18,12 @@ function Th({ label, k, sort, dir, onSort, hint }: { label: string; k: SortKey; 
 }
 
 export function ItemLink({ it }: { it: UwlItem }) {
+  if (it.appId === 'PH') {
+    return <Link className="row-link" href={`/master/hierarchy/view?id=${encodeURIComponent(it.transId)}`}>{it.text || it.transId}</Link>;
+  }
+  if (it.appId === 'CR') {
+    return <Link className="row-link" href={`/master/crs/view?id=${encodeURIComponent(it.transId)}`}>{it.text || it.transId}</Link>;
+  }
   if (OPENS_HERE.has(it.appId)) {
     return <Link className="row-link" href={requestHref(it.transId)}>{it.text || it.transId}</Link>;
   }

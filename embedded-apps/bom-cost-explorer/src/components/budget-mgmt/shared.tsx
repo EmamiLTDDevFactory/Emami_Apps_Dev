@@ -8,17 +8,17 @@ import { SapError } from '@/lib/sap/client';
 
 const CAT: Record<string, string> = { A: 'bg-good text-white', B: 'bg-warn text-white', C: 'bg-bad text-white' };
 export function CatBadge({ cat }: { cat: string }) {
-  return cat ? <span className={cx('inline-flex min-w-6 justify-center rounded-full px-2 py-0.5 text-2xs font-extrabold', CAT[cat] ?? 'bg-sunken text-ink')}>{cat}</span> : <span className="text-faint">—</span>;
+  return cat ? <span className={cx('inline-flex min-w-6 justify-center rounded-full px-2 py-0.5 text-2xs font-semibold', CAT[cat] ?? 'bg-sunken text-ink')}>{cat}</span> : <span className="text-faint">—</span>;
 }
 
 const STATUS: Record<string, string> = {
   D: 'bg-sunken text-muted ring-line', S: 'bg-accent/10 text-accent ring-accent/30', A: 'bg-good/10 text-good ring-good/30', R: 'bg-bad/10 text-bad ring-bad/30', V: 'bg-warn/10 text-warn ring-warn/30',
 };
 export function StatusBadge({ status }: { status: string }) {
-  return <span className={cx('inline-flex rounded-full px-2 py-0.5 text-2xs font-bold ring-1', STATUS[status] ?? STATUS.D)}>{STATUS_LABEL[status as keyof typeof STATUS_LABEL] ?? (status || '—')}</span>;
+  return <span className={cx('inline-flex rounded-full px-2 py-0.5 text-2xs font-semibold ring-1', STATUS[status] ?? STATUS.D)}>{STATUS_LABEL[status as keyof typeof STATUS_LABEL] ?? (status || '—')}</span>;
 }
 
-export const SourceChip = ({ src }: { src: string }) => (src ? <span className="inline-flex rounded-md bg-sunken px-1.5 py-0.5 text-2xs font-bold tracking-wide text-ink">{src}</span> : <span className="text-faint">—</span>);
+export const SourceChip = ({ src }: { src: string }) => (src ? <span className="inline-flex rounded-md bg-sunken px-1.5 py-0.5 text-2xs font-semibold tracking-wide text-ink">{src}</span> : <span className="text-faint">—</span>);
 
 /** SAP's own message for a SAP error, a plain retry text for a network failure. */
 export const errorText = (e: unknown) => (e instanceof SapError ? (e.kind === 'network' ? 'Could not reach SAP — please retry' : e.message) : (e as Error).message || 'Something went wrong');
@@ -39,7 +39,7 @@ export function SkeletonRows({ cols }: { cols: number }) {
 }
 
 export const NO_RECORDS = 'No records found for the selection';
-export const th = 'whitespace-nowrap border-b-2 border-accent/30 px-2 py-2 text-left text-2xs font-extrabold uppercase tracking-wide text-accent-deep';
+export const th = 'whitespace-nowrap border-b-2 border-accent/30 px-2 py-2 text-left text-2xs font-semibold tracking-wide text-accent-deep';
 export const td = 'whitespace-nowrap px-2 py-2 text-xs text-ink';
 
 /** The filter row of a table head: one small input per column (text contains; numbers also > < >= <= = and a..b; `blank`; `a|b` for any). */
@@ -65,12 +65,12 @@ export function SegmentChips({ value, onChange, counts }: { value: SegmentFilter
       <span className="text-xs font-semibold">Segment</span>
       {(['ALL', ...SEGMENTS] as const).map((s) => (
         <button key={s} type="button" aria-pressed={value === s} onClick={() => onChange(s)}
-          className={cx('rounded-full px-3 py-1 text-xs font-bold ring-1 transition', value === s ? (s === 'Perfume' ? 'bg-sim text-white ring-sim shadow' : 'bg-accent text-white ring-accent shadow') : 'bg-white text-ink ring-line hover:bg-sunken')}>{s === 'ALL' ? 'All' : s}{counts?.[s] !== undefined && ` (${counts[s]})`}</button>
+          className={cx('rounded-full px-3 py-1 text-xs font-semibold ring-1 transition', value === s ? (s === 'Perfume' ? 'bg-sim text-white ring-sim shadow' : 'bg-accent text-white ring-accent shadow') : 'bg-white text-ink ring-line hover:bg-sunken')}>{s === 'ALL' ? 'All' : s}{counts?.[s] !== undefined && ` (${counts[s]})`}</button>
       ))}
     </div>
   );
 }
-export const SegmentBadge = ({ segment }: { segment: string }) => <span className={cx('inline-flex rounded-full px-2.5 py-0.5 text-2xs font-bold ring-1', segment === 'Perfume' ? 'bg-sim/10 text-sim ring-sim/40' : 'bg-accent/10 text-accent-deep ring-accent/30')}>{segment}</span>;
+export const SegmentBadge = ({ segment }: { segment: string }) => <span className={cx('inline-flex rounded-full px-2.5 py-0.5 text-2xs font-semibold ring-1', segment === 'Perfume' ? 'bg-sim/10 text-sim ring-sim/40' : 'bg-accent/10 text-accent-deep ring-accent/30')}>{segment}</span>;
 
 /**
  * Perfume materials of a country and year, for the tabs whose rows carry no material group (Rates, Review): read once per country and year from BudHistSet
@@ -94,18 +94,18 @@ export function usePerfume(land1: string, gjahr: string) {
 
 /** A card with a coloured header strip: indigo (default), green, amber or pink (simulation). */
 const TONE: Record<string, { bar: string; head: string; title: string }> = {
-  accent: { bar: 'border-l-accent', head: 'from-accent/12 via-accent/5', title: 'text-accent-deep' },
-  good: { bar: 'border-l-good', head: 'from-good/12 via-good/5', title: 'text-good' },
-  warn: { bar: 'border-l-warn', head: 'from-warn/12 via-warn/5', title: 'text-warn' },
-  sim: { bar: 'border-l-sim', head: 'from-sim/12 via-sim/5', title: 'text-sim' },
+  accent: { bar: 'border-l-accent', head: '', title: 'text-accent-deep' },
+  good: { bar: 'border-l-good', head: '', title: 'text-good' },
+  warn: { bar: 'border-l-warn', head: '', title: 'text-warn' },
+  sim: { bar: 'border-l-sim', head: '', title: 'text-sim' },
 };
 export function Panel({ title, actions, children, bodyClass, tone = 'accent' }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; bodyClass?: string; tone?: keyof typeof TONE }) {
   const t = TONE[tone];
   return (
-    <section className="overflow-hidden rounded-2xl border border-line bg-panel shadow-card">
+    <section className="overflow-hidden rounded-xl border border-line bg-panel">
       {(title || actions) && (
-        <header className={cx('flex flex-wrap items-center justify-between gap-2 border-b border-line border-l-4 bg-gradient-to-r to-transparent px-4 py-2.5', t.bar, t.head)}>
-          <h3 className={cx('text-sm font-extrabold', t.title)}>{title}</h3>
+        <header className={cx('flex flex-wrap items-center justify-between gap-2 border-b border-line border-l-4 px-4 py-2.5', t.bar, t.head)}>
+          <h3 className={cx('text-sm font-semibold', t.title)}>{title}</h3>
           <div className="flex flex-wrap items-center gap-1.5">{actions}</div>
         </header>
       )}
@@ -118,8 +118,8 @@ export function Panel({ title, actions, children, bodyClass, tone = 'accent' }: 
 const TILE: Record<string, string> = { accent: 'border-t-accent', good: 'border-t-good', warn: 'border-t-warn', bad: 'border-t-bad', sim: 'border-t-sim', neutral: 'border-t-faint' };
 export const StatTile = ({ label, value, sub, tone = 'accent' }: { label: string; value: ReactNode; sub?: ReactNode; tone?: keyof typeof TILE }) => (
   <div className={cx('rounded-xl border border-line border-t-4 bg-panel px-3 py-2 shadow-card', TILE[tone])}>
-    <p className="text-2xs font-semibold uppercase tracking-wide text-muted">{label}</p>
-    <p className="num text-xl font-extrabold text-ink">{value}</p>
+    <p className="text-2xs font-semibold tracking-wide text-muted">{label}</p>
+    <p className="num text-xl font-semibold text-ink">{value}</p>
     {sub && <p className="text-2xs text-muted">{sub}</p>}
   </div>
 );

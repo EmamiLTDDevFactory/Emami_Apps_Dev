@@ -12,7 +12,7 @@ import { NO_ORIGIN, blocked, fmtRate4, fmtVar2, originKey, originSummary, stripZ
 import type { PkgGroup } from '@/lib/pkg/types';
 
 export const VIRTUAL_ABOVE = 300;
-const th = 'sticky top-0 z-20 whitespace-nowrap border-b border-line bg-panel px-2 py-1.5 text-left text-xs font-bold';
+const th = 'sticky top-0 z-20 whitespace-nowrap border-b border-line bg-panel px-2 py-1.5 text-left text-xs font-semibold';
 const td = 'whitespace-nowrap px-2 py-1.5 text-xs';
 const COLS = 20;
 const fmtQty = (n: number) => (n ? n.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '-');
@@ -87,7 +87,7 @@ export default function RatesGrid({ groups, grouped = false, loading, cell, edit
                         className="rounded p-0.5 hover:bg-panel focus-visible:ring-2 focus-visible:ring-accent" onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(s.key)) n.delete(s.key); else n.add(s.key); return n; })}>
                         {shut ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                       </button>
-                      <span className="text-sm font-extrabold">{s.key === NO_ORIGIN ? 'No origin group' : `Origin group ${s.key}`}</span>
+                      <span className="text-sm font-semibold">{s.key === NO_ORIGIN ? 'No origin group' : `Origin group ${s.key}`}</span>
                       {s.zbud && <span className="text-muted">ZBUD material <b className="text-ink">{stripZeros(s.zbud)}</b></span>}
                       <span className="text-muted"><b className="text-ink">{s.n}</b> material{s.n === 1 ? '' : 's'}{s.blocked ? <> · <b className="text-bad">{s.blocked} blocked</b></> : null}</span>
                       <span className="text-muted">Net qty <b className="tabular-nums text-ink">{fmtQty(s.netQty)}</b></span>
@@ -111,7 +111,7 @@ export default function RatesGrid({ groups, grouped = false, loading, cell, edit
                     {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                   </button>
                 </td>
-                <td className={cx(td, sticky, 'left-[68px] font-bold')}>{stripZeros(m)}</td>
+                <td className={cx(td, sticky, 'left-[68px] font-semibold')}>{stripZeros(m)}</td>
                 <td className={cx(td, 'max-w-[260px] truncate')} title={h.Maktx}>{h.Maktx}</td>
                 <td className={cx(td, 'text-muted')}>{h.Mtart} / {h.Matkl}</td>
                 <td className={cx(td, 'text-muted')}>{h.Werks || '-'}</td>
@@ -122,7 +122,7 @@ export default function RatesGrid({ groups, grouped = false, loading, cell, edit
                 <td className={td}><SrcChip src={h.RateSrc} /></td>
                 <td className={cx(td, 'text-right tabular-nums')}>{fmtRate4(h.BasicRateSap)}</td>
                 <td className={cx(td, 'text-right')}><NumEdit cell={api} k={`${m}|R`} level="R" matnr={m} value={h.BasicRateUsed} sap={h.BasicRateSap} fmt={fmtRate4} label={`basic rate of ${stripZeros(m)}`} /></td>
-                <td className={cx(td, 'text-right font-bold tabular-nums')}>{bl ? '-' : fmtRate4(h.BudgetRate)}</td>
+                <td className={cx(td, 'text-right font-semibold tabular-nums')}>{bl ? '-' : fmtRate4(h.BudgetRate)}</td>
                 <td className={cx(td, 'text-right tabular-nums', !bl && (h.Variance > 0 ? 'text-bad' : h.Variance < 0 ? 'text-good' : ''))}>{bl ? '-' : fmtRate4(h.Variance)}</td>
                 <td className={cx(td, 'text-right tabular-nums', !bl && (h.VariancePct > 0 ? 'text-bad' : h.VariancePct < 0 ? 'text-good' : ''))}>{bl ? '-' : fmtVar2(h.VariancePct)}</td>
                 <td className={cx(td, 'text-right tabular-nums')} title={[h.FrtCond1 && `${h.FrtCond1} ${fmtRate4(h.FrtRate1)}`, h.FrtCond2 && `${h.FrtCond2} ${fmtRate4(h.FrtRate2)}`, h.FrtCond3 && `${h.FrtCond3} ${fmtRate4(h.FrtRate3)}`, h.FrtCond4 && `${h.FrtCond4} ${fmtRate4(h.FrtRate4)}`].filter(Boolean).join(' · ') || 'No freight rate'}>{h.FrtTotal ? fmtRate4(h.FrtTotal) : '-'}</td>

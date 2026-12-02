@@ -235,7 +235,7 @@ export default function Scenarios({
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_1fr]">
             <div>
               <table className="mb-3 w-full text-sm">
-                <thead className="text-2xs uppercase tracking-wide text-faint"><tr><th className="text-left font-medium">Scenario</th><th className="text-right font-medium">Total {groupCurr}</th><th className="text-right font-medium">Δ vs baseline</th><th className="text-right font-medium">Δ %</th></tr></thead>
+                <thead className="text-2xs tracking-wide text-faint"><tr><th className="text-left font-medium">Scenario</th><th className="text-right font-medium">Total {groupCurr}</th><th className="text-right font-medium">Δ vs baseline</th><th className="text-right font-medium">Δ %</th></tr></thead>
                 <tbody>
                   {list.filter((s) => totals[s.id]).map((s) => {
                     const t = totals[s.id]!;
@@ -252,7 +252,7 @@ export default function Scenarios({
                   })}
                 </tbody>
               </table>
-              <h4 className="mb-1 text-2xs font-semibold uppercase tracking-wide text-muted">What explains the difference</h4>
+              <h4 className="mb-1 text-2xs font-semibold tracking-wide text-muted">What explains the difference</h4>
               <Waterfall
                 data={[
                   { label: 'Baseline', value: Number(diff.base.toFixed(2)), kind: 'total' },
@@ -269,7 +269,7 @@ export default function Scenarios({
             </div>
             <div className="space-y-3">
               <div>
-                <h4 className="mb-1 text-2xs font-semibold uppercase tracking-wide text-muted">Per header</h4>
+                <h4 className="mb-1 text-2xs font-semibold tracking-wide text-muted">Per header</h4>
                 <div className="scroll-thin max-h-48 overflow-auto">
                   <table className="w-full text-xs">
                     <tbody>
@@ -286,7 +286,7 @@ export default function Scenarios({
                 </div>
               </div>
               <div>
-                <h4 className="mb-1 text-2xs font-semibold uppercase tracking-wide text-muted">Components whose cost changed most</h4>
+                <h4 className="mb-1 text-2xs font-semibold tracking-wide text-muted">Components whose cost changed most</h4>
                 <div className="scroll-thin max-h-80 overflow-auto">
                   <table className="w-full text-xs">
                     <thead className="sticky top-0 bg-panel text-faint"><tr><th className="text-left font-medium">Plant</th><th className="text-left font-medium">Component</th><th className="text-right font-medium">Baseline</th><th className="text-right font-medium">Scenario</th><th className="text-right font-medium">Δ</th><th className="text-right font-medium">Δ %</th></tr></thead>

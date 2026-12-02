@@ -125,6 +125,8 @@ export const listRequests = (q: { scope?: string; status?: string; materialType?
 export interface StartInput {
   materialType: string; industrySector: string; description: string; mainGroup?: string; subGroup?: string; subSubGroup?: string;
   manufacturerPart?: string; plant: string; storageLocation: string; salesOrg: string; distributionChannel: string; views: string[]; draft: boolean;
+  /** Only for the description rule check of the hub (the vertical itself is saved with the request data) */
+  businessVertical?: string;
 }
 export const startRequest = (i: StartInput) => request<LoadedRequest>('POST', '/requests', i);
 export const getRequest = (rid: string) => request<LoadedRequest>('GET', `/requests/${id(rid)}`);

@@ -26,7 +26,7 @@ export default function FinaliseDialog({ open, scen, groups, busy, result, error
           {result.Msg && <p>{result.Msg}</p>}
           <dl className="grid grid-cols-3 gap-2 text-center">
             {[['ZCOMPONENT rows', result.RowsZcomp], ['ZCOMPONENTN rows', result.RowsZcompn], ['Skipped', result.RowsSkip]].map(([l, v]) => (
-              <div key={l as string} className="rounded-xl bg-sunken p-2"><dt className="text-2xs text-muted">{l}</dt><dd className="text-lg font-extrabold">{fmtInt(Number(v))}</dd></div>
+              <div key={l as string} className="rounded-xl bg-sunken p-2"><dt className="text-2xs text-muted">{l}</dt><dd className="text-lg font-semibold">{fmtInt(Number(v))}</dd></div>
             ))}
           </dl>
         </div>

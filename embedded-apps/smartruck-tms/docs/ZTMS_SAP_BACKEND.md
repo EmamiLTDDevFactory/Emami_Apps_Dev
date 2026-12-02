@@ -143,3 +143,54 @@ OData `FreightCondSet` in ZTMS_SRV (key `Knumh`; `ZCL_TMS_CORE=>GET_FREIGHT_COND
 `Vsart`, `Shtyp`, `Add01` (eq, several values with `or`), `$top` / `$skip`. With no filter `$top` is mandatory (about 20,000 rows); at most 5000
 per request. Newest validity first within route and transporter. Backend: `sapSvc.freightConditions({ route, vendor, condType, shippingType,
 shipmentType, add01, top, skip })` in `backend/tmsSap.js` (a bare call returns the first 500 rows). ABAP Unit 19/19, backend tests 51/51.
+
+## Distribution Planning feed (2026-11-28) - DEPLOYED AND VERIFIED ON EDS
+Transport EDSK9B0EM3 (IT_FCOMMON, modifiable; same request as the rest of ZTMS_SRV). Objects: new class `ZCL_TMS_DP` (+ local test class, 10 ABAP Unit, all green),
+regenerated `ZCL_TMS_TY` / `ZCL_ZTMS_MPC`, patched `ZCL_ZTMS_DPC`. All four active, `inactive objects` empty. `$metadata` on EDS listed the 7 sets immediately (no cache cleanup needed).
+Sources under `sap/`: `zcl_tms_dp.abap`, `zcl_tms_dp.testclasses.abap`, `gen/spec.py`+`gen.py` (-> `zcl_tms_ty.abap`, `zcl_ztms_mpc.abap`), `zcl_ztms_dpc.abap`.
+Every figure below was cross-checked against datapreview SQL (or an independent SQL-side calculation) and matched exactly.
+
+| set | key | fields (OData) | filters | EDS rows |
+|-----|-----|----------------|---------|----------|
+| DpMaterialSet | Matnr | Matnr, Maktx, Spart, Meins, Brgew, Gewei, CasePack, Brand, Mtart | `Spart eq`, `Matnr eq` (either number form), or `$top` | 38,546 (not deleted); Spart 10: 4,218, 03: 1,319 |
+| DpStockSet | Matnr+Werks | Matnr, Werks, Unr, Git, Qi | `Werks eq` or `Matnr eq` | 19,835 over 129 plants (DP15: 609, Unr 2,290,321,596.01 = MARD) |
+| DpLotSet | Matnr+Werks+Charg | Matnr, Werks, Charg, Hsdat, Vfdat, Unr, **LifePct** (0-100, -1 = no expiry date, 0 = expired) | `Werks eq` or `Matnr eq` | 22,440 over the 86 DP/UN/3P plants (DP15: 992 = MCHB sum) |
+| DpStoSet | Matnr+Reswk+Werks | Matnr, Reswk, Werks, OpenQty | `Werks`, `Reswk`, `Matnr` eq | 4,094 over 54 receiving plants (DP15: 257, 4,715,282; Reswk DP29: 60,583,719.12) |
+| DpOpenOrderSet | Matnr+Werks+Vtweg+Kdgrp | Matnr, Werks, Vtweg, Kdgrp, OpenQty | `Werks eq` or `Matnr eq`; optional `Vtweg eq` | 10 rows, 6 plants (DP15, DP16, DP19, DP47, DP59, UN11) - EDS has ~100 order items in 120 days |
+| DpSaleSet | Datum+Matnr+Werks+Vtweg | Datum, Matnr, Werks, Vtweg, Qty | `Datum ge datetime'..'` REQUIRED (+ optional `Datum le`, max 100 days), `Werks`, `Vtweg`, `Matnr` eq | 35 rows for 20 Aug - 27 Nov (14,466 pcs); EDS has ~100 invoices in 2026 |
+| DpTransitSet | Vbeln+Matnr | Vbeln, Matnr, Tknum, Swerks, Werks, Qty, Budat, Transporter, Vehicle | `Werks`, `Swerks`, `Matnr` eq | 9 rows, 2 plants (DP62: 410 pcs / 3 rows, DP59: 1,125,736 / 6 rows) |
+
+Rules: material numbers go out without leading zeros and are accepted either way; quantities are base unit; `$top` <= 5000 with `$skip` paging (stable sort); **stricter than the contract**: the aggregated sets need a
+Werks/Matnr filter (`$top` alone is refused); only DpMaterialSet accepts `$top` alone. Backend reader: `tmsSap.dpFetch`.
+
+Resolved assumptions (against EDS data):
+- **EKET-GLMNG is NOT "issued"**: it is the quantity of deliveries CREATED (a delivery without goods issue already counts). So `DpStoSet.OpenQty = EKET-MENGE - GLMNG` = not yet on any delivery ("not yet issued"). Correct for that meaning.
+- **Transit** therefore = quantity of goods-issued STO deliveries (LIKP-WADAT_IST set, via LIPS-VGBEL/VGPOS) minus received (EKET-WEMNG), newest delivery first, STOs of the last 90 days. The first idea (EKBE VGABE 1 with XBLNR = delivery) was wrong: XBLNR of the goods receipt holds another reference.
+- **MCH1** holds HSDAT/VFDAT (MCHA is empty for 44,821 of 44,822 rows). Left join, so batches without a MCH1 row keep their stock.
+- **VBRP-FKLMG** is the base-unit quantity (a KAR item of 7 cartons x 300 = 2,100 pcs); FKIMG is the sales unit.
+- Customer group is VBKD-KDGRP (header, POSNR 000000) - there is no KDGRP on VBAK. The planner's e-commerce test (his console uses customer-group NAMES) must be a code mapping in the backend (EDS codes seen: 01, 02, 03, 12, 16, 35, 51 ...).
+- **FOR ALL ENTRIES drops duplicate rows**: two identical invoices on an order item counted once and overstated open orders by 10 pcs on DP47; fixed by also selecting the document / item numbers (same guard in transit).
+- Brand = MARA-PRDHA (18-char product hierarchy code; no brand field in MARA). CasePack = MARM KAR (else CS) UMREZ/UMREN: 400001152 -> 900, same as the console.
+
+EDS data limits: SD data is thin (orders/invoices in 2026: ~100 each; max billing date in VBRK is junk 30110730 - ignored by the window), in-transit STOs only at DP59/DP62, open STOs/stock/lots are rich (129 / 54 / 86 plants).
+Basis for NGD: once EDSK9B0EM3 is imported on NGD, run the gateway cache cleanup (/IWFND/CACHE_CLEANUP) for ZTMS_SRV so the 7 new sets appear (same pending step as TripInvoiceSet / FreightCondSet / Out* sets).
+
+## Phase 1: vendor e-mail + PlantSet (2026-11-28) - DEPLOYED AND VERIFIED ON EDS
+Same transport EDSK9B0EM3. Changed: `ZCL_TMS_CORE` (GET_VENDORS), `ZCL_TMS_DP` (GET_PLANTS), `ZCL_ZTMS_DPC` (PlantSet), regenerated `ZCL_TMS_TY` / `ZCL_ZTMS_MPC` (gen/spec.py: Vendor + Email, Mobile; new Plant). All active; ABAP Unit: 14 green in ZCL_TMS_DP (4 new: plants_by_land, plants_by_code, vendors_email_format, vendor_email_is_default), the 19 existing ZTMS_CORE_TEST tests still green.
+
+**VendorSet.Email / Mobile.** Standard SAP rule for a vendor's address: LFA1-ADRNR -> ADR6 (e-mail) / ADR2 (telephone) of the *company* address (PERSNUMBER blank), rows flagged "not used" (FLG_NOUSE) ignored.
+E-mail pick when there are several: **standard sender (ADR6-DFT_RECEIV 'X') first, then default (FLGDEFAULT 'X'), then lowest consecutive number (CONSNUMBER)**. Mobile = ADR2 with R3_USER '3' (mobile), same order, `TELNR_LONG` (international, e.g. +919435322795) else `TELNR_CALL`. Returned lower-case-untouched by SAP; the backend lower-cases and validates.
+EDS coverage (checked by SQL and through VendorSet, identical): of the **1,413 transporter vendors in VendorSet (ZTRP, company 1000) only 8 have an e-mail** in the vendor master, 79 have a mobile; of all 2,400 ZTRP vendors 22 have an e-mail and 103 a mobile. So on EDS **1,405 carriers would stay without a vendor-master e-mail** (the 8: 0000240029, 0000240190, 0000241573, 0000241745, 0000241936, 0000241967, 0000241968, 0000241969). Multi-address vendors are rare (4 with a second row); every e-mail found is well-formed. (NGD/NWP will differ: re-count there.)
+
+**PlantSet** (key Werks): Werks, Name1, Name2, Stras, Pstlz, Ort01, Regio, Land1, Adrnr, Fabkl, TimeZone, CityCode (T001W + ADRC address, nation blank, date_from 0001-01-01). Filters (EQ): `Werks`, `Land1`; or `$top` (<= 5000) with `$skip`; no filter and no `$top` = error "Give a filter (Werks or Land1 eq '...') or $top." EDS: **252 plants** (IN 232, AE 7, BD 5, LK 4, DE 2, EG 1 ...); TimeZone filled ('INDIA' 231, 'UTC+6' 9, 'UTC+3' 7), **CityCode is empty everywhere** on EDS (field kept, always blank for now). Regio is the SAP region *code* (WBL), not the state name.
+Diff against the user's export (`public/plant-locations.json`, 110 plants): all 110 codes exist in SAP; **142 SAP plants are not in the file (122 of them in India)**, none the other way. PIN differences: only 3P17 (file blank, SAP 571438); name differs only for DP46 ('EMAMI LTD' vs 'EMAMI LIMITED'). 3P17 and 3P45 have no coordinates in the file (no valid PIN / PIN 131104 not found).
+(Exact figures when the file's 110 are seeded: 108 get coordinates; with SAP merged: 252 plants, 108 with coordinates, `newInSap` = 144 plants without coordinates, 124 of them in India.)
+
+**Backend** (`backend/tmsPlants.js`, mounted in tms.js as `/api/me/smartruck-tms/plants`, own table `emami_apps.tms_plant_geo`, NOT tms_state):
+- `GET /plants` (hub session + app grant + TMS user) -> `{ plants:[{code,name,city,state,pincode,type,lat,lon,source,confidence,fromSap,hasCoordinates, country,region,street,timeZone (SAP rows only)}], newInSap:[codes without coordinates], simulated:bool }`. SAP master data wins for name/city/pincode; state = state name from the geo table, else the SAP region code. `simulated:true` (SAP not configured) = geo rows only, `fromSap:false`, `newInSap:[]`.
+- `POST /plants/seed-geo` (Admin) body `{plants:[{code,name,type,city,state,pincode,lat,lon,source,confidence,note}]}` = the content of public/plant-locations.json (a bare array works too) -> `{seeded, skipped, invalid:[msg], invalidCount}`. Idempotent; never overwrites a coordinate an admin set by hand (source 'manual' -> counted in `skipped`); rows without coordinates or outside India are listed in `invalid`.
+- `POST /plants/geo` (Admin) body `{code, lat, lon, confidence?}` -> `{plant}` (same shape as in GET). India box lat 6-37, lon 68-98 else 400 "...outside India..."; source becomes 'manual', confidence 'high' unless given; unknown plant (not on the map and not in SAP) 404. Non-admin 403.
+- Vendor master sync (`syncMasters` command): carrier.email = SAP vendor e-mail whenever SAP has a valid one (overwrites, lower-cased, same validator as the carrier form, `emailSource:'sap'`); a manual e-mail stays only when SAP has none (`emailSource:'manual'`); an existing e-mail is never blanked. Manual edits through addCarrier / patchCarrier set `emailSource:'manual'`. Command result gains `emailsFromSap`, `emailsKeptManual`, `withoutEmail`. `map.vendor` returns `{code,name,paymentTerms,blocked,email,mobile}` (mobile is not stored on carriers).
+- Tests: `test/tmsVendorEmail.test.js` (8), `test/tmsPlants.test.js` (10: pure merge, fake pool + fake SAP, permissions, the three routes over HTTP); `tms.test.js` mapping assertion updated for email/mobile. Whole TMS backend suite: 92 tests, 0 failed.
+
+Basis for NGD: same transport EDSK9B0EM3; after import run the gateway cache cleanup (/IWFND/CACHE_CLEANUP) for ZTMS_SRV so PlantSet and the new VendorSet fields (Email, Mobile) appear. Not deployed to the DEV box (coordinator does that); then call `POST /plants/seed-geo` once as Admin with public/plant-locations.json.

@@ -89,6 +89,7 @@ export const navColors: Record<string, string> = {
   Help: '#16A34A',
   Settings: '#F59E0B',
   UserAccess: '#E11D48',
+  DbDashboard: '#0891B2',
   Administration: '#9333EA',
 };
 

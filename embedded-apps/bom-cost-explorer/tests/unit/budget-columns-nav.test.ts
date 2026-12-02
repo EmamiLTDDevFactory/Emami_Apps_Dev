@@ -29,9 +29,9 @@ describe('budget columns', () => {
 
 describe('side pane sections', () => {
   const flags = { wac: true, ck: true, so: true, psum: true, marginRole: '', budgetRole: '' };
-  it('Costing has two tiles, BOM costing and Plant comparison, and opens in place', () => {
+  it('Costing has three tiles, BOM costing, BOM costing of packing material only and Plant comparison, and opens in place', () => {
     const s = navSections(flags).find((x) => x.id === 'costing')!;
-    expect(s.items.map((i) => i.label)).toEqual(['BOM costing', 'Plant comparison']);
+    expect(s.items.map((i) => i.label)).toEqual(['BOM costing', 'BOM Costing (Only Packing Material)', 'Plant comparison']);
     expect(sectionPath(s)).toBeNull();
   });
   it('Analysis lists the costing modes and the route screens; the flags hide the admin ones', () => {

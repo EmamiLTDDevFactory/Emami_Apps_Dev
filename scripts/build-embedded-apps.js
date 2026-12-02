@@ -1,7 +1,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, execSync } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
+const { runGate } = require('./vapt-gate');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const EMBEDDED_APPS_DIR = path.join(REPO_ROOT, 'embedded-apps');
@@ -17,7 +18,8 @@ const BUILD_MARKER_FILE = '.build-commit';
 // fails toward "rebuild", never toward "skip a real change".
 function lastCommitTouching(relativePath) {
   try {
-    return execSync(`git log -1 --format=%H -- ${JSON.stringify(relativePath)}`, { cwd: REPO_ROOT })
+    // execFileSync with an argument array: no shell is involved, so the path can never be parsed as a command.
+    return execFileSync('git', ['log', '-1', '--format=%H', '--', relativePath], { cwd: REPO_ROOT })
       .toString()
       .trim() || null;
   } catch {
@@ -183,7 +185,7 @@ if (!fs.existsSync(EMBEDDED_APPS_DIR)) {
 // taking down every other embedded app's build with it.
 function isTrackedByGit(relativeDir) {
   try {
-    return execSync(`git ls-files -- ${JSON.stringify(relativeDir)}`, { cwd: REPO_ROOT }).toString().trim().length > 0;
+    return execFileSync('git', ['ls-files', '--', relativeDir], { cwd: REPO_ROOT }).toString().trim().length > 0;
   } catch {
     // git itself unavailable — fail toward "trust the directory", same posture as
     // lastCommitTouching above, rather than skipping every app.
@@ -266,6 +268,15 @@ async function main() {
     // immediately followed by another app's output), since there's an await
     // in between. One call per app keeps each app's whole block atomic.
     let log = `\n=== [${app}] npm install ===\n`;
+    // VAPT gate (scripts/vapt-gate.js, docs/VAPT_STANDARDS.md): an app is only built and deployed
+    // if its dependencies (and any server/ or backend/ package inside it) have no critical/high
+    // advisory and its code passes the hard rules. Runs only for apps being rebuilt in this deploy.
+    const appRel = path.relative(REPO_ROOT, appDir);
+    const appPkgDirs = execFileSync('git', ['ls-files', '--', `${appRel}/**/package-lock.json`, `${appRel}/package-lock.json`], { cwd: REPO_ROOT, encoding: 'utf8' })
+      .split('\n').filter(Boolean).map((f) => path.dirname(f)).filter((d) => !d.split('/').includes('node_modules'));
+    if (!runGate({ dirs: appPkgDirs.length ? [...new Set(appPkgDirs)] : [appRel], label: app })) {
+      throw Object.assign(new Error(`VAPT gate failed for ${app}`), { output: `\n[${app}] VAPT gate failed - see the report above. Not building or deploying this app.\n` });
+    }
     try {
       log += await runCommand(`npm install --legacy-peer-deps --cache "${NPM_CACHE_DIR}" --no-audit --no-fund`, appDir, env);
       log += `\n=== [${app}] npm run build ===\n`;

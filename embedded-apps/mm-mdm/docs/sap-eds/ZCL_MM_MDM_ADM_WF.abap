@@ -210,7 +210,7 @@ CLASS zcl_mm_mdm_adm_wf DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CONSTANTS c_lock_tab TYPE tabname VALUE '/INOWITS/WF_DEF'.
     "applications without view tables / initiator views (Web Dynpro: en_view_table = false and the validate_selected exclusion list)
     CONSTANTS c_no_views TYPE string VALUE ` VB VU CB CU BC BX MBX SAM BP MAC SMC PO AMX MVC MMC MCC MCX MBC MRC MQC PM PXX VMX EMC CTM CRT `.
-    CONSTANTS c_no_l0    TYPE string VALUE ` VB VU CB CU BC BX MBX SAM BP MVC MMC MCC MBC MQC PM PXX PVC PVX QMX VMX MCX AMX MRC PR PRM MMX RXX CRT MAC SMC PO CTM `.
+    CONSTANTS c_no_l0    TYPE string VALUE ` VB VU CB CU BC BX MBX SAM BP MVC MMC MCC MBC MQC PM PXX PVC PVX QMX VMX MCX AMX MRC PR PRM MMX RXX CRT MAC SMC PO CTM PH `.
 
     "---- json and messages
     CLASS-METHODS ser IMPORTING ig_data TYPE any RETURNING VALUE(rv_json) TYPE string.
@@ -734,6 +734,10 @@ CLASS zcl_mm_mdm_adm_wf IMPLEMENTATION.
       ELSEIF lv = 'PC' OR lv = 'PX' OR lv = 'PM' OR lv = 'PXX'.
         rs_cfg-family = 'PIR'.  rs_cfg-gt_label = 'Material type'.  rs_cfg-gf1_label = 'Origin Group'.  rs_cfg-gf2_label = 'Purchase Org.'.
         rs_cfg-gt_vh = 'MTART'.  rs_cfg-gf2_vh = 'EKORG'.  rs_cfg-pir_visible = abap_true.
+      ELSEIF lv = 'PH'.
+        "Product Hierarchy creation: routing key = banner (gen_type, T179 level 1) and brand (gen_field, T179 level 2), '*' = every brand
+        rs_cfg-family = 'PRODH'.  rs_cfg-gt_label = 'Banner'.  rs_cfg-gf1_label = 'Brand'.
+        rs_cfg-gt_vh = 'BANNER'.  rs_cfg-gf1_vh = 'PHBRAND'.  rs_cfg-gf2_visible = abap_false.
       ELSEIF lv1 = 'P'.
         rs_cfg-family = 'PRICING'.  rs_cfg-gt_label = 'Condition Type'.  rs_cfg-gt_vh = 'KSCHL'.  rs_cfg-gf1_label = 'Department'.  rs_cfg-gf1_vh = 'DEPT'.  rs_cfg-gf2_visible = abap_false.
     ENDIF.
@@ -1216,7 +1220,7 @@ CLASS zcl_mm_mdm_adm_wf IMPLEMENTATION.
         add_msg( EXPORTING iv_sev = 'W' iv_code = 'ORPHAN' iv_text = |Level { lv_l } has agents or views but no definition (Area / Workflow type). Define it or its agents and views are removed on save| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
         CONTINUE.
       ENDIF.
-      IF NOT matches( val = lv_l regex = 'L[0-9]{1,6}' ) OR lvl_num( lv_l ) = 0.
+      IF ( NOT matches( val = lv_l regex = 'L[0-9]{1,6}' ) OR lvl_num( lv_l ) = 0 ) AND NOT ( lv_l = 'L0' AND <l>-type_lvl = 'I' AND lv_app = 'MC' ).
         add_msg( EXPORTING iv_sev = 'E' iv_code = 'LVL_FMT' iv_text = |Level id { lv_l } is not valid: use L1, L2, ... (L0 is the Initiator and holds the initiator views only)| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
       ENDIF.
       DATA(lv_dups) = REDUCE i( INIT n = 0 FOR l2 IN cs_group-levels WHERE ( lvl = lv_l ) NEXT n = n + 1 ).
@@ -1231,7 +1235,12 @@ CLASS zcl_mm_mdm_adm_wf IMPLEMENTATION.
       IF <l>-type_lvl IS INITIAL.
         add_msg( EXPORTING iv_sev = 'E' iv_code = 'AREA' iv_text = |Level { lv_l }: Select any Area value| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
       ELSEIF <l>-type_lvl = 'I'.
-        add_msg( EXPORTING iv_sev = 'E' iv_code = 'AREA_I' iv_text = |Level { lv_l }: Selected application Initiator vlaues won't applicable.kindly remove the record| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
+        "Initiator agents (L0) are maintained for Material Creation only
+        IF lv_app <> 'MC' OR lv_l <> 'L0'.
+          add_msg( EXPORTING iv_sev = 'E' iv_code = 'AREA_I' iv_text = |Level { lv_l }: Selected application Initiator vlaues won't applicable.kindly remove the record| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
+        ELSEIF <l>-type <> '01'.
+          add_msg( EXPORTING iv_sev = 'E' iv_code = 'WF_TYPE' iv_text = |Level { lv_l }: the Initiator level must be sequential| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
+        ENDIF.
       ELSEIF <l>-type_lvl <> 'R' AND <l>-type_lvl <> 'A'.
         add_msg( EXPORTING iv_sev = 'E' iv_code = 'AREA' iv_text = |Level { lv_l }: Area { <l>-type_lvl } is not valid (Reviewer or Approver)| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
       ENDIF.
@@ -2632,7 +2641,7 @@ CLASS zcl_mm_mdm_adm_wf IMPLEMENTATION.
   METHOD op_value_help.
     DATA(lv_kind) = to_upper( condense( gs_req-kind ) ).
     DATA(lv_q) = to_upper( condense( gs_req-query ) ).
-    DATA(lv_limit) = COND i( WHEN gs_req-limit <= 0 THEN 50 WHEN gs_req-limit > 300 THEN 300 ELSE gs_req-limit ).
+    DATA(lv_limit) = COND i( WHEN gs_req-limit <= 0 THEN 50 WHEN gs_req-limit > 1000 THEN 1000 ELSE gs_req-limit ).
     DATA lt_items TYPE ty_items.
     DATA(lv_app) = CONV /inowits/wf_app_id( condense( to_upper( gs_req-app_id ) ) ).
 
@@ -2667,6 +2676,16 @@ CLASS zcl_mm_mdm_adm_wf IMPLEMENTATION.
         SELECT vtweg AS key, vtext AS text FROM tvtwt WHERE spras = @sy-langu ORDER BY vtweg INTO CORRESPONDING FIELDS OF TABLE @lt_items.
       WHEN 'EKORG'.
         SELECT ekorg AS key, ekotx AS text FROM t024e ORDER BY ekorg INTO CORRESPONDING FIELDS OF TABLE @lt_items.
+      WHEN 'BANNER'.
+        SELECT t~prodh AS key, x~vtext AS text FROM t179 AS t LEFT OUTER JOIN t179t AS x ON x~prodh = t~prodh AND x~spras = @sy-langu
+          WHERE t~stufe = 1 ORDER BY t~prodh INTO CORRESPONDING FIELDS OF TABLE @lt_items.
+        APPEND VALUE #( key = '*' text = 'All banners' ) TO lt_items.
+      WHEN 'PHBRAND'.
+        "brand = own 4-character code of level 2 (the code is the same under every banner it is used in)
+        SELECT t~prodha AS key, x~vtext AS text FROM t179 AS t LEFT OUTER JOIN t179t AS x ON x~prodh = t~prodh AND x~spras = @sy-langu
+          WHERE t~stufe = 2 ORDER BY t~prodha INTO CORRESPONDING FIELDS OF TABLE @lt_items.
+        DELETE ADJACENT DUPLICATES FROM lt_items COMPARING key.
+        INSERT VALUE #( key = '*' text = 'All brands' ) INTO lt_items INDEX 1.
       WHEN 'KSCHL'.
         "condition types: those already used as key of this application's definitions first, then the pricing condition types of purchasing (M) and sales (V)
         SELECT DISTINCT gen_type AS key FROM /inowits/wf_def WHERE app_id = @lv_app AND gen_type <> '' INTO CORRESPONDING FIELDS OF TABLE @lt_items.

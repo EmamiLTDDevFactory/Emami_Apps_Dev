@@ -1,13 +1,13 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Bug, HelpCircle, KeyRound, Link2, PlusCircle, Settings2, ShoppingBag, UserSearch, Wrench } from 'lucide-react';
+import { Bug, ChevronDown, HelpCircle, KeyRound, Link2, PlusCircle, Settings2, ShoppingBag, Sparkles, UserSearch, Wrench } from 'lucide-react';
 import { PasteParser, SapFields, type SapForm } from './Sap';
 import { ItFields } from './ItDetails';
 import { ProgramFields } from './Program';
 import { CatalogPicker, CatalogQuestions, catalogReady, type Answers } from './Catalog';
 import type { CatalogItem, DuplicateHint, ItDetails, ProgramDetails } from '@/lib/types';
 import type { ExternalRefInput } from '@/lib/api';
-import { createTicket, duplicateHints, searchContacts } from '@/lib/api';
+import { createTicket, duplicateHints, searchContacts, suggestClassification, type ClassSuggestion } from '@/lib/api';
 import type { ContactMatch } from '@/lib/types';
 import { useSamadhan, type NewTicketPreset } from '@/lib/context';
 import TicketFields, { type Values } from './TicketFields';
@@ -17,16 +17,20 @@ import ApplicationPicker from './ApplicationPicker';
 import { appById, availableApps, groupsFor, matrixPriority, refOf, statusesFor, usesImpactUrgency, workspaceById } from '@/lib/workspaces';
 
 const EMAIL_RE = /^[^\s@']+@[^\s@']+\.[^\s@']+$/;
+const PHONE_RE = /^\+?[0-9][0-9 -]{5,18}[0-9]$/;
+const RECORD_LABEL: Record<string, string> = { INCIDENT: 'Incident', SERVICE_REQUEST: 'Service request', ACCESS_REQUEST: 'Access request', CHANGE: 'Change request', PROBLEM: 'Problem', QUERY: 'Query' };
+const pathOf = (s: ClassSuggestion) => [s.category, s.function, s.item].filter(Boolean).join(' › ');
 const EMPTY_TOP = { requesterName: '', requesterEmail: '', requesterPhone: '', subject: '', description: '', source: 'Phone', statusId: '2', groupId: '', agentId: '', priority: '', tags: '' };
 
 // Top-of-form keys a preset can fill; everything else in a preset is a ticket field (TicketFields values).
 const TOP_KEYS = Object.keys(EMPTY_TOP);
 
-// v7 Phase 4 (§N 3): "What do you need?" - plain-language tiles that set the record class outside Secondary Sales.
+// "What do you need?" - plain-language tiles that set the record class (every desk; "+ New" in the top bar presets one).
 const NEEDS = [
   { key: 'INCIDENT', label: 'Something is broken', hint: 'An error, a dump, a job or interface failing', icon: Wrench },
   { key: 'SERVICE_REQUEST', label: 'I need something', hint: 'A report, master data, a new device or setup', icon: ShoppingBag },
   { key: 'ACCESS_REQUEST', label: 'Access', hint: 'A role, a login, a password or unlock', icon: KeyRound },
+  { key: 'PROBLEM', label: 'A recurring problem', hint: 'Find the root cause of repeated incidents', icon: Bug },
   { key: 'CHANGE', label: 'A change', hint: 'Configuration, an enhancement, a transport', icon: Settings2 },
   { key: 'QUERY', label: 'A question', hint: 'How do I ... ?', icon: HelpCircle },
   { key: 'SAP_CASE', label: 'Track an SAP case', hint: 'An SAP for Me case or a vendor ticket', icon: Link2 },
@@ -39,7 +43,7 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
   const tray = usePendingFiles(attachments?.limits.agent.perFileMb ?? 10, attachments?.limits.agent.filesPerAction ?? 10);
   const parentId = preset?.parentId;
   const [top, setTop] = useState({ ...EMPTY_TOP, ...Object.fromEntries(Object.entries(preset ?? {}).filter(([k, v]) => TOP_KEYS.includes(k) && typeof v === 'string')) });
-  const [fields, setFields] = useState<Values>(Object.fromEntries(Object.entries(preset ?? {}).filter(([k, v]) => !TOP_KEYS.includes(k) && k !== 'parentId' && typeof v === 'string' && v)) as Values);
+  const [fields, setFields] = useState<Values>(Object.fromEntries(Object.entries(preset ?? {}).filter(([k, v]) => !TOP_KEYS.includes(k) && k !== 'parentId' && k !== 'recordClass' && typeof v === 'string' && v)) as Values);
   const [another, setAnother] = useState(false);
   const [notify, setNotify] = useState(true);
   const [matches, setMatches] = useState<ContactMatch[]>([]);
@@ -54,8 +58,9 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
     if (parentId || !apps.length) return null;
     const fromPreset = Number(preset?.applicationId);
     if (apps.some((a) => a.id === fromPreset)) return fromPreset;
+    // 7.16: no recent app -> none: Samadhan picks the desk from the subject (intake classifier) when the ticket is saved.
     const recent = (prefs.recentApps ?? []).find((id) => apps.some((a) => a.id === id));
-    return recent ?? apps.find((a) => a.code === 'SS')?.id ?? apps[0].id;
+    return recent ?? null;
   };
   const [applicationId, setApplicationId] = useState<number | null>(initialApp);
   const [impact, setImpact] = useState('');
@@ -66,8 +71,27 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
   const matrix = usesImpactUrgency(meta, wsId);
   const fromMatrix = matrixPriority(meta, wsId, Number(impact) || null, Number(urgency) || null);
   const emailOk = EMAIL_RE.test(top.requesterEmail.trim());
+  // 7.16: an email, or for a phone / walk-in caller without one, a phone number.
+  const reachable = emailOk || (!top.requesterEmail.trim() && PHONE_RE.test(top.requesterPhone.trim()));
+  // 7.16 intake: the classifier's suggestion as the agent types (the same engine classifies mail on arrival).
+  const [suggestion, setSuggestion] = useState<{ best: ClassSuggestion; alternatives: ClassSuggestion[]; threshold: number } | null>(null);
+  const [applied, setApplied] = useState<string>('');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(false);
+  useEffect(() => {
+    const subject = top.subject.trim();
+    if (subject.length < 6) { setSuggestion(null); return; }
+    const t = setTimeout(() => { suggestClassification({ subject, description: top.description }).then(setSuggestion).catch(() => setSuggestion(null)); }, 600);
+    return () => clearTimeout(t);
+  }, [top.subject, top.description]);
+  const applySuggestion = (s: ClassSuggestion) => {
+    if (apps.some((a) => a.id === s.applicationId)) setApplicationId(s.applicationId);
+    setFields((f) => ({ ...f, category: s.category, function: s.function ?? '', item: s.item ?? '' }));
+    if (!need && s.recordClass && NEEDS.some((n) => n.key === s.recordClass)) setNeed(s.recordClass);
+    setApplied(`${s.applicationId}|${pathOf(s)}`);
+  };
   // v7 Phase 4: record class tiles, SAP details and an external case for the non-sales desks.
-  const [need, setNeed] = useState('');
+  const [need, setNeed] = useState(typeof preset?.recordClass === 'string' ? preset.recordClass : '');
   const isSales = !ws || ws.key === 'SEC_SALES';
   const [sap, setSap] = useState<SapForm>({});
   const [extRef, setExtRef] = useState<ExternalRefInput>({});
@@ -133,7 +157,7 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
       if (applicationId) body.applicationId = applicationId;
       if (matrix && impact) body.impact = Number(impact);
       if (matrix && urgency) body.urgency = Number(urgency);
-      if (!isSales && need) body.recordClass = need === 'SAP_CASE' ? 'INCIDENT' : need;
+      if (need) body.recordClass = need === 'SAP_CASE' ? 'INCIDENT' : need;
       if (sapDesk && sapFilled) body.sap = sap;
       if (itDesk && itFilled) body.it = it;
       if (progDesk && progFilled) body.program = program;
@@ -174,18 +198,13 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-xl font-extrabold tracking-tight">{parentId ? `New child ticket of #${parentId}` : 'New ticket'}</h2>
-        <p className="text-sm text-muted">Log a ticket on a requester&apos;s behalf (call, walk-in, message). Their email is needed: replies and updates go there. Email, portal and WhatsApp tickets arrive on their own.</p>
+        <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">{parentId ? `New child ticket of #${parentId}` : 'New ticket'}</h2>
+        <p className="text-sm text-muted">Log a call, walk-in or message for a requester. Only the requester, a subject and a way to reach them are needed - Samadhan picks the desk, category, team and agent, and emails the requester the ticket number with the SLA. Email, portal and WhatsApp tickets arrive on their own.</p>
       </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
-          {apps.length > 0 && (
-            <Card title="Which app or area?" sub={ws && apps.some((a) => a.workspaceId !== apps[0].workspaceId) ? `Service desk: ${ws.name}` : 'Picks the application for reports, routing and the reference (e.g. MSFA-100123)'}>
-              <ApplicationPicker value={applicationId} onChange={setApplicationId} allowInherit={Boolean(parentId)} />
-            </Card>
-          )}
-          {!isSales && (
-            <Card title="What do you need?" sub="Pick the closest - it sets the record class and the SLA">
+          {(
+            <Card title="What would you like to log?" sub="Pick the closest - it sets the record type and the SLA (optional: Samadhan suggests one from the subject)">
               <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="What do you need">
                 {NEEDS.filter((n) => (n.key !== 'SAP_CASE' || sapDesk) && (n.key !== 'DEFECT' || ws?.key === 'S4_PROGRAM')).map((n) => (
                   <button key={n.key} type="button" role="radio" aria-checked={need === n.key} data-testid={`need-${n.key}`} onClick={() => setNeed(need === n.key ? '' : n.key)}
@@ -244,17 +263,55 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Requester name" required><input className={inputCls} value={top.requesterName} onChange={(e) => set({ requesterName: e.target.value })} /></Field>
-              <Field label="Email" required hint={top.requesterEmail && !emailOk ? <span className="text-bad">Not a valid email</span> : undefined}>
+              <Field label="Email" required={!top.requesterPhone.trim()} hint={top.requesterEmail && !emailOk ? <span className="text-bad">Not a valid email</span> : !top.requesterEmail.trim() ? 'Or a phone number' : undefined}>
                 <input className={inputCls} type="email" value={top.requesterEmail} onChange={(e) => set({ requesterEmail: e.target.value })} />
               </Field>
-              <Field label="Phone"><input className={inputCls} value={top.requesterPhone} onChange={(e) => set({ requesterPhone: e.target.value })} /></Field>
+              <Field label="Phone" hint={!top.requesterEmail.trim() && top.requesterPhone.trim() && !PHONE_RE.test(top.requesterPhone.trim()) ? <span className="text-bad">Not a valid number</span> : undefined}><input className={inputCls} value={top.requesterPhone} onChange={(e) => set({ requesterPhone: e.target.value })} /></Field>
             </div>
             <div className="mt-3 space-y-3">
-              <Field label="Subject" required><input className={inputCls} value={top.subject} onChange={(e) => set({ subject: e.target.value })} /></Field>
+              <Field label="Subject" required><input className={inputCls} value={top.subject} onChange={(e) => set({ subject: e.target.value })} placeholder="In the requester's words, e.g. Laptop battery not charging" /></Field>
+              {suggestion && !parentId && (
+                <div className="rounded-xl border border-accent/30 bg-accent/[0.05] p-2.5 text-xs" data-testid="class-suggestion">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Sparkles size={14} className="shrink-0 text-accent" />
+                    <span className="font-semibold text-muted">Samadhan suggests</span>
+                    <span className="font-bold">{suggestion.best.workspaceName ? `${suggestion.best.workspaceName} › ` : ''}{pathOf(suggestion.best)}</span>
+                    {suggestion.best.recordClass && <span className="rounded bg-sunken px-1.5 py-0.5 text-[10.5px] font-bold">{RECORD_LABEL[suggestion.best.recordClass] ?? suggestion.best.recordClass}</span>}
+                    <span className={cx('rounded px-1.5 py-0.5 text-[10.5px] font-bold', suggestion.best.categoryConfidence >= suggestion.threshold ? 'bg-good/10 text-good' : 'bg-warn/10 text-warn')}>{Math.round(suggestion.best.categoryConfidence * 100)}% sure</span>
+                    <div className="flex-1" />
+                    {applied === `${suggestion.best.applicationId}|${pathOf(suggestion.best)}`
+                      ? <span className="text-[11px] font-bold text-good">Applied</span>
+                      : <Button size="sm" onClick={() => applySuggestion(suggestion.best)}>Apply</Button>}
+                  </div>
+                  {suggestion.alternatives.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-6">
+                      <span className="text-[11px] text-muted">Or:</span>
+                      {suggestion.alternatives.map((a) => (
+                        <button key={`${a.workspaceId}|${a.category}`} type="button" onClick={() => applySuggestion(a)} className="rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] font-semibold hover:border-accent/50">
+                          {a.category}{a.function ? ` › ${a.function}` : ''} · {Math.round(a.categoryConfidence * 100)}%
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {!applied && <p className="mt-1.5 pl-6 text-[11px] text-muted">Leave it and Samadhan applies it on save when it is at least {Math.round(suggestion.threshold * 100)}% sure; otherwise the ticket waits in &quot;Needs classification&quot; for the service desk.</p>}
+                </div>
+              )}
               <Field label="Description"><textarea rows={5} className={textareaCls} value={top.description} onChange={(e) => set({ description: e.target.value })} onPaste={withFiles ? tray.onPaste : undefined} /></Field>
               {withFiles && <FileTray files={tray} maxFiles={attachments?.limits.agent.filesPerAction ?? 10} />}
             </div>
           </Card>
+          {apps.length > 0 && (
+            <Card title="Which app or area?" sub={applicationId ? (ws ? `Service desk: ${ws.name}` : '') : 'Optional - leave it and Samadhan picks the desk and application from the subject'}
+              actions={applicationId && !parentId ? <button type="button" className="text-2xs font-bold text-accent hover:underline" onClick={() => setApplicationId(null)}>Let Samadhan decide</button> : undefined}>
+              <ApplicationPicker value={applicationId} onChange={setApplicationId} allowInherit={Boolean(parentId)} />
+            </Card>
+          )}
+          <button type="button" onClick={() => setMoreOpen((o) => !o)} aria-expanded={moreOpen} className="flex w-full items-center gap-2 rounded-xl border border-line bg-panel px-4 py-2.5 text-left text-[13px] font-bold hover:bg-sunken" data-testid="more-details">
+            <ChevronDown size={15} className={cx('transition', moreOpen && 'rotate-180')} />
+            More details (optional)
+            <span className="font-normal text-muted">{fields.category ? `· ${[fields.category, fields.function, fields.item].filter(Boolean).join(' › ')}` : '· category, sub-category, item and desk fields'}</span>
+          </button>
+          <div hidden={!moreOpen} className="space-y-4">
           {sapDesk && (
             <Card title="SAP details" sub="System, client and T-code help the right team pick it up first time" actions={<PasteParser onApply={(f) => { setSap((x) => ({ ...x, ...f })); if (!top.description.trim() && f.errorText) set({ description: f.errorText }); }} />}>
               <SapFields value={sap} onChange={setSap} />
@@ -271,8 +328,11 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
             </Card>
           )}
           <Card title="Ticket details" sub={isSales ? 'Category → Function sets severity and priority. Required fields (*) can be completed before resolving.' : 'Type and module route the ticket. Required fields (*) can be completed before resolving.'}>
-            <TicketFields values={fields} onChange={(p) => setFields((f) => ({ ...f, ...p }))} workspaceKey={ws?.key} />
+            {applicationId || parentId || !apps.length
+              ? <TicketFields values={fields} onChange={(p) => setFields((f) => ({ ...f, ...p }))} workspaceKey={ws?.key} />
+              : <p className="text-xs text-muted">Pick the app or area above (or apply Samadhan&apos;s suggestion) to see that desk&apos;s categories and fields.</p>}
           </Card>
+          </div>
         </div>
         <div className="space-y-4">
           <Card title="Routing">
@@ -282,6 +342,17 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
                   {meta.sources.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </Field>
+              <Field label="Priority" hint={matrix ? 'Empty = from Impact × Urgency' : 'Empty = from the category (severity matrix)'}>
+                <select className={sel} value={top.priority} onChange={(e) => set({ priority: e.target.value })}>
+                  <option value="">{matrix ? 'From Impact × Urgency' : 'Automatic'}</option>
+                  {Object.entries(meta.priorities).reverse().map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </Field>
+              <button type="button" onClick={() => setAssignOpen((o) => !o)} aria-expanded={assignOpen} className="flex items-center gap-1.5 text-2xs font-bold text-accent hover:underline" data-testid="assign-manually">
+                <ChevronDown size={13} className={cx('transition', assignOpen && 'rotate-180')} /> Assign manually (status, group, agent, tags)
+              </button>
+              {!assignOpen && <p className="text-[11px] leading-snug text-muted">Automatic: routed to the right team by the category, then to an available agent (round robin).</p>}
+              <div hidden={!assignOpen} className="space-y-3">
               <Field label="Status">
                 <select className={sel} value={top.statusId} onChange={(e) => set({ statusId: e.target.value })}>
                   {statusesFor(meta, wsId).filter((s) => !s.isClosed).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -316,25 +387,20 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
                   {fromMatrix && <p className="col-span-2 text-2xs font-semibold text-accent" data-testid="matrix-priority">Priority from Impact × Urgency: {meta.priorities[fromMatrix]}</p>}
                 </div>
               )}
-              <Field label="Priority" hint={matrix ? 'Empty = from Impact × Urgency' : 'Empty = from the severity matrix'}>
-                <select className={sel} value={top.priority} onChange={(e) => set({ priority: e.target.value })}>
-                  <option value="">{matrix ? 'From Impact × Urgency' : 'From severity'}</option>
-                  {Object.entries(meta.priorities).reverse().map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </select>
-              </Field>
               <Field label="Tags" hint="Comma separated"><input className={inputCls} value={top.tags} onChange={(e) => set({ tags: e.target.value })} /></Field>
+              </div>
             </div>
           </Card>
           {msg && <Notice tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Notice>}
           <label className="flex items-center gap-2 text-[13px] font-medium">
             <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
-            Email the requester their ticket number
+            Email the requester their ticket number, priority and SLA
           </label>
           <label className="flex items-center gap-2 text-[13px] font-medium">
             <input type="checkbox" checked={another} onChange={(e) => setAnother(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
             Create another after this one
           </label>
-          <Button variant="primary" className="w-full" onClick={submit} disabled={busy || !top.subject.trim() || !top.requesterName.trim() || !emailOk || !catalogReady(catItem && deskItems.some((i) => i.id === catItem.id) ? catItem : null, answers, manager) || (apps.length > 0 && !applicationId && !parentId)}>
+          <Button variant="primary" className="w-full" onClick={submit} disabled={busy || !top.subject.trim() || !top.requesterName.trim() || !reachable || !catalogReady(catItem && deskItems.some((i) => i.id === catItem.id) ? catItem : null, answers, manager)}>
             {busy ? <Spinner /> : <PlusCircle size={14} />} Create ticket
           </Button>
         </div>

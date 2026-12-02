@@ -23,6 +23,13 @@ const REQUEST_TIMEOUT_MS = Number(process.env.SAP_TIMESHEET_TIMEOUT_MS || 30000)
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
+// SAP's Task/TaskDesc fields on ZIT_TIMESHEET_SRV (Mail entity, SEGW Service Builder) - both
+// widened to Edm.String Max 100 by the SAP developer (were 30/40; a longer value than the field's
+// Max throws /IWCOR/CX_DS_EDM_FACET_ERROR and fails the whole deep-entity create, seen live).
+const TASK_MAX_LEN = 100
+const TASK_DESC_MAX_LEN = 100
+const truncate = (value, maxLen) => (value || '').slice(0, maxLen)
+
 function isEnabled() {
   return process.env.SAP_TIMESHEET_MAIL_ENABLED === 'true'
 }
@@ -85,8 +92,8 @@ function buildDayRows(monthStartDate, entries, taskNames, overrides) {
       OutTime: toEdmTime(dayEntries[0].out_time),
       OutLocation: dayEntries.find((e) => e.out_location)?.out_location || '',
       WorkHours: totalHours.toFixed(2),
-      Task: taskNames[firstTask.task_id] || '',
-      TaskDesc: firstTask.note || '',
+      Task: truncate(taskNames[firstTask.task_id], TASK_MAX_LEN),
+      TaskDesc: truncate(firstTask.note, TASK_DESC_MAX_LEN),
       Status: 'Present',
     }
   })

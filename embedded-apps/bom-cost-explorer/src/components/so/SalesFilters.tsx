@@ -32,17 +32,17 @@ export function TriToggle({ state, onChange, label }: { state: ToggleState; onCh
   const Icon = state === 'in' ? Check : state === 'ex' ? Ban : Minus;
   return (
     <button type="button" onClick={() => onChange(nextToggle(state))} aria-label={`${label}: ${STATE_WORD[state]}. Press to change.`} title="Any, only this value, or not this value"
-      className={cx('inline-flex h-7 w-[72px] items-center justify-center gap-1 rounded-lg border text-xs font-bold', state === 'in' ? 'border-good/50 bg-good/10 text-good' : state === 'ex' ? 'border-bad/50 bg-bad/10 text-bad' : 'border-line text-muted hover:bg-sunken')}>
+      className={cx('inline-flex h-7 w-[72px] items-center justify-center gap-1 rounded-lg border text-xs font-semibold', state === 'in' ? 'border-good/50 bg-good/10 text-good' : state === 'ex' ? 'border-bad/50 bg-bad/10 text-bad' : 'border-line text-muted hover:bg-sunken')}>
       <Icon size={12} aria-hidden /> {STATE_WORD[state]}
     </button>
   );
 }
 
 function KindTable({ title, rows, list, onList, never }: { title: string; rows: SoFilterRow[]; list: ListFilter; onList: (l: ListFilter) => void; never?: ReadonlySet<string> }) {
-  if (!rows.length) return <div><h4 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">{title}</h4><p className="text-xs text-faint">No values in these orders.</p></div>;
+  if (!rows.length) return <div><h4 className="mb-1 text-xs font-semibold tracking-wide text-muted">{title}</h4><p className="text-xs text-faint">No values in these orders.</p></div>;
   return (
     <div className="min-w-0">
-      <h4 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">{title}</h4>
+      <h4 className="mb-1 text-xs font-semibold tracking-wide text-muted">{title}</h4>
       <div className="max-h-56 overflow-auto rounded-xl border border-line">
         <table className="w-full text-xs">
           <thead className="sticky top-0 bg-sunken"><tr><th className="px-2 py-1 text-left">Value</th><th className="px-2 py-1 text-right">Lines</th><th className="px-2 py-1 text-right">Share</th><th className="px-2 py-1 text-left">Last</th><th className="px-2 py-1" /></tr></thead>
@@ -51,7 +51,7 @@ function KindTable({ title, rows, list, onList, never }: { title: string; rows: 
               const grey = !!never?.has(r.Code);
               return (
                 <tr key={r.Code} className={cx('border-t border-line/60', grey && 'text-faint')}>
-                  <td className="px-2 py-1"><span className="font-mono font-bold">{r.Code}</span> {r.Txt}{grey && <span className="ml-1 rounded bg-sunken px-1 text-[10px] font-bold uppercase" title="A rule marks this document type as never counted for the selling price">never counted</span>}</td>
+                  <td className="px-2 py-1"><span className="font-mono font-semibold">{r.Code}</span> {r.Txt}{grey && <span className="ml-1 rounded bg-sunken px-1 text-[10px] font-semibold" title="A rule marks this document type as never counted for the selling price">never counted</span>}</td>
                   <td className="num px-2 py-1 text-right">{r.NLines}</td>
                   <td className="num px-2 py-1 text-right">{r.SharePct ? `${Number(r.SharePct).toFixed(1)} %` : 'n/a'}</td>
                   <td className="px-2 py-1 whitespace-nowrap">{r.LastDate ? fmtDate(r.LastDate) : 'n/a'}</td>
@@ -110,7 +110,7 @@ export function SalesFiltersEditor(p: SalesFiltersEditorProps) {
       {p.email && <PresetsBar email={p.email} materials={p.materials} value={value} onApplyPreset={p.onApplyPreset} />}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div>
-          <div className="mb-1 flex items-center gap-2"><h4 className="text-xs font-bold uppercase tracking-wide text-muted">Sales organisations and channels</h4>
+          <div className="mb-1 flex items-center gap-2"><h4 className="text-xs font-semibold tracking-wide text-muted">Sales organisations and channels</h4>
             {p.onLoadAreas && <Button size="sm" onClick={p.onLoadAreas} disabled={!p.canLoadAreas || p.areasLoading}>{p.areasLoading ? <Spinner className="h-3.5 w-3.5" /> : null} Load sales areas</Button>}
           </div>
           {p.areasError && <p role="alert" className="text-xs text-bad">{p.areasError}</p>}
@@ -122,7 +122,7 @@ export function SalesFiltersEditor(p: SalesFiltersEditorProps) {
                   {p.areas.map((a) => (
                     <tr key={areaId(a)} className="border-t border-line/60">
                       <td className="px-2 py-1"><input type="checkbox" checked={selected.includes(areaId(a))} onChange={() => toggleArea(areaId(a))} aria-label={`${a.Vkorg} ${a.OrgTxt}, channel ${a.Vtweg} ${a.ChnTxt}`} /></td>
-                      <td className="px-2 py-1"><span className="font-mono font-bold">{a.Vkorg}</span> {a.OrgTxt}</td>
+                      <td className="px-2 py-1"><span className="font-mono font-semibold">{a.Vkorg}</span> {a.OrgTxt}</td>
                       <td className="px-2 py-1"><span className="font-mono">{a.Vtweg}</span> {a.ChnTxt}</td><td className="px-2 py-1">{a.Curr || 'n/a'}</td>
                       <td className="num px-2 py-1 text-right">{a.NOrders}</td><td className="px-2 py-1 whitespace-nowrap">{a.LastDate ? fmtDate(a.LastDate) : 'n/a'}</td>
                     </tr>
@@ -147,7 +147,7 @@ export function SalesFiltersEditor(p: SalesFiltersEditorProps) {
       </div>
 
       <div>
-        <div className="mb-1 flex items-center gap-2"><h4 className="text-xs font-bold uppercase tracking-wide text-muted">Which orders count</h4>
+        <div className="mb-1 flex items-center gap-2"><h4 className="text-xs font-semibold tracking-wide text-muted">Which orders count</h4>
           {p.onLoadFilters && <Button size="sm" onClick={p.onLoadFilters} disabled={!p.canLoadFilters || p.filterLoading}>{p.filterLoading ? <Spinner className="h-3.5 w-3.5" /> : null} Load filter lists</Button>}
           <span className="text-xs text-faint">Any = not filtered · Only = just this value · Not = leave this value out</span>
         </div>

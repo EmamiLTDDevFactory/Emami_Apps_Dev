@@ -1,5 +1,26 @@
 # Samadhan v7 — Progress
 
+## 2026-12-01 — centralised service desk (migrations 7.15-open-set, 7.16-intake)
+- Scale: open working set (isOpen / isActive by triggers, covering partial indexes, REINDEX CONCURRENTLY after commit
+  via the new `afterCommit` hook in db/migrate.js), history counter `tickets_hist_gen`, capped list totals, one-pass
+  Breakdown, leaderboard from small aggregates, SLA check only for tickets with something to do, escalation only for
+  tickets that can climb. Benchmark on 3 lakh tickets (local, scratchpad bench/): see the session summary.
+- Intake: `lib/classifier.js` (TF-IDF k-NN on confirmed tickets), `lib/intake.js` (applied in createTicket before
+  severity / routing / SLA / acknowledgement), `GET /tickets/suggest`, Item level, categorySource / categoryConfidence.
+- UI: top navigation (`components/AppShell.tsx`), "+ New" by record type, simplified New ticket, Item in TicketFields.
+- Self-service: `routes/self.js` (mounted before requireAccess), `components/SelfService.tsx`, role Requester.
+- Training data: `deploy/demo/extract-infra-training.js` + `load-infra-training.js` (run.sh load-/remove-infra-training).
+- **Shared files** (Samadhan lines only): `backend/server.js` VALID_ROLES_BY_APP.samadhan + 'Requester';
+  `hub-next/src/components/admin/adminShared.tsx` samadhan roles + 'Requester'.
+
+## 2026-11-30 — database load for 1000+ users (migration 7.14-perf)
+- Measured on dev: Samadhan did ~9x the buffer traffic of every other Devhubfactory schema combined (correlated
+  sub-queries, per-request writes, per-ticket lookups). Fixed in two commits: Overview backlog in one pass, watching /
+  own scope via IN, last-seen write every 2 min, escalation contacts once per run; then a shared read cache per data
+  scope (`lib/sharedCache.js`, change counter `tickets_gen` from 7.14-perf) for dashboard, overview, breakdown and view
+  counts, a one-pass dashboard, 5 time-window indexes and earlier autovacuum on busy tables. Dashboard polls `?poll=1`.
+- Shared files: none changed (Samadhan-owned paths only).
+
 ## 2026-11-26 — ITSM support model (migration 7.11-itsm)
 - Branch `feature/samadhan-itsm`. Support model, escalation matrix, vendor scorecard, ticket migration templates, asset master. Details: `ITSM-NOTES.md`.
 - Shared files: none changed (Samadhan-owned paths only).
@@ -210,4 +231,5 @@ Phase 1: full gate green (run 5, 2026-11-06) — `TEST-REPORT.md`.
 - `backend/.env.example`: 13 new lines, `SAMADHAN_*` names with empty values.
 - `hub-next/src/data/mockData.ts`: `setu: '/apps/setu'` → `setu: '/apps/samadhan'` (tile id unchanged).
 - `hub-next/src/components/admin/adminShared.tsx`: role list also for app id `samadhan`.
+- `backend/server.js` (2026-12-02, VAPT): 4 lines inside the Samadhan mount block - `app.use('/api/samadhan', samadhan.errorHandler)` and the same for the transport path, so a malformed / oversized JSON body on a Samadhan path gets a short JSON error instead of the Express stack page. Other apps' paths are not touched.
 - Not changed (needs your OK at the app-id switch): `embedded-apps/access-tracker/src/lib/apps.ts`.

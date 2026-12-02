@@ -72,10 +72,22 @@ Check that the apps still work on dev, for example `curl -sI https://audit-capa-
      - pattern: '**/*'
        headers:
          - key: Content-Security-Policy-Report-Only
-           value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://audit-capa-api.emamiapps.in https://login.microsoftonline.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+           value: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' https://audit-capa-api.emamiapps.in https://login.microsoftonline.com; frame-src 'self' blob: https://audit-capa-api.emamiapps.in; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+         - key: Strict-Transport-Security
+           value: 'max-age=31536000; includeSubDomains'
+         - key: X-Content-Type-Options
+           value: 'nosniff'
+         - key: Referrer-Policy
+           value: 'strict-origin-when-cross-origin'
    ```
 
 2. Then switch the key to `Content-Security-Policy`.
+
+Notes (2026-12-02):
+- Samadhan's pages already carry the same policy as a `<meta>` tag, and they no longer load Google Fonts.
+- The header is still needed: only a header can set `frame-ancestors` (clickjacking), and VAPT scanners check headers.
+- `'unsafe-inline'` scripts are required by Next.js static exports, which inline their page data.
+- The Microsoft login origin is for the hub's sign-in page.
 
 This matters because the hub session token is kept in `localStorage`, which every app on the same site shares: an injected script in any one app could read it. A CSP that only allows the site's own scripts blocks that.
 
@@ -88,6 +100,7 @@ This matters because the hub session token is kept in `localStorage`, which ever
 | `app.use(require('helmet')({ contentSecurityPolicy: false }))` | Standard headers on API responses. The CSP stays at Amplify (above). |
 | Lower `express.json({ limit: '6mb' })` to about 1 MB, raising it only on the routes that take uploads | Smaller payloads for routes that don't need them. |
 | If the limit is lowered: keep 6 MB on `POST /api/samadhan/admin/migration/:kind/import` | The ticket migration sends the checked sheet (up to 5,000 rows) in one request; the page refuses files over 5.5 MB. |
+| Set `NODE_ENV=production` for the pm2 process | Express then never shows its HTML error page with a stack trace (VAPT finding for every app). Samadhan's own paths already answer JSON errors. |
 
 Samadhan does not depend on any of these, so they can go in at any time.
 

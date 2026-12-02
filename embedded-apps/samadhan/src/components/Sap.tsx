@@ -171,7 +171,7 @@ export function ExternalRefsCard({ ticketId, refs, reload }: { ticketId: number;
   };
   const manage = can('externalRef.manage');
   return (
-    <Card title="External references" sub="SAP for Me cases, vendor and partner tickets" actions={manage && !adding && <Button size="sm" onClick={() => setAdding(true)}><Plus size={13} /> Add</Button>}>
+    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5">External references</span>} sub="SAP for Me cases, vendor and partner tickets" actions={manage && !adding && <Button size="sm" onClick={() => setAdding(true)}><Plus size={13} /> Add</Button>}>
       <div className="space-y-2" data-testid="external-refs">
         {error && <Notice onClose={() => setError('')}>{error}</Notice>}
         {refs.length === 0 && !adding && <p className="text-2xs text-muted">None yet. Add the SAP case or vendor ticket number when the issue goes outside.</p>}

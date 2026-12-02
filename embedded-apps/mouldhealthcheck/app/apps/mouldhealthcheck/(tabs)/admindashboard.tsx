@@ -1110,7 +1110,8 @@ const printMaterials = (materials: any[], title: string) => {
     return;
   }
   const headers = ["Status", ...MATERIAL_COLUMNS.map((c) => c.label)];
-  const escapeHtml = (v: any) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const escapeHtml = (v: any) =>
+    String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const rowsHtml = materials
     .map((m) => {
       const cells = [m.status === "Running Asset" ? "Running" : "NPA", ...MATERIAL_COLUMNS.map((c) => c.get(m) || "—")];
@@ -1125,7 +1126,7 @@ const printMaterials = (materials: any[], title: string) => {
     th { background: #f3f4f6; text-transform: uppercase; font-size: 9px; }
   </style></head><body>
     <h1>${escapeHtml(title)}</h1>
-    <table><thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rowsHtml}</tbody></table>
+    <table><thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead><tbody>${rowsHtml}</tbody></table>
   </body></html>`;
   const win = window.open("", "_blank");
   if (!win) return;

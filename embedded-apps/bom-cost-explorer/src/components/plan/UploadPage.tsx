@@ -116,8 +116,8 @@ export default function UploadPage() {
   return (
     <PlanFrame active="upload">
       <div className="flex items-center gap-3">
-        <Link href="/plan/" className="inline-flex items-center gap-1 text-xs font-bold text-accent hover:underline"><ArrowLeft size={13} /> Plans</Link>
-        <h2 className="text-lg font-extrabold">Upload production plan</h2>
+        <Link href="/plan/" className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"><ArrowLeft size={13} /> Plans</Link>
+        <h2 className="text-lg font-semibold">Upload production plan</h2>
       </div>
       <RoleNote ws={{ canWrite, role }} />
 
@@ -149,7 +149,7 @@ export default function UploadPage() {
         <Card title="2 · Check and save">
           <div className="flex flex-wrap items-end gap-4">
             <div className="w-64">
-              <p className="mb-1 text-xs font-bold text-muted">Update mode</p>
+              <p className="mb-1 text-xs font-semibold text-muted">Update mode</p>
               <Segmented<'M' | 'R'> label="Update mode" value={mode} onChange={(v) => { setMode(v); setRuns({}); setPhase('idle'); }} options={[{ value: 'M', label: 'Merge', hint: 'Add or change these rows; other rows of the plan stay' }, { value: 'R', label: 'Replace', hint: 'Delete every row of the plan, then save these' }]} />
             </div>
             <Button variant="secondary" disabled={!canWrite || busy} onClick={() => void run(true)} title="Dryrun: SAP checks the rows, nothing is saved">
@@ -177,7 +177,7 @@ export default function UploadPage() {
                   {phase === 'saved' && r?.result?.Status === 'S' && (
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                       {[...new Set(list.map((x) => x.werks.toUpperCase()))].sort().map((w) => (
-                        <Link key={w} href={planHref(plan, [w])} className="text-xs font-bold text-accent hover:underline">Open {w} →</Link>
+                        <Link key={w} href={planHref(plan, [w])} className="text-xs font-semibold text-accent hover:underline">Open {w} →</Link>
                       ))}
                     </div>
                   )}

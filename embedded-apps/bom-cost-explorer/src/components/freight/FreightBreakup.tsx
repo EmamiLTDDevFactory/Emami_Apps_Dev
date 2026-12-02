@@ -17,7 +17,7 @@ import { fmtNum, fmtQty, fmtRate } from '@/lib/format';
 import { componentFreightInr, componentFreightLoc, type FreightTagged } from '@/lib/cost/freightIncluded';
 import { sourceLabel } from '@/lib/rates/sourceLabel';
 
-const th = 'px-3 py-2 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-3 py-2 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-3 py-2 align-top';
 const tdN = `${td} num text-right whitespace-nowrap`;
@@ -41,7 +41,7 @@ export function FreightBreakupPanel({ line, run, enabled = true, compactTitle = 
       {!compactTitle && (
         <div className="pr-8">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-base font-bold">{line.Idnrk}</span>
+            <span className="font-mono text-base font-semibold">{line.Idnrk}</span>
             <span className="text-base font-semibold">{line.Maktx}</span>
             <span className="text-muted">- plant {werks}</span>
             {line.FrtSrc && <Pill tone={line.FrtSrc === 'ACTUAL' ? 'good' : 'neutral'} title="Freight source the costing used">{line.FrtSrc}</Pill>}
@@ -54,9 +54,9 @@ export function FreightBreakupPanel({ line, run, enabled = true, compactTitle = 
       {(line as FreightTagged).FrtIncluded && <p className="rounded-lg border border-line bg-sunken/40 px-3 py-2 text-xs text-muted">This line is priced on {sourceLabel(line.SelSource)}, which already includes freight: the freight below is shown for information and is not added to the cost.</p>}
       {line.FrtSrc && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2"><div className="text-2xs font-semibold uppercase tracking-wide text-muted">Freight / pc on the cost line</div><div className="num text-lg font-bold">{fmtRate(String(componentFreightLoc(line)))} <span className="text-xs font-normal text-muted">{line.LocCurr}</span></div></div>
-          <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2"><div className="text-2xs font-semibold uppercase tracking-wide text-muted">Freight / pc INR</div><div className="num text-lg font-bold">{fmtRate(String(componentFreightInr(line)))}</div></div>
-          {st.status === 'ready' && all.length > 0 && <div className="col-span-2 rounded-xl border border-line bg-sunken/40 px-3 py-2 sm:col-span-1"><div className="text-2xs font-semibold uppercase tracking-wide text-muted">Break-up total / pc</div><div className="num text-lg font-bold">{fmtRate(totals.pcLoc)} <span className="text-xs font-normal text-muted">{rows.find((r) => r.Localcurrency)?.Localcurrency}</span></div></div>}
+          <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2"><div className="text-2xs font-semibold tracking-wide text-muted">Freight / pc on the cost line</div><div className="num text-lg font-semibold">{fmtRate(String(componentFreightLoc(line)))} <span className="text-xs font-normal text-muted">{line.LocCurr}</span></div></div>
+          <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2"><div className="text-2xs font-semibold tracking-wide text-muted">Freight / pc INR</div><div className="num text-lg font-semibold">{fmtRate(String(componentFreightInr(line)))}</div></div>
+          {st.status === 'ready' && all.length > 0 && <div className="col-span-2 rounded-xl border border-line bg-sunken/40 px-3 py-2 sm:col-span-1"><div className="text-2xs font-semibold tracking-wide text-muted">Break-up total / pc</div><div className="num text-lg font-semibold">{fmtRate(totals.pcLoc)} <span className="text-xs font-normal text-muted">{rows.find((r) => r.Localcurrency)?.Localcurrency}</span></div></div>}
         </div>
       )}
 
@@ -96,7 +96,7 @@ export function FreightBreakupPanel({ line, run, enabled = true, compactTitle = 
                 {lines.map((l, i) => {
                   const isUsed = usedSet.has(l.row) && !l.zero && !l.excluded;
                   return (
-                    <tr key={i} className={cx('border-t border-line/60', isUsed ? 'font-bold' : 'text-faint')} title={l.excluded ? `${BVAT_NOTE} (not summed)` : undefined}>
+                    <tr key={i} className={cx('border-t border-line/60', isUsed ? 'font-semibold' : 'text-faint')} title={l.excluded ? `${BVAT_NOTE} (not summed)` : undefined}>
                       <td className={td}><span className="font-mono">{l.row.Conditiontype || '—'}</span>{l.row.UsedSrc && <span className="ml-1 text-2xs font-normal text-faint">{l.row.UsedSrc}</span>}</td>
                       <td className={tdN}>{fmtQty(l.qty)} <span className="text-2xs font-normal text-faint">{l.row.Matuom || l.row.Baseunit}</span></td>
                       <td className={tdN}>{fmtNum(l.amount, 2, l.row.Currency)} <span className="text-2xs font-normal text-faint">{l.row.Currency}</span></td>
@@ -108,7 +108,7 @@ export function FreightBreakupPanel({ line, run, enabled = true, compactTitle = 
                   );
                 })}
                 {lines.length > 1 && (
-                  <tr className="border-t-2 border-line bg-sunken/60 font-bold">
+                  <tr className="border-t-2 border-line bg-sunken/60 font-semibold">
                     <td className={td}>Total</td>
                     <td className={tdN}>{fmtQty(totals.qty)}</td>
                     <td className={tdN}>{fmtNum(totals.amount, 2)}</td>

@@ -3,7 +3,10 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChangeLog, Detail, STATUS_CLS, dashChangeItems, dashChanges, dashDetail, fmtAge, fmtDur, fmtTs, levelLabel } from '@/lib/admin/dashApi';
+import { CrsRequest, PhRequest, fetchCrsRequest, fetchRequest } from '@/lib/phApi';
+import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../../ui';
+import AttachmentPreview from '../../setup/AttachmentPreview';
 import { IconCheck, IconClock, IconRefresh, IconX } from '../../icons';
 
 const PHASE_TEXT: Record<string, string> = { done: 'done', pending: 'waiting now', rejected: 'rejected', todo: 'not reached' };
@@ -16,6 +19,8 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
   const [err, setErr] = useState('');
   const [tab, setTab] = useState<'steps' | 'log'>('steps');
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [ph, setPh] = useState<PhRequest | null>(null);
+  const [crs, setCrs] = useState<CrsRequest | null>(null);
 
   const load = useCallback(() => {
     setState('loading');
@@ -23,6 +28,11 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
   }, [transId]);
   useEffect(() => { load(); setTab('steps'); }, [load]);
   useEffect(() => { closeRef.current?.focus(); }, []);
+  useEffect(() => {
+    setPh(null); setCrs(null);
+    if (d?.request.appId === 'CR') fetchCrsRequest(transId).then(setCrs).catch(() => setCrs(null));
+    if (d?.request.appId === 'PH') fetchRequest(transId).then(setPh).catch(() => setPh(null));
+  }, [d, transId]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', k);
@@ -56,6 +66,12 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
                 <div><dt>Plant</dt><dd>{r.plant || '—'}</dd></div>
                 <div><dt>Duplicate flag</dt><dd>{r.duplicate ? 'Yes' : 'No'}</dd></div>
               </dl>
+
+              {r.appId === 'CR' && crs && <CrsFilled crs={crs} />}
+              {r.appId === 'PH' && ph && ph.scheme && <PhStructure ph={ph} />}
+              {r.appId === 'PH' && ph && !ph.scheme && (
+                <PhFilled ph={ph} />
+              )}
 
               {r.flags.length > 0 && (
                 <div className="alert alert-warn" role="note">
@@ -201,5 +217,87 @@ function ChangeLogPanel({ transId }: { transId: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+
+const phRows = (ph: PhRequest) => [[ph.banner, ph.bannerDesc], [ph.brand, ph.brandDesc], [ph.product, ph.productDesc], [ph.sku, ph.skuDesc], [ph.variant, ph.variantDesc], [ph.scheme, ph.schemeDesc]];
+
+/** Created hierarchy, laid out like T179: path, level no., description */
+function PhStructure({ ph }: { ph: PhRequest }) {
+  const rows = phRows(ph);
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <caption className="muted" style={{ textAlign: 'left' }}>Filled by the user</caption>
+        <thead><tr><th>Product hierarchy</th><th>Level no.</th><th>Prod. desp.</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <td className="mono">{rows.slice(0, i + 1).map((x) => x[0]).join('')}</td>
+              <td>{String(i + 1).padStart(2, '0')}</td>
+              <td>{r[1]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Before final approval the codes are not generated yet: levels with what was typed */
+function PhFilled({ ph }: { ph: PhRequest }) {
+  const rows = phRows(ph);
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <caption className="muted" style={{ textAlign: 'left' }}>Filled by the user (codes are generated at final approval)</caption>
+        <thead><tr><th>Level</th><th>Code</th><th>Description</th></tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i}><td>{PH_LEVELS[i]}</td><td className="mono">{r[0] || '—'}</td><td>{r[1] || '—'}</td></tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** File type label of a mime type (SAP keeps the name and type only, so this is a type card, not a content preview) */
+export const mimeLabel = (m: string): string => {
+  const t = (m || '').toLowerCase();
+  if (t.includes('pdf')) return 'PDF';
+  if (t.startsWith('image/')) return 'Image';
+  if (t.includes('sheet') || t.includes('excel') || t.includes('csv')) return 'Spreadsheet';
+  if (t.includes('word') || t.includes('document')) return 'Document';
+  if (t.includes('presentation') || t.includes('powerpoint')) return 'Presentation';
+  if (t.startsWith('text/')) return 'Text';
+  return 'File';
+};
+
+/** CRS request as created: only the levels that were filled, who raised it and when, the attached document (name and mime type only) */
+function CrsFilled({ crs }: { crs: CrsRequest }) {
+  const day = (v: string) => (/^\d{8}$/.test(v) ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}` : v);
+  const levels = ([['CRS product', crs.crsProd, crs.crsProdDesc], ['CRS group', crs.prdGrp, crs.prdGrpDesc], ['CRS SKU group', crs.skuGrp, crs.skuGrpDesc]] as [string, string, string][])
+    .filter(([, c, d]) => c || d);
+  return (
+    <>
+      <h4 className="dd-sub">Created details</h4>
+      <dl className="kv">
+        {levels.map(([n, c, d]) => (
+          <div key={n}><dt>{n}</dt><dd>{c ? <span className="mono">{c}</span> : <span className="muted">code after approval</span>}{d ? <> · {d}</> : null}</dd></div>
+        ))}
+        <div><dt>Raised by</dt><dd>{crs.initiator}{crs.createdOn ? ` · ${day(crs.createdOn)}${crs.createdAt ? ` ${crs.createdAt.slice(0, 2)}:${crs.createdAt.slice(2, 4)}` : ''}` : ''}</dd></div>
+        <div><dt>Business vertical</dt><dd>{crs.busVert || '—'}</dd></div>
+        <div><dt>SKU size</dt><dd>{crs.skuSize && Number(crs.skuSize) > 0 ? `${Number(crs.skuSize)} ${crs.unit}` : '—'}</dd></div>
+        <div><dt>Comments</dt><dd>{crs.comments || '—'}</dd></div>
+      </dl>
+      <h4 className="dd-sub">Attachment</h4>
+      {crs.flName ? (
+        <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12 }}>
+          <span aria-hidden style={{ display: 'grid', placeItems: 'center', width: 44, height: 52, borderRadius: 6, border: '1px solid currentColor', fontWeight: 700, fontSize: 11 }}>
+            {mimeLabel(crs.flType)}
+          </span>
+          <span><strong>{crs.flName}</strong><br /><small className="muted">{crs.flType} · file stored in SAP AL11 (/sftproot/CRS_GRP)</small></span>
+        </div>
+      ) : <p className="muted">None</p>}
+      {crs.flName && <AttachmentPreview transId={crs.transactionId} name={crs.flName} type={crs.flType} />}
+    </>
   );
 }

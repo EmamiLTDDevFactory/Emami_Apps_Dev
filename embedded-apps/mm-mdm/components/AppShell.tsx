@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { FormEvent, ReactNode, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { CRS_PATH, CRS_TCODE, DOMAINS, SETUP_PATH, SETUP_TCODE, resolveTcode } from '@/lib/tcodes';
-import { DOMAIN_ICONS, IconChart, IconClock, IconHome, IconLayers, IconMenu, IconTree } from './icons';
+import { DOMAIN_ICONS, IconChart, IconCheck, IconClock, IconGrid, IconHome, IconLayers, IconMenu, IconTree } from './icons';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
@@ -13,8 +13,16 @@ const ADMIN_LINKS = [
   { href: '/admin/dashboard', label: 'Tracking Details', tcode: 'MDM_DB', Icon: IconChart },
   { href: '/admin/worklist', label: 'Work Inbox', tcode: 'UWL', Icon: IconClock },
   { href: '/admin/workflow', label: 'Workflow maintenance', tcode: 'ROLE_MAIN', Icon: IconLayers },
-  { href: '/admin/rules', label: 'Rules maintenance', tcode: 'MDM_CONFIG', Icon: IconTree },
-];
+  // the master maintenance screens sit behind ONE side-pane entry (tiles page); their own routes only name the page in the top bar
+  { href: '/admin/maintenance', label: 'Master maintenance', tcode: 'MDM_MAINT', Icon: IconGrid },
+  { href: '/admin/rules', label: 'Rules maintenance', tcode: 'MDM_CONFIG', Icon: IconTree, maint: true },
+  { href: '/admin/ph-masters', label: 'Hierarchy masters', tcode: 'MDM_PHM', Icon: IconCheck, maint: true },
+  { href: '/admin/div-vertical', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid, maint: true },
+  { href: '/admin/vert-sorg', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid, maint: true },
+  { href: '/admin/vsorg-dc', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid, maint: true },
+  { href: '/admin/desc-rules', label: 'Description rule', tcode: 'MDM_DESCR', Icon: IconTree, maint: true },
+] as { href: string; label: string; tcode: string; Icon: typeof IconGrid; maint?: boolean }[];
+const isMaintPath = (p: string) => ADMIN_LINKS.some((a) => a.maint && p.startsWith(a.href));
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -41,6 +49,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const domainHit = DOMAINS.find((d) => pathname.startsWith(`/master/${d.id}`));
   const pageTitle = adminHit ? adminHit.label : pathname.startsWith(CRS_PATH) ? 'CRS Product Grouping' : pathname.startsWith(SETUP_PATH) ? 'Product Hierarchy' : domainHit ? domainHit.label : 'Master Data';
   const pageSub = adminHit ? `Administration · ${adminHit.tcode}` : pathname.startsWith(CRS_PATH) ? CRS_TCODE : pathname.startsWith(SETUP_PATH) ? SETUP_TCODE : domainHit ? domainHit.tcode : 'Governance portal';
+  const PageIcon = adminHit ? adminHit.Icon : pathname.startsWith(CRS_PATH) ? IconGrid : pathname.startsWith(SETUP_PATH) ? IconTree : domainHit ? (DOMAIN_ICONS[domainHit.id] ?? IconHome) : IconHome;
   const initials = user.name.split(' ').filter(Boolean).map((p) => p[0]).join('').slice(0, 3) || '?';
   const role = sessionState === 'loading' ? 'Signing in…' : sessionState === 'error' ? 'Not connected' : user.department || user.roles.join(', ') || 'Signed in';
 
@@ -92,8 +101,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
             );
           })}
           <div className="nav-group">Administration</div>
-          {ADMIN_LINKS.map((a) => (
-            <Link key={a.href} href={a.href} className={`nav-item ${pathname.startsWith(a.href) ? 'active' : ''}`} onClick={() => setNavOpen(false)}>
+          {ADMIN_LINKS.filter((a) => !a.maint).map((a) => (
+            <Link key={a.href} href={a.href} className={`nav-item ${pathname.startsWith(a.href) || (a.href === '/admin/maintenance' && isMaintPath(pathname)) ? 'active' : ''}`} onClick={() => setNavOpen(false)}>
               <span className="nav-icon"><a.Icon /></span>
               <span className="nav-label">{a.label}</span>
               <span className="nav-tcode">{a.tcode}</span>
@@ -118,6 +127,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <div aria-hidden className="banner-line" />
           <div className="banner">
             <button className="nav-toggle" onClick={() => setNavOpen((o) => !o)} aria-label="Toggle navigation" aria-expanded={navOpen}><IconMenu /></button>
+            <span className="banner-icon" aria-hidden><PageIcon size={20} /></span>
             <div className="banner-title">
               <h1>{pageTitle}</h1>
               <p>{pageSub}</p>
@@ -141,7 +151,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="main">{children}</main>
+        <main className="main">
+          {isMaintPath(pathname) && <p style={{ margin: '0 0 10px' }}><Link href="/admin/maintenance" className="btn btn-ghost btn-sm">← Master maintenance</Link></p>}
+          {children}
+        </main>
 
         <footer className={`statusbar ${message ? `status-${message.type}` : sessionState === 'error' ? 'status-error' : ''}`} role="status" aria-live="polite">
           {message ? (

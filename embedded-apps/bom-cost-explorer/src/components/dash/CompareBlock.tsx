@@ -55,22 +55,22 @@ export default function CompareBlock({ matnr, data, defaultPlant }: { matnr: str
 
   return (
     <div className="flex flex-col gap-2">
-      <h4 className="text-xs font-extrabold uppercase tracking-wide text-muted">Component comparison: actual vs budget vs {label} rate</h4>
+      <h4 className="text-xs font-semibold tracking-wide text-muted">Component comparison: actual vs budget vs {label} rate</h4>
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-panel p-3 shadow-card">
         {groups.length > 1 && (
-          <label className="text-xs font-bold">Budget valuation type
+          <label className="text-xs font-semibold">Budget valuation type
             <select className={cx(inputCls, 'mt-1 block w-36')} value={bwtar} onChange={(e) => setBwtar(e.target.value)}>
               {groups.map((g) => <option key={g.bwtar || '-'} value={g.bwtar}>{g.bwtar || '(blank)'}{g.flag === 'NBC' ? ' - NBC' : ''}</option>)}
             </select>
           </label>
         )}
-        <label className="text-xs font-bold">Rate type
+        <label className="text-xs font-semibold">Rate type
           <select className={cx(inputCls, 'mt-1 block w-44')} value={type} onChange={(e) => setType(e.target.value as RateType)}>
             {COGM_RATE_TYPES.map((t) => <option key={t} value={t}>{COGM_RATE_LABEL(t)}</option>)}
           </select>
         </label>
-        <label className="text-xs font-bold">Costing plant
-          <input className={cx(inputCls, 'mt-1 block w-24 uppercase')} maxLength={4} value={plant} onChange={(e) => setPlant(e.target.value)} placeholder="UN13" />
+        <label className="text-xs font-semibold">Costing plant
+          <input className={cx(inputCls, 'mt-1 block w-24')} maxLength={4} value={plant} onChange={(e) => setPlant(e.target.value)} placeholder="UN13" />
         </label>
         <Button onClick={load} disabled={busy}>{busy ? 'Costing…' : shownRate ? 'Refresh rate cost' : 'Cost at rate type'}</Button>
         {busy && <Spinner className="h-4 w-4" />}
@@ -116,7 +116,7 @@ function Row({ r, hasRate }: { r: CmpRow; hasRate: boolean }) {
   const note = r.budCost === null ? 'not in budget' : r.actCost === null ? 'not consumed' : '';
   return (
     <tr className="border-t border-line/60">
-      <td className="px-2.5 py-1.5 text-left text-xs"><span className="font-bold">{r.key}</span> <span className="text-muted" title={r.maktx}>{r.maktx}</span>{note && <span className="ml-1 rounded-full bg-warn/15 px-1.5 py-0.5 text-2xs font-bold text-warn">{note}</span>}</td>
+      <td className="px-2.5 py-1.5 text-left text-xs"><span className="font-semibold">{r.key}</span> <span className="text-muted" title={r.maktx}>{r.maktx}</span>{note && <span className="ml-1 rounded-full bg-warn/15 px-1.5 py-0.5 text-2xs font-semibold text-warn">{note}</span>}</td>
       <td className={tdCls}>{num(r.actQty, 5)}</td><td className={tdCls}>{num(r.actCost)}</td>
       <td className={tdCls}>{num(r.budQty, 5)}</td><td className={tdCls}>{num(r.budCost)}</td>
       <td className={tdCls}>{hasRate ? num(r.rateQty, 5) : '-'}</td><td className={tdCls}>{hasRate ? num(r.rate) : '-'}</td><td className={cx(tdCls, '!text-left')}>{hasRate && r.rateSrc ? <SourceBadge source={r.rateSrc} /> : hasRate && r.rateQty ? <span className="text-2xs font-semibold text-bad">NO RATE</span> : ''}</td><td className={tdCls}>{hasRate ? num(r.rateCost) : '-'}</td>
@@ -129,7 +129,7 @@ function Tot({ label, t, hasRate, bold }: { label: string; t: CmpTotals; hasRate
   const a = TONE[varTone(t.actVar, null)];
   const p = (v: Decimal) => (t.budget.gt(0) ? pc(v.div(t.budget).times(100)) : '');
   return (
-    <tr className={cx('border-t border-line bg-line/20', bold ? 'font-extrabold' : 'font-bold')}>
+    <tr className={cx('border-t border-line bg-line/20', bold ? 'font-semibold' : 'font-semibold')}>
       <td className="px-2.5 py-1.5 text-left text-xs">{label}</td>
       <td className={tdCls} /><td className={tdCls}>{num(t.actual)}</td><td className={tdCls} /><td className={tdCls}>{num(t.budget)}</td>
       <td className={tdCls} /><td className={tdCls} /><td className={tdCls} /><td className={tdCls}>{hasRate ? num(t.rate) : '-'}</td>

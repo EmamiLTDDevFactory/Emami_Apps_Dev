@@ -63,7 +63,7 @@ export default function SourcePriorityEditor({ value, onChange, compact = false 
             >
               <span className="w-3 text-faint" aria-hidden>⋮⋮</span>
               <input type="checkbox" checked={it.on} onChange={() => toggle(i)} aria-label={`Use ${sourceLabel(it.source)}`} className="h-3.5 w-3.5 accent-[rgb(var(--accent))]" />
-              <span className={cx('grid h-5 w-5 place-items-center rounded-full text-[10px] font-extrabold', it.on ? 'bg-accent/10 text-accent' : 'bg-sunken text-faint')}>{it.on ? n : '–'}</span>
+              <span className={cx('grid h-5 w-5 place-items-center rounded-full text-[10px] font-semibold', it.on ? 'bg-accent/10 text-accent' : 'bg-sunken text-faint')}>{it.on ? n : '–'}</span>
               <span className="h-2 w-2 rounded-sm" style={{ background: `var(--src-${it.source.toLowerCase()})` }} aria-hidden />
               <span className={cx('font-semibold', !it.on && 'line-through decoration-faint')}>{sourceLabel(it.source)}</span>
               <span className="ml-auto flex gap-0.5">

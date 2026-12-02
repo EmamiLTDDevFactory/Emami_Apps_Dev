@@ -1,0 +1,183 @@
+/*
+   Saved Distribution Planning plans and the SAP stock transport orders (STOs) made from them.
+   A planner saves the plan lines of the Raam Baan / Pinaka sheets (what is to be dispatched); the saved plan lists the POs that follow from it:
+   ONE PO per supplying plant -> receiving plant pair, with every planned material of that pair as an item (Unit -> Depot, MWH -> Depot and Depot -> Depot alike).
+   Nothing is posted to SAP until a user with plan.po asks for it: "Check" runs SAP's own validation without creating anything, "Create" posts the PO and keeps the PO number.
+   Own table emami_apps.tms_dp_plan. Routes (mounted under /api/me/smartruck-tms/planning/plans):
+     GET /            list           GET /:id            plan with lines and POs
+     POST /           save           POST /:id/sto       { keys?: [poKey], test?: bool }  check or create
+     DELETE /:id      only while no PO has been created
+     GET /:id/tracker where every PO is in the chain: PO -> mail -> indent -> truck -> OBD -> shipment -> invoice + e-way bill -> transit -> POD -> transporter invoice -> costing / SES -> goods receipt
+*/
+const express = require('express');
+
+class PlanError extends Error { constructor(m, status = 400) { super(m); this.status = status; } }
+const str = (v, n = 200) => String(v == null ? '' : v).trim().slice(0, n);
+const LEGS = { 1: 'Unit → depot / MWH', 2: 'MWH → depot', 3: 'Depot → depot' };
+const MAX_LINES = 20000;
+
+/** Plan lines -> clean lines (throws on bad input). */
+function cleanLines(lines) {
+    if (!Array.isArray(lines) || !lines.length) throw new PlanError('The plan has no lines to save.');
+    if (lines.length > MAX_LINES) throw new PlanError(`At most ${MAX_LINES} lines per plan.`);
+    return lines.map((l, i) => {
+        const material = str(l.material, 18).replace(/^0+(?=\d)/, ''), from = str(l.from, 4).toUpperCase(), to = str(l.to, 4).toUpperCase();
+        const pcs = Math.round(Number(l.pcs));
+        if (!/^[A-Za-z0-9]{1,18}$/.test(material)) throw new PlanError(`Line ${i + 1}: material code is not valid.`);
+        if (!/^[A-Z0-9]{2,4}$/.test(from) || !/^[A-Z0-9]{2,4}$/.test(to)) throw new PlanError(`Line ${i + 1}: from / to plant is not valid.`);
+        if (from === to) throw new PlanError(`Line ${i + 1}: from and to plant are the same (${from}).`);
+        if (!Number.isFinite(pcs) || pcs < 1 || pcs > 1e8) throw new PlanError(`Line ${i + 1}: quantity must be a whole number of pieces above zero.`);
+        const leg = [1, 2, 3].includes(Number(l.leg)) ? Number(l.leg) : 0;
+        return { material, desc: str(l.desc, 80), from, to, leg, pcs, cases: Math.round((Number(l.cases) || 0) * 100) / 100, truck: str(l.truck, 12), crit: !!l.crit };
+    });
+}
+
+/** Lines -> POs: one per from -> to pair, materials merged and sorted. ref = TT<planId>-<n> (SAP keeps it in the PO's "your reference", 12 characters). */
+function buildPos(lines, planId) {
+    const g = new Map();
+    for (const l of lines) {
+        const k = `${l.from}>${l.to}`, e = g.get(k) || { key: k, from: l.from, to: l.to, legs: new Set(), items: new Map() };
+        e.legs.add(l.leg);
+        const it = e.items.get(l.material) || { matnr: l.material, desc: l.desc, qty: 0, cases: 0 };
+        it.qty += l.pcs; it.cases = Math.round((it.cases + l.cases) * 100) / 100; e.items.set(l.material, it); g.set(k, e);
+    }
+    return [...g.values()].sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to)).map((e, i) => ({
+        n: i + 1, key: e.key, ref: `TT${planId}-${i + 1}`, from: e.from, to: e.to, kind: [...e.legs].filter(Boolean).sort().map((x) => LEGS[x]).join(' + ') || 'Transfer',
+        items: [...e.items.values()].sort((a, b) => a.matnr.localeCompare(b.matnr)), status: 'Pending',
+    }));
+}
+
+const ewbOk = (i, nowMs) => !!i.ewbNo && !['C', 'X', 'R'].includes(String(i.ewbStatus || '').toUpperCase()) && !(i.ewbValid && Date.parse(`${i.ewbValid}T${String(i.ewbValidTime || '235959').replace(/(\d\d)(\d\d)(\d\d)/, '$1:$2:$3')}+05:30`) < nowMs);
+
+/** One PO -> its steps (pure; db = the Trip Trail state). Each step: { key, label, state: done | active | todo, detail }. The first step not done is the active one. */
+function trackerOf(po, planId, db, nowMs = Date.now()) {
+    const inds = (db.indents || []).filter((i) => i.poRef && i.poRef.planId === planId && i.poRef.poKey === po.key && i.status !== 'Cancelled');
+    const items = inds.flatMap((i) => (i.items || []).filter((it) => it.status !== 'Cancelled' && !it.replacedBy).map((it) => ({ i, it })));
+    const asked = items.reduce((a, x) => a + (x.it.vehicles || 0), 0), given = items.filter((x) => x.it.status === 'Submitted').reduce((a, x) => a + (x.it.units || []).length, 0);
+    const orders = new Set(items.map((x) => x.it.orderId).filter(Boolean));
+    const ships = (db.shipments || []).filter((s) => orders.has(s.orderId) && s.status !== 'Cancelled');
+    const sins = new Set(ships.map((s) => s.sin)), tinv = (db.invoices || []).filter((v) => sins.has(v.sin));
+    const invs = ships.flatMap((s) => s.invoices || []), withBill = invs.filter((i) => ewbOk(i, nowMs));
+    const obd = [...new Set(ships.flatMap((s) => (s.obd ? [s.obd.number] : (s.deliveries || []).map((d) => d.no))))].join(', ');
+    const shipNo = [...new Set(ships.map((s) => (s.sapShipment && s.sapShipment.number) || s.eccShipmentNo).filter(Boolean))].join(', ');
+    const st = ships.map((s) => s.sapStatus).filter(Boolean), bills = [...new Set(ships.map((s) => s.billing && s.billing.number).filter(Boolean))];
+    const steps = [
+        { key: 'po', label: 'STO PO in SAP', done: po.status === 'Created', detail: po.status === 'Created' ? `PO ${po.poNumber} (${po.docType || '?'}) ${po.from} → ${po.to}` : po.status === 'Failed' ? `Failed: ${po.message}` : 'Not created yet' },
+        { key: 'mail', label: 'Mail to supplying and receiving depot', done: !!(po.mail && po.mail.some((m) => m.sent || m.simulated)), detail: !po.mail ? 'After the PO is created' : po.mail.map((m) => `${m.role}${m.to ? ` ${m.to}` : ''}: ${m.sent ? 'sent' : m.simulated ? 'prepared (simulated, not sent)' : m.error || 'not sent'}`).join(' · ') },
+        { key: 'indent', label: 'Indent (truck placement) sent to transporters', done: inds.length > 0, detail: inds.length ? inds.map((i) => `${i.id} ${i.status}`).join(', ') : 'No indent raised for this PO yet' },
+        { key: 'truck', label: 'Truck allocated by the transporter', done: asked > 0 && given >= asked, detail: asked ? `${given} of ${asked} vehicle(s) given` : '—' },
+        { key: 'obd', label: 'OBD by the supplying depot', done: ships.length > 0 && ships.every((s) => (s.obd && s.obd.number) || (s.deliveries || []).length), detail: obd || 'Not created yet' },
+        { key: 'shipment', label: 'Shipment against the OBD', done: ships.length > 0 && ships.every((s) => (s.sapShipment && s.sapShipment.number) || s.eccShipmentNo), detail: shipNo || 'Not created yet' },
+        { key: 'invoice', label: 'Invoice and e-way bill on the vehicle', done: ships.length > 0 && ships.every((s) => (s.invoices || []).length && s.invoices.every((i) => ewbOk(i, nowMs))), detail: ships.length ? `${bills.length ? `Billing ${bills.join(', ')}. ` : ''}${invs.length} invoice(s) on the vehicle, ${withBill.length} with an active e-way bill` : '—' },
+        { key: 'transit', label: 'In transit (tracking)', done: ships.length > 0 && ships.every((s) => ['In Transit', 'At Delivery', 'Completed'].includes(s.status)), detail: ships.length ? ships.map((s) => `${s.vehicleNo} ${s.status}`).join(', ') : '—' },
+        { key: 'delivered', label: 'Delivered: LR receipt, POD, expenses', done: ships.length > 0 && ships.every((s) => s.receipt && s.pod), detail: ships.length ? `${ships.filter((s) => s.receipt).length}/${ships.length} received, ${ships.filter((s) => s.pod).length}/${ships.length} POD` : '—' },
+        { key: 'tinv', label: 'Transporter invoice against the POD', done: ships.length > 0 && ships.every((s) => tinv.some((v) => v.sin === s.sin && v.invoiceNo)), detail: tinv.length ? tinv.map((v) => `${v.invoiceNo || '—'} ${v.status}`).join(', ') : '—' },
+        { key: 'cost', label: 'Shipment costing and SES (POD attached)', done: st.length > 0 && ships.every((s) => s.sapStatus && s.sapStatus.cost && s.sapStatus.cost.entrySheet) || (ships.length > 0 && ships.every((s) => s.eccCost && s.eccCost.status)), detail: st.some((x) => x.cost) ? st.filter((x) => x.cost).map((x) => `cost ${x.cost.no}${x.cost.entrySheet ? `, SES ${x.cost.entrySheet}` : ', no SES yet'}`).join(' · ') : ships.some((s) => s.eccCost) ? ships.filter((s) => s.eccCost).map((s) => `${s.sin} ${s.eccCost.status}`).join(', ') : 'Not done yet (SAP makes the cost and the SES; press Refresh status)' },
+        { key: 'migo', label: 'Goods receipt (MIGO) at the receiving depot', done: st.some((x) => x.po && x.po.receivedAll), detail: st.some((x) => x.po) ? `Received ${st.map((x) => x.po && x.po.received).filter((x) => x != null).slice(-1)[0] ?? 0} of ${st.map((x) => x.po && x.po.ordered).filter((x) => x != null).slice(-1)[0] ?? 0} pcs` : 'Not read from SAP yet' },
+    ];
+    let active = false;
+    return steps.map((x) => { const state = x.done ? 'done' : !active ? (active = true, 'active') : 'todo'; return { key: x.key, label: x.label, state, detail: x.detail }; });
+}
+
+function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, now = () => new Date() }) {
+    let ready; const busy = new Set();
+    const init = () => ready || (ready = pool.query(`CREATE TABLE IF NOT EXISTS emami_apps.tms_dp_plan (id bigserial PRIMARY KEY, saved_at timestamptz NOT NULL DEFAULT now(), by_user text NOT NULL, plan_date text, name text, division text, lines jsonb NOT NULL, pos jsonb NOT NULL)`).catch((e) => { ready = undefined; throw e; }));
+    const need = (u, perm) => { if (!u.roles.includes('Admin') && !(u.perms && u.perms.has(perm))) throw new PlanError('Your role does not have permission to do this.', 403); };
+    const user = async (caller, perm) => { const u = await getUser(caller); need(u, perm); return u; };
+    const counts = (pos) => ({ pos: pos.length, created: pos.filter((p) => p.status === 'Created').length, failed: pos.filter((p) => p.status === 'Failed').length });
+    const load = async (id) => {
+        await init(); const n = Number(id); if (!Number.isInteger(n) || n < 1) throw new PlanError('Unknown plan.', 404);
+        const r = await pool.query('SELECT * FROM emami_apps.tms_dp_plan WHERE id = $1', [n]); if (!r.rows[0]) throw new PlanError('Unknown plan.', 404); return r.rows[0];
+    };
+    const view = (r, withLines) => ({ id: Number(r.id), savedAt: r.saved_at, by: r.by_user, planDate: r.plan_date, name: r.name, division: r.division, lineCount: r.lines.length, ...counts(r.pos), pos: r.pos, ...(withLines ? { lines: r.lines } : {}) });
+    // the saved plan and its PO outcome are kept in SAP too (ZTMS_TXN, entity DPPLAN); best effort, never blocks the user
+    const toSap = (r) => { if (!mirror) return; const pos = r.pos.map((p) => ({ n: p.n, ref: p.ref, from: p.from, to: p.to, kind: p.kind, status: p.status, poNumber: p.poNumber, items: p.items.length, qty: p.items.reduce((a, i) => a + i.qty, 0), message: p.message }));
+        Promise.resolve(mirror({ table: 'ZTMS_TXN', key: `DPPLAN|${r.id}`, row: { entity: 'DPPLAN', ekey: String(r.id), payload: JSON.stringify({ id: Number(r.id), savedAt: r.saved_at, by: r.by_user, planDate: r.plan_date, name: r.name, division: r.division, lines: r.lines.length, pos }) } })).catch((e) => console.error('[tms-plans] SAP copy:', e.message)); };
+
+    /** Mail to the supplying and the receiving depot for a created PO. Prepared and recorded, but sent only when TMS_PO_MAIL=on (and the mail gateway is set); otherwise it stays "prepared (simulated)". */
+    async function mailPo(po, plan) {
+        try {
+            const live = String(process.env.TMS_PO_MAIL || '').toLowerCase() === 'on' && typeof sendMail === 'function';
+            const emails = (plantEmails ? await plantEmails([po.from, po.to]).catch(() => ({})) : {}) || {};
+            const qty = po.items.reduce((a, i) => a + i.qty, 0);
+            const text = (role, other) => `STO ${po.poNumber} (${po.docType || ''}) has been created for dispatch planning #${plan.id}${plan.plan_date ? ` (${plan.plan_date})` : ''}.\n\nSupplying depot: ${po.from}\nReceiving depot: ${po.to}\nMaterials: ${po.items.length}, ${qty.toLocaleString('en-IN')} pieces\n\n${po.items.slice(0, 25).map((i) => `${i.matnr}  ${i.desc}  ${i.qty.toLocaleString('en-IN')} pcs`).join('\n')}${po.items.length > 25 ? `\n... and ${po.items.length - 25} more` : ''}\n\n${role === 'Supplying depot' ? `Please prepare the dispatch to ${other}; the truck request goes to the transporter next.` : `Goods are expected from ${other}; the receipt (MIGO) is done against the delivery.`}`;
+            po.mail = [];
+            for (const [role, code, other] of [['Supplying depot', po.from, po.to], ['Receiving depot', po.to, po.from]]) {
+                const to = String(emails[code] || '').trim().toLowerCase(), m = { role, plant: code, to, subject: `STO ${po.poNumber} ${po.from} → ${po.to}`, at: now().toISOString() };
+                if (!to) { po.mail.push({ ...m, sent: false, error: `No e-mail address for plant ${code}` }); continue; }
+                if (!live) { po.mail.push({ ...m, sent: false, simulated: true }); continue; }
+                const r = await sendMail({ to, subject: m.subject, text: text(role, other) }).catch((e) => ({ sent: false, error: e.message }));
+                po.mail.push({ ...m, sent: !!r.sent, ...(r.simulated ? { simulated: true } : {}), ...(r.error ? { error: r.error } : {}) });
+            }
+        } catch (e) { po.mail = [{ role: 'Mail', sent: false, error: e.message }]; }
+    }
+
+    const api = {
+        /** Internal (no caller): one PO of a saved plan, for the SAP steps of a trip (tmsTrips.js). */
+        async getPo(planId, poKey) { const r = await load(planId); return r.pos.find((p) => p.key === poKey) || null; },
+        async list(caller) {
+            await user(caller, 'plan.view'); await init();
+            const r = await pool.query('SELECT id, saved_at, by_user, plan_date, name, division, jsonb_array_length(lines) AS n, pos FROM emami_apps.tms_dp_plan ORDER BY id DESC LIMIT 100');
+            return { plans: r.rows.map((x) => ({ id: Number(x.id), savedAt: x.saved_at, by: x.by_user, planDate: x.plan_date, name: x.name, division: x.division, lineCount: x.n, ...counts(x.pos) })) };
+        },
+        async get(caller, id) { await user(caller, 'plan.view'); return view(await load(id), true); },
+        async save(caller, body) {
+            const u = await user(caller, 'plan.save'); await init();
+            const lines = cleanLines(body && body.lines);
+            const ins = await pool.query('INSERT INTO emami_apps.tms_dp_plan(by_user, plan_date, name, division, lines, pos) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [u.email, str(body.planDate, 10), str(body.name, 80), str(body.division, 8), JSON.stringify(lines), '[]']);
+            const id = ins.rows[0].id, pos = buildPos(lines, id);
+            if (pos.length > 600) { await pool.query('DELETE FROM emami_apps.tms_dp_plan WHERE id = $1', [id]); throw new PlanError('That plan makes more than 600 POs; split it by division or source.'); }
+            await pool.query('UPDATE emami_apps.tms_dp_plan SET pos = $2 WHERE id = $1', [id, JSON.stringify(pos)]);
+            const r = await load(id); toSap(r); return view(r, false);
+        },
+        async tracker(caller, id) {
+            await user(caller, 'plan.view'); const r = await load(id); const db = readDb ? await readDb() : {};
+            return { id: Number(r.id), pos: r.pos.map((p) => ({ key: p.key, from: p.from, to: p.to, poNumber: p.poNumber || '', docType: p.docType || '', steps: trackerOf(p, Number(r.id), db) })) };
+        },
+        async remove(caller, id) {
+            await user(caller, 'plan.save'); const r = await load(id);
+            if (r.pos.some((p) => p.status === 'Created')) throw new PlanError('POs were already created in SAP from this plan, so it cannot be deleted.', 409);
+            await pool.query('DELETE FROM emami_apps.tms_dp_plan WHERE id = $1', [r.id]); return { deleted: Number(r.id) };
+        },
+        /** Check (test = true: SAP validates, nothing is created) or create the selected POs (default: every PO not created yet), one after the other. */
+        async sto(caller, id, body = {}) {
+            const u = await user(caller, 'plan.po'); const r = await load(id);
+            const test = !!body.test, want = Array.isArray(body.keys) && body.keys.length ? new Set(body.keys.map(String)) : null;
+            const bk = `${r.id}`; if (busy.has(bk)) throw new PlanError('POs of this plan are being created right now.', 409);
+            busy.add(bk);
+            try {
+                const pos = r.pos; let did = 0;
+                for (const p of pos) {
+                    if (p.status === 'Created' || (want && !want.has(p.key))) continue;
+                    try {
+                        const out = await sapSto({ ref: p.ref, supplier: p.from, receiver: p.to, items: p.items.map((i) => ({ matnr: i.matnr, qty: i.qty })), test });
+                        if (test) { p.check = { ok: true, message: out.message || 'Check passed', docType: out.docType, at: now().toISOString() }; }
+                        else { Object.assign(p, { status: 'Created', poNumber: out.poNumber, docType: out.docType || p.docType, existing: !!out.existing, message: out.message, createdAt: now().toISOString(), createdBy: u.email }); delete p.check; await mailPo(p, r); }
+                    } catch (e) {
+                        if (test) p.check = { ok: false, message: e.message, at: now().toISOString() };
+                        else Object.assign(p, { status: 'Failed', message: e.message, failedAt: now().toISOString() });
+                    }
+                    did++;
+                    await pool.query('UPDATE emami_apps.tms_dp_plan SET pos = $2 WHERE id = $1', [r.id, JSON.stringify(pos)]);
+                }
+                const fresh = await load(r.id); if (!test) toSap(fresh);
+                return { ...view(fresh, false), processed: did, test };
+            } finally { busy.delete(bk); }
+        },
+    };
+
+    const handle = (fn) => async (req, res) => {
+        try { res.json(await fn(req)); } catch (e) { if (!(e instanceof PlanError)) console.error('[tms-plans]', e.message); res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : e.status ? e.message : 'The planning service could not complete this request.' }); }
+    };
+    const router = express.Router();
+    router.use(express.json({ limit: '12mb' }));
+    router.get('/', handle((req) => api.list(req.caller)));
+    router.post('/', handle((req) => api.save(req.caller, req.body || {})));
+    router.get('/:id', handle((req) => api.get(req.caller, req.params.id)));
+    router.get('/:id/tracker', handle((req) => api.tracker(req.caller, req.params.id)));
+    router.delete('/:id', handle((req) => api.remove(req.caller, req.params.id)));
+    router.post('/:id/sto', handle((req) => api.sto(req.caller, req.params.id, req.body || {})));
+    return { router, api };
+}
+
+module.exports = { create, cleanLines, buildPos, trackerOf, PlanError };

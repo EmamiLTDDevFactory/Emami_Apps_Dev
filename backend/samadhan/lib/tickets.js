@@ -97,7 +97,7 @@ async function findOrCreateContact(r) {
 
 const CREATE_FIELDS = ['type', 'category', 'function', 'region', 'salesOrg', 'state', 'depot', 'distributorCode', 'distributorName', 'asmName',
     'depotCoordinator', 'callSubject', 'callerName', 'callerContactNumber', 'mrUid', 'mobileNo', 'alternateMobileNo', 'l2Agent', 'helpdeskAnalysis',
-    'rcaSolution', 'groupId', 'agentId', 'priority', 'tags', 'impact', 'urgency', 'recordClass'];
+    'rcaSolution', 'groupId', 'agentId', 'priority', 'tags', 'impact', 'urgency', 'recordClass', 'item'];
 const LONG_TEXT_FIELDS = ['helpdeskAnalysis', 'rcaSolution'];
 const V7_CREATE_FIELDS = ['impact', 'urgency', 'recordClass'];
 
@@ -146,8 +146,14 @@ async function refTag(t) {
 async function createTicket(input) {
     const contact = await findOrCreateContact(input.requester);
     const f = Object.fromEntries(Object.entries(input.fields ?? {}).filter(([k, v]) => CREATE_FIELDS.includes(k) && v !== undefined && v !== '' && v !== null));
-    const cls = await classificationFor(input);
+    let cls = await classificationFor(input);
     if (!cls) for (const k of V7_CREATE_FIELDS) delete f[k]; // columns not there before migration 7.2
+    // 7.16 intake: no category given -> the intake classifier's, when sure enough (lib/intake.js); before severity,
+    // priority, routing, SLA and the acknowledgement, so all of them follow it.
+    const intake = await require('./intake').forNewTicket(input, cls, f);
+    if (intake?.cls) cls = intake.cls;
+    if (intake) Object.assign(f, intake.fields);
+    if (!require('./intake').enabled()) delete f.item;
     let severity = await severityFor(f.category ?? null, f.function ?? null, cls?.workspaceId ?? null);
     let matrixPriority = null;
     if (cls && f.priority === undefined) {
@@ -178,6 +184,7 @@ async function createTicket(input) {
         ...f,
         ...v7,
         priority: f.priority ?? matrixPriority ?? await severityPriority(severity),
+        ...(intake?.meta ?? {}),
         lastActivityBy: String(input.actorName ?? input.requester.name ?? '').slice(0, 200) || null,
         lastActivityDetail: input.source ?? 'Email',
     };
@@ -199,6 +206,11 @@ async function createTicket(input) {
 
     // Round-robin after routing, then SLA (routing may set the group). v7: no rule matched -> the desk's default group.
     let routed = (await pool.query('SELECT * FROM samadhan.tickets WHERE id = $1', [id])).rows[0];
+    // 7.16 intake: no rule routed it -> the resolver group the similar past tickets went to (when sure enough).
+    if (!routed.groupId && intake?.groupId && (await pool.query(`SELECT 1 FROM samadhan.groups WHERE id = $1 AND ("workspaceId" IS NULL OR "workspaceId" = $2)`, [intake.groupId, routed.workspaceId])).rows.length) {
+        await pool.query('UPDATE samadhan.tickets SET "groupId" = $2 WHERE id = $1', [id, intake.groupId]);
+        routed = { ...routed, groupId: intake.groupId };
+    }
     if (!routed.groupId && routed.workspaceId) {
         const desk = (await catalog()).wsById.get(routed.workspaceId);
         if (desk?.defaultGroupId) {
@@ -252,11 +264,16 @@ async function createTicket(input) {
 
 async function updateTicket(id, patch, actorAgentId, opts = {}) {
     const before = await loadTicket(id);
-    const changed = Object.keys(patch).filter((k) => PATCHABLE.includes(k) && JSON.stringify(patch[k] ?? null) !== JSON.stringify(before[k] ?? null));
+    const intakeOn = require('./intake').enabled();
+    const changed = Object.keys(patch).filter((k) => PATCHABLE.includes(k) && (k !== 'item' || intakeOn) && JSON.stringify(patch[k] ?? null) !== JSON.stringify(before[k] ?? null));
     if (!changed.length) return before;
+    // 7.16: a person setting the category / sub-category / item makes it the confirmed classification (the intake
+    // classifier learns from it on its next rebuild).
+    const classified = intakeOn && ['category', 'function', 'item'].some((k) => changed.includes(k));
 
     const data = {};
     for (const k of changed) data[k] = patch[k];
+    if (classified && actorAgentId) { data.categorySource = 'manual'; data.categoryConfidence = null; }
     const now = new Date();
 
     // v7 Phase 3: the workspace follows the application; a manual change is the final classification (and teaches the

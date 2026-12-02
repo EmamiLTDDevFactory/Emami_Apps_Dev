@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 
 process.env.HUB_AUTH_JWT_SECRET ||= 'test-secret';
 process.env.NODE_ENV = 'test';
+process.env.TMS_EWAY_AT_DEPARTURE = 'off';      // the departure gate has its own test below; the older trip tests depart without invoices
 delete process.env.TMS_SAP_ODATA_BASE;
 const engine = require('../tmsEngine');
 const reports = require('../tmsReports');
@@ -251,7 +252,7 @@ test('SAP client: simulated mode is deterministic and flagged; mapping builds th
     assert.notEqual(a.docNo, c.docNo);
     const body = sap.map.invoiceBody({ extRef: 'E', vendor: '100200', amount: 30000, invoiceDate: '2026-11-19T10:00:00Z', unit: 'UN13', sin: 'S', miro: 'M' });
     assert.deepEqual(body, { ExtRef: 'E', Lifnr: '100200', Amount: '30000.00', Waers: 'INR', InvDate: '/Date(1795046400000)/', Werks: 'UN13', Sin: 'S', Miro: 'M' });
-    assert.deepEqual(sap.map.vendor({ Lifnr: '1', Name1: 'A', Zterm: 'Z030', Sperr: 'X' }), { code: '1', name: 'A', paymentTerms: 'Net 30', blocked: true });
+    assert.deepEqual(sap.map.vendor({ Lifnr: '1', Name1: 'A', Zterm: 'Z030', Sperr: 'X' }), { code: '1', name: 'A', paymentTerms: 'Net 30', blocked: true, email: '', mobile: '' });
     assert.equal(sap.mapError({ error: { message: { value: 'Invoice already posted' } } }, 400).status, 409);
     assert.equal(sap.mapError({}, 500).status, 502);
     assert.equal(sap._test.enc("O'Neil"), "'O''Neil'");
@@ -336,6 +337,20 @@ test('telecom consent callback and ingest through the service', async () => {
     assert.deepEqual(await svc.ingestConsent({ phone: '+91 98765 43210', state: 'Granted' }), { updated: 1 });
     await assert.rejects(svc.ingestConsent({ phone: '123', state: 'Granted' }), /required/);
     await assert.rejects(svc.ingestConsent({ phone: '9876543210', state: 'Maybe' }), /required/);
+});
+
+test('automatic lane sync: runs when due, skips when fresh, retries after a failure only an hour later, can be switched off', async () => {
+    const w = world(); w.db.lanes = []; let calls = 0, fail = false;
+    const row = { fromLoc: 'AMBALA', toLoc: 'GUWAHATI', vendor: w.db.carriers[0].code, vendorName: w.db.carriers[0].name, rate: 100, perUnit: 'KG', perQty: 1, route: 'ZAMGWH', condRecord: '1', condTable: 'A964', sapVehicle: '15T', shippingType: '01', currency: 'INR' };
+    const store = memoryStore(w.db), svc = createService(store, () => ({ sap: { lanes: async () => { calls++; if (fail) throw new Error('SAP down'); return [row]; } } }));
+    const T0 = Date.parse('2026-11-30T00:00:00Z');
+    const r = await svc.laneSyncIfDue(T0); assert.equal(r.synced, true); assert.equal(calls, 1); assert.ok(store.db.lanes.length >= 1); assert.equal(store.auditLog.at(-1).actor, 'system:lane-sync');
+    assert.deepEqual(await svc.laneSyncIfDue(T0 + 3600_000), { skipped: 'fresh' }); assert.equal(calls, 1);
+    fail = true;
+    assert.match((await svc.laneSyncIfDue(T0 + 25 * 3600_000)).failed, /SAP down/); assert.equal(calls, 2);
+    assert.deepEqual(await svc.laneSyncIfDue(T0 + 25.5 * 3600_000), { skipped: 'retry-wait' }); assert.equal(calls, 2);
+    fail = false; assert.equal((await svc.laneSyncIfDue(T0 + 27 * 3600_000)).synced, true); assert.equal(calls, 3);
+    process.env.TMS_LANE_SYNC_HOURS = 'off'; try { assert.deepEqual(await svc.laneSyncIfDue(T0 + 99 * 3600_000), { skipped: 'off' }); } finally { delete process.env.TMS_LANE_SYNC_HOURS; }
 });
 
 // ------------------------------------------------------------------ service / bootstrap / import / reports
@@ -681,6 +696,19 @@ test('trip: ULIP poll applies events, recomputes ETA; sweep flags unlinked trips
     assert.equal(engine.trips.publicTrack(w.db, '0'.repeat(32), NOW), null);
 });
 
+test('lane sync reads the transporter e-mail from the A964 CDS (SAP wins, never blanked, failure does not fail the sync)', async () => {
+    const w = outwardWorld(), d = depsOf(w);
+    const lanes = await d.sap.lanes(); const code = lanes[0].vendor;
+    const car = () => w.db.carriers.find((c) => c.code === code);
+    const withCds = (fc) => ({ ...d, sap: { ...d.sap, freightConditions: fc } });
+    let r = await run(w, w.u.ho, { type: 'syncLanes' }, withCds(async () => ({ simulated: false, rows: [{ vendor: code, vendorEmail: 'Ops@VRL.example' }, { vendor: code, vendorEmail: 'other@x.example' }, { vendor: 'ZZZ', vendorEmail: 'no@lane.example' }] })));
+    assert.equal(car().email, 'ops@vrl.example'); assert.equal(car().emailSource, 'sap'); assert.equal(r.result.emailsFromSap, 1);
+    r = await run(w, w.u.ho, { type: 'syncLanes' }, withCds(async () => ({ simulated: false, rows: [{ vendor: code, vendorEmail: '' }] })));
+    assert.equal(car().email, 'ops@vrl.example'); assert.equal(r.result.emailsFromSap, 0);
+    r = await run(w, w.u.ho, { type: 'syncLanes' }, withCds(async () => { throw new Error('gateway down'); }));
+    assert.match(r.result.emailWarning, /gateway down/); assert.ok(r.result.lanes >= 1);
+});
+
 test('trip: settings and lane sync from SAP are validated; vendor view never carries the tracking token', async () => {
     const w = outwardWorld(), d = depsOf(w);
     await rejects(run(w, w.u.depot, { type: 'saveSettings', settings: { capacityMinPct: 70 } }, d), 403);
@@ -761,10 +789,62 @@ test('lanes from SAP ZB00: mode-wise rates, offers follow the indent vehicle typ
     assert.ok(w.db.lanes.find((l) => l.id === 'LN-GAU-CCU').vendors.some((v) => v.rate === 50000 && v.source === undefined));
 });
 
+test('indent for a PO: poRef is stored, needs the PO number, only one live indent per PO, cancelled ones free it', async () => {
+    const w = outwardWorld(), d = depsOf(w);
+    await run(w, w.u.ho, laneCmd(), d);
+    const base = { type: 'createIndent', unitId: 'UN13', laneId: 'LN-GAU-CCU', vehicleType: 'CONT15MT', material: 'STO', requiredAt: iso(NOW + 30 * H), allocations: [{ carrierId: 'C001', cases: 10, vehicles: 1, qty: 5, requiredAt: iso(NOW + 30 * H) }] };
+    await rejects(run(w, w.u.ho, { ...base, poRef: { planId: 3, poKey: 'DP44>DP12' } }, d), 400, /created in SAP/);
+    await rejects(run(w, w.u.ho, { ...base, poRef: { planId: 'x', poKey: 'bad', poNumber: '5500123456' } }, d), 400, /not valid/);
+    const a = await run(w, w.u.ho, { ...base, poRef: { planId: 3, poKey: 'dp44>dp12', poNumber: '5500123456' } }, d);
+    assert.deepEqual(w.db.indents.find((i) => i.id === a.result.indentId).poRef, { planId: 3, poKey: 'DP44>DP12', poNumber: '5500123456' });
+    await rejects(run(w, w.u.ho, { ...base, poRef: { planId: 3, poKey: 'DP44>DP12', poNumber: '5500123456' } }, d), 409, /already exists for PO/);
+    await run(w, w.u.ho, { type: 'cancelIndent', id: a.result.indentId, reason: 'wrong lane' }, d);
+    await run(w, w.u.ho, { ...base, poRef: { planId: 3, poKey: 'DP44>DP12', poNumber: '5500123456' } }, d);       // freed again
+});
+
+test('e-way bill (ZEWAY_BILL_LOG) is mandatory: invoices go on the vehicle only with an active, unexpired bill; refresh picks up a later bill; indent trips cannot depart without one', async () => {
+    const w = outwardWorld();
+    const base = (no) => ({ no, delivery: '80001234', plant: 'UN13', date: '2026-11-26', customer: 'K1', customerName: 'Shop', cancelled: false, cases: 6.5, value: 22750, currency: 'INR', grossKg: 71.5, netKg: 65, ttSin: '', ttVehicle: '', instaSin: '', instaVehicle: '', message: '' });
+    const ewb = { // what SAP answers per billing document
+        4280111664: { ewbNo: '331001500001', ewbDate: '2026-11-30', ewbValid: '2099-12-31', ewbValidTime: '235900', ewbStatus: 'A', ewbVehicle: 'WB24AB1234' },
+        4280111665: { ewbNo: '', ewbStatus: '' },                                                                    // no e-way bill generated yet
+        4280111668: { ewbNo: '331001500002', ewbStatus: 'C', ewbValid: '2099-12-31' },                              // cancelled
+        4280111669: { ewbNo: '331001500003', ewbStatus: 'A', ewbValid: '2020-01-01', ewbValidTime: '235900' },     // expired
+    };
+    const d = depsOf(w, { sap: { ...depsOf(w).sap,
+        async tripInvoices(q) { return { simulated: false, rows: (q.billing || []).map((n) => ({ ...base(n), ...(ewb[n] || {}) })) }; },
+        async writeTripVehicle() { return { ok: true, target: 'TRIPTRAIL', message: 'saved' }; } } });
+    const sin = await loaded(w, d), s = () => w.db.shipments.find((x) => x.sin === sin);
+    await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111665'] }, d), 409, /e-way bill is mandatory.*4280111665.*no e-way bill/i);
+    await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111668'] }, d), 409, /not active \(cancelled\)/);
+    await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111664', '4280111669'] }, d), 409, /expired on 2020-01-01/);
+    assert.equal((s().invoices || []).length, 0);                                                                    // nothing was attached by the refused attempts
+    await run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111664'] }, d);
+    assert.equal(s().invoices[0].ewbNo, '331001500001'); assert.equal(s().invoices[0].ewbValid, '2099-12-31');
+    assert.equal(s().ewayNo, '331001500001'); assert.ok(Date.parse(s().ewayExpiry) > Date.parse('2099-12-30'));    // the trip carries it, the expiry sweep can warn
+    // the e-way bill is cancelled in SAP later: refresh shows it and departure is blocked
+    ewb[4280111664] = { ewbNo: '331001500001', ewbStatus: 'C', ewbValid: '2099-12-31' };
+    const rf = await run(w, w.u.depot, { type: 'refreshTripEway', sin }, d); assert.equal(rf.result.problems.length, 1); assert.match(rf.result.problems[0].problem, /cancelled/);
+    await rejects(run(w, w.u.v2, { type: 'refreshTripEway', sin }, d), 403);
+    // departure gate (on for indent trips unless TMS_EWAY_AT_DEPARTURE=off)
+    process.env.TMS_EWAY_AT_DEPARTURE = 'on';
+    try {
+        assert.equal(s().loading.approval, 'NotNeeded');                                                          // loaded() did the loading check, so only the e-way bill can block departure
+        await rejects(run(w, w.u.v1, { type: 'vendorDepart', sin, lrNo: 'LR-EWB1' }, d), 409, /e-way bill is mandatory before departure.*cancelled/i);
+        ewb[4280111664] = { ewbNo: '331001500009', ewbStatus: 'A', ewbValid: '2099-12-31', ewbValidTime: '235900' };      // a new bill was generated
+        await run(w, w.u.depot, { type: 'refreshTripEway', sin }, d);
+        assert.equal(s().invoices[0].ewbNo, '331001500009');
+        await run(w, w.u.v1, { type: 'vendorDepart', sin, lrNo: 'LR-EWB1' }, d); assert.equal(s().status, 'In Transit');
+        // an indent trip without any invoice cannot leave either
+        const w2 = outwardWorld(), d2 = depsOf(w2), sin2 = await loaded(w2, d2);
+        await rejects(run(w2, w2.u.v1, { type: 'vendorDepart', sin: sin2, lrNo: 'LR-EWB2' }, d2), 409, /invoice\(s\) on this vehicle first/);
+    } finally { process.env.TMS_EWAY_AT_DEPARTURE = 'off'; }
+});
+
 test('trip invoices (Instavans replacement): checked in SAP, written as TT-<sin>, failures kept for retry, exit on departure, vendor refused', async () => {
     const w = outwardWorld();
     const writes = [];
-    const inv = (no, o = {}) => ({ no, delivery: '80001234', plant: 'UN13', date: '2026-11-26', customer: 'K1', customerName: 'Shop', cancelled: false, cases: 6.5, value: 22750, currency: 'INR', grossKg: 71.5, netKg: 65, ttSin: '', ttVehicle: '', instaSin: '', instaVehicle: '', message: '', ...o });
+    const inv = (no, o = {}) => ({ no, delivery: '80001234', plant: 'UN13', date: '2026-11-26', customer: 'K1', customerName: 'Shop', cancelled: false, cases: 6.5, value: 22750, currency: 'INR', grossKg: 71.5, netKg: 65, ttSin: '', ttVehicle: '', instaSin: '', instaVehicle: '', message: '', ewbNo: `3310${no}`, ewbDate: '2026-11-26', ewbValid: '2099-12-31', ewbValidTime: '235900', ewbStatus: 'A', ewbVehicle: 'WB24AB1234', ewbMsg: '', ...o });
     let sapDown = false;
     const d = depsOf(w, { sap: { ...depsOf(w).sap,
         async tripInvoices(q) { return { simulated: false, rows: [...(q.billing || []), ...(q.deliveries || []).map(() => '4280111664')].map((n) => n === '4280111666' ? inv(n, { message: 'Billing document 4280111666 is cancelled.' }) : n === '4280111667' ? inv(n, { ttSin: 'TT-SIN99', ttVehicle: 'XX01' }) : inv(n, n === '4280111664' ? { instaSin: 'AVQ01134', instaVehicle: 'KA57NC4857' } : {})) }; },

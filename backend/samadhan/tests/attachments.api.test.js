@@ -144,7 +144,8 @@ const A2 = 'f.agent2@emamigroup.com';
     check(r.status === 201 && created.files?.uploadToken && created.files.limits.filesPerAction === 2, 'portal create returns an upload token + portal limits', created.files);
     const pid = created.ticket.id;
     const pup = (token, name, buf) => fetch(`${API}/portal/tickets/${pid}/attachments?token=${encodeURIComponent(token)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': name }, body: buf });
-    check((await pup(created.files.uploadToken, 'p1.png', PNG)).status === 201, 'portal upload 1');
+    // The portal sends the token in the X-Upload-Token header (kept out of server logs); ?token= still works.
+    check((await fetch(`${API}/portal/tickets/${pid}/attachments`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': 'p1.png', 'X-Upload-Token': created.files.uploadToken }, body: PNG })).status === 201, 'portal upload 1 (token in header)');
     check((await pup(created.files.uploadToken, 'p2.pdf', PDF)).status === 201, 'portal upload 2');
     check((await pup(created.files.uploadToken, 'p3.png', PNG)).status === 413, 'portal: third file over the 2-file limit -> 413');
     check((await pup('1.bad', 'p4.png', PNG)).status === 403, 'portal: bad token -> 403');

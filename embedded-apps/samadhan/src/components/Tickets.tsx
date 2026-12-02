@@ -71,6 +71,8 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
   const [search, setSearch] = useState(preset.q ?? '');
   const [rows, setRows] = useState<TicketRow[] | null>(null);
   const [total, setTotal] = useState(0);
+  // The server counts a list up to 10,000 ("10,000+" beyond that) instead of counting lakhs of rows on every load.
+  const [capped, setCapped] = useState(false);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [views, setViews] = useState<SavedView[]>([]);
   const [savedId, setSavedId] = useState<number | null>(null);
@@ -88,6 +90,7 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
       const [list, c, v] = await Promise.all([listTickets({ ...query, ...(ws ? { workspaceId: String(ws.id) } : {}), pageSize }), getCounts(), getViews()]);
       setRows(list.items);
       setTotal(list.total);
+      setCapped(!!list.totalCapped);
       setCounts(c);
       setViews(v);
       setError('');
@@ -342,7 +345,7 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
         )}
         {rows && total > 0 && (
           <div className="flex items-center justify-between border-t border-line px-4 py-2 text-2xs text-muted">
-            <span className="num">{fmtNum((query.page! - 1) * pageSize + 1)}–{fmtNum(Math.min(total, query.page! * pageSize))} of {fmtNum(total)}</span>
+            <span className="num">{fmtNum((query.page! - 1) * pageSize + 1)}–{fmtNum(Math.min(total, query.page! * pageSize))} of {fmtNum(total)}{capped ? '+' : ''}</span>
             <div className="flex items-center gap-1">
               <Button size="sm" variant="ghost" disabled={query.page! <= 1} onClick={() => set({ page: query.page! - 1 })} aria-label="Previous page"><ChevronLeft size={14} /></Button>
               <span className="num">Page {query.page} of {pages}</span>

@@ -106,7 +106,7 @@ export interface Application {
   aliases: string[];
   criticality: string | null;
   businessOwner: string | null;
-  /** Arteria (today) / Salescode.AI (going forward) / ... - shown on the tiles. */
+  /** Arteria (today) / Emami One (going forward) / ... - shown on the tiles. */
   vendor?: string | null;
   itOwnerAgentId: number | null;
   supportGroupId: number | null;
@@ -125,6 +125,8 @@ export interface WorkspaceFields { fields: FieldDef[]; tree: CategoryNode[] }
 export interface CategoryNode {
   value: string;
   children: string[];
+  /** 7.16: the third level (Item) per sub-category, when the desk has one (e.g. Infra & IT). */
+  items?: Record<string, string[]>;
 }
 
 export interface Meta {
@@ -202,6 +204,10 @@ export interface TicketRow {
   tags: string[];
   category: string | null;
   function: string | null;
+  /** 7.16: third classification level; where the category came from ('manual' / 'suggested') and how sure. */
+  item?: string | null;
+  categorySource?: string | null;
+  categoryConfidence?: number | string | null;
   region: string | null;
   distributorCode: string | null;
   distributorName: string | null;
@@ -1011,4 +1017,45 @@ export interface MigrationResult {
   skipped: number;
   errors: { line: number; legacyRef: string | null; error: string }[];
   created: { line: number; legacyRef: string; id: number; ref: string }[];
+}
+
+// ---------- Configuration management / CMDB (migration 7.12) ----------
+export interface CiRef { id: number; code: string; name: string; ciClass: string; status: string; criticality?: string; assignedName?: string | null; siteLocation?: string | null }
+export interface ConfigItem extends CiRef {
+  criticality: string;
+  environment: string | null;
+  department: string | null;
+  assignedEmail: string | null;
+  ownerGroupId: number | null; ownerGroupName: string | null;
+  supportPartnerId: number | null; supportPartnerName: string | null;
+  hostingPartnerId: number | null; hostingPartnerName: string | null;
+  applicationId: number | null; applicationCode: string | null;
+  manufacturer: string | null; model: string | null; serialNo: string | null; ipAddress: string | null; version: string | null;
+  purchaseDate: string | null; warrantyEnd: string | null; notes: string | null;
+  lastVerifiedAt: string | null; lastVerifiedBy: string | null; createdAt: string; updatedAt: string;
+  openTickets?: number; tickets30d?: number;
+}
+export interface CmdbList {
+  items: ConfigItem[];
+  summary: { total: number; inUse: number; inRepair: number; unverified: number; warrantyEnding: number; repeat: number } | null;
+  ready: boolean;
+  lists: { classes: string[]; statuses: string[]; criticality: string[]; relations: string[] };
+  importColumns: string[];
+  verifyDays: number;
+}
+export interface CiDetail {
+  ci: ConfigItem;
+  relations: { id: number; kind: string; dir: 'in' | 'out'; ciId: number; code: string; name: string; ciClass: string; status: string }[];
+  history: { id: number; action: string; details: Record<string, unknown>; createdAt: string; byName: string | null }[];
+  tickets: { id: number; subject: string; createdAt: string; recordClass: string | null; statusName: string; isResolved: boolean; applicationCode: string | null }[];
+}
+export interface ItsmOverviewData {
+  tickets: { incidents: number; incidentsOverdue: number; requests: number; major: number; changes: number; escalated: number } | null;
+  problems: { open: number; knownErrors: number } | null;
+  changes: { next7: number; awaitingApproval: number } | null;
+  cis: { total: number; inUse: number; unverified: number } | null;
+  kb: { published: number; drafts: number } | null;
+  sla: { resolutionPct: number | null; responsePct: number | null } | null;
+  supplier: { vendors: number; escalationContacts: number } | null;
+  events: { enabled: number } | null;
 }

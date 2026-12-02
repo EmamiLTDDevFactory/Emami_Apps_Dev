@@ -139,6 +139,23 @@ function extractName(extract) {
     return [given, surname].filter(Boolean).join(' ').trim();
 }
 
+/**
+ * Optional Entra `login_hint` on the login redirect: the hub already knows which account is
+ * signing in, so Microsoft can skip its account picker and (with a live session) return straight
+ * away - a shorter blank gap on Microsoft's own page. Purely a UX hint: it is NOT an identity
+ * claim - authentication is still Microsoft's, and the ACS step below still checks the SAML
+ * assertion's email against Manage Access. Off unless HUB_SAML_LOGIN_HINT=true (so it can be
+ * proven on DEV first), only a plain, short, well-formed email is ever forwarded (anything else is
+ * silently ignored, never an error), and it is appended after the SAML request so the signed
+ * parameters (SAMLRequest/RelayState/SigAlg/Signature) are untouched.
+ */
+function withLoginHint(url, rawEmail) {
+    if (process.env.HUB_SAML_LOGIN_HINT !== 'true') return url;
+    const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+    if (email.length > 254 || !/^[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}login_hint=${encodeURIComponent(email)}`;
+}
+
 const router = express.Router();
 
 /** Step 1 — redirect the browser to Microsoft to sign in. */
@@ -156,7 +173,7 @@ router.get('/hub-auth/saml/login', async (req, res) => {
         // *different* person signing in afterwards never inherits a leftover Microsoft session —
         // that's the actual scenario forceAuthn was originally added to close.
         const { context } = sp.createLoginRequest(idp, wording.binding.redirect);
-        return res.redirect(context);
+        return res.redirect(withLoginHint(context, req.query.email));
     } catch (err) {
         console.error('[saml-sso] login failed:', err.message);
         return res.redirect(`${FRONTEND_REDIRECT_URL}/?ssoError=not_configured`);

@@ -116,7 +116,8 @@ function uploadLimit(req) {
 publicRouter.post('/portal/tickets/:id/attachments', raw(10), wrap(async (req, res) => {
     uploadLimit(req);
     const id = Number(req.params.id);
-    if (!portalTokenValid(id, req.query.token)) throw fail(403, 'This upload is no longer possible. Reply to the ticket email to send more files.');
+    // The X-Upload-Token header (kept out of server logs); ?token= still works for a portal tab opened before.
+    if (!portalTokenValid(id, req.get('x-upload-token') || req.query.token)) throw fail(403, 'This upload is no longer possible. Reply to the ticket email to send more files.');
     const t = await ticketExists(id);
     if (!t || t.deletedAt) throw fail(404, 'Ticket not found.');
     const lim = (await limits()).portal;

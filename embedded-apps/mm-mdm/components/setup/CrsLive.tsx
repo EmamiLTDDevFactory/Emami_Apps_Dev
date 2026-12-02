@@ -22,7 +22,6 @@ import { ValueHelpDialog } from '../ValueHelp';
 import { IconCheck, IconFile, IconRefresh, IconTrash, IconUpload } from '../icons';
 
 const DESC_MAX = 40;
-const MAX_FILE = 3 * 1024 * 1024;
 
 interface Lvl { code: string; text: string }
 const none = (): Lvl => ({ code: '', text: '' });
@@ -35,6 +34,8 @@ function sapAgo(d: string, t: string): string {
 }
 
 const fmtSize = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+
+const MAX_FILE = 3 * 1024 * 1024;
 
 function toBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -233,7 +234,7 @@ export default function CrsLive() {
     setBusy(true);
     try {
       await crsValidate(fields(), 'I');
-      const res = await crsInitiate({ ...fields(), flName: file!.name, flType: file!.type, flData: file!.data });
+      const res = await crsInitiate({ ...fields(), flName: file!.name, flType: file!.type || 'application/octet-stream', flData: file!.data });
       setDone(res);
       notify('success', res.message || 'CRS request raised');
       reset();
@@ -262,13 +263,7 @@ export default function CrsLive() {
 
   return (
     <div className="su-layout">
-      <section className="card su-card" aria-labelledby="crs-live-title">
-        <div className="su-banner">
-          <div>
-            <h2 id="crs-live-title">CRS Product Group Creation</h2>
-            <p>Pick existing CRS codes with F4, or leave a code blank and describe a new one – SAP gives it a number when the request is approved.</p>
-          </div>
-        </div>
+      <section className="card su-card" aria-label="CRS product group creation">
         {loadError && <p className="err su-msg" role="alert">{loadError}</p>}
         {formError && <p className="err su-msg" role="alert" style={{ whiteSpace: 'pre-line' }}>{formError}</p>}
 
@@ -355,42 +350,6 @@ export default function CrsLive() {
           </div>
         )}
 
-        <div className="card su-recent">
-          <h4>Waiting for my approval {tasks.length > 0 && <span className="su-tag">{tasks.length}</span>}</h4>
-          {tasks.length === 0 ? <p className="muted small">Nothing is waiting for you.</p> : (
-            <ul>
-              {tasks.map((t) => {
-                const r = requests.find((x) => x.transactionId === t.transactionId);
-                return (
-                  <li key={t.wiId}>
-                    <span className="mono su-recent-code">{t.transactionId.replace(/^0+/, '')}</span>
-                    <span className="su-recent-text">{r ? `${r.crsProdDesc} › ${r.prdGrpDesc} › ${r.skuGrpDesc}` : t.text}</span>
-                    <small className="muted">{t.initiator}{r ? ` · ${sapAgo(r.createdOn, r.createdAt)}` : ''}</small>
-                    <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8, marginTop: 6 }}>
-                      <button type="button" className="btn btn-primary btn-sm" disabled={acting === t.wiId} onClick={() => act('approve', t)}>Approve</button>
-                      <button type="button" className="btn btn-ghost btn-sm btn-danger-ghost" disabled={acting === t.wiId} onClick={() => act('reject', t)}>Reject</button>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-
-        <div className="card su-recent">
-          <h4>Recent requests</h4>
-          {requests.length === 0 ? <p className="muted small">No requests yet.</p> : (
-            <ul>
-              {requests.slice(0, 8).map((r) => (
-                <li key={r.transactionId}>
-                  <span className="mono su-recent-code">{r.transactionId.replace(/^0+/, '')}</span>
-                  <span className="su-recent-text">{r.crsProdDesc} › {r.prdGrpDesc} › {r.skuGrpDesc}</span>
-                  <small className="muted">{r.step === 'C' ? `Created ${r.crsProd}/${r.prdGrp}/${r.skuGrp}` : 'Waiting for approval'} · {r.initiator} · {sapAgo(r.createdOn, r.createdAt)}</small>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
       </aside>
     </div>
   );
