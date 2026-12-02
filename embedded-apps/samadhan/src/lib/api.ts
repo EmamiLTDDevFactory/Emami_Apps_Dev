@@ -312,11 +312,11 @@ export const admin = {
 
 // ---------- v7 attachments (backend routes/attachments.js) ----------
 /** Sends one file as the raw request body (its name in X-File-Name). Same sign-in and route fallback as request(). */
-async function sendFile<T>(path: string, file: Blob, name: string, signedIn = true): Promise<T> {
+async function sendFile<T>(path: string, file: Blob, name: string, signedIn = true, extraHeaders: Record<string, string> = {}): Promise<T> {
   let res: Response;
   const send = (route: string) => fetch(`${apiBase()}/${route}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(name), ...(signedIn ? { Authorization: `Bearer ${getHubToken()}` } : {}) },
+    headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(name), ...extraHeaders, ...(signedIn ? { Authorization: `Bearer ${getHubToken()}` } : {}) },
     body: file,
   });
   try {
@@ -344,7 +344,8 @@ export const attachmentUrl = async (ticketId: number, id: number, inline = false
   return `${apiBase()}/${prefix}/${r.url}${inline ? '?inline=1' : ''}`;
 };
 export const portalUpload = (ticketId: number, token: string, file: Blob, name: string) =>
-  sendFile<{ attachment: { id: number; fileName: string; size: number } }>(`/portal/tickets/${ticketId}/attachments?token=${encodeURIComponent(token)}`, file, name, false).then((r) => r.attachment);
+  // The upload token goes in a header, not the address, so it never lands in web server or proxy logs.
+  sendFile<{ attachment: { id: number; fileName: string; size: number } }>(`/portal/tickets/${ticketId}/attachments`, file, name, false, { 'X-Upload-Token': token }).then((r) => r.attachment);
 
 // ---------- v7 Authorization cockpit (Admin only; backend routes/authz.js) ----------
 export interface AuthzProfile { id: number | null; code: string; name: string; description?: string | null; mode: 'add' | 'restrict' | 'base'; keys: string[]; active: boolean; system: boolean; users?: number; scopePreset?: Record<string, unknown> }

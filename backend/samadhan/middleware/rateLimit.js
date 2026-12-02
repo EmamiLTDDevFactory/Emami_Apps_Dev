@@ -8,18 +8,20 @@
      heavy   reports, ticket export, analytics,     10 / min
              list upload, checks
      ai      new AI analysis (ticket / dashboard)   20 / min
+     suggest classifier suggestions while typing    60 / min
    Over the limit -> 429 with Retry-After. Kept in memory per backend copy (bounded in size), so it protects
    each copy from a runaway script or a stuck browser tab without any extra infrastructure.
 */
 
 const WINDOW_MS = 60_000;
-const LIMITS = { read: 300, write: 60, heavy: 10, ai: 20 };
+const LIMITS = { read: 300, write: 60, heavy: 10, ai: 20, suggest: 60 };
 const MAX_KEYS = 20_000;
 const hits = new Map(); // key -> array of timestamps
 
 function bucketFor(req) {
     const path = req.path.replace(/\/+$/, ''); // "/tickets/export/" reaches the same route
     if (/^\/(reports\/daily|tickets\/export$|analytics|admin\/distributors\/import|jobs\/run|admin\/migration\/[a-z]+\/import|cmdb\/import)/.test(path)) return 'heavy';
+    if (/^\/(tickets\/|self\/)?suggest$/.test(path)) return 'suggest'; // classifier: CPU work per call
     if (/\/insights/.test(path) && (req.query.generate === '1' || req.query.refresh === '1')) return 'ai';
     return req.method === 'GET' ? 'read' : 'write';
 }

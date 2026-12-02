@@ -19,16 +19,18 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const BACKEND = path.join(ROOT, 'backend');
 const FRONT = path.join(ROOT, 'embedded-apps', 'samadhan');
+// Next 15 cannot re-clean an existing .next on a OneDrive folder (readlink EINVAL on .next/diagnostics): start each build from an empty .next.
+const cleanNext = () => fs.rmSync(path.join(FRONT, '.next'), { recursive: true, force: true });
 const ART = path.join(ROOT, 'docs', 'v7', 'test-artifacts');
 const PG_BIN = process.env.SAMADHAN_PG_BIN || 'C:\\Program Files\\PostgreSQL\\18\\bin';
 const PG_PORT = 55432;
 const API_PORT = 4191;
 const WEB_PORT = 3250;
 const QUICK = process.argv.includes('--quick');
-// --stages=static,unit,db,e2e runs only those parts (db = api,rollback,attach,ws,sap,it,change,problem,program,integrations,itsm,compat) (e.g. on a machine short of memory); default: everything.
+// --stages=static,unit,db,e2e runs only those parts (db = api,rollback,attach,ws,sap,it,change,problem,program,integrations,itsm,vapt,compat) (e.g. on a machine short of memory); default: everything.
 const STAGES = ((process.argv.find((a) => a.startsWith('--stages=')) || '').slice(9).split(',').filter(Boolean));
 const want = (s) => !STAGES.length || STAGES.includes(s);
-const DB_PARTS = ['api', 'rollback', 'attach', 'ws', 'sap', 'it', 'change', 'problem', 'program', 'integrations', 'itsm', 'compat'];
+const DB_PARTS = ['api', 'rollback', 'attach', 'ws', 'sap', 'it', 'change', 'problem', 'program', 'integrations', 'itsm', 'vapt', 'compat'];
 const wantDb = (s) => want('db') || STAGES.includes(s);
 const SECRET = crypto.randomBytes(32).toString('hex');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -213,6 +215,7 @@ async function e2e() {
         admin: { email: people.admin, token: tok(people.admin) }, sup: { email: people.sup, token: tok(people.sup) }, agent: { email: people.agent, token: tok(people.agent) },
         ticketId: created.ticket.id, ticketSubject: 'E2E seeded ticket', csatToken, api,
     };
+    cleanNext();
     run('E2E build (API = local test backend)', npm, ['run', 'build'], { cwd: FRONT, env: { NEXT_PUBLIC_SAMADHAN_API_URL: `http://localhost:${API_PORT}/api` } });
     const web = spawn(process.execPath, [path.join(FRONT, 'e2e', 'serve.js'), String(WEB_PORT)], { stdio: 'ignore' });
     await sleep(800);
@@ -245,6 +248,7 @@ async function e2e() {
     if (want('static')) {
     run('frontend typecheck', npm, ['run', 'typecheck'], { cwd: FRONT });
     run('frontend lint (0 errors, warnings <= baseline 2)', npm, ['run', 'lint'], { cwd: FRONT });
+    cleanNext();
     run('frontend build (production settings)', npm, ['run', 'build'], { cwd: FRONT });
     const jsFiles = [];
     (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== 'node_modules') walk(f); } else if (e.name.endsWith('.js')) jsFiles.push(f); } })(path.join(BACKEND, 'samadhan'));
@@ -397,6 +401,15 @@ async function e2e() {
         migrate('samadhan_test', 'down', '7.13-emami-one'); migrate('samadhan_test', 'down', '7.12-cmdb'); migrate('samadhan_test', 'down', '7.11-itsm'); migrate('samadhan_test', 'up', '7.11-itsm'); migrate('samadhan_test', 'up', '7.12-cmdb'); migrate('samadhan_test', 'up', '7.13-emami-one');
         await startBackend('samadhan_test');
         run('ITSM suite (vendors, hyperscalers, escalation matrix, scorecard, ticket migration, CMDB, ITSM overview)', process.execPath, [path.join(__dirname, 'itsm.api.test.js')], {
+            env: { ...SAFE_ENV, SAMADHAN_TEST_ALLOW: '1', SAMADHAN_TEST_API: `http://localhost:${API_PORT}/api/samadhan`, SAMADHAN_TEST_PG: `postgres://postgres@localhost:${PG_PORT}/samadhan_test` },
+            expect: (o) => /ALL PASSED/.test(o) && !/^FAIL/m.test(o),
+            detail: (o) => `${(o.match(/^PASS/gm) || []).length} pass, ${(o.match(/^FAIL/gm) || []).length} fail`,
+        });
+        }
+        if (wantDb('vapt')) {
+        // VAPT hardening: headers, error bodies, methods, hostile input, CMDB scope, self-service privacy, demotion.
+        freshDb('samadhan_test'); await startBackend('samadhan_test');
+        run('VAPT suite (headers, errors, methods, input limits, data scope, self-service, access changes)', process.execPath, [path.join(__dirname, 'vapt.api.test.js')], {
             env: { ...SAFE_ENV, SAMADHAN_TEST_ALLOW: '1', SAMADHAN_TEST_API: `http://localhost:${API_PORT}/api/samadhan`, SAMADHAN_TEST_PG: `postgres://postgres@localhost:${PG_PORT}/samadhan_test` },
             expect: (o) => /ALL PASSED/.test(o) && !/^FAIL/m.test(o),
             detail: (o) => `${(o.match(/^PASS/gm) || []).length} pass, ${(o.match(/^FAIL/gm) || []).length} fail`,

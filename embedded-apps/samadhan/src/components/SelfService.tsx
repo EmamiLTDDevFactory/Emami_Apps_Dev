@@ -20,7 +20,18 @@ const CHOICES: { key: string; label: string; hint: string; icon: LucideIcon; pla
   { key: 'QUERY', label: 'A question', hint: 'How do I ... ?', icon: HelpCircle, placeholder: 'e.g. How do I connect to the VPN from home?' },
 ];
 
-const clean = (html: string) => DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'script', 'img'], FORBID_ATTR: ['style'] });
+/** Replies are shown as text formatting only: no forms or buttons (phishing), no frames, and links open safely. */
+const clean = (html: string) => {
+  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.tagName === 'A') { node.setAttribute('target', '_blank'); node.setAttribute('rel', 'noopener noreferrer'); }
+  });
+  const out = DOMPurify.sanitize(html, {
+    FORBID_TAGS: ['style', 'script', 'img', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'meta', 'link', 'base'],
+    FORBID_ATTR: ['style', 'class', 'id', 'background'],
+  });
+  DOMPurify.removeHook('afterSanitizeAttributes');
+  return out;
+};
 
 function StatusPill({ t }: { t: SelfTicket }) {
   const tone = t.isClosed ? 'bg-sunken text-muted' : t.isResolved ? 'bg-good/10 text-good' : 'bg-accent/10 text-accent';

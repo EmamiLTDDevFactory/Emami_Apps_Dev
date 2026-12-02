@@ -81,6 +81,10 @@ try {
     const samadhan = require('./samadhan');
     apiRouter.use('/samadhan', samadhan);
     if (samadhan.TRANSPORT_PATH) apiRouter.use(samadhan.TRANSPORT_PATH, samadhan);
+    // Samadhan only: a malformed or oversized JSON body on a Samadhan path gets a short JSON error, not the Express
+    // stack page (errors skip routers, so this is app-level and limited to Samadhan's own paths).
+    app.use('/api/samadhan', samadhan.errorHandler);
+    if (samadhan.TRANSPORT_PATH) app.use('/api' + samadhan.TRANSPORT_PATH, samadhan.errorHandler);
 } catch (err) {
     console.error('[samadhan] failed to load, Samadhan is unavailable:', err.message);
     apiRouter.use('/samadhan', (req, res) => res.status(503).json({ success: false, error: 'Samadhan is temporarily unavailable.' }));

@@ -34,12 +34,13 @@ function stem(w) {
 
 /** Words of a text, stemmed, without stop words, numbers-only tokens or very short tokens (keeps codes like "s4" / "me21n"). */
 function words(text) {
-    return String(text ?? '').toLowerCase().replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ')
+    // Cut first and keep the tag pattern bounded: a long run of '<' with no '>' must not make this quadratic (VAPT).
+    return String(text ?? '').slice(0, 4000).toLowerCase().replace(/<[^<>]{0,200}>/g, ' ').replace(/&[a-z]+;/g, ' ')
         .split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !/^\d+$/.test(w) && !STOP.has(w)).map(stem);
 }
 
 function termsOf(subject, description) {
-    const s = words(subject);
+    const s = words(String(subject ?? '').slice(0, 300)).slice(0, 40);
     const d = words(String(description ?? '').slice(0, 600)).slice(0, 60);
     const tf = new Map();
     for (const w of s) tf.set(w, (tf.get(w) || 0) + 2);
@@ -57,7 +58,7 @@ async function build() {
         `SELECT t.subject, left(t.description, 600) AS description, t."workspaceId", t."applicationId", t.category, t."function",
                 ${(await hasItem()) ? 't.item' : 'NULL::text AS item'}, t.type, t."recordClass", t."groupId"
          FROM samadhan.tickets t
-         WHERE t."deletedAt" IS NULL AND NOT t.spam AND t.category IS NOT NULL AND t.category <> ''
+         WHERE t."deletedAt" IS NULL AND NOT t.spam AND NOT t.confidential AND t.category IS NOT NULL AND t.category <> ''
            AND COALESCE(t."classificationSource", 'manual') NOT IN ('default', 'ai')
            -- a suggestion counts once a person kept it to the end (resolved without changing it)
            AND NOT (COALESCE(t."categorySource", 'manual') = 'suggested' AND t."resolvedAt" IS NULL)
@@ -68,7 +69,7 @@ async function build() {
         return pool.query(
             `SELECT t.subject, left(t.description, 600) AS description, t."workspaceId", t."applicationId", t.category, t."function",
                     NULL::text AS item, t.type, t."recordClass", t."groupId"
-             FROM samadhan.tickets t WHERE t."deletedAt" IS NULL AND NOT t.spam AND t.category IS NOT NULL AND t.category <> ''
+             FROM samadhan.tickets t WHERE t."deletedAt" IS NULL AND NOT t.spam AND NOT t.confidential AND t.category IS NOT NULL AND t.category <> ''
                AND COALESCE(t."classificationSource", 'manual') NOT IN ('default', 'ai') ORDER BY t.id DESC LIMIT ${CORPUS_MAX}`);
     });
     return buildIndex(rows);

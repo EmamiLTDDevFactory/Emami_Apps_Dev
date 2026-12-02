@@ -198,7 +198,8 @@ async function permissionGate(req, res, next) {
         // A ticket number in the path must be plain digits (or a named route such as "bulk"): "1e5", "100000.0" or
         // "0x186a0" would otherwise pass the scope check below and still become ticket 100000 in the handler.
         const seg = /^\/tickets\/([^/]+)/.exec(req.path)?.[1];
-        if (seg !== undefined && !/^(?:[1-9]\d{0,9}|[a-z][a-z-]*)$/.test(seg)) return res.status(404).json({ success: false, error: 'Ticket not found.' });
+        // ... and within the integer range: a larger number can't be a ticket (404, never a database error).
+        if (seg !== undefined && (!/^(?:[1-9]\d{0,9}|[a-z][a-z-]*)$/.test(seg) || Number(seg) > 2147483647)) return res.status(404).json({ success: false, error: 'Ticket not found.' });
         const rule = ruleFor(req.method, req.path);
         if (!rule) return res.status(403).json({ success: false, error: 'This action is not available.' });
         let needed = typeof rule.key === 'function' ? rule.key(req) : rule.key;
@@ -228,7 +229,7 @@ async function withinScope(req) {
     const ids = [];
     const m = /^\/tickets\/(\d+)(?:\/|$)/.exec(req.path);
     if (m) ids.push(Number(m[1]));
-    if (/^\/tickets\/(bulk|\d+\/(merge|links))$/.test(req.path) && Array.isArray(req.body?.ids)) ids.push(...req.body.ids.map(Number).filter(Number.isInteger));
+    if (/^\/tickets\/(bulk|\d+\/(merge|links))$/.test(req.path) && Array.isArray(req.body?.ids)) ids.push(...req.body.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 2147483647)); // others can't exist
     for (const id of [...new Set(ids)]) {
         if (!(await ticketVisible(pool, req, id))) return false;
     }

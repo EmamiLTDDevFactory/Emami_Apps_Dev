@@ -34,7 +34,8 @@ const router = express.Router();
 router.get('/tickets', wrap(async (req, res) => {
     const { where, params, order } = ticketFilter(req.query, req.agent.id, req.scope);
     const pageSize = Math.min(200, Math.max(10, Number(req.query.pageSize) || 50));
-    const page = Math.max(1, Number(req.query.page) || 1);
+    // Whole pages, at most 1000 deep: 'page=1e400' or a huge page must not reach OFFSET (VAPT).
+    const page = Math.min(1000, Math.max(1, Math.floor(Number(req.query.page)) || 1));
     const [items, total] = await Promise.all([
         pool.query(`SELECT ${LIST_COLUMNS} ${LIST_FROM} ${where} ORDER BY ${order}, t.id DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`, params),
         listTotal(req, where, params),
@@ -206,9 +207,10 @@ function cleanFields(body) {
 
 router.post('/tickets', wrap(async (req, res) => {
     const b = req.body ?? {};
-    const subject = String(b.subject || '').trim();
-    const requesterName = String(b.requesterName || '').trim();
-    const requesterEmail = String(b.requesterEmail || '').trim().toLowerCase();
+    // Same limits as storage (subject 500), applied before the intake classifier sees them (VAPT: no oversized input).
+    const subject = String(b.subject || '').trim().slice(0, 500);
+    const requesterName = String(b.requesterName || '').trim().slice(0, 200);
+    const requesterEmail = String(b.requesterEmail || '').trim().toLowerCase().slice(0, 254);
     if (!subject || !requesterName) throw fail(400, 'Subject and requester name are needed.');
     // 7.16: a way to reach the requester - their email (replies, the acknowledgement, the portal) or, for phone /
     // walk-in callers without one, their phone number.
@@ -394,7 +396,7 @@ router.post('/tickets/:id/classify', wrap(async (req, res) => {
  */
 router.post('/tickets/bulk', wrap(async (req, res) => {
     const b = req.body ?? {};
-    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger))];
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 2147483647))];
     if (!ids.length) throw fail(400, 'Select at least one ticket.');
     if (ids.length > 100) throw fail(400, 'Select at most 100 tickets at a time.');
     const action = String(b.action || '');
@@ -406,7 +408,7 @@ router.post('/tickets/bulk', wrap(async (req, res) => {
         if (action === 'purge') await audit(req.verifiedEmail, 'tickets_purged', { ids: done });
     } else if (action === 'watch' || action === 'unwatch') {
         for (const id of ids) {
-            try { await setWatching(id, req.agent.id, action === 'watch'); done.push(id); } catch (e) { failed.push({ id, error: e.message }); }
+            try { await setWatching(id, req.agent.id, action === 'watch'); done.push(id); } catch (e) { failed.push({ id, error: e.status && e.status < 500 ? e.message : 'Could not update.' }); }
         }
     } else if (action === 'merge') {
         if (ids.length < 2) throw fail(400, 'Select two or more tickets to merge.');
