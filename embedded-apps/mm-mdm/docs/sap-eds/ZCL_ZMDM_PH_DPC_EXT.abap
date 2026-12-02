@@ -58,6 +58,23 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~execute_action.
     capture_identity( ).
+    IF iv_action_name = 'SaveDivVert' OR iv_action_name = 'SaveDescRule'.
+      TRY.
+          IF iv_action_name = 'SaveDivVert'.
+            DATA(ls_dvo) = VALUE zcl_zmdm_ph_mpc_ext=>ts_divvert(
+              division = param( it_params = it_parameter iv_name = 'Division' ) vertical = param( it_params = it_parameter iv_name = 'Verticals' ) ).
+            zcl_mdm_maint=>save_div_vert( iv_division = ls_dvo-division iv_verticals = param( it_params = it_parameter iv_name = 'Verticals' ) ).
+            copy_data_to_ref( EXPORTING is_data = ls_dvo CHANGING cr_data = er_data ).
+          ELSE.
+            DATA(ls_dro) = VALUE zcl_zmdm_ph_mpc_ext=>ts_descrule( vertical = param( it_params = it_parameter iv_name = 'Vertical' ) ).
+            zcl_mdm_maint=>save_desc_rule( iv_vertical = ls_dro-vertical iv_prefixes = param( it_params = it_parameter iv_name = 'Prefixes' ) ).
+            copy_data_to_ref( EXPORTING is_data = ls_dro CHANGING cr_data = er_data ).
+          ENDIF.
+        CATCH zcx_mdm_ph INTO DATA(lx_mt).
+          raise_busi( lx_mt ).
+      ENDTRY.
+      RETURN.
+    ENDIF.
     IF iv_action_name CP 'Crs*'.
       copy_data_to_ref( EXPORTING is_data = crs_action( it_params = it_parameter iv_name = iv_action_name )
                         CHANGING cr_data = er_data ).
@@ -331,6 +348,20 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
           DELETE lt_out TO is_paging-skip.
         ENDIF.
         copy_data_to_ref( EXPORTING is_data = lt_out CHANGING cr_data = er_entityset ).
+      WHEN 'DivVertSet'.
+        DATA lt_dvr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_divvert WITH EMPTY KEY.
+        LOOP AT zcl_mdm_maint=>get_div_vert( ) ASSIGNING FIELD-SYMBOL(<dv>).
+          APPEND VALUE #( division = <dv>-division vertical = <dv>-vertical changedby = <dv>-changed_by
+                          changedon = |{ <dv>-changed_on }| changedat = |{ <dv>-changed_at }| ) TO lt_dvr.
+        ENDLOOP.
+        copy_data_to_ref( EXPORTING is_data = lt_dvr CHANGING cr_data = er_entityset ).
+      WHEN 'DescRuleSet'.
+        DATA lt_drr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_descrule WITH EMPTY KEY.
+        LOOP AT zcl_mdm_maint=>get_desc_rules( ) ASSIGNING FIELD-SYMBOL(<dr>).
+          APPEND VALUE #( vertical = <dr>-vertical prefix = <dr>-prefix changedby = <dr>-changed_by
+                          changedon = |{ <dr>-changed_on }| changedat = |{ <dr>-changed_at }| ) TO lt_drr.
+        ENDLOOP.
+        copy_data_to_ref( EXPORTING is_data = lt_drr CHANGING cr_data = er_entityset ).
       WHEN 'CrsVerticalSet'.
         DATA lt_vert TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_crsvertical WITH EMPTY KEY.
         lt_vert = CORRESPONDING #( zcl_mdm_crs_core=>get_verticals( ) ).

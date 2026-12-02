@@ -71,7 +71,29 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
       END OF ts_crsapprove,
       BEGIN OF ts_crsreject,
         wiid TYPE c LENGTH 12,
-      END OF ts_crsreject.
+      END OF ts_crsreject,
+      BEGIN OF ts_divvert,
+        division  TYPE c LENGTH 4,
+        vertical  TYPE c LENGTH 6,
+        changedby TYPE c LENGTH 12,
+        changedon TYPE c LENGTH 8,
+        changedat TYPE c LENGTH 6,
+      END OF ts_divvert,
+      BEGIN OF ts_descrule,
+        vertical  TYPE c LENGTH 6,
+        prefix    TYPE c LENGTH 40,
+        changedby TYPE c LENGTH 12,
+        changedon TYPE c LENGTH 8,
+        changedat TYPE c LENGTH 6,
+      END OF ts_descrule,
+      BEGIN OF ts_savedivvert,
+        division  TYPE c LENGTH 4,
+        verticals TYPE c LENGTH 255,
+      END OF ts_savedivvert,
+      BEGIN OF ts_savedescrule,
+        vertical TYPE c LENGTH 6,
+        prefixes TYPE c LENGTH 2100,
+      END OF ts_savedescrule.
 
     METHODS define REDEFINITION.
 
@@ -96,6 +118,7 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
     METHODS action
       IMPORTING iv_name   TYPE string
                 iv_struct TYPE string
+                iv_entity TYPE string DEFAULT 'CrsRequest'
       RETURNING VALUE(ro_action) TYPE REF TO /iwbep/if_mgw_odata_action.
 ENDCLASS.
 
@@ -175,6 +198,31 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
     lo_a = action( iv_name = 'CrsReject' iv_struct = 'TS_CRSREJECT' ).
     param( io_action = lo_a iv_name = 'WiId' iv_len = 12 ).
     lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_CRSREJECT' ).
+
+    " Master maintenance of Material Creation (tables ZMDM_DIV_VERT, ZMDM_DESC_RULE)
+    lo_t = entity( iv_name = 'DivVert' iv_set = 'DivVertSet' iv_struct = 'TS_DIVVERT' ).
+    prop( io_type = lo_t iv_name = 'Division' iv_len = 4 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'Vertical' iv_len = 6 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'ChangedBy' iv_len = 12 ).
+    prop( io_type = lo_t iv_name = 'ChangedOn' iv_len = 8 ).
+    prop( io_type = lo_t iv_name = 'ChangedAt' iv_len = 6 ).
+
+    lo_t = entity( iv_name = 'DescRule' iv_set = 'DescRuleSet' iv_struct = 'TS_DESCRULE' ).
+    prop( io_type = lo_t iv_name = 'Vertical' iv_len = 6 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'Prefix' iv_len = 40 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'ChangedBy' iv_len = 12 ).
+    prop( io_type = lo_t iv_name = 'ChangedOn' iv_len = 8 ).
+    prop( io_type = lo_t iv_name = 'ChangedAt' iv_len = 6 ).
+
+    lo_a = action( iv_name = 'SaveDivVert' iv_struct = 'TS_SAVEDIVVERT' iv_entity = 'DivVert' ).
+    param( io_action = lo_a iv_name = 'Division' iv_len = 4 ).
+    param( io_action = lo_a iv_name = 'Verticals' iv_len = 255 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_SAVEDIVVERT' ).
+
+    lo_a = action( iv_name = 'SaveDescRule' iv_struct = 'TS_SAVEDESCRULE' iv_entity = 'DescRule' ).
+    param( io_action = lo_a iv_name = 'Vertical' iv_len = 6 ).
+    param( io_action = lo_a iv_name = 'Prefixes' iv_len = 2100 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_SAVEDESCRULE' ).
   ENDMETHOD.
 
 
@@ -216,9 +264,9 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
 
   METHOD action.
     ro_action = model->create_action( CONV #( iv_name ) ).
-    ro_action->set_return_entity_type( 'CrsRequest' ).
+    ro_action->set_return_entity_type( CONV #( iv_entity ) ).
     ro_action->set_http_method( 'POST' ).
-    ro_action->set_action_for( 'CrsRequest' ).
+    ro_action->set_action_for( CONV #( iv_entity ) ).
     ro_action->set_return_multiplicity( '1' ).
   ENDMETHOD.
 

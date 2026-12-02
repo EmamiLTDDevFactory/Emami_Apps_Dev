@@ -36,7 +36,6 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const { pool } = require('./db');
 const status = require('./mmMdmPhStatus');
-const maint = require('./mmMdmMaint');
 const { JWT_SECRET } = require('./sessionAuth');
 
 const APP_ID = 'mm-mdm';
@@ -417,23 +416,46 @@ router.post('/ph/assign-cost-center', handle('ph-cost-center', async (req) => {
 router.post('/ph/reject', handle('ph-reject', async (req) => mapRequest(await sapPost(req.caller, crsFnPath('RejectRequest', { WiId: wiOf(req.body || {}) })))));
 router.post('/ph/send-back', handle('ph-send-back', async (req) => mapRequest(await sapPost(req.caller, crsFnPath('SendBackRequest', { WiId: wiOf(req.body || {}) })))));
 
-/* ---------------- Master maintenance: division <-> business vertical, description rule (hub database) ---------------- */
+/* ---------------- Master maintenance of Material Creation: division <-> business vertical, description rule (SAP tables ZMDM_DIV_VERT, ZMDM_DESC_RULE) ---------------- */
 
 const maintAdmin = (req) => { if (!req.caller.isAdmin) throw new SapError('Only an Emami Apps admin of Material master may maintain this.', 403); };
-const maintResult = (r) => { if (r && r.error) throw new SapError(r.error, 400); return r; };
+const CODE = /^[A-Za-z0-9]{1,6}$/;
+const mapDv = (r) => ({ division: r.Division, vertical: r.Vertical, changedBy: r.ChangedBy, changedAt: r.ChangedOn || null });
+const mapDr = (r) => ({ vertical: r.Vertical, prefix: r.Prefix, changedBy: r.ChangedBy, changedAt: r.ChangedOn || null });
 
-router.get('/maint/div-vertical', handle('maint-div-vertical', async () => ({ rows: await maint.divVertical() })));
+router.get('/maint/div-vertical', handle('maint-div-vertical', async (req) => ({ rows: (await sapGet(req.caller, 'DivVertSet', [], 3000)).map(mapDv) })));
 router.put('/maint/div-vertical', handle('maint-div-vertical-set', async (req) => {
     maintAdmin(req);
     const b = req.body || {};
-    return maintResult(await maint.setDivVertical(b.division, b.verticals, req.caller.user));
+    const division = String(b.division || '').trim().toUpperCase();
+    const list = [...new Set((Array.isArray(b.verticals) ? b.verticals : []).map((v) => String(v).trim().toUpperCase()))];
+    if (!CODE.test(division)) throw new SapError('The division is not valid.', 400);
+    if (list.length > 40 || list.some((v) => !CODE.test(v))) throw new SapError('A business vertical code is not valid.', 400);
+    await sapPost(req.caller, crsFnPath('SaveDivVert', { Division: division, Verticals: list.join(',') }));
+    return { division, verticals: list };
 }));
-router.get('/maint/desc-rules', handle('maint-desc-rules', async () => ({ rows: await maint.descRules() })));
+router.get('/maint/desc-rules', handle('maint-desc-rules', async (req) => ({ rows: (await sapGet(req.caller, 'DescRuleSet', [], 3000)).map(mapDr) })));
 router.put('/maint/desc-rules', handle('maint-desc-rules-set', async (req) => {
     maintAdmin(req);
     const b = req.body || {};
-    return maintResult(await maint.setDescRule(b.vertical, b.prefixes, req.caller.user));
+    const vertical = String(b.vertical || '').trim().toUpperCase();
+    const list = [...new Set((Array.isArray(b.prefixes) ? b.prefixes : []).map((p) => String(p == null ? '' : p).replace(/\s+/g, ' ').trim().toUpperCase()).filter(Boolean))];
+    if (!CODE.test(vertical)) throw new SapError('The business vertical is not valid.', 400);
+    if (list.length > 50 || list.some((p) => p.length > 40 || /[|\u0000-\u001f]/.test(p))) throw new SapError('A starting text must be 1 to 40 characters without "|" (at most 50 per vertical).', 400);
+    await sapPost(req.caller, crsFnPath('SaveDescRule', { Vertical: vertical, Prefixes: list.join('|') }));
+    return { vertical, prefixes: list };
 }));
+
+/** '' when the description follows the rule of the business vertical (or there is none); else the message to show. Used by Material Creation. */
+router.descRuleProblem = async (caller, vertical, description) => {
+    const v = String(vertical || '').trim().toUpperCase();
+    if (!v) return '';
+    const rules = (await sapGet(caller, 'DescRuleSet', [`Vertical eq ${q(v)}`], 100)).map((r) => r.Prefix).filter(Boolean);
+    if (!rules.length) return '';
+    const d = String(description || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    if (rules.some((p) => d.startsWith(p))) return '';
+    return `For business vertical ${v} the material description must start with ${rules.map((p) => `"${p}"`).join(' or ')}.`;
+};
 
 module.exports = router;
 module.exports._test = { mapLevel, mapRequest, mapTask, mapCostCenter, safe, clean, mapCrsValue, mapCrsRequest, mapCrsTask, crsFnPath, crsFields, param, phFields };
