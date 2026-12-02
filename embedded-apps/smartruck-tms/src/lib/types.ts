@@ -43,9 +43,13 @@ export interface Shipment {
   /** Billing documents on the vehicle (replaces Instavans / ZSMART_VEH); instavans = the Instavans vehicle holding it during the parallel run. */
   invoices?: TripInvoice[]; invoicePlant?: string; sapVehicle?: { ok: boolean; at: string; message: string; target?: string; simulated?: boolean };
   /** PO process (docs: Saved plans -> STO PO): SAP documents created or found for this trip, and the last status read from SAP. */
+  loadList?: { lines: { delivery: string; item: string; matnr: string; desc: string; batch: string; qty: number; uom: string; cases: number; kg: number }[]; at: string; by: string };
+  loadPlan?: { truck: { lengthCm: number; widthCm: number; heightCm: number; maxWeightKg: number }; utilizationPct: number; weightKg: number; weightPct: number; cartonsPlaced: number; cartonsRequested: number; status: string; frontSharePct: number; rearSharePct: number; byType: { name: string; requested: number; placed: number; weightKg: number; reason: string }[]; savedAt: string; by: string };
+  watch?: { at: string; reason: string };
+  detention?: { status: 'Requested' | 'Approved' | 'Rejected'; reason: string; requestedAt: string; by: string; until?: string; decidedAt?: string; decidedBy?: string; remark?: string };
   obd?: { number: string; items: { item: string; matnr: string; qty: number }[]; shipPoint?: string; at: string; by: string };
-  sapShipment?: { number: string; route?: string; at: string; by: string };
-  billing?: { number: string; type?: string; existing?: boolean; at: string; by: string };
+  sapShipment?: { number: string; route?: string; deliveries?: string[]; at: string; by: string };
+  billing?: { number: string; numbers?: string[]; type?: string; existing?: boolean; at: string; by: string };
   sapStatus?: { at: string; po?: { ordered: number; onDelivery: number; received: number; receivedAll: boolean }; delivery?: { no: string; goodsIssued: boolean; goodsIssueDate?: string; route?: string }; billing?: { no: string; type?: string; odn?: string; value?: number; cancelled?: boolean }; shipment?: { no: string; route?: string; carrier?: string; stage?: string }; cost?: { no: string; net?: number; settled?: string; servicePo?: string; entrySheet?: string }; ses?: { no: string } };
   indentId?: string; indentItem?: number; freightRate?: { rate: number; per: string; currency: string }; shippingType?: string; deliveries?: Delivery[]; eccShipmentNo?: string; eccCost?: { net: number; tax: number; currency: string; status: string; at: string; source: string };
   loading?: Loading; sealNo?: string; departedAt?: string; arrivedAt?: string; plannedArrival?: string; etaAt?: string; delayFlag?: boolean; events?: TrackEvent[];
@@ -126,6 +130,6 @@ export const ROLE_PERMS: Record<string, { label: string; perms: { key: string; l
   'Depot User': { label: 'Depot User', perms: [{ key: 'indent.create', label: 'Raise indents' }, { key: 'indent.cancel', label: 'Cancel indents' }, { key: 'trip.manage', label: 'Link deliveries, loading check, receipt, POD' }] },
   'Depot Head': { label: 'Depot Head', perms: [{ key: 'trip.manage', label: 'Trip work' }, { key: 'loading.approve', label: 'Approve under-loaded vehicles' }, { key: 'charges.approve', label: 'Approve unloading / detention' }, { key: 'indent.create', label: 'Raise indents' }] },
   'HO Logistics': { label: 'HO Logistics', perms: [{ key: 'lane.manage', label: 'Lanes, vehicle types, SAP lane sync' }, { key: 'indent.override', label: 'Override capacity / offer to a vendor' }, { key: 'invoice.review', label: 'Review out-of-tolerance invoices' }, { key: 'settings.manage', label: 'Thresholds and mailbox' }, { key: 'trip.manage', label: 'Trip work' }] },
-  'Distribution Planner': { label: 'Distribution Planner', perms: [{ key: 'plan.view', label: 'View Distribution Planning' }, { key: 'plan.run', label: 'Refresh from SAP, upload forecast' }, { key: 'plan.save', label: 'Save a plan' }, { key: 'plan.po', label: 'Check and create STO POs in SAP' }] },
+  'Distribution Planner': { label: 'Distribution Planner', perms: [{ key: 'plan.view', label: 'View Distribution Planning' }, { key: 'plan.run', label: 'Refresh from SAP, upload forecast' }, { key: 'plan.save', label: 'Save a plan' }, { key: 'plan.po', label: 'Check and create STO POs in SAP' }, { key: 'plan.release', label: 'Release the day\'s final plan' }, { key: 'detention.approve', label: 'Approve truck detention at dispatch' }] },
   'Admin': { label: 'Admin', perms: [{ key: 'user.manage', label: 'Manage Users' }, { key: '*', label: 'All permissions' }] },
 };

@@ -77,11 +77,21 @@ export interface MirrorStatus { sapConnected: boolean; tables: Record<string, nu
 export interface PoStep { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }
 export interface PoMail { role: string; plant?: string; to?: string; sent: boolean; simulated?: boolean; error?: string; subject?: string; at?: string }
 export interface PlanPo { n: number; key: string; ref: string; from: string; to: string; kind: string; docType?: string; mail?: PoMail[]; items: { matnr: string; desc: string; qty: number; cases: number }[]; status: 'Pending' | 'Created' | 'Failed'; poNumber?: string; existing?: boolean; message?: string; check?: { ok: boolean; message: string; docType?: string; at: string }; createdAt?: string; createdBy?: string }
-export interface PlanSummary { id: number; savedAt: string; by: string; planDate: string; name: string; division: string; lineCount: number; pos: number; created: number; failed: number }
-export interface PlanDetail extends Omit<PlanSummary, 'pos'> { pos: PlanPo[]; lines: { material: string; desc: string; from: string; to: string; leg: number; pcs: number; cases: number; truck: string; crit: boolean }[]; processed?: number; test?: boolean }
+export interface DispatchMail { plant: string; to?: string; pos: number; pieces: number; subject: string; text: string; sent: boolean; simulated?: boolean; error?: string; at?: string }
+export interface PlanSummary { id: number; savedAt: string; by: string; planDate: string; name: string; division: string; status: 'Draft' | 'Released' | 'Superseded'; releasedAt: string | null; lineCount: number; pos: number; created: number; failed: number }
+export interface PlanDetail extends Omit<PlanSummary, 'pos'> { releasedBy?: string; dispatchMail?: DispatchMail[]; pos: PlanPo[]; lines: { material: string; desc: string; from: string; to: string; leg: number; pcs: number; cases: number; truck: string; crit: boolean }[]; processed?: number; test?: boolean }
 export interface PlanLineIn { material: string; desc: string; from: string; to: string; leg: number; pcs: number; cases: number; truck: string; crit: boolean }
+export interface DashLane { key: string; from: string; to: string; poNumber: string; docType: string; trucks: number; planned: number; assigned: number; counts: Record<string, number>; totals: Record<string, number>; state: 'no-indent' | 'running' | 'late' | 'done'; trips: { sin: string; vehicleNo: string; status: string; obd: boolean; picked: boolean; loaded: boolean; invoiced: boolean; left: boolean; detention: string }[] }
+export interface DashPlant { plant: string; lanes: DashLane[]; counts: Record<string, number>; totals: Record<string, number>; late: number }
+export interface Dashboard { released: boolean; date: string; planId?: number; planDate?: string; name?: string; steps?: { key: string; label: string }[]; pastCutoff?: boolean; cutoff?: string; kpi?: Record<string, { done: number; total: number }>; late?: number; plants?: DashPlant[] }
+export interface WatchItem { level: 'late' | 'risk'; plant: string; lane: string; poNumber: string; sin?: string; vehicleNo?: string; problem: string; detention?: string }
+export interface Watchlist { released: boolean; date: string; pastCutoff?: boolean; atRisk?: boolean; cutoff?: string; items: WatchItem[] }
 export const liveApi = {
+  planWatchlist: (date?: string) => send<Watchlist>(`/planning/plans/watchlist${date ? `?date=${date}` : ''}`),
+  planDashboard: (date?: string) => send<Dashboard>(`/planning/plans/dashboard${date ? `?date=${date}` : ''}`),
+  planDashboardRefresh: (date?: string) => send<{ refreshed: number; failed: number }>('/planning/plans/dashboard/refresh', { method: 'POST', body: { date } }),
   planTracker: (id: number) => send<{ id: number; pos: { key: string; from: string; to: string; poNumber: string; docType: string; steps: PoStep[] }[] }>(`/planning/plans/${id}/tracker`),
+  planRelease: (id: number) => send<PlanDetail>(`/planning/plans/${id}/release`, { method: 'POST', body: {} }),
   planList: () => send<{ plans: PlanSummary[] }>('/planning/plans'),
   planGet: (id: number) => send<PlanDetail>(`/planning/plans/${id}`),
   planSave: (b: { name: string; planDate: string; division: string; lines: PlanLineIn[] }) => send<PlanDetail>('/planning/plans', { method: 'POST', body: b }),

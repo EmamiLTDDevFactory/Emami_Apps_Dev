@@ -18,7 +18,7 @@ const blankRow = (n: number): Row => ({ id: `T${n}`, name: `Carton ${n}`, l: '',
 const num = (s: string) => { const v = Number(String(s).replace(/,/g, '')); return Number.isFinite(v) ? v : 0; };
 
 /** 3D Truck Loading Optimizer: compares carton volume with the truck and shows how to arrange the cartons (see docs/LOADING_OPTIMIZER.md). */
-export default function LoadingOptimizer({ initialRows, initialTruck }: { initialRows?: Row[]; initialTruck?: { l: number; w: number; h: number; kg: number; name?: string } }) {
+export default function LoadingOptimizer({ initialRows, initialTruck, onResult }: { initialRows?: Row[]; initialTruck?: { l: number; w: number; h: number; kg: number; name?: string }; onResult?: (r: PackResult | null, truck: { lengthCm: number; widthCm: number; heightCm: number; maxWeightKg: number }) => void }) {
   const t = useTms();
   const minPct = Number(t.db.settings?.capacityMinPct ?? 80);
   const vts = (t.db.vehicleTypes ?? []).filter((v) => v.lengthCm && v.widthCm && v.heightCm);
@@ -57,7 +57,7 @@ export default function LoadingOptimizer({ initialRows, initialTruck }: { initia
     try {
       const reference = types.find((x) => x.id === ref) || [...types].sort((a, b) => b.qty - a.qty)[0];
       const r = pack({ lengthCm: num(truck.l), widthCm: num(truck.w), heightCm: num(truck.h), maxWeightKg: num(truck.kg) }, types, { extra: reference ? { ...reference, qty: 1 } : undefined });
-      setRes(r); setRun((n) => n + 1);
+      setRes(r); setRun((n) => n + 1); onResult?.(r, { lengthCm: num(truck.l), widthCm: num(truck.w), heightCm: num(truck.h), maxWeightKg: num(truck.kg) });
     } catch (e) { setRes(null); setErr((e as Error).message); }
   };
 

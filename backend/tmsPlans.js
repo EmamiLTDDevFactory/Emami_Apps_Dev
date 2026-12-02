@@ -7,6 +7,7 @@
      GET /            list           GET /:id            plan with lines and POs
      POST /           save           POST /:id/sto       { keys?: [poKey], test?: bool }  check or create
      DELETE /:id      only while no PO has been created
+     POST /:id/release  HO releases this plan as THE final version of its day (plan.release): every PO must be created; an earlier release of the same day is superseded; each dispatch plant gets its summary mail (PO number + line item numbers)
      GET /:id/tracker where every PO is in the chain: PO -> mail -> indent -> truck -> OBD -> shipment -> invoice + e-way bill -> transit -> POD -> transporter invoice -> costing / SES -> goods receipt
 */
 const express = require('express');
@@ -79,9 +80,39 @@ function trackerOf(po, planId, db, nowMs = Date.now()) {
     return steps.map((x) => { const state = x.done ? 'done' : !active ? (active = true, 'active') : 'todo'; return { key: x.key, label: x.label, state, detail: x.detail }; });
 }
 
+const IST_MS = 330 * 60000;
+const istParts = (ms) => { const d = new Date(ms + IST_MS); return { date: d.toISOString().slice(0, 10), min: d.getUTCHours() * 60 + d.getUTCMinutes() }; };
+const DISPATCH_STEPS = [['po', 'PO identified'], ['obd', 'OBD created (VL10B)'], ['picked', 'Batches picked'], ['loaded', 'Loaded (PGI)'], ['invoiced', 'Invoice and e-way bill on trip'], ['left', 'Truck left']];
+const tripLeft = (s) => !!s.departedAt || ['In Transit', 'At Delivery', 'Completed'].includes(s.status);
+
+/** The released plan of a day, seen from the dispatch plants: per plant and lane (one PO each) how many trucks have passed each step. Pure. */
+function dashboardOf(plan, db, nowMs = Date.now(), cutoffMin = 21 * 60) {
+    const ist = istParts(nowMs), past = plan.planDate === ist.date ? ist.min >= cutoffMin : plan.planDate < ist.date, atRisk = !past && plan.planDate === ist.date && ist.min >= cutoffMin - 180;
+    const rows = plan.pos.filter((p) => p.status === 'Created').map((po) => {
+        const inds = (db.indents || []).filter((i) => i.poRef && i.poRef.planId === plan.id && i.poRef.poKey === po.key && i.status !== 'Cancelled');
+        const items = inds.flatMap((i) => (i.items || []).filter((it) => it.status !== 'Cancelled' && !it.replacedBy));
+        const orders = new Set(items.map((it) => it.orderId).filter(Boolean)), ships = (db.shipments || []).filter((s) => orders.has(s.orderId) && s.status !== 'Cancelled');
+        const planned = items.reduce((a, it) => a + (it.vehicles || 0), 0), n = Math.max(planned, ships.length);
+        const c = { po: 1, obd: ships.filter((s) => s.obd || (s.deliveries || []).length).length, picked: ships.filter((s) => s.sapStatus && s.sapStatus.delivery && s.sapStatus.delivery.batchPicked).length,
+            loaded: ships.filter((s) => s.sapStatus && s.sapStatus.delivery && s.sapStatus.delivery.goodsIssued).length, invoiced: ships.filter((s) => (s.invoices || []).length && s.invoices.every((i) => ewbOk(i, nowMs))).length, left: ships.filter(tripLeft).length };
+        const state = n === 0 ? 'no-indent' : c.left >= n ? 'done' : past ? 'late' : 'running';
+        const trips = ships.map((s) => ({ sin: s.sin, vehicleNo: s.vehicleNo, status: s.status, obd: !!(s.obd || (s.deliveries || []).length), picked: !!(s.sapStatus && s.sapStatus.delivery && s.sapStatus.delivery.batchPicked), loaded: !!(s.sapStatus && s.sapStatus.delivery && s.sapStatus.delivery.goodsIssued), invoiced: !!((s.invoices || []).length && s.invoices.every((i) => ewbOk(i, nowMs))), left: tripLeft(s), detention: s.detention ? s.detention.status : '' }));
+        return { key: po.key, from: po.from, to: po.to, poNumber: po.poNumber, docType: po.docType || '', trucks: n, planned, assigned: ships.length, counts: c, totals: { po: 1, obd: n, picked: n, loaded: n, invoiced: n, left: n }, state, trips };
+    });
+    const by = new Map(); for (const r of rows) { const l = by.get(r.from) || []; l.push(r); by.set(r.from, l); }
+    const plants = [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([plant, lanes]) => {
+        const sum = (k) => lanes.reduce((a, r) => a + r.counts[k], 0), tot = (k) => lanes.reduce((a, r) => a + r.totals[k], 0);
+        return { plant, lanes: lanes.sort((a, b) => a.to.localeCompare(b.to)), counts: Object.fromEntries(DISPATCH_STEPS.map(([k]) => [k, sum(k)])), totals: Object.fromEntries(DISPATCH_STEPS.map(([k]) => [k, tot(k)])), late: lanes.filter((r) => r.state === 'late').length };
+    });
+    const all = (k) => plants.reduce((a, p) => a + p.counts[k], 0), tot = (k) => plants.reduce((a, p) => a + p.totals[k], 0);
+    return { planId: plan.id, planDate: plan.planDate, name: plan.name || '', steps: DISPATCH_STEPS.map(([key, label]) => ({ key, label })), pastCutoff: past, atRisk, cutoff: `${String(Math.floor(cutoffMin / 60)).padStart(2, '0')}:${String(cutoffMin % 60).padStart(2, '0')}`,
+        kpi: Object.fromEntries(DISPATCH_STEPS.map(([k]) => [k, { done: all(k), total: tot(k) }])), late: rows.filter((r) => r.state === 'late').length, plants };
+}
+
 function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, now = () => new Date() }) {
+    const cutoffMin = () => cutoffMinutes();
     let ready; const busy = new Set();
-    const init = () => ready || (ready = pool.query(`CREATE TABLE IF NOT EXISTS emami_apps.tms_dp_plan (id bigserial PRIMARY KEY, saved_at timestamptz NOT NULL DEFAULT now(), by_user text NOT NULL, plan_date text, name text, division text, lines jsonb NOT NULL, pos jsonb NOT NULL)`).catch((e) => { ready = undefined; throw e; }));
+    const init = () => ready || (ready = pool.query(`CREATE TABLE IF NOT EXISTS emami_apps.tms_dp_plan (id bigserial PRIMARY KEY, saved_at timestamptz NOT NULL DEFAULT now(), by_user text NOT NULL, plan_date text, name text, division text, lines jsonb NOT NULL, pos jsonb NOT NULL)`).then(() => pool.query(`ALTER TABLE emami_apps.tms_dp_plan ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'Draft', ADD COLUMN IF NOT EXISTS released_at timestamptz, ADD COLUMN IF NOT EXISTS released_by text, ADD COLUMN IF NOT EXISTS dispatch_mail jsonb`)).catch((e) => { ready = undefined; throw e; }));
     const need = (u, perm) => { if (!u.roles.includes('Admin') && !(u.perms && u.perms.has(perm))) throw new PlanError('Your role does not have permission to do this.', 403); };
     const user = async (caller, perm) => { const u = await getUser(caller); need(u, perm); return u; };
     const counts = (pos) => ({ pos: pos.length, created: pos.filter((p) => p.status === 'Created').length, failed: pos.filter((p) => p.status === 'Failed').length });
@@ -89,10 +120,10 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
         await init(); const n = Number(id); if (!Number.isInteger(n) || n < 1) throw new PlanError('Unknown plan.', 404);
         const r = await pool.query('SELECT * FROM emami_apps.tms_dp_plan WHERE id = $1', [n]); if (!r.rows[0]) throw new PlanError('Unknown plan.', 404); return r.rows[0];
     };
-    const view = (r, withLines) => ({ id: Number(r.id), savedAt: r.saved_at, by: r.by_user, planDate: r.plan_date, name: r.name, division: r.division, lineCount: r.lines.length, ...counts(r.pos), pos: r.pos, ...(withLines ? { lines: r.lines } : {}) });
+    const view = (r, withLines) => ({ id: Number(r.id), savedAt: r.saved_at, by: r.by_user, planDate: r.plan_date, name: r.name, division: r.division, status: r.status || 'Draft', releasedAt: r.released_at || null, releasedBy: r.released_by || '', dispatchMail: r.dispatch_mail || [], lineCount: r.lines.length, ...counts(r.pos), pos: r.pos, ...(withLines ? { lines: r.lines } : {}) });
     // the saved plan and its PO outcome are kept in SAP too (ZTMS_TXN, entity DPPLAN); best effort, never blocks the user
     const toSap = (r) => { if (!mirror) return; const pos = r.pos.map((p) => ({ n: p.n, ref: p.ref, from: p.from, to: p.to, kind: p.kind, status: p.status, poNumber: p.poNumber, items: p.items.length, qty: p.items.reduce((a, i) => a + i.qty, 0), message: p.message }));
-        Promise.resolve(mirror({ table: 'ZTMS_TXN', key: `DPPLAN|${r.id}`, row: { entity: 'DPPLAN', ekey: String(r.id), payload: JSON.stringify({ id: Number(r.id), savedAt: r.saved_at, by: r.by_user, planDate: r.plan_date, name: r.name, division: r.division, lines: r.lines.length, pos }) } })).catch((e) => console.error('[tms-plans] SAP copy:', e.message)); };
+        Promise.resolve(mirror({ table: 'ZTMS_TXN', key: `DPPLAN|${r.id}`, row: { entity: 'DPPLAN', ekey: String(r.id), payload: JSON.stringify({ id: Number(r.id), savedAt: r.saved_at, by: r.by_user, planDate: r.plan_date, name: r.name, division: r.division, status: r.status || 'Draft', releasedAt: r.released_at || null, releasedBy: r.released_by || '', lines: r.lines.length, pos }) } })).catch((e) => console.error('[tms-plans] SAP copy:', e.message)); };
 
     /** Mail to the supplying and the receiving depot for a created PO. Prepared and recorded, but sent only when TMS_PO_MAIL=on (and the mail gateway is set); otherwise it stays "prepared (simulated)". */
     async function mailPo(po, plan) {
@@ -112,6 +143,27 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
         } catch (e) { po.mail = [{ role: 'Mail', sent: false, error: e.message }]; }
     }
 
+    /** The line item number of a PO item as SAP has it: the plan creates items 10, 20, 30 ... in the order of po.items. */
+    const itemNo = (k) => String((k + 1) * 10).padStart(5, '0');
+    /** One summary per dispatch (supplying) plant: its POs of the day with receiving plant, PO type and every line item (PO + item number, material, quantity). Sent only when TMS_PO_MAIL=on. */
+    async function dispatchSummaries(plan) {
+        const live = String(process.env.TMS_PO_MAIL || '').toLowerCase() === 'on' && typeof sendMail === 'function';
+        const byPlant = new Map(); for (const p of plan.pos) { const l = byPlant.get(p.from) || []; l.push(p); byPlant.set(p.from, l); }
+        const emails = (plantEmails ? await plantEmails([...byPlant.keys()]).catch(() => ({})) : {}) || {};
+        const out = [];
+        for (const [plant, pos] of [...byPlant.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+            const pcs = pos.reduce((a, p) => a + p.items.reduce((x, i) => x + i.qty, 0), 0);
+            const text = `Dispatch plan ${plan.plan_date || ''}${plan.name ? ` - ${plan.name}` : ''} (final, released by HO)\nDispatch plant: ${plant}\nPOs: ${pos.length}   Pieces: ${pcs.toLocaleString('en-IN')}\n\n`
+                + pos.map((p) => `PO ${p.poNumber} (${p.docType || ''})  ${p.from} -> ${p.to}\n${p.items.map((i, k) => `   Item ${itemNo(k)}  ${i.matnr}  ${i.desc}  ${i.qty.toLocaleString('en-IN')} pcs`).join('\n')}`).join('\n\n');
+            const to = String(emails[plant] || '').trim().toLowerCase(), m = { plant, to, pos: pos.length, pieces: pcs, subject: `Dispatch plan ${plan.plan_date || ''}: ${pos.length} PO(s) from ${plant}`, text, at: now().toISOString() };
+            if (!to) { out.push({ ...m, sent: false, error: `No e-mail address for plant ${plant}` }); continue; }
+            if (!live) { out.push({ ...m, sent: false, simulated: true }); continue; }
+            const r = await sendMail({ to, subject: m.subject, text }).catch((e) => ({ sent: false, error: e.message }));
+            out.push({ ...m, sent: !!r.sent, ...(r.simulated ? { simulated: true } : {}), ...(r.error ? { error: r.error } : {}) });
+        }
+        return out;
+    }
+
     const api = {
         /** Internal (no caller): one PO of a saved plan, for the SAP steps of a trip (tmsTrips.js). */
         async getPo(planId, poKey) { const r = await load(planId); return r.pos.find((p) => p.key === poKey) || null; },
@@ -123,8 +175,8 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
         },
         async list(caller) {
             await user(caller, 'plan.view'); await init();
-            const r = await pool.query('SELECT id, saved_at, by_user, plan_date, name, division, jsonb_array_length(lines) AS n, pos FROM emami_apps.tms_dp_plan ORDER BY id DESC LIMIT 100');
-            return { plans: r.rows.map((x) => ({ id: Number(x.id), savedAt: x.saved_at, by: x.by_user, planDate: x.plan_date, name: x.name, division: x.division, lineCount: x.n, ...counts(x.pos) })) };
+            const r = await pool.query('SELECT id, saved_at, by_user, plan_date, name, division, status, released_at, jsonb_array_length(lines) AS n, pos FROM emami_apps.tms_dp_plan ORDER BY id DESC LIMIT 100');
+            return { plans: r.rows.map((x) => ({ id: Number(x.id), savedAt: x.saved_at, by: x.by_user, planDate: x.plan_date, name: x.name, division: x.division, status: x.status || 'Draft', releasedAt: x.released_at || null, lineCount: x.n, ...counts(x.pos) })) };
         },
         async get(caller, id) { await user(caller, 'plan.view'); return view(await load(id), true); },
         async save(caller, body) {
@@ -136,6 +188,33 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
             await pool.query('UPDATE emami_apps.tms_dp_plan SET pos = $2 WHERE id = $1', [id, JSON.stringify(pos)]);
             const r = await load(id); toSap(r); return view(r, false);
         },
+        /** HO releases a saved plan as the final version of its day. */
+        async release(caller, id) {
+            const u = await user(caller, 'plan.release'); const r = await load(id);
+            if (r.status === 'Released') throw new PlanError('This plan is already released.', 409);
+            if (r.status === 'Superseded') throw new PlanError('A newer plan of that day was released; this one is superseded.', 409);
+            if (!r.pos.length) throw new PlanError('The plan has no POs.', 409);
+            const open = r.pos.filter((p) => p.status !== 'Created');
+            if (open.length) throw new PlanError(`Create the ${open.length} remaining PO(s) in SAP first: the dispatch mail carries the PO numbers.`, 409);
+            await pool.query(`UPDATE emami_apps.tms_dp_plan SET status = 'Superseded' WHERE status = 'Released' AND plan_date IS NOT DISTINCT FROM $1 AND id <> $2`, [r.plan_date, r.id]);
+            const mail = await dispatchSummaries(r);
+            await pool.query(`UPDATE emami_apps.tms_dp_plan SET status = 'Released', released_at = now(), released_by = $2, dispatch_mail = $3 WHERE id = $1`, [r.id, u.email, JSON.stringify(mail)]);
+            const fresh = await load(r.id); toSap(fresh); return view(fresh, false);
+        },
+        /** Internal: the released plan of a date (the one the dashboard and the 9 pm watch list follow) with its saved lines left out. */
+        async releasedFor(planDate) {
+            await init(); const r = await pool.query(`SELECT * FROM emami_apps.tms_dp_plan WHERE status = 'Released' AND plan_date IS NOT DISTINCT FROM $1 ORDER BY id DESC LIMIT 1`, [planDate]);
+            return r.rows[0] ? { id: Number(r.rows[0].id), planDate: r.rows[0].plan_date, name: r.rows[0].name, pos: r.rows[0].pos } : null;
+        },
+        /** Dashboard of the day's released plan (plan.view). date = YYYY-MM-DD, default today (IST). */
+        async dashboard(caller, date) {
+            await user(caller, 'plan.view'); const d = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : istParts(now().getTime()).date;
+            const plan = await api.releasedFor(d); if (!plan) return { released: false, date: d };
+            const db = readDb ? await readDb() : {};
+            return { released: true, ...dashboardOf(plan, db, now().getTime(), cutoffMin()) };
+        },
+        /** HO watch list of the day's released plan (plan.view). */
+        async watchlist(caller, date) { const d = await api.dashboard(caller, date); return d.released ? { released: true, date: d.date, pastCutoff: d.pastCutoff, atRisk: d.atRisk, cutoff: d.cutoff, ...watchItems(d) } : { released: false, date: d.date, items: [] }; },
         async tracker(caller, id) {
             await user(caller, 'plan.view'); const r = await load(id); const db = readDb ? await readDb() : {};
             return { id: Number(r.id), pos: r.pos.map((p) => ({ key: p.key, from: p.from, to: p.to, poNumber: p.poNumber || '', docType: p.docType || '', steps: trackerOf(p, Number(r.id), db) })) };
@@ -178,12 +257,32 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
     const router = express.Router();
     router.use(express.json({ limit: '12mb' }));
     router.get('/', handle((req) => api.list(req.caller)));
+    router.get('/dashboard', handle((req) => api.dashboard(req.caller, req.query.date)));
+    router.get('/watchlist', handle((req) => api.watchlist(req.caller, req.query.date)));
     router.post('/', handle((req) => api.save(req.caller, req.body || {})));
     router.get('/:id', handle((req) => api.get(req.caller, req.params.id)));
+    router.post('/:id/release', handle((req) => api.release(req.caller, req.params.id)));
     router.get('/:id/tracker', handle((req) => api.tracker(req.caller, req.params.id)));
     router.delete('/:id', handle((req) => api.remove(req.caller, req.params.id)));
     router.post('/:id/sto', handle((req) => api.sto(req.caller, req.params.id, req.body || {})));
     return { router, api };
 }
 
-module.exports = { create, cleanLines, buildPos, trackerOf, PlanError };
+/** The dispatch cutoff in minutes after midnight IST (TMS_DISPATCH_CUTOFF=HH:MM, default 21:00). */
+const cutoffMinutes = () => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(process.env.TMS_DISPATCH_CUTOFF || '21:00')); return m ? Number(m[1]) * 60 + Number(m[2]) : 21 * 60; };
+/** The HO watch list of a dashboard: lanes without a truck, trips not left after the cutoff, and trips at risk (cutoff within 3 h and not loaded yet). Pure. */
+function watchItems(dash) {
+    const out = [], risk = !dash.pastCutoff;
+    for (const p of dash.plants || []) for (const l of p.lanes) {
+        if (l.state === 'done') continue;
+        if (!l.trips.length) { if (dash.pastCutoff || dash.atRisk) out.push({ level: dash.pastCutoff ? 'late' : 'risk', plant: p.plant, lane: `${l.from} → ${l.to}`, poNumber: l.poNumber, problem: l.planned ? `${l.planned} truck(s) planned, none allocated` : 'No indent raised for this PO' }); continue; }
+        for (const t of l.trips) {
+            if (t.left) continue;
+            if (dash.pastCutoff) out.push({ level: 'late', plant: p.plant, lane: `${l.from} → ${l.to}`, poNumber: l.poNumber, sin: t.sin, vehicleNo: t.vehicleNo, problem: `Not left after the ${dash.cutoff} cutoff${t.loaded ? ' (loaded)' : ''}`, detention: t.detention });
+            else if (dash.atRisk && !t.loaded) out.push({ level: 'risk', plant: p.plant, lane: `${l.from} → ${l.to}`, poNumber: l.poNumber, sin: t.sin, vehicleNo: t.vehicleNo, problem: `Not loaded yet, cutoff ${dash.cutoff} is close`, detention: t.detention });
+        }
+    }
+    return { risk, items: out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'late' ? -1 : 1) || a.plant.localeCompare(b.plant)) };
+}
+
+module.exports = { create, cleanLines, buildPos, trackerOf, dashboardOf, watchItems, cutoffMinutes, istParts, PlanError };

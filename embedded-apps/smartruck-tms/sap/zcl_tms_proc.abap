@@ -29,6 +29,13 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
            BEGIN OF ty_bill_in,
              delivery TYPE string,
            END OF ty_bill_in,
+           BEGIN OF ty_open_in,
+             plant TYPE string,
+             days  TYPE i,
+           END OF ty_open_in,
+           BEGIN OF ty_load_in,
+             deliveries TYPE tt_str,
+           END OF ty_load_in,
            BEGIN OF ty_stat_in,
              po       TYPE string,
              delivery TYPE string,
@@ -38,6 +45,9 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS shipment IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS billing IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS status IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS openobd IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS loadlist IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS js IMPORTING iv TYPE csequence RETURNING VALUE(rv) TYPE string.
     CLASS-METHODS ebeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE ebeln.
     CLASS-METHODS vbeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE vbeln.
     CLASS-METHODS errors_of IMPORTING it_ret TYPE bapiret2_t RETURNING VALUE(rv) TYPE string.
@@ -74,14 +84,101 @@ CLASS zcl_tms_proc IMPLEMENTATION.
             billing( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN 'STATUS'.
             status( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'OPENOBD'.
+            openobd( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'LOADLIST'.
+            loadlist( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN OTHERS.
-            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, BILLING or STATUS.|.
+            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, BILLING, STATUS, OPENOBD or LOADLIST.|.
         ENDCASE.
       CATCH cx_root INTO DATA(lx).
         CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
         CLEAR rs_out-ok.
         rs_out-message = |SAP stopped this step: { lx->get_text( ) }|.
     ENDTRY.
+  ENDMETHOD.
+
+  METHOD js.
+    rv = escape( val = condense( CONV string( iv ) ) format = cl_abap_format=>e_json_string ).
+  ENDMETHOD.
+
+  METHOD openobd.
+    DATA ls_in TYPE ty_open_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_plant) = CONV vstel( to_upper( condense( ls_in-plant ) ) ).
+    IF lv_plant IS INITIAL.
+      cs_out-message = `Give the dispatch plant (shipping point).`.
+      RETURN.
+    ENDIF.
+    DATA lv_since TYPE d.
+    lv_since = sy-datum - COND i( WHEN ls_in-days > 0 AND ls_in-days <= 60 THEN ls_in-days ELSE 14 ).
+    SELECT vbeln, werks, route, erdat, wadat_ist FROM likp WHERE vstel = @lv_plant AND erdat >= @lv_since
+      ORDER BY vbeln DESCENDING INTO TABLE @DATA(lt_l) UP TO 300 ROWS.
+    DATA(lv_json) = ``.
+    DATA(lv_n) = 0.
+    LOOP AT lt_l INTO DATA(ls_l).
+      " only OBDs that are not on a shipment yet and whose goods have not left
+      IF ls_l-wadat_ist IS NOT INITIAL AND ls_l-wadat_ist <> '00000000'.
+        CONTINUE.
+      ENDIF.
+      SELECT SINGLE tknum FROM vttp WHERE vbeln = @ls_l-vbeln INTO @DATA(lv_on).
+      IF sy-subrc = 0.
+        CONTINUE.
+      ENDIF.
+      SELECT SUM( lfimg ) AS qty, COUNT( * ) AS lines FROM lips WHERE vbeln = @ls_l-vbeln AND lfimg > 0 INTO @DATA(ls_s).
+      IF ls_s-lines = 0.
+        CONTINUE.
+      ENDIF.
+      SELECT SINGLE vgbel FROM lips WHERE vbeln = @ls_l-vbeln AND vgbel <> @space INTO @DATA(lv_po).
+      lv_n = lv_n + 1.
+      lv_json = |{ lv_json }{ COND string( WHEN lv_json IS NOT INITIAL THEN ',' ) }\{"delivery":"{ js( |{ ls_l-vbeln ALPHA = OUT }| ) }",|.
+      lv_json = |{ lv_json }"to":"{ ls_l-werks }","route":"{ ls_l-route }","created":"{ ls_l-erdat }","lines":{ ls_s-lines },"qty":{ ls_s-qty },"po":"{ lv_po }"\}|.
+      IF lv_n >= 100.
+        EXIT.
+      ENDIF.
+    ENDLOOP.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"plant":"{ lv_plant }","deliveries":[{ lv_json }]\}|.
+    cs_out-message = |{ lv_n } open delivery(ies) at { lv_plant }.|.
+  ENDMETHOD.
+
+  METHOD loadlist.
+    DATA ls_in TYPE ty_load_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    IF ls_in-deliveries IS INITIAL.
+      cs_out-message = `Give the delivery number(s).`.
+      RETURN.
+    ENDIF.
+    DATA(lv_json) = ``.
+    LOOP AT ls_in-deliveries INTO DATA(lv_d0).
+      DATA(lv_d) = vbeln_of( lv_d0 ).
+      SELECT p~posnr, p~matnr, p~charg, p~lfimg, p~vrkme, p~brgew, p~gewei, t~maktx
+        FROM lips AS p LEFT OUTER JOIN makt AS t ON t~matnr = p~matnr AND t~spras = 'E'
+        WHERE p~vbeln = @lv_d AND p~lfimg > 0 ORDER BY p~posnr INTO TABLE @DATA(lt_i).
+      LOOP AT lt_i INTO DATA(ls_i).
+        DATA(lv_cases) = CONV decfloat34( 0 ).
+        SELECT SINGLE umrez, umren FROM marm WHERE matnr = @ls_i-matnr AND meinh = 'KAR' INTO @DATA(ls_m).
+        IF sy-subrc = 0 AND ls_m-umrez > 0.
+          lv_cases = ls_i-lfimg * ls_m-umren / ls_m-umrez.
+        ENDIF.
+        DATA(lv_kg) = COND decfloat34( WHEN ls_i-gewei = 'G' THEN ls_i-brgew / 1000 ELSE ls_i-brgew ).
+        lv_json = |{ lv_json }{ COND string( WHEN lv_json IS NOT INITIAL THEN ',' ) }\{"delivery":"{ js( |{ lv_d ALPHA = OUT }| ) }","item":"{ ls_i-posnr }","matnr":"{ js( |{ ls_i-matnr ALPHA = OUT }| ) }",|.
+        lv_json = |{ lv_json }"desc":"{ js( ls_i-maktx ) }","batch":"{ js( ls_i-charg ) }","qty":{ ls_i-lfimg },"uom":"{ ls_i-vrkme }","cases":{ lv_cases },"kg":{ lv_kg }\}|.
+      ENDLOOP.
+    ENDLOOP.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"lines":[{ lv_json }]\}|.
+    cs_out-message = `Loading list read.`.
   ENDMETHOD.
 
   METHOD obd.
@@ -307,9 +404,24 @@ CLASS zcl_tms_proc IMPLEMENTATION.
     IF ls_in-delivery IS NOT INITIAL.
       SELECT SINGLE wadat_ist, route, vstel FROM likp WHERE vbeln = @lv_d INTO @DATA(ls_l).
       IF sy-subrc = 0.
+        " batches picked: every delivery line with a quantity has its batch (batch-managed materials only)
+        DATA(lv_bp) = abap_true.
+        DATA(lv_nl) = 0.
+        SELECT p~charg, p~lfimg, m~xchpf FROM lips AS p INNER JOIN mara AS m ON m~matnr = p~matnr
+          WHERE p~vbeln = @lv_d AND p~lfimg > 0 INTO TABLE @DATA(lt_li).
+        LOOP AT lt_li INTO DATA(ls_li).
+          lv_nl = lv_nl + 1.
+          IF ls_li-xchpf = 'X' AND ls_li-charg IS INITIAL.
+            lv_bp = abap_false.
+          ENDIF.
+        ENDLOOP.
+        IF lv_nl = 0.
+          lv_bp = abap_false.
+        ENDIF.
         DATA(lv_gi) = COND string( WHEN ls_l-wadat_ist IS NOT INITIAL AND ls_l-wadat_ist <> '00000000' THEN 'true' ELSE 'false' ).
         lv_json = |{ lv_json }{ COND string( WHEN lv_json IS NOT INITIAL THEN ',' ) }"delivery":\{"no":"{ lv_d ALPHA = OUT }","goodsIssued":{ lv_gi },|.
-        lv_json = |{ lv_json }"goodsIssueDate":"{ ls_l-wadat_ist }","route":"{ ls_l-route }"\}|.
+        lv_json = |{ lv_json }"goodsIssueDate":"{ ls_l-wadat_ist }","route":"{ ls_l-route }",|.
+        lv_json = |{ lv_json }"batchPicked":{ COND string( WHEN lv_bp = abap_true THEN 'true' ELSE 'false' ) },"lines":{ lv_nl }\}|.
         SELECT SINGLE vbeln FROM vbfa WHERE vbelv = @lv_d AND vbtyp_n = 'M' INTO @DATA(lv_bill).
         IF sy-subrc = 0.
           SELECT SINGLE fkart, xblnr, netwr, fksto FROM vbrk WHERE vbeln = @lv_bill INTO @DATA(ls_b).
