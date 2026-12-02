@@ -144,7 +144,8 @@ async function request(caller, method, path, body, retry = true) {
     const id = identQuery(caller);
     if (id) path = `${path}${path.includes('?') ? '&' : '?'}${id}`;
     const q = path.indexOf('?');
-    if (method !== 'POST' || q < 0) return requestOnce(caller, method, path, body, retry);
+    // The proxy drops the query of every write (POST and PUT), so the query - which carries the signed-in user - goes as an encoded path
+    if (method === 'GET' || q < 0) return requestOnce(caller, method, path, body, retry);
     const asPath = () => requestOnce(caller, method, `${path.slice(0, q)}%3F${encodeURIComponent(path.slice(q + 1))}`, body, retry);
     const plain = () => requestOnce(caller, method, path, body, retry);
     const uriRejected = (e) => e && e.status === 404 && /without a message/.test(String(e.message || ''));
