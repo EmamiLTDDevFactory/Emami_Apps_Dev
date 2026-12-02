@@ -356,6 +356,34 @@ function build(k, outward) {
             return { shipment: no, message: r.message };
         },
 
+        /** Post the goods issue (PGI) of every OBD on this truck, from Trip Trail (WS_DELIVERY_UPDATE in SAP). test = SAP checks it and rolls it back. A delivery that is already issued counts as done.
+            If the first deliveries are posted and a later one is refused, the posted ones are kept on the trip and the refusal is returned as `error` (SAP cannot undo a posted issue from here). */
+        async postPgi(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'post the goods issue');
+            await poOf(db, s, deps);
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('Create the OBD first (or assign the OBD(s) of this truck).', 409);
+            if (s.departedAt || ['In Transit', 'At Delivery', 'Completed', 'Cancelled'].includes(s.status)) fail('The truck has already left: goods issue is posted before departure.', 409);
+            const done = [], msgs = []; let error = '';
+            for (const d of dels) {
+                if (!c.test && s.pgi && (s.pgi.deliveries || []).some((x) => x.delivery === d)) { done.push((s.pgi.deliveries || []).find((x) => x.delivery === d)); continue; }
+                let r;
+                try { r = await deps.sap.poStep({ step: 'PGI', ref: `${s.sin}-${d}`.slice(0, 30), params: { delivery: d }, test: !!c.test }); }
+                catch (e) { error = `Delivery ${d}: ${e.message}`; break; }
+                msgs.push(r.message);
+                if (!c.test) done.push({ delivery: d, date: String((r.result && r.result.goodsIssueDate) || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'), existing: !!(r.result && r.result.existing) });
+            }
+            if (c.test) { if (error) fail(error, 409); return { test: true, message: msgs.join(' | ') }; }
+            if (!done.length) fail(error || 'The goods issue was not posted.', 409);
+            s.pgi = { deliveries: done, complete: done.length === dels.length, at: iso(now), by: u.name };
+            log(s, now, u.name, `Goods issue posted for ${done.map((x) => x.delivery).join(', ')}${error ? `; refused: ${error}` : ''}`);
+            if (s.pgi.complete) notify(db, now, 'info', `Goods issued for trip ${s.sin} (${s.vehicleNo}): ${dels.join(', ')}`);
+            // read the SAP side back so the dashboard shows "Loaded (PGI)" at once (best effort)
+            try { const { po } = await poOf(db, s, deps); const rr = await deps.sap.poStep({ step: 'STATUS', ref: s.sin, params: { po: po.poNumber, delivery: dels[0], shipment: (s.sapShipment && s.sapShipment.number) || s.eccShipmentNo || '' } }); s.sapStatus = { ...(rr.result || {}), at: iso(now) }; } catch { /* the status button reads it again */ }
+            return { pgi: s.pgi, ...(error ? { error } : {}), message: msgs.join(' | ') };
+        },
+
         /** Create the invoice (billing document) from the OBD. The e-way bill follows in ZEWAY_BILL_LOG; the invoice goes on the vehicle (with its e-way bill) afterwards. */
         async createBilling(db, c, u, now, deps) {
             ensure(db);

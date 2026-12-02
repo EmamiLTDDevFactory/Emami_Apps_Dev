@@ -123,12 +123,14 @@ export default function TripPanel({ s }: { s: Shipment }) {
           </tr>);
         return (
           <Card title={`SAP steps for PO ${ind.poRef.poNumber}`} right={<Btn kind="btn-ghost" onClick={() => void go({ type: 'refreshPoStatus', sin: s.sin }, 'Status read from SAP')}>Refresh status</Btn>}>
-            <p className="hint mb-2">Step by step in SAP, linked to this trip. &quot;Check in SAP&quot; runs SAP&apos;s own checks and keeps nothing. Costing and the SES are made by SAP itself; refresh to see them.</p>
+            <p className="hint mb-2">Step by step in SAP, linked to this trip. &quot;Check in SAP&quot; runs SAP&apos;s own checks and keeps nothing. The goods issue (PGI) is posted here too, after loading; the invoice follows it. Costing and the SES are made by SAP itself; refresh to see them.</p>
             <table className="w-full text-sm"><tbody>
               {step('OBD (outbound delivery)', s.obd?.number ? `OBD ${s.obd.number}` : (s.deliveries?.[0]?.no ? `Delivery ${s.deliveries[0].no}` : undefined), 'createObd', s.status === 'Assigned', 'After the truck is allocated')}
               {step('Shipment', sh ? `Shipment ${sh}` : undefined, 'createSapShipment', !!(s.obd || s.deliveries?.length), 'Needs the OBD')}
+              {step('Goods issue (PGI)', (s.pgi?.complete || s.sapStatus?.delivery?.goodsIssued) ? `Issued${s.pgi?.deliveries?.[0]?.date ? ` ${s.pgi.deliveries[0].date}` : s.sapStatus?.delivery?.goodsIssueDate ? ` ${s.sapStatus.delivery.goodsIssueDate}` : ''}` : undefined, 'postPgi', !!(s.obd || s.deliveries?.length) && !s.departedAt, 'Needs the OBD, before the truck leaves')}
               {step('Invoice', s.billing?.number ? `Billing ${s.billing.number}` : undefined, 'createBilling', !!s.obd, 'Needs the OBD (after goods issue)')}
             </tbody></table>
+            {s.pgi && !s.pgi.complete && <div className="mt-2 rounded-lg bg-amberBg px-2 py-1 text-xs font-bold text-amber">Goods issue posted for {s.pgi.deliveries.map((d) => d.delivery).join(', ')} only. The other OBD(s) were refused by SAP: fix the cause (for example an expired batch) and press Create again.</div>}
             {s.obd && <div className="mt-2 text-xs text-inkSoft">On this truck: {s.obd.items.map((i) => `${i.matnr} × ${i.qty}`).join(', ')}</div>}
             <div className="mt-3 rounded-lg border border-border p-2">
               <div className="mb-1 text-xs font-extrabold uppercase tracking-wide text-inkSoft">OBDs on this truck ({s.deliveries?.length ?? 0})</div>

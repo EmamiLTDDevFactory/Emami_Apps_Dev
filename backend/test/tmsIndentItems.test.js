@@ -439,3 +439,29 @@ test('several OBDs on one truck: open OBDs are listed (not on another trip), the
     const lp = await run(w, w.u.depot, { type: 'saveLoadPlan', sin: s1, plan: { truck: { lengthCm: 600, widthCm: 240, heightCm: 240, maxWeightKg: 9000 }, utilizationPct: 71.2, weightKg: 4100, weightPct: 45, cartonsPlaced: 90, cartonsRequested: 100, status: 'under', byType: [{ name: 'NBPAC', requested: 100, placed: 90, weightKg: 4100, reason: 'space' }] } }, NOW, deps);
     assert.equal(lp.result.loadPlan.cartonsPlaced, 90); assert.equal(ship(s1).loadPlan.byType[0].reason, 'space'); await rejects(run(w, w.u.v1, { type: 'saveLoadPlan', sin: s1, plan: {} }, NOW, deps), 403);
 });
+
+test('goods issue (PGI) from Trip Trail: check mode keeps nothing, every OBD of the truck is posted, an already issued OBD counts as done, a partial failure keeps what was posted, a truck that left cannot be issued', async () => {
+    const w = world(); await run(w, w.u.ho, laneCmd());
+    const r = await run(w, w.u.ho, multiCmd({ poRef: { planId: 5, poKey: 'DP44>DP12', poNumber: '5500123456' }, allocations: [alloc('C001', { cases: 100, vehicles: 1, qty: 12 })] }));
+    await run(w, w.u.v1, { type: 'vendorSubmitItem', id: r.result.indentId, itemNo: 10, units: [unit(1)] });
+    const sin = w.db.shipments[0].sin, ship = () => w.db.shipments.find((s) => s.sin === sin);
+    const po = { key: 'DP44>DP12', status: 'Created', poNumber: '5500123456', from: 'DP44', to: 'DP12', items: [{ matnr: 'A', desc: 'A', qty: 10 }] };
+    const calls = []; let refuse = '';
+    const deps = { plans: { getPo: async () => po }, sap: { deliveries: async (nos) => ({ simulated: false, rows: nos.map((no) => ({ no, plant: 'DP44', shipTo: 'x', cartons: 1, weightKg: 1, volumeM3: 1 })) }),
+        async poStep(o) { calls.push(o); if (o.step === 'PGI') { if (refuse && o.params.delivery === refuse) throw new Error('Shortfall of 1,990 Days against SLED in current item'); return { ok: true, message: o.test ? 'Check passed' : 'posted', result: { delivery: o.params.delivery, goodsIssueDate: '20261203', existing: o.params.delivery === '80000009' } }; }
+            return { ok: true, message: '', result: { delivery: { goodsIssued: true, batchPicked: true } } }; } } };
+    await rejects(run(w, w.u.depot, { type: 'postPgi', sin }, NOW, deps), 409, /Create the OBD first/);
+    await run(w, w.u.depot, { type: 'linkDeliveries', sin, deliveries: ['80000001', '80000009', '80000002'] }, NOW, deps);
+    const t = await run(w, w.u.depot, { type: 'postPgi', sin, test: true }, NOW, deps);
+    assert.equal(t.result.test, true); assert.equal(ship().pgi, undefined); assert.ok(calls.filter((c) => c.step === 'PGI').every((c) => c.test));
+    await rejects(run(w, w.u.v1, { type: 'postPgi', sin }, NOW, deps), 403);
+    refuse = '80000002';                                                                                                      // the third OBD is refused by SAP
+    const p = await run(w, w.u.depot, { type: 'postPgi', sin }, NOW, deps);
+    assert.match(p.result.error, /80000002.*SLED/); assert.deepEqual(ship().pgi.deliveries.map((d) => d.delivery), ['80000001', '80000009']); assert.equal(ship().pgi.complete, false); assert.equal(ship().pgi.deliveries[1].existing, true);
+    assert.equal(ship().pgi.deliveries[0].date, '2026-12-03'); assert.equal(ship().sapStatus.delivery.goodsIssued, true);       // status read back
+    refuse = ''; calls.length = 0;
+    await run(w, w.u.depot, { type: 'postPgi', sin }, NOW, deps);                                                             // retry: only the missing OBD is sent
+    assert.deepEqual(calls.filter((c) => c.step === 'PGI').map((c) => c.params.delivery), ['80000002']); assert.equal(ship().pgi.complete, true);
+    ship().status = 'In Transit'; ship().departedAt = 'x';
+    await rejects(run(w, w.u.depot, { type: 'postPgi', sin }, NOW, deps), 409, /already left/);
+});

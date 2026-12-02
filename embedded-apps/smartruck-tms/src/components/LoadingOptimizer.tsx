@@ -18,7 +18,7 @@ const blankRow = (n: number): Row => ({ id: `T${n}`, name: `Carton ${n}`, l: '',
 const num = (s: string) => { const v = Number(String(s).replace(/,/g, '')); return Number.isFinite(v) ? v : 0; };
 
 /** 3D Truck Loading Optimizer: compares carton volume with the truck and shows how to arrange the cartons (see docs/LOADING_OPTIMIZER.md). */
-export default function LoadingOptimizer({ initialRows, initialTruck, onResult }: { initialRows?: Row[]; initialTruck?: { l: number; w: number; h: number; kg: number; name?: string }; onResult?: (r: PackResult | null, truck: { lengthCm: number; widthCm: number; heightCm: number; maxWeightKg: number }) => void }) {
+export default function LoadingOptimizer({ initialRows, initialTruck, onResult, plate, tag }: { plate?: string; tag?: string[]; initialRows?: Row[]; initialTruck?: { l: number; w: number; h: number; kg: number; name?: string }; onResult?: (r: PackResult | null, truck: { lengthCm: number; widthCm: number; heightCm: number; maxWeightKg: number }) => void }) {
   const t = useTms();
   const minPct = Number(t.db.settings?.capacityMinPct ?? 80);
   const vts = (t.db.vehicleTypes ?? []).filter((v) => v.lengthCm && v.widthCm && v.heightCm);
@@ -122,7 +122,7 @@ export default function LoadingOptimizer({ initialRows, initialTruck, onResult }
           {res.warnings.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-red">{res.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
         </Card>
 
-        <Card title="4. Loading animation and arrangement"><TruckViewer result={res} colorOf={colorOf} autoPlay={run} /></Card>
+        <Card title="4. Loading animation and arrangement"><TruckViewer result={res} colorOf={colorOf} autoPlay={run} plate={plate} tag={tag} /></Card>
 
         <Card title="5. Loading report" right={<button className="btn-ghost" onClick={() => window.print()}>Print / save as PDF</button>}>
           <div className="grid gap-4 md:grid-cols-[180px_1fr]">

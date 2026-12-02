@@ -49,6 +49,7 @@ export interface Shipment {
   detention?: { status: 'Requested' | 'Approved' | 'Rejected'; reason: string; requestedAt: string; by: string; until?: string; decidedAt?: string; decidedBy?: string; remark?: string };
   obd?: { number: string; items: { item: string; matnr: string; qty: number }[]; shipPoint?: string; at: string; by: string };
   sapShipment?: { number: string; route?: string; deliveries?: string[]; at: string; by: string };
+  pgi?: { deliveries: { delivery: string; date: string; existing?: boolean }[]; complete: boolean; at: string; by: string };
   billing?: { number: string; numbers?: string[]; type?: string; existing?: boolean; at: string; by: string };
   sapStatus?: { at: string; po?: { ordered: number; onDelivery: number; received: number; receivedAll: boolean }; delivery?: { no: string; goodsIssued: boolean; goodsIssueDate?: string; route?: string }; billing?: { no: string; type?: string; odn?: string; value?: number; cancelled?: boolean }; shipment?: { no: string; route?: string; carrier?: string; stage?: string }; cost?: { no: string; net?: number; settled?: string; servicePo?: string; entrySheet?: string }; ses?: { no: string } };
   indentId?: string; indentItem?: number; freightRate?: { rate: number; per: string; currency: string }; shippingType?: string; deliveries?: Delivery[]; eccShipmentNo?: string; eccCost?: { net: number; tax: number; currency: string; status: string; at: string; source: string };

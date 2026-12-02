@@ -45,6 +45,7 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS shipment IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS billing IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS status IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS pgi IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS openobd IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS loadlist IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS js IMPORTING iv TYPE csequence RETURNING VALUE(rv) TYPE string.
@@ -84,12 +85,14 @@ CLASS zcl_tms_proc IMPLEMENTATION.
             billing( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN 'STATUS'.
             status( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'PGI'.
+            pgi( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN 'OPENOBD'.
             openobd( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN 'LOADLIST'.
             loadlist( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN OTHERS.
-            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, BILLING, STATUS, OPENOBD or LOADLIST.|.
+            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD or LOADLIST.|.
         ENDCASE.
       CATCH cx_root INTO DATA(lx).
         CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
@@ -100,6 +103,81 @@ CLASS zcl_tms_proc IMPLEMENTATION.
 
   METHOD js.
     rv = escape( val = condense( CONV string( iv ) ) format = cl_abap_format=>e_json_string ).
+  ENDMETHOD.
+
+  METHOD pgi.
+    DATA ls_in TYPE ty_bill_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_dl) = vbeln_of( ls_in-delivery ).
+    SELECT SINGLE wadat_ist FROM likp WHERE vbeln = @lv_dl INTO @DATA(lv_wa).
+    IF sy-subrc <> 0.
+      cs_out-message = |Delivery { ls_in-delivery } was not found.|.
+      RETURN.
+    ENDIF.
+    IF lv_wa IS NOT INITIAL AND lv_wa <> '00000000'.
+      cs_out-ok = 'X'.
+      cs_out-result = |\{"delivery":"{ js( |{ lv_dl ALPHA = OUT }| ) }","goodsIssueDate":"{ lv_wa }","existing":true\}|.
+      cs_out-message = |Goods issue of delivery { ls_in-delivery } is already posted ({ lv_wa }).|.
+      RETURN.
+    ENDIF.
+    SELECT posnr, matnr, charg, werks, lfimg, lgmng, vrkme, meins FROM lips WHERE vbeln = @lv_dl AND lfimg > 0 ORDER BY posnr INTO TABLE @DATA(lt_i).
+    IF lt_i IS INITIAL.
+      cs_out-message = |Delivery { ls_in-delivery } has no items with a quantity.|.
+      RETURN.
+    ENDIF.
+    DATA: ls_ok   TYPE vbkok,
+          lt_pk   TYPE STANDARD TABLE OF vbpok WITH DEFAULT KEY,
+          lt_prot TYPE STANDARD TABLE OF prott WITH DEFAULT KEY,
+          lv_e0   TYPE xfeld,
+          lv_egi  TYPE xfeld.
+    LOOP AT lt_i INTO DATA(ls_i).
+      APPEND VALUE #( vbeln_vl = lv_dl posnr_vl = ls_i-posnr vbeln = lv_dl posnn = ls_i-posnr matnr = ls_i-matnr charg = ls_i-charg werks = ls_i-werks
+                      lfimg = ls_i-lfimg lgmng = ls_i-lgmng pikmg = ls_i-lfimg vrkme = ls_i-vrkme meins = ls_i-meins ) TO lt_pk.
+    ENDLOOP.
+    ls_ok = VALUE #( vbeln_vl = lv_dl vbtyp_vl = 'J' wabuc = 'X' wadat_ist = sy-datum ).
+    CALL FUNCTION 'WS_DELIVERY_UPDATE'
+      EXPORTING vbkok_wa = ls_ok delivery = lv_dl synchron = 'X' update_picking = 'X' nicht_sperren = 'X' commit = space
+      IMPORTING ef_error_any_0 = lv_e0 ef_error_in_goods_issue_0 = lv_egi
+      TABLES vbpok_tab = lt_pk prot = lt_prot
+      EXCEPTIONS error_message = 1 OTHERS = 2.
+    DATA(lv_rc) = sy-subrc.
+    DATA(lv_err) = ``.
+    IF lv_rc = 1.
+      MESSAGE ID sy-msgid TYPE 'S' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO DATA(lv_m0).
+      lv_err = lv_m0.
+    ENDIF.
+    LOOP AT lt_prot INTO DATA(ls_p) WHERE msgty = 'E' OR msgty = 'A'.
+      MESSAGE ID ls_p-msgid TYPE 'S' NUMBER ls_p-msgno WITH ls_p-msgv1 ls_p-msgv2 ls_p-msgv3 ls_p-msgv4 INTO DATA(lv_m1).
+      lv_err = |{ lv_err }{ COND string( WHEN lv_err IS NOT INITIAL THEN ' | ' ) }{ lv_m1 }|.
+    ENDLOOP.
+    IF lv_err IS INITIAL AND ( lv_rc <> 0 OR lv_e0 = 'X' OR lv_egi = 'X' ).
+      lv_err = `SAP could not post the goods issue (see the delivery log in VL02N).`.
+    ENDIF.
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: goods issue of delivery { ls_in-delivery } ({ lines( lt_pk ) } item(s)) can be posted. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    SELECT SINGLE wadat_ist FROM likp WHERE vbeln = @lv_dl INTO @lv_wa.
+    IF lv_wa IS INITIAL OR lv_wa = '00000000'.
+      cs_out-message = `The goods issue was sent but is not posted yet; check the delivery in VL02N.`.
+      RETURN.
+    ENDIF.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"delivery":"{ js( |{ lv_dl ALPHA = OUT }| ) }","goodsIssueDate":"{ lv_wa }"\}|.
+    cs_out-message = |Goods issue posted for delivery { ls_in-delivery } on { lv_wa }.|.
   ENDMETHOD.
 
   METHOD openobd.
