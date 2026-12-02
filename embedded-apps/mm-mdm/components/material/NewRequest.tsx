@@ -327,23 +327,7 @@ export default function NewRequest() {
             </FieldGroup>
           </section>
 
-          <section className="card nr-card" id="sec-4">
-            <SectionHead n={4} title="Views" text="The views this request carries. SAP shows each level only what its field control allows." done />
-            <div className="view-pick">
-              {VIEWS.map((v) => (
-                <label key={v.id} className="check">
-                  <input
-                    type="checkbox"
-                    checked={selectedViews.has(v.id)}
-                    disabled={!!v.mandatory}
-                    onChange={(e) => setSelectedViews((s) => { const n = new Set(s); if (e.target.checked) n.add(v.id); else n.delete(v.id); return n; })}
-                  />
-                  {v.label}
-                </label>
-              ))}
-            </div>
-          </section>
-
+          {/* every view of the material stays part of the request: no selection on this screen */}
           {general && (
             <div className="alert alert-error" role="alert"><p>{general}</p></div>
           )}
