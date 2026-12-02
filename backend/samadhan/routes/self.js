@@ -8,7 +8,7 @@ const { grantFor } = require('../lib/access');
 const { createTicket, addRequesterReply } = require('../lib/tickets');
 const { fail, setting, textToHtml, wrap } = require('../lib/util');
 const { RECORD_CLASS_LABEL } = require('../lib/intakeSeed');
-const { PRIORITIES } = require('../constants');
+const { PHONE_RE, PRIORITIES } = require('../constants');
 
 /*
    Self-service for end users (2026-12-01): an employee of any group company raises and follows their OWN tickets.
@@ -96,7 +96,10 @@ router.get('/self/tickets/:id', wrap(async (req, res) => {
     const t = await mine(req, req.params.id);
     const conv = (await pool.query(
         `SELECT cv.id, cv.kind, cv."bodyHtml", cv."createdAt", cv."fromEmail", a.name AS "agentName" FROM samadhan.conversations cv LEFT JOIN samadhan.agents a ON a.id = cv."agentId"
-         WHERE cv."ticketId" = $1 AND cv.kind IN ('INCOMING', 'REPLY') ORDER BY cv."createdAt", cv.id`, [t.id])).rows
+         WHERE cv."ticketId" = $1 AND (cv.kind = 'REPLY'
+           -- only the requester's own messages: mail from a vendor or colleague on a forwarded thread stays internal (VAPT)
+           OR (cv.kind = 'INCOMING' AND (cv."fromEmail" IS NULL OR cv."fromEmail" = '' OR lower(cv."fromEmail") = $2)))
+         ORDER BY cv."createdAt", cv.id`, [t.id, req.self.email])).rows
         .map((x) => ({ id: x.id, mine: x.kind === 'INCOMING', author: x.kind === 'INCOMING' ? 'You' : (x.agentName ? String(x.agentName).split(' ')[0] : 'Service desk'), html: x.bodyHtml, at: x.createdAt }));
     res.json({ success: true, ticket: t, conversation: conv });
 }));
@@ -109,6 +112,8 @@ router.post('/self/tickets', wrap(async (req, res) => {
     if (subject.length < 4) throw fail(400, 'Please describe the issue in a few words.');
     const recent = (await pool.query(`SELECT count(*)::int AS n FROM samadhan.tickets t ${MINE} AND t."createdAt" > now() - interval '1 hour'`, [req.self.email])).rows[0].n;
     if (recent >= 20) throw fail(429, 'You have raised many tickets in the last hour. Please wait a little, or reply on an existing one.');
+    const phone = String(b.phone ?? '').trim().slice(0, 25);
+    if (phone && !PHONE_RE.test(phone)) throw fail(400, 'Please enter a valid phone number, or leave it empty.');
     const types = ['INCIDENT', 'SERVICE_REQUEST', 'ACCESS_REQUEST', 'QUERY'];
     const fields = types.includes(b.recordClass) ? { recordClass: b.recordClass } : {};
     let applicationId;
@@ -121,7 +126,7 @@ router.post('/self/tickets', wrap(async (req, res) => {
     const t = await createTicket({
         subject, description: description ? textToHtml(description) : '', source: 'Portal', fields, applicationId,
         classificationSource: applicationId ? 'manual' : undefined,
-        requester: { email: req.self.email, name: req.self.name, phone: String(b.phone ?? '').trim() || null },
+        requester: { email: req.self.email, name: req.self.name, phone: phone || null },
         notifyRequester: true, actorName: req.self.name,
     });
     const [s] = await decorate([{ ...t, statusName: t.statusName, isResolved: false, isClosed: false }]);
@@ -134,6 +139,10 @@ router.post('/self/tickets/:id/reply', wrap(async (req, res) => {
     if (t.isClosed) throw fail(400, 'This ticket is closed. Please raise a new one and mention its number.');
     const text = String(req.body?.text ?? '').trim();
     if (!text) throw fail(400, 'Type your message first.');
+    // Each reply e-mails the assignee: at most 10 replies on one ticket in 10 minutes (no mail flooding).
+    const burst = (await pool.query(`SELECT count(*)::int AS n FROM samadhan.conversations WHERE "ticketId" = $1 AND kind = 'INCOMING'
+        AND lower("fromEmail") = $2 AND "createdAt" > now() - interval '10 minutes'`, [t.id, req.self.email])).rows[0].n;
+    if (burst >= 10) throw fail(429, 'You have sent many messages on this ticket just now. Please wait a few minutes.');
     await addRequesterReply(t.id, { html: textToHtml(text.slice(0, 20000)), fromEmail: req.self.email, channel: 'portal', messageId: `<self-${t.id}-${Date.now()}@samadhan.local>`, receivedAt: new Date() });
     res.json({ success: true });
 }));

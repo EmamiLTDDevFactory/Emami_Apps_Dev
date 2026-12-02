@@ -450,14 +450,20 @@ router.get('/reports/daily', wrap(async (req, res) => {
     if (!req.can('screen.reports')) throw fail(403, 'Supervisors and admins only.');
     const { from, to } = req.query;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(to || '')) throw fail(400, 'Give from and to as YYYY-MM-DD.');
+    // Bounded (VAPT, memory of the shared backend): a valid range of at most a year, and a row ceiling.
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+    if (!Number.isFinite(days) || days < 0) throw fail(400, 'The from date must be on or before the to date.');
+    if (days > 366) throw fail(400, 'Choose a range of one year or less.');
+    const maxRows = Math.max(20000, Number(await require('../lib/config').option('export.maxRows')) || 0);
     const { rows } = await pool.query(
         `SELECT t.*, s.name AS "statusName", a.name AS "agentName", a.active AS "agentActive", c.name AS "requesterName",
                 c.mobile AS "requesterMobile", c.phone AS "requesterPhone", c.email AS "requesterEmail"
          FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" JOIN samadhan.contacts c ON c.id = t."requesterId"
          LEFT JOIN samadhan.agents a ON a.id = t."agentId"
-         WHERE t."createdAt" BETWEEN $1::timestamptz AND $2::timestamptz AND ${liveFor(req)} ORDER BY t.id`,
+         WHERE t."createdAt" BETWEEN $1::timestamptz AND $2::timestamptz AND ${liveFor(req)} ORDER BY t.id LIMIT ${maxRows + 1}`,
         [`${from}T00:00:00+05:30`, `${to}T23:59:59.999+05:30`],
     );
+    if (rows.length > maxRows) throw fail(400, `More than ${maxRows.toLocaleString('en-IN')} tickets in this range. Choose a shorter range and download again.`);
     // v7 Phase 3: optional columns appended last (?extra=Reference,Application,Workspace); the default 36 are unchanged.
     const EXTRA = { Reference: (t, a) => (a ? `${a.code}-${t.id}` : String(t.id)), Application: (t, a) => a?.name ?? '', Workspace: (t, a) => a?.workspaceKey ?? '' };
     const extra = String(req.query.extra || '').split(',').map((c) => c.trim()).filter((c) => EXTRA[c]);

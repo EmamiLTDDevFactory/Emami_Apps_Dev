@@ -15,11 +15,11 @@ const missing = (e) => e.code === '42P01' || e.code === '42703';
 const quiet = async (fn, fallback) => { try { return await fn(); } catch (e) { if (missing(e)) return fallback; throw e; } };
 
 router.get('/cmdb', wrap(async (req, res) => {
-    const r = await cmdb.list(req.query);
+    const r = await cmdb.list(req.query, require('../lib/ticketQuery').scopeSql(req.scope, req.agent.id));
     res.json({ success: true, ...r, lists: { classes: seed.CI_CLASSES, statuses: seed.CI_STATUSES, criticality: seed.CI_CRITICALITY, relations: seed.CI_RELATIONS }, importColumns: cmdb.IMPORT_COLS, verifyDays: cmdb.VERIFY_DAYS });
 }));
 router.get('/cmdb/search', wrap(async (req, res) => res.json({ success: true, items: await cmdb.search(req.query.q) })));
-router.get('/cmdb/:cid', wrap(async (req, res) => res.json({ success: true, ...(await cmdb.get(req.params.cid)) })));
+router.get('/cmdb/:cid', wrap(async (req, res) => res.json({ success: true, ...(await cmdb.get(req.params.cid, require('../lib/ticketQuery').scopeSql(req.scope, req.agent.id))) })));
 router.post('/cmdb', wrap(async (req, res) => {
     const id = await cmdb.save(req.body ?? {}, req.agent);
     await audit(req.verifiedEmail, 'ci_saved', { id, code: req.body?.code, status: req.body?.status });
@@ -60,7 +60,7 @@ router.get('/itsm/overview', wrap(async (req, res) => {
              FROM samadhan.tickets t JOIN samadhan.ticket_statuses st ON st.id = t."statusId" LEFT JOIN samadhan.problem_details pd ON pd."ticketId" = t.id
              WHERE t."recordClass" = 'PROBLEM' AND t."deletedAt" IS NULL${scoped}`),
         one(`SELECT count(*) FILTER (WHERE cd."plannedStart" BETWEEN now() AND now() + interval '7 days')::int AS "next7",
-                (SELECT count(DISTINCT a."ticketId")::int FROM samadhan.ticket_approvals a WHERE a.state = 'Pending') AS "awaitingApproval"
+                (SELECT count(DISTINCT a."ticketId")::int FROM samadhan.ticket_approvals a JOIN samadhan.tickets t ON t.id = a."ticketId" WHERE a.state = 'Pending' AND t."deletedAt" IS NULL${scoped}) AS "awaitingApproval"
              FROM samadhan.ticket_change_details cd JOIN samadhan.tickets t ON t.id = cd."ticketId" WHERE t."deletedAt" IS NULL${scoped}`),
         one(`SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'In use')::int AS "inUse",
                 count(*) FILTER (WHERE status NOT IN ('Disposed', 'Retired') AND ("lastVerifiedAt" IS NULL OR "lastVerifiedAt" < now() - interval '${cmdb.VERIFY_DAYS} days'))::int AS unverified

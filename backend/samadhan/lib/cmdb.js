@@ -42,24 +42,26 @@ const SELECT = `SELECT c.id, c.code, c.name, c."ciClass", c.status, c.criticalit
   LEFT JOIN samadhan.applications ap ON ap.id = c."applicationId"`;
 
 /** List with filters: q (code, name, user, serial, IP), ciClass, status, site, flag (unverified | warranty | repeat). */
-async function list(f = {}) {
+async function list(f = {}, scopeWhere = '') {
+    // Ticket counts per CI respect the caller's data scope (VAPT: no counts of tickets they cannot see).
+    const ts = scopeWhere ? ` AND ${scopeWhere}` : '';
     const where = ['TRUE'];
     const params = [];
     const p = (v) => { params.push(v); return `$${params.length}`; };
     if (f.q) {
-        const like = p(`%${String(f.q).trim().slice(0, 100)}%`);
+        const like = p(`%${String(f.q).trim().slice(0, 100).replace(/[%_\\]/g, '\\$&')}%`);
         where.push(`(c.code ILIKE ${like} OR c.name ILIKE ${like} OR c."assignedName" ILIKE ${like} OR c."assignedEmail" ILIKE ${like} OR c."serialNo" ILIKE ${like} OR c."ipAddress" ILIKE ${like} OR c.model ILIKE ${like})`);
     }
     if (f.ciClass) where.push(`c."ciClass" = ${p(String(f.ciClass))}`);
     if (f.status) where.push(`c.status = ${p(String(f.status))}`);
-    if (f.site) where.push(`c."siteLocation" ILIKE ${p(`%${String(f.site).slice(0, 100)}%`)}`);
+    if (f.site) where.push(`c."siteLocation" ILIKE ${p(`%${String(f.site).slice(0, 100).replace(/[%_\\]/g, '\\$&')}%`)}`);
     if (f.flag === 'unverified') where.push(`c.status NOT IN ('Disposed', 'Retired') AND (c."lastVerifiedAt" IS NULL OR c."lastVerifiedAt" < now() - interval '${VERIFY_DAYS} days')`);
     if (f.flag === 'warranty') where.push(`c."warrantyEnd" IS NOT NULL AND c."warrantyEnd" < (now() + interval '60 days')::date AND c.status NOT IN ('Disposed', 'Retired')`);
     if (f.flag === 'repeat') where.push(`(SELECT count(*) FROM samadhan.ticket_cis tc JOIN samadhan.tickets t ON t.id = tc."ticketId" WHERE tc."ciId" = c.id AND t."createdAt" > now() - interval '30 days') >= 3`);
     const limit = Math.min(Math.max(Number(f.limit) || 200, 1), 2000);
     return quiet(async () => {
-        const rows = (await pool.query(`${SELECT.replace('FROM samadhan.config_items c', `, (SELECT count(*)::int FROM samadhan.ticket_cis tc JOIN samadhan.tickets t ON t.id = tc."ticketId" JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE tc."ciId" = c.id AND NOT s."isResolved") AS "openTickets",
-            (SELECT count(*)::int FROM samadhan.ticket_cis tc JOIN samadhan.tickets t ON t.id = tc."ticketId" WHERE tc."ciId" = c.id AND t."createdAt" > now() - interval '30 days') AS "tickets30d"
+        const rows = (await pool.query(`${SELECT.replace('FROM samadhan.config_items c', `, (SELECT count(*)::int FROM samadhan.ticket_cis tc JOIN samadhan.tickets t ON t.id = tc."ticketId" JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE tc."ciId" = c.id AND NOT s."isResolved" AND t."deletedAt" IS NULL${ts}) AS "openTickets",
+            (SELECT count(*)::int FROM samadhan.ticket_cis tc JOIN samadhan.tickets t ON t.id = tc."ticketId" WHERE tc."ciId" = c.id AND t."createdAt" > now() - interval '30 days' AND t."deletedAt" IS NULL${ts}) AS "tickets30d"
           FROM samadhan.config_items c`)} WHERE ${where.join(' AND ')} ORDER BY c."ciClass", c.code LIMIT ${limit}`, params)).rows;
         const summary = (await pool.query(`SELECT count(*)::int AS total,
                 count(*) FILTER (WHERE status = 'In use')::int AS "inUse",
@@ -73,7 +75,8 @@ async function list(f = {}) {
     }, { items: [], summary: null, ready: false });
 }
 
-async function get(id) {
+async function get(id, scopeWhere = '') {
+    if (!/^\d{1,9}$/.test(String(id))) throw fail(404, 'Configuration item not found.');
     const ci = (await pool.query(`${SELECT} WHERE c.id = $1`, [Number(id)])).rows[0];
     if (!ci) throw fail(404, 'Configuration item not found.');
     const [relations, history, tickets] = await Promise.all([
@@ -83,7 +86,7 @@ async function get(id) {
         pool.query(`SELECT h.id, h.action, h.details, h."createdAt", a.name AS "byName" FROM samadhan.ci_history h LEFT JOIN samadhan.agents a ON a.id = h."byAgentId" WHERE h."ciId" = $1 ORDER BY h.id DESC LIMIT 100`, [ci.id]),
         pool.query(`SELECT t.id, t.subject, t."createdAt", t."recordClass", s.name AS "statusName", s."isResolved", ap.code AS "applicationCode"
                     FROM samadhan.ticket_cis tc JOIN samadhan.tickets t ON t.id = tc."ticketId" JOIN samadhan.ticket_statuses s ON s.id = t."statusId"
-                    LEFT JOIN samadhan.applications ap ON ap.id = t."applicationId" WHERE tc."ciId" = $1 AND t."deletedAt" IS NULL ORDER BY t.id DESC LIMIT 50`, [ci.id]),
+                    LEFT JOIN samadhan.applications ap ON ap.id = t."applicationId" WHERE tc."ciId" = $1 AND t."deletedAt" IS NULL${scopeWhere ? ` AND ${scopeWhere}` : ''} ORDER BY t.id DESC LIMIT 50`, [ci.id]),
     ]);
     return { ci, relations: relations.rows, history: history.rows, tickets: tickets.rows };
 }
@@ -227,7 +230,9 @@ async function importRows(rows, dryRun, agent) {
             if (!dryRun) await save(existing ? { ...data, id: existing.id } : data, agent);
             if (existing) out.updated++; else out.added++;
         } catch (e) {
-            out.errors.push({ line: i + 2, code: r.code ?? null, error: e.message });
+            // Validation messages are shown; database / internal errors are not (server log only).
+            if (!(e.status && e.status < 500)) console.error('[samadhan] cmdb import row', i + 2, e);
+            out.errors.push({ line: i + 2, code: r.code ?? null, error: e.status && e.status < 500 ? e.message : 'Could not save this row.' });
         }
     }
     out.errors = out.errors.slice(0, 500);

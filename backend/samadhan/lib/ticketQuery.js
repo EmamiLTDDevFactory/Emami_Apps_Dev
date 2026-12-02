@@ -212,7 +212,7 @@ function ticketFilter(qy, agentId, scope = null) {
                 + ` OR EXISTS (SELECT 1 FROM samadhan.ticket_sap_details qd WHERE qd."ticketId" = t.id AND qd."idocNumber" LIKE ${lead}))`);
         }
         else if (term) {
-            const like = p(`%${term}%`);
+            const like = p(`%${term.replace(/[%_\\]/g, '\\$&')}%`); // % and _ are matched literally
             where.push(`(t.subject ILIKE ${like} OR c.name ILIKE ${like} OR c.email ILIKE ${like} OR t."distributorName" ILIKE ${like} OR t."distributorCode" ILIKE ${like} OR t."mrUid" ILIKE ${like}`
                 + ` OR t."legacyRef" ILIKE ${like}`
                 + ` OR EXISTS (SELECT 1 FROM samadhan.ticket_sap_details qd WHERE qd."ticketId" = t.id AND (qd.tcode ILIKE ${like} OR qd."errorText" ILIKE ${like} OR qd."idocNumber" ILIKE ${like} OR qd."shortDumpId" ILIKE ${like}))`

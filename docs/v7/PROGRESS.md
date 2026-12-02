@@ -231,4 +231,5 @@ Phase 1: full gate green (run 5, 2026-11-06) — `TEST-REPORT.md`.
 - `backend/.env.example`: 13 new lines, `SAMADHAN_*` names with empty values.
 - `hub-next/src/data/mockData.ts`: `setu: '/apps/setu'` → `setu: '/apps/samadhan'` (tile id unchanged).
 - `hub-next/src/components/admin/adminShared.tsx`: role list also for app id `samadhan`.
+- `backend/server.js` (2026-12-02, VAPT): 4 lines inside the Samadhan mount block - `app.use('/api/samadhan', samadhan.errorHandler)` and the same for the transport path, so a malformed / oversized JSON body on a Samadhan path gets a short JSON error instead of the Express stack page. Other apps' paths are not touched.
 - Not changed (needs your OK at the app-id switch): `embedded-apps/access-tracker/src/lib/apps.ts`.

@@ -110,9 +110,9 @@ async function runJobs({ force = false } = {}) {
             const last = (await client.query(`SELECT value FROM samadhan.settings WHERE key = 'jobs.lastRunAt'`)).rows[0]?.value;
             if (!force && last && Date.now() - Number(last) < JOB_INTERVAL_MS - MIN) return { skipped: 'ran recently' };
             const out = {};
-            try { out.mail = await ingestMail(); } catch (err) { out.mail = { error: err.message }; console.error('[samadhan] mail ingest:', err.message); }
-            try { await runSlaChecks(); out.sla = 'ok'; } catch (err) { out.sla = { error: err.message }; console.error('[samadhan] sla checks:', err.message); }
-            try { out.timeRules = await runTimeTriggers(); } catch (err) { out.timeRules = { error: err.message }; console.error('[samadhan] time rules:', err.message); }
+            try { out.mail = await ingestMail(); } catch (err) { out.mail = { error: 'failed - see the server log' }; console.error('[samadhan] mail ingest:', err.message); }
+            try { await runSlaChecks(); out.sla = 'ok'; } catch (err) { out.sla = { error: 'failed - see the server log' }; console.error('[samadhan] sla checks:', err.message); }
+            try { out.timeRules = await runTimeTriggers(); } catch (err) { out.timeRules = { error: 'failed - see the server log' }; console.error('[samadhan] time rules:', err.message); }
             // v7 Authorization cockpit: temporary access ends by itself; Admins get a quarterly access-review reminder.
             try { const authz = require('./authz'); out.accessExpired = await authz.revokeExpired(); out.recertReminder = await authz.recertificationReminder(); } catch (err) { if (err.code !== '42P01') console.error('[samadhan] authz jobs:', err.message); }
             // v7 Phase 4: external cases (SAP, vendors) without an update for 2 business days nudge the ticket's agent.
@@ -122,6 +122,15 @@ async function runJobs({ force = false } = {}) {
             try { out.problemCandidates = await require('./problem').detectCandidates(); } catch (err) { console.error('[samadhan] problem candidates:', err.message); }
             // ITSM support model (7.11): overdue tickets climb the escalation matrix (hierarchical escalation).
             try { out.escalations = await require('./itsm').runEscalations(); } catch (err) { if (!['42P01', '42703'].includes(err.code)) console.error('[samadhan] escalations:', err.message); }
+            // Someone made a Requester in the hub's Manage Access keeps no live agent account (no tickets, no internal mail).
+            // Only people whose grant says Requester - agents without any grant (e.g. imported engineers) are untouched.
+            try {
+                out.requestersDeactivated = (await pool.query(
+                    `UPDATE samadhan.agents a SET active = false, availability = 'UNAVAILABLE' WHERE a.active
+                       AND EXISTS (SELECT 1 FROM emami_apps.authorized_user_apps x WHERE lower(x.email) = lower(a.email) AND x.app_id = ANY($1::text[]) AND x.role = 'Requester')
+                       AND NOT EXISTS (SELECT 1 FROM emami_apps.authorized_user_apps x WHERE lower(x.email) = lower(a.email) AND x.app_id = ANY($1::text[]) AND x.role <> 'Requester')`,
+                    [require('../constants').APP_IDS])).rowCount;
+            } catch (err) { if (err.code !== '42P01') console.error('[samadhan] requester sync:', err.message); }
             // Bell entries are kept for 30 days.
             try { out.bellPurged = (await pool.query(`DELETE FROM samadhan.notifications WHERE "createdAt" < now() - interval '30 days'`)).rowCount; } catch (err) { console.error('[samadhan] bell purge:', err.message); }
             await client.query(
