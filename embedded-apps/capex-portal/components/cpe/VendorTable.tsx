@@ -1,27 +1,9 @@
 'use client';
 import { useRef, useState } from 'react';
 import { Button, Input } from '@/components/ui';
-import { list, q } from '@/lib/api';
-import type { Vend } from '@/lib/entities';
+import { searchVendors, type VendorHit as Hit } from '@/lib/vendorSearch';
 import { RankChip } from './Bits';
 import type { DraftVendor } from './logic';
-
-let vendorCache: Promise<Vend[]> | null = null;
-/** All vendors, fetched at most once per page load; a failed OR suspiciously-empty load is not
- * cached (VendSet is always tens of thousands of real rows - a 0-row "success" means something
- * upstream broke mid-response, not that the vendor master is actually empty), so the next search
- * keystroke retries instead of being stuck on a stale empty result for the rest of this page's life. */
-function loadVendors(): Promise<Vend[]> {
-  if (!vendorCache) {
-    vendorCache = list<Vend>('VendSet').then((r) => {
-      if (!r.rows.length) { vendorCache = null; throw new Error('Vendor list came back empty.'); }
-      return r.rows;
-    }).catch((e) => { vendorCache = null; throw e; });
-  }
-  return vendorCache;
-}
-
-interface Hit { lifnr: string; name: string }
 
 /**
  * Vendor quote rows (log #22/#33/#34/#46/#52). Every cell patches ITS OWN row by id (never the whole array), the row key is the
@@ -49,11 +31,9 @@ export default function VendorTable({ vendors, onPatch, onSelect, onRemove }: {
     timers.current[id] = setTimeout(async () => {
       let found: Hit[] = [];
       try {
-        // VendSet ignores $filter and $top on the live gateway (log #22, re-verified 2026-11-24: ~57k rows every time), so the list is
-        // loaded ONCE per page view, kept in memory, and searched here by name or vendor code.
-        const all = await loadVendors();
-        const low = t.toLowerCase();
-        found = all.filter((x) => (x.Name1 || '').toLowerCase().includes(low) || (x.Lifnr || '').includes(low)).slice(0, 50).map((x) => ({ lifnr: x.Lifnr || '', name: x.Name1 }));
+        // Server-side search (see lib/vendorSearch.ts) - the vendor master itself (~57k rows) is
+        // cached and searched on the server, so this is just a small request/response per keystroke.
+        found = await searchVendors(t);
       } catch { found = []; }
       if (latest.current[id] !== term) return; // a newer keystroke owns this row now
       setHits((h) => ({ ...h, [id]: found }));
