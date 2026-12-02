@@ -11,7 +11,7 @@ interface Vert { code: string; text: string }
 
 /**
  * Division and Business vertical mapping: which business verticals belong to a division. Material Creation offers only these for the
- * chosen division (one = chosen automatically, several = a list). A division without a mapping offers every business vertical.
+ * chosen division (one = chosen automatically, several = a list). A division without a mapping offers none: Material Creation then asks to map it.
  */
 export default function DivVerticalScreen() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
@@ -52,7 +52,7 @@ export default function DivVerticalScreen() {
       const list = (draft[div] ?? []).slice().sort();
       await saveDivVertical(div, list);
       setSaved((s) => ({ ...s, [div]: list })); setDraft((s) => ({ ...s, [div]: list }));
-      setDone(list.length ? `Division ${div}: ${list.length} business vertical${list.length > 1 ? 's' : ''} saved.` : `Division ${div}: mapping removed (all business verticals are offered).`);
+      setDone(list.length ? `Division ${div}: ${list.length} business vertical${list.length > 1 ? 's' : ''} saved.` : `Division ${div}: mapping removed (Material Creation will ask to map it).`);
     } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
   }
 

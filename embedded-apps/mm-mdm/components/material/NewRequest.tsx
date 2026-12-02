@@ -54,11 +54,12 @@ export default function NewRequest() {
   // Maintained in Master maintenance: business verticals of a division, and the starting text of the description per vertical
   const [divMap, setDivMap] = useState<Record<string, string[]>>({});
   const [descRules, setDescRules] = useState<Record<string, string[]>>({});
+  const [divLoaded, setDivLoaded] = useState(false);
   useEffect(() => {
     fetchDivVertical().then((r) => {
       const m: Record<string, string[]> = {};
       for (const x of r.rows) (m[x.division] ??= []).push(x.vertical);
-      setDivMap(m);
+      setDivMap(m); setDivLoaded(true);
     }).catch(() => undefined);
     fetchDescRules().then((r) => {
       const m: Record<string, string[]> = {};
@@ -239,7 +240,7 @@ export default function NewRequest() {
             </FieldGroup>
             <FieldGroup icon={<IconChart size={14} />} title="Commercial">
               <div className="grid-form key-grid">
-                <VerticalPick value={data.businessVertical} division={data.division} map={divMap} onChange={(v) => set('businessVertical', v)} />
+                <VerticalPick value={data.businessVertical} division={data.division} map={divMap} mapsLoaded={divLoaded} onChange={(v) => set('businessVertical', v)} />
                 {kf('scheme')}
                 <ProductHierarchyField id="k-prodHierarchy" value={data.prodHierarchy} onChange={(v) => set('prodHierarchy', v)} error={fieldMsg('prodHierarchy')} />
               </div>
@@ -408,10 +409,11 @@ export default function NewRequest() {
  * Business vertical of the division: the verticals maintained for the division (Master maintenance); one is chosen for you,
  * several are offered, none maintained = every business vertical.
  */
-function VerticalPick({ value, division, map, onChange }: { value: string; division: string; map: Record<string, string[]>; onChange: (v: string) => void }) {
+function VerticalPick({ value, division, map, mapsLoaded, onChange }: { value: string; division: string; map: Record<string, string[]>; mapsLoaded: boolean; onChange: (v: string) => void }) {
   const vh = useValueHelp('ZBUS_GRP', {}, true, 'verticals');
   const mapped = division ? map[division] ?? [] : [];
-  const options = mapped.length ? vh.options.filter((o) => mapped.includes(o.value)) : vh.options;
+ 
+  const options = mapped.length ? vh.options.filter((o) => mapped.includes(o.value)) : [];
   const only = mapped.length && options.length === 1 ? options[0].value : '';
   useEffect(() => {
     if (!vh.options.length) return;
@@ -419,7 +421,8 @@ function VerticalPick({ value, division, map, onChange }: { value: string; divis
     else if (value && !options.some((o) => o.value === value)) onChange('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [division, only, vh.options.length, mapped.join(',')]);
-  const hint = !division ? 'Choose the division first' : vh.loading ? 'Loading the list from SAP…' : vh.error || (options.length === 0 ? 'No business vertical available' : undefined);
+  const unmapped = !!division && !mapped.length && mapsLoaded;
+  const hint = !division ? 'Choose the division first' : vh.loading ? 'Loading the list from SAP…' : vh.error || (unmapped ? 'Please map Division to Business Verticle' : options.length === 0 ? 'No business vertical available' : undefined);
   return (
     <>
       <ValueHelpField
@@ -432,7 +435,7 @@ function VerticalPick({ value, division, map, onChange }: { value: string; divis
         disabled={!division || vh.loading || !!vh.error || options.length === 0}
         disabledHint={hint}
       />
-      {division && !mapped.length && !vh.loading && <small className="muted">No business vertical is mapped to this division: all are shown.</small>}
+      {unmapped && <small className="err" role="alert">Please map Division to Business Verticle</small>}
     </>
   );
 }
