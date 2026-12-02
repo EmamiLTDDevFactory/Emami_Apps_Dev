@@ -233,6 +233,8 @@ CLASS ZCL_MM_MDM_WORKFLOW IMPLEMENTATION.
                   ev_is_next_lvl = lv_nxt et_message = lt_msg et_agent = lt_agent ).
       check( lt_msg ).
       ms_mail-next_level = lv_nxt.
+      mo_req->set_status( iv_transid = iv_transid iv_app_id = iv_app_id iv_status = CONV #( zif_mm_mdm_types=>gc_status-requested ) ).
+      COMMIT WORK AND WAIT.
       RETURN.
     ENDIF.
 
@@ -248,6 +250,8 @@ CLASS ZCL_MM_MDM_WORKFLOW IMPLEMENTATION.
                     et_message = lt_msg et_agent = lt_agent ).
         check( lt_msg ).
         ms_mail-next_level = lv_nxt.
+        mo_req->set_status( iv_transid = iv_transid iv_app_id = iv_app_id iv_status = CONV #( zif_mm_mdm_types=>gc_status-requested ) ).
+        COMMIT WORK AND WAIT.
         RETURN.
       ENDIF.
     ENDIF.
@@ -276,6 +280,8 @@ CLASS ZCL_MM_MDM_WORKFLOW IMPLEMENTATION.
     "   would approve L1 as the technical user and send the request straight on to L2.
     IF lv_nxt = 'X'.
       ms_mail-next_level = lv_nxt.
+      mo_req->set_status( iv_transid = iv_transid iv_app_id = iv_app_id iv_status = CONV #( zif_mm_mdm_types=>gc_status-requested ) ).
+      COMMIT WORK AND WAIT.
       RETURN.
     ENDIF.
     "   The start returns the id of the workflow itself: the step to complete is its open initiator work item.
@@ -289,6 +295,9 @@ CLASS ZCL_MM_MDM_WORKFLOW IMPLEMENTATION.
                 et_message = lt_msg et_agent = lt_agent ).
     check( lt_msg ).
     ms_mail-next_level = lv_nxt.
+    "the request is submitted: status Requested (L0 initiated), the engine moves it on to In progress with the first level
+    mo_req->set_status( iv_transid = iv_transid iv_app_id = iv_app_id iv_status = CONV #( zif_mm_mdm_types=>gc_status-requested ) ).
+    COMMIT WORK AND WAIT.
   ENDMETHOD.
 
 
