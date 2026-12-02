@@ -105,7 +105,10 @@ export default function DpApp() {
   ] as [string, string, () => never][] : [];
 
   /** The plan as it stands in the sheets: every line to dispatch (held and removed lines are not part of it), in pieces. */
-  const planLines = () => !sess ? [] : sess.liveLines().filter((l: { held?: boolean }) => !l.held).map((l: { mi: number; from: number; to: number; leg: number; pcs: number; cases: number; truck: number | null; crit: boolean }) => ({
+  /** Cells ticked in the Raam Baan sheet (key = from|to|material, site and material indices). None ticked = the whole plan is saved. */
+  const picked = (): Set<string> => (sess?.ST.sel as Set<string> | undefined) ?? new Set<string>();
+  const inPlan = (l: { held?: boolean }) => !l.held;
+  const planLines = () => !sess ? [] : sess.liveLines().filter(inPlan).filter((l: { from: number; to: number; mi: number }) => picked().size === 0 || picked().has(`${l.from}|${l.to}|${l.mi}`)).map((l: { mi: number; from: number; to: number; leg: number; pcs: number; cases: number; truck: number | null; crit: boolean }) => ({
     material: sess.M[l.mi].code as string, desc: sess.M[l.mi].desc as string, from: sess.S[l.from].code as string, to: sess.S[l.to].code as string, leg: l.leg, pcs: Math.round(l.pcs), cases: l.cases,
     truck: l.truck != null ? `T${String(l.truck + 1).padStart(3, '0')}` : '', crit: !!l.crit })).filter((l: { pcs: number }) => l.pcs > 0);
   const pairs = saving ? new Set(planLines().map((l: { from: string; to: string }) => `${l.from}>${l.to}`)).size : 0;
@@ -134,7 +137,7 @@ export default function DpApp() {
           <span className="text-amber">{sess.ST.dirty ? 'Inputs changed - press Re-plan' : ''}</span>
           <span className="flex-1" />
           <span className="font-normal">{snap ? `SAP snapshot ${new Date(snap.builtAt).toLocaleString('en-IN')} · ` : ''}{f0(sess.ST.P.lines.length)} lines · {f0(sess.ST.P.trucks.length)} trucks · {sess.ST.P.ms} ms</span>
-          {live && canSavePlan && <button className="btn-primary !py-1.5 !text-xs" disabled={sess.ST.dirty} title={sess.ST.dirty ? 'Re-plan first' : 'Save this plan and prepare the SAP stock transport orders'} onClick={() => setSaving({ name: '' })} data-testid="save-plan">Save plan</button>}
+          {live && canSavePlan && <button className="btn-primary !py-1.5 !text-xs" disabled={sess.ST.dirty} title={sess.ST.dirty ? 'Re-plan first' : 'Save this plan and prepare the SAP stock transport orders'} onClick={() => setSaving({ name: '' })} data-testid="save-plan">{picked().size ? `Save plan (${f0(planLines().length)} ticked)` : 'Save plan'}</button>}
           <span className="relative">
             <button className="btn-ghost !py-1.5 !text-xs" onClick={() => setXmenu((x) => !x)} data-testid="export-menu">Export Excel ▾</button>
             {xmenu && <div className="absolute right-0 z-30 mt-1 w-80 rounded-xl border border-border bg-white p-2 text-left shadow-pop">
@@ -160,7 +163,7 @@ export default function DpApp() {
       {sess && tab === 'Diff' && <Diff {...props} />}
       {saving && sess && <Modal title="Save this plan" onClose={() => setSaving(null)} footer={<><button className="btn-ghost" onClick={() => setSaving(null)}>Cancel</button><button className="btn-primary" disabled={savingBusy || planLines().length === 0} onClick={() => void savePlan()}>{savingBusy ? 'Saving…' : 'Save plan'}</button></>}>
         <div className="space-y-3 text-sm">
-          <p>Saves the <b>{f0(planLines().length)}</b> lines to dispatch ({sess.ST.div || 'CCD + HCD'}, plan for {dShort(sess.D.meta.today)}). Held and removed lines are not included.</p>
+          <p>Saves the <b>{f0(planLines().length)}</b> {picked().size ? 'lines you ticked in the Raam Baan sheet' : 'lines to dispatch'} ({sess.ST.div || 'CCD + HCD'}, plan for {dShort(sess.D.meta.today)}){picked().size ? <> of {f0(sess.liveLines().filter(inPlan).length)} planned</> : null}. Held and removed lines are not included.{picked().size === 0 && <> <span className="text-amber">Nothing is ticked, so the whole plan is saved. To save only some lines, tick them in the <b>Raam Baan sheet</b> first.</span></>}</p>
           <p>It will make <b>{pairs}</b> stock transport order{pairs === 1 ? '' : 's'}: one per supplying → receiving plant, with every material of that pair as an item. Nothing is created in SAP until you do it from <b>Saved plans</b>.</p>
           <label className="block text-xs font-bold text-inkSoft">Name (optional)<input className="input mt-1" maxLength={80} value={saving.name} onChange={(e) => setSaving({ name: e.target.value })} placeholder="e.g. Morning plan" /></label>
         </div></Modal>}
