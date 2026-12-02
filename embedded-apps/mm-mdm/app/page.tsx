@@ -14,7 +14,7 @@ import {
 
 /** Donut colours per status (match the badges) */
 const STATUS_COLOR: Record<StatusCode, string> = {
-  '00': '#94a3b8', '01': '#3157e8', '02': '#6d8cf5', '03': '#0f8a5f', '04': '#e0a12e', '05': '#d92d20',
+  '00': '#94a3b8', '01': '#3157e8', '02': '#6d8cf5', '03': '#059669', '04': '#d97706', '05': '#dc2626',
 };
 
 export default function Overview() {
