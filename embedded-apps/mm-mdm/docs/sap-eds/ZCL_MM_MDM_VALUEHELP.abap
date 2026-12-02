@@ -71,7 +71,10 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
         SELECT mbrsh AS item_key, mbbez AS item_text FROM t137t WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
       WHEN 'WERKS'.
-        SELECT werks AS item_key, name1 AS item_text FROM t001w ORDER BY werks INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        "only the plants of the material master process: 3P*, UN*, HD*, UL*, UB*
+        SELECT werks AS item_key, name1 AS item_text FROM t001w
+          WHERE werks LIKE '3P%' OR werks LIKE 'UN%' OR werks LIKE 'HD%' OR werks LIKE 'UL%' OR werks LIKE 'UB%'
+          ORDER BY werks INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
       WHEN 'LGORT'.
         DATA(lv_werks) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).
@@ -140,10 +143,8 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
           SELECT matkl AS item_key, wgbez AS item_text FROM t023t WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
         ENDIF.
 
-      WHEN 'ZZSCHEME'.  "schemes (ZSECOND_SCHEME with its texts)
-        SELECT s~scheme AS item_key, t~schemet AS item_text FROM zsecond_scheme AS s
-          LEFT OUTER JOIN zsecond_schemet AS t ON t~scheme = s~scheme AND t~spras = @sy-langu
-          ORDER BY s~scheme INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+      WHEN 'ZZSCHEME' OR 'ZSCHEME'.   "scheme of the key data screen = fixed values of domain ZSCHEME (T, C, F, 0, Z, R, E, M)
+        rt_item = from_domain_of_field( 'ZSCHEME' ).
 
       WHEN 'MGRP'.    "description hierarchy, level 1
         DATA(lv_mtart) = to_upper( filter_value( it_filter = it_filter iv_name = 'MTART' ) ).
