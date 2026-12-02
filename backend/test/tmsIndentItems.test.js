@@ -362,3 +362,19 @@ test('PO process steps: OBD splits the PO over the trucks, shipment and invoice 
     const bad = { ...deps, sap: { ...deps.sap, async poStep() { throw new Error('Item 00010: nothing due'); } } };
     await rejects(run(w, w.u.depot, { type: 'createObd', sin: s2, test: true }, NOW, bad), 409, /nothing due/);
 });
+
+test('an indent raised without a PO can be linked to its PO by number; the PO must come from a saved plan, only one live indent per PO', async () => {
+    const w = world(); await run(w, w.u.ho, laneCmd());
+    const a = await run(w, w.u.ho, multiCmd()), b = await run(w, w.u.ho, multiCmd());
+    const po = { key: 'DP44>DP12', status: 'Created', poNumber: '5500123456', from: 'DP44', to: 'DP12' };
+    const deps = { plans: { findPo: async (no) => (no === '5500123456' ? { planId: 7, po } : null) } };
+    await rejects(run(w, w.u.ho, { type: 'linkIndentPo', id: a.result.indentId, poNumber: '12' }, NOW, deps), 400, /10-digit/);
+    await rejects(run(w, w.u.ho, { type: 'linkIndentPo', id: a.result.indentId, poNumber: '5500999999' }, NOW, deps), 404, /not created from a saved plan/);
+    await rejects(run(w, w.u.v1, { type: 'linkIndentPo', id: a.result.indentId, poNumber: '5500123456' }, NOW, deps), 403);
+    const r = await run(w, w.u.ho, { type: 'linkIndentPo', id: a.result.indentId, poNumber: '5500123456' }, NOW, deps);
+    assert.deepEqual(w.db.indents.find((i) => i.id === a.result.indentId).poRef, { planId: 7, poKey: 'DP44>DP12', poNumber: '5500123456' }); assert.equal(r.result.from, 'DP44');
+    await rejects(run(w, w.u.ho, { type: 'linkIndentPo', id: a.result.indentId, poNumber: '5500123456' }, NOW, deps), 409, /already linked/);
+    await rejects(run(w, w.u.ho, { type: 'linkIndentPo', id: b.result.indentId, poNumber: '5500123456' }, NOW, deps), 409, /already has a live indent/);
+    await run(w, w.u.ho, { type: 'cancelIndent', id: a.result.indentId, reason: 'x' });
+    await run(w, w.u.ho, { type: 'linkIndentPo', id: b.result.indentId, poNumber: '5500123456' }, NOW, deps);          // freed by the cancel
+});

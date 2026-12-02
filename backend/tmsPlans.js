@@ -115,6 +115,12 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
     const api = {
         /** Internal (no caller): one PO of a saved plan, for the SAP steps of a trip (tmsTrips.js). */
         async getPo(planId, poKey) { const r = await load(planId); return r.pos.find((p) => p.key === poKey) || null; },
+        /** Internal: the saved-plan PO that SAP knows under this PO number -> { planId, po } or null. */
+        async findPo(poNumber) {
+            await init(); const no = String(poNumber || '').replace(/\D/g, ''); if (!no) return null;
+            const r = await pool.query('SELECT id, pos FROM emami_apps.tms_dp_plan WHERE pos @> $1::jsonb ORDER BY id DESC LIMIT 1', [JSON.stringify([{ poNumber: no }])]);
+            return r.rows[0] ? { planId: Number(r.rows[0].id), po: r.rows[0].pos.find((p) => p.poNumber === no) } : null;
+        },
         async list(caller) {
             await user(caller, 'plan.view'); await init();
             const r = await pool.query('SELECT id, saved_at, by_user, plan_date, name, division, jsonb_array_length(lines) AS n, pos FROM emami_apps.tms_dp_plan ORDER BY id DESC LIMIT 100');

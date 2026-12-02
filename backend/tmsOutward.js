@@ -270,6 +270,24 @@ function build(k) {
             return { indentId: ind.id, itemNo: it.itemNo, mailRequests };
         },
 
+        /** Link an indent that was raised without a PO to its STO PO (by PO number): the saved plan must have created that PO in SAP. Keeps one live indent per PO. */
+        async linkIndentPo(db, c, u, now, deps) {
+            ensure(db); need(u, 'indent.create', 'link an indent to a PO');
+            const ind = db.indents.find((x) => x.id === str(c.id, 20)) || fail('Indent not found.', 404);
+            if (!inScope(u, ind.unitId) && !isAdmin(u)) fail('You are not assigned to that unit.', 403);
+            if (ind.status === 'Cancelled') fail('The indent is cancelled.', 409);
+            if (ind.poRef) fail(`This indent is already linked to PO ${ind.poRef.poNumber}.`, 409);
+            const no = String(c.poNumber || '').replace(/\D/g, '');
+            if (!/^\d{10}$/.test(no)) fail('Enter the 10-digit PO number.');
+            if (!deps.plans || typeof deps.plans.findPo !== 'function') fail('Saved plans are not available here.', 503);
+            const hit = await deps.plans.findPo(no);
+            if (!hit || !hit.po || hit.po.status !== 'Created') fail(`PO ${no} was not created from a saved plan in Trip Trail.`, 404);
+            if (db.indents.some((x) => x.id !== ind.id && x.poRef && x.poRef.planId === hit.planId && x.poRef.poKey === hit.po.key && x.status !== 'Cancelled')) fail(`PO ${no} already has a live indent. Cancel it first.`, 409);
+            ind.poRef = { planId: hit.planId, poKey: hit.po.key, poNumber: no };
+            ind.remarks.push(`Linked to PO ${no} by ${u.name}`);
+            return { poRef: ind.poRef, from: hit.po.from, to: hit.po.to };
+        },
+
         cancelIndent(db, c, u, now) {
             need(u, 'indent.cancel', 'cancel indents');
             const ind = indentOf(db, c.id); sees(u, ind);

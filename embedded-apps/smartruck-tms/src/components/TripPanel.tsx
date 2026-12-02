@@ -28,6 +28,7 @@ export default function TripPanel({ s }: { s: Shipment }) {
   const [dl, setDl] = useState(''); const [man, setMan] = useState({ cartons: '', weightKg: '', volumeM3: '' });
   const [ecc, setEcc] = useState({ no: '', net: '', tax: '' });
   const [reason, setReason] = useState('');
+  const [poNo, setPoNo] = useState('');
   const [bill, setBill] = useState('');
   const [found, setFound] = useState<(TripInvoice & { delivery?: string; message?: string; ttSin?: string; ttVehicle?: string; instaVehicle?: string })[] | null>(null);
   const invNos = (s.invoices ?? []).map((i) => i.no);
@@ -89,7 +90,15 @@ export default function TripPanel({ s }: { s: Shipment }) {
 
       {staff && s.status !== 'Cancelled' && s.indentId && (() => {
         const ind = (t.db.indents ?? []).find((x) => x.id === s.indentId);
-        if (!ind?.poRef) return null;
+        if (!ind) return null;
+        if (!ind.poRef) return (
+          <Card title="SAP steps (OBD, shipment, invoice)">
+            <p className="hint mb-2">This indent is not linked to a PO yet. Link it to the STO PO created from the saved plan, or raise future indents from <b>Distribution Planning → Saved plans → Create indent for this PO</b>.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input className="input !w-56" placeholder="PO number (10 digits)" inputMode="numeric" value={poNo} onChange={(e) => setPoNo(e.target.value)} />
+              <Btn disabled={!/^\d{10}$/.test(poNo.replace(/\D/g, ''))} onClick={() => void go({ type: 'linkIndentPo', id: ind.id, poNumber: poNo }, `Indent ${ind.id} linked to PO ${poNo}`).then((r) => { if (r) setPoNo(''); })}>Link indent {ind.id} to this PO</Btn>
+            </div>
+          </Card>);
         const sh = s.sapShipment?.number || s.eccShipmentNo, ss = s.sapStatus;
         const step = (label: string, done: string | undefined, type: string, can: boolean, why: string) => (
           <tr className="border-t border-border/60">

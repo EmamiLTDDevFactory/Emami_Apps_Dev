@@ -235,7 +235,7 @@ function createService(store, depsForCaller) {
 const depsFor = (caller) => ({
     sap: { poStep: (o) => sapSvc.poStep(o, caller), deliveries: (n) => sapSvc.deliveries(n, caller), shipment: (n) => sapSvc.shipment(n, caller), lanes: () => sapSvc.lanes(caller), tripInvoices: (q) => sapSvc.tripInvoices(q, caller), freightConditions: (q) => sapSvc.freightConditions(q, caller), writeTripVehicle: (v) => sapSvc.writeTripVehicle(v, caller), parallelCheck: (q) => sapSvc.parallelCheck(q, caller), vendors: () => sapSvc.vendors(caller), customers: () => sapSvc.customers(caller), checkPoSo: (q) => sapSvc.checkPoSo(q, caller), postFreightInvoice: (i) => sapSvc.postFreightInvoice(i, caller), paymentStatus: (d) => sapSvc.paymentStatus(d, caller) },
     consent: integ.consent, eway: integ.eway, mail: integ.mail, ulip,
-    plans: { getPo: (planId, key) => plansRef.api.getPo(planId, key) },
+    plans: { getPo: (planId, key) => plansRef.api.getPo(planId, key), findPo: (no) => plansRef.api.findPo(no) },
 });
 let plansRef;      // set below, once the saved-plans module exists (deps are built per request)
 const pgs = pgStore();
