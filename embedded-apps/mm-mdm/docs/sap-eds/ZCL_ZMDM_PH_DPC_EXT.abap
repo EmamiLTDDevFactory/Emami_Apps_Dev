@@ -58,13 +58,18 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~execute_action.
     capture_identity( ).
-    IF iv_action_name = 'SaveDivVert' OR iv_action_name = 'SaveDescRule' OR iv_action_name = 'SaveVertSorg'.
+    IF iv_action_name = 'SaveDivVert' OR iv_action_name = 'SaveDescRule' OR iv_action_name = 'SaveVertSorg' OR iv_action_name = 'SaveVsorgDc'.
       TRY.
           IF iv_action_name = 'SaveDivVert'.
             DATA(ls_dvo) = VALUE zcl_zmdm_ph_mpc_ext=>ts_divvert(
               division = param( it_params = it_parameter iv_name = 'Division' ) vertical = param( it_params = it_parameter iv_name = 'Verticals' ) ).
             zcl_mdm_maint=>save_div_vert( iv_division = ls_dvo-division iv_verticals = param( it_params = it_parameter iv_name = 'Verticals' ) ).
             copy_data_to_ref( EXPORTING is_data = ls_dvo CHANGING cr_data = er_data ).
+          ELSEIF iv_action_name = 'SaveVsorgDc'.
+            DATA(ls_vdo) = VALUE zcl_zmdm_ph_mpc_ext=>ts_vsorgdc( vertical = param( it_params = it_parameter iv_name = 'Vertical' )
+                                                                   salesorg = param( it_params = it_parameter iv_name = 'SalesOrg' ) ).
+            zcl_mdm_maint=>save_vsorg_dc( iv_vertical = ls_vdo-vertical iv_salesorg = ls_vdo-salesorg iv_channels = param( it_params = it_parameter iv_name = 'Channels' ) ).
+            copy_data_to_ref( EXPORTING is_data = ls_vdo CHANGING cr_data = er_data ).
           ELSEIF iv_action_name = 'SaveVertSorg'.
             DATA(ls_vso) = VALUE zcl_zmdm_ph_mpc_ext=>ts_vertsorg( vertical = param( it_params = it_parameter iv_name = 'Vertical' ) ).
             zcl_mdm_maint=>save_vert_sorg( iv_vertical = ls_vso-vertical iv_salesorgs = param( it_params = it_parameter iv_name = 'SalesOrgs' ) ).
@@ -359,6 +364,13 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
                           changedon = |{ <dv>-changed_on }| changedat = |{ <dv>-changed_at }| ) TO lt_dvr.
         ENDLOOP.
         copy_data_to_ref( EXPORTING is_data = lt_dvr CHANGING cr_data = er_entityset ).
+      WHEN 'VsorgDcSet'.
+        DATA lt_vdr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_vsorgdc WITH EMPTY KEY.
+        LOOP AT zcl_mdm_maint=>get_vsorg_dc( ) ASSIGNING FIELD-SYMBOL(<vd>).
+          APPEND VALUE #( vertical = <vd>-vertical salesorg = <vd>-salesorg distchan = <vd>-distchan changedby = <vd>-changed_by
+                          changedon = |{ <vd>-changed_on }| changedat = |{ <vd>-changed_at }| ) TO lt_vdr.
+        ENDLOOP.
+        copy_data_to_ref( EXPORTING is_data = lt_vdr CHANGING cr_data = er_entityset ).
       WHEN 'VertSorgSet'.
         DATA lt_vsr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_vertsorg WITH EMPTY KEY.
         LOOP AT zcl_mdm_maint=>get_vert_sorg( ) ASSIGNING FIELD-SYMBOL(<vs>).

@@ -93,6 +93,19 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
         changedon TYPE c LENGTH 8,
         changedat TYPE c LENGTH 6,
       END OF ts_vertsorg,
+      BEGIN OF ts_vsorgdc,
+        vertical  TYPE c LENGTH 6,
+        salesorg  TYPE c LENGTH 4,
+        distchan  TYPE c LENGTH 2,
+        changedby TYPE c LENGTH 12,
+        changedon TYPE c LENGTH 8,
+        changedat TYPE c LENGTH 6,
+      END OF ts_vsorgdc,
+      BEGIN OF ts_savevsorgdc,
+        vertical TYPE c LENGTH 6,
+        salesorg TYPE c LENGTH 4,
+        channels TYPE c LENGTH 255,
+      END OF ts_savevsorgdc,
       BEGIN OF ts_savevertsorg,
         vertical  TYPE c LENGTH 6,
         salesorgs TYPE c LENGTH 255,
@@ -231,6 +244,20 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
     prop( io_type = lo_t iv_name = 'ChangedBy' iv_len = 12 ).
     prop( io_type = lo_t iv_name = 'ChangedOn' iv_len = 8 ).
     prop( io_type = lo_t iv_name = 'ChangedAt' iv_len = 6 ).
+
+    lo_t = entity( iv_name = 'VsorgDc' iv_set = 'VsorgDcSet' iv_struct = 'TS_VSORGDC' ).
+    prop( io_type = lo_t iv_name = 'Vertical' iv_len = 6 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'SalesOrg' iv_len = 4 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'DistChan' iv_len = 2 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'ChangedBy' iv_len = 12 ).
+    prop( io_type = lo_t iv_name = 'ChangedOn' iv_len = 8 ).
+    prop( io_type = lo_t iv_name = 'ChangedAt' iv_len = 6 ).
+
+    lo_a = action( iv_name = 'SaveVsorgDc' iv_struct = 'TS_SAVEVSORGDC' iv_entity = 'VsorgDc' ).
+    param( io_action = lo_a iv_name = 'Vertical' iv_len = 6 ).
+    param( io_action = lo_a iv_name = 'SalesOrg' iv_len = 4 ).
+    param( io_action = lo_a iv_name = 'Channels' iv_len = 255 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_SAVEVSORGDC' ).
 
     lo_a = action( iv_name = 'SaveVertSorg' iv_struct = 'TS_SAVEVERTSORG' iv_entity = 'VertSorg' ).
     param( io_action = lo_a iv_name = 'Vertical' iv_len = 6 ).

@@ -13,7 +13,7 @@ import {
 } from '@/lib/mmApi';
 import { useValueHelp } from '@/lib/mmValueHelp';
 import { hierarchyText } from '@/lib/valueHelps';
-import { fetchDescRules, fetchDivVertical, fetchVertSorg } from '@/lib/phApi';
+import { fetchDescRules, fetchDivVertical, fetchVertSorg, fetchVsorgDc } from '@/lib/phApi';
 import { vhText } from '@/lib/mmValueHelp';
 import { LongTextField, ProductHierarchyField, ValueHelpField } from '../ValueHelp';
 import KeyField from './KeyField';
@@ -57,6 +57,8 @@ export default function NewRequest() {
   const [divLoaded, setDivLoaded] = useState(false);
   const [sorgMap, setSorgMap] = useState<Record<string, string[]>>({});
   const [sorgLoaded, setSorgLoaded] = useState(false);
+  const [dcMap, setDcMap] = useState<Record<string, string[]>>({});
+  const [dcLoaded, setDcLoaded] = useState(false);
   const [prefixSel, setPrefixSel] = useState('');
   useEffect(() => {
     fetchDivVertical().then((r) => {
@@ -68,6 +70,11 @@ export default function NewRequest() {
       const m: Record<string, string[]> = {};
       for (const x of r.rows) (m[x.vertical] ??= []).push(x.salesOrg);
       setSorgMap(m); setSorgLoaded(true);
+    }).catch(() => undefined);
+    fetchVsorgDc().then((r) => {
+      const m: Record<string, string[]> = {};
+      for (const x of r.rows) (m[`${x.vertical}|${x.salesOrg}`] ??= []).push(x.distChan);
+      setDcMap(m); setDcLoaded(true);
     }).catch(() => undefined);
     fetchDescRules().then((r) => {
       const m: Record<string, string[]> = {};
@@ -355,7 +362,7 @@ export default function NewRequest() {
             <FieldGroup icon={<IconTruck size={14} />} title="Sales" last>
               <div className="grid-form key-grid">
                 <SalesOrgPick value={data.salesOrg} vertical={data.businessVertical} map={sorgMap} mapsLoaded={sorgLoaded} onChange={(v) => set('salesOrg', v)} />
-                {kf('distChannel')}
+                <DistChannelPick value={data.distChannel} vertical={data.businessVertical} salesOrg={data.salesOrg} map={dcMap} mapsLoaded={dcLoaded} onChange={(v) => set('distChannel', v)} />
               </div>
             </FieldGroup>
           </section>
@@ -488,6 +495,41 @@ function SalesOrgPick({ value, vertical, map, mapsLoaded, onChange }: { value: s
         disabledHint={hint}
       />
       {unmapped && <small className="err" role="alert">Please map Business Verticle to Sales Org</small>}
+    </>
+  );
+}
+
+/**
+ * Distribution channel of the sales org of the business vertical (Master maintenance): one is chosen for you, several are offered.
+ * A pair without a mapping leaves the field blank with a message; without a business vertical the channels of the sales org (SAP) show.
+ */
+function DistChannelPick({ value, vertical, salesOrg, map, mapsLoaded, onChange }: { value: string; vertical: string; salesOrg: string; map: Record<string, string[]>; mapsLoaded: boolean; onChange: (v: string) => void }) {
+  const vh = useValueHelp('VTWEG', { vkorg: salesOrg }, !!salesOrg);
+  const mapped = vertical && salesOrg ? map[`${vertical}|${salesOrg}`] ?? [] : [];
+  const unmapped = !!vertical && !!salesOrg && !mapped.length && mapsLoaded;
+  const options = !vertical ? vh.options : mapped.length ? vh.options.filter((o) => mapped.includes(o.value)) : [];
+  const only = vertical && mapped.length && options.length === 1 ? options[0].value : '';
+  useEffect(() => {
+    if (!salesOrg || !vh.options.length) return;
+    if (only && value !== only) onChange(only);
+    else if (value && !options.some((o) => o.value === value)) onChange('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vertical, salesOrg, only, vh.options.length, mapped.join(','), mapsLoaded]);
+  const hint = !salesOrg ? 'Choose a sales org first' : vh.loading ? 'Loading the list from SAP…' : vh.error || (unmapped ? 'Please map Sales Org to Distribution Channel' : options.length === 0 ? 'No distribution channel available' : undefined);
+  return (
+    <>
+      <ValueHelpField
+        id="k-distChannel"
+        label="Distr. channel"
+        tech="VTWEG"
+        required
+        value={value}
+        options={options}
+        onChange={onChange}
+        disabled={!salesOrg || vh.loading || !!vh.error || options.length === 0}
+        disabledHint={hint}
+      />
+      {unmapped && <small className="err" role="alert">Please map Sales Org to Distribution Channel</small>}
     </>
   );
 }

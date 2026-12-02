@@ -446,6 +446,20 @@ router.put('/maint/vert-sorg', handle('maint-vert-sorg-set', async (req) => {
     await sapPost(req.caller, crsFnPath('SaveVertSorg', { Vertical: vertical, SalesOrgs: list.join(',') }));
     return { vertical, salesOrgs: list };
 }));
+const mapVd = (r) => ({ vertical: r.Vertical, salesOrg: r.SalesOrg, distChan: r.DistChan, changedBy: r.ChangedBy, changedAt: r.ChangedOn || null });
+router.get('/maint/vsorg-dc', handle('maint-vsorg-dc', async (req) => ({ rows: (await sapGet(req.caller, 'VsorgDcSet', [], 3000)).map(mapVd) })));
+router.put('/maint/vsorg-dc', handle('maint-vsorg-dc-set', async (req) => {
+    maintAdmin(req);
+    const b = req.body || {};
+    const vertical = String(b.vertical || '').trim().toUpperCase();
+    const salesOrg = String(b.salesOrg || '').trim().toUpperCase();
+    const list = [...new Set((Array.isArray(b.channels) ? b.channels : []).map((v) => String(v).trim().toUpperCase()))];
+    if (!CODE.test(vertical)) throw new SapError('The business vertical is not valid.', 400);
+    if (!/^[A-Z0-9]{1,4}$/.test(salesOrg)) throw new SapError('The sales organization is not valid.', 400);
+    if (list.length > 40 || list.some((v) => !/^[A-Z0-9]{1,2}$/.test(v))) throw new SapError('A distribution channel code is not valid.', 400);
+    await sapPost(req.caller, crsFnPath('SaveVsorgDc', { Vertical: vertical, SalesOrg: salesOrg, Channels: list.join(',') }));
+    return { vertical, salesOrg, channels: list };
+}));
 router.get('/maint/desc-rules', handle('maint-desc-rules', async (req) => ({ rows: (await sapGet(req.caller, 'DescRuleSet', [], 3000)).map(mapDr) })));
 router.put('/maint/desc-rules', handle('maint-desc-rules-set', async (req) => {
     maintAdmin(req);

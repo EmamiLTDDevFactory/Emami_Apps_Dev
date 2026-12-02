@@ -15,8 +15,9 @@ const ADMIN_LINKS = [
   { href: '/admin/workflow', label: 'Workflow maintenance', tcode: 'ROLE_MAIN', Icon: IconLayers },
   { href: '/admin/rules', label: 'Rules maintenance', tcode: 'MDM_CONFIG', Icon: IconTree },
   { href: '/admin/ph-masters', label: 'Hierarchy masters', tcode: 'MDM_PHM', Icon: IconCheck },
-  { href: '/admin/div-vertical', label: 'Division - Vertical - Sales org', tcode: 'MDM_DIVBV', Icon: IconGrid },
+  { href: '/admin/div-vertical', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid },
   { href: '/admin/vert-sorg', label: 'Division - Vertical - Sales org', tcode: 'MDM_DIVBV', Icon: IconGrid, hidden: true },
+  { href: '/admin/vsorg-dc', label: 'Division - Vertical - Sales org', tcode: 'MDM_DIVBV', Icon: IconGrid, hidden: true },
   { href: '/admin/desc-rules', label: 'Description rule', tcode: 'MDM_DESCR', Icon: IconTree },
 ];
 
