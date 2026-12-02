@@ -15,7 +15,7 @@ export default function ViewsPanel({ group, base, cfg, onChange, scope, setScope
   const [pick, setPick] = useState('');
   const [agentSel, setAgentSel] = useState('');
   const [copyFrom, setCopyFrom] = useState('');
-  const levels = useMemo(() => flowOrder(group.levels).filter((l) => l.typeLvl || l.views.length), [group.levels]);
+  const levels = useMemo(() => flowOrder(group.levels).filter((l) => l.lvl !== 'L0' && (l.typeLvl || l.views.length)), [group.levels]);
   const isL0 = scope === 'L0';
   const level = isL0 ? undefined : group.levels.find((l) => l.lvl === scope);
   const parallel = !!level && level.type === '02';
