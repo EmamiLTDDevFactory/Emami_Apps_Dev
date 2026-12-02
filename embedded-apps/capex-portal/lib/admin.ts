@@ -12,6 +12,8 @@ export interface AdminUser {
   userid: string; fullname: string; email: string; role: string; unit: string;
   isAdmin: boolean; isGlobal: boolean; active: boolean; plants: string[];
 }
+export interface AdminConfig { param: string; value: string; remark: string; masked: boolean }
+export interface AdminVh { zdomain: string; keyval: string; textval: string; sortorder: number; active: boolean }
 export interface AdminStep { role: string; approver: string; slaDays: number; mandatory: boolean; evalReq: boolean }
 export interface AdminDoa {
   /** blank = a new rule (SAP picks the next D<n>) */
@@ -41,9 +43,15 @@ export function normalizeDoa(r: Record<string, unknown>): AdminDoa {
     })),
   };
 }
+export function normalizeConfig(r: Record<string, unknown>): AdminConfig {
+  return { param: str(r.param), value: str(r.value), remark: str(r.remark), masked: flag(r.masked) };
+}
+export function normalizeVh(r: Record<string, unknown>): AdminVh {
+  return { zdomain: str(r.zdomain), keyval: str(r.keyval), textval: str(r.textval), sortorder: Number(r.sortorder) || 0, active: flag(r.active) };
+}
 
 /** Read one maintenance list. */
-export async function loadAdmin<T>(kind: 'USERS' | 'DOA', normalize: (r: Record<string, unknown>) => T): Promise<T[]> {
+export async function loadAdmin<T>(kind: 'USERS' | 'DOA' | 'CONFIG' | 'VH', normalize: (r: Record<string, unknown>) => T): Promise<T[]> {
   const { rows } = await list<{ Json?: string }>('AdminDataSet', { $filter: `Kind eq '${kind}'` });
   const text = rows[0]?.Json || '[]';
   let parsed: unknown;
@@ -70,6 +78,19 @@ export async function saveDoa(d: AdminDoa): Promise<string> {
   return runSave('DOA', body);
 }
 export const saveConfig = (param: string, value: string): Promise<string> => runSave('CONFIG', { param, value });
+/** `newValue`, when given, overrides c.value - lets a masked row's edited value travel separately from its (always blank) read value. */
+export async function saveConfigRow(c: AdminConfig, isNew: boolean, newValue?: string): Promise<string> {
+  const body: Record<string, unknown> = { param: c.param.trim().toUpperCase(), value: (newValue !== undefined ? newValue : c.value).trim(), remark: c.remark.trim() };
+  if (isNew) body.isNew = 'X';
+  return runSave('CONFIG', body);
+}
+export async function saveVh(v: AdminVh, isNew: boolean): Promise<string> {
+  const body: Record<string, unknown> = {
+    zdomain: v.zdomain.trim().toUpperCase(), keyval: v.keyval.trim().toUpperCase(), textval: v.textval.trim(), sortorder: v.sortorder, active: X(v.active),
+  };
+  if (isNew) body.isNew = 'X';
+  return runSave('VH', body);
+}
 
 async function runSave(kind: string, body: unknown): Promise<string> {
   const r = await fn('AdminSave', { Kind: kind, Json: JSON.stringify(body) });
@@ -103,6 +124,37 @@ export function validateDoa(d: AdminDoa, all: AdminDoa[]): string {
       && d.amountFrom <= x.amountTo && x.amountFrom <= d.amountTo);
     if (clash) return `Rule ${clash.doaid} already covers part of this amount range for the same CAPEX type and document type.`;
   }
+  return '';
+}
+
+/** Same checks as SAP (which stays the final judge), for the Parameters card. */
+export function validateConfig(c: AdminConfig, isNew: boolean, all: AdminConfig[]): string {
+  const p = c.param.trim().toUpperCase();
+  if (!p) return 'Parameter name is required.';
+  if (!/^[A-Z0-9_]{1,30}$/.test(p)) return 'Parameter name may only use letters, numbers and underscore, up to 30 characters.';
+  if (p.startsWith('PROXY_')) return 'PROXY_* parameters cannot be maintained here.';
+  if (c.value.length > 60) return 'Value may be up to 60 characters.';
+  if (c.remark.length > 60) return 'Remark may be up to 60 characters.';
+  const clash = all.some((x) => x.param.toUpperCase() === p);
+  if (isNew && clash) return `Parameter ${p} already exists. Open it from the list to change it.`;
+  if (!isNew && !clash) return `Parameter ${p} does not exist. Use Add parameter.`;
+  return '';
+}
+/** Same checks as SAP, for the Value Help card. */
+export function validateVh(v: AdminVh, isNew: boolean, all: AdminVh[]): string {
+  const d = v.zdomain.trim().toUpperCase();
+  const k = v.keyval.trim().toUpperCase();
+  if (!d) return 'Domain is required.';
+  if (!/^[A-Z0-9_]{1,10}$/.test(d)) return 'Domain may only use letters, numbers and underscore, up to 10 characters.';
+  if (d === 'PLANT') return 'PLANT comes from SAP plants and cannot be maintained here.';
+  if (!k) return 'Key is required.';
+  if (k.length > 20) return 'Key may be up to 20 characters.';
+  if (!v.textval.trim()) return 'Text is required.';
+  if (v.textval.length > 60) return 'Text may be up to 60 characters.';
+  if (v.sortorder < 0 || v.sortorder > 999) return 'Sort order must be between 0 and 999.';
+  const clash = all.some((x) => x.zdomain.toUpperCase() === d && x.keyval.toUpperCase() === k);
+  if (isNew && clash) return `${d}/${k} already exists. Open it from the list to change it.`;
+  if (!isNew && !clash) return `${d}/${k} does not exist. Use Add value.`;
   return '';
 }
 
