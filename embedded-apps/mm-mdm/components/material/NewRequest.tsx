@@ -13,6 +13,7 @@ import {
 } from '@/lib/mmApi';
 import { useValueHelp } from '@/lib/mmValueHelp';
 import { hierarchyText } from '@/lib/valueHelps';
+import { fetchDescRules, fetchDivVertical } from '@/lib/phApi';
 import { vhText } from '@/lib/mmValueHelp';
 import { LongTextField, ProductHierarchyField, ValueHelpField } from '../ValueHelp';
 import KeyField from './KeyField';
@@ -24,6 +25,7 @@ import {
 const emptyData = (): MaterialData => {
   const d = { materialNumber: '' } as MaterialData;
   for (const f of KEY_FIELDS) d[f.key] = '';
+  d.industrySector = 'F';           // fixed: every material is created in industry sector F
   return d;
 };
 
@@ -49,6 +51,23 @@ export default function NewRequest() {
   const [general, setGeneral] = useState('');
   const [busy, setBusy] = useState<'' | 'dup' | 'desc' | 'draft' | 'submit'>('');
   const [tried, setTried] = useState(false);
+  // Maintained in Master maintenance: business verticals of a division, and the starting text of the description per vertical
+  const [divMap, setDivMap] = useState<Record<string, string[]>>({});
+  const [descRules, setDescRules] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    fetchDivVertical().then((r) => {
+      const m: Record<string, string[]> = {};
+      for (const x of r.rows) (m[x.division] ??= []).push(x.vertical);
+      setDivMap(m);
+    }).catch(() => undefined);
+    fetchDescRules().then((r) => {
+      const m: Record<string, string[]> = {};
+      for (const x of r.rows) (m[x.vertical] ??= []).push(x.prefix);
+      setDescRules(m);
+    }).catch(() => undefined);
+  }, []);
+  const rulePrefixes = descRules[data.businessVertical] ?? [];
+  const startsOk = (text: string) => !rulePrefixes.length || rulePrefixes.some((p) => text.replace(/\s+/g, ' ').trim().toUpperCase().startsWith(p));
 
   // Any change to the description or type invalidates the last duplicate check
   useEffect(() => { setDups(null); setDupAck(false); }, [data.description, data.materialType]);
@@ -57,6 +76,7 @@ export default function NewRequest() {
     setData((d) => {
       const next: MaterialData = { ...d, [k]: v };
       // A dependent list is no longer valid when its parent changes
+      if (k === 'materialType') next.materialGroup = '';    // the material groups follow the material type
       if (k === 'plant') { next.storageLocation = ''; next.warehouseNo = ''; next.storageType = ''; }
       if (k === 'salesOrg') next.distChannel = '';
       if (k === 'warehouseNo') next.storageType = '';
@@ -101,6 +121,11 @@ export default function NewRequest() {
       setGeneral('Complete the required key data first.');
       return;
     }
+    if (!startsOk(data.description)) {
+      setErrors((e) => ({ ...e, description: `For business vertical ${data.businessVertical} the description must start with ${rulePrefixes.map((p) => `"${p}"`).join(' or ')}` }));
+      setGeneral('The material description does not follow the rule of the business vertical.');
+      return;
+    }
     const hits = dups ?? (await runDuplicates());
     if (hits === null) return;
     if (hits.length && !dupAck) { setGeneral('Possible duplicates found. Review them and confirm before continuing.'); return; }
@@ -110,7 +135,7 @@ export default function NewRequest() {
     try {
       const views = ALL_SAP_VIEWS.filter((sv) => VIEWS.some((v) => selectedViews.has(v.id) && SAP_VIEWS_OF[v.id].includes(sv)));
       const started = await startRequest({
-        materialType: data.materialType, industrySector: data.industrySector, description: data.description.trim(),
+        materialType: data.materialType, industrySector: 'F', description: data.description.trim(), businessVertical: data.businessVertical || undefined,
         mainGroup: groups.mainGroup, subGroup: groups.subGroup, subSubGroup: groups.subSubGroup, manufacturerPart: mfrPart.trim(),
         plant: data.plant, storageLocation: data.storageLocation, salesOrg: data.salesOrg, distributionChannel: data.distChannel, views, draft: true,
       });
@@ -207,14 +232,14 @@ export default function NewRequest() {
             <FieldGroup icon={<IconTag size={14} />} title="Classification">
               <div className="grid-form key-grid">
                 {kf('materialType')}
-                {kf('industrySector')}
+                <KeyField def={KEY_FIELD_BY_KEY.industrySector as KeyFieldDef} data={data} onChange={() => undefined} readOnlyValue />
                 {kf('materialGroup')}
                 {kf('division')}
               </div>
             </FieldGroup>
             <FieldGroup icon={<IconChart size={14} />} title="Commercial">
               <div className="grid-form key-grid">
-                {kf('businessVertical')}
+                <VerticalPick value={data.businessVertical} division={data.division} map={divMap} onChange={(v) => set('businessVertical', v)} />
                 {kf('scheme')}
                 <ProductHierarchyField id="k-prodHierarchy" value={data.prodHierarchy} onChange={(v) => set('prodHierarchy', v)} error={fieldMsg('prodHierarchy')} />
               </div>
@@ -250,6 +275,7 @@ export default function NewRequest() {
                     <span className={`desc-count ${descLen >= DESCRIPTION_MAX ? 'desc-full' : ''}`}>{descLen}/{DESCRIPTION_MAX}</span>
                   </div>
                   <span className="desc-meter" aria-hidden><span style={{ width: `${(descLen / DESCRIPTION_MAX) * 100}%` }} /></span>
+                  {rulePrefixes.length > 0 && <small className="muted">Must start with: {rulePrefixes.join(' / ')}</small>}
                   {fieldMsg('description') && <small className="err">{fieldMsg('description')}</small>}
                 </div>
                 <LongTextField value={data.longText} onChange={(v) => set('longText', v)} max={LONG_TEXT_MAX} error={fieldMsg('longText')} />
@@ -374,6 +400,39 @@ export default function NewRequest() {
           </section>
         </aside>
       </div>
+    </>
+  );
+}
+
+/**
+ * Business vertical of the division: the verticals maintained for the division (Master maintenance); one is chosen for you,
+ * several are offered, none maintained = every business vertical.
+ */
+function VerticalPick({ value, division, map, onChange }: { value: string; division: string; map: Record<string, string[]>; onChange: (v: string) => void }) {
+  const vh = useValueHelp('ZBUS_GRP', {}, true, 'verticals');
+  const mapped = division ? map[division] ?? [] : [];
+  const options = mapped.length ? vh.options.filter((o) => mapped.includes(o.value)) : vh.options;
+  const only = mapped.length && options.length === 1 ? options[0].value : '';
+  useEffect(() => {
+    if (!vh.options.length) return;
+    if (only && value !== only) onChange(only);
+    else if (value && !options.some((o) => o.value === value)) onChange('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [division, only, vh.options.length, mapped.join(',')]);
+  const hint = !division ? 'Choose the division first' : vh.loading ? 'Loading the list from SAP…' : vh.error || (options.length === 0 ? 'No business vertical available' : undefined);
+  return (
+    <>
+      <ValueHelpField
+        id="k-businessVertical"
+        label="Business vertical"
+        tech="ZBUSINESS"
+        value={value}
+        options={options}
+        onChange={onChange}
+        disabled={!division || vh.loading || !!vh.error || options.length === 0}
+        disabledHint={hint}
+      />
+      {division && !mapped.length && !vh.loading && <small className="muted">No business vertical is mapped to this division: all are shown.</small>}
     </>
   );
 }

@@ -130,8 +130,20 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
       WHEN 'MEINS' OR 'GEWEI' OR 'VOLEH'.
         SELECT msehi AS item_key, msehl AS item_text FROM t006a WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
-      WHEN 'MATKL'.
-        SELECT matkl AS item_key, wgbez AS item_text FROM t023t WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+      WHEN 'MATKL'.     "material groups of the material type (/INOWITS/MAT_GRP, as the Web Dynpro list), all groups when no type is given
+        DATA(lv_mt) = to_upper( filter_value( it_filter = it_filter iv_name = 'MTART' ) ).
+        IF lv_mt IS NOT INITIAL.
+          SELECT g~matkl AS item_key, t~wgbez AS item_text FROM /inowits/mat_grp AS g
+            LEFT OUTER JOIN t023t AS t ON t~matkl = g~matkl AND t~spras = @sy-langu
+            WHERE g~mtart = @lv_mt ORDER BY g~matkl INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ELSE.
+          SELECT matkl AS item_key, wgbez AS item_text FROM t023t WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ENDIF.
+
+      WHEN 'ZZSCHEME'.  "schemes (ZSECOND_SCHEME with its texts)
+        SELECT s~scheme AS item_key, t~schemet AS item_text FROM zsecond_scheme AS s
+          LEFT OUTER JOIN zsecond_schemet AS t ON t~scheme = s~scheme AND t~spras = @sy-langu
+          ORDER BY s~scheme INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
       WHEN 'MGRP'.    "description hierarchy, level 1
         DATA(lv_mtart) = to_upper( filter_value( it_filter = it_filter iv_name = 'MTART' ) ).

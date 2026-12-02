@@ -20,6 +20,7 @@ const jwt = require('jsonwebtoken');
 const { pool } = require('./db');
 const { JWT_SECRET } = require('./sessionAuth');
 const sap = require('./mmMdmSap');
+const maint = require('./mmMdmMaint');
 const FORM = require('./mmMdmFields.json');
 
 const APP_ID = 'mm-mdm';
@@ -283,8 +284,11 @@ const service = {
         return load(c, String(o.TransId));
     },
     async start(c, i) {
+        // Business rule of the description (maintained per business vertical); the vertical is sent along for this check only
+        const problem = i.businessVertical ? await maint.descriptionProblem(i.businessVertical, i.description) : '';
+        if (problem) throw new sap.SapError(problem, 400);
         const o = fnSingle(await sap.odata.fn(c, FN.startRequest, {
-            MaterialType: i.materialType || '', IndustrySector: i.industrySector || '', Description: i.description || '', MainGroup: i.mainGroup || '', SubGroup: i.subGroup || '', SubSubGroup: i.subSubGroup || '',
+            MaterialType: i.materialType || '', IndustrySector: 'F', Description: i.description || '', MainGroup: i.mainGroup || '', SubGroup: i.subGroup || '', SubSubGroup: i.subSubGroup || '',
             ManufacturerPart: i.manufacturerPart || '', Plant: i.plant || '', StorageLocation: i.storageLocation || '', SalesOrg: i.salesOrg || '', DistributionChannel: i.distributionChannel || '',
             Views: (i.views || []).join(','), Draft: !!i.draft,
         }));

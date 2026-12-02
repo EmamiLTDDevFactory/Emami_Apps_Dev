@@ -36,6 +36,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const { pool } = require('./db');
 const status = require('./mmMdmPhStatus');
+const maint = require('./mmMdmMaint');
 const { JWT_SECRET } = require('./sessionAuth');
 
 const APP_ID = 'mm-mdm';
@@ -415,6 +416,24 @@ router.post('/ph/assign-cost-center', handle('ph-cost-center', async (req) => {
 
 router.post('/ph/reject', handle('ph-reject', async (req) => mapRequest(await sapPost(req.caller, crsFnPath('RejectRequest', { WiId: wiOf(req.body || {}) })))));
 router.post('/ph/send-back', handle('ph-send-back', async (req) => mapRequest(await sapPost(req.caller, crsFnPath('SendBackRequest', { WiId: wiOf(req.body || {}) })))));
+
+/* ---------------- Master maintenance: division <-> business vertical, description rule (hub database) ---------------- */
+
+const maintAdmin = (req) => { if (!req.caller.isAdmin) throw new SapError('Only an Emami Apps admin of Material master may maintain this.', 403); };
+const maintResult = (r) => { if (r && r.error) throw new SapError(r.error, 400); return r; };
+
+router.get('/maint/div-vertical', handle('maint-div-vertical', async () => ({ rows: await maint.divVertical() })));
+router.put('/maint/div-vertical', handle('maint-div-vertical-set', async (req) => {
+    maintAdmin(req);
+    const b = req.body || {};
+    return maintResult(await maint.setDivVertical(b.division, b.verticals, req.caller.user));
+}));
+router.get('/maint/desc-rules', handle('maint-desc-rules', async () => ({ rows: await maint.descRules() })));
+router.put('/maint/desc-rules', handle('maint-desc-rules-set', async (req) => {
+    maintAdmin(req);
+    const b = req.body || {};
+    return maintResult(await maint.setDescRule(b.vertical, b.prefixes, req.caller.user));
+}));
 
 module.exports = router;
 module.exports._test = { mapLevel, mapRequest, mapTask, mapCostCenter, safe, clean, mapCrsValue, mapCrsRequest, mapCrsTask, crsFnPath, crsFields, param, phFields };

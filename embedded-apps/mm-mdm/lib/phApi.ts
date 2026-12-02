@@ -42,7 +42,7 @@ export class PhApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, payload?: unknown): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'PUT', path: string, payload?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${apiBase()}${path}`, {
@@ -239,3 +239,15 @@ export function phLoadAll(level: number): Promise<void> {
 
 /** Forget what was loaded (after a write, or a manual refresh) */
 export function phReset() { cache.clear(); errors.clear(); allCache.clear(); emit(); }
+
+
+/* ------------------------------------------------------------------ */
+/* Master maintenance: division <-> business vertical, description rule */
+/* ------------------------------------------------------------------ */
+
+export interface DivVerticalRow { division: string; vertical: string; changedBy: string; changedAt: string | null }
+export interface DescRuleRow { vertical: string; prefix: string; changedBy: string; changedAt: string | null }
+export const fetchDivVertical = () => get<{ rows: DivVerticalRow[] }>('/maint/div-vertical');
+export const saveDivVertical = (division: string, verticals: string[]) => request<{ division: string; verticals: string[] }>('PUT', '/maint/div-vertical', { division, verticals });
+export const fetchDescRules = () => get<{ rows: DescRuleRow[] }>('/maint/desc-rules');
+export const saveDescRule = (vertical: string, prefixes: string[]) => request<{ vertical: string; prefixes: string[] }>('PUT', '/maint/desc-rules', { vertical, prefixes });
