@@ -167,7 +167,13 @@ export async function fetchFreightAnalysis(input: AnalysisInput, signal: AbortSi
       const job = jobs[next++];
       const filter = analysisFilter({ mode: job.mode, materials, plant: job.plant, range: input.range, inclFrt: input.inclFrt, freightDays: days, purchOrgs: input.purchOrgs, latestOnly: input.latestOnly, allItems: FREIGHT_ALL_ITEMS });
       try {
-        const r = await readSet<RmPmRow & FreightRow>(job.mode, filter, opts);
+        // One retry: with several plants a single slow / dropped gateway answer must not lose that plant's data
+        let r: Awaited<ReturnType<typeof readSet<RmPmRow & FreightRow>>>;
+        try { r = await readSet<RmPmRow & FreightRow>(job.mode, filter, opts); } catch (e1) {
+          if (signal.aborted || plants.length === 1) throw e1;
+          await new Promise((res) => setTimeout(res, 1500));
+          r = await readSet<RmPmRow & FreightRow>(job.mode, filter, opts);
+        }
         ms += r.ms; calls++; messages.push(...r.messages);
         if (r.truncated && job.mode === 'F') messages.push({ code: 'FA/004', severity: 'warning', message: TRUNCATED_TEXT });
         (job.mode === 'M' ? rm : freight).push(...(r.rows as never[]));

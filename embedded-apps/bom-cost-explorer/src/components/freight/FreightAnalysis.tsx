@@ -7,7 +7,7 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import type Decimal from 'decimal.js';
+import Decimal from 'decimal.js';
 import { AlertTriangle, BellRing, FileSpreadsheet, Play, Square } from 'lucide-react';
 import PlanFrame from '../plan/PlanFrame';
 import FreightMis from './FreightMis';
@@ -46,7 +46,9 @@ const inr = (v: Parameters<typeof fmtNum>[0]) => fmtNum(v, 4, 'INR');
 const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return toDay(d); };
 
 type Show = 'all' | 'alerts';
-type View = 'component' | 'po' | 'posting' | 'material' | 'plant' | 'mis';
+type View = 'component' | 'po' | 'lr' | 'posting' | 'material' | 'plant' | 'mis';
+/** rows drawn at a time in the big tables: thousands of rows at once freeze the page; "Show more" adds the next batch (exports always hold every row) */
+const PAGE_ROWS = 200;
 
 // Literal check, so the build replaces it and drops every branch below when the flag is off (no new code or text in the bundle).
 const FREIGHT_ALL_ITEMS = process.env.NEXT_PUBLIC_FREIGHT_ALL_ITEMS === 'true';
@@ -203,6 +205,11 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
   const [plant, setPlant] = useState('');
   const [q, setQ] = useState('');
   const [view, setView] = useState<View>('component');
+  const [limit, setLimit] = useState(PAGE_ROWS);
+  // By LR date: the lorry-receipt date range asked for (empty = every LR date) and whether lines without an LR date are listed too
+  const [lrFrom, setLrFrom] = useState('');
+  const [lrTo, setLrTo] = useState('');
+  const [lrBlank, setLrBlank] = useState(false);
   // The date range of the run hides PO lines SAP returned outside it; the person can look at all of them.
   const [allDates, setAllDates] = useState(false);
   const range = allDates ? ALL_DATES : ran.range;
@@ -248,7 +255,11 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
   const [migoState, setMigoState] = useState<{ asked: number; done: number; error: string }>({ asked: 0, done: 0, error: '' });
   const migoAsked = useRef<Set<string>>(new Set());
   useEffect(() => { migoAsked.current = new Set(); setMigo(new Map()); setMigoState({ asked: 0, done: 0, error: '' }); }, [data]);
-  const poDocs = useMemo(() => (view === 'po' ? poRows.flatMap((r) => grByLine.get(poLineKey(r.plant, r.material, r.po, r.line)) ?? []) : []), [view, poRows, grByLine]);
+  useEffect(() => setLimit(PAGE_ROWS), [view, plant, q, show, data]);
+  const poView = view === 'po' || view === 'lr';
+  const docsOfRows = (list: { plant: string; material: string; po: string; line: string }[]) => list.flatMap((r) => grByLine.get(poLineKey(r.plant, r.material, r.po, r.line)) ?? []);
+  // PO view: only the rows on screen are looked up; By LR date needs every line's LR date to filter and order, so it reads all of them (in batches, progressively)
+  const poDocs = useMemo(() => (view === 'lr' ? docsOfRows(poRows) : view === 'po' ? docsOfRows(poRows.slice(0, limit)) : []), [view, poRows, grByLine, limit]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const missing = poDocs.filter((d) => !migoAsked.current.has(migoKey(d.doc, d.year)));
     if (!missing.length) return;
@@ -266,6 +277,23 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
     return () => ac.abort();
   }, [poDocs]);
   const migoCols = useMemo(() => usedMigoCols([...migo.values()]), [migo]);
+  // By LR date: the PO lines with the LR date(s) of their goods receipts (MIGO), in LR date order; the same columns as the PO view
+  const lrCol = MIGO_COLS.find((c) => c.key === 'lrdt')!;
+  const lrOf = useMemo(() => {
+    const m = new Map<string, string>();
+    if (view !== 'lr') return m;
+    for (const r of poRows) { const v = lineMigoValues(grByLine.get(poLineKey(r.plant, r.material, r.po, r.line)), migo, lrCol).sort(); if (v.length) m.set(r.key, v[0]); }
+    return m;
+  }, [view, poRows, grByLine, migo, lrCol]);
+  const lrRows = useMemo(() => {
+    if (view !== 'lr') return [] as PoLine[];
+    const list = poRows.filter((r) => { const d = lrOf.get(r.key); return d ? (!lrFrom || d >= lrFrom) && (!lrTo || d <= lrTo) : lrBlank; });
+    return list.sort((a, b) => (lrOf.get(a.key) ?? '9999').localeCompare(lrOf.get(b.key) ?? '9999') || a.plant.localeCompare(b.plant) || a.po.localeCompare(b.po) || a.line.localeCompare(b.line));
+  }, [view, poRows, lrOf, lrFrom, lrTo, lrBlank]);
+  const lrTotals = useMemo(() => { const m = new Map<string, { n: number; amt: Decimal }>(); for (const r of lrRows) { const d = lrOf.get(r.key) ?? ''; const e = m.get(d) ?? { n: 0, amt: new Decimal(0) }; e.n++; e.amt = e.amt.plus(r.actualAmount); m.set(d, e); } return m; }, [lrRows, lrOf]);
+  const poList = view === 'lr' ? lrRows : poRows;
+  const shownRows = useMemo(() => poList.slice(0, limit), [poList, limit]);
+  const shownDocs = useMemo(() => (poView ? docsOfRows(shownRows) : []), [poView, shownRows, grByLine]); // eslint-disable-line react-hooks/exhaustive-deps
   // PO view: road km between the MIGO From and To places (hub backend, OpenStreetMap, kept per pair); shown right after "To" (else after "From")
   const [dist, setDist] = useState<Map<string, Dist>>(new Map());
   const distRef = useRef(dist);
@@ -273,7 +301,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
   const [distError, setDistError] = useState('');
   useEffect(() => { setDist(new Map()); setDistError(''); }, [data]);
   const distAnchor = migoCols.some((c) => c.key === 'to') ? 'to' : migoCols.some((c) => c.key === 'from') ? 'from' : '';
-  const distPairs = useMemo(() => (view === 'po' && enhanced && distAnchor ? migoPairs(poDocs.map((d) => migo.get(migoKey(d.doc, d.year))).filter((x): x is MigoRow => !!x)) : []), [view, enhanced, distAnchor, poDocs, migo]);
+  const distPairs = useMemo(() => (poView && enhanced && distAnchor ? migoPairs(shownDocs.map((d) => migo.get(migoKey(d.doc, d.year))).filter((x): x is MigoRow => !!x)) : []), [poView, enhanced, distAnchor, shownDocs, migo]);
   useEffect(() => {
     const ask = () => distPairs.filter((p) => { const v = distRef.current.get(distKey(p.from, p.to)); return !v || v.status === 'pending'; });
     if (!ask().length) return;
@@ -320,7 +348,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
   const [dlvState, setDlvState] = useState<{ asked: number; done: number; error: string }>({ asked: 0, done: 0, error: '' });
   const dlvAsked = useRef<Set<string>>(new Set());
   useEffect(() => { dlvAsked.current = new Set(); setDlv(new Map()); setSupp(new Map()); setDlvState({ asked: 0, done: 0, error: '' }); }, [data]);
-  const poNos = useMemo(() => (view === 'po' && enhanced ? Array.from(new Set(poRows.map((r) => r.po).filter(Boolean))) : []), [view, enhanced, poRows]);
+  const poNos = useMemo(() => (poView && enhanced ? Array.from(new Set(shownRows.map((r) => r.po).filter(Boolean))) : []), [poView, enhanced, shownRows]);
   useEffect(() => {
     const missing = poNos.filter((p) => !dlvAsked.current.has(p));
     if (!missing.length) return;
@@ -362,27 +390,27 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
 
   /** the PO sheet with the goods-receipt documents and their MIGO details of each line (columns added at the end) */
   const withMigo = (sh: ReturnType<typeof poLinesSheet>) => (!enhanced ? sh : { ...sh, cols: [...sh.cols,
-    { header: 'GR material document(s)', width: 24, get: (i: number) => (docsOf(poRows[i]) ?? []).map((d) => `${d.doc}/${d.year}`).join(', ') },
-    ...migoCols.flatMap((c) => [{ header: `MIGO: ${c.label}`, width: c.key === 'rem' ? 40 : 18, get: (i: number) => lineMigoText(docsOf(poRows[i]), migo, c) },
-      ...(c.key === distAnchor ? [{ header: 'Road distance From - To (km, OpenStreetMap, indicative)', width: 22, get: (i: number) => lineDistances(docsOf(poRows[i]), migo, dist).text.join(', ') },
-        { header: 'Freight / km (INR; actual, else standard)', width: 16, dp: 2, curr: 'INR', get: (i: number) => { const p = perKm(poRows[i]); return p.v ? Number(p.v.toFixed(2)) : null; } },
-        { header: 'Freight / km basis', width: 12, get: (i: number) => { const p = perKm(poRows[i]); return p.v ? (p.std ? 'Standard' : 'Actual') : p.why; } }] : [])]),
-    { header: 'Goods supplier (EKKO-LIFNR)', width: 30, get: (i: number) => { const g = suppOf(poRows[i].po); return g ? `${g.lifnr} ${g.name}`.trim() : ''; } },
-    { header: 'Inbound delivery', width: 16, get: (i: number) => dlvOf(poRows[i]).ds.map((d) => d.vbeln).join(', ') },
-    { header: 'Delivery created on', width: 16, get: (i: number) => dlvOf(poRows[i]).ds.map((d) => d.createdOn || '-').join(', ') },
-    { header: 'Delivery date', width: 16, get: (i: number) => dlvOf(poRows[i]).ds.map((d) => d.deliveryDate || '-').join(', ') },
-    { header: 'In-transit time (days, gate entry - delivery created)', width: 18, get: (i: number) => dlvOf(poRows[i]).transit.map((t) => (t === null ? '-' : String(t))).join(', ') }] });
+    { header: 'GR material document(s)', width: 24, get: (i: number) => (docsOf(poList[i]) ?? []).map((d) => `${d.doc}/${d.year}`).join(', ') },
+    ...migoCols.flatMap((c) => [{ header: `MIGO: ${c.label}`, width: c.key === 'rem' ? 40 : 18, get: (i: number) => lineMigoText(docsOf(poList[i]), migo, c) },
+      ...(c.key === distAnchor ? [{ header: 'Road distance From - To (km, OpenStreetMap, indicative)', width: 22, get: (i: number) => lineDistances(docsOf(poList[i]), migo, dist).text.join(', ') },
+        { header: 'Freight / km (INR; actual, else standard)', width: 16, dp: 2, curr: 'INR', get: (i: number) => { const p = perKm(poList[i]); return p.v ? Number(p.v.toFixed(2)) : null; } },
+        { header: 'Freight / km basis', width: 12, get: (i: number) => { const p = perKm(poList[i]); return p.v ? (p.std ? 'Standard' : 'Actual') : p.why; } }] : [])]),
+    { header: 'Goods supplier (EKKO-LIFNR)', width: 30, get: (i: number) => { const g = suppOf(poList[i].po); return g ? `${g.lifnr} ${g.name}`.trim() : ''; } },
+    { header: 'Inbound delivery', width: 16, get: (i: number) => dlvOf(poList[i]).ds.map((d) => d.vbeln).join(', ') },
+    { header: 'Delivery created on', width: 16, get: (i: number) => dlvOf(poList[i]).ds.map((d) => d.createdOn || '-').join(', ') },
+    { header: 'Delivery date', width: 16, get: (i: number) => dlvOf(poList[i]).ds.map((d) => d.deliveryDate || '-').join(', ') },
+    { header: 'In-transit time (days, gate entry - delivery created)', width: 18, get: (i: number) => dlvOf(poList[i]).transit.map((t) => (t === null ? '-' : String(t))).join(', ') }] });
   const doExport = async (fmt: 'xlsx' | 'csv') => {
-    const sheet = view === 'plant' ? plantCompareSheet(plantRows) : view === 'material' ? materialWeightedSheet(matRows, rule, parties.byMaterial) : view === 'posting' ? postingsSheet(postingRows) : view === 'po' ? withMigo(poLinesSheet(poRows, rule)) : freightAnalysisSheet(rows, rule, parties.byComponent);
+    const sheet = view === 'plant' ? plantCompareSheet(plantRows) : view === 'material' ? materialWeightedSheet(matRows, rule, parties.byMaterial) : view === 'posting' ? postingsSheet(postingRows) : poView ? withMigo(poLinesSheet(poList, rule)) : freightAnalysisSheet(rows, rule, parties.byComponent);
     const basisText = !(FREIGHT_ALL_ITEMS && enhanced) ? [] : [['Basis', basisOk ? (basis === 'all' ? 'All line items' : 'Max date per PO line') : 'All postings (no IsMaxDate)'], ['Postings', String(allPostings.length)], ['PO lines', String(allPo.length)], ['Components', String(totals.rows)]];
     await exportTable({
-      fmt, name: view === 'plant' ? 'Freight analysis plant wise' : view === 'material' ? 'Freight analysis material wise' : view === 'posting' ? 'Freight analysis by posting' : view === 'po' ? 'Freight analysis PO wise' : 'Freight analysis', cols: sheet.cols, count: sheet.count,
+      fmt, name: view === 'lr' ? 'Freight analysis by LR date' : view === 'plant' ? 'Freight analysis plant wise' : view === 'material' ? 'Freight analysis material wise' : view === 'posting' ? 'Freight analysis by posting' : poView ? 'Freight analysis PO wise' : 'Freight analysis', cols: sheet.cols, count: sheet.count,
       extraParams: [
-        ['Report', view === 'plant' ? 'Plant wise freight: standard (GRN) vs actual, INR, net of debit and credit' : view === 'material' ? 'Material wise weighted average freight per unit (net of debit and credit), INR' : view === 'posting' ? 'One row per posting of the components, INR' : view === 'po' ? 'Purchase order wise freight lines of the components, INR per unit' : 'Component standard vs actual freight, plant wise, INR per unit'],
+        ['Report', view === 'plant' ? 'Plant wise freight: standard (GRN) vs actual, INR, net of debit and credit' : view === 'material' ? 'Material wise weighted average freight per unit (net of debit and credit), INR' : view === 'posting' ? 'One row per posting of the components, INR' : poView ? 'Purchase order wise freight lines of the components, INR per unit' : 'Component standard vs actual freight, plant wise, INR per unit'],
         ...(basisText as [string, string][]),
         ['Materials', ran.materials.length ? ran.materials.join(', ') : 'all components of the chosen plants'], ['Purchase organisation', ran.purchOrgs?.length ? ran.purchOrgs.join(', ') : 'all'], ['Amounts', 'net: Standard Dr (S) is minus, Actual Cr (H) is minus, quantity and value'], ['Plants', plant || (ran.plants.length ? ran.plants.join(', ') : 'all plants you can use')], ['Material types', ran.types.join(', ')],
         ['PO date range', allDates ? `all dates SAP returned (${hidden.earliest} to ${hidden.latest})` : `${ran.range.from} to ${ran.range.to}`], ['Latest only', (FREIGHT_ALL_ITEMS ? latestOnly : ran.latestOnly) ? 'yes' : 'no'], ['Alert rule', ruleText(rule)],
-        ['Rows', String(view === 'plant' ? plantRows.length : view === 'material' ? matRows.length : view === 'posting' ? postingRows.length : view === 'po' ? poRows.length : rows.length)], ...(view === 'posting' ? [] : [['Rows in alert', String(view === 'material' ? matFlagged : view === 'po' ? poFlagged : totals.flagged)] as [string, string]]),
+        ['Rows', String(view === 'plant' ? plantRows.length : view === 'material' ? matRows.length : view === 'posting' ? postingRows.length : poView ? poList.length : rows.length)], ...(view === 'posting' ? [] : [['Rows in alert', String(view === 'material' ? matFlagged : poView ? poFlagged : totals.flagged)] as [string, string]]),
       ],
       messages: data.messages,
     });
@@ -396,7 +424,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         <BellRing size={15} />
         {view === 'material'
           ? (matFlagged ? `${matFlagged} of ${allMat.length} material(s) breach the rule: ${ruleText(rule)}` : `No material breaches the rule: ${ruleText(rule)}`)
-          : view === 'po'
+          : poView
           ? (poFlagged ? `${poFlagged} of ${allPo.length} purchase order line(s) breach the rule: ${ruleText(rule)}` : `No purchase order line breaches the rule: ${ruleText(rule)}`)
           : (totals.flagged ? `${totals.flagged} of ${totals.rows} component(s) breach the rule: ${ruleText(rule)}` : `No component breaches the rule: ${ruleText(rule)}`)}
       </div>
@@ -421,17 +449,24 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         <Stat label="No actual freight" value={totals.noActual} sub="no actual PO delivery in the range" />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-<div className={FREIGHT_ALL_ITEMS && enhanced ? 'w-[60rem]' : 'w-[42rem]'}><Segmented<View> size="sm" label="View" value={view} onChange={setView} options={[{ value: 'component', label: 'By component' }, { value: 'po', label: `By purchase order (${allPo.length})` }, { value: 'material' as View, label: `Material wise (${allMat.length})` }, { value: 'plant' as View, label: `Plant wise (${plantRows.length})` }, ...(FREIGHT_ALL_ITEMS && enhanced ? [{ value: 'posting' as View, label: `By posting (${allPostings.length})` }, { value: 'mis' as View, label: 'MIS' }] : [])]} /></div>
+<div className={FREIGHT_ALL_ITEMS && enhanced ? 'w-[68rem]' : 'w-[42rem]'}><Segmented<View> size="sm" label="View" value={view} onChange={setView} options={[{ value: 'component', label: 'By component' }, { value: 'po', label: `By purchase order (${allPo.length})` }, { value: 'material' as View, label: `Material wise (${allMat.length})` }, { value: 'plant' as View, label: `Plant wise (${plantRows.length})` }, ...(FREIGHT_ALL_ITEMS && enhanced ? [{ value: 'lr' as View, label: 'By LR date' }, { value: 'posting' as View, label: `By posting (${allPostings.length})` }, { value: 'mis' as View, label: 'MIS' }] : [])]} /></div>
         {FREIGHT_ALL_ITEMS && enhanced && basisOk && view !== 'mis' && <div className="w-80"><Segmented<Basis> size="sm" label="Basis" value={basis} onChange={setBasis} options={[{ value: 'all', label: 'All line items' }, { value: 'maxdate', label: 'Max date per PO line' }]} /></div>}
         {view !== 'posting' && view !== 'plant' && view !== 'mis' && <div className="w-56"><Segmented<Show> size="sm" label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, { value: 'alerts', label: 'Alerts only' }]} /></div>}
         <select aria-label="Plant" className={cx(inputCls, 'w-44')} value={plant} onChange={(e) => setPlant(e.target.value)}>
           <option value="">All plants ({plantList.length})</option>
           {plantList.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
+        {view === 'lr' && (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="LR date range">
+            <label className="flex items-center gap-1 text-xs text-muted">LR date from <input type="date" className={cx(inputCls, 'w-36')} value={lrFrom} onChange={(e) => setLrFrom(e.target.value)} /></label>
+            <label className="flex items-center gap-1 text-xs text-muted">to <input type="date" className={cx(inputCls, 'w-36')} value={lrTo} onChange={(e) => setLrTo(e.target.value)} /></label>
+            <label className="flex items-center gap-1.5 text-xs" title="Also list PO lines whose goods receipt has no LR date"><input type="checkbox" checked={lrBlank} onChange={(e) => setLrBlank(e.target.checked)} /> Lines without LR date</label>
+          </div>
+        )}
         {view !== 'mis' && <>
-        <input aria-label="Search components" className={cx(inputCls, 'w-64')} placeholder={view === 'po' ? 'Search component, description or PO number…' : view === 'material' ? 'Search material code or description…' : 'Search component code or description…'} value={q} onChange={(e) => setQ(e.target.value)} />
-        <Button size="sm" onClick={() => doExport('xlsx')} disabled={view === 'plant' ? !plantRows.length : view === 'material' ? !matRows.length : view === 'posting' ? !postingRows.length : view === 'po' ? !poRows.length : !rows.length}><FileSpreadsheet size={14} /> Excel</Button>
-        <Button size="sm" variant="ghost" onClick={() => doExport('csv')} disabled={view === 'plant' ? !plantRows.length : view === 'material' ? !matRows.length : view === 'posting' ? !postingRows.length : view === 'po' ? !poRows.length : !rows.length}>CSV</Button>
+        <input aria-label="Search components" className={cx(inputCls, 'w-64')} placeholder={poView ? 'Search component, description or PO number…' : view === 'material' ? 'Search material code or description…' : 'Search component code or description…'} value={q} onChange={(e) => setQ(e.target.value)} />
+        <Button size="sm" onClick={() => doExport('xlsx')} disabled={view === 'plant' ? !plantRows.length : view === 'material' ? !matRows.length : view === 'posting' ? !postingRows.length : poView ? !poList.length : !rows.length}><FileSpreadsheet size={14} /> Excel</Button>
+        <Button size="sm" variant="ghost" onClick={() => doExport('csv')} disabled={view === 'plant' ? !plantRows.length : view === 'material' ? !matRows.length : view === 'posting' ? !postingRows.length : poView ? !poList.length : !rows.length}>CSV</Button>
         <span className="ml-auto text-xs text-faint">Alerts first, then the biggest gap.</span>
         </>}
       </div>
@@ -470,7 +505,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
             <tr><th className={th}>Material</th><th className={th}>Type</th><th className={th}>Plants</th><th className={th}>Supplier / vendor</th><th className={th}>Source / origin</th><th className={thN}>PO lines</th><th className={thN}>Actual qty</th><th className={thN} title="Net of postings, INR: Standard Dr (S) minus, Actual Cr (H) minus">Net actual amount (INR)</th><th className={thN} title="Net amount / delivered quantity">Weighted avg actual / unit</th><th className={thN}>Std qty</th><th className={thN} title="Net of postings, INR: Standard Dr (S) minus, Actual Cr (H) minus">Net std amount (INR)</th><th className={thN} title="Net amount / delivered quantity">Weighted avg standard / unit</th><th className={thN}>Variance</th><th className={thN}>Var %</th><th className={th}>Last PO</th><th className={th}>Alert</th></tr>
           </thead>
           <tbody>
-            {matRows.map((r) => {
+            {matRows.slice(0, limit).map((r) => {
               const hit = breaches(r, rule);
               const tone = r.variance?.gt('0.000001') ? 'text-bad' : r.variance?.lt('-0.000001') ? 'text-good' : 'text-muted';
               return (
@@ -506,7 +541,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
             <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Posting date</th><th className={th}>Side</th><th className={th}>Posting type</th><th className={th}>Document</th><th className={th}>Dr / Cr</th><th className={th} title="S = debit, H = credit">Shkzg</th><th className={thN}>Quantity</th><th className={thN}>Amount (INR)</th><th className={th}>SAP used</th><th className={th}>Max date</th></tr>
           </thead>
           <tbody>
-            {postingRows.map((r) => (
+            {postingRows.slice(0, limit).map((r) => (
               <tr key={r.key} className={cx('cursor-pointer border-t border-line/60 border-l-4 hover:bg-sunken/40', r.side === 'actual' ? 'border-l-accent' : 'border-l-warn')} onClick={() => setOpenLine({ plant: r.plant, material: r.material, po: r.po, line: r.line, cond: r.cond })}>
                 <td className={cx(td, 'font-mono')}>{r.plant}</td>
                 <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-semibold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
@@ -529,7 +564,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
           </tbody>
         </table>
       </div>
-      ) : view === 'po' ? (
+      ) : poView ? (
       <div className="max-h-[70vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
         {enhanced && (dlvState.error || dlvState.done < dlvState.asked) && (
           <div className={cx('border-b border-line px-3 py-1.5 text-xs', dlvState.error ? 'text-bad' : 'text-muted')} role="status">
@@ -548,12 +583,16 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
             <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && <><th className={th} title="Supplier of the goods: vendor of the purchase order (EKKO-LIFNR)">Goods supplier</th><th className={th} title="Inbound delivery of the PO line (ME23N > Confirmations, EKES)">Inb. delivery</th><th className={th} title="Inbound delivery created on (EKES)">Dlv. created</th><th className={th} title="Delivery date of the confirmation (EKES)">Dlv. date</th><th className={thN} title="Gate entry date (MIGO) - delivery created on, days">In transit (days)</th></>}{enhanced && migoCols.map((c) => <Fragment key={c.key}><th className={c.num ? thN : th}>{c.label}</th>{c.key === distAnchor && <><th className={thN} title={DIST_TITLE}>Distance (km)</th><th className={thN} title={PERKM_TITLE}>Freight / km (INR)</th></>}</Fragment>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
           </thead>
           <tbody>
-            {poRows.map((r) => {
+            {shownRows.map((r, ri) => {
               const hit = breachesLine(r, rule);
+              const lrD = view === 'lr' ? (lrOf.get(r.key) ?? '') : '';
+              const lrHead = view === 'lr' && (ri === 0 || (lrOf.get(shownRows[ri - 1].key) ?? '') !== lrD) ? lrTotals.get(lrD) : undefined;
               const tone = r.amountVariance?.gt('0.000001') ? 'text-bad' : r.amountVariance?.lt('-0.000001') ? 'text-good' : 'text-muted';
               const utone = r.variance?.gt('0.000001') ? 'text-bad' : r.variance?.lt('-0.000001') ? 'text-good' : 'text-muted';
               return (
-                <tr key={r.key} className={cx('border-t border-line/60', hit && 'bg-bad/[0.06]')}>
+                <Fragment key={r.key}>
+                {lrHead && <tr className="border-t border-line bg-sunken/60"><td colSpan={40} className="px-3 py-1.5 text-xs font-semibold"><span className="sticky left-3">LR date {lrD || 'not entered'} · {lrHead.n} PO line(s) · actual freight INR {fmtNum(lrHead.amt, 2)}</span></td></tr>}
+                <tr className={cx('border-t border-line/60', hit && 'bg-bad/[0.06]')}>
                   <td className={cx(td, 'font-mono')}>{r.plant}</td>
                   <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-semibold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
                   <td className={cx(td, 'whitespace-nowrap font-mono font-semibold')}>{r.po || '—'}</td>
@@ -583,9 +622,10 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                   <td className={td}>{hit ? <Pill tone="bad">Alert</Pill> : r.actual ? <Pill tone="good">OK</Pill> : <Pill tone="neutral" title="No actual delivery on this PO line">No actual</Pill>}</td>
                   {FREIGHT_ALL_ITEMS && enhanced && <td className={td}><Button size="sm" variant="ghost" onClick={() => setOpenLine({ plant: r.plant, material: r.material, po: r.po, line: r.line, cond: r.cond })} aria-label={`Show every posting of PO ${r.po} line ${r.line}`}>Breakup</Button></td>}
                 </tr>
+                </Fragment>
               );
             })}
-            {!poRows.length && <tr><td colSpan={(enhanced ? 29 + migoCols.length + (distAnchor ? 2 : 0) : 22)} className="px-3 py-6 text-center text-muted">{allPo.length ? 'Nothing matches the filter.' : 'SAP returned no purchase order freight lines for these components in the date range.'}</td></tr>}
+            {!poList.length && <tr><td colSpan={(enhanced ? 29 + migoCols.length + (distAnchor ? 2 : 0) : 22)} className="px-3 py-6 text-center text-muted">{view === 'lr' && allPo.length ? (migoState.done < migoState.asked ? 'Reading the LR dates of the goods receipts…' : 'No PO line has an LR date in this range.') : allPo.length ? 'Nothing matches the filter.' : 'SAP returned no purchase order freight lines for these components in the date range.'}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -596,7 +636,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
             <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Type</th><th className={th}>Supplier / vendor</th><th className={th}>Source / origin</th><th className={thN}>Standard / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Variance</th><th className={thN}>%</th><th className={thN}>PO lines</th><th className={th}>Last PO</th><th className={th}>Alert</th></tr>
           </thead>
           <tbody>
-            {rows.map((r) => {
+            {rows.slice(0, limit).map((r) => {
               const hit = breaches(r, rule);
               const tone = r.variance?.gt('0.000001') ? 'text-bad' : r.variance?.lt('-0.000001') ? 'text-good' : 'text-muted';
               return (
@@ -621,6 +661,13 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         </table>
       </div>
       )}
+      {(() => { const total = poView ? poList.length : view === 'posting' ? postingRows.length : view === 'material' ? matRows.length : view === 'component' ? rows.length : 0;
+        return total > limit ? (
+          <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-sunken/40 px-3 py-2 text-sm text-muted">
+            <span>Showing {limit.toLocaleString()} of {total.toLocaleString()} rows (the page stays quick; Excel / CSV export always holds every row).</span>
+            <Button size="sm" variant="ghost" onClick={() => setLimit((l) => l + 500)}>Show 500 more</Button>
+            <Button size="sm" variant="ghost" onClick={() => setLimit(total)}>Show all</Button>
+          </div>) : null; })()}
       {FREIGHT_ALL_ITEMS && PoBreakupDrawer && enhanced && <PoBreakupDrawer rows={scoped} target={openLine} text={openLine ? textOf(openLine.material) : ''} onClose={closeLine} />}
       <p className="text-xs text-muted">INR per base unit, weighted by delivered quantity over the PO lines dated {allDates ? `${hidden.earliest} to ${hidden.latest} (all lines SAP returned)` : `${ran.range.from} to ${ran.range.to}`}; delivery costs are taken as local currency and converted at SAP&apos;s FxInr. A component with no actual delivery in the range has no actual figure and is not flagged. Lines SAP excludes are left out.</p>
     </div>
