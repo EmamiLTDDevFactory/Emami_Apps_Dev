@@ -18,7 +18,7 @@ const def = <T extends FieldMap>(m: T) => m;
 /** Filter-only properties (the same names on every set; some only on one - see buildWacFilter). */
 export const WAC_FILTER = {
   Matnr: 'Matnr', Werks: 'Werks', Prodha: 'Prodha', DateFrom: 'DateFrom', DateTo: 'DateTo', InclCmp: 'InclCmp',
-  VarPctIn: 'VarPctIn', VarHighIn: 'VarHighIn', SrcIn: 'SrcIn', GrpIn: 'GrpIn',
+  VarPctIn: 'VarPctIn', VarHighIn: 'VarHighIn', SrcIn: 'SrcIn', GrpIn: 'GrpIn', InclUtil: 'InclUtil',
 } as const;
 
 export const WAC_ROW = def({
@@ -32,6 +32,11 @@ export const WAC_ROW = def({
   VarpSel: ['VarpSel', 's'], VarpCmap: ['VarpCmap', 's'], VarpCon: ['VarpCon', 's'], VarpAvg: ['VarpAvg', 's'],
   FlagSel: ['FlagSel', 's'], FlagCmap: ['FlagCmap', 's'], FlagCon: ['FlagCon', 's'], FlagAvg: ['FlagAvg', 's'],
   Status: ['Status', 's'], Msg: ['Msg', 's'],
+  // Conversion split per piece (machine, labour, power, steam, conversion cost element, other) and, with InclUtil, activity quantity per piece and
+  // its unit (EDSK9B0EU6). Strings: '' = SAP has not sent it (not updated yet), shown as n/a.
+  ActMach: ['ActMach', 's'], ActLab: ['ActLab', 's'], ActPow: ['ActPow', 's'], ActStm: ['ActStm', 's'], ActCvel: ['ActCvel', 's'], ActOth: ['ActOth', 's'],
+  QpcMach: ['QpcMach', 's'], QpcLab: ['QpcLab', 's'], QpcPow: ['QpcPow', 's'], QpcStm: ['QpcStm', 's'], QpcCvel: ['QpcCvel', 's'],
+  UMach: ['UMach', 's'], ULab: ['ULab', 's'], UPow: ['UPow', 's'], UStm: ['UStm', 's'], UCvel: ['UCvel', 's'], UtilState: ['UtilState', 's'],
 });
 
 export const WAC_COMPARE = def({

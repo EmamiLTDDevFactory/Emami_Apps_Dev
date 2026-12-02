@@ -19,7 +19,19 @@ export interface PsumQuery { plants: string[]; dateFrom: string; dateTo: string;
 
 export const psumCtx = (q: PsumQuery): string => `psum|${buildWacFilter({ ...q }, 'ROWS')}|${q.compTop}`;
 const monthQuery = (q: PsumQuery, m: MonthSlice): WacFilterInput => ({ plants: q.plants, prodha: q.prodha, dateFrom: m.from, dateTo: m.to });
-const mainQuery = (q: PsumQuery): WacFilterInput => ({ plants: q.plants, prodha: q.prodha, dateFrom: q.dateFrom, dateTo: q.dateTo });
+// the whole period also asks for the activity quantities of the conversion split (InclUtil); the trend months and components do not
+const mainQuery = (q: PsumQuery): WacFilterInput => ({ plants: q.plants, prodha: q.prodha, dateFrom: q.dateFrom, dateTo: q.dateTo, inclUtil: true });
+
+/** An SAP without EDSK9B0EU6 does not know the InclUtil property: ask once more without it (the quantities then show as not available). */
+export const unknownInclUtil = (e: unknown): boolean => /InclUtil/i.test(`${e instanceof Error ? e.message : String(e)} ${JSON.stringify((e as { details?: unknown })?.details ?? '')}`);
+async function fetchMain(f: WacFilterInput, signal: AbortSignal) {
+  try {
+    return await fetchWac('ROWS', f, { signal });
+  } catch (e) {
+    if (!f.inclUtil || !unknownInclUtil(e)) throw e;
+    return fetchWac('ROWS', { ...f, inclUtil: false }, { signal });
+  }
+}
 const compQuery = (q: PsumQuery, mats: string[]): WacFilterInput => ({ plants: q.plants, dateFrom: q.dateFrom, dateTo: q.dateTo, materials: mats });
 
 export interface Step<T> { key: string; entry: WacEntry<T> | undefined }
@@ -57,7 +69,7 @@ export function usePsum() {
     if (force) invalidate(c);
     const run = <T,>(set: 'ROWS' | 'COMP', f: WacFilterInput) =>
       ensure<T>(wacKey(set, f), c, set, (signal) => fetchWac(set, f, { signal }) as never, force);
-    await run<WacRow>('ROWS', mainQuery(query));
+    await ensure<WacRow>(wacKey('ROWS', mainQuery(query)), c, 'ROWS', (signal) => fetchMain(mainQuery(query), signal) as never, force);
     const m = peek<WacRow>(wacKey('ROWS', mainQuery(query)));
     if (!alive() || m?.status !== 'done') return;
     // Trend months (cheap, no live costing): two at a time.

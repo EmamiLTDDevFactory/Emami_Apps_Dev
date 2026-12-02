@@ -5,7 +5,7 @@
  * comes from the WAC sets of ZMM_BOM_COST_SRV; the plant figures are SAP's per-unit values x the quantity produced, added up here
  * (said on screen). Read-only. Nothing loads until Run; no request has a time limit (Stop ends a run).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { FileSpreadsheet, Lock, Play, RefreshCw, Square } from 'lucide-react';
 import PlanFrame from '../plan/PlanFrame';
@@ -23,7 +23,8 @@ import { fmtMs, fmtNum } from '@/lib/format';
 import { PSUM_PRESET_LABEL, monthSlices, psumRange, type PsumPreset } from '@/lib/psum/dates';
 import { COMP_BATCH, usePsum, type PsumQuery } from '@/lib/psum/useSummary';
 import { COST_LABEL, GROUP_CODE, GROUP_KEYS, GROUP_NAME, aggregateComponents, costMix, fgKey, fgValues, groupSummary, groupTotals, monthPoint, plantTotals, sharePct, type FgValue, type GroupKey } from '@/lib/psum/view';
-import { componentSheet, downloadPsum, fgSheet, groupSheet, mixSheet, trendSheet } from '@/lib/psum/export';
+import { avgSheet, componentSheet, downloadPsum, fgSheet, groupSheet, mixSheet, trendSheet, utilSheet } from '@/lib/psum/export';
+import { AVG_KEYS, AVG_LABEL, UTIL_KEYS, UTIL_LABEL, avgPerPc, hasSplit, plantAvgPerPc, utilOf, utilState, utilTotals, type AvgKey } from '@/lib/psum/util';
 import { intersectPlants } from '@/lib/wac/view';
 import { buildWacFilter } from '@/lib/wac/filter';
 import { parseWacUrl, wacSearch } from '@/lib/wac/url';
@@ -38,9 +39,10 @@ const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
 const NA = <span className="text-faint" title="No value from SAP">n/a</span>;
+const UTIL_TITLE: Record<string, string> = { mach: 'Machine: cost element 943201, minutes', lab: 'Labour: cost element 943202, minutes', pow: 'Power: cost element 943204, kWh', stm: 'Steam: cost element 943205, kg', cvel: 'Conversion: cost element 944201' };
 const inr = (v: Decimal | null, dp = 0) => (v === null ? NA : <>{fmtNum(v, dp, 'INR')} <span className="text-muted">INR</span></>);
 const pct = (v: Decimal | null) => (v === null ? '—' : `${v.toFixed(1)} %`);
-type Tab = 'fg' | 'rmpm' | 'comp' | 'trend';
+type Tab = 'fg' | 'avg' | 'rmpm' | 'comp' | 'trend';
 
 function Screen() {
   const hn = useHierNames();
@@ -96,6 +98,13 @@ function Screen() {
   const rows = (state.main?.status === 'done' ? state.main.data : null) as WacRow[] | null;
   const vals = useMemo(() => (rows ? fgValues(rows) : []), [rows]);
   const totals = useMemo(() => plantTotals(vals), [vals]);
+  // conversion split (machine, labour, power, steam, conversion) and its activity quantities, when SAP sends them (EDSK9B0EU6)
+  const split = useMemo(() => hasSplit(vals.map((v) => v.row)), [vals]);
+  const uState = useMemo(() => utilState(vals.map((v) => v.row)), [vals]);
+  const uTot = useMemo(() => utilTotals(vals), [vals]);
+  const avgPlant = useMemo(() => plantAvgPerPc(vals), [vals]);
+  const qtyNa = uState === 'L' ? 'Quantities not worked out: too many process orders in the selection (narrow the dates or plants).' : uState === 'X' ? 'No activity quantity for this part' : 'Activity quantities are not available in this SAP system yet.';
+  const avgCols = useMemo(() => AVG_KEYS.filter((k) => k !== 'other' || vals.some((v) => avgPerPc(v.row).other?.isZero() === false)), [vals]);
   const mix = useMemo(() => costMix(totals), [totals]);
   const qtyOf = useMemo(() => new Map(vals.map((v) => [fgKey(v.row), v.qty])), [vals]);
   const comps = useMemo(() => state.batches.flatMap((b) => (b.entry?.status === 'done' ? (b.entry.data as WacCompRow[]) : [])), [state.batches]);
@@ -116,11 +125,12 @@ function Screen() {
 
   const doExport = async () => {
     if (!q) return;
-    const sheets = [fgSheet(vals, totals), mixSheet(mix), groupSheet(grpSums, compAgg), ...(compAgg.length ? [componentSheet(compAgg)] : []), ...(trend.length ? [trendSheet(trend)] : [])];
+    const sheets = [fgSheet(vals, totals), ...(split ? [utilSheet(vals), avgSheet(vals)] : []), mixSheet(mix), groupSheet(grpSums, compAgg), ...(compAgg.length ? [componentSheet(compAgg)] : []), ...(trend.length ? [trendSheet(trend)] : [])];
     await downloadPsum(sheets, [
       ['Report', 'Plant production summary: finished goods produced, actual cost and component breakup'], ['SAP system', system], ['Run at', runAt?.toLocaleString('en-IN') ?? ''],
       ['Plants', q.plants.join(', ')], ['Period', `${q.dateFrom} to ${q.dateTo}`],
       ['Method', 'Values = SAP per-unit actual cost x quantity produced, added up here. Component cost = SAP cost at the selected rate x quantity produced.'],
+      ['Conversion split', split ? `Machine, labour, power, steam and conversion values from SAP (ZMB31_POUTILITY); quantities ${uState === 'X' ? 'from the process orders\' activity postings (COEP), prorated like the values' : uState === 'L' ? 'not worked out: too many process orders in the selection' : 'not available in this SAP system yet'}` : 'not available in this SAP system yet (transport EDSK9B0EU6)'],
       ['Components loaded for', q.withComponents ? `${loadedFgs} of ${vals.length} finished goods (ranked by value)` : 'not requested'],
     ]);
   };
@@ -232,7 +242,7 @@ function Screen() {
           </section>
 
           <div role="tablist" aria-label="Summary views" className="flex gap-1 border-b border-line">
-            {([['fg', `Finished goods (${vals.length})`], ['rmpm', 'RM · PM · Perfume'], ['comp', `Component breakup${q?.withComponents ? ` (${compAgg.length})` : ''}`], ['trend', `Monthly trend${q?.withTrend ? ` (${monthsDone}/${state.months.length})` : ''}`]] as [Tab, string][]).map(([k, label]) => (
+            {([['fg', `Finished goods (${vals.length})`], ['avg', 'Average per pc'], ['rmpm', 'RM · PM · Perfume'], ['comp', `Component breakup${q?.withComponents ? ` (${compAgg.length})` : ''}`], ['trend', `Monthly trend${q?.withTrend ? ` (${monthsDone}/${state.months.length})` : ''}`]] as [Tab, string][]).map(([k, label]) => (
               <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm font-semibold', tab === k ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink')}>{label}</button>
             ))}
             <div className="ml-auto pb-1"><Button size="sm" onClick={() => void doExport()} title="Excel: Finished goods, Cost mix, Components, Monthly trend, Parameters (only what is loaded)"><FileSpreadsheet size={14} /> Excel</Button></div>
@@ -263,13 +273,14 @@ function Screen() {
                     <li><b>Click a finished good</b> (or press Enter) for its full costing: summary, component-wise cost and the BOM costing breakup.</li>
                     <li>Finished goods are ranked by total value; the share column is of the plant total.</li>
                     <li>&quot;Other&quot; is landed cost minus RM, PM, Perfume and Conversion (a reconciliation gap from SAP), shown only when it is above 0.5 %.</li>
+                    <li>Machine, Labour, Power, Steam and Conversion split the conversion: value from SAP&apos;s PO utility (ZMB31), quantity from the process orders&apos; activity postings, prorated the same way (machine / labour in minutes, power in kWh, steam in kg). {split ? (uState === 'X' ? '' : qtyNa) : 'Not available in this SAP system yet.'}</li>
                   </ul>
                 </div>
               </div>
               <input className={cx(inputCls, 'w-72')} placeholder="Search finished good, brand or product…" aria-label="Search finished goods" value={search} onChange={(e) => setSearch(e.target.value)} />
               <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
                 <table className="w-full text-sm">
-                  <thead className="bg-sunken"><tr><th className={th}>Finished good</th><th className={th}>Brand</th><th className={thN}>Quantity</th><th className={thN}>Actual / unit</th><th className={thN}>RM</th><th className={thN}>PM</th><th className={thN}>Perfume</th><th className={thN}>Conversion</th><th className={thN}>Total value</th><th className={thN}>Share</th></tr></thead>
+                  <thead className="bg-sunken"><tr><th className={th}>Finished good</th><th className={th}>Brand</th><th className={thN}>Quantity</th><th className={thN}>Actual / unit</th><th className={thN}>RM</th><th className={thN}>PM</th><th className={thN}>Perfume</th><th className={thN}>Conversion</th>{split && UTIL_KEYS.map((k) => <Fragment key={k}><th className={cx(thN, 'border-l border-line')} title={UTIL_TITLE[k]}>{UTIL_LABEL[k]} qty</th><th className={thN}>{UTIL_LABEL[k]} value</th></Fragment>)}<th className={cx(thN, split && 'border-l border-line')}>Total value</th><th className={thN}>Share</th></tr></thead>
                   <tbody>
                     {fgRows.map((v) => (
                       <tr key={v.key} className="cursor-pointer border-t border-line/60 hover:bg-sunken focus:bg-sunken focus:outline-none" tabIndex={0} role="button" aria-label={`Open costing of ${v.row.Matnr}`} onClick={() => setOpen(v)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(v); } }}>
@@ -278,11 +289,35 @@ function Screen() {
                         <td className={tdN}>{fmtNum(v.qty, 0, 'X')} {v.row.Uom}</td>
                         <td className={tdN}>{fmtNum(v.landed.div(v.qty), 4, 'INR')}</td>
                         <td className={tdN}>{fmtNum(v.rm, 0, 'INR')}</td><td className={tdN}>{fmtNum(v.pm, 0, 'INR')}</td><td className={tdN}>{fmtNum(v.perf, 0, 'INR')}</td><td className={tdN}>{fmtNum(v.conv, 0, 'INR')}</td>
-                        <td className={cx(tdN, 'font-semibold')}>{fmtNum(v.landed, 0, 'INR')}</td><td className={tdN}>{pct(sharePct(v.landed, totals.landed))}</td>
+                        {split && (() => { const u = utilOf(v.row); return UTIL_KEYS.map((k) => <Fragment key={k}><td className={cx(tdN, 'border-l border-line/60')}>{u[k].qty ? <>{fmtNum(u[k].qty!, 0, 'X')} <span className="text-2xs text-muted">{u[k].unit}</span></> : <span className="text-faint" title={qtyNa}>n/a</span>}</td><td className={tdN}>{u[k].value ? fmtNum(u[k].value!, 0, 'INR') : NA}</td></Fragment>); })()}
+                        <td className={cx(tdN, 'font-semibold', split && 'border-l border-line/60')}>{fmtNum(v.landed, 0, 'INR')}</td><td className={tdN}>{pct(sharePct(v.landed, totals.landed))}</td>
                       </tr>
                     ))}
                   </tbody>
-                  <tfoot><tr className="border-t-2 border-line bg-sunken font-semibold"><td className={td} colSpan={4}>Plant total (INR)</td><td className={tdN}>{fmtNum(totals.rm, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.pm, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.perf, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.conv, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.landed, 0, 'INR')}</td><td className={tdN}>100 %</td></tr></tfoot>
+                  <tfoot><tr className="border-t-2 border-line bg-sunken font-semibold"><td className={td} colSpan={4}>Plant total (INR)</td><td className={tdN}>{fmtNum(totals.rm, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.pm, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.perf, 0, 'INR')}</td><td className={tdN}>{fmtNum(totals.conv, 0, 'INR')}</td>{split && UTIL_KEYS.map((k) => <Fragment key={k}><td className={cx(tdN, 'border-l border-line')}>{uTot[k].qty ? <>{fmtNum(uTot[k].qty!, 0, 'X')} <span className="text-2xs text-muted">{uTot[k].unit}</span></> : '—'}</td><td className={tdN}>{uTot[k].value ? fmtNum(uTot[k].value!, 0, 'INR') : '—'}</td></Fragment>)}<td className={cx(tdN, split && 'border-l border-line')}>{fmtNum(totals.landed, 0, 'INR')}</td><td className={tdN}>100 %</td></tr></tfoot>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {tab === 'avg' && (
+            <section role="tabpanel" aria-label="Average per pc" className="flex flex-col gap-3">
+              <p className="text-xs text-muted">Average actual cost per piece of each finished good, split into material and conversion (SAP&apos;s per-unit figures). The plant line is quantity-weighted: each part&apos;s total value / total pieces produced.{!split && ' Machine, labour, power, steam and conversion are not available in this SAP system yet.'}</p>
+              <input className={cx(inputCls, 'w-72')} placeholder="Search finished good, brand or product…" aria-label="Search finished goods" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
+                <table className="w-full text-sm">
+                  <thead className="bg-sunken"><tr><th className={th}>Finished good</th><th className={th}>Brand</th><th className={thN}>Quantity</th>{avgCols.map((k) => <th key={k} className={cx(thN, k === 'mach' && 'border-l border-line', k === 'total' && 'border-l border-line')}>{AVG_LABEL[k]} / pc</th>)}</tr></thead>
+                  <tbody>
+                    {fgRows.map((v) => { const a = avgPerPc(v.row); return (
+                      <tr key={v.key} className="cursor-pointer border-t border-line/60 hover:bg-sunken" onClick={() => setOpen(v)}>
+                        <td className={td}><span className="font-mono font-semibold">{v.row.Matnr}</span> <span className="text-muted">{v.row.Maktx}</span></td>
+                        <td className={td}>{v.row.Zbrand ? hn.brand(v.row.Zbrand) : NA}</td>
+                        <td className={tdN}>{fmtNum(v.qty, 0, 'X')} {v.row.Uom}</td>
+                        {avgCols.map((k: AvgKey) => <td key={k} className={cx(tdN, k === 'total' && 'font-semibold', (k === 'mach' || k === 'total') && 'border-l border-line/60')}>{a[k] ? fmtNum(a[k]!, 4, 'INR') : NA}</td>)}
+                      </tr>
+                    ); })}
+                  </tbody>
+                  <tfoot><tr className="border-t-2 border-line bg-sunken font-semibold"><td className={td} colSpan={3}>Plant average per pc (INR, quantity-weighted)</td>{avgCols.map((k) => <td key={k} className={cx(tdN, (k === 'mach' || k === 'total') && 'border-l border-line')}>{avgPlant[k] ? fmtNum(avgPlant[k]!, 4, 'INR') : '—'}</td>)}</tr></tfoot>
                 </table>
               </div>
             </section>

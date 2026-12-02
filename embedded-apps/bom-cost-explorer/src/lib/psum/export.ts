@@ -4,7 +4,8 @@
 import type { XCol } from '../client/export';
 import { downloadWacWorkbook, type WacSheet } from '../wac/export';
 import { COST_LABEL, GROUP_CODE, sharePct, type GroupSummary, type CompAgg, type CostMixPart, type FgValue, type MonthPoint, type PlantTotals } from './view';
-import type Decimal from 'decimal.js';
+import Decimal from 'decimal.js';
+import { AVG_KEYS, AVG_LABEL, UTIL_KEYS, UTIL_LABEL, avgPerPc, plantAvgPerPc, utilOf } from './util';
 
 const n = (v: Decimal | null | undefined, dp = 6) => (v ? Number(v.toFixed(dp)) : null);
 const sheet = (name: string, count: number, cols: XCol[]): WacSheet => ({ name, cols, count });
@@ -83,5 +84,36 @@ export function groupSheet(groups: GroupSummary[], comps: CompAgg[]): WacSheet {
     { header: 'Uom', width: 7, get: (i) => rows[i].uom }, { header: 'Quantity consumed', dp: 3, width: 18, get: (i) => n(rows[i].qty) },
     { header: 'Value (group total: all finished goods; component: at selected rate)', dp: 2, curr: 'INR', width: 24, get: (i) => n(rows[i].value) },
     { header: 'Share % (group total: of plant value; component: of its group)', dp: 2, width: 24, get: (i) => n(rows[i].share, 4) },
+  ]);
+}
+
+/** Conversion split per finished good: quantity (unit) and value of machine, labour, power, steam and conversion (EDSK9B0EU6). */
+export function utilSheet(vals: FgValue[]): WacSheet {
+  const u = vals.map((v) => utilOf(v.row));
+  return sheet('Conversion split', vals.length, [
+    { header: 'Finished good', width: 14, get: (i) => vals[i].row.Matnr },
+    { header: 'Description', width: 36, get: (i) => vals[i].row.Maktx },
+    { header: 'Plant', width: 8, get: (i) => vals[i].row.Werks },
+    { header: 'Quantity produced', dp: 3, width: 16, get: (i) => n(vals[i].qty) },
+    { header: 'Conversion value (total)', dp: 2, curr: 'INR', width: 18, get: (i) => n(vals[i].conv) },
+    ...UTIL_KEYS.flatMap((k) => [
+      { header: `${UTIL_LABEL[k]} qty`, dp: 3, width: 14, get: (i: number) => n(u[i][k].qty, 3) },
+      { header: `${UTIL_LABEL[k]} unit`, width: 8, get: (i: number) => (u[i][k].qty ? u[i][k].unit : '') },
+      { header: `${UTIL_LABEL[k]} value`, dp: 2, curr: 'INR', width: 16, get: (i: number) => n(u[i][k].value, 2) },
+    ]),
+    { header: 'Other value', dp: 2, curr: 'INR', width: 14, get: (i) => n(u[i].other, 2) },
+  ]);
+}
+
+/** Average cost per piece of each part per finished good, and the quantity-weighted plant average as the last row. */
+export function avgSheet(vals: FgValue[]): WacSheet {
+  const a = vals.map((v) => avgPerPc(v.row));
+  const plant = plantAvgPerPc(vals);
+  const at = (i: number) => (i < vals.length ? a[i] : plant);
+  return sheet('Average per pc', vals.length + 1, [
+    { header: 'Finished good', width: 14, get: (i) => (i < vals.length ? vals[i].row.Matnr : 'Plant average (quantity-weighted)') },
+    { header: 'Description', width: 36, get: (i) => (i < vals.length ? vals[i].row.Maktx : '') },
+    { header: 'Quantity produced', dp: 3, width: 16, get: (i) => n(i < vals.length ? vals[i].qty : vals.reduce((t, v) => t.plus(v.qty), new Decimal(0)), 3) },
+    ...AVG_KEYS.map((k) => ({ header: `${AVG_LABEL[k]} / pc`, dp: 4, curr: 'INR', width: 13, get: (i: number) => n(at(i)[k], 6) })),
   ]);
 }
