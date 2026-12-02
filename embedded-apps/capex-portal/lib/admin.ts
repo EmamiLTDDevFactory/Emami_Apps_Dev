@@ -14,6 +14,17 @@ export interface AdminUser {
 }
 export interface AdminConfig { param: string; value: string; remark: string; masked: boolean }
 export interface AdminVh { zdomain: string; keyval: string; textval: string; sortorder: number; active: boolean }
+
+/** SM30 fixed-value list of ZDOMAIN on EDS (PLANT excluded - it comes live from SAP plants, not maintained here).
+ *  Shown even with zero rows so a just-added domain (e.g. CLSFTN) still appears in the filter and Add dialog. */
+export const VH_DOMAINS: { code: string; label: string }[] = [
+  { code: 'ASSETCLASS', label: 'Asset class' },
+  { code: 'CAPEXTYPE', label: 'CAPEX type' },
+  { code: 'CATEGORY', label: 'Category' },
+  { code: 'CLSFTN', label: 'Classification' },
+  { code: 'DEPARTMENT', label: 'Department' },
+  { code: 'EXECPROC', label: 'Execution process' },
+];
 export interface AdminStep { role: string; approver: string; slaDays: number; mandatory: boolean; evalReq: boolean }
 export interface AdminDoa {
   /** blank = a new rule (SAP picks the next D<n>) */

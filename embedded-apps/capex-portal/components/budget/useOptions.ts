@@ -9,7 +9,8 @@ const byOrder = (a: ValueHelp, b: ValueHelp) => Number(a.Sortorder) - Number(b.S
 
 /**
  * Dropdown lists for the Budget screens. Capex Type / Category / Classification / Department come live from ValueHelpSet
- * (domains CAPEXTYPE, CATEGORY, CLASSIFICATION, DEPARTMENT - the DPC reads zcapex_vh). Plants come from the session's
+ * (domains CAPEXTYPE, CATEGORY, CLSFTN, DEPARTMENT - the DPC reads zcapex_vh; CLSFTN not CLASSIFICATION, ZDOMAIN is CHAR10).
+ * Plants come from the session's
  * UserPlantSet; a person with no plant rows (global) falls back to ValueHelpSet Domain PLANT, which SAP already cuts to
  * what they may see. Classification/Department (EDSK9B0EQW, 2026-11-27) are new - an empty domain (not configured in SAP
  * yet) just means an empty list, not an error; the screens treat that as "field not in use".
@@ -20,7 +21,7 @@ export function useBudgetOptions() {
   const types = useList<ValueHelp>('ValueHelpSet', { $filter: "Domain eq 'CAPEXTYPE'" });
   const cats = useList<ValueHelp>('ValueHelpSet', { $filter: "Domain eq 'CATEGORY'" });
   const plantVh = useList<ValueHelp>(needPlantVh ? 'ValueHelpSet' : null, { $filter: "Domain eq 'PLANT'" });
-  const classifs = useList<ValueHelp>('ValueHelpSet', { $filter: "Domain eq 'CLASSIFICATION'" });
+  const classifs = useList<ValueHelp>('ValueHelpSet', { $filter: "Domain eq 'CLSFTN'" });
   const depts = useList<ValueHelp>('ValueHelpSet', { $filter: "Domain eq 'DEPARTMENT'" });
 
   const plants = useMemo<Option[]>(() => userPlants.length

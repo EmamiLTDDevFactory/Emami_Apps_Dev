@@ -1,9 +1,10 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { Button, Card, Chip, DataTable, ErrorBox, Field, Input, Modal, Select, useAction, type Column } from '@/components/ui';
-import { saveVh, validateVh, type AdminVh } from '@/lib/admin';
+import { saveVh, validateVh, VH_DOMAINS, type AdminVh } from '@/lib/admin';
 
 const blank = (domain: string): AdminVh => ({ zdomain: domain, keyval: '', textval: '', sortorder: 0, active: true });
+const domainLabel = (code: string) => VH_DOMAINS.find((d) => d.code === code)?.label;
 
 /** Value Help (ZCAPEX_VH): dropdown lists used across the portal (CAPEX type, category ...). PLANT is reserved - plants come live from SAP (T001W). */
 export default function ValueHelpCard({ rows, loading, error, onRetry, onSaved }: { rows: AdminVh[]; loading: boolean; error: string; onRetry: () => void; onSaved: () => void }) {
@@ -12,7 +13,9 @@ export default function ValueHelpCard({ rows, loading, error, onRetry, onSaved }
   const [q, setQ] = useState('');
   const [domainFilter, setDomainFilter] = useState('');
   const { busy, run } = useAction();
-  const domains = useMemo(() => Array.from(new Set(rows.map((r) => r.zdomain))).sort(), [rows]);
+  // Known domains (SM30 fixed-value list) always show, even with zero rows yet (e.g. CLSFTN just added) - plus any
+  // domain found in the data in case SAP's list grows before this constant is updated.
+  const domains = useMemo(() => Array.from(new Set([...VH_DOMAINS.map((d) => d.code), ...rows.map((r) => r.zdomain)])).filter((d) => d !== 'PLANT').sort(), [rows]);
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return rows.filter((r) => (!domainFilter || r.zdomain === domainFilter) && (!t || [r.zdomain, r.keyval, r.textval].some((v) => v.toLowerCase().includes(t))));
@@ -44,7 +47,7 @@ export default function ValueHelpCard({ rows, loading, error, onRetry, onSaved }
       <div className="mb-3 flex flex-wrap gap-2">
         <Select className="max-w-[12rem]" aria-label="Filter by domain" value={domainFilter} onChange={(e) => setDomainFilter(e.target.value)}>
           <option value="">All domains</option>
-          {domains.map((d) => <option key={d} value={d}>{d}</option>)}
+          {domains.map((d) => <option key={d} value={d}>{domainLabel(d) ? `${d} (${domainLabel(d)})` : d}</option>)}
         </Select>
         <Input className="max-w-xs" placeholder="Search domain, key, text" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search value help" />
       </div>
@@ -55,7 +58,7 @@ export default function ValueHelpCard({ rows, loading, error, onRetry, onSaved }
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Domain" hint="PLANT is not maintained here.">
               <Input list="capex-vh-domains" value={edit.row.zdomain} disabled={!edit.isNew} maxLength={10} onChange={(e) => patch({ zdomain: e.target.value.toUpperCase() })} />
-              <datalist id="capex-vh-domains">{domains.map((d) => <option key={d} value={d} />)}</datalist>
+              <datalist id="capex-vh-domains">{domains.map((d) => <option key={d} value={d}>{domainLabel(d)}</option>)}</datalist>
             </Field>
             <Field label="Key"><Input value={edit.row.keyval} disabled={!edit.isNew} maxLength={20} onChange={(e) => patch({ keyval: e.target.value.toUpperCase() })} /></Field>
             <Field label="Text" className="sm:col-span-2"><Input value={edit.row.textval} maxLength={60} onChange={(e) => patch({ textval: e.target.value })} /></Field>
