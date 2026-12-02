@@ -1,6 +1,6 @@
 'use client';
 import React, { useCallback, useEffect, useState } from 'react';
-import { liveApi, type DashLane, type Dashboard as Dash, type WatchItem } from '../../lib/liveApi';
+import { liveApi, type DashDate, type DashLane, type Dashboard as Dash, type WatchItem } from '../../lib/liveApi';
 import { useTms } from '../../lib/store';
 import { PageHead } from '../ui';
 
@@ -26,8 +26,13 @@ export default function Dashboard() {
   const t = useTms();
   const [date, setDate] = useState(today());
   const [wl, setWl] = useState<WatchItem[]>([]);
+  const [dates, setDates] = useState<DashDate[]>([]), [dateSet, setDateSet] = useState(false);
   const [d, setD] = useState<Dash | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [open, setOpen] = useState<string>(''), [plantFilter, setPlantFilter] = useState('');
   const live = t.mode === 'live';
+  // the dates that have a released plan: open on today when today's plan is released, else on the latest released day
+  useEffect(() => { if (!live) return; liveApi.planDashboardDates().then((r) => { setDates(r.dates); if (!dateSet) { setDateSet(true); if (r.dates.length && !r.dates.some((x) => x.date === r.today)) setDate(r.dates[0].date); } }).catch(() => null); }, [live]); // eslint-disable-line react-hooks/exhaustive-deps
+  const at = dates.findIndex((x) => x.date === date);
+  const step = (n: number) => { const k = at < 0 ? (n > 0 ? dates.length - 1 : 0) : at - n; const x = dates[Math.min(dates.length - 1, Math.max(0, k))]; if (x) setDate(x.date); };
   const load = useCallback(() => { if (!live) return; liveApi.planDashboard(date).then((x) => { setD(x); setErr(''); }).catch((e: Error) => setErr(e.message)); liveApi.planWatchlist(date).then((x) => setWl(x.items)).catch(() => setWl([])); }, [date, live]);
   useEffect(() => { load(); const i = setInterval(load, 30000); return () => clearInterval(i); }, [load]);
   const refresh = async () => { setBusy(true); try { const r = await liveApi.planDashboardRefresh(date); t.toast(`SAP status read for ${r.refreshed} trip(s)${r.failed ? `, ${r.failed} failed` : ''}`, r.failed ? 'err' : 'ok'); load(); } catch (e) { t.toast((e as Error).message, 'err'); } finally { setBusy(false); } };
@@ -39,12 +44,18 @@ export default function Dashboard() {
   return (
     <div className="space-y-4">
       <PageHead title="Dispatch Dashboard" sub="Released plan of the day: progress at every dispatch plant and lane, from the PO to the truck leaving"
-        right={<div className="flex flex-wrap items-center gap-2"><input type="date" className="input !w-auto !py-1.5 text-xs" value={date} onChange={(e) => setDate(e.target.value)} />
+        right={<div className="flex flex-wrap items-center gap-2">
+          <button className="btn-ghost !px-2 !py-1.5 text-xs" disabled={!dates.length || at === dates.length - 1} onClick={() => step(-1)} title="Earlier plan date">‹</button>
+          <select className="input !w-auto !py-1.5 text-xs font-bold" value={dates.some((x) => x.date === date) ? date : ''} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Plan date">
+            {!dates.some((x) => x.date === date) && <option value="">{date} (no released plan)</option>}
+            {dates.map((x) => <option key={x.date} value={x.date}>{x.date} · plan #{x.planId}{x.name ? ` · ${x.name}` : ''}</option>)}</select>
+          <button className="btn-ghost !px-2 !py-1.5 text-xs" disabled={!dates.length || at <= 0} onClick={() => step(1)} title="Later plan date">›</button>
+          <input type="date" className="input !w-auto !py-1.5 text-xs" value={date} onChange={(e) => setDate(e.target.value)} title="Any date" />
           <select className="input !w-auto !py-1.5 text-xs" value={plantFilter} onChange={(e) => setPlantFilter(e.target.value)}><option value="">All dispatch plants</option>{(d?.plants ?? []).map((p) => <option key={p.plant}>{p.plant}</option>)}</select>
           {live && <button className="btn-primary !py-1.5 !text-xs" disabled={busy || !d?.released} onClick={() => void refresh()}>{busy ? 'Reading SAP…' : 'Refresh from SAP'}</button>}</div>} />
       {!live && <div className="card border-amber p-3 text-sm text-amber">The dashboard follows real released plans and works in live mode only.</div>}
       {err && <div className="card border-red p-3 text-sm text-red">{err}</div>}
-      {live && d && !d.released && <div className="card p-4 text-sm">No plan is released for <b>{d.date}</b>. In Distribution Planning → Saved plans, create the POs of a plan and press <b>Release as final plan</b>.</div>}
+      {live && d && !d.released && <div className="card space-y-2 p-4 text-sm"><div>No plan is released for <b>{d.date}</b>. In Distribution Planning → Saved plans, create the POs of a plan and press <b>Release as final plan</b>.</div>{dates.length > 0 && <div className="flex flex-wrap items-center gap-2"><span className="hint">Released plans:</span>{dates.slice(0, 10).map((x) => <button key={x.date} className="btn-ghost !py-0.5 text-xs" onClick={() => setDate(x.date)}>{x.date}</button>)}</div>}</div>}
       {d?.released && <>
         <div className={`flex flex-wrap items-center gap-3 rounded-xl px-4 py-2 text-sm font-bold ${d.pastCutoff && lateAll ? 'bg-redBg text-red' : 'bg-greenBg text-green'}`}>
           <span>Plan #{d.planId}{d.name ? ` · ${d.name}` : ''} · {d.planDate}</span>

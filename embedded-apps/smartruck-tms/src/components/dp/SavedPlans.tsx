@@ -62,10 +62,12 @@ export function SavedPlans({ canPo, canSave, canRelease, toast, refreshKey }: { 
             <input type="search" className={small + ' w-56'} placeholder="Plant, material or PO" value={q} onChange={(e) => setQ(e.target.value)} />
             {canPo && <><button className="btn-ghost !py-1.5 !text-xs" disabled={!!busy || left === 0} onClick={() => void run(undefined, true)}>{busy === 'check' ? 'Checking…' : 'Check all in SAP'}</button>
               <button className="btn-primary !py-1.5 !text-xs" disabled={!!busy || left === 0} onClick={() => void run(undefined, false)}>{busy === 'create' ? 'Creating…' : `Create ${left} PO${left === 1 ? '' : 's'} in SAP`}</button></>}
-            {canRelease && open.status === 'Draft' && <button className="btn-primary !py-1.5 !text-xs" disabled={!!busy || left > 0} title={left > 0 ? 'Create all POs in SAP first' : 'Final plan of the day'} onClick={() => void release()}>{busy === 'release' ? 'Releasing…' : 'Release as final plan'}</button>}
+            {open.status === 'Draft' && <button className="btn-primary !py-1.5 !text-xs" disabled={!!busy || left > 0 || !canRelease} onClick={() => void release()}>{busy === 'release' ? 'Releasing…' : 'Release as final plan'}</button>}
             {canSave && created === 0 && open.status === 'Draft' && <button className="btn-ghost !py-1.5 !text-xs text-red" disabled={!!busy} onClick={() => void del()}>Delete plan</button>}
           </div>
           {!canPo && <div className="hint mt-2">Your role can view saved plans but not create POs in SAP.</div>}
+          {open.status === 'Draft' && (left > 0 || !canRelease) && <div className="mt-2 rounded-lg bg-amberBg px-3 py-1.5 text-xs font-bold text-amber">Release is not available yet: {left > 0 ? `${left} PO${left === 1 ? '' : 's'} of this plan ${left === 1 ? 'is' : 'are'} not created in SAP (the dispatch mail carries the PO numbers). Press "Create … PO in SAP" first.` : ''}{left > 0 && !canRelease ? ' ' : ''}{!canRelease ? 'Your role cannot release plans: it needs HO Logistics, Distribution Planner or Admin.' : ''}</div>}
+
         </Card>
         {open.status !== 'Draft' && (open.dispatchMail?.length ?? 0) > 0 && <Card title={`Dispatch summary mail (${open.status === 'Released' ? 'released' : 'superseded'} ${open.releasedAt ? new Date(open.releasedAt).toLocaleString('en-IN') : ''})`}>
           <p className="hint mb-2">One mail per dispatch plant with its POs and line item numbers. Prepared only: it is sent when mail is switched on.</p>

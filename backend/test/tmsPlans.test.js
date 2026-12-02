@@ -30,6 +30,7 @@ function fakePool() {
         if (/^CREATE TABLE|^ALTER TABLE/.test(sql)) return { rows: [] };
         if (/SET status = 'Superseded'/.test(sql)) { rows.forEach((r) => { if (r.status === 'Released' && r.plan_date === p[0] && r.id !== p[1]) r.status = 'Superseded'; }); return { rows: [] }; }
         if (/SET status = 'Released'/.test(sql)) { const r = rows.find((x) => x.id === p[0]); r.status = 'Released'; r.released_by = p[1]; r.released_at = 't'; r.dispatch_mail = JSON.parse(p[2]); return { rows: [] }; }
+        if (/SELECT id, plan_date, name, released_at/.test(sql)) return { rows: rows.filter((r) => r.status === 'Released' && r.plan_date).sort((a, b) => (a.plan_date < b.plan_date ? 1 : -1)) };
         if (/WHERE status = 'Released' AND plan_date/.test(sql)) return { rows: rows.filter((r) => r.status === 'Released' && r.plan_date === p[0]).map((r) => JSON.parse(JSON.stringify(r))) };
         if (/^INSERT INTO emami_apps.tms_dp_plan/.test(sql)) { const r = { id: ++seq, status: 'Draft', saved_at: 't', by_user: p[0], plan_date: p[1], name: p[2], division: p[3], lines: JSON.parse(p[4]), pos: JSON.parse(p[5]) }; rows.push(r); return { rows: [{ id: r.id }] }; }
         if (/^UPDATE emami_apps.tms_dp_plan SET pos/.test(sql)) { rows.find((r) => r.id === p[0]).pos = JSON.parse(p[1]); return { rows: [] }; }
@@ -180,4 +181,13 @@ test('watch items: lanes without a truck and trips not left after the cutoff are
     w = P.watchItems({ ...base, pastCutoff: false, atRisk: true });
     assert.deepEqual(w.items.map((x) => [x.level, x.sin || x.lane]), [['risk', 'B'], ['risk', 'DP44 → DP02']]);
     assert.deepEqual(P.watchItems({ ...base, pastCutoff: false, atRisk: false }).items, []);
+});
+
+test('dashboard dates: the dates that have a released plan, newest first, with the plan behind each', async () => {
+    const m = mk(async (o) => ({ ok: true, poNumber: '55' + o.supplier.slice(2), docType: 'ZST', message: 'created' }), { now: () => new Date('2026-12-03T10:00:00Z') });
+    const line = L('400001798', 'DP44', 'DP12', 10, 3);
+    for (const d of ['2026-12-01', '2026-12-03', '2026-12-02']) { const p = await m.api.save({ who: 'planner' }, { planDate: d, name: `plan ${d}`, lines: [line] }); await m.api.sto({ who: 'planner' }, p.id, {}); await m.api.release({ who: 'planner' }, p.id); }
+    await m.api.save({ who: 'planner' }, { planDate: '2026-12-09', lines: [line] });                              // a draft is not offered
+    const r = await m.api.releasedDates({ who: 'viewer' });
+    assert.deepEqual(r.dates.map((x) => x.date), ['2026-12-03', '2026-12-02', '2026-12-01']); assert.equal(r.today, '2026-12-03'); assert.equal(r.dates[0].name, 'plan 2026-12-03');
 });

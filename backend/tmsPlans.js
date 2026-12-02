@@ -206,6 +206,12 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
             await init(); const r = await pool.query(`SELECT * FROM emami_apps.tms_dp_plan WHERE status = 'Released' AND plan_date IS NOT DISTINCT FROM $1 ORDER BY id DESC LIMIT 1`, [planDate]);
             return r.rows[0] ? { id: Number(r.rows[0].id), planDate: r.rows[0].plan_date, name: r.rows[0].name, pos: r.rows[0].pos } : null;
         },
+        /** Plan dates that have a released plan (newest first): what the dashboard's date selector offers. */
+        async releasedDates(caller) {
+            await user(caller, 'plan.view'); await init();
+            const r = await pool.query(`SELECT id, plan_date, name, released_at FROM emami_apps.tms_dp_plan WHERE status = 'Released' AND plan_date IS NOT NULL ORDER BY plan_date DESC, id DESC LIMIT 90`);
+            return { today: istParts(now().getTime()).date, dates: r.rows.map((x) => ({ date: x.plan_date, planId: Number(x.id), name: x.name || '', releasedAt: x.released_at })) };
+        },
         /** Dashboard of the day's released plan (plan.view). date = YYYY-MM-DD, default today (IST). */
         async dashboard(caller, date) {
             await user(caller, 'plan.view'); const d = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : istParts(now().getTime()).date;
@@ -257,6 +263,7 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
     const router = express.Router();
     router.use(express.json({ limit: '12mb' }));
     router.get('/', handle((req) => api.list(req.caller)));
+    router.get('/dashboard/dates', handle((req) => api.releasedDates(req.caller)));
     router.get('/dashboard', handle((req) => api.dashboard(req.caller, req.query.date)));
     router.get('/watchlist', handle((req) => api.watchlist(req.caller, req.query.date)));
     router.post('/', handle((req) => api.save(req.caller, req.body || {})));
