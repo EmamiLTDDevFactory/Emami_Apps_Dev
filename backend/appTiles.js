@@ -9,6 +9,7 @@
 const APP_TILES = {
     'bom-cost-explorer': [
         { id: 'mode-B', label: 'BOM costing', group: 'Costing' },
+        { id: 'pm-costing', label: 'BOM costing (only packing material)', group: 'Costing' },
         { id: 'mode-C', label: 'Plant comparison', group: 'Costing' },
         { id: 'mode-R', label: 'Rates', group: 'Analysis' },
         { id: 'mode-F', label: 'Freight per PO', group: 'Analysis' },

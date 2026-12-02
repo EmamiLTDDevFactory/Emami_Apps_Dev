@@ -17,7 +17,7 @@ import { budgetNavItems } from '../budget/roles';
 import { MODE_LABEL, type Mode } from '../query/schema';
 
 /** Which screen of a route-based page is active (also the `active` prop of PlanFrame). */
-export type PlanNav = 'plans' | 'upload' | 'watch' | 'freight' | 'freight-analysis' | 'wac' | 'ck' | 'so' | 'psum' | 'psum-report' | 'margin' | 'margin-whatif' | 'margin-alerts' | 'margin-portfolio' | 'margin-history' | 'margin-data' | 'budget' | 'budget-rates' | 'budget-rate-mgmt' | 'pkg-budget' | 'dash' | 'povar' | 'section';
+export type PlanNav = 'pm-costing' | 'plans' | 'upload' | 'watch' | 'freight' | 'freight-analysis' | 'wac' | 'ck' | 'so' | 'psum' | 'psum-report' | 'margin' | 'margin-whatif' | 'margin-alerts' | 'margin-portfolio' | 'margin-history' | 'margin-data' | 'budget' | 'budget-rates' | 'budget-rate-mgmt' | 'pkg-budget' | 'dash' | 'povar' | 'section';
 export type SectionId = 'costing' | 'analysis' | 'variance' | 'margin' | 'budget' | 'plan' | 'monitoring';
 
 export interface NavItem {
@@ -46,6 +46,9 @@ const MODE_HINT: Record<Mode, string> = {
   M: 'Exploded RM / PM requirement',
 };
 const modeItem = (m: Mode): NavItem => ({ id: `mode-${m}`, label: MODE_LABEL[m], hint: MODE_HINT[m], icon: MODE_ICON[m], mode: m });
+
+/** BOM costing limited to packing material (VERP / PKGN): its own route and its own Manage Access screen id, so it can be granted alone. */
+const PM_COSTING: NavItem = { id: 'pm-costing', label: 'BOM Costing (Only Packing Material)', hint: 'Multi-level costing of a finished good, packing material (VERP / PKGN) only', icon: Boxes, path: '/pm-costing/', plan: 'pm-costing' };
 
 export function navSections(f: NavFlags): NavSection[] {
   const analysis: NavItem[] = [
@@ -80,7 +83,7 @@ export function navSections(f: NavFlags): NavSection[] {
   const variance: NavItem[] = f.povar ? [{ id: 'povar', label: 'Process order variance', hint: 'Orders over 4 % vs standard (ZMM_PCOST) and the component rates behind them (ZMM_COST)', icon: Percent, path: '/variance-check/', plan: 'povar' }] : [];
   const monitoring: NavItem[] = AI_ENABLED && WATCH_ENABLED ? [{ id: 'watch', label: 'Cost watch', hint: 'Daily 06:00 cost alerts and digest', icon: BellRing, path: '/watch/', plan: 'watch' }] : [];
   const all: NavSection[] = [
-    { id: 'costing', label: 'Costing', hint: 'Cost a finished good', icon: Layers, items: [modeItem('B'), modeItem('C')] },
+    { id: 'costing', label: 'Costing', hint: 'Cost a finished good', icon: Layers, items: [modeItem('B'), PM_COSTING, modeItem('C')] },
     { id: 'analysis', label: 'Analysis', hint: 'Rates, freight, actual cost, standard cost and prices', icon: LineChart, items: [...analysis, ...dash] },
     { id: 'variance', label: 'Variance check', hint: 'Process orders vs standard, and the components behind the variance', icon: Percent, items: variance },
     { id: 'margin', label: 'Margin', hint: 'Cost against selling price', icon: Scale, items: margin },
