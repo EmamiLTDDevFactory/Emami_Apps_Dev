@@ -42,6 +42,11 @@ export interface Shipment {
   /** Outward tracking (live): trip fields */
   /** Billing documents on the vehicle (replaces Instavans / ZSMART_VEH); instavans = the Instavans vehicle holding it during the parallel run. */
   invoices?: TripInvoice[]; invoicePlant?: string; sapVehicle?: { ok: boolean; at: string; message: string; target?: string; simulated?: boolean };
+  /** PO process (docs: Saved plans -> STO PO): SAP documents created or found for this trip, and the last status read from SAP. */
+  obd?: { number: string; items: { item: string; matnr: string; qty: number }[]; shipPoint?: string; at: string; by: string };
+  sapShipment?: { number: string; route?: string; at: string; by: string };
+  billing?: { number: string; type?: string; existing?: boolean; at: string; by: string };
+  sapStatus?: { at: string; po?: { ordered: number; onDelivery: number; received: number; receivedAll: boolean }; delivery?: { no: string; goodsIssued: boolean; goodsIssueDate?: string; route?: string }; billing?: { no: string; type?: string; odn?: string; value?: number; cancelled?: boolean }; shipment?: { no: string; route?: string; carrier?: string; stage?: string }; cost?: { no: string; net?: number; settled?: string; servicePo?: string; entrySheet?: string }; ses?: { no: string } };
   indentId?: string; indentItem?: number; freightRate?: { rate: number; per: string; currency: string }; shippingType?: string; deliveries?: Delivery[]; eccShipmentNo?: string; eccCost?: { net: number; tax: number; currency: string; status: string; at: string; source: string };
   loading?: Loading; sealNo?: string; departedAt?: string; arrivedAt?: string; plannedArrival?: string; etaAt?: string; delayFlag?: boolean; events?: TrackEvent[];
   receipt?: Receipt; pod?: { fileId: string; name: string; at: string; by: string }; driverConsent?: { at: string; by: string; version: string }; ulipCheck?: { ok: boolean; simulated: boolean; at: string };
@@ -79,6 +84,8 @@ export interface Indent {
   material: string; qty: number; status: 'Draft' | 'Open' | 'Allocated' | 'Partly allocated' | 'Vehicle Assigned' | 'Cancelled'; offers: Offer[]; escalated?: boolean; orderId?: string; sin?: string; createdAt: string; createdBy: string; remarks: string[];
   /** Phase 1: total cases and the transporter items. Absent on legacy single-transporter indents. */
   cases?: number; items?: IndentItem[];
+  /** The STO PO this indent serves (Distribution Planning: saved plan -> PO). */
+  poRef?: { planId: number; poKey: string; poNumber: string };
 }
 export interface TmsSettings { offerTimeoutH: number; capacityMinPct: number; invoiceTolerancePct: number; delayMarginH: number; unlinkedAlertH: number; invoiceMailbox: string; consentVersion: string; consentText: string }
 export interface Invoice {

@@ -264,6 +264,7 @@ CLASS zcl_tms_ty DEFINITION PUBLIC FINAL CREATE PUBLIC.
         fabkl TYPE c LENGTH 2,
         timezone TYPE c LENGTH 6,
         citycode TYPE c LENGTH 12,
+        email TYPE c LENGTH 241,
       END OF ts_plant,
       tt_plant TYPE STANDARD TABLE OF ts_plant WITH DEFAULT KEY,
       BEGIN OF ts_depot,
@@ -288,11 +289,22 @@ CLASS zcl_tms_ty DEFINITION PUBLIC FINAL CREATE PUBLIC.
         items TYPE string,
         testrun TYPE c LENGTH 1,
         ponumber TYPE c LENGTH 10,
+        doctype TYPE c LENGTH 4,
         existing TYPE c LENGTH 1,
         ok TYPE c LENGTH 1,
         message TYPE c LENGTH 255,
       END OF ts_stocreate,
-      tt_stocreate TYPE STANDARD TABLE OF ts_stocreate WITH DEFAULT KEY.
+      tt_stocreate TYPE STANDARD TABLE OF ts_stocreate WITH DEFAULT KEY,
+      BEGIN OF ts_postep,
+        step TYPE c LENGTH 12,
+        extref TYPE c LENGTH 30,
+        params TYPE string,
+        testrun TYPE c LENGTH 1,
+        result TYPE string,
+        ok TYPE c LENGTH 1,
+        message TYPE c LENGTH 255,
+      END OF ts_postep,
+      tt_postep TYPE STANDARD TABLE OF ts_postep WITH DEFAULT KEY.
 ENDCLASS.
 
 CLASS zcl_tms_ty IMPLEMENTATION.

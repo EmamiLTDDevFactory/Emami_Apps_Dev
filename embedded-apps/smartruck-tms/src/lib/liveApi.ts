@@ -74,11 +74,14 @@ async function planningDatasetFetch(): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(buf));
 }
 export interface MirrorStatus { sapConnected: boolean; tables: Record<string, number>; acknowledged: { tbl: string; state: string; n: number; last_sent: string | null }[]; failed: { tbl: string; ekey: string; error: string; attempts: number; next_try: string }[]; last: { sent: number; failed: number; pending: number; total: number; error: string; at: string } | null }
-export interface PlanPo { n: number; key: string; ref: string; from: string; to: string; kind: string; items: { matnr: string; desc: string; qty: number; cases: number }[]; status: 'Pending' | 'Created' | 'Failed'; poNumber?: string; existing?: boolean; message?: string; check?: { ok: boolean; message: string; at: string }; createdAt?: string; createdBy?: string }
+export interface PoStep { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }
+export interface PoMail { role: string; plant?: string; to?: string; sent: boolean; simulated?: boolean; error?: string; subject?: string; at?: string }
+export interface PlanPo { n: number; key: string; ref: string; from: string; to: string; kind: string; docType?: string; mail?: PoMail[]; items: { matnr: string; desc: string; qty: number; cases: number }[]; status: 'Pending' | 'Created' | 'Failed'; poNumber?: string; existing?: boolean; message?: string; check?: { ok: boolean; message: string; docType?: string; at: string }; createdAt?: string; createdBy?: string }
 export interface PlanSummary { id: number; savedAt: string; by: string; planDate: string; name: string; division: string; lineCount: number; pos: number; created: number; failed: number }
 export interface PlanDetail extends Omit<PlanSummary, 'pos'> { pos: PlanPo[]; lines: { material: string; desc: string; from: string; to: string; leg: number; pcs: number; cases: number; truck: string; crit: boolean }[]; processed?: number; test?: boolean }
 export interface PlanLineIn { material: string; desc: string; from: string; to: string; leg: number; pcs: number; cases: number; truck: string; crit: boolean }
 export const liveApi = {
+  planTracker: (id: number) => send<{ id: number; pos: { key: string; from: string; to: string; poNumber: string; docType: string; steps: PoStep[] }[] }>(`/planning/plans/${id}/tracker`),
   planList: () => send<{ plans: PlanSummary[] }>('/planning/plans'),
   planGet: (id: number) => send<PlanDetail>(`/planning/plans/${id}`),
   planSave: (b: { name: string; planDate: string; division: string; lines: PlanLineIn[] }) => send<PlanDetail>('/planning/plans', { method: 'POST', body: b }),

@@ -1,7 +1,8 @@
 "! Stock transport order (document type ZST by default, purchasing org CSTO / group FGO, supplying plant in EKKO-RESWK, no vendor, item category 7) for ONE supplying plant to ONE receiving
 "! plant with many materials, from a saved Distribution Planning plan. Same data as the STOs the depots create today. BAPI_PO_CREATE1; TestRun only checks (nothing is created).
-"! Idempotent: the external reference (max 12 characters) is stored in EKKO-IHREZ, a repeat returns the existing PO. Defaults can be overridden in TVARVC (type P):
-"! ZTMS_STO_BSART, ZTMS_STO_EKORG, ZTMS_STO_EKGRP, ZTMS_BUKRS.
+"! Document type: ZUB when supplying and receiving plant are in the SAME state (T001W-REGIO), ZST when they are in different states. TVARVC ZTMS_STO_BSART, when set, forces one type.
+"! Idempotent: the external reference (max 12 characters) is stored in EKKO-IHREZ, a repeat returns the existing PO. Other defaults can be overridden in TVARVC (type P):
+"! ZTMS_STO_EKORG, ZTMS_STO_EKGRP, ZTMS_BUKRS.
 CLASS zcl_tms_sto DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
     TYPES: BEGIN OF ty_item,
@@ -40,9 +41,16 @@ CLASS zcl_tms_sto IMPLEMENTATION.
       rs_out-message = |Plant { lv_rec } does not exist.|.
       RETURN.
     ENDIF.
-    DATA(lv_bsart) = CONV bsart( zcl_tms_core=>get_param( iv_name = 'ZTMS_STO_BSART' iv_default = 'ZST' ) ).
-    " a repeat of the same request returns the PO that already exists
-    SELECT SINGLE ebeln FROM ekko WHERE ihrez = @lv_ref AND bsart = @lv_bsart AND reswk = @lv_sup INTO @DATA(lv_exist).
+    " document type by region: same state ZUB, different state ZST (a fixed type in TVARVC ZTMS_STO_BSART wins)
+    SELECT SINGLE regio FROM t001w WHERE werks = @lv_sup INTO @DATA(lv_reg_s).
+    SELECT SINGLE regio FROM t001w WHERE werks = @lv_rec INTO @DATA(lv_reg_r).
+    DATA(lv_bsart) = CONV bsart( zcl_tms_core=>get_param( iv_name = 'ZTMS_STO_BSART' iv_default = '' ) ).
+    IF lv_bsart IS INITIAL.
+      lv_bsart = COND #( WHEN lv_reg_s IS NOT INITIAL AND lv_reg_s = lv_reg_r THEN 'ZUB' ELSE 'ZST' ).
+    ENDIF.
+    rs_out-doctype = lv_bsart.
+    " a repeat of the same request returns the PO that already exists (whichever of the two types it was created with)
+    SELECT SINGLE ebeln FROM ekko WHERE ihrez = @lv_ref AND ( bsart = 'ZST' OR bsart = 'ZUB' ) AND reswk = @lv_sup INTO @DATA(lv_exist).
     IF sy-subrc = 0.
       rs_out-ponumber = lv_exist.
       rs_out-existing = 'X'.
@@ -122,7 +130,7 @@ CLASS zcl_tms_sto IMPLEMENTATION.
     IF is_in-testrun = 'X'.
       CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
       rs_out-ok = 'X'.
-      rs_out-message = |Check passed: { lines( lt_item ) } item(s), nothing created.|.
+      rs_out-message = |Check passed: { lines( lt_item ) } item(s) as { lv_bsart } ({ COND string( WHEN lv_bsart = 'ZUB' THEN 'same state' ELSE 'different state' ) }), nothing created.|.
       RETURN.
     ENDIF.
     IF lv_po IS INITIAL.
@@ -133,7 +141,7 @@ CLASS zcl_tms_sto IMPLEMENTATION.
     CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
     rs_out-ponumber = lv_po.
     rs_out-ok = 'X'.
-    rs_out-message = |PO { lv_po } created with { lines( lt_item ) } item(s).|.
+    rs_out-message = |PO { lv_po } ({ lv_bsart }) created with { lines( lt_item ) } item(s).|.
   ENDMETHOD.
 
 ENDCLASS.

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTms } from '../../lib/store';
 import Combobox from '../Combobox';
 import { Field, Modal, rateText } from '../ui';
@@ -10,16 +10,35 @@ import { MAX_ALLOCATIONS, buildCreateCommand, emptyRow, laneOffers, rankedCarrie
 type Row = { carrierId: string; cases: string; vehicles: string; qty: string; requiredAt: string };
 
 /** New indent: lane + vehicle type, then one line per transporter (cases, vehicles, quantity, required time). Same indent number, one item per line. */
-export default function CreateIndent({ onClose, onDone }: { onClose: () => void; onDone: (indentId: string, items: number, mails: { sent: boolean; simulated?: boolean; error?: string }[]) => void }) {
+export interface IndentForPo { planId: number; key: string; poNumber: string; from: string; to: string; docType?: string; cases: number; pieces: number; materials: number }
+const BASE = '/apps/smartruck-tms';
+const norm = (x: string) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+
+export default function CreateIndent({ po, onClose, onDone }: { po?: IndentForPo; onClose: () => void; onDone: (indentId: string, items: number, mails: { sent: boolean; simulated?: boolean; error?: string }[]) => void }) {
   const t = useTms();
   const lanes = t.db.lanes ?? [], vts = t.db.vehicleTypes ?? [];
   const city = (id: string) => t.db.locs.find((l) => l.id === id)?.city ?? id;
-  const [f, setF] = useState({ laneId: '', vehicleType: '', shippingType: '01', material: '', deliveries: '' });
-  const [targets, setTargets] = useState({ cases: '', vehicles: '', qty: '' });
+  const [f, setF] = useState({ laneId: '', vehicleType: '', shippingType: '01', material: po ? `STO ${po.poNumber} (${po.materials} material${po.materials === 1 ? '' : 's'}, ${Math.round(po.pieces).toLocaleString('en-IN')} pcs)` : '', deliveries: '' });
+  const [targets, setTargets] = useState({ cases: po ? String(Math.round(po.cases)) : '', vehicles: '', qty: '' });
+  const [hint, setHint] = useState('');
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
+
+  // for a PO: guess the lane from the cities of the supplying and receiving plant (public/plant-locations.json); the user can change it
+  useEffect(() => {
+    if (!po) return;
+    let off = false;
+    fetch(`${BASE}/plant-locations.json`).then((r) => r.json()).then((j: { plants: { code: string; city?: string }[] }) => {
+      if (off) return;
+      const cityOf = (c: string) => norm(j.plants.find((p) => p.code === c)?.city ?? ''), a = cityOf(po.from), b = cityOf(po.to);
+      const loc = (id: string) => norm(t.db.locs.find((l) => l.id === id)?.city ?? id);
+      const hit = (t.db.lanes ?? []).find((l) => a && b && (loc(l.fromLocId).includes(a) || a.includes(loc(l.fromLocId))) && (loc(l.toLocId).includes(b) || b.includes(loc(l.toLocId))));
+      if (hit) setF((x) => (x.laneId ? x : { ...x, laneId: hit.id })); else setHint(`No lane found for ${po.from} → ${po.to}: pick the lane (sync lanes in Settings if it is missing).`);
+    }).catch(() => setHint('Pick the lane for this PO.'));
+    return () => { off = true; };
+  }, [po]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ranked = useMemo(() => rankedCarriers(t.db, f.laneId, f.vehicleType, f.shippingType), [t.db, f.laneId, f.vehicleType, f.shippingType]);
   const offers = useMemo(() => laneOffers(t.db, f.laneId, f.vehicleType, f.shippingType), [t.db, f.laneId, f.vehicleType, f.shippingType]);
@@ -37,7 +56,7 @@ export default function CreateIndent({ onClose, onDone }: { onClose: () => void;
     setShown(true);
     if (!v.ok) return;
     setBusy(true);
-    const r = await t.cmd<{ indentId: string; items?: { itemNo: number }[]; mails?: { sent: boolean; simulated?: boolean; error?: string }[] }>(buildCreateCommand({ unitId: t.unitId, ...f, rows, targets }));
+    const r = await t.cmd<{ indentId: string; items?: { itemNo: number }[]; mails?: { sent: boolean; simulated?: boolean; error?: string }[] }>({ ...buildCreateCommand({ unitId: t.unitId, ...f, rows, targets }), ...(po ? { poRef: { planId: po.planId, poKey: po.key, poNumber: po.poNumber } } : {}) });
     setBusy(false);
     if (r) onDone(r.indentId, r.items?.length ?? rows.length, r.mails ?? []);
   };
@@ -45,11 +64,12 @@ export default function CreateIndent({ onClose, onDone }: { onClose: () => void;
   const remChip = (k: 'cases' | 'vehicles' | 'qty') => rem[k] === null ? null : <span className={`ml-2 text-xs font-bold ${rem[k] === 0 ? 'text-green' : 'text-amber'}`}>{rem[k] === 0 ? 'fully distributed' : rem[k]! > 0 ? `${rem[k]} remaining` : `${-rem[k]!} over`}</span>;
 
   return (
-    <Modal wide title="New indent" onClose={onClose} footer={<>
+    <Modal wide title={po ? `New indent for PO ${po.poNumber} (${po.from} → ${po.to})` : 'New indent'} onClose={onClose} footer={<>
       {shown && !v.ok && <span className="mr-auto text-xs font-bold text-red">Fix the highlighted items to raise the indent.</span>}
       <button className="btn-primary" disabled={busy || (shown && !v.ok)} onClick={submit}>{busy ? 'Raising…' : `Raise indent${rows.length > 1 ? ` (${rows.length} transporters)` : ''}`}</button>
     </>}>
       {!lanes.length || !vts.length ? <p className="text-sm">HO must first add lanes and vehicle types (Settings → Outward Rules).</p> : <div className="space-y-4">
+        {po && <div className="rounded-xl bg-blueBg p-2 text-xs font-bold text-blue">Truck placement for PO {po.poNumber}{po.docType ? ` (${po.docType})` : ''}: {po.from} → {po.to}. The indent is linked to the PO, so the tracker follows it from here to the goods receipt.{hint ? <span className="ml-1 text-amber">{hint}</span> : null}</div>}
         <div className="grid gap-3 md:grid-cols-3">
           <Field label="Lane"><Combobox ariaLabel="Lane" value={f.laneId} onChange={(v) => setF({ ...f, laneId: v })} options={lanes.map((l) => ({ value: l.id, label: `${city(l.fromLocId)} → ${city(l.toLocId)}`, keywords: `${l.fromLocId} ${l.toLocId}` }))} /></Field>
           <Field label="Vehicle type"><Combobox ariaLabel="Vehicle type" value={f.vehicleType} onChange={(v) => setF({ ...f, vehicleType: v })} options={vts.map((x) => ({ value: x.code, label: `${x.name} (${x.maxWeightKg} kg)`, keywords: x.code }))} /></Field>

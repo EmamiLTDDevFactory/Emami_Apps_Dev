@@ -76,12 +76,12 @@ const results = (j) => (j && j.d && (j.d.results || (Array.isArray(j.d) ? j.d : 
 const SET = { vendor: 'VendorSet', customer: 'CustomerSet', poso: 'PoSoCheckSet', invoice: 'FreightInvoiceSet', payment: 'PaymentStatusSet', outDelivery: 'OutDeliverySet', outShipment: 'OutShipmentSet', lane: 'LaneSet', tripInvoice: 'TripInvoiceSet', tripVehicle: 'TripVehicleSet', parallel: 'ParallelCheckSet', freightCond: 'FreightCondSet',
     // --- Distribution Planning feed (docs/DISTRIBUTION_PLANNING.md; ABAP sap/zcl_tms_dp.abap) ---
     dpMaterial: 'DpMaterialSet', dpStock: 'DpStockSet', dpLot: 'DpLotSet', dpSto: 'DpStoSet', dpOpenOrder: 'DpOpenOrderSet', dpSale: 'DpSaleSet', dpTransit: 'DpTransitSet',
-    plant: 'PlantSet', depot: 'DepotSet', txnSync: 'TxnSyncSet', stoCreate: 'StoCreateSet' };
+    plant: 'PlantSet', depot: 'DepotSet', txnSync: 'TxnSyncSet', stoCreate: 'StoCreateSet', poStep: 'PoStepSet' };
 
 const map = {
     vendor: (r) => ({ code: str(r.Lifnr), name: str(r.Name1), paymentTerms: str(r.Zterm) ? `Net ${parseInt(str(r.Zterm).replace(/\D/g, ''), 10) || 30}` : '', blocked: isX(r.Sperr) || isX(r.Loevm), email: str(r.Email).toLowerCase(), mobile: str(r.Mobile) }),
     // PlantSet (T001W + ADRC). state = SAP region code (e.g. WBL); the state NAME comes from the geo table in tmsPlants.js.
-    plant: (r) => ({ code: str(r.Werks).toUpperCase(), name: str(r.Name1), name2: str(r.Name2), street: str(r.Stras), pincode: str(r.Pstlz), city: str(r.Ort01), region: str(r.Regio), country: str(r.Land1), addressNo: str(r.Adrnr), calendar: str(r.Fabkl), timeZone: str(r.TimeZone), cityCode: str(r.CityCode) }),
+    plant: (r) => ({ code: str(r.Werks).toUpperCase(), name: str(r.Name1), name2: str(r.Name2), street: str(r.Stras), pincode: str(r.Pstlz), city: str(r.Ort01), region: str(r.Regio), country: str(r.Land1), addressNo: str(r.Adrnr), calendar: str(r.Fabkl), timeZone: str(r.TimeZone), cityCode: str(r.CityCode), email: str(r.Email).toLowerCase() }),
     customer: (r) => ({ code: str(r.Kunnr), name: str(r.Name1), zone: str(r.Zone) }),
     /** The app's invoice -> FreightInvoiceSet. ExtRef is the idempotency key: SAP returns the existing document for a repeat. */
     invoiceBody: (i) => ({ ExtRef: str(i.extRef), Lifnr: str(i.vendor), Amount: Number(i.amount).toFixed(2), Waers: 'INR', InvDate: toSapDate(i.invoiceDate), Werks: str(i.unit), Sin: str(i.sin), Miro: str(i.miro) }),
@@ -201,7 +201,16 @@ const service = {
     async createSto(o, caller) {
         if (!isConfigured()) throw new SapError('SAP is not connected, so no PO can be created or checked.', 503);
         const d = (((await request(caller, 'POST', SET.stoCreate, { Extref: String(o.ref).slice(0, 12), Supplier: o.supplier, Receiver: o.receiver, Items: JSON.stringify(o.items), TestRun: o.test ? 'X' : '', PoNumber: '', Existing: '', Ok: '', Message: '' })) || {}).d) || {};
-        return { ok: isX(d.Ok), poNumber: str(d.PoNumber), existing: isX(d.Existing), message: str(d.Message) };
+        return { ok: isX(d.Ok), poNumber: str(d.PoNumber), docType: str(d.DocType), existing: isX(d.Existing), message: str(d.Message) };
+    },
+    /** One SAP step of the PO process (POST PoStepSet, ZCL_TMS_PROC): step = OBD | SHIPMENT | BILLING | STATUS. test = SAP runs the whole BAPI and rolls it back. SAP's refusal is a SapError with SAP's text.
+        -> { ok, message, result } (result = the JSON SAP answered, numbers trimmed). */
+    async poStep({ step, ref, params, test }, caller) {
+        if (!isConfigured()) throw new SapError('SAP is not connected, so this step cannot be run.', 503);
+        const d = (((await request(caller, 'POST', SET.poStep, { Step: String(step), Extref: String(ref).slice(0, 30), Params: JSON.stringify(params || {}), TestRun: test ? 'X' : '', Result: '', Ok: '', Message: '' })) || {}).d) || {};
+        let result = {}; try { result = d.Result ? JSON.parse(d.Result) : {}; } catch { result = {}; }
+        const trim = (o) => { if (o && typeof o === 'object') for (const k of Object.keys(o)) o[k] = typeof o[k] === 'string' ? o[k].trim() : trim(o[k]) || o[k]; return o; };
+        return { ok: isX(d.Ok), message: str(d.Message).replace(/\s+(?=[.,])/g, '').trim(), result: trim(result) };
     },
     /** Parallel run with Instavans: invoices on either side in the last `days` days. */
     async parallelCheck(q, caller) {

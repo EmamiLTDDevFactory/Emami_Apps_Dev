@@ -233,9 +233,11 @@ function createService(store, depsForCaller) {
 }
 
 const depsFor = (caller) => ({
-    sap: { deliveries: (n) => sapSvc.deliveries(n, caller), shipment: (n) => sapSvc.shipment(n, caller), lanes: () => sapSvc.lanes(caller), tripInvoices: (q) => sapSvc.tripInvoices(q, caller), freightConditions: (q) => sapSvc.freightConditions(q, caller), writeTripVehicle: (v) => sapSvc.writeTripVehicle(v, caller), parallelCheck: (q) => sapSvc.parallelCheck(q, caller), vendors: () => sapSvc.vendors(caller), customers: () => sapSvc.customers(caller), checkPoSo: (q) => sapSvc.checkPoSo(q, caller), postFreightInvoice: (i) => sapSvc.postFreightInvoice(i, caller), paymentStatus: (d) => sapSvc.paymentStatus(d, caller) },
+    sap: { poStep: (o) => sapSvc.poStep(o, caller), deliveries: (n) => sapSvc.deliveries(n, caller), shipment: (n) => sapSvc.shipment(n, caller), lanes: () => sapSvc.lanes(caller), tripInvoices: (q) => sapSvc.tripInvoices(q, caller), freightConditions: (q) => sapSvc.freightConditions(q, caller), writeTripVehicle: (v) => sapSvc.writeTripVehicle(v, caller), parallelCheck: (q) => sapSvc.parallelCheck(q, caller), vendors: () => sapSvc.vendors(caller), customers: () => sapSvc.customers(caller), checkPoSo: (q) => sapSvc.checkPoSo(q, caller), postFreightInvoice: (i) => sapSvc.postFreightInvoice(i, caller), paymentStatus: (d) => sapSvc.paymentStatus(d, caller) },
     consent: integ.consent, eway: integ.eway, mail: integ.mail, ulip,
+    plans: { getPo: (planId, key) => plansRef.api.getPo(planId, key) },
 });
+let plansRef;      // set below, once the saved-plans module exists (deps are built per request)
 const pgs = pgStore();
 const service = createService(pgs, depsFor);
 
@@ -307,8 +309,11 @@ const planning = planningMod.create({
 // Saved plans and the STOs made from them (tmsPlans.js): one PO per supplying -> receiving plant pair, created in SAP only on request.
 const plans = plansMod.create({
     pool, sapSto: (o) => sapSvc.createSto(o, { email: '' }), mirror: (r) => sapSvc.mirrorWrite(r, { email: '' }),
+    readDb: () => pgs.withDb((db) => db, { write: false }), sendMail: (m) => integ.mail.send(m),
+    plantEmails: async (codes) => { const r = await sapSvc.plants({ codes }, { email: '' }); const out = {}; for (const x of r.rows || []) if (x.email) out[x.code] = x.email; return out; },
     getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po'] : [])) })),
 });
+plansRef = plans;
 router.use('/planning/plans', plans.router);
 router.use('/planning', planning.router);
 // Plants: SAP PlantSet merged with the server-side coordinate table (tms_plant_geo). GET = any TMS user, seed-geo / geo = Admin. See tmsPlants.js.

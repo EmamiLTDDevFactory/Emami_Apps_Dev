@@ -91,7 +91,7 @@ ENT = [
  dict(name='Plant', set='PlantSet', create=False, props=[
   ('Werks','werks',S,4,True,'c'),('Name1','name1',S,30,False,'c'),('Name2','name2',S,30,False,'c'),('Stras','stras',S,30,False,'c'),('Pstlz','pstlz',S,10,False,'c'),
   ('Ort01','ort01',S,25,False,'c'),('Regio','regio',S,3,False,'c'),('Land1','land1',S,3,False,'c'),('Adrnr','adrnr',S,10,False,'c'),('Fabkl','fabkl',S,2,False,'c'),
-  ('TimeZone','timezone',S,6,False,'c'),('CityCode','citycode',S,12,False,'c')]),
+  ('TimeZone','timezone',S,6,False,'c'),('CityCode','citycode',S,12,False,'c'),('Email','email',S,241,False,'c')]),
 
  # Depot -> mother godown -> region (custom table ZMGD_DEPOT). Read only; ~35 rows, so no filter needed (Werks optional). Logic = ZCL_TMS_DP=>GET_DEPOTS.
  dict(name='Depot', set='DepotSet', create=False, props=[
@@ -102,7 +102,12 @@ ENT = [
  # Stock transport order for a planned supplying -> receiving plant pair (ZCL_TMS_STO=>CREATE, BAPI_PO_CREATE1). TestRun = 'X' only checks. Extref (max 12) makes it idempotent (EKKO-IHREZ).
  dict(name='StoCreate', set='StoCreateSet', create=True, props=[
   ('Extref','extref',S,12,True,'c'),('Supplier','supplier',S,4,False,'c'),('Receiver','receiver',S,4,False,'c'),('Items','items',S,0,False,'string'),('TestRun','testrun',S,1,False,'c'),
-  ('PoNumber','ponumber',S,10,False,'c'),('Existing','existing',S,1,False,'c'),('Ok','ok',S,1,False,'c'),('Message','message',S,255,False,'c')]),
+  ('PoNumber','ponumber',S,10,False,'c'),('DocType','doctype',S,4,False,'c'),('Existing','existing',S,1,False,'c'),('Ok','ok',S,1,False,'c'),('Message','message',S,255,False,'c')]),
+ # One entry point for the SAP steps of a PO after it exists: OBD, SHIPMENT, BILLING and STATUS (goods receipt, shipment, invoice, costing, SES). ZCL_TMS_PROC=>RUN.
+ # Params / Result are JSON text. TestRun = 'X' runs the whole BAPI and rolls it back: SAP's own checks, nothing is kept.
+ dict(name='PoStep', set='PoStepSet', create=True, props=[
+  ('Step','step',S,12,True,'c'),('Extref','extref',S,30,True,'c'),('Params','params',S,0,False,'string'),('TestRun','testrun',S,1,False,'c'),
+  ('Result','result',S,0,False,'string'),('Ok','ok',S,1,False,'c'),('Message','message',S,255,False,'c')]),
 ]
 ASSOC = []
 ACT = []

@@ -789,6 +789,19 @@ test('lanes from SAP ZB00: mode-wise rates, offers follow the indent vehicle typ
     assert.ok(w.db.lanes.find((l) => l.id === 'LN-GAU-CCU').vendors.some((v) => v.rate === 50000 && v.source === undefined));
 });
 
+test('indent for a PO: poRef is stored, needs the PO number, only one live indent per PO, cancelled ones free it', async () => {
+    const w = outwardWorld(), d = depsOf(w);
+    await run(w, w.u.ho, laneCmd(), d);
+    const base = { type: 'createIndent', unitId: 'UN13', laneId: 'LN-GAU-CCU', vehicleType: 'CONT15MT', material: 'STO', requiredAt: iso(NOW + 30 * H), allocations: [{ carrierId: 'C001', cases: 10, vehicles: 1, qty: 5, requiredAt: iso(NOW + 30 * H) }] };
+    await rejects(run(w, w.u.ho, { ...base, poRef: { planId: 3, poKey: 'DP44>DP12' } }, d), 400, /created in SAP/);
+    await rejects(run(w, w.u.ho, { ...base, poRef: { planId: 'x', poKey: 'bad', poNumber: '5500123456' } }, d), 400, /not valid/);
+    const a = await run(w, w.u.ho, { ...base, poRef: { planId: 3, poKey: 'dp44>dp12', poNumber: '5500123456' } }, d);
+    assert.deepEqual(w.db.indents.find((i) => i.id === a.result.indentId).poRef, { planId: 3, poKey: 'DP44>DP12', poNumber: '5500123456' });
+    await rejects(run(w, w.u.ho, { ...base, poRef: { planId: 3, poKey: 'DP44>DP12', poNumber: '5500123456' } }, d), 409, /already exists for PO/);
+    await run(w, w.u.ho, { type: 'cancelIndent', id: a.result.indentId, reason: 'wrong lane' }, d);
+    await run(w, w.u.ho, { ...base, poRef: { planId: 3, poKey: 'DP44>DP12', poNumber: '5500123456' } }, d);       // freed again
+});
+
 test('e-way bill (ZEWAY_BILL_LOG) is mandatory: invoices go on the vehicle only with an active, unexpired bill; refresh picks up a later bill; indent trips cannot depart without one', async () => {
     const w = outwardWorld();
     const base = (no) => ({ no, delivery: '80001234', plant: 'UN13', date: '2026-11-26', customer: 'K1', customerName: 'Shop', cancelled: false, cases: 6.5, value: 22750, currency: 'INR', grossKg: 71.5, netKg: 65, ttSin: '', ttVehicle: '', instaSin: '', instaVehicle: '', message: '' });

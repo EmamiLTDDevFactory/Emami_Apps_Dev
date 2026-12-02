@@ -320,3 +320,45 @@ test('empty customer is tolerated end to end: import of an order without a custo
     for (const name of names) { const rows = reports.run(name, ctx, NOW); assert.ok(Array.isArray(rows), `${name} returned no rows array`); produced += rows.length; }   // none throws on an order / shipment with no customer
     assert.ok(produced > 0);
 });
+
+test('PO process steps: OBD splits the PO over the trucks, shipment and invoice follow the OBD, each step has a check mode, status is read back', async () => {
+    const w = world();
+    await run(w, w.u.ho, laneCmd());
+    const r = await run(w, w.u.ho, multiCmd({ poRef: { planId: 5, poKey: 'DP44>DP12', poNumber: '5500123456' }, allocations: [alloc('C001', { cases: 100, vehicles: 2, qty: 24 })] }));
+    await run(w, w.u.v1, { type: 'vendorSubmitItem', id: r.result.indentId, itemNo: 10, units: [unit(1), unit(2)] });
+    const [s1, s2] = w.db.shipments.map((s) => s.sin).sort();
+    const po = { key: 'DP44>DP12', status: 'Created', poNumber: '5500123456', items: [{ matnr: '400001798', desc: 'A', qty: 100 }, { matnr: '400001792', desc: 'B', qty: 51 }] };
+    const calls = []; let n = 0;
+    const deps = { plans: { getPo: async () => po },
+        sap: { deliveries: async (nos) => ({ simulated: false, rows: [{ no: nos[0], plant: 'DP44', shipTo: 'Jaipur', cartons: 10, weightKg: 100, volumeM3: 1 }] }),
+            async poStep(o) { calls.push(o); n++; if (o.step === 'OBD') return { ok: true, message: 'ok', result: { delivery: `8000${n}`, shipPoint: 'DP44' } }; if (o.step === 'SHIPMENT') return { ok: true, message: '', result: { shipment: `6000${n}`, route: 'ZAMJPR' } };
+                if (o.step === 'BILLING') return { ok: true, message: '', result: { billing: `9000${n}`, billingType: 'ZBST' } }; return { ok: true, message: '', result: { po: { ordered: 151, received: 151, receivedAll: true }, cost: { no: '55', entrySheet: '1000110319' }, billing: { no: '90001' } } }; } } };
+    const ship = (sin) => w.db.shipments.find((s) => s.sin === sin);
+    // check mode: SAP is asked, nothing is stored
+    const t = await run(w, w.u.depot, { type: 'createObd', sin: s1, test: true }, NOW, deps);
+    assert.equal(t.result.test, true); assert.deepEqual(t.result.items.map((i) => i.qty), [50, 25]); assert.equal(ship(s1).obd, undefined); assert.equal(calls[0].test, true);
+    // first truck takes an equal part, the last one what is left
+    const a = await run(w, w.u.depot, { type: 'createObd', sin: s1 }, NOW, deps);
+    assert.deepEqual(ship(s1).obd.items.map((i) => i.qty), [50, 25]); assert.equal(ship(s1).obd.number, a.result.delivery); assert.equal(ship(s1).deliveries[0].no, a.result.delivery);
+    const b = await run(w, w.u.depot, { type: 'createObd', sin: s2 }, NOW, deps);
+    assert.deepEqual(ship(s2).obd.items.map((i) => i.qty), [50, 26]);
+    assert.deepEqual(calls.filter((c) => c.step === 'OBD' && !c.test).map((c) => c.params.items.map((i) => i.item)), [['10', '20'], ['10', '20']]);
+    await rejects(run(w, w.u.depot, { type: 'createObd', sin: s1 }, NOW, deps), 409, /already exists/);
+    await rejects(run(w, w.u.v1, { type: 'createObd', sin: s1 }, NOW, deps), 403);
+    await rejects(run(w, w.u.depot, { type: 'createSapShipment', sin: s2 }, NOW, { ...deps, plans: { getPo: async () => ({ ...po, status: 'Pending' }) } }), 409, /not created in SAP yet/);
+    // shipment and invoice follow the OBD of that trip
+    const sh = await run(w, w.u.depot, { type: 'createSapShipment', sin: s1 }, NOW, deps);
+    assert.equal(ship(s1).eccShipmentNo, sh.result.shipment); assert.equal(calls.at(-1).params.deliveries[0], ship(s1).obd.number); assert.equal(calls.at(-1).params.carrier, 'C001');
+    await rejects(run(w, w.u.depot, { type: 'createSapShipment', sin: s1 }, NOW, deps), 409, /already exists/);
+    const bl = await run(w, w.u.depot, { type: 'createBilling', sin: s1 }, NOW, deps); assert.equal(ship(s1).billing.number, bl.result.billing);
+    // a trip without an OBD cannot get a shipment or an invoice
+    ship(s2).obd = undefined;
+    await rejects(run(w, w.u.depot, { type: 'createSapShipment', sin: s2 }, NOW, deps), 409, /Create the OBD first/);
+    await rejects(run(w, w.u.depot, { type: 'createBilling', sin: s2 }, NOW, deps), 409, /Create the OBD first/);
+    // status read back: goods receipt, cost and SES stored on the trip
+    const st = await run(w, w.u.depot, { type: 'refreshPoStatus', sin: s1 }, NOW, deps);
+    assert.equal(ship(s1).sapStatus.po.receivedAll, true); assert.equal(ship(s1).sapStatus.cost.entrySheet, '1000110319'); assert.ok(st.result.status.at);
+    // SAP's refusal is shown as it is
+    const bad = { ...deps, sap: { ...deps.sap, async poStep() { throw new Error('Item 00010: nothing due'); } } };
+    await rejects(run(w, w.u.depot, { type: 'createObd', sin: s2, test: true }, NOW, bad), 409, /nothing due/);
+});

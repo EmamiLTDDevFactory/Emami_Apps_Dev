@@ -80,3 +80,38 @@ test('sto: only the selected POs; delete allowed while nothing is created; a sec
     release(); const r = await first; assert.equal(r.created, 1); assert.equal(r.pos.find((p) => p.key === 'UN13>DP44').status, 'Pending');
     const t = await m.api.save({ who: 'planner' }, body); assert.deepEqual(await m.api.remove({ who: 'planner' }, t.id), { deleted: t.id });
 });
+
+test('created PO keeps SAP\'s document type; depots get a prepared (not sent) mail with the plants\' addresses; no address is reported', async () => {
+    const sent = [];
+    const m = mk(async (o) => ({ ok: true, poNumber: '5500123456', docType: o.supplier === 'UN13' ? 'ZST' : 'ZUB', message: 'created' }), { plantEmails: async () => ({ DP44: 'depotambala@x.in', DP12: 'depotjaipur@x.in' }), sendMail: async (x) => { sent.push(x); return { sent: true }; } });
+    const s = await m.api.save({ who: 'planner' }, { name: 'ab', lines: [L('400001798', 'DP44', 'DP12', 120, 3), L('400001792', 'DP29', 'DP10', 60, 3)] });
+    const r = await m.api.sto({ who: 'planner' }, s.id, {});
+    const a = r.pos.find((p) => p.from === 'DP44');
+    assert.equal(a.docType, 'ZUB'); assert.equal(a.poNumber, '5500123456');
+    assert.deepEqual(a.mail.map((x) => [x.role, x.to, x.sent, !!x.simulated]), [['Supplying depot', 'depotambala@x.in', false, true], ['Receiving depot', 'depotjaipur@x.in', false, true]]);
+    assert.equal(sent.length, 0);                                                                    // simulated until TMS_PO_MAIL=on
+    const b = r.pos.find((p) => p.from === 'DP29'); assert.match(b.mail[0].error, /No e-mail address for plant DP29/);
+    process.env.TMS_PO_MAIL = 'on';
+    try {
+        const m2 = mk(async () => ({ ok: true, poNumber: '5500123457', docType: 'ZST', message: 'created' }), { plantEmails: async () => ({ DP44: 'depotambala@x.in', DP12: 'depotjaipur@x.in' }), sendMail: async (x) => { sent.push(x); return { sent: true }; } });
+        const s2 = await m2.api.save({ who: 'planner' }, { lines: [L('400001798', 'DP44', 'DP12', 120, 3)] });
+        const r2 = await m2.api.sto({ who: 'planner' }, s2.id, {}); assert.deepEqual(r2.pos[0].mail.map((x) => x.sent), [true, true]);
+        assert.equal(sent.length, 2); assert.match(sent[0].text, /5500123457 \(ZST\)/); assert.match(sent[0].text, /400001798/); assert.match(sent[0].subject, /DP44 → DP12/);
+    } finally { delete process.env.TMS_PO_MAIL; }
+});
+
+test('tracker: each PO shows how far it is in the chain, from the PO to the goods receipt; the first open step is the active one', async () => {
+    const po = { key: 'DP44>DP12', from: 'DP44', to: 'DP12', status: 'Created', poNumber: '5500123456', docType: 'ZST', mail: [{ role: 'Supplying depot', to: 'a@x', sent: false, simulated: true }] };
+    const step = (t, k) => t.find((x) => x.key === k);
+    let t = P.trackerOf(po, 7, { indents: [], shipments: [], invoices: [] }, Date.parse('2026-12-02T00:00:00Z'));
+    assert.deepEqual(t.map((x) => x.state).slice(0, 4), ['done', 'done', 'active', 'todo']);
+    const db = { indents: [{ id: 'IND1', status: 'Allocated', poRef: { planId: 7, poKey: 'DP44>DP12', poNumber: '5500123456' }, items: [{ itemNo: 10, status: 'Submitted', vehicles: 2, units: [{}, {}], orderId: 'ORD1' }] }, { id: 'IND0', status: 'Cancelled', poRef: { planId: 7, poKey: 'DP44>DP12' }, items: [] }, { id: 'INDX', status: 'Open', poRef: { planId: 8, poKey: 'DP44>DP12' }, items: [] }],
+        shipments: [{ sin: 'S1', orderId: 'ORD1', status: 'Assigned', vehicleNo: 'HR1', invoices: [{ no: '9', ewbNo: '331', ewbStatus: 'A', ewbValid: '2099-01-01' }], deliveries: [{ no: '80001' }], eccShipmentNo: '600012' }, { sin: 'S2', orderId: 'ORD1', status: 'Assigned', vehicleNo: 'HR2', invoices: [], obd: { number: '80002' }, sapShipment: { number: '600013' } }], invoices: [] };
+    t = P.trackerOf(po, 7, db, Date.parse('2026-12-02T00:00:00Z'));
+    assert.equal(step(t, 'indent').state, 'done'); assert.match(step(t, 'indent').detail, /IND1/); assert.doesNotMatch(step(t, 'indent').detail, /IND0|INDX/);
+    assert.equal(step(t, 'truck').state, 'done'); assert.match(step(t, 'truck').detail, /2 of 2/);
+    assert.equal(step(t, 'obd').state, 'done'); assert.match(step(t, 'obd').detail, /80001/); assert.equal(step(t, 'shipment').state, 'done');
+    assert.equal(step(t, 'invoice').state, 'active'); assert.match(step(t, 'invoice').detail, /1 invoice\(s\) on the vehicle, 1 with an active e-way bill/);   // S2 has no invoice yet
+    assert.deepEqual(t.filter((x) => x.state === 'active').map((x) => x.key), ['invoice']);
+    assert.ok(t.slice(t.findIndex((x) => x.key === 'invoice') + 1).every((x) => x.state === 'todo'));
+});

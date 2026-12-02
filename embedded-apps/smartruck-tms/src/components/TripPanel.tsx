@@ -87,6 +87,38 @@ export default function TripPanel({ s }: { s: Shipment }) {
         </Card>
       )}
 
+      {staff && s.status !== 'Cancelled' && s.indentId && (() => {
+        const ind = (t.db.indents ?? []).find((x) => x.id === s.indentId);
+        if (!ind?.poRef) return null;
+        const sh = s.sapShipment?.number || s.eccShipmentNo, ss = s.sapStatus;
+        const step = (label: string, done: string | undefined, type: string, can: boolean, why: string) => (
+          <tr className="border-t border-border/60">
+            <td className="py-1.5 font-bold">{label}</td>
+            <td>{done ? <Pill tone="green">{done}</Pill> : <span className="hint">{can ? 'Ready' : why}</span>}</td>
+            <td className="text-right">{!done && <span className="inline-flex gap-1">
+              <Btn kind="btn-ghost" disabled={!can} onClick={async () => { setBusy(true); try { const r = await t.cmd<{ message?: string }>({ type, sin: s.sin, test: true }); if (r) t.toast(r.message || 'Check passed'); } finally { setBusy(false); } }}>Check in SAP</Btn>
+              <Btn disabled={!can} onClick={() => { if (confirm(`${label} in SAP now? This posts a real document.`)) void go({ type, sin: s.sin }, `${label}: done`); }}>Create</Btn></span>}</td>
+          </tr>);
+        return (
+          <Card title={`SAP steps for PO ${ind.poRef.poNumber}`} right={<Btn kind="btn-ghost" onClick={() => void go({ type: 'refreshPoStatus', sin: s.sin }, 'Status read from SAP')}>Refresh status</Btn>}>
+            <p className="hint mb-2">Step by step in SAP, linked to this trip. &quot;Check in SAP&quot; runs SAP&apos;s own checks and keeps nothing. Costing and the SES are made by SAP itself; refresh to see them.</p>
+            <table className="w-full text-sm"><tbody>
+              {step('OBD (outbound delivery)', s.obd?.number ? `OBD ${s.obd.number}` : (s.deliveries?.[0]?.no ? `Delivery ${s.deliveries[0].no}` : undefined), 'createObd', s.status === 'Assigned', 'After the truck is allocated')}
+              {step('Shipment', sh ? `Shipment ${sh}` : undefined, 'createSapShipment', !!(s.obd || s.deliveries?.length), 'Needs the OBD')}
+              {step('Invoice', s.billing?.number ? `Billing ${s.billing.number}` : undefined, 'createBilling', !!s.obd, 'Needs the OBD (after goods issue)')}
+            </tbody></table>
+            {s.obd && <div className="mt-2 text-xs text-inkSoft">On this truck: {s.obd.items.map((i) => `${i.matnr} × ${i.qty}`).join(', ')}</div>}
+            {ss && <div className="mt-2 rounded-lg bg-appBg p-2 text-xs">
+              <b>Read from SAP {fmtDT(ss.at)}:</b>{' '}
+              {ss.po ? `goods receipt ${ss.po.received} of ${ss.po.ordered} pcs${ss.po.receivedAll ? ' (complete)' : ''}` : ''}
+              {ss.delivery ? ` · delivery ${ss.delivery.goodsIssued ? `issued ${ss.delivery.goodsIssueDate}` : 'not issued yet'}` : ''}
+              {ss.billing ? ` · invoice ${ss.billing.no} ${ss.billing.type ?? ''} ${ss.billing.odn ?? ''}` : ''}
+              {ss.shipment ? ` · shipment ${ss.shipment.no} (${ss.shipment.route})` : ''}
+              {ss.cost ? ` · cost ${ss.cost.no}${ss.cost.entrySheet ? `, SES ${ss.cost.entrySheet}` : ', no SES yet'}` : ' · no shipment cost yet'}
+            </div>}
+          </Card>);
+      })()}
+
       {staff && s.status !== 'Cancelled' && s.vehicleNo && s.vehicleNo !== '—' && (
         <Card title="Invoices on this vehicle" right={s.sapVehicle ? <Pill tone={s.sapVehicle.ok ? (s.sapVehicle.simulated ? 'amber' : 'green') : 'red'}>{s.sapVehicle.ok ? (s.sapVehicle.simulated ? 'SAP simulated' : `In SAP · ${fmtDT(s.sapVehicle.at)}`) : 'Not in SAP yet'}</Pill> : null}>
           <p className="hint mb-2">Replaces the Instavans step (ZSMART_VEH). During the parallel run Trip Trail keeps its own SAP record; the Instavans vehicle is shown only to compare. <b>The e-way bill is mandatory</b>: it is read from SAP (ZEWAY_BILL_LOG) for each invoice, an invoice without an active e-way bill cannot be put on the vehicle, and the vehicle cannot depart without it.</p>

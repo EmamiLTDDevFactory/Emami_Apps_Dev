@@ -365,6 +365,18 @@ CLASS zcl_ztms_dpc IMPLEMENTATION.
       copy_data_to_ref( EXPORTING is_data = ls_tvo CHANGING cr_data = er_entity ).
       RETURN.
     ENDIF.
+    IF iv_entity_set_name = 'PoStepSet'.
+      " OBD / shipment / invoice from the STO, and a status read (ZCL_TMS_PROC). A refused or failed step answers with SAP's message.
+      DATA ls_ps TYPE zcl_tms_ty=>ts_postep.
+      io_data_provider->read_entry_data( IMPORTING es_data = ls_ps ).
+      DATA(ls_pso) = zcl_tms_proc=>run( ls_ps ).
+      IF ls_pso-ok <> 'X'.
+        ROLLBACK WORK.
+        busi( iv_text = CONV #( ls_pso-message ) ).
+      ENDIF.
+      copy_data_to_ref( EXPORTING is_data = ls_pso CHANGING cr_data = er_entity ).
+      RETURN.
+    ENDIF.
     IF iv_entity_set_name = 'StoCreateSet'.
       " Stock transport order for one supplying -> receiving plant pair (see ZCL_TMS_STO). A failed check or creation answers with the SAP message.
       DATA ls_st TYPE zcl_tms_ty=>ts_stocreate.

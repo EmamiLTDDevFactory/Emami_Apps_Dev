@@ -91,8 +91,15 @@ CLASS zcl_tms_dp IMPLEMENTATION.
       ORDER BY t~werks
       INTO TABLE @DATA(lt_p).
     LOOP AT lt_p INTO DATA(ls_p).
+      " the plant's company e-mail (ADR6 of its address, no person; the default one first)
+      DATA lv_mail TYPE ad_smtpadr.
+      CLEAR lv_mail.
+      SELECT SINGLE smtp_addr FROM adr6 WHERE addrnumber = @ls_p-adrnr AND persnumber = @space AND flgdefault = 'X' INTO @lv_mail.
+      IF sy-subrc <> 0.
+        SELECT SINGLE smtp_addr FROM adr6 WHERE addrnumber = @ls_p-adrnr AND persnumber = @space INTO @lv_mail.
+      ENDIF.
       APPEND VALUE #( werks = ls_p-werks name1 = ls_p-name1 name2 = ls_p-name2 stras = ls_p-stras pstlz = ls_p-pstlz ort01 = ls_p-ort01 regio = ls_p-regio
-                      land1 = ls_p-land1 adrnr = ls_p-adrnr fabkl = ls_p-fabkl timezone = ls_p-time_zone citycode = ls_p-city_code ) TO rt_plant.
+                      land1 = ls_p-land1 adrnr = ls_p-adrnr fabkl = ls_p-fabkl timezone = ls_p-time_zone citycode = ls_p-city_code email = lv_mail ) TO rt_plant.
     ENDLOOP.
   ENDMETHOD.
 

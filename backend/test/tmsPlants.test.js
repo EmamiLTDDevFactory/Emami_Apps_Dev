@@ -148,6 +148,6 @@ test('routes: GET /, POST /seed-geo, POST /geo answer with the documented shapes
 // ---------------------------------------------------------------- SAP client
 test('SAP client: map.plant and simulated plants()', async () => {
     assert.deepEqual(sap.map.plant({ Werks: 'dp15', Name1: 'EMAMI LIMITED', Pstlz: '711302', Ort01: 'Howrah', Regio: 'WBL', Land1: 'IN', Adrnr: '0000022462', Fabkl: 'KB', TimeZone: 'INDIA' }),
-        { code: 'DP15', name: 'EMAMI LIMITED', name2: '', street: '', pincode: '711302', city: 'Howrah', region: 'WBL', country: 'IN', addressNo: '0000022462', calendar: 'KB', timeZone: 'INDIA', cityCode: '' });
+        { code: 'DP15', name: 'EMAMI LIMITED', name2: '', street: '', pincode: '711302', city: 'Howrah', region: 'WBL', country: 'IN', addressNo: '0000022462', calendar: 'KB', timeZone: 'INDIA', cityCode: '', email: '' });
     assert.deepEqual(await sap.plants({}), { simulated: true, rows: [] });
 });

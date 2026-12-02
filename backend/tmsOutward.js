@@ -202,6 +202,14 @@ function build(k) {
             if (!db.vehicleTypes.some((v) => v.code === c.vehicleType)) fail('Unknown vehicle type.');
             const deliveries = (Array.isArray(c.deliveries) ? c.deliveries : []).map((d) => str(d, 12)).filter(Boolean).slice(0, 50);
             const shipping = str(c.shippingType, 2) ? { shippingType: str(c.shippingType, 2) } : {};
+            // the PO this indent serves (Distribution Planning: saved plan -> STO PO). Optional; keeps the whole chain PO -> indent -> truck -> OBD -> invoice -> POD traceable.
+            let poRef;
+            if (c.poRef) {
+                poRef = { planId: Number(c.poRef.planId), poKey: str(c.poRef.poKey, 12).toUpperCase(), poNumber: str(c.poRef.poNumber, 10) };
+                if (!Number.isInteger(poRef.planId) || poRef.planId < 1 || !/^[A-Z0-9]{2,4}>[A-Z0-9]{2,4}$/.test(poRef.poKey)) fail('The PO reference is not valid.');
+                if (!poRef.poNumber) fail('The PO must be created in SAP before an indent is raised for it.');
+                if (db.indents.some((x) => x.poRef && x.poRef.planId === poRef.planId && x.poRef.poKey === poRef.poKey && x.status !== 'Cancelled')) fail(`An indent already exists for PO ${poRef.poNumber}. Cancel it first to raise another one.`, 409);
+            }
 
             if (Array.isArray(c.allocations) && c.allocations.length) {
                 // ---- multi-transporter: one indent, one item per transporter, offered to all at once
@@ -216,7 +224,7 @@ function build(k) {
                 if (given(c.qty) && Math.abs(Number(c.qty) - total.qty) > EPS) fail(`Quantity (${c.qty}) does not match the transporter lines (${total.qty}).`);
                 const ind = {
                     id: `IND${++db.seq}`, unitId: c.unitId, laneId: lane.id, fromLocId: lane.fromLocId, toLocId: lane.toLocId, customerId, vehicleType: c.vehicleType, vehicles: total.vehicles, cases: total.cases, ...shipping,
-                    requiredAt: iso(Math.min(...rows.map((r) => r.at))), deliveries, material: str(c.material, 60), qty: total.qty, status: 'Open', offers: [], items: [], createdAt: iso(now), createdBy: u.name, remarks: [],
+                    requiredAt: iso(Math.min(...rows.map((r) => r.at))), deliveries, material: str(c.material, 60), qty: total.qty, status: 'Open', offers: [], items: [], createdAt: iso(now), createdBy: u.name, remarks: [], ...(poRef ? { poRef } : {}),
                 };
                 rows.forEach((r, i) => ind.items.push(makeItem(db, ind, lane, r, (i + 1) * 10, now)));
                 const mailRequests = mailRequestsFor(db, ind, ind.items, now);
