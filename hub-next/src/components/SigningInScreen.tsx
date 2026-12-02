@@ -6,7 +6,9 @@ import { colors, fonts, fontWeights } from '../theme/tokens';
 const STEPS = ['Verifying your Microsoft sign-in', 'Checking your access', 'Loading your apps', 'Almost there'];
 const REDIRECT_STEPS = ['Redirecting to Microsoft', 'Opening secure sign-in', 'Almost there'];
 
-type Mode = 'verify' | 'redirect' | 'boot';
+const SIGNOUT_STEPS = ['Ending your Microsoft session', 'Almost done'];
+
+type Mode = 'verify' | 'redirect' | 'boot' | 'signout';
 
 /**
  * Full-screen "signing you in" loader. Shown by the login page and, because Microsoft SSO / magic
@@ -14,7 +16,7 @@ type Mode = 'verify' | 'redirect' | 'boot';
  * token is verified and the persisted session is restored.
  */
 export default function SigningInScreen({ mode = 'verify' }: { mode?: Mode }) {
-  const steps = mode === 'redirect' ? REDIRECT_STEPS : STEPS;
+  const steps = mode === 'signout' ? SIGNOUT_STEPS : mode === 'redirect' ? REDIRECT_STEPS : STEPS;
   const [step, setStep] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setStep((i) => Math.min(i + 1, steps.length - 1)), 1400);
@@ -31,7 +33,7 @@ export default function SigningInScreen({ mode = 'verify' }: { mode?: Mode }) {
         <div style={{ width: '100%', maxWidth: 430, backgroundColor: colors.white, borderRadius: 32, padding: '44px 40px 40px', display: 'flex', flexDirection: 'column', alignItems: 'center', boxShadow: '0 30px 70px -12px rgba(79,63,214,0.22), 0 4px 14px rgba(21,17,41,0.05)' }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/emami-apps-logo.png" alt="Emami Apps" className="pulse" style={{ width: 200, height: 'auto', marginBottom: 20 }} />
-          <p style={{ fontFamily: fonts.sansBold, fontWeight: fontWeights.sansBold, fontSize: 28, color: colors.ink, margin: 0 }}>{mode === 'boot' ? 'Loading Emami Apps…' : 'Signing you in…'}</p>
+          <p style={{ fontFamily: fonts.sansBold, fontWeight: fontWeights.sansBold, fontSize: 28, color: colors.ink, margin: 0 }}>{mode === 'boot' ? 'Loading Emami Apps…' : mode === 'signout' ? 'Signing you out…' : 'Signing you in…'}</p>
           <p style={{ fontFamily: fonts.sansRegular, fontSize: 15, color: colors.inkSoft, marginTop: 8, marginBottom: 30, textAlign: 'center', minHeight: 22 }}>{mode === 'boot' ? '' : `${steps[step]}…`}</p>
           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 22 }}>
             <div className="orbit" />
