@@ -104,6 +104,9 @@ function requireAdmin(req, res, next) {
 // ---------------------------------------------------------------- input
 
 class BadInput extends Error { constructor(m) { super(m); this.status = 400; } }
+/** Database ids are Postgres integers: a larger number never reaches the database (it would fail there with a 500). */
+const MAX_ID = 2147483647;
+const okFy = (n) => Number.isInteger(n) && n >= 2000 && n <= 2099;
 const KEY_RE = /^[A-Za-z0-9 _\-/&.()]{1,30}$/;
 const GROUP_RE = /^[A-Za-z0-9 _\-/&.()]{1,60}$/;
 const MAX_KEYS = 5000;
@@ -432,6 +435,7 @@ function warmDetail(p) {
 
 // Order: headers on every answer -> flood ceiling per IP -> session + Manage Access -> per-user limits (see guard.js).
 router.use(G.securityHeaders);
+router.use(G.methodAllowList);
 router.use(G.ipLimit);
 router.use(requireUser);
 router.use(G.inFlight);
@@ -465,7 +469,11 @@ const meta = (p, extra = {}) => ({
     companies: p.companies, exclusionsOn: p.exclusions, fetchedAt: new Date().toISOString(), ...extra,
 });
 
-router.get('/health', handle('health', async () => ({ ok: true, source: source(), budget: envBudgetSource(), system: source() === 'sap' ? sap.systemLabel() : 'Mock data', sapReads: G.sapStats(), monthFields: { ...months }, detailSelect: !!detailSelect(), reads: { ...readStats } })));
+// Read counters and SAP switches are for admins only (operational detail an ordinary user does not need).
+router.get('/health', handle('health', async (req) => ({
+    ok: true, source: source(), budget: envBudgetSource(), system: source() === 'sap' ? sap.systemLabel() : 'Mock data',
+    ...(req.role === 'Admin' ? { sapReads: G.sapStats(), monthFields: { ...months }, detailSelect: !!detailSelect(), reads: { ...readStats } } : {}),
+})));
 router.get('/me', handle('me', async (req) => ({ email: req.email, role: req.role, admin: req.role === 'Admin' })));
 router.get('/config', handle('config', async () => ({ config: { ...publicConfig(await mappingNow()), dimensions: Object.entries(R.DIMENSIONS).map(([id, d]) => ({ id, label: d.label, level: d.level })) } })));
 
@@ -676,7 +684,7 @@ router.post('/exclusions', requireAdmin, handle('rule-create', async (req) => {
 
 router.put('/exclusions/:id', requireAdmin, handle('rule-update', async (req) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id < 1) throw new BadInput('Bad rule id.');
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ID) throw new BadInput('Bad rule id.');
     const v = R.validateRule(req.body);
     if (v.error) throw new BadInput(v.error);
     const before = (await rulesNow()).find((r) => r.id === id);
@@ -688,7 +696,7 @@ router.put('/exclusions/:id', requireAdmin, handle('rule-update', async (req) =>
 
 router.delete('/exclusions/:id', requireAdmin, handle('rule-delete', async (req) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id < 1) throw new BadInput('Bad rule id.');
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ID) throw new BadInput('Bad rule id.');
     const rule = await store().rules.remove(id);
     if (!rule) { const e = new Error('Rule not found.'); e.status = 404; throw e; }
     await audit(req, 'exclusion.delete', { rule });
@@ -711,7 +719,7 @@ router.post('/exclusions/bulk', requireAdmin, handle('rule-bulk', async (req) =>
 
 router.get('/budget', requireAdmin, handle('budget', async (req) => {
     const fy = Number(req.query.fy);
-    if (!Number.isInteger(fy)) throw new BadInput('Fiscal year must be a year like 2026.');
+    if (!okFy(fy)) throw new BadInput('Fiscal year must be a year like 2026.');
     const [active, versions] = await Promise.all([store().budget.active(fy), store().budget.versions(fy)]);
     const byHeader = (lines) => { const o = {}; for (const l of lines) o[l.headerGroup] = r2((o[l.headerGroup] || 0) + l.annual); return o; };
     return {
@@ -756,14 +764,14 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
     const mapping = await mappingNow();
     // Reporting keys known in SAP for the year (period 12 = every row that has postings in the year so far or last year).
     const known = new Map();
-    if (Number.isInteger(fy)) {
+    if (okFy(fy)) {
         for (const r of await rawSummary({ fy: String(fy), period: 12 }).catch(() => [])) {
             if (!known.has(r.ReportingKey)) known.set(r.ReportingKey, { key: r.ReportingKey, companyCode: r.CompanyCode });
             if (!known.has(r.ReportingKey.toUpperCase())) known.set(r.ReportingKey.toUpperCase(), { key: r.ReportingKey, companyCode: r.CompanyCode });
         }
     }
     const v = validateUpload(b, known, mapping);
-    const active = Number.isInteger(fy) ? await store().budget.active(fy) : {};
+    const active = okFy(fy) ? await store().budget.active(fy) : {};
     const kind = String(b.kind || '').toUpperCase();
     const prev = active[kind];
     const previous = prev ? { version: prev.version.version, total: prev.version.total, byHeader: prev.lines.reduce((o, l) => { o[l.headerGroup] = r2((o[l.headerGroup] || 0) + l.annual); return o; }, {}) } : null;
@@ -777,13 +785,13 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
 
 router.get('/budget/versions/:id/lines', requireAdmin, handle('budget-lines', async (req) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id < 1) throw new BadInput('Bad version id.');
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ID) throw new BadInput('Bad version id.');
     return { lines: await store().budget.lines(id) };
 }));
 
 router.post('/budget/versions/:id/activate', requireAdmin, handle('budget-activate', async (req) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id < 1) throw new BadInput('Bad version id.');
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ID) throw new BadInput('Bad version id.');
     const v = await store().budget.activate(id);
     if (!v) { const e = new Error('Version not found.'); e.status = 404; throw e; }
     await audit(req, 'budget.activate', { id, fy: v.fy, kind: v.kind, version: v.version });
@@ -792,7 +800,7 @@ router.post('/budget/versions/:id/activate', requireAdmin, handle('budget-activa
 
 router.post('/budget/deactivate', requireAdmin, handle('budget-deactivate', async (req) => {
     const fy = Number(req.body?.fy); const kind = String(req.body?.kind || '').toUpperCase();
-    if (!Number.isInteger(fy) || (kind !== 'OB' && kind !== 'RB')) throw new BadInput('Give fy and kind OB or RB.');
+    if (!okFy(fy) || (kind !== 'OB' && kind !== 'RB')) throw new BadInput('Give fy and kind OB or RB.');
     const versions = await store().budget.deactivate(fy, kind);
     await audit(req, 'budget.deactivate', { fy, kind, versions: versions.map((v) => v.version) });
     return { versions };
@@ -832,6 +840,7 @@ router.put('/settings/mapping', requireAdmin, handle('mapping-save', async (req)
 router.get('/audit', requireAdmin, handle('audit', async () => ({ entries: await store().audit.list(300) })));
 
 router.use((req, res) => res.status(404).json({ success: false, error: 'Not found.' }));
+router.use(G.errorHandler);
 
 module.exports = router;
 module.exports._test = { params, enrich, totalBy, source, reportRows, selectionSummary, selectionDetail, forgetMonthFields: () => { for (const k of Object.keys(months)) delete months[k]; selectFailedAt = 0; }, clearCache: () => cache.clear() };

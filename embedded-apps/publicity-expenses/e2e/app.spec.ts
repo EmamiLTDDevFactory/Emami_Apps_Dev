@@ -39,6 +39,25 @@ test('every screen loads without errors and the page never scrolls sideways', as
   expect(errors).toEqual([]);
 });
 
+test('VAPT: the pages call no third party (font bundled), and the production build carries the CSP without blocking anything', async ({ page }) => {
+  const outside: string[] = [];
+  const violations: string[] = [];
+  page.on('request', (r) => { const u = r.url(); if (!/^(data|blob):/.test(u) && !['localhost', '127.0.0.1'].includes(new URL(u).hostname)) outside.push(u); });
+  page.on('console', (m) => { if (/Content.Security.Policy|Refused to/i.test(m.text())) violations.push(m.text()); });
+  await signIn(page);
+  for (const view of ['overview', 'report', 'settings']) await open(page, view, false, view);
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content', { timeout: 2_000 }).catch(() => null);
+  if (process.env.E2E_PROD === '1') {
+    expect(csp, 'CSP meta in the production build').toContain("object-src 'none'");
+    expect(csp).toContain('connect-src');
+    expect(csp).not.toContain('googleapis');
+  }
+  const font = await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('600 14px Inter'); });
+  expect(font, 'Inter is loaded from the app').toBe(true);
+  expect(outside).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
 test('MIS report: G/L columns open, a figure drills down and the drill-down adds up to it', async ({ page }, info) => {
   // Every G/L column at once (~40k cells) paints in ~2 s in the page, but Playwright's own checks on that DOM take minutes
   // on a busy PC, so the test opens the G/L columns of one header group (same code path) and "All" only on desktop.
@@ -162,10 +181,15 @@ test('drill-down: header row stays on top while scrolling, arrow keys scroll, Ex
   expect(shown).toBeLessThan(all);
   await page.evaluate(() => {
     const w = window as unknown as { __file?: { name: string; b64: string } };
+    // The Blob is taken where the page creates its URL (a fetch of the blob: URL would be refused by the production CSP).
+    const blobs = new Map<string, Blob>();
+    const create = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (b: Blob | MediaSource) => { const u = create(b); if (b instanceof Blob) blobs.set(u, b); return u; };
     HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) {
-      if (!this.download || !this.href.startsWith('blob:')) return;
+      const blob = blobs.get(this.href);
+      if (!this.download || !blob) return;
       const name = this.download;
-      fetch(this.href).then((r) => r.arrayBuffer()).then((buf) => {
+      blob.arrayBuffer().then((buf) => {
         let t = ''; new Uint8Array(buf).forEach((b) => { t += String.fromCharCode(b); });
         w.__file = { name, b64: btoa(t) };
       });

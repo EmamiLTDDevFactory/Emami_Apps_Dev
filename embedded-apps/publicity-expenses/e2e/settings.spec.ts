@@ -85,10 +85,15 @@ test('budget upload: template -> fill -> check -> save as a version -> report us
   // Edge with a TargetClosedError at teardown (2026-11-23), although the file itself is fine.
   await page.evaluate(() => {
     const w = window as unknown as { __file?: { name: string; b64: string } };
+    // The Blob is taken where the page creates its URL (a fetch of the blob: URL would be refused by the production CSP).
+    const blobs = new Map<string, Blob>();
+    const create = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (b: Blob | MediaSource) => { const u = create(b); if (b instanceof Blob) blobs.set(u, b); return u; };
     HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) {
-      if (!this.download || !this.href.startsWith('blob:')) return;
+      const blob = blobs.get(this.href);
+      if (!this.download || !blob) return;
       const name = this.download;
-      fetch(this.href).then((r) => r.arrayBuffer()).then((buf) => {
+      blob.arrayBuffer().then((buf) => {
         let s = ''; new Uint8Array(buf).forEach((b) => { s += String.fromCharCode(b); });
         w.__file = { name, b64: btoa(s) };
       });

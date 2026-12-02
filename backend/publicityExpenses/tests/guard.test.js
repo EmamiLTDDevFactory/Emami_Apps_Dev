@@ -21,7 +21,8 @@ const { resetMemoryStore } = require('../store');
 const router = require('..');
 
 const token = (email) => jwt.sign({ email }, process.env.HUB_AUTH_JWT_SECRET);
-const stub = async (sql, args) => (sql.includes('authorized_user_apps') ? { rows: args[0] === 'a@emamigroup.com' ? [{ role: 'Admin' }] : [] } : { rows: [{ is_active: true }] });
+const ROLES = { 'a@emamigroup.com': 'Admin', 'u@emamigroup.com': 'User' };
+const stub = async (sql, args) => (sql.includes('authorized_user_apps') ? { rows: ROLES[args[0]] ? [{ role: ROLES[args[0]] }] : [] } : { rows: [{ is_active: true }] });
 
 /** Server with the router; get() returns status, headers and the raw (still compressed) body - no fetch decoding. */
 async function withServer(fn) {
@@ -65,6 +66,75 @@ test('security headers on every answer (also 401 and 404), no X-Powered-By', () 
         assert.equal(r.headers['x-powered-by'], undefined);
     }
 }));
+
+// ---------------------------------------------------------------- VAPT (2026-12-02), see embedded-apps/publicity-expenses/VAPT.md
+
+test('VAPT: no-cache + same-site resource headers; TRACE and other methods -> 405 JSON (also without a session)', () => withServer(async (req) => {
+    const ok = await req('GET', '/me');
+    assert.equal(ok.headers.pragma, 'no-cache');
+    assert.equal(ok.headers['cross-origin-resource-policy'], 'same-site');
+    for (const [method, auth] of [['TRACE', true], ['TRACE', false], ['PATCH', true], ['PROPFIND', true]]) {
+        const r = await req(method, '/me', { auth });
+        assert.equal(r.status, 405, `${method} auth=${auth}`);
+        assert.equal(r.body.error, 'Method not allowed.');
+        assert.match(r.headers.allow, /GET/);
+        assert.equal(r.headers['x-content-type-options'], 'nosniff');
+    }
+}));
+
+test('VAPT: ids above the integer range and odd fiscal years are refused with 400 before the database', () => withServer(async (req) => {
+    for (const [method, path, body] of [
+        ['PUT', '/exclusions/99999999999', { dimension: 'GL', values: ['1'], reason: 'x', fromFy: 2026, fromPeriod: 1 }],
+        ['DELETE', '/exclusions/2147483648'],
+        ['GET', '/budget/versions/1e12/lines'],
+        ['POST', '/budget/versions/9999999999/activate'],
+        ['GET', '/budget?fy=99999'],
+        ['GET', '/budget?fy=1e3'],
+        ['POST', '/budget/deactivate', { fy: 12026, kind: 'OB' }],
+        ['GET', '/summary?fy=1e400&periods=1'],
+        ['GET', '/summary?fy=2026&periods=1&companies=1000%27--'],
+    ]) {
+        const r = await req(method, path, { body });
+        assert.equal(r.status, 400, `${method} ${path}`);
+        assert.equal(r.body.success, false);
+    }
+}));
+
+test('VAPT: read counters and SAP switches in /health only for admins', () => withServer(async (req) => {
+    const admin = await req('GET', '/health');
+    assert.equal(admin.status, 200);
+    assert.ok(admin.body.sapReads && 'monthFields' in admin.body && 'reads' in admin.body);
+    const user = await req('GET', '/health', { headers: { Authorization: `Bearer ${token('u@emamigroup.com')}` }, auth: false });
+    assert.equal(user.status, 200);
+    assert.equal(user.body.ok, true);
+    for (const k of ['sapReads', 'monthFields', 'detailSelect', 'reads']) assert.equal(k in user.body, false, k);
+    const userAdminRoute = await req('GET', '/audit', { headers: { Authorization: `Bearer ${token('u@emamigroup.com')}` }, auth: false });
+    assert.equal(userAdminRoute.status, 403);
+    const none = await req('GET', '/health', { headers: { Authorization: `Bearer ${token('x@emamigroup.com')}` }, auth: false });
+    assert.equal(none.status, 403);
+    const forged = await req('GET', '/health', { headers: { Authorization: `Bearer ${jwt.sign({ email: 'a@emamigroup.com' }, 'not-the-secret')}` }, auth: false });
+    assert.equal(forged.status, 401);
+    const purpose = await req('GET', '/health', { headers: { Authorization: `Bearer ${jwt.sign({ email: 'a@emamigroup.com', purpose: 'reset' }, process.env.HUB_AUTH_JWT_SECRET)}` }, auth: false });
+    assert.equal(purpose.status, 401);
+}));
+
+test('VAPT: an uncaught error answers short JSON (no stack, no paths), status kept', async () => {
+    const app = express();
+    app.use('/boom', (req, res, next) => next(Object.assign(new Error('ENOENT /home/emamiadmin/secret.js at line 3'), { status: 400 })), G.errorHandler);
+    app.use('/crash', () => { throw new Error('TypeError at /srv/index.js:10'); }, G.errorHandler);
+    const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, () => resolve(s)); });
+    const realErr = console.error; console.error = () => {};
+    try {
+        for (const [path, status, error] of [['/boom', 400, 'Bad request.'], ['/crash', 500, 'Internal server error.']]) {
+            const r = await fetch(`http://127.0.0.1:${server.address().port}${path}`);
+            const text = await r.text();
+            assert.equal(r.status, status);
+            assert.match(r.headers.get('content-type'), /application\/json/);
+            assert.deepEqual(JSON.parse(text), { success: false, error });
+            assert.doesNotMatch(text, /home|srv|at line|TypeError/);
+        }
+    } finally { console.error = realErr; server.close(); }
+});
 
 test('JSON goes out compressed (brotli or gzip, as accepted), plain when not accepted; technical fields stay on the server', () => withServer(async (req) => {
     const path = '/summary?fy=2026&periods=7&companies=1000';

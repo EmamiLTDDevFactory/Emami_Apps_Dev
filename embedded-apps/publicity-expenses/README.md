@@ -100,9 +100,13 @@ All inside this app's router; the shared `server.js` is not changed. Limits are 
 - **Access**: hub session (JWT HS256) + Manage Access grant on every route; settings routes need role Admin; every
   change is in the audit log. Input is validated (fiscal year, periods, company codes, reporting keys, G/L, header
   groups, sizes); SQL is parameterised; SAP is read only (GET), its URLs and sign-in never reach the browser.
-- **Headers** on every answer (also 401 / 403 / 404 / 429): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+- **VAPT** (2026-12-02): see [VAPT.md](VAPT.md) for findings P1-P8, the OWASP Top 10 mapping and the items left to the
+  hub / server owners. In short: a `<meta>` CSP in production builds; Inter bundled (no third-party requests); methods
+  other than GET / HEAD / POST / PUT / DELETE / OPTIONS get 405; an uncaught error gets short JSON; ids are capped at
+  the integer range and fiscal years at 2000-2099; `/health` read counters are admin-only; `npm audit` reports 0.
+- **Headers** on every answer (also 401 / 403 / 404 / 405 / 429): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`,
-  `Cache-Control: no-store`; `X-Powered-By` removed.
+  `Cache-Control: no-store`, `Pragma: no-cache`, `Cross-Origin-Resource-Policy: same-site`; `X-Powered-By` removed.
 - **Rate limits** (429 + `Retry-After`; env `PUBEXP_RATE_*`): per client IP before the session check 3,000/min (an
   office behind one address shares it); per user 300 requests/min, 90 drill-downs/min, 60 changes/min, 30 Refresh
   reads per 5 min, at most 8 requests at the same time.
@@ -130,6 +134,10 @@ All inside this app's router; the shared `server.js` is not changed. Limits are 
   from the run-rate, phased straight-line. `PUBEXP_BUDGET_SOURCE=sap` switches to the CDS values; nothing changes in the app.
 - **A&P as % of net sales**: not shown (expenses only for now).
 - Fiscal year April–March: FY 2026 = FY'27, period 7 = Oct'26.
+- **Product grouping lives in SAP** (AMDP `ZCL_ATLBTL_EXPENSE_AMDP`, spec folder `07_CHANGE_2026-11-26_STEPS.md`); the
+  app shows `ProductGroup` / `ReportingKey` / `MappingRule` as SAP sends them. Change E (2026-12-02): MKTG_ (R06: 1000,
+  EH*, type H) and PROV-MKTG_ (R07: 1000, EMUM, type H) cost centres are "Misc - HO non Brand" (`NB-HO`) instead of a
+  KOSTL lookup in the product hierarchy. The mock data uses the same rule codes.
 
 ## Configuration (server `.env`, see `backend/.env.example`)
 
