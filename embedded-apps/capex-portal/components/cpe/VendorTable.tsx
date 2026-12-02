@@ -7,9 +7,17 @@ import { RankChip } from './Bits';
 import type { DraftVendor } from './logic';
 
 let vendorCache: Promise<Vend[]> | null = null;
-/** All vendors, fetched at most once; a failed load is not cached so the next keystroke retries. */
+/** All vendors, fetched at most once per page load; a failed OR suspiciously-empty load is not
+ * cached (VendSet is always tens of thousands of real rows - a 0-row "success" means something
+ * upstream broke mid-response, not that the vendor master is actually empty), so the next search
+ * keystroke retries instead of being stuck on a stale empty result for the rest of this page's life. */
 function loadVendors(): Promise<Vend[]> {
-  if (!vendorCache) vendorCache = list<Vend>('VendSet').then((r) => r.rows).catch((e) => { vendorCache = null; throw e; });
+  if (!vendorCache) {
+    vendorCache = list<Vend>('VendSet').then((r) => {
+      if (!r.rows.length) { vendorCache = null; throw new Error('Vendor list came back empty.'); }
+      return r.rows;
+    }).catch((e) => { vendorCache = null; throw e; });
+  }
   return vendorCache;
 }
 
