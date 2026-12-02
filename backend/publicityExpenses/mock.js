@@ -153,9 +153,10 @@ function summary(fy, period, where) {
     })).filter((r) => matches(r, where));
 }
 
-const RULES_HO = [['R03', 'KOSTL'], ['R05', 'ZZBRND_IMD'], ['R06', 'KOSTL']];
-const RULES_UN = [['R01', 'KOSTL'], ['R02', 'ZZUNIQUE_KEY_IMD']];
-const NB_RULE = { 'Misc - Unit non Brand': 'R10', 'Misc - HO non Brand': 'R09', 'IBD non Brand': 'R08', 'Not covered by mapping logic': 'R99', 'Brand - hierarchy not found': 'R07' };
+// Rule codes as the AMDP sets them (R06 / R07 = MKTG_ / PROV-MKTG_ cost centres are "Misc - HO non Brand" since 2026-12-02).
+const RULES_HO = [['R03', 'KOSTL'], ['R09', 'ZZBRND_IMD'], ['R10', 'ZZUNIQUE_KEY_IMD']];
+const RULES_UN = [['R01', 'KOSTL'], ['R01', 'KOSTL']];
+const NB_RULE = { 'Misc - Unit non Brand': 'R02', 'Misc - HO non Brand': 'R11', 'IBD non Brand': 'R08', 'Not covered by mapping logic': 'R99', 'Brand - hierarchy not found': 'R03' };
 const SIZES = ['25 G', '50 G', '100 G', '50 ML', '100 ML', '200 ML', '400 ML'];
 
 /** Derived number of a reporting row (3 digits) and the 9-character SKU group key of its brand rows. */
@@ -215,14 +216,14 @@ function detail(fy, period, where, { expand = false } = {}) {
             pyM.forEach((v, m) => { leftPy[m] = round2(leftPy[m] - v); });
             const part = amounts({ cy: cyM, py: pyM }, p);
             delete part.Currency;
-            const [rule, lookup] = l.row._brand ? (l.site === 'HO' ? RULES_HO : RULES_UN)[Math.floor(r() * (l.site === 'HO' ? 3 : 2))] : [NB_RULE[l.row.ProductGroup] || 'R99', 'KOSTL'];
+            const [rule, lookup] = l.row._brand ? (l.site === 'HO' ? RULES_HO : RULES_UN)[Math.floor(r() * (l.site === 'HO' ? 3 : 2))] : [NB_RULE[l.row.ProductGroup] || 'R99', l.row.ProductGroup === 'Brand - hierarchy not found' ? 'KOSTL' : ''];
             const cc = (l.site === 'HO' ? `${em ? 'EI' : 'EH'}${num}${k ? k : ''}` : `${em ? 'EU' : 'UN'}${pad(1 + Math.floor(r() * 6), 2)}${num}`);
             const row = {
                 ...base, ProfitCenter: l.site === 'HO' ? `${em ? 'EIHO' : 'EMHO'}${pad(1 + (k % 3), 2)}` : `${em ? 'EIUN' : 'EMUN'}${pad(1 + Math.floor(r() * 6), 2)}`,
                 CostCenter: cc, CostCenterType: l.row._brand ? 'B' : (r() < 0.5 ? 'M' : 'S'), ControllingArea: '1000', ChartOfAccounts: 'EMLC',
                 GLAccountName: l.gl.name, CostCenterName: l.row._brand ? `${l.row.Product.slice(0, 28)} - ${l.site}` : `${l.row.ProductGroup.slice(0, 28)}`,
                 CostCenterCompanyCode: l.company, CostCenterProfitCenter: '', FSVVersion: 'ZATL', FSVItem: `ATLBTL${pad(l.gl.headerSeq, 2)}`,
-                ReportHeader: l.gl.header, ReportHeaderSequence: l.gl.headerSeq, MappingRule: rule, LookupField: lookup, DerivedCostCenterNo: num,
+                ReportHeader: l.gl.header, ReportHeaderSequence: l.gl.headerSeq, MappingRule: rule, LookupField: lookup, DerivedCostCenterNo: lookup ? num : '',
                 ProductHierarchy: l.row._brand ? `0${pad(Number(l.row.T1), 2)}${pad(Number(l.row.T3), 3)}${num}0` : '', SalesBrand: l.row._brand ? l.row.ProductType : '',
                 SkuGroupKey: skuKeyOf(l.row),
                 ...a, ...part,

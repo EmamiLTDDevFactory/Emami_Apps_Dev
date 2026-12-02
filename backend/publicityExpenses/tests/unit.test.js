@@ -169,3 +169,18 @@ test('routes: 401 without a session, 403 without a grant, data with a grant, 400
         db.pool.query = realQuery;
     }
 });
+
+test('mock mapping rules follow the AMDP: non-brand groups have no hierarchy lookup; MKTG_ / PROV-MKTG_ rules (R06 / R07) are "Misc - HO non Brand"', () => {
+    const rows = mock.detail('2026', 8, {});
+    const HO_NB = ['R06', 'R07', 'R11', 'R12'];
+    for (const r of rows) {
+        if (['Misc - HO non Brand', 'Misc - Unit non Brand', 'IBD non Brand', 'Not covered by mapping logic'].includes(r.ProductGroup)) {
+            assert.equal(r.LookupField, '', `${r.ProductGroup} line looks up ${r.LookupField}`);
+            assert.equal(r.DerivedCostCenterNo, '');
+        }
+        if (HO_NB.includes(r.MappingRule)) assert.equal(r.ProductGroup, 'Misc - HO non Brand');
+        if (r.ProductGroup === 'Misc - HO non Brand') assert.ok(HO_NB.includes(r.MappingRule), r.MappingRule);
+        if (r.LookupField) assert.ok(!HO_NB.includes(r.MappingRule), `${r.MappingRule} must not look up a hierarchy`);
+    }
+    assert.ok(rows.some((r) => r.ProductGroup === 'Misc - HO non Brand'), 'mock has Misc - HO non Brand lines');
+});
