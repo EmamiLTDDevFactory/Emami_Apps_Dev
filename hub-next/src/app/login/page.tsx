@@ -126,7 +126,7 @@ export default function LoginPage() {
 
   const signInWithMicrosoft = () => {
     setRedirecting(true); // show the loader straight away instead of leaving the form up while the browser leaves
-    window.location.href = getMicrosoftSignInUrl();
+    window.location.href = getMicrosoftSignInUrl(trimmedEmail);
   };
 
   const signInWithEmail = async () => {
