@@ -71,7 +71,10 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
         SELECT mbrsh AS item_key, mbbez AS item_text FROM t137t WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
       WHEN 'WERKS'.
-        SELECT werks AS item_key, name1 AS item_text FROM t001w ORDER BY werks INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        "only the plants of the material master process: 3P*, UN*, HD*, UL*, UB*
+        SELECT werks AS item_key, name1 AS item_text FROM t001w
+          WHERE werks LIKE '3P%' OR werks LIKE 'UN%' OR werks LIKE 'HD%' OR werks LIKE 'UL%' OR werks LIKE 'UB%'
+          ORDER BY werks INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
       WHEN 'LGORT'.
         DATA(lv_werks) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).

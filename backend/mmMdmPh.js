@@ -434,6 +434,18 @@ router.put('/maint/div-vertical', handle('maint-div-vertical-set', async (req) =
     await sapPost(req.caller, crsFnPath('SaveDivVert', { Division: division, Verticals: list.join(',') }));
     return { division, verticals: list };
 }));
+const mapVs = (r) => ({ vertical: r.Vertical, salesOrg: r.SalesOrg, changedBy: r.ChangedBy, changedAt: r.ChangedOn || null });
+router.get('/maint/vert-sorg', handle('maint-vert-sorg', async (req) => ({ rows: (await sapGet(req.caller, 'VertSorgSet', [], 3000)).map(mapVs) })));
+router.put('/maint/vert-sorg', handle('maint-vert-sorg-set', async (req) => {
+    maintAdmin(req);
+    const b = req.body || {};
+    const vertical = String(b.vertical || '').trim().toUpperCase();
+    const list = [...new Set((Array.isArray(b.salesOrgs) ? b.salesOrgs : []).map((v) => String(v).trim().toUpperCase()))];
+    if (!CODE.test(vertical)) throw new SapError('The business vertical is not valid.', 400);
+    if (list.length > 40 || list.some((v) => !/^[A-Z0-9]{1,4}$/.test(v))) throw new SapError('A sales organization code is not valid.', 400);
+    await sapPost(req.caller, crsFnPath('SaveVertSorg', { Vertical: vertical, SalesOrgs: list.join(',') }));
+    return { vertical, salesOrgs: list };
+}));
 router.get('/maint/desc-rules', handle('maint-desc-rules', async (req) => ({ rows: (await sapGet(req.caller, 'DescRuleSet', [], 3000)).map(mapDr) })));
 router.put('/maint/desc-rules', handle('maint-desc-rules-set', async (req) => {
     maintAdmin(req);

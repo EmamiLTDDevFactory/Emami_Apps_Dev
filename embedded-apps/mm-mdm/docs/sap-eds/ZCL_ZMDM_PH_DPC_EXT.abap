@@ -58,13 +58,17 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~execute_action.
     capture_identity( ).
-    IF iv_action_name = 'SaveDivVert' OR iv_action_name = 'SaveDescRule'.
+    IF iv_action_name = 'SaveDivVert' OR iv_action_name = 'SaveDescRule' OR iv_action_name = 'SaveVertSorg'.
       TRY.
           IF iv_action_name = 'SaveDivVert'.
             DATA(ls_dvo) = VALUE zcl_zmdm_ph_mpc_ext=>ts_divvert(
               division = param( it_params = it_parameter iv_name = 'Division' ) vertical = param( it_params = it_parameter iv_name = 'Verticals' ) ).
             zcl_mdm_maint=>save_div_vert( iv_division = ls_dvo-division iv_verticals = param( it_params = it_parameter iv_name = 'Verticals' ) ).
             copy_data_to_ref( EXPORTING is_data = ls_dvo CHANGING cr_data = er_data ).
+          ELSEIF iv_action_name = 'SaveVertSorg'.
+            DATA(ls_vso) = VALUE zcl_zmdm_ph_mpc_ext=>ts_vertsorg( vertical = param( it_params = it_parameter iv_name = 'Vertical' ) ).
+            zcl_mdm_maint=>save_vert_sorg( iv_vertical = ls_vso-vertical iv_salesorgs = param( it_params = it_parameter iv_name = 'SalesOrgs' ) ).
+            copy_data_to_ref( EXPORTING is_data = ls_vso CHANGING cr_data = er_data ).
           ELSE.
             DATA(ls_dro) = VALUE zcl_zmdm_ph_mpc_ext=>ts_descrule( vertical = param( it_params = it_parameter iv_name = 'Vertical' ) ).
             zcl_mdm_maint=>save_desc_rule( iv_vertical = ls_dro-vertical iv_prefixes = param( it_params = it_parameter iv_name = 'Prefixes' ) ).
@@ -355,6 +359,13 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
                           changedon = |{ <dv>-changed_on }| changedat = |{ <dv>-changed_at }| ) TO lt_dvr.
         ENDLOOP.
         copy_data_to_ref( EXPORTING is_data = lt_dvr CHANGING cr_data = er_entityset ).
+      WHEN 'VertSorgSet'.
+        DATA lt_vsr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_vertsorg WITH EMPTY KEY.
+        LOOP AT zcl_mdm_maint=>get_vert_sorg( ) ASSIGNING FIELD-SYMBOL(<vs>).
+          APPEND VALUE #( vertical = <vs>-vertical salesorg = <vs>-salesorg changedby = <vs>-changed_by
+                          changedon = |{ <vs>-changed_on }| changedat = |{ <vs>-changed_at }| ) TO lt_vsr.
+        ENDLOOP.
+        copy_data_to_ref( EXPORTING is_data = lt_vsr CHANGING cr_data = er_entityset ).
       WHEN 'DescRuleSet'.
         DATA lt_drr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_descrule WITH EMPTY KEY.
         LOOP AT zcl_mdm_maint=>get_desc_rules( ) ASSIGNING FIELD-SYMBOL(<dr>).

@@ -249,5 +249,8 @@ export interface DivVerticalRow { division: string; vertical: string; changedBy:
 export interface DescRuleRow { vertical: string; prefix: string; changedBy: string; changedAt: string | null }
 export const fetchDivVertical = () => get<{ rows: DivVerticalRow[] }>('/maint/div-vertical');
 export const saveDivVertical = (division: string, verticals: string[]) => request<{ division: string; verticals: string[] }>('PUT', '/maint/div-vertical', { division, verticals });
+export interface VertSorgRow { vertical: string; salesOrg: string; changedBy: string; changedAt: string | null }
+export const fetchVertSorg = () => get<{ rows: VertSorgRow[] }>('/maint/vert-sorg');
+export const saveVertSorg = (vertical: string, salesOrgs: string[]) => request<{ vertical: string; salesOrgs: string[] }>('PUT', '/maint/vert-sorg', { vertical, salesOrgs });
 export const fetchDescRules = () => get<{ rows: DescRuleRow[] }>('/maint/desc-rules');
 export const saveDescRule = (vertical: string, prefixes: string[]) => request<{ vertical: string; prefixes: string[] }>('PUT', '/maint/desc-rules', { vertical, prefixes });

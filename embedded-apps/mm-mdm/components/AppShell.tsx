@@ -16,6 +16,7 @@ const ADMIN_LINKS = [
   { href: '/admin/rules', label: 'Rules maintenance', tcode: 'MDM_CONFIG', Icon: IconTree },
   { href: '/admin/ph-masters', label: 'Hierarchy masters', tcode: 'MDM_PHM', Icon: IconCheck },
   { href: '/admin/div-vertical', label: 'Division - Business vertical', tcode: 'MDM_DIVBV', Icon: IconGrid },
+  { href: '/admin/vert-sorg', label: 'Business vertical - Sales org', tcode: 'MDM_BVSO', Icon: IconLayers },
   { href: '/admin/desc-rules', label: 'Description rule', tcode: 'MDM_DESCR', Icon: IconTree },
 ];
 

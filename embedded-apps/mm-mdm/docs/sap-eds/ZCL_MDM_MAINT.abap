@@ -20,10 +20,25 @@ CLASS zcl_mdm_maint DEFINITION PUBLIC FINAL CREATE PUBLIC.
         changed_on TYPE d,
         changed_at TYPE t,
       END OF ty_dr,
-      tt_dr TYPE STANDARD TABLE OF ty_dr WITH EMPTY KEY.
+      tt_dr TYPE STANDARD TABLE OF ty_dr WITH EMPTY KEY,
+      BEGIN OF ty_vs,
+        vertical   TYPE c LENGTH 6,
+        salesorg   TYPE c LENGTH 4,
+        changed_by TYPE c LENGTH 12,
+        changed_on TYPE d,
+        changed_at TYPE t,
+      END OF ty_vs,
+      tt_vs TYPE STANDARD TABLE OF ty_vs WITH EMPTY KEY.
 
     CLASS-METHODS get_div_vert RETURNING VALUE(rt_rows) TYPE tt_dv.
     CLASS-METHODS get_desc_rules RETURNING VALUE(rt_rows) TYPE tt_dr.
+    CLASS-METHODS get_vert_sorg RETURNING VALUE(rt_rows) TYPE tt_vs.
+
+    "! Replaces the sales organizations of a business vertical; iv_salesorgs = codes separated by comma, empty = remove the mapping
+    CLASS-METHODS save_vert_sorg
+      IMPORTING iv_vertical  TYPE clike
+                iv_salesorgs TYPE string
+      RAISING   zcx_mdm_ph.
 
     "! Replaces the business verticals of a division; iv_verticals = codes separated by comma, empty = remove the mapping
     CLASS-METHODS save_div_vert
@@ -61,6 +76,43 @@ CLASS zcl_mdm_maint IMPLEMENTATION.
   METHOD get_desc_rules.
     SELECT vertical, prefix, changed_by, changed_on, changed_at FROM zmdm_desc_rule
       ORDER BY vertical, prefix INTO CORRESPONDING FIELDS OF TABLE @rt_rows.
+  ENDMETHOD.
+
+
+  METHOD get_vert_sorg.
+    SELECT vertical, vkorg AS salesorg, changed_by, changed_on, changed_at FROM zmdm_vert_sorg
+      ORDER BY vertical, vkorg INTO CORRESPONDING FIELDS OF TABLE @rt_rows.
+  ENDMETHOD.
+
+
+  METHOD save_vert_sorg.
+    DATA(lv_v) = CONV zbusiness( to_upper( condense( CONV string( iv_vertical ) ) ) ).
+    IF lv_v IS INITIAL.
+      fail( 'Business vertical is required' ).
+    ENDIF.
+    SELECT SINGLE zbusiness FROM zbus_grp WHERE zbusiness = @lv_v INTO @DATA(lv_bv).
+    IF sy-subrc <> 0.
+      fail( |Business vertical { lv_v } does not exist| ).
+    ENDIF.
+    DATA lt_new TYPE STANDARD TABLE OF zmdm_vert_sorg WITH EMPTY KEY.
+    DATA(lv_by) = zcl_mdm_ph_core=>acting_user( ).
+    SPLIT iv_salesorgs AT ',' INTO TABLE DATA(lt_s).
+    LOOP AT lt_s INTO DATA(lv_ss).
+      DATA(lv_so) = CONV vkorg( to_upper( condense( lv_ss ) ) ).
+      CHECK lv_so IS NOT INITIAL.
+      SELECT SINGLE vkorg FROM tvko WHERE vkorg = @lv_so INTO @DATA(lv_ok).
+      IF sy-subrc <> 0.
+        fail( |Sales organization { lv_so } does not exist| ).
+      ENDIF.
+      IF NOT line_exists( lt_new[ vkorg = lv_so ] ).
+        APPEND VALUE #( vertical = lv_v vkorg = lv_so changed_by = lv_by changed_on = sy-datum changed_at = sy-uzeit ) TO lt_new.
+      ENDIF.
+    ENDLOOP.
+    DELETE FROM zmdm_vert_sorg WHERE vertical = @lv_v.
+    IF lt_new IS NOT INITIAL.
+      INSERT zmdm_vert_sorg FROM TABLE @lt_new.
+    ENDIF.
+    COMMIT WORK AND WAIT.
   ENDMETHOD.
 
 

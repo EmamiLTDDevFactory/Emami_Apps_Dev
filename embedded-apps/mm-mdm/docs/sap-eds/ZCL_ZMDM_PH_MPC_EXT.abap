@@ -86,6 +86,17 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
         changedon TYPE c LENGTH 8,
         changedat TYPE c LENGTH 6,
       END OF ts_descrule,
+      BEGIN OF ts_vertsorg,
+        vertical  TYPE c LENGTH 6,
+        salesorg  TYPE c LENGTH 4,
+        changedby TYPE c LENGTH 12,
+        changedon TYPE c LENGTH 8,
+        changedat TYPE c LENGTH 6,
+      END OF ts_vertsorg,
+      BEGIN OF ts_savevertsorg,
+        vertical  TYPE c LENGTH 6,
+        salesorgs TYPE c LENGTH 255,
+      END OF ts_savevertsorg,
       BEGIN OF ts_savedivvert,
         division  TYPE c LENGTH 4,
         verticals TYPE c LENGTH 255,
@@ -213,6 +224,18 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
     prop( io_type = lo_t iv_name = 'ChangedBy' iv_len = 12 ).
     prop( io_type = lo_t iv_name = 'ChangedOn' iv_len = 8 ).
     prop( io_type = lo_t iv_name = 'ChangedAt' iv_len = 6 ).
+
+    lo_t = entity( iv_name = 'VertSorg' iv_set = 'VertSorgSet' iv_struct = 'TS_VERTSORG' ).
+    prop( io_type = lo_t iv_name = 'Vertical' iv_len = 6 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'SalesOrg' iv_len = 4 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'ChangedBy' iv_len = 12 ).
+    prop( io_type = lo_t iv_name = 'ChangedOn' iv_len = 8 ).
+    prop( io_type = lo_t iv_name = 'ChangedAt' iv_len = 6 ).
+
+    lo_a = action( iv_name = 'SaveVertSorg' iv_struct = 'TS_SAVEVERTSORG' iv_entity = 'VertSorg' ).
+    param( io_action = lo_a iv_name = 'Vertical' iv_len = 6 ).
+    param( io_action = lo_a iv_name = 'SalesOrgs' iv_len = 255 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_SAVEVERTSORG' ).
 
     lo_a = action( iv_name = 'SaveDivVert' iv_struct = 'TS_SAVEDIVVERT' iv_entity = 'DivVert' ).
     param( io_action = lo_a iv_name = 'Division' iv_len = 4 ).

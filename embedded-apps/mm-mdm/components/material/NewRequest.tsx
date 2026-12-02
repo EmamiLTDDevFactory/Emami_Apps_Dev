@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { FieldKey, MaterialData } from '@/lib/types';
 import { DESCRIPTION_MAX, KEY_FIELDS, KEY_FIELD_BY_KEY, LONG_TEXT_MAX, KeyFieldDef } from '@/lib/keyFields';
@@ -13,7 +13,7 @@ import {
 } from '@/lib/mmApi';
 import { useValueHelp } from '@/lib/mmValueHelp';
 import { hierarchyText } from '@/lib/valueHelps';
-import { fetchDescRules, fetchDivVertical } from '@/lib/phApi';
+import { fetchDescRules, fetchDivVertical, fetchVertSorg } from '@/lib/phApi';
 import { vhText } from '@/lib/mmValueHelp';
 import { LongTextField, ProductHierarchyField, ValueHelpField } from '../ValueHelp';
 import KeyField from './KeyField';
@@ -55,11 +55,19 @@ export default function NewRequest() {
   const [divMap, setDivMap] = useState<Record<string, string[]>>({});
   const [descRules, setDescRules] = useState<Record<string, string[]>>({});
   const [divLoaded, setDivLoaded] = useState(false);
+  const [sorgMap, setSorgMap] = useState<Record<string, string[]>>({});
+  const [sorgLoaded, setSorgLoaded] = useState(false);
+  const [prefixSel, setPrefixSel] = useState('');
   useEffect(() => {
     fetchDivVertical().then((r) => {
       const m: Record<string, string[]> = {};
       for (const x of r.rows) (m[x.division] ??= []).push(x.vertical);
       setDivMap(m); setDivLoaded(true);
+    }).catch(() => undefined);
+    fetchVertSorg().then((r) => {
+      const m: Record<string, string[]> = {};
+      for (const x of r.rows) (m[x.vertical] ??= []).push(x.salesOrg);
+      setSorgMap(m); setSorgLoaded(true);
     }).catch(() => undefined);
     fetchDescRules().then((r) => {
       const m: Record<string, string[]> = {};
@@ -68,6 +76,23 @@ export default function NewRequest() {
     }).catch(() => undefined);
   }, []);
   const rulePrefixes = descRules[data.businessVertical] ?? [];
+  // The start of the description is fixed by the rule of the business vertical: the user types the rest
+  const prefix = rulePrefixes.includes(prefixSel) ? prefixSel : rulePrefixes[0] ?? '';
+  const lead = prefix ? `${prefix}${/[\s\-/]$/.test(prefix) ? '' : ' '}` : '';
+  const startsWithLead = (t: string) => !!lead && t.toUpperCase().startsWith(lead.toUpperCase());
+  const descRest = lead ? (startsWithLead(data.description) ? data.description.slice(lead.length) : '') : data.description;
+  const prevLead = useRef('');
+  useEffect(() => {
+    // vertical (or prefix) changed: swap the old fixed start for the new one, keeping what the user typed
+    const old = prevLead.current;
+    prevLead.current = lead;
+    if (old === lead) return;
+    const cur = data.description;
+    const body = old && cur.toUpperCase().startsWith(old.toUpperCase()) ? cur.slice(old.length) : cur;
+    const next = lead ? (body.trim() ? `${lead}${body.trim()}`.slice(0, DESCRIPTION_MAX) : '') : body;
+    if (next !== cur) set('description', next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lead]);
   const startsOk = (text: string) => !rulePrefixes.length || rulePrefixes.some((p) => text.replace(/\s+/g, ' ').trim().toUpperCase().startsWith(p));
 
   // Any change to the description or type invalidates the last duplicate check
@@ -108,7 +133,7 @@ export default function NewRequest() {
     setGeneral('');
     try {
       const r = await buildDescription({ ...groups, description: data.description.trim(), manufacturerPart: mfrPart.trim() });
-      set('description', r.text);
+      set('description', lead && !startsWithLead(r.text) ? `${lead}${r.text}`.slice(0, DESCRIPTION_MAX) : r.text);
       if (r.truncated) notify('warning', `The description was shortened to ${DESCRIPTION_MAX} characters`);
     } catch (e) {
       setGeneral(e instanceof Error ? e.message : 'The description could not be built.');
@@ -265,18 +290,24 @@ export default function NewRequest() {
                     Material description<span className="req">*</span><span className="tech">MAKTX</span>
                   </label>
                   <div className="desc-input">
+                    {rulePrefixes.length > 1 && (
+                      <select aria-label="Description starts with" value={prefix} onChange={(e) => setPrefixSel(e.target.value)} style={{ maxWidth: 180 }}>
+                        {rulePrefixes.map((p) => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    )}
+                    {rulePrefixes.length === 1 && <span className="pill pill-accent" title="Fixed by the description rule of the business vertical">{lead}</span>}
                     <input
                       id="k-description"
-                      value={data.description}
-                      maxLength={DESCRIPTION_MAX}
-                      onChange={(e) => set('description', e.target.value)}
-                      placeholder="e.g. GLOWRA COLD CREAM 100ML"
+                      value={descRest}
+                      maxLength={Math.max(0, DESCRIPTION_MAX - lead.length)}
+                      onChange={(e) => set('description', lead ? (e.target.value.trim() ? `${lead}${e.target.value}` : '') : e.target.value)}
+                      placeholder={lead ? 'rest of the description' : 'e.g. GLOWRA COLD CREAM 100ML'}
                       aria-invalid={!!fieldMsg('description')}
                     />
                     <span className={`desc-count ${descLen >= DESCRIPTION_MAX ? 'desc-full' : ''}`}>{descLen}/{DESCRIPTION_MAX}</span>
                   </div>
                   <span className="desc-meter" aria-hidden><span style={{ width: `${(descLen / DESCRIPTION_MAX) * 100}%` }} /></span>
-                  {rulePrefixes.length > 0 && <small className="muted">Must start with: {rulePrefixes.join(' / ')}</small>}
+                  {rulePrefixes.length > 0 && <small className="muted">The start is fixed by the rule of the business vertical: {rulePrefixes.join(' / ')}</small>}
                   {fieldMsg('description') && <small className="err">{fieldMsg('description')}</small>}
                 </div>
                 <LongTextField value={data.longText} onChange={(v) => set('longText', v)} max={LONG_TEXT_MAX} error={fieldMsg('longText')} />
@@ -321,7 +352,7 @@ export default function NewRequest() {
             </FieldGroup>
             <FieldGroup icon={<IconTruck size={14} />} title="Sales" last>
               <div className="grid-form key-grid">
-                {kf('salesOrg')}
+                <SalesOrgPick value={data.salesOrg} vertical={data.businessVertical} map={sorgMap} mapsLoaded={sorgLoaded} onChange={(v) => set('salesOrg', v)} />
                 {kf('distChannel')}
               </div>
             </FieldGroup>
@@ -420,6 +451,41 @@ function VerticalPick({ value, division, map, mapsLoaded, onChange }: { value: s
         disabledHint={hint}
       />
       {unmapped && <small className="err" role="alert">Please map Division to Business Verticle</small>}
+    </>
+  );
+}
+
+/**
+ * Sales organization of the business vertical: the ones maintained for the vertical (Master maintenance); one is chosen for you,
+ * several are offered as a list. A vertical without a mapping leaves the field blank with a message; no vertical = every sales org.
+ */
+function SalesOrgPick({ value, vertical, map, mapsLoaded, onChange }: { value: string; vertical: string; map: Record<string, string[]>; mapsLoaded: boolean; onChange: (v: string) => void }) {
+  const vh = useValueHelp('VKORG', {}, true);
+  const mapped = vertical ? map[vertical] ?? [] : [];
+  const unmapped = !!vertical && !mapped.length && mapsLoaded;
+  const options = !vertical ? vh.options : mapped.length ? vh.options.filter((o) => mapped.includes(o.value)) : [];
+  const only = vertical && mapped.length && options.length === 1 ? options[0].value : '';
+  useEffect(() => {
+    if (!vh.options.length) return;
+    if (only && value !== only) onChange(only);
+    else if (value && !options.some((o) => o.value === value)) onChange('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vertical, only, vh.options.length, mapped.join(','), mapsLoaded]);
+  const hint = vh.loading ? 'Loading the list from SAP…' : vh.error || (unmapped ? 'Please map Business Verticle to Sales Org' : options.length === 0 ? 'No sales organization available' : undefined);
+  return (
+    <>
+      <ValueHelpField
+        id="k-salesOrg"
+        label="Sales org"
+        tech="VKORG"
+        required
+        value={value}
+        options={options}
+        onChange={onChange}
+        disabled={vh.loading || !!vh.error || options.length === 0}
+        disabledHint={hint}
+      />
+      {unmapped && <small className="err" role="alert">Please map Business Verticle to Sales Org</small>}
     </>
   );
 }
