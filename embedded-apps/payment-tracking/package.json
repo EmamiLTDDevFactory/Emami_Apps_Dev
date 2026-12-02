@@ -29,6 +29,6 @@
   "overrides": {
     "postcss": "$postcss",
     "postcss-selector-parser": "^6.1.5",
-    "tar": "^7.5.21"
+    "tar": "^8.0.5"
   }
 }
