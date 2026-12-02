@@ -2,7 +2,7 @@
    DAILY VARIANCE CHECK MAIL (Costing Cockpit > Variance check) - server side. Pure logic in povarMailCore.js.
 
    Every day at 09:00 Asia/Kolkata each active mail rule reads yesterday's process-order receipts of its plants from SAP (PoVarSet, the
-   ZMM_PCOST selection the Variance check sends; receipts created / changed on that day), keeps the ones beyond the rule's threshold
+   ZMM_PCOST selection the Variance check sends; receipts posted on that day (DateType P = posting date)), keeps the ones beyond the rule's threshold
    (default 4 %, either way, MBEW or CK13N), reads the ZMM_COST breakup of each (PoVarSet Grain C) and mails one report to the rule's
    To / Cc: a summary table, then per order its header, cost split, the reasons in plain sentences and the components behind it.
    Read-only towards SAP. A day with nothing over the threshold sends a short "nothing to review" mail.
@@ -110,7 +110,7 @@ async function runRule(rule, trigger, byUser = null, dayIso = C.istYesterday()) 
     const log = { id: crypto.randomUUID(), status: 'ok', receipts: null, flagged: null, recipients: rule.to_list.length + rule.cc_list.length, error: null };
     try {
         const r = { name: rule.name, plants: rule.plants, threshold: Number(rule.threshold), direction: rule.direction, basis: rule.basis };
-        const rows = await sapGet(C.ordersFilter(rule.plants, dayIso, 'C'));
+        const rows = await sapGet(C.ordersFilter(rule.plants, dayIso, 'P'));
         const { receipts, flagged, messages } = C.flaggedReceipts(rows, r);
         log.receipts = receipts.length; log.flagged = flagged.length;
         const breakups = new Map();
