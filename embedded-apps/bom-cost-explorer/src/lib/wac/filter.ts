@@ -18,6 +18,8 @@ export interface WacFilterInput {
   varHigh?: string; // "Red from %"
   src?: string[];
   grp?: string[];
+  /** Plant production summary: also the activity quantities (machine, labour, power, steam, conversion); ROWS only */
+  inclUtil?: boolean;
 }
 
 const uniq = (v: string[] | undefined, up = false) => Array.from(new Set((v ?? []).map((x) => String(x).trim()).filter(Boolean).map((x) => (up ? x.toUpperCase() : x))));
@@ -50,5 +52,6 @@ export function buildWacFilter(q: WacFilterInput, set: WacSetKey = 'ROWS'): stri
   if (set === 'COMPARE') {
     c.push(multi(F.SrcIn, uniq(q.src)), multi(F.GrpIn, uniq(q.grp)));
   }
+  if (set === 'ROWS' && q.inclUtil) c.push(`${F.InclUtil} eq 'X'`);
   return c.filter(Boolean).join(' and ');
 }

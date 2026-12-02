@@ -1220,7 +1220,7 @@ CLASS zcl_mm_mdm_adm_wf IMPLEMENTATION.
         add_msg( EXPORTING iv_sev = 'W' iv_code = 'ORPHAN' iv_text = |Level { lv_l } has agents or views but no definition (Area / Workflow type). Define it or its agents and views are removed on save| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
         CONTINUE.
       ENDIF.
-      IF NOT matches( val = lv_l regex = 'L[0-9]{1,6}' ) OR lvl_num( lv_l ) = 0.
+      IF ( NOT matches( val = lv_l regex = 'L[0-9]{1,6}' ) OR lvl_num( lv_l ) = 0 ) AND NOT ( lv_l = 'L0' AND <l>-type_lvl = 'I' AND lv_app = 'MC' ).
         add_msg( EXPORTING iv_sev = 'E' iv_code = 'LVL_FMT' iv_text = |Level id { lv_l } is not valid: use L1, L2, ... (L0 is the Initiator and holds the initiator views only)| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
       ENDIF.
       DATA(lv_dups) = REDUCE i( INIT n = 0 FOR l2 IN cs_group-levels WHERE ( lvl = lv_l ) NEXT n = n + 1 ).
@@ -1235,7 +1235,12 @@ CLASS zcl_mm_mdm_adm_wf IMPLEMENTATION.
       IF <l>-type_lvl IS INITIAL.
         add_msg( EXPORTING iv_sev = 'E' iv_code = 'AREA' iv_text = |Level { lv_l }: Select any Area value| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
       ELSEIF <l>-type_lvl = 'I'.
-        add_msg( EXPORTING iv_sev = 'E' iv_code = 'AREA_I' iv_text = |Level { lv_l }: Selected application Initiator vlaues won't applicable.kindly remove the record| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
+        "Initiator agents (L0) are maintained for Material Creation only
+        IF lv_app <> 'MC' OR lv_l <> 'L0'.
+          add_msg( EXPORTING iv_sev = 'E' iv_code = 'AREA_I' iv_text = |Level { lv_l }: Selected application Initiator vlaues won't applicable.kindly remove the record| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
+        ELSEIF <l>-type <> '01'.
+          add_msg( EXPORTING iv_sev = 'E' iv_code = 'WF_TYPE' iv_text = |Level { lv_l }: the Initiator level must be sequential| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
+        ENDIF.
       ELSEIF <l>-type_lvl <> 'R' AND <l>-type_lvl <> 'A'.
         add_msg( EXPORTING iv_sev = 'E' iv_code = 'AREA' iv_text = |Level { lv_l }: Area { <l>-type_lvl } is not valid (Reviewer or Approver)| iv_target = lv_l CHANGING ct_msgs = ct_msgs ).
       ENDIF.

@@ -20,8 +20,8 @@ const RECEIVES: Record<string, { text: string; cls: string }> = {
 };
 
 /** Level Definition table (one row per level, click to select) */
-export function LevelTable({ base, levels, cfg, flagged, scope, setScope, pirTypes, onChange, onAdd, onRemove, onSave, canSave, saving }: SaveProps & {
-  base: WfGroup; levels: WfLevel[]; cfg: WfCfg | undefined; flagged: string[]; scope: string; setScope: (s: string) => void; pirTypes: WfItem[];
+export function LevelTable({ appId, base, levels, cfg, flagged, scope, setScope, pirTypes, onChange, onAdd, onRemove, onSave, canSave, saving }: SaveProps & {
+  appId?: string; base: WfGroup; levels: WfLevel[]; cfg: WfCfg | undefined; flagged: string[]; scope: string; setScope: (s: string) => void; pirTypes: WfItem[];
   onChange: (i: number, l: WfLevel) => void; onAdd: () => void; onRemove: (lvl: string) => void;
 }) {
   return (
@@ -36,9 +36,10 @@ export function LevelTable({ base, levels, cfg, flagged, scope, setScope, pirTyp
           <tbody>
             <tr className={scope === 'L0' ? 'on' : ''} onClick={() => setScope('L0')}>
               <td className="wf-c-sel"><input type="radio" name="wf-lvl" checked={scope === 'L0'} onChange={() => setScope('L0')} aria-label="Initiator L0" /></td>
-              <td className="wf-lvl-id">L0</td><td colSpan={cfg?.pirVisible ? 7 : 6}>Initiator (creates the request)</td>
+              <td className="wf-lvl-id">L0</td><td colSpan={cfg?.pirVisible ? 7 : 6}>Initiator (creates the request){appId === 'MC' && <span className="muted"> · {levels.find((l) => l.lvl === 'L0')?.agents.length ?? 0} agent(s)</span>}</td>
             </tr>
             {levels.map((level, i) => {
+              if (level.lvl === 'L0') return null;      // the Initiator row above
               const counted = level.agents.filter((a) => isCounted(a)).length;
               const set = (p: Partial<WfLevel>) => onChange(i, recount({ ...level, ...p }));
               const orphan = !level.typeLvl && !level.active;
@@ -89,8 +90,8 @@ export function AgentTable({ onSave, canSave, saving, openToken, base, level, ap
   const set = (p: Partial<WfLevel>) => level && onChange(recount({ ...level, ...p }));
   const setAgent = (i: number, p: Partial<WfAgent>) => level && set({ agents: level.agents.map((a, k) => (k === i ? { ...a, ...p, ...(p.isAppr ? { mailId: '' } : {}) } : a)) });
   const counted = level ? level.agents.filter((a) => isCounted(a)).length : 0;
-  const verb = level?.typeLvl === 'A' ? 'approve' : 'review';
-  const byMail = level?.typeLvl === 'R'; // reviewers are chosen by e-mail id, SAP resolves the SAP user on save
+  const verb = level?.typeLvl === 'A' ? 'approve' : level?.typeLvl === 'I' ? 'initiate' : 'review';
+  const byMail = level?.typeLvl === 'R' || level?.typeLvl === 'I'; // reviewers and initiators are chosen by e-mail id, SAP resolves the SAP user on save
   const paneRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => { if (openToken && paneRef.current) paneRef.current.open = true; }, [openToken]);
   const baseSigs = new Set((base.levels.find((l) => l.lvl === level?.lvl)?.agents || []).map(agentSig));
@@ -106,7 +107,7 @@ export function AgentTable({ onSave, canSave, saving, openToken, base, level, ap
         {level && (
           <>
             <table className="wf-grid wf-agents-grid">
-              <thead><tr><th>Order</th><th>{byMail ? 'Email ID' : 'SAP user'}</th><th>Name</th><th title="Gets a work item and counts">{level.typeLvl === 'A' ? 'Approves' : 'Reviews'}</th>{!byMail && <th>Mail id</th>}<th>From</th><th>Until</th><th>Department</th>{cfg?.deptVisible && <th>Vendor dept.</th>}<th>Active</th><th /></tr></thead>
+              <thead><tr><th>Order</th><th>{byMail ? 'Email ID' : 'SAP user'}</th><th>Name</th><th title="Gets a work item and counts">{level.typeLvl === 'A' ? 'Approves' : level.typeLvl === 'I' ? 'Initiates' : 'Reviews'}</th>{!byMail && <th>Mail id</th>}<th>From</th><th>Until</th><th>Department</th>{cfg?.deptVisible && <th>Vendor dept.</th>}<th>Active</th><th /></tr></thead>
               <tbody>
                 {level.agents.map((a, i) => {
                   const expired = a.expired || (a.active && a.endDate && a.endDate < todayIso());
