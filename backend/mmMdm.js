@@ -20,7 +20,7 @@ const jwt = require('jsonwebtoken');
 const { pool } = require('./db');
 const { JWT_SECRET } = require('./sessionAuth');
 const sap = require('./mmMdmSap');
-const maint = require('./mmMdmMaint');
+const phRoutes = require('./mmMdmPh');
 const FORM = require('./mmMdmFields.json');
 
 const APP_ID = 'mm-mdm';
@@ -285,7 +285,7 @@ const service = {
     },
     async start(c, i) {
         // Business rule of the description (maintained per business vertical); the vertical is sent along for this check only
-        const problem = i.businessVertical ? await maint.descriptionProblem(i.businessVertical, i.description) : '';
+        const problem = i.businessVertical ? await phRoutes.descRuleProblem(c, i.businessVertical, i.description) : '';
         if (problem) throw new sap.SapError(problem, 400);
         const o = fnSingle(await sap.odata.fn(c, FN.startRequest, {
             MaterialType: i.materialType || '', IndustrySector: 'F', Description: i.description || '', MainGroup: i.mainGroup || '', SubGroup: i.subGroup || '', SubSubGroup: i.subSubGroup || '',

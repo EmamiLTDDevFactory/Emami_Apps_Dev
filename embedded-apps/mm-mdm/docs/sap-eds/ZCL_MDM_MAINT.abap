@@ -1,0 +1,131 @@
+"! Master maintenance of the Material Creation screen kept in SAP tables:
+"!  - ZMDM_DIV_VERT : the business verticals of a division (a division can have several)
+"!  - ZMDM_DESC_RULE: the starting text(s) of the material description of a business vertical
+CLASS zcl_mdm_maint DEFINITION PUBLIC FINAL CREATE PUBLIC.
+
+  PUBLIC SECTION.
+    TYPES:
+      BEGIN OF ty_dv,
+        division   TYPE c LENGTH 4,
+        vertical   TYPE c LENGTH 6,
+        changed_by TYPE c LENGTH 12,
+        changed_on TYPE d,
+        changed_at TYPE t,
+      END OF ty_dv,
+      tt_dv TYPE STANDARD TABLE OF ty_dv WITH EMPTY KEY,
+      BEGIN OF ty_dr,
+        vertical   TYPE c LENGTH 6,
+        prefix     TYPE c LENGTH 40,
+        changed_by TYPE c LENGTH 12,
+        changed_on TYPE d,
+        changed_at TYPE t,
+      END OF ty_dr,
+      tt_dr TYPE STANDARD TABLE OF ty_dr WITH EMPTY KEY.
+
+    CLASS-METHODS get_div_vert RETURNING VALUE(rt_rows) TYPE tt_dv.
+    CLASS-METHODS get_desc_rules RETURNING VALUE(rt_rows) TYPE tt_dr.
+
+    "! Replaces the business verticals of a division; iv_verticals = codes separated by comma, empty = remove the mapping
+    CLASS-METHODS save_div_vert
+      IMPORTING iv_division  TYPE clike
+                iv_verticals TYPE string
+      RAISING   zcx_mdm_ph.
+
+    "! Replaces the starting texts of a business vertical; iv_prefixes = texts separated by |, empty = remove the rule
+    CLASS-METHODS save_desc_rule
+      IMPORTING iv_vertical TYPE clike
+                iv_prefixes TYPE string
+      RAISING   zcx_mdm_ph.
+
+  PRIVATE SECTION.
+    CLASS-METHODS fail IMPORTING iv_text TYPE string RAISING zcx_mdm_ph.
+ENDCLASS.
+
+
+
+CLASS zcl_mdm_maint IMPLEMENTATION.
+
+  METHOD fail.
+    RAISE EXCEPTION TYPE zcx_mdm_ph
+      EXPORTING
+        it_return = VALUE #( ( type = 'E' message = iv_text ) ).
+  ENDMETHOD.
+
+
+  METHOD get_div_vert.
+    SELECT division, vertical, changed_by, changed_on, changed_at FROM zmdm_div_vert
+      ORDER BY division, vertical INTO CORRESPONDING FIELDS OF TABLE @rt_rows.
+  ENDMETHOD.
+
+
+  METHOD get_desc_rules.
+    SELECT vertical, prefix, changed_by, changed_on, changed_at FROM zmdm_desc_rule
+      ORDER BY vertical, prefix INTO CORRESPONDING FIELDS OF TABLE @rt_rows.
+  ENDMETHOD.
+
+
+  METHOD save_div_vert.
+    DATA(lv_div) = CONV spart( to_upper( condense( CONV string( iv_division ) ) ) ).
+    IF lv_div IS INITIAL.
+      fail( 'Division is required' ).
+    ENDIF.
+    SELECT SINGLE spart FROM tspa WHERE spart = @lv_div INTO @DATA(lv_ok).
+    IF sy-subrc <> 0.
+      fail( |Division { lv_div } does not exist| ).
+    ENDIF.
+    DATA lt_new TYPE STANDARD TABLE OF zmdm_div_vert WITH EMPTY KEY.
+    DATA(lv_by) = zcl_mdm_ph_core=>acting_user( ).
+    SPLIT iv_verticals AT ',' INTO TABLE DATA(lt_v).
+    LOOP AT lt_v INTO DATA(lv_vs).
+      DATA(lv_v) = CONV zbusiness( to_upper( condense( lv_vs ) ) ).
+      CHECK lv_v IS NOT INITIAL.
+      SELECT SINGLE zbusiness FROM zbus_grp WHERE zbusiness = @lv_v INTO @DATA(lv_bv).
+      IF sy-subrc <> 0.
+        fail( |Business vertical { lv_v } does not exist| ).
+      ENDIF.
+      IF NOT line_exists( lt_new[ vertical = lv_v ] ).
+        APPEND VALUE #( division = lv_div vertical = lv_v changed_by = lv_by changed_on = sy-datum changed_at = sy-uzeit ) TO lt_new.
+      ENDIF.
+    ENDLOOP.
+    DELETE FROM zmdm_div_vert WHERE division = @lv_div.
+    IF lt_new IS NOT INITIAL.
+      INSERT zmdm_div_vert FROM TABLE @lt_new.
+    ENDIF.
+    COMMIT WORK AND WAIT.
+  ENDMETHOD.
+
+
+  METHOD save_desc_rule.
+    DATA(lv_v) = CONV zbusiness( to_upper( condense( CONV string( iv_vertical ) ) ) ).
+    IF lv_v IS INITIAL.
+      fail( 'Business vertical is required' ).
+    ENDIF.
+    SELECT SINGLE zbusiness FROM zbus_grp WHERE zbusiness = @lv_v INTO @DATA(lv_bv).
+    IF sy-subrc <> 0.
+      fail( |Business vertical { lv_v } does not exist| ).
+    ENDIF.
+    DATA lt_new TYPE STANDARD TABLE OF zmdm_desc_rule WITH EMPTY KEY.
+    DATA(lv_by) = zcl_mdm_ph_core=>acting_user( ).
+    SPLIT iv_prefixes AT '|' INTO TABLE DATA(lt_p).
+    LOOP AT lt_p INTO DATA(lv_ps).
+      DATA(lv_pt) = to_upper( condense( lv_ps ) ).
+      CHECK lv_pt IS NOT INITIAL.
+      IF strlen( lv_pt ) > 40.
+        fail( |The starting text "{ lv_pt }" is longer than 40 characters| ).
+      ENDIF.
+      DATA(lv_px) = CONV zmdm_desc_rule-prefix( lv_pt ).
+      IF NOT line_exists( lt_new[ prefix = lv_px ] ).
+        APPEND VALUE #( vertical = lv_v prefix = lv_px changed_by = lv_by changed_on = sy-datum changed_at = sy-uzeit ) TO lt_new.
+      ENDIF.
+    ENDLOOP.
+    IF lines( lt_new ) > 50.
+      fail( 'At most 50 starting texts per business vertical' ).
+    ENDIF.
+    DELETE FROM zmdm_desc_rule WHERE vertical = @lv_v.
+    IF lt_new IS NOT INITIAL.
+      INSERT zmdm_desc_rule FROM TABLE @lt_new.
+    ENDIF.
+    COMMIT WORK AND WAIT.
+  ENDMETHOD.
+
+ENDCLASS.
