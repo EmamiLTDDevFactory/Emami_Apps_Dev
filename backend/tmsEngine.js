@@ -19,7 +19,7 @@ const ROLE_PERMS = {
     Marketing: ['customer.edit', 'report.view'],
     'Control Tower': ['ship.update', 'sim.manage', 'report.view', 'plan.view'],
     'Carrier Vendor': ['bid.place'],
-    'Distribution Planner': ['plan.view', 'plan.run', 'plan.save', 'plan.po'],
+    'Distribution Planner': ['plan.view', 'plan.run', 'plan.save', 'plan.po', 'plan.release', 'detention.approve'],
     Admin: ['*'],
 };
 

@@ -47,8 +47,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   const adminHit = ADMIN_LINKS.find((a) => pathname.startsWith(a.href));
   const domainHit = DOMAINS.find((d) => pathname.startsWith(`/master/${d.id}`));
-  const pageTitle = adminHit ? adminHit.label : pathname.startsWith(CRS_PATH) ? 'CRS Product Grouping' : pathname.startsWith(SETUP_PATH) ? 'Product Hierarchy' : domainHit ? domainHit.label : 'Master Data';
-  const pageSub = adminHit ? `Administration · ${adminHit.tcode}` : pathname.startsWith(CRS_PATH) ? CRS_TCODE : pathname.startsWith(SETUP_PATH) ? SETUP_TCODE : domainHit ? domainHit.tcode : 'Governance portal';
+  const pageTitle = adminHit ? adminHit.label : pathname.startsWith(CRS_PATH) ? 'CRS Product Grouping' : pathname.startsWith(SETUP_PATH) ? 'Product Hierarchy' : domainHit ? domainHit.label : 'Master Data Management';
+  const pageSub = adminHit ? `Administration · ${adminHit.tcode}` : pathname.startsWith(CRS_PATH) ? CRS_TCODE : pathname.startsWith(SETUP_PATH) ? SETUP_TCODE : domainHit ? domainHit.tcode : '';
   const PageIcon = adminHit ? adminHit.Icon : pathname.startsWith(CRS_PATH) ? IconGrid : pathname.startsWith(SETUP_PATH) ? IconTree : domainHit ? (DOMAIN_ICONS[domainHit.id] ?? IconHome) : IconHome;
   const initials = user.name.split(' ').filter(Boolean).map((p) => p[0]).join('').slice(0, 3) || '?';
   const role = sessionState === 'loading' ? 'Signing in…' : sessionState === 'error' ? 'Not connected' : user.department || user.roles.join(', ') || 'Signed in';
@@ -63,8 +63,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <img src={`${BASE}/emami-apps-logo.png`} alt="Emami Apps" width={150} height={124} />
           </a>
           <Link href="/" className="brand-text" onClick={() => setNavOpen(false)}>
-            <span className="brand-name">Master Data</span>
-            <span className="brand-sub">Governance portal</span>
+            <span className="brand-name">Master Data Management</span>
           </Link>
         </div>
 
@@ -130,7 +129,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <span className="banner-icon" aria-hidden><PageIcon size={20} /></span>
             <div className="banner-title">
               <h1>{pageTitle}</h1>
-              <p>{pageSub}</p>
+              {pageSub && <p>{pageSub}</p>}
             </div>
             <form className="tcode" onSubmit={runTcode} role="search">
               <label htmlFor="tcode-input" className="sr-only">Transaction code</label>

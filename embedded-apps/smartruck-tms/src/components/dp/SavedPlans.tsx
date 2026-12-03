@@ -14,7 +14,9 @@ const label = (p: PlanPo) => (p.status === 'Created' ? `PO ${p.poNumber}` : p.st
 const STEP_TONE: Record<PoStep['state'], string> = { done: 'bg-greenBg text-green', active: 'bg-amberBg text-amber', todo: 'bg-appBg text-inkSoft' };
 const STEP_MARK: Record<PoStep['state'], string> = { done: '✓', active: '●', todo: '○' };
 
-export function SavedPlans({ canPo, canSave, toast, refreshKey }: { canPo: boolean; canSave: boolean; toast: (m: string, kind?: 'ok' | 'err') => void; refreshKey: number }) {
+const PLAN_TONE: Record<string, string> = { Released: 'green', Superseded: 'gray', Draft: 'amber' };
+
+export function SavedPlans({ canPo, canSave, canRelease, toast, refreshKey }: { canPo: boolean; canSave: boolean; canRelease?: boolean; toast: (m: string, kind?: 'ok' | 'err') => void; refreshKey: number }) {
   const t = useTms();
   const [track, setTrack] = useState<Record<string, PoStep[]>>({}), [ind, setInd] = useState<IndentForPo | null>(null);
   const [list, setList] = useState<PlanSummary[]>([]), [open, setOpen] = useState<PlanDetail | null>(null), [busy, setBusy] = useState(''), [err, setErr] = useState(''), [show, setShow] = useState<Record<string, boolean>>({}), [q, setQ] = useState('');
@@ -37,6 +39,12 @@ export function SavedPlans({ canPo, canSave, toast, refreshKey }: { canPo: boole
       toast(test ? `${r.processed} PO${r.processed === 1 ? '' : 's'} checked in SAP` : `${n} PO${n === 1 ? '' : 's'} created${f ? `, ${f} failed - see the message` : ''}`, !test && f ? 'err' : 'ok'); load();
     } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
   };
+  const release = async () => {
+    if (!open) return;
+    if (!window.confirm(`Release plan #${open.id} as the FINAL plan for ${open.planDate}?\n\nA plan released earlier for the same day is superseded, and each dispatch plant gets its summary mail with PO numbers and line items.`)) return;
+    setBusy('release');
+    try { const r = await liveApi.planRelease(open.id); setOpen({ ...open, ...r, lines: open.lines }); toast(`Plan #${open.id} released: ${r.dispatchMail?.length ?? 0} dispatch plant summary mail(s) prepared`); load(); } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
+  };
   const del = async () => { if (!open || !window.confirm('Delete this saved plan?')) return; try { await liveApi.planDelete(open.id); setOpen(null); toast('Plan deleted'); load(); } catch (e) { toast((e as Error).message, 'err'); } };
 
   if (open) {
@@ -45,7 +53,7 @@ export function SavedPlans({ canPo, canSave, toast, refreshKey }: { canPo: boole
     return (
       <div className="space-y-3">
         <Bar><button className="btn-ghost !py-1.5 !text-xs" onClick={() => { setOpen(null); load(); }}>← All saved plans</button>
-          <b className="text-sm text-ink">Plan #{open.id}{open.name ? ` · ${open.name}` : ''}</b><span className="font-normal">for {open.planDate} · {open.division || 'CCD + HCD'} · saved {new Date(open.savedAt).toLocaleString('en-IN')} by {open.by}</span></Bar>
+          <b className="text-sm text-ink">Plan #{open.id}{open.name ? ` · ${open.name}` : ''}</b><Pill tone={PLAN_TONE[open.status] ?? 'gray'}>{open.status}</Pill><span className="font-normal">for {open.planDate} · {open.division || 'CCD + HCD'} · saved {new Date(open.savedAt).toLocaleString('en-IN')} by {open.by}</span></Bar>
         <Card>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span><b>{open.lineCount}</b> plan lines</span><span><b>{open.pos.length}</b> POs <span className="hint">(one per supplying → receiving plant)</span></span>
@@ -54,10 +62,19 @@ export function SavedPlans({ canPo, canSave, toast, refreshKey }: { canPo: boole
             <input type="search" className={small + ' w-56'} placeholder="Plant, material or PO" value={q} onChange={(e) => setQ(e.target.value)} />
             {canPo && <><button className="btn-ghost !py-1.5 !text-xs" disabled={!!busy || left === 0} onClick={() => void run(undefined, true)}>{busy === 'check' ? 'Checking…' : 'Check all in SAP'}</button>
               <button className="btn-primary !py-1.5 !text-xs" disabled={!!busy || left === 0} onClick={() => void run(undefined, false)}>{busy === 'create' ? 'Creating…' : `Create ${left} PO${left === 1 ? '' : 's'} in SAP`}</button></>}
-            {canSave && created === 0 && <button className="btn-ghost !py-1.5 !text-xs text-red" disabled={!!busy} onClick={() => void del()}>Delete plan</button>}
+            {open.status === 'Draft' && <button className="btn-primary !py-1.5 !text-xs" disabled={!!busy || left > 0 || !canRelease} onClick={() => void release()}>{busy === 'release' ? 'Releasing…' : 'Release as final plan'}</button>}
+            {canSave && created === 0 && open.status === 'Draft' && <button className="btn-ghost !py-1.5 !text-xs text-red" disabled={!!busy} onClick={() => void del()}>Delete plan</button>}
           </div>
           {!canPo && <div className="hint mt-2">Your role can view saved plans but not create POs in SAP.</div>}
+          {open.status === 'Draft' && (left > 0 || !canRelease) && <div className="mt-2 rounded-lg bg-amberBg px-3 py-1.5 text-xs font-bold text-amber">Release is not available yet: {left > 0 ? `${left} PO${left === 1 ? '' : 's'} of this plan ${left === 1 ? 'is' : 'are'} not created in SAP (the dispatch mail carries the PO numbers). Press "Create … PO in SAP" first.` : ''}{left > 0 && !canRelease ? ' ' : ''}{!canRelease ? 'Your role cannot release plans: it needs HO Logistics, Distribution Planner or Admin.' : ''}</div>}
+
         </Card>
+        {open.status !== 'Draft' && (open.dispatchMail?.length ?? 0) > 0 && <Card title={`Dispatch summary mail (${open.status === 'Released' ? 'released' : 'superseded'} ${open.releasedAt ? new Date(open.releasedAt).toLocaleString('en-IN') : ''})`}>
+          <p className="hint mb-2">One mail per dispatch plant with its POs and line item numbers. Prepared only: it is sent when mail is switched on.</p>
+          <TableWrap max="30vh"><thead><tr><Th>Dispatch plant</Th><Th>To</Th><Th n>POs</Th><Th n>Pieces</Th><Th>Status</Th><Th /></tr></thead><tbody>
+            {open.dispatchMail!.map((m) => <tr key={m.plant}><Td><b>{m.plant}</b></Td><Td>{m.to || '—'}</Td><Td n>{m.pos}</Td><Td n>{f0(m.pieces)}</Td><Td>{m.sent ? <Pill tone="green">Sent</Pill> : m.error ? <Pill tone="amber">{m.error}</Pill> : <Pill tone="blue">Prepared (not sent)</Pill>}</Td>
+              <Td><button className="rounded-lg border border-border px-2 py-0.5 text-[11px] font-bold" onClick={() => window.alert(`${m.subject}\n\n${m.text}`)}>Preview</button></Td></tr>)}
+          </tbody></TableWrap></Card>}
         <TableWrap max="68vh"><thead><tr><Th>#</Th><Th>From</Th><Th>To</Th><Th>Type</Th><Th>PO type</Th><Th n>Materials</Th><Th n>Pieces</Th><Th>Status</Th><Th>Progress</Th><Th>SAP message</Th><Th>{canPo ? 'Action' : ''}</Th></tr></thead><tbody>
           {pos.map((p) => { const qty = p.items.reduce((a, i) => a + i.qty, 0), msg = p.status === 'Created' ? p.message : p.status === 'Failed' ? p.message : p.check?.message; return (
             <React.Fragment key={p.key}>
@@ -88,10 +105,10 @@ export function SavedPlans({ canPo, canSave, toast, refreshKey }: { canPo: boole
     <div className="space-y-3">
       {err && <div className="card border-red p-3 text-sm text-red">{err}</div>}
       <p className="text-xs text-inkSoft">Plans saved from the planning sheets. Open one to see the SAP stock transport orders it makes (one PO per supplying → receiving plant, all materials as items) and to create them in SAP.</p>
-      <TableWrap max="68vh"><thead><tr><Th>Plan</Th><Th>Plan date</Th><Th>Saved</Th><Th>By</Th><Th>Division</Th><Th n>Lines</Th><Th n>POs</Th><Th n>Created</Th><Th n>Failed</Th></tr></thead><tbody>
+      <TableWrap max="68vh"><thead><tr><Th>Plan</Th><Th>Plan date</Th><Th>Status</Th><Th>Saved</Th><Th>By</Th><Th>Division</Th><Th n>Lines</Th><Th n>POs</Th><Th n>Created</Th><Th n>Failed</Th></tr></thead><tbody>
         {list.map((p) => (
           <tr key={p.id} className="cursor-pointer hover:bg-appBg/60" onClick={() => void openPlan(p.id)}>
-            <Td><b>#{p.id}</b>{p.name ? ` · ${p.name}` : ''}</Td><Td>{p.planDate}</Td><Td>{new Date(p.savedAt).toLocaleString('en-IN')}</Td><Td>{p.by}</Td><Td>{p.division || 'CCD + HCD'}</Td>
+            <Td><b>#{p.id}</b>{p.name ? ` · ${p.name}` : ''}</Td><Td>{p.planDate}</Td><Td><Pill tone={PLAN_TONE[p.status] ?? 'gray'}>{p.status}</Pill></Td><Td>{new Date(p.savedAt).toLocaleString('en-IN')}</Td><Td>{p.by}</Td><Td>{p.division || 'CCD + HCD'}</Td>
             <Td n>{f0(p.lineCount)}</Td><Td n>{p.pos}</Td><Td n className={p.created ? 'text-green' : ''}>{p.created}</Td><Td n className={p.failed ? 'font-bold text-red' : ''}>{p.failed}</Td>
           </tr>))}
       </tbody></TableWrap>

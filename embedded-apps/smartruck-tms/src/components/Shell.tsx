@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
-import { LayoutDashboard, Radar, PackagePlus, ClipboardList, Truck, Gavel, Receipt, Users, Building2, Settings, FileBarChart, Bell, Menu, X, ArrowLeft, RotateCcw, ShieldCheck, FileInput, Handshake, Boxes, Network, MapPin } from 'lucide-react';
+import { LayoutDashboard, Radar, PackagePlus, ClipboardList, Truck, Gavel, Receipt, Users, Building2, Settings, FileBarChart, Bell, Menu, X, ArrowLeft, RotateCcw, ShieldCheck, FileInput, Handshake, Boxes, Network, MapPin, Gauge } from 'lucide-react';
 import { TmsProvider, useTms } from '../lib/store';
 import { goBack } from '../lib/goBack';
 import { hasHubSession } from '../lib/hubEmailLogin';
@@ -15,12 +15,14 @@ const NAV: { href: string; label: string; icon: LucideIcon; perm?: string; group
   { href: '/', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
   { href: '/control-tower/', label: 'Control Tower', icon: Radar, group: 'Overview' },
   { href: '/distribution-planning/', label: 'Distribution Planning', icon: Network, perm: 'plan.view', group: 'Planning' },
+  { href: '/dispatch-dashboard/', label: 'Dispatch Dashboard', icon: Gauge, perm: 'plan.view', group: 'Planning' },
   { href: '/loading-optimizer/', label: 'Loading Optimizer', icon: Boxes, group: 'Planning' },
   { href: '/locations-map/', label: 'Plant Map', icon: MapPin, group: 'Planning' },
   { href: '/post-order/', label: 'Post Order', icon: PackagePlus, group: 'Orders & dispatch' },
   { href: '/indents/', label: 'Indents', icon: FileInput, group: 'Orders & dispatch' },
   { href: '/orders/', label: 'Orders', icon: ClipboardList, group: 'Orders & dispatch' },
   { href: '/shipments/', label: 'Shipments', icon: Truck, group: 'Orders & dispatch' },
+  { href: '/monitoring/', label: 'On-road Monitoring', icon: Radar, group: 'Orders & dispatch' },
   { href: '/bidding/', label: 'Bidding Room', icon: Gavel, group: 'Orders & dispatch' },
   { href: '/vendor/', label: 'Vendor Portal', icon: Handshake, group: 'Orders & dispatch' },
   { href: '/vehicle-invoices/', label: 'Vehicle Invoices', icon: Receipt, group: 'Billing' },

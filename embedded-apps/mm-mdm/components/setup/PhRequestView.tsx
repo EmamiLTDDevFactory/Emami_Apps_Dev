@@ -90,7 +90,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
   ];
   return (
     <>
-      <section className="card">
+      <section className="card ph-view-screen">
         <div className="card-bar">
           <div className="block-head"><h2>Product hierarchy request {req.transactionId.replace(/^0+/, '')}</h2></div>
           <Link href="/admin/worklist" className="btn btn-ghost btn-sm">Back to Work Inbox</Link>
@@ -101,7 +101,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
         </p>
       </section>
 
-      <section className="card card-flush">
+      <section className="card card-flush ph-view-screen">
         <div className="table-wrap">
           <table className="table">
             <thead><tr><th>Level</th><th>Code</th><th>Description</th></tr></thead>
@@ -119,7 +119,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
       </section>
 
       {req.scheme && (
-        <section className="card card-flush">
+        <section className="card card-flush ph-view-screen">
           <div className="card-bar"><div className="block-head"><h2>Created in the SAP hierarchy (T179)</h2></div></div>
           <div className="table-wrap">
             <table className="table">
@@ -143,7 +143,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
         </section>
       )}
 
-      <section className="card">
+      <section className="card ph-view-screen">
         {actErr && <p className="err small" role="alert" style={{ whiteSpace: 'pre-line' }}>{actErr}</p>}
         {!task ? (
           <p className="muted">This request is not waiting for your action.</p>

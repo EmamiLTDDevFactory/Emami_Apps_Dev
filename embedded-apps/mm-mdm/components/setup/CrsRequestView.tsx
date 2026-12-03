@@ -62,7 +62,7 @@ export default function CrsRequestView({ transId }: { transId: string }) {
   const shown = rows.filter(([, c, d]) => c || d); // only the levels this request has
   return (
     <>
-      <section className="card">
+      <section className="card crs-view-screen">
         <div className="card-bar">
           <div className="block-head"><h2>CRS group request {req.transactionId.replace(/^0+/, '')}</h2></div>
           <Link href="/admin/worklist" className="btn btn-ghost btn-sm">Back to Work Inbox</Link>
@@ -70,7 +70,7 @@ export default function CrsRequestView({ transId }: { transId: string }) {
         <p className="muted">{STEP[req.step] ?? req.step} · raised by {req.initiator}{req.createdOn ? ` on ${odataDay(req.createdOn)}` : ''}</p>
       </section>
 
-      <section className="card card-flush">
+      <section className="card card-flush crs-view-screen">
         <div className="table-wrap">
           <table className="table">
             <thead><tr><th>Level</th><th>Code</th><th>Description</th></tr></thead>
@@ -90,7 +90,7 @@ export default function CrsRequestView({ transId }: { transId: string }) {
         {req.flName && <div style={{ padding: '0 16px 16px' }}><AttachmentPreview transId={req.transactionId} name={req.flName} type={req.flType} /></div>}
       </section>
 
-      <section className="card">
+      <section className="card crs-view-screen">
         {actErr && <p className="err small" role="alert" style={{ whiteSpace: 'pre-line' }}>{actErr}</p>}
         {!task ? (
           <p className="muted">This request is not waiting for your action.</p>

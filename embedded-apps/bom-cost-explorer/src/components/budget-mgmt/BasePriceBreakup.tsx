@@ -11,7 +11,7 @@ import { useChartTheme } from '../charts';
 import { ErrorBox, NO_RECORDS, errorText, td, th } from './shared';
 import { fetchBasePrcDet } from '@/lib/budgetMgmt/api';
 import type { BasePrcRow } from '@/lib/budgetMgmt/types';
-import { basePrcBreakup, basePrcMonthly, basePrcPoints, showDate, stripZeros } from '@/lib/budgetMgmt/rules';
+import { basePrcBreakup, basePrcInWindow, basePrcMonthly, basePrcPoints, showDate, stripZeros } from '@/lib/budgetMgmt/rules';
 import { fmtNum } from '@/lib/format';
 import AiNarrateSlot from '../ai/AiNarrateSlot';
 import { rateOutlook } from '@/lib/ai/forecast';
@@ -21,7 +21,7 @@ const Stat = ({ k, v, sub, strong }: { k: string; v: string; sub?: string; stron
   <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">{k}</p><p className={cx('num text-lg', strong && 'font-semibold text-accent')}>{v}</p>{sub && <p className="text-2xs text-muted">{sub}</p>}</div>
 );
 
-export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }: { matnr: string; bukrs: string; land1: string; title: string; onClose: () => void }) {
+export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to, onClose }: { matnr: string; bukrs: string; land1: string; title: string; from?: string; to?: string; onClose: () => void }) {
   const [rows, setRows] = useState<BasePrcRow[] | null>(null);
   const [error, setError] = useState('');
   const t = useChartTheme();
@@ -33,7 +33,9 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }
   }, [matnr, bukrs, land1]);
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
 
-  const b = useMemo(() => (rows ? basePrcBreakup(rows) : null), [rows]);
+  // Only the POs dated inside the selection screen's From / To window count; SAP's own summary row covers every PO, so it is dropped when a window applies.
+  const inWindow = useMemo(() => (rows ? basePrcInWindow(rows, from, to) : null), [rows, from, to]);
+  const b = useMemo(() => (inWindow ? basePrcBreakup(inWindow) : null), [inWindow]);
   const cur = b?.currency || 'INR';
   // Rate over time, weighted by quantity: per month (bars = quantity, line = the month's weighted average) or per PO line (dot size = quantity).
   const monthly = useMemo(() => (b ? basePrcMonthly(b) : []), [b]);
@@ -48,7 +50,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, onClose }
       <div className="absolute inset-0 bg-ink/50" onClick={onClose} />
       <div className="relative flex max-h-[92vh] w-full max-w-6xl flex-col rounded-2xl border border-line bg-panel shadow-pop">
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <div><p className="text-sm font-semibold">Avg base price breakup — {stripZeros(matnr)}</p><p className="text-xs text-muted">{title} · company code {bukrs || '1000'} · country {land1}</p></div>
+          <div><p className="text-sm font-semibold">Avg base price breakup — {stripZeros(matnr)}</p><p className="text-xs text-muted">{title} · company code {bukrs || '1000'} · country {land1}{from && to ? ` · PO date ${from} to ${to}` : ''}</p></div>
           <Button size="sm" onClick={onClose}><X size={13} /> Close</Button>
         </div>
         <div className="overflow-auto p-4">

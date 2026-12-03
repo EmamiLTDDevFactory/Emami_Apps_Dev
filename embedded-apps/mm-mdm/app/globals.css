@@ -1,4 +1,12 @@
-@import url('https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Source+Sans+3:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+/* Tailwind: utilities only, Preflight/base reset intentionally skipped so it
+   can't override the existing custom CSS used by every other screen.
+   Source scanning is pinned to this app's own folders (not the monorepo root). */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "./";
+@source "../components";
 
 /* =====================================================================
    Design tokens
@@ -47,7 +55,7 @@
   --shadow-lg: 0 16px 40px -12px rgba(24, 26, 33, 0.22);
   --ring: 0 0 0 3px rgba(49, 87, 232, 0.18);
   /* type */
-  --sans: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sans: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 }
 
@@ -57,7 +65,7 @@ body {
   font-family: var(--sans); font-size: 14px; line-height: 1.5; color: var(--ink); background: var(--bg-grad);
   -webkit-font-smoothing: antialiased; font-feature-settings: 'cv11', 'ss01';
 }
-h1, h2, h3, h4 { font-family: 'Lexend', var(--sans); margin: 0; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; }
+h1, h2, h3, h4 { font-family: var(--sans); margin: 0; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
 h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
 h2 { font-size: 18px; }
 h3 { font-size: 15px; margin-bottom: 12px; }
@@ -144,8 +152,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-radius: 10px; overflow: hidden; transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 .tcode:focus-within { background: #fff; border-color: var(--accent); box-shadow: var(--ring); }
-.tcode-prefix { font-family: var(--mono); font-size: 12px; color: var(--faint); padding-left: 12px; }
-.tcode input { flex: 1; min-width: 0; height: 100%; background: transparent; border: 0; font-family: var(--mono); font-size: 13px; padding: 0 8px; text-transform: uppercase; }
+.tcode-prefix { font-family: var(--mono); font-size: 12px; line-height: 1; color: var(--faint); padding-left: 12px; display: flex; align-items: center; }
+.tcode input { flex: 1; min-width: 0; height: 100%; background: transparent; border: 0; font-family: var(--mono); font-size: 13px; line-height: 1; padding: 0 8px; text-transform: uppercase; }
 .tcode input::placeholder { text-transform: none; color: var(--faint); font-family: var(--sans); }
 .tcode input:focus { outline: none; }
 .tcode-go {
@@ -229,6 +237,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); transition: transform 0.15s, box-shadow 0.15s;
 }
 .stat-card:hover {  }
+.stat-card.tone-blue { border-left: 4px solid var(--accent); }
+.stat-card.tone-amber { border-left: 4px solid var(--warn); }
+.stat-card.tone-violet { border-left: 4px solid var(--violet); }
+.stat-card.tone-green { border-left: 4px solid var(--ok); }
 .stat-icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none; }
 .stat-text { display: grid; line-height: 1.2; }
 .stat-text strong { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -330,6 +342,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .btn-primary { background: var(--grad); border-color: transparent; color: var(--accent-ink); box-shadow: none; }
 .btn-primary:hover:not(:disabled) { background: #312e81; border-color: transparent; color: #fff; }
 .btn-primary:disabled { background: #c3cbe0; box-shadow: none; opacity: 1; color: #fff; }
+/* subtle glass sheen, every primary button app-wide */
+.btn-primary:not(:disabled) { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 55%); }
 .btn-danger { background: var(--err); border-color: var(--err); color: #fff; }
 .btn-danger:hover:not(:disabled) { background: #b42318; border-color: #b42318; color: #fff; }
 .btn-danger-ghost { color: var(--err); }
@@ -839,6 +853,26 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .card-bar .block-head { margin-bottom: 0; }
 
 .tasks { list-style: none; margin: 0; padding: 8px; display: grid; gap: 4px; }
+/* Status-colored left accent (same idea as the Expense app's claim cards) -
+   reuses the existing badge-* status classes so the color always matches
+   the status pill already shown on the same row/card. */
+.accent-left { border-left: 4px solid var(--line); }
+.accent-left.badge-neutral { border-left-color: var(--faint); }
+.accent-left.badge-info { border-left-color: var(--accent); }
+.accent-left.badge-success { border-left-color: var(--ok); }
+.accent-left.badge-warn { border-left-color: var(--warn); }
+.accent-left.badge-error { border-left-color: var(--err); }
+.accent-left.badge-forward { border-left-color: var(--violet); }
+/* table rows: an inset shadow instead of a real border, so cell padding doesn't shift */
+tr.badge-neutral { box-shadow: inset 4px 0 0 var(--faint); }
+tr.badge-info { box-shadow: inset 4px 0 0 var(--accent); }
+tr.badge-success { box-shadow: inset 4px 0 0 var(--ok); }
+tr.badge-warn { box-shadow: inset 4px 0 0 var(--warn); }
+tr.badge-error { box-shadow: inset 4px 0 0 var(--err); }
+tr.badge-forward { box-shadow: inset 4px 0 0 var(--violet); }
+.task.accent-left { border-left-width: 4px; }
+.mini-tasks a.accent-left { border-left-width: 4px; }
+
 .task { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 12px; border: 1px solid transparent; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
 .task:hover { background: #f8faff; border-color: var(--accent-line); }
 .task-icon { flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; }
@@ -1761,17 +1795,17 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .shell-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 28px; background: var(--bg); }
 .topbar { display: block; padding: 0; background: none; border: 0; }
 .banner-line { display: none; }
-.banner { display: flex; align-items: center; gap: 12px; padding: 10px 20px; color: var(--ink); background: #fff; border-bottom: 1px solid var(--line); }
+.banner { display: flex; align-items: center; gap: 12px; padding: 10px 20px; color: #fff; background: var(--accent); border-bottom: 1px solid transparent; }
 .banner-title { min-width: 0; flex: 1 1 auto; }
-.banner-title h1 { color: var(--ink); font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.banner-title p { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav-toggle { color: var(--ink); width: 36px; height: 36px; display: none; place-items: center; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 0; }
-.nav-toggle:hover { background: var(--hover); }
-.tcode { flex: 0 1 320px; height: 34px; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }
+.banner-title h1 { color: #fff; font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.banner-title p { color: rgba(255, 255, 255, 0.78); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-toggle { color: #fff; width: 36px; height: 36px; display: none; place-items: center; border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 0; }
+.nav-toggle:hover { background: rgba(255, 255, 255, 0.22); }
+.tcode { flex: 0 1 320px; height: 34px; background: #fff; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 8px; }
 .tcode-go { height: 26px; margin: 3px; background: var(--ink); }
 .tcode-go:hover { background: #2c3040; }
 .topbar-right { margin-left: 0; }
-.user-chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 3px 12px 3px 4px; font-weight: 500; font-size: 12px; max-width: 220px; }
+.user-chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.12); color: #fff; border-radius: 8px; padding: 3px 12px 3px 4px; font-weight: 500; font-size: 12px; max-width: 220px; }
 .user-chip .avatar { width: 24px; height: 24px; font-size: 10px; }
 .user-chip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .statusbar { padding: 0 16px; font-size: 11.5px; background: #fff; }
@@ -1803,8 +1837,8 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .stat-card { padding: 10px 12px; }
 .dd-lead { margin: 0 14px 8px; }
 
-/* ---- tables: navy header like the cockpit ---- */
-.table th { background: var(--navy); color: rgba(255, 255, 255, 0.95); border-bottom: 0; padding: 8px 12px; font-size: 11px; letter-spacing: 0.03em; }
+/* ---- tables: light header, consistent with the rest of the app ---- */
+.table th { background: var(--subtle); color: var(--muted); border-bottom: 1px solid var(--line); padding: 8px 12px; font-size: 11px; letter-spacing: 0.03em; }
 .table th .dd-th, .table th button { color: inherit; }
 .table th:first-child { border-top-left-radius: 8px; } .table th:last-child { border-top-right-radius: 8px; }
 .table td { padding: 8px 12px; }
@@ -1996,7 +2030,7 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .wf-unsaved { background: #fff1c2; color: #8a5a00; border: 1px solid #f59e0b; font-weight: 600; }
 .wf-sapid { display: block; font-family: var(--mono); font-size: 11px; }
 .nav-home { padding: 8px 10px 0; flex: none; position: relative; }
-.nav-home .nav-item { background: rgba(255, 255, 255, 0.08); }
+.nav-home .nav-item:not(.active) { background: rgba(255, 255, 255, 0.08); }
 
 /* ---- round 4: General Details shows every column in full (pane sizes to its table) ---- */
 .wf-board { grid-template-columns: fit-content(52vw) minmax(0, 1.5fr) minmax(250px, 0.75fr); }
@@ -2045,4 +2079,150 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .tdx-panel .dd-factions .btn { height: 30px; }
 @media (max-width: 640px) { .dd-filters.tdx-panel { margin: 0 14px 12px; grid-template-columns: 1fr 1fr; } }
 
-.banner-icon { display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; background: var(--accent-soft, #eef1fb); color: var(--accent, #3157e8); border: 1px solid var(--accent-line, #c7d0f5); }
+.banner-icon { display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; background: rgba(255, 255, 255, 0.16); color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); }
+
+/* =====================================================================
+   Dashboard screen — visual polish only (scoped to .dash-screen so
+   nothing here affects any other page's shared .card/.btn/.table/etc)
+   ===================================================================== */
+.dash-screen.card { box-shadow: var(--shadow-md); }
+.dash-screen .card-bar { background: linear-gradient(180deg, #fff, var(--subtle)); }
+.dash-screen .card-bar-end { justify-content: flex-end; }
+.dash-screen .block-icon { box-shadow: 0 2px 6px -2px rgba(67, 56, 202, 0.35); }
+.dash-screen .count-chip { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); font-weight: 700; }
+
+.dash-screen .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 10px -4px rgba(67, 56, 202, 0.35); }
+.dash-screen .btn-primary:hover:not(:disabled) { box-shadow: 0 6px 16px -6px rgba(49, 46, 129, 0.45); }
+
+.dash-screen .dd-table thead th { background: var(--subtle); }
+.dash-screen .dd-table tbody tr { transition: background 0.12s, box-shadow 0.12s; }
+.dash-screen .dd-table tbody tr:hover { background: var(--accent-soft); }
+.dash-screen .dd-table .badge { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
+
+.dash-screen .dd-pager { background: var(--subtle); border-radius: 0 0 var(--radius-lg) var(--radius-lg); justify-content: space-between; }
+.dash-screen .dd-pager .muted { font-weight: 600; }
+
+/* Filter panel: visually group the scope fields vs the search fields
+   (same <label> fields, just wrapped — nothing added/removed/reordered) */
+.dash-screen .dd-filter-group {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 12px; padding: 10px 12px; background: rgba(255, 255, 255, 0.55);
+  border: 1px solid var(--accent-line); border-radius: 8px;
+}
+.dash-screen .dd-factions { grid-column: 1 / -1; }
+
+/* Skeleton loading table (shown only while the first page is loading) */
+.dash-screen .dd-skel-bar { display: inline-block; height: 10px; border-radius: 4px; background: var(--line); }
+
+.dash-screen .empty-icon { background: var(--accent-soft); color: var(--accent); }
+.dash-screen .dd-flag { box-shadow: 0 1px 3px rgba(217, 119, 6, 0.35); }
+.dash-screen .dd-dup { background: var(--warn-soft); color: var(--warn); border-color: #f6d79a; }
+.dash-screen .dd-stale-pill { background: #f1f5f9; color: var(--faint); }
+
+.dash-screen .dd-linkbtn { text-decoration: none; border-radius: 6px; padding: 2px 4px; margin: -2px -4px; transition: background 0.15s; }
+.dash-screen .dd-linkbtn:hover { background: var(--accent-soft); text-decoration: underline; }
+
+/* Dashboard page only: the admin layout caps .page at max-width without
+   centering, leaving a right-side gutter on wide screens. Let this one
+   page's cards fill the available width instead. */
+.admin-page:has(> .dash-screen) { max-width: none; }
+
+/* =====================================================================
+   Home screen — visual polish only (scoped to .home-screen so nothing
+   here affects other screens that share .stat-cards/.legend/.home-grid/etc)
+   ===================================================================== */
+.home-screen { max-width: none; }
+.home-screen .hero { box-shadow: var(--shadow-lg); }
+.home-screen .hero::after { background: radial-gradient(circle, rgba(67, 56, 202, 0.3), transparent 70%); }
+.home-screen .hero .btn-lg { transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.12s; }
+.home-screen .hero .btn-lg:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.5); }
+
+.home-screen .stat-cards .stat-card { transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+.home-screen .stat-cards .stat-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--accent-line); }
+
+.home-screen .feature-tile { transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+.home-screen .feature-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); border-color: var(--accent-line); }
+.home-screen .tile.tile-off:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+
+.home-screen .donut { box-shadow: var(--shadow-sm); }
+.home-screen .legend li { border-radius: 8px; padding: 4px 6px; margin: 0 -6px; transition: background 0.12s; }
+.home-screen .legend li:hover { background: var(--subtle); }
+
+.home-screen .health li { transition: transform 0.12s, box-shadow 0.12s; display: flex; align-items: flex-start; gap: 10px; }
+.home-screen .health li:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+.home-screen .health-icon { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--accent-soft); color: var(--accent); }
+.home-screen .health-body { display: grid; gap: 2px; min-width: 0; }
+
+.home-screen .mini-tasks a { transition: background-color 0.15s, border-color 0.15s, transform 0.12s; }
+.home-screen .mini-tasks a:hover { transform: translateX(2px); }
+
+/* =====================================================================
+   Product Hierarchy + CRS Product Grouping — visual polish only
+   (scoped to .su-screen; su-* classes are exclusive to HierarchyCrs.tsx
+   and CrsLive.tsx, but scoping keeps this consistent with the pattern)
+   ===================================================================== */
+.su-screen { max-width: none; }
+.su-screen .su-card, .su-screen .su-preview, .su-screen .su-recent, .su-screen .su-done { box-shadow: var(--shadow-md); }
+.su-screen .su-mode { transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s; }
+.su-screen .su-mode:hover { transform: translateY(-2px); }
+.su-screen .su-recent li { transition: background 0.12s; border-radius: 8px; padding: 8px 8px 10px; margin: 0 -8px; }
+.su-screen .su-recent li:hover { background: var(--subtle); }
+.su-screen .su-node { transition: background 0.12s; border-radius: 6px; }
+.su-screen .su-node:hover { background: var(--subtle); }
+.su-screen .su-next { box-shadow: var(--shadow-sm); }
+.su-screen .su-next:hover { transform: translateY(-1px); }
+.su-screen .su-no-aside { grid-template-columns: minmax(0, 1fr); }
+.su-screen .su-no-aside .su-side { display: none; }
+
+/* CRS approval/view screen */
+.crs-view-screen { max-width: none; }
+.crs-view-screen.card { box-shadow: var(--shadow-md); }
+.crs-view-screen .card-bar { background: linear-gradient(180deg, #fff, var(--subtle)); }
+.crs-view-screen .table tbody tr:hover { background: var(--accent-soft); }
+
+/* Product Hierarchy approval/view screen */
+.ph-view-screen { max-width: none; }
+.ph-view-screen.card { box-shadow: var(--shadow-md); }
+.ph-view-screen .card-bar { background: linear-gradient(180deg, #fff, var(--subtle)); }
+.ph-view-screen .table tbody tr:hover { background: var(--accent-soft); }
+
+/* "Soon" placeholder pages (Customer/Vendor/GL Account/etc.) */
+.domain-screen { max-width: none; }
+.domain-screen .placeholder { box-shadow: var(--shadow-md); }
+
+/* =====================================================================
+   Material Master — visual polish only (scoped to .material-screen;
+   covers the hub page + the shared nav/tabs used by every sub-route)
+   ===================================================================== */
+.material-screen { max-width: none; }
+.material-screen .home-banner::after { background: radial-gradient(circle, rgba(99, 102, 241, 0.35), transparent 70%); }
+.material-screen .home-banner .btn-lg { transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.12s; }
+.material-screen .home-banner .btn-lg:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.5); }
+.material-screen .stat-cards .stat-card { transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+.material-screen .stat-cards .stat-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--accent-line); }
+.material-screen .page-tabs { box-shadow: inset 0 0 0 1px var(--line-soft); }
+.material-screen .page-tabs .tab { transition: background 0.15s, color 0.15s; }
+.material-screen .nr-card, .material-screen .summary-card { box-shadow: var(--shadow-md); }
+.material-screen .keydata, .material-screen .views-card, .material-screen .details-card { box-shadow: var(--shadow-md); }
+
+/* =====================================================================
+   Work Inbox — visual polish only (scoped to .worklist-screen)
+   ===================================================================== */
+.admin-page:has(> .worklist-screen) { max-width: none; }
+.worklist-screen.card { box-shadow: var(--shadow-md); }
+.worklist-screen .wl-bar:hover { background: var(--subtle); }
+.worklist-screen .schip { transition: background 0.15s, color 0.15s, border-color 0.15s; }
+
+/* Workflow maintenance + the 4 Master-maintenance sub-screens (all share
+   .wf-page) — dense data-grid tool, deliberately left as-is; just the
+   same gutter fix as every other admin screen */
+.admin-page:has(> .wf-page) { max-width: none; }
+
+/* Master maintenance hub (the 4 tiles) */
+.admin-page:has(> .maintenance-screen) { max-width: none; }
+.maintenance-screen .tile { transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+.maintenance-screen .tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+
+/* Rules maintenance */
+.admin-page:has(> .rules-screen) { max-width: none; }
+.rules-screen.card { box-shadow: var(--shadow-md); }

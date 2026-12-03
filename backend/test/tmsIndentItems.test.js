@@ -352,7 +352,7 @@ test('PO process steps: OBD splits the PO over the trucks, shipment and invoice 
     await rejects(run(w, w.u.depot, { type: 'createSapShipment', sin: s1 }, NOW, deps), 409, /already exists/);
     const bl = await run(w, w.u.depot, { type: 'createBilling', sin: s1 }, NOW, deps); assert.equal(ship(s1).billing.number, bl.result.billing);
     // a trip without an OBD cannot get a shipment or an invoice
-    ship(s2).obd = undefined;
+    ship(s2).obd = undefined; ship(s2).deliveries = [];
     await rejects(run(w, w.u.depot, { type: 'createSapShipment', sin: s2 }, NOW, deps), 409, /Create the OBD first/);
     await rejects(run(w, w.u.depot, { type: 'createBilling', sin: s2 }, NOW, deps), 409, /Create the OBD first/);
     // status read back: goods receipt, cost and SES stored on the trip
@@ -361,4 +361,107 @@ test('PO process steps: OBD splits the PO over the trucks, shipment and invoice 
     // SAP's refusal is shown as it is
     const bad = { ...deps, sap: { ...deps.sap, async poStep() { throw new Error('Item 00010: nothing due'); } } };
     await rejects(run(w, w.u.depot, { type: 'createObd', sin: s2, test: true }, NOW, bad), 409, /nothing due/);
+});
+
+test('an indent raised without a PO can be linked to its PO by number; the PO must come from a saved plan, only one live indent per PO', async () => {
+    const w = world(); await run(w, w.u.ho, laneCmd());
+    const a = await run(w, w.u.ho, multiCmd()), b = await run(w, w.u.ho, multiCmd());
+    const po = { key: 'DP44>DP12', status: 'Created', poNumber: '5500123456', from: 'DP44', to: 'DP12' };
+    const deps = { plans: { findPo: async (no) => (no === '5500123456' ? { planId: 7, po } : null) } };
+    await rejects(run(w, w.u.ho, { type: 'linkIndentPo', id: a.result.indentId, poNumber: '12' }, NOW, deps), 400, /10-digit/);
+    await rejects(run(w, w.u.ho, { type: 'linkIndentPo', id: a.result.indentId, poNumber: '5500999999' }, NOW, deps), 404, /not created from a saved plan/);
+    await rejects(run(w, w.u.v1, { type: 'linkIndentPo', id: a.result.indentId, poNumber: '5500123456' }, NOW, deps), 403);
+    const r = await run(w, w.u.ho, { type: 'linkIndentPo', id: a.result.indentId, poNumber: '5500123456' }, NOW, deps);
+    assert.deepEqual(w.db.indents.find((i) => i.id === a.result.indentId).poRef, { planId: 7, poKey: 'DP44>DP12', poNumber: '5500123456' }); assert.equal(r.result.from, 'DP44');
+    await rejects(run(w, w.u.ho, { type: 'linkIndentPo', id: a.result.indentId, poNumber: '5500123456' }, NOW, deps), 409, /already linked/);
+    await rejects(run(w, w.u.ho, { type: 'linkIndentPo', id: b.result.indentId, poNumber: '5500123456' }, NOW, deps), 409, /already has a live indent/);
+    await run(w, w.u.ho, { type: 'cancelIndent', id: a.result.indentId, reason: 'x' });
+    await run(w, w.u.ho, { type: 'linkIndentPo', id: b.result.indentId, poNumber: '5500123456' }, NOW, deps);          // freed by the cancel
+});
+
+test('watch list and detention: after the cutoff trips of the plan that have not left are flagged once and HO is told; the depot requests detention, HO decides', async () => {
+    const w = world(); await run(w, w.u.ho, laneCmd());
+    const r = await run(w, w.u.ho, multiCmd({ poRef: { planId: 5, poKey: 'DP44>DP12', poNumber: '5500123456' }, allocations: [alloc('C001', { cases: 100, vehicles: 2, qty: 24 })] }));
+    const other = await run(w, w.u.ho, multiCmd({ allocations: [alloc('C002', { cases: 10, vehicles: 1, qty: 5 })] }));      // another indent, no PO: not part of the plan
+    await run(w, w.u.v1, { type: 'vendorSubmitItem', id: r.result.indentId, itemNo: 10, units: [unit(1), unit(2)] });
+    await run(w, w.u.v2, { type: 'vendorSubmitItem', id: other.result.indentId, itemNo: 10, units: [unit(3)] });
+    const sins = w.db.shipments.filter((s) => s.indentId === r.result.indentId).map((s) => s.sin).sort(), ship = (sin) => w.db.shipments.find((s) => s.sin === sin);
+    ship(sins[1]).departedAt = 'x'; ship(sins[1]).status = 'In Transit';
+    const t = engine.trips;
+    assert.equal(t.watchSweep(w.db, 5, NOW, { dry: true }), 1); assert.equal(ship(sins[0]).watch, undefined);                // dry run changes nothing
+    const before = w.db.notifications.length;
+    assert.equal(t.watchSweep(w.db, 5, NOW), 1); assert.equal(ship(sins[0]).watch.reason, 'Not dispatched by the cutoff');
+    assert.equal(w.db.notifications.length, before + 1); assert.match(w.db.notifications[0].text, new RegExp(`${sins[0]}`));
+    assert.equal(t.watchSweep(w.db, 5, NOW), 0);                                                                              // once
+    assert.equal(w.db.shipments.filter((s) => s.watch).length, 1);                                                            // the other plan's trip and the departed one are untouched
+    // detention
+    const req = (over = {}) => ({ type: 'requestDetention', sin: sins[0], reason: 'Loading not finished, labour shortage', ...over });
+    await rejects(run(w, w.u.depot, req({ reason: 'x' })), 400, /at least 5/);
+    await rejects(run(w, w.u.v1, req()), 403);
+    await rejects(run(w, w.u.depot, req({ sin: sins[1] })), 409, /has not left/);
+    const a = await run(w, w.u.depot, req({ until: iso(NOW + 5 * H) })); assert.equal(a.result.detention.status, 'Requested');
+    await rejects(run(w, w.u.depot, req()), 409, /already waiting/);
+    await rejects(run(w, w.u.depot, { type: 'decideDetention', sin: sins[0], approve: true }), 403);                         // the depot cannot approve its own request
+    await rejects(run(w, w.u.ho, { type: 'decideDetention', sin: sins[0], approve: false }), 400, /remark/);
+    await run(w, w.u.ho, { type: 'decideDetention', sin: sins[0], approve: true, remark: 'Customer asked to wait' });
+    assert.equal(ship(sins[0]).detention.status, 'Approved'); assert.equal(ship(sins[0]).detention.decidedBy, 'HO');
+    await rejects(run(w, w.u.ho, { type: 'decideDetention', sin: sins[0], approve: true }), 409, /No detention request/);
+});
+
+test('several OBDs on one truck: open OBDs are listed (not on another trip), the shipment and an invoice per OBD cover all of them, the loading list and the load plan are kept on the trip', async () => {
+    const w = world(); await run(w, w.u.ho, laneCmd());
+    const r = await run(w, w.u.ho, multiCmd({ poRef: { planId: 5, poKey: 'DP44>DP12', poNumber: '5500123456' }, allocations: [alloc('C001', { cases: 100, vehicles: 2, qty: 24 })] }));
+    await run(w, w.u.v1, { type: 'vendorSubmitItem', id: r.result.indentId, itemNo: 10, units: [unit(1), unit(2)] });
+    const [s1, s2] = w.db.shipments.map((s) => s.sin).sort(), ship = (sin) => w.db.shipments.find((s) => s.sin === sin);
+    const po = { key: 'DP44>DP12', status: 'Created', poNumber: '5500123456', from: 'DP44', to: 'DP12', items: [{ matnr: 'A', desc: 'A', qty: 10 }] };
+    const calls = [];
+    const deps = { plans: { getPo: async () => po }, sap: { deliveries: async (nos) => ({ simulated: false, rows: nos.map((no) => ({ no, plant: 'DP44', shipTo: 'Jaipur', cartons: 5, weightKg: 50, volumeM3: 1 })) }),
+        async poStep(o) { calls.push(o);
+            if (o.step === 'OPENOBD') return { ok: true, message: '', result: { plant: o.params.plant, deliveries: [{ delivery: '0080000001', to: 'DP12', lines: 2, qty: 40 }, { delivery: '0080000002', to: 'DP12', lines: 1, qty: 10 }, { delivery: '0080000003', to: 'DP02', lines: 1, qty: 5 }] } };
+            if (o.step === 'LOADLIST') return { ok: true, message: '', result: { lines: o.params.deliveries.map((d) => ({ delivery: d, item: '900001', matnr: '400000088', desc: 'NBPAC', batch: 'B1', qty: 100, uom: 'PC', cases: 2.5, kg: 20.04 })) } };
+            if (o.step === 'SHIPMENT') return { ok: true, message: '', result: { shipment: '600001', route: 'R' } };
+            if (o.step === 'BILLING') return { ok: true, message: '', result: { billing: `90${o.params.delivery.slice(-2)}`, billingType: 'ZBST' } };
+            return { ok: true, message: '', result: {} }; } } };
+    await run(w, w.u.depot, { type: 'linkDeliveries', sin: s2, deliveries: ['80000003'] }, NOW, deps);                          // the other truck already holds OBD 3
+    const f = await run(w, w.u.depot, { type: 'findOpenObd', sin: s1 }, NOW, deps);
+    assert.equal(calls.find((c) => c.step === 'OPENOBD').params.plant, 'DP44');
+    assert.deepEqual(f.result.rows.map((x) => [x.delivery, x.onTrip]), [['80000001', ''], ['80000002', ''], ['80000003', s2]]);
+    await run(w, w.u.depot, { type: 'linkDeliveries', sin: s1, deliveries: ['80000001', '80000002'] }, NOW, deps);                // assign two OBDs to the first truck
+    assert.deepEqual(ship(s1).deliveries.map((d) => d.no), ['80000001', '80000002']);
+    await rejects(run(w, w.u.depot, { type: 'linkDeliveries', sin: s1, deliveries: ['80000003'] }, NOW, deps), 409, /already on trip/);
+    const sh = await run(w, w.u.depot, { type: 'createSapShipment', sin: s1 }, NOW, deps);
+    assert.deepEqual(calls.filter((c) => c.step === 'SHIPMENT').at(-1).params.deliveries, ['80000001', '80000002']); assert.deepEqual(ship(s1).sapShipment.deliveries, ['80000001', '80000002']);
+    const b = await run(w, w.u.depot, { type: 'createBilling', sin: s1 }, NOW, deps);
+    assert.equal(b.result.billing, '9001, 9002'); assert.deepEqual(ship(s1).billing.numbers, ['9001', '9002']);
+    const ll = await run(w, w.u.depot, { type: 'loadList', sin: s1 }, NOW, deps);
+    assert.equal(ll.result.lines.length, 2); assert.deepEqual(ll.result.totals, { qty: 200, cases: 5, kg: 40 }); assert.equal(ship(s1).loadList.lines[0].batch, 'B1');
+    await rejects(run(w, w.u.depot, { type: 'loadList', sin: 'nope' }, NOW, deps), 404);
+    const lp = await run(w, w.u.depot, { type: 'saveLoadPlan', sin: s1, plan: { truck: { lengthCm: 600, widthCm: 240, heightCm: 240, maxWeightKg: 9000 }, utilizationPct: 71.2, weightKg: 4100, weightPct: 45, cartonsPlaced: 90, cartonsRequested: 100, status: 'under', byType: [{ name: 'NBPAC', requested: 100, placed: 90, weightKg: 4100, reason: 'space' }] } }, NOW, deps);
+    assert.equal(lp.result.loadPlan.cartonsPlaced, 90); assert.equal(ship(s1).loadPlan.byType[0].reason, 'space'); await rejects(run(w, w.u.v1, { type: 'saveLoadPlan', sin: s1, plan: {} }, NOW, deps), 403);
+});
+
+test('goods issue (PGI) from Trip Trail: check mode keeps nothing, every OBD of the truck is posted, an already issued OBD counts as done, a partial failure keeps what was posted, a truck that left cannot be issued', async () => {
+    const w = world(); await run(w, w.u.ho, laneCmd());
+    const r = await run(w, w.u.ho, multiCmd({ poRef: { planId: 5, poKey: 'DP44>DP12', poNumber: '5500123456' }, allocations: [alloc('C001', { cases: 100, vehicles: 1, qty: 12 })] }));
+    await run(w, w.u.v1, { type: 'vendorSubmitItem', id: r.result.indentId, itemNo: 10, units: [unit(1)] });
+    const sin = w.db.shipments[0].sin, ship = () => w.db.shipments.find((s) => s.sin === sin);
+    const po = { key: 'DP44>DP12', status: 'Created', poNumber: '5500123456', from: 'DP44', to: 'DP12', items: [{ matnr: 'A', desc: 'A', qty: 10 }] };
+    const calls = []; let refuse = '';
+    const deps = { plans: { getPo: async () => po }, sap: { deliveries: async (nos) => ({ simulated: false, rows: nos.map((no) => ({ no, plant: 'DP44', shipTo: 'x', cartons: 1, weightKg: 1, volumeM3: 1 })) }),
+        async poStep(o) { calls.push(o); if (o.step === 'PGI') { if (refuse && o.params.delivery === refuse) throw new Error('Shortfall of 1,990 Days against SLED in current item'); return { ok: true, message: o.test ? 'Check passed' : 'posted', result: { delivery: o.params.delivery, goodsIssueDate: '20261203', existing: o.params.delivery === '80000009' } }; }
+            return { ok: true, message: '', result: { delivery: { goodsIssued: true, batchPicked: true } } }; } } };
+    await rejects(run(w, w.u.depot, { type: 'postPgi', sin }, NOW, deps), 409, /Create the OBD first/);
+    await run(w, w.u.depot, { type: 'linkDeliveries', sin, deliveries: ['80000001', '80000009', '80000002'] }, NOW, deps);
+    const t = await run(w, w.u.depot, { type: 'postPgi', sin, test: true }, NOW, deps);
+    assert.equal(t.result.test, true); assert.equal(ship().pgi, undefined); assert.ok(calls.filter((c) => c.step === 'PGI').every((c) => c.test));
+    await rejects(run(w, w.u.v1, { type: 'postPgi', sin }, NOW, deps), 403);
+    refuse = '80000002';                                                                                                      // the third OBD is refused by SAP
+    const p = await run(w, w.u.depot, { type: 'postPgi', sin }, NOW, deps);
+    assert.match(p.result.error, /80000002.*SLED/); assert.deepEqual(ship().pgi.deliveries.map((d) => d.delivery), ['80000001', '80000009']); assert.equal(ship().pgi.complete, false); assert.equal(ship().pgi.deliveries[1].existing, true);
+    assert.equal(ship().pgi.deliveries[0].date, '2026-12-03'); assert.equal(ship().sapStatus.delivery.goodsIssued, true);       // status read back
+    refuse = ''; calls.length = 0;
+    await run(w, w.u.depot, { type: 'postPgi', sin }, NOW, deps);                                                             // retry: only the missing OBD is sent
+    assert.deepEqual(calls.filter((c) => c.step === 'PGI').map((c) => c.params.delivery), ['80000002']); assert.equal(ship().pgi.complete, true);
+    ship().status = 'In Transit'; ship().departedAt = 'x';
+    await rejects(run(w, w.u.depot, { type: 'postPgi', sin }, NOW, deps), 409, /already left/);
 });

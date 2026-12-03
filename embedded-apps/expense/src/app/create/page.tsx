@@ -219,6 +219,12 @@ function CreateClaimInner() {
   const [hodApprovers, setHodApprovers] = useState<{ apprId: string; apprName: string; apprEmail: string }[]>([]);
   const [selectedHodApprId, setSelectedHodApprId] = useState('');
   const [hodLoading, setHodLoading] = useState(false);
+  // Non-mobile (ADM / "Other Administrative Expenses") - approver choice when the first DOA level
+  // with 2+ rule-O approvers applies to this amount (TR EDSK9B0EVQ). Same HodApproverSet lookup as
+  // the mobile flow above, with an ApprId eq 'ADM' mode filter.
+  const [admApprovers, setAdmApprovers] = useState<{ apprId: string; apprName: string; apprEmail: string }[]>([]);
+  const [selectedAdmApprId, setSelectedAdmApprId] = useState('');
+  const [admLoading, setAdmLoading] = useState(false);
   const normalizedGstin = gstinInput.replace(/\s+/g, '').toUpperCase();
   const [amountError, setAmountError] = useState('');
   const [messageModal, setMessageModal] = useState<MessageModalState>(null);
@@ -715,6 +721,26 @@ function CreateClaimInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsHodChoice, totalClaimAmount]);
 
+  // ADM approver choice: only for non-mobile claims, re-fetched whenever the amount changes.
+  // 0 rows = nothing to choose (single approver, or no multi-approver level for this amount).
+  useEffect(() => {
+    if (isMobileExpense || !currentUser?.employeeId || parsedAmount <= 0) {
+      setAdmApprovers([]);
+      setSelectedAdmApprId('');
+      return;
+    }
+    let cancelled = false;
+    setAdmLoading(true);
+    fetchHodApprovers(currentUser.employeeId, parsedAmount, 'ADM').then((rows) => {
+      if (cancelled) return;
+      setAdmApprovers(rows);
+      setSelectedAdmApprId(rows.length === 1 ? rows[0].apprId : '');
+      setAdmLoading(false);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMobileExpense, parsedAmount]);
+
   // Mirrors extractDocumentDetails above, but for one month card: reads the invoice's amount
   // (auto-fills Claim Amount if the user hasn't typed one yet) and its printed date (checked
   // against this card's own month — informational warning only, same backend endpoint, no new
@@ -954,6 +980,11 @@ function CreateClaimInner() {
         setFormError(`Please enter a valid Claim Amount for ${formatMonthLabel(invalidAmountMonth)}.`);
         return;
       }
+      const dateMismatchMonth = pickedMonths.find((mk) => getMonthEntry(mk).dateMismatchWarning);
+      if (dateMismatchMonth) {
+        setFormError(getMonthEntry(dateMismatchMonth).dateMismatchWarning || 'The invoice date does not match the claimed month. Please attach the correct document.');
+        return;
+      }
       if (needsHodChoice && hodApprovers.length >= 2 && !selectedHodApprId) {
         setFormError('Please select the HoD to send this claim to.');
         return;
@@ -1050,6 +1081,11 @@ function CreateClaimInner() {
       return;
     }
 
+    if (admApprovers.length >= 2 && !selectedAdmApprId) {
+      setFormError('Please select the approver to whom this claim should be sent for approval');
+      return;
+    }
+
     setAmountError('');
     setFormError('');
     const claimData: any = {
@@ -1064,6 +1100,9 @@ function CreateClaimInner() {
       amount: parsedAmount,
       costCenter,
       justification,
+      // ADM approver choice (TR EDSK9B0EVQ) - undefined when there's nothing to choose from
+      // (0 or 1 candidate at the first multi-approver DOA level for this amount).
+      selAppr: selectedAdmApprId || undefined,
       // ClaimContext/SAP still see one single combined list, exactly as before the two-section
       // split - no backend/data-flow changes needed.
       attachments: [...originalExpenseDocument, ...supportingDocuments],
@@ -1295,6 +1334,25 @@ function CreateClaimInner() {
           <TextArea value={justification} onChange={(e) => setJustification(e.target.value)} placeholder="State the business purpose for this expense..." />
         </Field>
       </Card>
+
+      {/* Non-mobile (ADM / "Other Administrative Expenses") - approver choice when the first DOA
+          level with 2+ rule-O approvers applies to this amount (TR EDSK9B0EVQ). */}
+      {!isMobileExpense && admApprovers.length >= 2 && (
+        <Card className="mb-3">
+          <h2 className="mb-2 text-sm font-bold text-ink">Approval Routing</h2>
+          {admLoading ? (
+            <div className="flex items-center gap-2 text-xs text-inkSoft"><Spinner size={13} /> Checking approvers…</div>
+          ) : (
+            <Field label="Send to approver" required hint="More than one approver can approve this amount - pick one.">
+              <Select
+                value={selectedAdmApprId}
+                onChange={setSelectedAdmApprId}
+                options={[{ value: '', label: 'Select an approver…' }, ...admApprovers.map((a) => ({ value: a.apprId, label: a.apprName }))]}
+              />
+            </Field>
+          )}
+        </Card>
+      )}
 
       {/* Non-CTC: Mobile Exp — one card by default, each with its own document, Eligible/Claim
           Amount; "+ Add Another Month" grows the list for a missed-months catch-up. No From/To
@@ -1528,7 +1586,7 @@ function CreateClaimInner() {
         <Button
           variant="primary"
           className="flex-1"
-          disabled={(requiresManagerApprovedAttachment && managerApprovedAttachments.length === 0) || (needsHodChoice && !hodLoading && hodApprovers.length === 0)}
+          disabled={(requiresManagerApprovedAttachment && managerApprovedAttachments.length === 0) || (needsHodChoice && !hodLoading && hodApprovers.length === 0) || (admApprovers.length >= 2 && !selectedAdmApprId)}
           onClick={() => handleSubmit(false)}
         >
           <Send size={16} /> Submit Claim

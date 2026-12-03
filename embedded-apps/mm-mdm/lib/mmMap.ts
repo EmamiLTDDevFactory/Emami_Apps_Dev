@@ -431,6 +431,8 @@ export interface ControlIndex {
   general(field: string): Control | null;
   /** Merged rule of every field SAP lists for an entity (for texts and tables, whose rows have no single field) */
   ofEntity(entity: string): Control | null;
+  /** What Workflow maintenance / the field configuration says about SAP views (by SAP view name): shown if any listed row is shown, display-only if all are; null if SAP lists none of them */
+  ofViews(names: string[]): { shown: boolean; displayOnly: boolean } | null;
 }
 
 /** Merges the items of every SAP view: shown if any view shows it, display-only only if every view says so, required if any view does */
@@ -439,15 +441,21 @@ export function indexFieldControl(fc: FieldControl | null | undefined): ControlI
   const byField = new Map<string, Control>();
   const general = new Map<string, Control>();
   const byEntity = new Map<string, Control>();
+  const byView = new Map<string, { shown: boolean; displayOnly: boolean }>();
   let n = 0;
   const merge = (m: Map<string, Control>, key: string, it: { shown: boolean; displayOnly: boolean; required: boolean }) => {
     const c = m.get(key);
     if (!c) m.set(key, { shown: it.shown, displayOnly: it.displayOnly, required: it.required });
     else { c.shown = c.shown || it.shown; c.displayOnly = c.displayOnly && it.displayOnly; c.required = c.required || it.required; }
   };
-  for (const items of Object.values(fc ?? {})) {
+  for (const [viewName, items] of Object.entries(fc ?? {})) {
     for (const it of items) {
       n++;
+      if (viewName && it.source === 'view') {
+        const v = byView.get(viewName);
+        if (!v) byView.set(viewName, { shown: it.shown, displayOnly: it.displayOnly });
+        else { v.shown = v.shown || it.shown; v.displayOnly = v.displayOnly && it.displayOnly; }
+      }
       const [e, f] = splitField(it.field);
       if (it.source === 'general' || !e) { merge(general, f, it); continue; }
       merge(byEF, `${e}.${f}`, it);
@@ -460,5 +468,9 @@ export function indexFieldControl(fc: FieldControl | null | undefined): ControlI
     of: (e, f) => byEF.get(`${e}.${f}`) ?? byField.get(f) ?? null,
     general: (f) => general.get(f) ?? null,
     ofEntity: (e) => byEntity.get(e) ?? null,
+    ofViews: (names) => {
+      const hit = names.map((x) => byView.get(x)).filter((x): x is { shown: boolean; displayOnly: boolean } => !!x);
+      return hit.length ? { shown: hit.some((x) => x.shown), displayOnly: hit.every((x) => x.displayOnly) } : null;
+    },
   };
 }

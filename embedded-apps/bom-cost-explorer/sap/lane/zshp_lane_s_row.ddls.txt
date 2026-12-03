@@ -1,0 +1,12 @@
+@EndUserText.label : 'Costing Cockpit: lane wise shipments row'
+@AbapCatalog.enhancementCategory : #NOT_EXTENSIBLE
+define type zshp_lane_s_row {
+  route      : routr;
+  route_text : routbez;
+  ship_date  : dats;
+  waers      : waers;
+  shipments  : abap.dec(11,0);
+  deliveries : abap.dec(11,0);
+  cartons    : abap.dec(17,0);
+  freight    : abap.dec(17,2);
+}

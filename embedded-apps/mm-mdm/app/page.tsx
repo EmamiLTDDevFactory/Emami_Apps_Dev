@@ -6,10 +6,10 @@ import { useMdm } from '@/lib/store';
 import { DOMAINS } from '@/lib/tcodes';
 import { RequestHeader, listRequests } from '@/lib/mmApi';
 import { StatusCode } from '@/lib/types';
-import { STATUS, STATUS_CODES } from '@/lib/workflowConfig';
+import { STATUS, STATUS_CODES, statusOf } from '@/lib/workflowConfig';
 import { ErrorState, LoadingState, StatCards, StatusBadge, requestHref } from '@/components/ui';
 import {
-  DOMAIN_ICONS, IconArrowRight, IconBox, IconChart, IconCheck, IconClock, IconDraft, IconInbox, IconPlus, IconSparkle,
+  DOMAIN_ICONS, IconAlert, IconArrowRight, IconBox, IconChart, IconCheck, IconClock, IconDraft, IconInbox, IconPlus, IconSparkle,
 } from '@/components/icons';
 
 /** Donut colours per status (match the badges) */
@@ -56,10 +56,14 @@ export default function Overview() {
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const material = DOMAINS.find((d) => d.id === 'material')!;
   const planned = DOMAINS.filter((d) => !d.enabled);
-  const first = user.name.split(' ')[0];
+  // user.name is SAP's displayName, falling back to the login e-mail when SAP has none set -
+  // greet with a proper "Firstname Lastname" in that fallback case instead of the raw address.
+  const emailName = /^([a-z]+)\.([a-z]+)@/i.exec(user.name);
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+  const first = emailName ? `${cap(emailName[1])} ${cap(emailName[2])}` : user.name.split(' ')[0];
 
   return (
-    <div className="page">
+    <div className="page home-screen">
       <header className="hero">
         <div>
           <p className="eyebrow"><IconSparkle size={13} /> Master data governance</p>
@@ -145,8 +149,14 @@ export default function Overview() {
               <section className="card">
                 <div className="block-head"><span className="block-icon"><IconCheck size={16} /></span><h3>Governance health</h3></div>
                 <ul className="health">
-                  <li><span className="health-k">Average cycle time</span><strong>{done.length ? `${avgCycle.toFixed(1)} days` : '—'}</strong><small className="muted">start to end, completed requests</small></li>
-                  <li><span className="health-k">Rejection rate</span><strong>{decided ? `${rejectRate}%` : '—'}</strong><small className="muted">of completed and rejected requests</small></li>
+                  <li>
+                    <span className="health-icon" aria-hidden><IconClock size={15} /></span>
+                    <span className="health-body"><span className="health-k">Average cycle time</span><strong>{done.length ? `${avgCycle.toFixed(1)} days` : '—'}</strong><small className="muted">start to end, completed requests</small></span>
+                  </li>
+                  <li>
+                    <span className="health-icon" aria-hidden><IconAlert size={15} /></span>
+                    <span className="health-body"><span className="health-k">Rejection rate</span><strong>{decided ? `${rejectRate}%` : '—'}</strong><small className="muted">of completed and rejected requests</small></span>
+                  </li>
                 </ul>
               </section>
             </div>
@@ -165,7 +175,7 @@ export default function Overview() {
               <ul className="mini-tasks">
                 {myItems.slice(0, 5).map((r) => (
                   <li key={r.transId}>
-                    <Link href={requestHref(r.transId)}>
+                    <Link href={requestHref(r.transId)} className={`accent-left ${statusOf(r.status).cls}`}>
                       <span className="mini-text">
                         <strong>{r.description || 'Untitled request'}</strong>
                         <small className="muted"><span className="matno">{r.transId}</span> · {r.appId}</small>

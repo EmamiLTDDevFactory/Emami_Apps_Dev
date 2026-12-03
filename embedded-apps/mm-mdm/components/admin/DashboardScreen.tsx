@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DashMeta, DashPage, DashQuery, DashRow, STATUS_CLS, dashList, dashMeta, daysAgo, exportRowsCsv, fmtAge, fmtDur, fmtTs, isoDay,
 } from '@/lib/admin/dashApi';
-import { ErrorState, LoadingState } from '../ui';
-import { IconChart, IconFile, IconInbox, IconRefresh, IconSearch } from '../icons';
+import { ErrorState } from '../ui';
+import { IconFile, IconInbox, IconRefresh, IconSearch } from '../icons';
 import DetailDrawer from './dash/DetailDrawer';
 
 const PAGE = 25;
@@ -88,49 +88,52 @@ export default function DashboardScreen() {
 
   return (
     <>
-      <section className="card">
-        <div className="card-bar">
-          <div className="block-head"><span className="block-icon"><IconChart size={16} /></span><h2>Tracking details</h2></div>
+      <section className="card dash-screen">
+        <div className="card-bar card-bar-end">
           <button type="button" className="btn btn-ghost btn-sm" onClick={loadList}><IconRefresh size={14} /> Refresh</button>
         </div>
         {scope?.message && <p className="muted dd-lead">{scope.message}</p>}
         <form className="dd-filters tdx-panel" onSubmit={submit}>
-          <label>Application
-            <select value={apps[0] ?? ''} onChange={(e) => { setPage(1); setApps(e.target.value ? [e.target.value] : []); }}>
-              <option value="">All apps</option>
-              {appOptions.map(([g, list]) => (
-                <optgroup key={g} label={g}>{list.map((a) => <option key={a.appId} value={a.appId}>{a.appId} · {a.label} ({a.total})</option>)}</optgroup>
-              ))}
-            </select>
-          </label>
-          <label>Created from<input type="date" value={win.from} disabled={win.all} max={win.to} onChange={(e) => { setPage(1); setWin((o) => ({ ...o, from: e.target.value })); }} /></label>
-          <label>Created to<input type="date" value={win.to} disabled={win.all} min={win.from} onChange={(e) => { setPage(1); setWin((o) => ({ ...o, to: e.target.value })); }} /></label>
-          <label className="dd-check"><input type="checkbox" checked={win.all} onChange={(e) => { setPage(1); setWin((o) => ({ ...o, all: e.target.checked })); }} /> All dates</label>
+          <div className="dd-filter-group">
+            <label>Application
+              <select value={apps[0] ?? ''} onChange={(e) => { setPage(1); setApps(e.target.value ? [e.target.value] : []); }}>
+                <option value="">All apps</option>
+                {appOptions.map(([g, list]) => (
+                  <optgroup key={g} label={g}>{list.map((a) => <option key={a.appId} value={a.appId}>{a.appId} · {a.label} ({a.total})</option>)}</optgroup>
+                ))}
+              </select>
+            </label>
+            <label>Created from<input type="date" value={win.from} disabled={win.all} max={win.to} onChange={(e) => { setPage(1); setWin((o) => ({ ...o, from: e.target.value })); }} /></label>
+            <label>Created to<input type="date" value={win.to} disabled={win.all} min={win.from} onChange={(e) => { setPage(1); setWin((o) => ({ ...o, to: e.target.value })); }} /></label>
+            <label className="dd-check"><input type="checkbox" checked={win.all} onChange={(e) => { setPage(1); setWin((o) => ({ ...o, all: e.target.checked })); }} /> All dates</label>
+          </div>
 
-          <label>T-ID<input inputMode="numeric" value={form.transId} onChange={(e) => setF('transId', e.target.value)} placeholder="e.g. 26713" /></label>
-          {scope?.admin !== false && <label>Initiator<input value={form.user} onChange={(e) => setF('user', e.target.value)} placeholder="User or e-mail" disabled={scope?.restricted} /></label>}
-          <label>Status
-            <select value={form.status} onChange={(e) => setF('status', e.target.value)}>
-              <option value="">Any</option>
-              {(meta?.statuses ?? []).map((s) => <option key={s.code} value={s.code}>{s.code} {s.label}</option>)}
-              <option value="inprogress">In progress (01+02+04)</option>
-            </select>
-          </label>
-          <label>SAP code<input value={form.objValue} onChange={(e) => setF('objValue', e.target.value)} placeholder="Material number" /></label>
-          <label>Description<input value={form.text} onChange={(e) => setF('text', e.target.value)} placeholder="Contains…" /></label>
-          <label>Duplicate
-            <select value={form.duplicate} onChange={(e) => setF('duplicate', e.target.value as Form['duplicate'])}>
-              <option value="">All</option><option value="Y">Duplicates only</option><option value="N">No duplicates</option>
-            </select>
-          </label>
-          <div className="dd-factions">
+          <div className="dd-filter-group">
+            <label>T-ID<input inputMode="numeric" value={form.transId} onChange={(e) => setF('transId', e.target.value)} placeholder="e.g. 26713" /></label>
+            {scope?.admin !== false && <label>Initiator<input value={form.user} onChange={(e) => setF('user', e.target.value)} placeholder="User or e-mail" disabled={scope?.restricted} /></label>}
+            <label>Status
+              <select value={form.status} onChange={(e) => setF('status', e.target.value)}>
+                <option value="">Any</option>
+                {(meta?.statuses ?? []).map((s) => <option key={s.code} value={s.code}>{s.code} {s.label}</option>)}
+                <option value="inprogress">In progress (01+02+04)</option>
+              </select>
+            </label>
+            <label>SAP code<input value={form.objValue} onChange={(e) => setF('objValue', e.target.value)} placeholder="Material number" /></label>
+            <label>Description<input value={form.text} onChange={(e) => setF('text', e.target.value)} placeholder="Contains…" /></label>
+            <label>Duplicate
+              <select value={form.duplicate} onChange={(e) => setF('duplicate', e.target.value as Form['duplicate'])}>
+                <option value="">All</option><option value="Y">Duplicates only</option><option value="N">No duplicates</option>
+              </select>
+            </label>
+          </div>
+          <div className="dd-factions flex-wrap">
             <button type="submit" className="btn btn-primary btn-sm"><IconSearch size={14} /> Search</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={reset}>Clear</button>
           </div>
         </form>
       </section>
 
-      <section className="card card-flush" ref={listRef} id="dd-list">
+      <section className="card card-flush dash-screen" ref={listRef} id="dd-list">
         <div className="card-bar">
           <div className="block-head"><span className="block-icon"><IconSearch size={16} /></span><h3>Requests</h3>{data && <span className="count-chip">{total}</span>}</div>
           <div className="dd-actions">
@@ -139,10 +142,24 @@ export default function DashboardScreen() {
         </div>
 
 
-        {state === 'loading' && !data && <LoadingState />}
+        {state === 'loading' && !data && (
+          <div className="table-wrap">
+            <table className="table table-click dd-table">
+              <thead>
+                <tr>
+                  {th('status', 'Status')}{th('transId', 'T-ID')}{th('app', 'Application')}<th className="dd-hide-sm">SAP code</th><th>Description</th><th className="dd-hide-sm">Type / plant</th>
+                  <th className="dd-hide-sm">Initiator</th>{th('created', 'Created')}<th>Waiting at</th><th>Pending with</th>{th('age', 'Waiting for')}<th className="dd-hide-sm">Turnaround</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: 8 }).map((_, i) => <SkeletonRow key={i} />)}
+              </tbody>
+            </table>
+          </div>
+        )}
         {state === 'error' && <ErrorState message={err} onRetry={loadList} />}
         {data && state !== 'error' && (
-          <div className={state === 'loading' ? 'dd-busy' : ''} aria-busy={state === 'loading'}>
+          <div className={state === 'loading' ? 'dd-busy animate-pulse' : ''} aria-busy={state === 'loading'}>
             {data.message && <p className="alert alert-warn dd-pad">{data.message}</p>}
             {data.rows.length === 0 ? (
               <div className="empty"><span className="empty-icon" aria-hidden><IconInbox size={22} /></span><p><strong>No request found.</strong><br /><span className="muted">Change the filters or widen the date window.</span></p></div>
@@ -163,10 +180,12 @@ export default function DashboardScreen() {
             )}
             {total > 0 && (
               <div className="dd-pager">
-                <span className="muted">{first}–{last} of {total}</span>
-                <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</button>
-                <span className="muted">Page {page} of {pages}</span>
-                <button type="button" className="btn btn-ghost btn-sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>Next</button>
+                <span className="muted bg-[var(--subtle)] border border-[var(--line)] px-2.5 py-1 rounded-full">{first}–{last} of {total}</span>
+                <div className="flex items-center gap-2">
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</button>
+                  <span className="muted bg-[var(--subtle)] border border-[var(--line)] px-2.5 py-1 rounded-full">Page {page} of {pages}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>Next</button>
+                </div>
               </div>
             )}
           </div>
@@ -178,18 +197,39 @@ export default function DashboardScreen() {
   );
 }
 
+const SKEL_WIDTHS = [64, 48, 90, 70, 140, 80, 100, 90, 70, 90, 60, 60];
+function SkeletonRow() {
+  const bar = (w: number) => <span className="dd-skel-bar animate-pulse" style={{ width: w }} />;
+  return (
+    <tr>
+      <td>{bar(SKEL_WIDTHS[0])}</td>
+      <td className="nowrap">{bar(SKEL_WIDTHS[1])}</td>
+      <td>{bar(SKEL_WIDTHS[2])}</td>
+      <td className="dd-hide-sm">{bar(SKEL_WIDTHS[3])}</td>
+      <td>{bar(SKEL_WIDTHS[4])}</td>
+      <td className="dd-hide-sm">{bar(SKEL_WIDTHS[5])}</td>
+      <td className="dd-hide-sm">{bar(SKEL_WIDTHS[6])}</td>
+      <td className="nowrap">{bar(SKEL_WIDTHS[7])}</td>
+      <td>{bar(SKEL_WIDTHS[8])}</td>
+      <td>{bar(SKEL_WIDTHS[9])}</td>
+      <td className="nowrap">{bar(SKEL_WIDTHS[10])}</td>
+      <td className="dd-hide-sm nowrap">{bar(SKEL_WIDTHS[11])}</td>
+    </tr>
+  );
+}
+
 function Row({ r, open }: { r: DashRow; open: () => void }) {
   const waiting = r.pendingItems > 0
     ? <><strong>{r.pendingLevel || '?'}</strong> <span className="muted">{r.pendingType}{r.pendingDept ? ` · ${r.pendingDept}` : ''}</span></>
     : <span className="muted">—</span>;
   return (
-    <tr onClick={open}>
+    <tr onClick={open} className={STATUS_CLS[r.status] ?? 'badge-neutral'}>
       <td>
         <span className={`badge ${STATUS_CLS[r.status] ?? 'badge-neutral'}`}>{r.statusText}</span>
-        {r.flags.length > 0 && <span className="dd-flag" title={r.flags.join(', ').replace(/_/g, ' ').toLowerCase()}><span aria-hidden>!</span><span className="dd-sr"> status and workflow disagree: {r.flags.join(', ').replace(/_/g, ' ').toLowerCase()}</span></span>}
+        {r.flags.length > 0 && <span className="dd-flag animate-pulse" title={r.flags.join(', ').replace(/_/g, ' ').toLowerCase()}><span aria-hidden>!</span><span className="dd-sr"> status and workflow disagree: {r.flags.join(', ').replace(/_/g, ' ').toLowerCase()}</span></span>}
         {r.stale && <span className="pill dd-stale-pill">stale</span>}
       </td>
-      <td className="nowrap"><button type="button" className="dd-linkbtn matno" onClick={(e) => { e.stopPropagation(); open(); }}>{r.transId.replace(/^0+/, '')}</button>{r.duplicate && <span className="pill dd-dup" title="Flagged as duplicate">dup</span>}</td>
+      <td className="nowrap"><button type="button" className="dd-linkbtn matno" onClick={(e) => { e.stopPropagation(); open(); }}>{r.transId.replace(/^0+/, '')}</button>{r.duplicate && <span className="pill dd-dup animate-pulse" title="Flagged as duplicate">dup</span>}</td>
       <td><span className="pill">{r.appId}</span> <span className="muted dd-hide-sm">{r.appText}</span></td>
       <td className="dd-hide-sm matno">{r.objValue || <span className="muted">—</span>}</td>
       <td className="dd-desc">{r.description || <span className="muted">—</span>}</td>

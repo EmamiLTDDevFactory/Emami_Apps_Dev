@@ -42,7 +42,7 @@ export default function HierarchyCrs({ only }: { only?: Mode }) {
   ];
 
   return (
-    <div className="page">
+    <div className="page su-screen">
       {!only && <div className="su-modes" role="radiogroup" aria-label="What do you want to create?">
         {modes.map((m) => {
           const on = m.id === mode;
@@ -81,19 +81,8 @@ export default function HierarchyCrs({ only }: { only?: Mode }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Shared: SAP-style form banner and code + description row             */
+/* Shared: SAP-style code + description row                             */
 /* ------------------------------------------------------------------ */
-
-function FormBanner({ title, sub }: { title: string; sub?: string }) {
-  return (
-    <div className="su-banner">
-      <div>
-        <h2>{title}</h2>
-        {sub && <p>{sub}</p>}
-      </div>
-    </div>
-  );
-}
 
 interface CodeRowProps {
   id: string;
@@ -359,7 +348,6 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
   return (
     <div className="su-layout">
       <section className="card su-card" aria-labelledby="ph-form-title">
-        <FormBanner title="MDM Product Hierarchy Creation" />
         <h3 id="ph-form-title" className="sr-only">Product hierarchy levels</h3>
         {loadErrors.length > 0 && <p className="err su-msg" role="alert">{loadErrors[0]}</p>}
         {liveError && <p className="err su-msg" role="alert" style={{ whiteSpace: 'pre-line' }}>{liveError}</p>}
@@ -557,7 +545,6 @@ function CrsForm({ version, mounted, onCreated }: { version: number; mounted: bo
   return (
     <div className="su-layout">
       <section className="card su-card" aria-labelledby="crs-form-title">
-        <FormBanner title="CRS Product Group Creation" />
         <h3 id="crs-form-title" className="sr-only">CRS grouping</h3>
         <div className="su-rows">
           {CRS_FIELDS.map((f) => (

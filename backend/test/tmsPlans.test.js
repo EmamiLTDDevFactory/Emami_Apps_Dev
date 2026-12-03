@@ -27,8 +27,12 @@ test('cleanLines refuses bad input', () => {
 function fakePool() {
     const rows = []; let seq = 0;
     return { rows, async query(sql, p = []) {
-        if (/^CREATE TABLE/.test(sql)) return { rows: [] };
-        if (/^INSERT INTO emami_apps.tms_dp_plan/.test(sql)) { const r = { id: ++seq, saved_at: 't', by_user: p[0], plan_date: p[1], name: p[2], division: p[3], lines: JSON.parse(p[4]), pos: JSON.parse(p[5]) }; rows.push(r); return { rows: [{ id: r.id }] }; }
+        if (/^CREATE TABLE|^ALTER TABLE/.test(sql)) return { rows: [] };
+        if (/SET status = 'Superseded'/.test(sql)) { rows.forEach((r) => { if (r.status === 'Released' && r.plan_date === p[0] && r.id !== p[1]) r.status = 'Superseded'; }); return { rows: [] }; }
+        if (/SET status = 'Released'/.test(sql)) { const r = rows.find((x) => x.id === p[0]); r.status = 'Released'; r.released_by = p[1]; r.released_at = 't'; r.dispatch_mail = JSON.parse(p[2]); return { rows: [] }; }
+        if (/SELECT id, plan_date, name, released_at/.test(sql)) return { rows: rows.filter((r) => r.status === 'Released' && r.plan_date).sort((a, b) => (a.plan_date < b.plan_date ? 1 : -1)) };
+        if (/WHERE status = 'Released' AND plan_date/.test(sql)) return { rows: rows.filter((r) => r.status === 'Released' && r.plan_date === p[0]).map((r) => JSON.parse(JSON.stringify(r))) };
+        if (/^INSERT INTO emami_apps.tms_dp_plan/.test(sql)) { const r = { id: ++seq, status: 'Draft', saved_at: 't', by_user: p[0], plan_date: p[1], name: p[2], division: p[3], lines: JSON.parse(p[4]), pos: JSON.parse(p[5]) }; rows.push(r); return { rows: [{ id: r.id }] }; }
         if (/^UPDATE emami_apps.tms_dp_plan SET pos/.test(sql)) { rows.find((r) => r.id === p[0]).pos = JSON.parse(p[1]); return { rows: [] }; }
         if (/^SELECT \* FROM emami_apps.tms_dp_plan/.test(sql)) return { rows: rows.filter((r) => r.id === p[0]).map((r) => JSON.parse(JSON.stringify(r))) };
         if (/^SELECT id, saved_at/.test(sql)) return { rows: rows.map((r) => ({ ...r, n: r.lines.length })).reverse() };
@@ -36,7 +40,7 @@ function fakePool() {
         return { rows: [] };
     } };
 }
-const users = { planner: { email: 'p@x', roles: ['Distribution Planner'], perms: new Set(['plan.view', 'plan.save', 'plan.po']) }, viewer: { email: 'v@x', roles: ['Control Tower'], perms: new Set(['plan.view']) }, saver: { email: 's@x', roles: ['X'], perms: new Set(['plan.view', 'plan.save']) } };
+const users = { planner: { email: 'p@x', roles: ['Distribution Planner'], perms: new Set(['plan.view', 'plan.save', 'plan.po', 'plan.release']) }, viewer: { email: 'v@x', roles: ['Control Tower'], perms: new Set(['plan.view']) }, saver: { email: 's@x', roles: ['X'], perms: new Set(['plan.view', 'plan.save']) } };
 const mk = (sapSto, extra = {}) => { const pool = fakePool(), mirrored = []; const s = P.create({ pool, getUser: async (c) => users[c.who], sapSto, mirror: async (r) => { mirrored.push(r); return { ok: true }; }, ...extra }); return { ...s, pool, mirrored }; };
 const body = { planDate: '2026-11-29', name: 'Nov 29', division: 'CCD', lines: [L('400001798', 'UN13', 'DP44', 120), L('400001792', 'UN13', 'DP44', 240), L('400001798', 'DP29', 'DP10', 60, 3)] };
 
@@ -114,4 +118,76 @@ test('tracker: each PO shows how far it is in the chain, from the PO to the good
     assert.equal(step(t, 'invoice').state, 'active'); assert.match(step(t, 'invoice').detail, /1 invoice\(s\) on the vehicle, 1 with an active e-way bill/);   // S2 has no invoice yet
     assert.deepEqual(t.filter((x) => x.state === 'active').map((x) => x.key), ['invoice']);
     assert.ok(t.slice(t.findIndex((x) => x.key === 'invoice') + 1).every((x) => x.state === 'todo'));
+});
+
+test('release: HO releases one plan per day (needs plan.release and every PO created), the earlier release is superseded, each dispatch plant gets a summary with PO and item numbers', async () => {
+    const sent = [];
+    const m = mk(async (o) => ({ ok: true, poNumber: o.supplier === 'DP44' ? '5500000044' : '5500000029', docType: 'ZST', message: 'created' }), { plantEmails: async () => ({ DP44: 'depotambala@x.in', DP29: 'depot29@x.in' }), sendMail: async (x) => { sent.push(x); return { sent: true }; } });
+    const body = { planDate: '2026-12-03', name: 'D3', lines: [L('400001798', 'DP44', 'DP12', 120, 3), L('400001792', 'DP44', 'DP12', 60, 3), L('400001798', 'DP29', 'DP10', 60, 3)] };
+    const a = await m.api.save({ who: 'planner' }, body);
+    await assert.rejects(m.api.release({ who: 'planner' }, a.id), /Create the 2 remaining PO/);
+    await m.api.sto({ who: 'planner' }, a.id, {});
+    await assert.rejects(m.api.release({ who: 'saver' }, a.id), /permission/);
+    const r = await m.api.release({ who: 'planner' }, a.id);
+    assert.equal(r.status, 'Released'); assert.equal(r.releasedBy, 'p@x');
+    const amb = r.dispatchMail.find((x) => x.plant === 'DP44');
+    assert.deepEqual([amb.to, amb.pos, amb.simulated, amb.sent], ['depotambala@x.in', 1, true, false]); assert.equal(sent.length, 0);       // prepared only
+    assert.match(amb.text, /PO 5500000044 \(ZST\)  DP44 -> DP12/); assert.match(amb.text, /Item 00010  400001792/); assert.match(amb.text, /Item 00020  400001798/);
+    await assert.rejects(m.api.release({ who: 'planner' }, a.id), /already released/);
+    // a newer plan of the same day replaces it; a plan of another day does not
+    const b = await m.api.save({ who: 'planner' }, body); await m.api.sto({ who: 'planner' }, b.id, {});
+    const c = await m.api.save({ who: 'planner' }, { ...body, planDate: '2026-12-04' }); await m.api.sto({ who: 'planner' }, c.id, {});
+    await m.api.release({ who: 'planner' }, c.id); await m.api.release({ who: 'planner' }, b.id);
+    const list = (await m.api.list({ who: 'viewer' })).plans.reduce((o, p) => ({ ...o, [p.id]: p.status }), {});
+    assert.deepEqual([list[a.id], list[b.id], list[c.id]], ['Superseded', 'Released', 'Released']);
+    await assert.rejects(m.api.release({ who: 'planner' }, a.id), /superseded/);
+    assert.equal((await m.api.releasedFor('2026-12-03')).id, b.id);
+    process.env.TMS_PO_MAIL = 'on';
+    try { const d = await m.api.save({ who: 'planner' }, { ...body, planDate: '2026-12-05' }); await m.api.sto({ who: 'planner' }, d.id, {}); const rr = await m.api.release({ who: 'planner' }, d.id); assert.ok(rr.dispatchMail.every((x) => x.sent)); assert.ok(sent.some((x) => /Dispatch plan 2026-12-05: 1 PO\(s\) from DP44/.test(x.subject))); }
+    finally { delete process.env.TMS_PO_MAIL; }
+});
+
+test('dashboard: per dispatch plant and lane, trucks that passed each step; late after the 9 pm cutoff on the plan day; no-indent lanes are shown', () => {
+    const plan = { id: 7, planDate: '2026-12-03', name: 'D3', pos: [
+        { key: 'DP44>DP12', from: 'DP44', to: 'DP12', status: 'Created', poNumber: '5500000044', docType: 'ZST' },
+        { key: 'DP44>DP02', from: 'DP44', to: 'DP02', status: 'Created', poNumber: '5500000045', docType: 'ZUB' },
+        { key: 'DP29>DP10', from: 'DP29', to: 'DP10', status: 'Created', poNumber: '5500000029', docType: 'ZST' },
+        { key: 'DP29>DP11', from: 'DP29', to: 'DP11', status: 'Pending' }] };
+    const sh = (sin, o = {}) => ({ sin, orderId: 'ORD1', status: 'Assigned', vehicleNo: sin, invoices: [], ...o });
+    const ok = [{ no: '9', ewbNo: '331', ewbStatus: 'A', ewbValid: '2099-01-01' }];
+    const db = { indents: [{ id: 'I1', status: 'Allocated', poRef: { planId: 7, poKey: 'DP44>DP12' }, items: [{ status: 'Submitted', vehicles: 3, orderId: 'ORD1' }] }],
+        shipments: [sh('A', { obd: { number: '1' }, sapStatus: { delivery: { batchPicked: true, goodsIssued: true } }, invoices: ok, status: 'In Transit', departedAt: 'x' }), sh('B', { obd: { number: '2' }, sapStatus: { delivery: { batchPicked: true, goodsIssued: false } } }), sh('C')] };
+    const at = (iso) => Date.parse(iso);
+    let d = P.dashboardOf(plan, db, at('2026-12-03T10:00:00Z'));                          // 15:30 IST, plan day
+    const lane = d.plants.find((p) => p.plant === 'DP44').lanes.find((l) => l.to === 'DP12');
+    assert.deepEqual(lane.counts, { po: 1, obd: 2, picked: 2, loaded: 1, invoiced: 1, left: 1 }); assert.equal(lane.totals.left, 3); assert.equal(lane.state, 'running'); assert.equal(d.pastCutoff, false);
+    assert.equal(d.plants.find((p) => p.plant === 'DP44').lanes.find((l) => l.to === 'DP02').state, 'no-indent');
+    assert.equal(d.plants.length, 2); assert.deepEqual(d.kpi.po, { done: 3, total: 3 });                      // the PO that is not created is not part of it
+    assert.deepEqual(lane.trips.map((t) => [t.sin, t.obd, t.picked, t.loaded, t.invoiced, t.left]), [['A', true, true, true, true, true], ['B', true, true, false, false, false], ['C', false, false, false, false, false]]);
+    d = P.dashboardOf(plan, db, at('2026-12-03T16:00:00Z'));                              // 21:30 IST
+    assert.equal(d.pastCutoff, true); assert.equal(d.plants.find((p) => p.plant === 'DP44').lanes.find((l) => l.to === 'DP12').state, 'late'); assert.equal(d.late, 1);
+    db.shipments.forEach((s) => { s.departedAt = 'x'; });
+    assert.equal(P.dashboardOf(plan, db, at('2026-12-03T16:00:00Z')).plants.find((p) => p.plant === 'DP44').lanes.find((l) => l.to === 'DP12').state, 'done');
+    assert.equal(P.dashboardOf(plan, { indents: [], shipments: [] }, at('2026-12-05T04:00:00Z')).pastCutoff, true);          // a past day is always past
+});
+
+test('watch items: lanes without a truck and trips not left after the cutoff are late; within 3 h before it, trips not yet loaded are at risk', () => {
+    const base = { planDate: '2026-12-03', cutoff: '21:00', plants: [{ plant: 'DP44', lanes: [
+        { from: 'DP44', to: 'DP12', poNumber: '1', state: 'running', planned: 2, trips: [{ sin: 'A', vehicleNo: 'V1', loaded: true, left: false, detention: 'Requested' }, { sin: 'B', vehicleNo: 'V2', loaded: false, left: false, detention: '' }, { sin: 'C', vehicleNo: 'V3', loaded: true, left: true }] },
+        { from: 'DP44', to: 'DP02', poNumber: '2', state: 'no-indent', planned: 0, trips: [] }, { from: 'DP44', to: 'DP05', poNumber: '3', state: 'done', trips: [{ sin: 'D', left: true }] }] }] };
+    let w = P.watchItems({ ...base, pastCutoff: true, atRisk: false });
+    assert.deepEqual(w.items.map((x) => [x.level, x.sin || x.lane, x.detention]), [['late', 'A', 'Requested'], ['late', 'B', ''], ['late', 'DP44 → DP02', undefined]]);
+    assert.match(w.items[2].problem, /No indent/);
+    w = P.watchItems({ ...base, pastCutoff: false, atRisk: true });
+    assert.deepEqual(w.items.map((x) => [x.level, x.sin || x.lane]), [['risk', 'B'], ['risk', 'DP44 → DP02']]);
+    assert.deepEqual(P.watchItems({ ...base, pastCutoff: false, atRisk: false }).items, []);
+});
+
+test('dashboard dates: the dates that have a released plan, newest first, with the plan behind each', async () => {
+    const m = mk(async (o) => ({ ok: true, poNumber: '55' + o.supplier.slice(2), docType: 'ZST', message: 'created' }), { now: () => new Date('2026-12-03T10:00:00Z') });
+    const line = L('400001798', 'DP44', 'DP12', 10, 3);
+    for (const d of ['2026-12-01', '2026-12-03', '2026-12-02']) { const p = await m.api.save({ who: 'planner' }, { planDate: d, name: `plan ${d}`, lines: [line] }); await m.api.sto({ who: 'planner' }, p.id, {}); await m.api.release({ who: 'planner' }, p.id); }
+    await m.api.save({ who: 'planner' }, { planDate: '2026-12-09', lines: [line] });                              // a draft is not offered
+    const r = await m.api.releasedDates({ who: 'viewer' });
+    assert.deepEqual(r.dates.map((x) => x.date), ['2026-12-03', '2026-12-02', '2026-12-01']); assert.equal(r.today, '2026-12-03'); assert.equal(r.dates[0].name, 'plan 2026-12-03');
 });

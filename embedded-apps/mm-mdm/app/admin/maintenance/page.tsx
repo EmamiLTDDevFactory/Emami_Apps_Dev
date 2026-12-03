@@ -13,7 +13,7 @@ const TILES = [
 /** One side-pane entry for the master maintenance screens, shown as tiles */
 export default function Page() {
   return (
-    <div className="tiles">
+    <div className="tiles maintenance-screen">
       {TILES.map(({ href, title, code, desc, Icon }) => (
         <Link key={href} href={href} className="tile">
           <span className="tile-top">

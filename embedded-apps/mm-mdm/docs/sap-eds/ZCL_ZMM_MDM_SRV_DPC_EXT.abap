@@ -767,8 +767,16 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
         copy_data_to_ref( EXPORTING is_data = lt_hr CHANGING cr_data = er_data ).
 
       WHEN 'GetFieldControl'.
+        "Level may carry the request: 'L1|0000026733' (the function import has no TransId parameter)
+        DATA(lv_lvlp) = CONV string( param( it_parameter = it_parameter iv_name = 'Level' ) ).
+        DATA(lv_fc_tid) = ``.
+        IF lv_lvlp CS '|'.
+          lv_fc_tid = substring_after( val = lv_lvlp sub = '|' ).
+          lv_lvlp   = substring_before( val = lv_lvlp sub = '|' ).
+        ENDIF.
         DATA(lt_fc) = zcl_mm_mdm_field_control=>get( iv_mtart = CONV #( param( it_parameter = it_parameter iv_name = 'MaterialType' ) )
-                                                    iv_level = CONV #( param( it_parameter = it_parameter iv_name = 'Level' ) ) iv_user = lv_user ).
+                                                    iv_level = CONV #( lv_lvlp ) iv_user = lv_user
+                                                    iv_transid = CONV #( lv_fc_tid ) ).
         DATA lt_fr TYPE tt_item.
         LOOP AT lt_fc INTO DATA(ls_f).
           APPEND INITIAL LINE TO lt_fr ASSIGNING FIELD-SYMBOL(<f>).

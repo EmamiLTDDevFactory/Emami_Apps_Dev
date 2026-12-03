@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMdm } from '@/lib/store';
-import { IconBox } from '../icons';
 
 export default function MaterialNav() {
   const path = usePathname();
@@ -17,13 +16,6 @@ export default function MaterialNav() {
   ];
   return (
     <div className="page-top">
-      <div className="page-title">
-        <span className="page-icon" aria-hidden><IconBox size={22} /></span>
-        <div>
-          <span className="tcode-chip">ZMDM_M</span>
-          <h1>Material master governance</h1>
-        </div>
-      </div>
       <nav className="tabs page-tabs" aria-label="Material master">
         {tabs.map((t) => {
           const active = t.exact ? path === t.href : [t.href, ...(t.also ?? [])].some((p) => path.startsWith(p));

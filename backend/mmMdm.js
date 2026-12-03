@@ -316,8 +316,10 @@ const service = {
         const cur = await load(c, id);
         await sap.odata.fn(c, FN.deleteDraft, { TransId: id, AppId: cur.header.appId });
     },
-    async fieldControl(c, materialType, level) {
-        const rows = fnResults(await sap.odata.fn(c, FN.fieldControl, { MaterialType: materialType, Level: level }));
+    async fieldControl(c, materialType, level, transId) {
+        // the request id rides in Level ('L1|0000026733'): SAP then limits the views to those of Workflow maintenance for that level
+        const tid = /^\d{1,10}$/.test(String(transId || '')) ? String(transId).padStart(10, '0') : '';
+        const rows = fnResults(await sap.odata.fn(c, FN.fieldControl, { MaterialType: materialType, Level: tid ? `${level}|${tid}` : level }));
         const out = {};
         for (const r of rows) {
             const v = String(r.ViewName ?? '');
@@ -492,7 +494,7 @@ router.post('/requests/:id/:action', handle('action', async (req) => {
     if (WORKFLOW[action]) return service.act(req.caller, id, action, body);
     throw new sap.SapError(`Unknown action ${action}`, 404);
 }));
-router.get('/fieldcontrol', handle('fieldcontrol', (req) => service.fieldControl(req.caller, String(req.query.type || ''), String(req.query.level || 'L0'))));
+router.get('/fieldcontrol', handle('fieldcontrol', (req) => service.fieldControl(req.caller, String(req.query.type || ''), String(req.query.level || 'L0'), req.query.transId)));
 router.get('/valuehelp/:name', handle('valuehelp', (req) => service.valueHelp(req.caller, req.params.name, Object.fromEntries(Object.entries(req.query).map(([k, v]) => [k, String(v)])))));
 router.post('/duplicates', handle('duplicates', (req) => service.duplicates(req.caller, req.body || {})));
 router.post('/description', handle('description', (req) => service.buildDescription(req.caller, req.body || {})));

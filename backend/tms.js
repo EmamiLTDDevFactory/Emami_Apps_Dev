@@ -235,7 +235,7 @@ function createService(store, depsForCaller) {
 const depsFor = (caller) => ({
     sap: { poStep: (o) => sapSvc.poStep(o, caller), deliveries: (n) => sapSvc.deliveries(n, caller), shipment: (n) => sapSvc.shipment(n, caller), lanes: () => sapSvc.lanes(caller), tripInvoices: (q) => sapSvc.tripInvoices(q, caller), freightConditions: (q) => sapSvc.freightConditions(q, caller), writeTripVehicle: (v) => sapSvc.writeTripVehicle(v, caller), parallelCheck: (q) => sapSvc.parallelCheck(q, caller), vendors: () => sapSvc.vendors(caller), customers: () => sapSvc.customers(caller), checkPoSo: (q) => sapSvc.checkPoSo(q, caller), postFreightInvoice: (i) => sapSvc.postFreightInvoice(i, caller), paymentStatus: (d) => sapSvc.paymentStatus(d, caller) },
     consent: integ.consent, eway: integ.eway, mail: integ.mail, ulip,
-    plans: { getPo: (planId, key) => plansRef.api.getPo(planId, key) },
+    plans: { getPo: (planId, key) => plansRef.api.getPo(planId, key), findPo: (no) => plansRef.api.findPo(no) },
 });
 let plansRef;      // set below, once the saved-plans module exists (deps are built per request)
 const pgs = pgStore();
@@ -304,16 +304,27 @@ router.get('/reports/:name', handle('report', (req) => service.report(req.caller
 // Distribution Planning: live-SAP dataset for Sanjoy Paul's planning engine (docs/DISTRIBUTION_PLANNING.md). Own tables, own permissions (plan.*).
 const planning = planningMod.create({
     pool, fetchSet: makeFetchSet(),
-    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po'] : [])) })),
+    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po', 'plan.release'] : [])) })),
 });
 // Saved plans and the STOs made from them (tmsPlans.js): one PO per supplying -> receiving plant pair, created in SAP only on request.
 const plans = plansMod.create({
     pool, sapSto: (o) => sapSvc.createSto(o, { email: '' }), mirror: (r) => sapSvc.mirrorWrite(r, { email: '' }),
     readDb: () => pgs.withDb((db) => db, { write: false }), sendMail: (m) => integ.mail.send(m),
     plantEmails: async (codes) => { const r = await sapSvc.plants({ codes }, { email: '' }); const out = {}; for (const x of r.rows || []) if (x.email) out[x.code] = x.email; return out; },
-    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po'] : [])) })),
+    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po', 'plan.release'] : [])) })),
 });
 plansRef = plans;
+// Dashboard: read the SAP side (picking, goods issue, shipment, invoice, cost) of every trip of the day's released plan, so the dashboard shows current progress
+router.post('/planning/plans/dashboard/refresh', handle('dash.refresh', async (req) => {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body && req.body.date)) ? req.body.date : plansMod.istParts(Date.now()).date;
+    const plan = await plans.api.releasedFor(date); if (!plan) return { refreshed: 0, failed: 0 };
+    const db = await pgs.withDb((d) => d, { write: false });
+    const sins = (db.indents || []).filter((i) => i.poRef && i.poRef.planId === plan.id && i.status !== 'Cancelled').flatMap((i) => (i.items || []).map((it) => it.orderId)).filter(Boolean)
+        .flatMap((o) => (db.shipments || []).filter((s) => s.orderId === o && s.status !== 'Cancelled' && s.status !== 'Completed').map((s) => s.sin)).slice(0, 80);
+    let ok = 0, failed = 0;
+    for (const sin of sins) { try { await service.run(req.caller, { type: 'refreshPoStatus', sin }); ok++; } catch { failed++; } }
+    return { refreshed: ok, failed };
+}));
 router.use('/planning/plans', plans.router);
 router.use('/planning', planning.router);
 // Plants: SAP PlantSet merged with the server-side coordinate table (tms_plant_geo). GET = any TMS user, seed-geo / geo = Admin. See tmsPlants.js.
@@ -331,7 +342,14 @@ router.post('/admin/import', handle('import', (req) => service.importData(req.ca
 
 // Background sweep: only one process should do this per environment; set TMS_BACKGROUND=off on the others.
 if (process.env.TMS_BACKGROUND !== 'off' && process.env.NODE_ENV !== 'test' && !process.env.LAMBDA_TASK_ROOT) {
-    const t = setInterval(() => { if (process.env.PGHOST) { service.background().catch((e) => console.error('[tms] background', e.message)); mirror.sync().catch(() => null); } }, 60_000);
+    // after the dispatch cutoff: flag the trips of today's released plan that have not left (HO watch list + notification)
+    const watchTick = async () => {
+        const ist = plansMod.istParts(Date.now()); if (ist.min < plansMod.cutoffMinutes()) return;
+        const plan = await plans.api.releasedFor(ist.date); if (!plan) return;
+        const pending = await pgs.withDb((db) => engine.trips.watchSweep(db, plan.id, Date.now(), { dry: true }), { write: false });
+        if (pending) await pgs.withDb((db) => engine.trips.watchSweep(db, plan.id, Date.now()));
+    };
+    const t = setInterval(() => { if (process.env.PGHOST) { service.background().catch((e) => console.error('[tms] background', e.message)); mirror.sync().catch(() => null); watchTick().catch((e) => console.error('[tms] watch', e.message)); } }, 60_000);
     if (t.unref) t.unref();
 }
 

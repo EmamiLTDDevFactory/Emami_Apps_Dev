@@ -8,7 +8,7 @@ import { FieldKey, MaterialData, Message, ViewId } from '@/lib/types';
 import { FieldDef, KEY_FIELD_BY_KEY, VIEWS, VIEW_BY_ID, VIEW_CATEGORIES, FIELD_BY_KEY, displayValue } from '@/lib/fieldConfig';
 import { DESCRIPTION_MAX, LONG_TEXT_MAX } from '@/lib/keyFields';
 import {
-  Binding, Control, buildBindings, changedFields, fromBackend, indexFieldControl, isDirty, knownFields, toFieldMessages, toPatch, viewSelected,
+  Binding, Control, buildBindings, changedFields, fromBackend, indexFieldControl, isDirty, knownFields, SAP_VIEWS_OF, toFieldMessages, toPatch, viewSelected,
 } from '@/lib/mmMap';
 import {
   BaseData, FieldControl, LoadedRequest, MmApiError, SapMessage, WorkflowAction, actOnRequest, checkDuplicates, deleteRequest, getBase, getFieldControl,
@@ -31,6 +31,8 @@ import {
 type DialogAction = 'submit' | 'approve' | 'sendback' | 'reject' | 'forward' | 'delete';
 
 /** Key fields a user may change on an existing request; the org data and the material type are fixed once the request has started */
+const VIEW_IDS_OF_FIELD: Record<string, string[]> = {};
+for (const v of VIEWS) for (const g of v.groups) for (const f of g.fields) (VIEW_IDS_OF_FIELD[f.key] = VIEW_IDS_OF_FIELD[f.key] ?? []).push(v.id);
 const EDITABLE_KEYS: FieldKey[] = ['materialGroup', 'division', 'businessVertical', 'scheme', 'prodHierarchy', 'description', 'longText'];
 const ORG_TYPE: Record<string, string> = { P: 'New plant / storage location', S: 'New sales area', V: 'New valuation type' };
 
@@ -56,7 +58,7 @@ export default function RequestPage({ transId }: { transId: string }) {
 
   const loadFc = useCallback((r: LoadedRequest) => {
     setFcError('');
-    getFieldControl(r.header.materialType, r.level).then(setFc).catch((e: Error) => { setFc(null); setFcError(e.message); });
+    getFieldControl(r.header.materialType, r.level, r.header.transId).then(setFc).catch((e: Error) => { setFc(null); setFcError(e.message); });
   }, []);
 
   const load = useCallback(() => {
@@ -104,14 +106,19 @@ export default function RequestPage({ transId }: { transId: string }) {
     if (b.kind === 'comments') return { shown: true, displayOnly: false, required: false };
     if (b.table === 'class') c = idx.of(b.entity, 'ATWRT') ?? idx.ofEntity(b.entity) ?? { shown: true, displayOnly: false, required: false };
     else if (b.kind === 'table' || b.kind === 'longtext') c = idx.ofEntity(b.entity) ?? { shown: true, displayOnly: false, required: false };
-    else c = idx.of(b.entity, b.field);
+    // a field SAP's configuration has no row for is shown and open, as in the Web Dynpro screen (a row that hides it or locks it still wins)
+    else c = idx.of(b.entity, b.field) ?? idx.general(b.field) ?? { shown: true, displayOnly: false, required: false };
     return c && c.shown ? c : null;
   }
   function ctlOfDef(def: FieldDef): Ctl | null {
     const b = bindings.byKey[def.key];
     const c = controlOf(b);
     if (!c) return null;
-    const edit = !!allowed?.edit && !c.displayOnly && !b!.alias && !def.readOnly && def.type !== 'ref';
+    // views of the level (Workflow maintenance): a field is open when one of the views holding it is Active and not Read-only
+    const gates = (VIEW_IDS_OF_FIELD[def.key] ?? []).map((id) => idx.ofViews(SAP_VIEWS_OF[id] ?? [])).filter((g): g is { shown: boolean; displayOnly: boolean } => !!g);
+    if (gates.length && !gates.some((g) => g.shown)) return null;
+    const viewRo = gates.length > 0 && gates.filter((g) => g.shown).every((g) => g.displayOnly);
+    const edit = !!allowed?.edit && !viewRo && !c.displayOnly && !b!.alias && !def.readOnly && def.type !== 'ref';
     return { mode: edit ? 'edit' : 'display', required: c.required };
   }
   const keyEditable = (k: FieldKey): boolean => {

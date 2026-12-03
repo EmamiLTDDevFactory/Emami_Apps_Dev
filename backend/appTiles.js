@@ -28,6 +28,7 @@ const APP_TILES = {
         { id: 'budget-rates', label: 'Component rates', group: 'Budget' },
         { id: 'budget-rate-mgmt', label: 'Raw material budget rate', group: 'Budget' },
         { id: 'pkg-budget', label: 'Packing budget rate', group: 'Budget' },
+        { id: 'lane-shipments', label: 'Lane wise shipments', group: 'Budget' },
         { id: 'plan', label: 'Production plans (view and upload)', group: 'Production Plan' },
         { id: 'watch', label: 'Cost watch', group: 'Monitoring' },
     ],

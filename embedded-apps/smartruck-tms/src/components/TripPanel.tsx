@@ -28,6 +28,9 @@ export default function TripPanel({ s }: { s: Shipment }) {
   const [dl, setDl] = useState(''); const [man, setMan] = useState({ cartons: '', weightKg: '', volumeM3: '' });
   const [ecc, setEcc] = useState({ no: '', net: '', tax: '' });
   const [reason, setReason] = useState('');
+  const [poNo, setPoNo] = useState('');
+  const [openObd, setOpenObd] = useState<{ delivery: string; to: string; lines: number; qty: number; created: string; onTrip: string; mine: boolean }[] | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
   const [bill, setBill] = useState('');
   const [found, setFound] = useState<(TripInvoice & { delivery?: string; message?: string; ttSin?: string; ttVehicle?: string; instaVehicle?: string })[] | null>(null);
   const invNos = (s.invoices ?? []).map((i) => i.no);
@@ -87,9 +90,28 @@ export default function TripPanel({ s }: { s: Shipment }) {
         </Card>
       )}
 
+      {staff && s.indentId && !s.departedAt && s.status !== 'Cancelled' && (s.watch || s.detention) && (
+        <Card title="Detention at the dispatch point" right={s.detention ? <Pill tone={s.detention.status === 'Approved' ? 'green' : s.detention.status === 'Rejected' ? 'red' : 'amber'}>{s.detention.status}</Pill> : <Pill tone="red">Not dispatched by cutoff</Pill>}>
+          {s.watch && <p className="mb-2 text-sm text-red">On the HO watch list since {fmtDT(s.watch.at)}: {s.watch.reason}.</p>}
+          {s.detention && <p className="mb-2 text-sm">{s.detention.reason} <span className="hint">· requested by {s.detention.by} {fmtDT(s.detention.requestedAt)}{s.detention.until ? ` · expected departure ${fmtDT(s.detention.until)}` : ''}{s.detention.decidedBy ? ` · ${s.detention.status.toLowerCase()} by ${s.detention.decidedBy}${s.detention.remark ? `: ${s.detention.remark}` : ''}` : ''}</span></p>}
+          <div className="flex gap-2">
+            {s.detention?.status !== 'Requested' && <Btn onClick={() => { const reason = window.prompt('Why must this truck stay at the dispatch point? (HO has to approve)'); if (reason) void go({ type: 'requestDetention', sin: s.sin, reason }, 'Detention requested from HO'); }}>Request detention</Btn>}
+            {s.detention?.status === 'Requested' && t.can('detention.approve') && <><Btn onClick={() => void go({ type: 'decideDetention', sin: s.sin, approve: true }, 'Detention approved')}>Approve</Btn>
+              <Btn kind="btn-ghost" onClick={() => { const remark = window.prompt('Reason for rejecting (required)'); if (remark) void go({ type: 'decideDetention', sin: s.sin, approve: false, remark }, 'Detention rejected'); }}>Reject</Btn></>}
+          </div>
+        </Card>)}
+
       {staff && s.status !== 'Cancelled' && s.indentId && (() => {
         const ind = (t.db.indents ?? []).find((x) => x.id === s.indentId);
-        if (!ind?.poRef) return null;
+        if (!ind) return null;
+        if (!ind.poRef) return (
+          <Card title="SAP steps (OBD, shipment, invoice)">
+            <p className="hint mb-2">This indent is not linked to a PO yet. Link it to the STO PO created from the saved plan, or raise future indents from <b>Distribution Planning → Saved plans → Create indent for this PO</b>.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input className="input !w-56" placeholder="PO number (10 digits)" inputMode="numeric" value={poNo} onChange={(e) => setPoNo(e.target.value)} />
+              <Btn disabled={!/^\d{10}$/.test(poNo.replace(/\D/g, ''))} onClick={() => void go({ type: 'linkIndentPo', id: ind.id, poNumber: poNo }, `Indent ${ind.id} linked to PO ${poNo}`).then((r) => { if (r) setPoNo(''); })}>Link indent {ind.id} to this PO</Btn>
+            </div>
+          </Card>);
         const sh = s.sapShipment?.number || s.eccShipmentNo, ss = s.sapStatus;
         const step = (label: string, done: string | undefined, type: string, can: boolean, why: string) => (
           <tr className="border-t border-border/60">
@@ -101,13 +123,30 @@ export default function TripPanel({ s }: { s: Shipment }) {
           </tr>);
         return (
           <Card title={`SAP steps for PO ${ind.poRef.poNumber}`} right={<Btn kind="btn-ghost" onClick={() => void go({ type: 'refreshPoStatus', sin: s.sin }, 'Status read from SAP')}>Refresh status</Btn>}>
-            <p className="hint mb-2">Step by step in SAP, linked to this trip. &quot;Check in SAP&quot; runs SAP&apos;s own checks and keeps nothing. Costing and the SES are made by SAP itself; refresh to see them.</p>
+            <p className="hint mb-2">Step by step in SAP, linked to this trip. &quot;Check in SAP&quot; runs SAP&apos;s own checks and keeps nothing. The goods issue (PGI) is posted here too, after loading; the invoice follows it. Costing and the SES are made by SAP itself; refresh to see them.</p>
             <table className="w-full text-sm"><tbody>
               {step('OBD (outbound delivery)', s.obd?.number ? `OBD ${s.obd.number}` : (s.deliveries?.[0]?.no ? `Delivery ${s.deliveries[0].no}` : undefined), 'createObd', s.status === 'Assigned', 'After the truck is allocated')}
               {step('Shipment', sh ? `Shipment ${sh}` : undefined, 'createSapShipment', !!(s.obd || s.deliveries?.length), 'Needs the OBD')}
+              {step('Goods issue (PGI)', (s.pgi?.complete || s.sapStatus?.delivery?.goodsIssued) ? `Issued${s.pgi?.deliveries?.[0]?.date ? ` ${s.pgi.deliveries[0].date}` : s.sapStatus?.delivery?.goodsIssueDate ? ` ${s.sapStatus.delivery.goodsIssueDate}` : ''}` : undefined, 'postPgi', !!(s.obd || s.deliveries?.length) && !s.departedAt, 'Needs the OBD, before the truck leaves')}
               {step('Invoice', s.billing?.number ? `Billing ${s.billing.number}` : undefined, 'createBilling', !!s.obd, 'Needs the OBD (after goods issue)')}
             </tbody></table>
+            {s.pgi && !s.pgi.complete && <div className="mt-2 rounded-lg bg-amberBg px-2 py-1 text-xs font-bold text-amber">Goods issue posted for {s.pgi.deliveries.map((d) => d.delivery).join(', ')} only. The other OBD(s) were refused by SAP: fix the cause (for example an expired batch) and press Create again.</div>}
             {s.obd && <div className="mt-2 text-xs text-inkSoft">On this truck: {s.obd.items.map((i) => `${i.matnr} × ${i.qty}`).join(', ')}</div>}
+            <div className="mt-3 rounded-lg border border-border p-2">
+              <div className="mb-1 text-xs font-extrabold uppercase tracking-wide text-inkSoft">OBDs on this truck ({s.deliveries?.length ?? 0})</div>
+              <div className="mb-2 text-sm">{s.deliveries?.length ? s.deliveries.map((d) => <Pill key={d.no} tone="blue">{d.no}</Pill>) : <span className="hint">none yet</span>}</div>
+              <div className="flex flex-wrap gap-2">
+                <Btn kind="btn-ghost" disabled={!!s.sapShipment || s.status === 'In Transit'} onClick={async () => { setBusy(true); try { const r = await t.cmd<{ rows: NonNullable<typeof openObd> }>({ type: 'findOpenObd', sin: s.sin }); if (r) { setOpenObd(r.rows); setChosen([]); } } finally { setBusy(false); } }}>Assign more / earlier OBDs…</Btn>
+                <a className="btn-ghost" href={`/apps/smartruck-tms/loading-optimizer/?sin=${encodeURIComponent(s.sin)}`}>Load Optimizer for this truck</a>
+                <a className="btn-ghost" href={`/apps/smartruck-tms/loading-sheet/?sin=${encodeURIComponent(s.sin)}`} target="_blank" rel="noreferrer">Print loading sheet</a>
+              </div>
+              {openObd && <div className="mt-2 rounded-lg bg-appBg p-2 text-sm">
+                {openObd.length === 0 ? <p className="hint">No open OBD at the dispatch plant (not on a shipment, goods not issued).</p> : <>
+                  {openObd.map((o) => <label key={o.delivery} className={`flex items-center gap-2 py-0.5 ${o.onTrip && !o.mine ? 'opacity-50' : ''}`}><input type="checkbox" disabled={!!o.onTrip && !o.mine} checked={o.mine || chosen.includes(o.delivery)} onChange={(e) => setChosen(e.target.checked ? [...chosen, o.delivery] : chosen.filter((x) => x !== o.delivery))} />
+                    <b>{o.delivery}</b><span className="hint">→ {o.to} · {o.lines} line(s) · {o.qty} pcs · {o.created}{o.onTrip && !o.mine ? ` · on trip ${o.onTrip}` : ''}{o.mine ? ' · on this truck' : ''}</span></label>)}
+                  <div className="mt-2 flex gap-2"><Btn disabled={!chosen.length} onClick={() => void go({ type: 'linkDeliveries', sin: s.sin, deliveries: [...new Set([...(s.deliveries ?? []).map((d) => d.no), ...chosen])] }, 'OBDs assigned to this truck').then((r) => { if (r) { setOpenObd(null); setChosen([]); } })}>Assign selected OBDs</Btn><Btn kind="btn-ghost" onClick={() => setOpenObd(null)}>Close</Btn></div></>}
+              </div>}
+            </div>
             {ss && <div className="mt-2 rounded-lg bg-appBg p-2 text-xs">
               <b>Read from SAP {fmtDT(ss.at)}:</b>{' '}
               {ss.po ? `goods receipt ${ss.po.received} of ${ss.po.ordered} pcs${ss.po.receivedAll ? ' (complete)' : ''}` : ''}
