@@ -5,7 +5,7 @@ import {
   DashMeta, DashPage, DashQuery, DashRow, STATUS_CLS, dashList, dashMeta, daysAgo, exportRowsCsv, fmtAge, fmtDur, fmtTs, isoDay,
 } from '@/lib/admin/dashApi';
 import { ErrorState } from '../ui';
-import { IconChart, IconFile, IconInbox, IconRefresh, IconSearch } from '../icons';
+import { IconFile, IconInbox, IconRefresh, IconSearch } from '../icons';
 import DetailDrawer from './dash/DetailDrawer';
 
 const PAGE = 25;
@@ -89,8 +89,7 @@ export default function DashboardScreen() {
   return (
     <>
       <section className="card dash-screen">
-        <div className="card-bar">
-          <div className="block-head"><span className="block-icon"><IconChart size={16} /></span><h2>Tracking details</h2></div>
+        <div className="card-bar card-bar-end">
           <button type="button" className="btn btn-ghost btn-sm" onClick={loadList}><IconRefresh size={14} /> Refresh</button>
         </div>
         {scope?.message && <p className="muted dd-lead">{scope.message}</p>}

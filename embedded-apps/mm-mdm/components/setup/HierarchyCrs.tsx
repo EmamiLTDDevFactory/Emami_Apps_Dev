@@ -42,7 +42,7 @@ export default function HierarchyCrs({ only }: { only?: Mode }) {
   ];
 
   return (
-    <div className="page">
+    <div className="page su-screen">
       {!only && <div className="su-modes" role="radiogroup" aria-label="What do you want to create?">
         {modes.map((m) => {
           const on = m.id === mode;

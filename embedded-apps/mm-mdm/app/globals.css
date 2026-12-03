@@ -338,6 +338,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .btn-primary { background: var(--grad); border-color: transparent; color: var(--accent-ink); box-shadow: none; }
 .btn-primary:hover:not(:disabled) { background: #312e81; border-color: transparent; color: #fff; }
 .btn-primary:disabled { background: #c3cbe0; box-shadow: none; opacity: 1; color: #fff; }
+/* subtle glass sheen, every primary button app-wide */
+.btn-primary:not(:disabled) { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 55%); }
 .btn-danger { background: var(--err); border-color: var(--err); color: #fff; }
 .btn-danger:hover:not(:disabled) { background: #b42318; border-color: #b42318; color: #fff; }
 .btn-danger-ghost { color: var(--err); }
@@ -2004,7 +2006,7 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .wf-unsaved { background: #fff1c2; color: #8a5a00; border: 1px solid #f59e0b; font-weight: 600; }
 .wf-sapid { display: block; font-family: var(--mono); font-size: 11px; }
 .nav-home { padding: 8px 10px 0; flex: none; position: relative; }
-.nav-home .nav-item { background: rgba(255, 255, 255, 0.08); }
+.nav-home .nav-item:not(.active) { background: rgba(255, 255, 255, 0.08); }
 
 /* ---- round 4: General Details shows every column in full (pane sizes to its table) ---- */
 .wf-board { grid-template-columns: fit-content(52vw) minmax(0, 1.5fr) minmax(250px, 0.75fr); }
@@ -2061,6 +2063,7 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
    ===================================================================== */
 .dash-screen.card { box-shadow: var(--shadow-md); }
 .dash-screen .card-bar { background: linear-gradient(180deg, #fff, var(--subtle)); }
+.dash-screen .card-bar-end { justify-content: flex-end; }
 .dash-screen .block-icon { box-shadow: 0 2px 6px -2px rgba(67, 56, 202, 0.35); }
 .dash-screen .count-chip { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); font-weight: 700; }
 
@@ -2094,3 +2097,71 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 
 .dash-screen .dd-linkbtn { text-decoration: none; border-radius: 6px; padding: 2px 4px; margin: -2px -4px; transition: background 0.15s; }
 .dash-screen .dd-linkbtn:hover { background: var(--accent-soft); text-decoration: underline; }
+
+/* Dashboard page only: the admin layout caps .page at max-width without
+   centering, leaving a right-side gutter on wide screens. Let this one
+   page's cards fill the available width instead. */
+.admin-page:has(> .dash-screen) { max-width: none; }
+
+/* =====================================================================
+   Home screen — visual polish only (scoped to .home-screen so nothing
+   here affects other screens that share .stat-cards/.legend/.home-grid/etc)
+   ===================================================================== */
+.home-screen .hero { box-shadow: var(--shadow-lg); }
+.home-screen .hero::after { background: radial-gradient(circle, rgba(67, 56, 202, 0.3), transparent 70%); }
+.home-screen .hero .btn-lg { transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.12s; }
+.home-screen .hero .btn-lg:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.5); }
+
+.home-screen .stat-cards .stat-card { transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+.home-screen .stat-cards .stat-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--accent-line); }
+
+.home-screen .feature-tile { transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+.home-screen .feature-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); border-color: var(--accent-line); }
+.home-screen .tile.tile-off:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+
+.home-screen .donut { box-shadow: var(--shadow-sm); }
+.home-screen .legend li { border-radius: 8px; padding: 4px 6px; margin: 0 -6px; transition: background 0.12s; }
+.home-screen .legend li:hover { background: var(--subtle); }
+
+.home-screen .health li { transition: transform 0.12s, box-shadow 0.12s; display: flex; align-items: flex-start; gap: 10px; }
+.home-screen .health li:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+.home-screen .health-icon { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--accent-soft); color: var(--accent); }
+.home-screen .health-body { display: grid; gap: 2px; min-width: 0; }
+
+.home-screen .mini-tasks a { transition: background-color 0.15s, border-color 0.15s, transform 0.12s; }
+.home-screen .mini-tasks a:hover { transform: translateX(2px); }
+
+/* =====================================================================
+   Product Hierarchy + CRS Product Grouping — visual polish only
+   (scoped to .su-screen; su-* classes are exclusive to HierarchyCrs.tsx
+   and CrsLive.tsx, but scoping keeps this consistent with the pattern)
+   ===================================================================== */
+.su-screen { max-width: none; }
+.su-screen .su-card, .su-screen .su-preview, .su-screen .su-recent, .su-screen .su-done { box-shadow: var(--shadow-md); }
+.su-screen .su-mode { transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s; }
+.su-screen .su-mode:hover { transform: translateY(-2px); }
+.su-screen .su-recent li { transition: background 0.12s; border-radius: 8px; padding: 8px 8px 10px; margin: 0 -8px; }
+.su-screen .su-recent li:hover { background: var(--subtle); }
+.su-screen .su-node { transition: background 0.12s; border-radius: 6px; }
+.su-screen .su-node:hover { background: var(--subtle); }
+.su-screen .su-next { box-shadow: var(--shadow-sm); }
+.su-screen .su-next:hover { transform: translateY(-1px); }
+
+/* CRS approval/view screen */
+.crs-view-screen { max-width: none; }
+.crs-view-screen.card { box-shadow: var(--shadow-md); }
+.crs-view-screen .card-bar { background: linear-gradient(180deg, #fff, var(--subtle)); }
+.crs-view-screen .table tbody tr:hover { background: var(--accent-soft); }
+
+/* =====================================================================
+   Material Master — visual polish only (scoped to .material-screen;
+   covers the hub page + the shared nav/tabs used by every sub-route)
+   ===================================================================== */
+.material-screen { max-width: none; }
+.material-screen .home-banner::after { background: radial-gradient(circle, rgba(99, 102, 241, 0.35), transparent 70%); }
+.material-screen .home-banner .btn-lg { transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.12s; }
+.material-screen .home-banner .btn-lg:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.5); }
+.material-screen .stat-cards .stat-card { transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+.material-screen .stat-cards .stat-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--accent-line); }
+.material-screen .page-tabs { box-shadow: inset 0 0 0 1px var(--line-soft); }
+.material-screen .page-tabs .tab { transition: background 0.15s, color 0.15s; }

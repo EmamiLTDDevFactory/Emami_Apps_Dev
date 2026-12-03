@@ -9,7 +9,7 @@ import { StatusCode } from '@/lib/types';
 import { STATUS, STATUS_CODES } from '@/lib/workflowConfig';
 import { ErrorState, LoadingState, StatCards, StatusBadge, requestHref } from '@/components/ui';
 import {
-  DOMAIN_ICONS, IconArrowRight, IconBox, IconChart, IconCheck, IconClock, IconDraft, IconInbox, IconPlus, IconSparkle,
+  DOMAIN_ICONS, IconAlert, IconArrowRight, IconBox, IconChart, IconCheck, IconClock, IconDraft, IconInbox, IconPlus, IconSparkle,
 } from '@/components/icons';
 
 /** Donut colours per status (match the badges) */
@@ -59,7 +59,7 @@ export default function Overview() {
   const first = user.name.split(' ')[0];
 
   return (
-    <div className="page">
+    <div className="page home-screen">
       <header className="hero">
         <div>
           <p className="eyebrow"><IconSparkle size={13} /> Master data governance</p>
@@ -145,8 +145,14 @@ export default function Overview() {
               <section className="card">
                 <div className="block-head"><span className="block-icon"><IconCheck size={16} /></span><h3>Governance health</h3></div>
                 <ul className="health">
-                  <li><span className="health-k">Average cycle time</span><strong>{done.length ? `${avgCycle.toFixed(1)} days` : '—'}</strong><small className="muted">start to end, completed requests</small></li>
-                  <li><span className="health-k">Rejection rate</span><strong>{decided ? `${rejectRate}%` : '—'}</strong><small className="muted">of completed and rejected requests</small></li>
+                  <li>
+                    <span className="health-icon" aria-hidden><IconClock size={15} /></span>
+                    <span className="health-body"><span className="health-k">Average cycle time</span><strong>{done.length ? `${avgCycle.toFixed(1)} days` : '—'}</strong><small className="muted">start to end, completed requests</small></span>
+                  </li>
+                  <li>
+                    <span className="health-icon" aria-hidden><IconAlert size={15} /></span>
+                    <span className="health-body"><span className="health-k">Rejection rate</span><strong>{decided ? `${rejectRate}%` : '—'}</strong><small className="muted">of completed and rejected requests</small></span>
+                  </li>
                 </ul>
               </section>
             </div>

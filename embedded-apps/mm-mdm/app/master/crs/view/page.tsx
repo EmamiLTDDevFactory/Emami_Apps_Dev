@@ -12,8 +12,10 @@ function ById() {
 
 export default function Page() {
   return (
-    <Suspense fallback={null}>
-      <ById />
-    </Suspense>
+    <div className="page crs-view-screen">
+      <Suspense fallback={null}>
+        <ById />
+      </Suspense>
+    </div>
   );
 }
