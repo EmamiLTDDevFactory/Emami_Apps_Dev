@@ -701,14 +701,14 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     // Non-CTC: Mobile Exp - PeriodFrom/PeriodTo are deliberately NOT sent - optional, and the
     // backend derives them from the month cards' own ExpenseDate values when omitted.
-    if (isMobilePayload) {
-      // Chosen HoD for a non-sales claim above the eligibility cap, when 2+ candidates exist.
-      // Omitted entirely when there's nothing to choose (sales employee, or 0/1 HoD candidates) -
-      // the backend errors "Please select the HoD ..." only when a choice was actually required.
-      const selAppr = (claimData as any).selAppr;
-      if (selAppr) {
-        sapPayload.SelAppr = String(selAppr).replace(/\D/g, '').padStart(8, '0').slice(0, 8);
-      }
+
+    // Chosen HoD (mobile, non-sales claim above the eligibility cap) or chosen ADM approver
+    // (non-mobile, TR EDSK9B0EVQ) - same SelAppr property either way. Omitted entirely when
+    // there's nothing to choose (0/1 candidates) - the backend errors "Please select the
+    // approver ..." only when a choice was actually required, for either flow.
+    const selAppr = (claimData as any).selAppr;
+    if (selAppr) {
+      sapPayload.SelAppr = String(selAppr).replace(/\D/g, '').padStart(8, '0').slice(0, 8);
     }
 
     // 3. Submit directly to SAP
