@@ -41,7 +41,7 @@ interface ClaimContextType {
   // flagged in the DOA chain (MBN, slab = claim amount) for the employee's cost centre. Empty
   // array (not an error) when there's nothing to choose - the backend falls back to the
   // supervisor flow in that case.
-  fetchHodApprovers: (empId: string, amount: number) => Promise<{ apprId: string; apprName: string; apprEmail: string }[]>;
+  fetchHodApprovers: (empId: string, amount: number, mode?: 'ADM') => Promise<{ apprId: string; apprName: string; apprEmail: string }[]>;
   updateDraft: (id: string, claimData: Partial<ExpenseClaim>, isDraft: boolean) => { success: boolean; warning?: string };
   deleteClaim: (id: string) => void;
   // Manager Actions
@@ -877,11 +877,15 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Non-CTC: Mobile Exp - HoD choice list for non-sales (Category='NS') claims above the cap.
   // Amount is the OData decimal literal format the backend example gives (e.g. "Amount eq 1200m").
-  const fetchHodApprovers = async (empId: string, amount: number): Promise<{ apprId: string; apprName: string; apprEmail: string }[]> => {
+  // mode: 'ADM' reuses this same entity set for the non-mobile ("Other Administrative Expenses")
+  // approver-choice flow (TR EDSK9B0EVQ) - it just adds the ApprId eq 'ADM' mode-selector filter;
+  // the cost centre lookup itself happens server-side from the employee's HR master (PA0001).
+  const fetchHodApprovers = async (empId: string, amount: number, mode?: 'ADM'): Promise<{ apprId: string; apprName: string; apprEmail: string }[]> => {
     try {
       const empIdNumeric = empId.replace(/\D/g, '').padStart(8, '0');
-      const filter = encodeURIComponent(`EmpId eq '${empIdNumeric}' and Amount eq ${amount}m`);
-      const response = await sapClient.get(`${SAP_BASE_URL}/HodApproverSet?$filter=${filter}&$format=json`);
+      let filter = `EmpId eq '${empIdNumeric}' and Amount eq ${amount}m`;
+      if (mode === 'ADM') filter += ` and ApprId eq 'ADM'`;
+      const response = await sapClient.get(`${SAP_BASE_URL}/HodApproverSet?$filter=${encodeURIComponent(filter)}&$format=json`);
       if (response.status < 200 || response.status >= 300) return [];
 
       const rows = extractSapResults(response.data);
