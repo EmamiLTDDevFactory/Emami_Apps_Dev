@@ -1,5 +1,13 @@
 @import url('https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Source+Sans+3:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
+/* Tailwind: utilities only, Preflight/base reset intentionally skipped so it
+   can't override the existing custom CSS used by every other screen.
+   Source scanning is pinned to this app's own folders (not the monorepo root). */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "./";
+@source "../components";
+
 /* =====================================================================
    Design tokens
    ===================================================================== */
@@ -2046,3 +2054,43 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 @media (max-width: 640px) { .dd-filters.tdx-panel { margin: 0 14px 12px; grid-template-columns: 1fr 1fr; } }
 
 .banner-icon { display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; background: var(--accent-soft, #eef1fb); color: var(--accent, #3157e8); border: 1px solid var(--accent-line, #c7d0f5); }
+
+/* =====================================================================
+   Dashboard screen — visual polish only (scoped to .dash-screen so
+   nothing here affects any other page's shared .card/.btn/.table/etc)
+   ===================================================================== */
+.dash-screen.card { box-shadow: var(--shadow-md); }
+.dash-screen .card-bar { background: linear-gradient(180deg, #fff, var(--subtle)); }
+.dash-screen .block-icon { box-shadow: 0 2px 6px -2px rgba(67, 56, 202, 0.35); }
+.dash-screen .count-chip { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); font-weight: 700; }
+
+.dash-screen .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 10px -4px rgba(67, 56, 202, 0.35); }
+.dash-screen .btn-primary:hover:not(:disabled) { box-shadow: 0 6px 16px -6px rgba(49, 46, 129, 0.45); }
+
+.dash-screen .dd-table thead th { background: var(--subtle); }
+.dash-screen .dd-table tbody tr { transition: background 0.12s, box-shadow 0.12s; }
+.dash-screen .dd-table tbody tr:hover { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent), 0 2px 8px -4px rgba(15, 23, 42, 0.18); }
+.dash-screen .dd-table .badge { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
+
+.dash-screen .dd-pager { background: var(--subtle); border-radius: 0 0 var(--radius-lg) var(--radius-lg); justify-content: space-between; }
+.dash-screen .dd-pager .muted { font-weight: 600; }
+
+/* Filter panel: visually group the scope fields vs the search fields
+   (same <label> fields, just wrapped — nothing added/removed/reordered) */
+.dash-screen .dd-filter-group {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 12px; padding: 10px 12px; background: rgba(255, 255, 255, 0.55);
+  border: 1px solid var(--accent-line); border-radius: 8px;
+}
+.dash-screen .dd-factions { grid-column: 1 / -1; }
+
+/* Skeleton loading table (shown only while the first page is loading) */
+.dash-screen .dd-skel-bar { display: inline-block; height: 10px; border-radius: 4px; background: var(--line); }
+
+.dash-screen .empty-icon { background: var(--accent-soft); color: var(--accent); }
+.dash-screen .dd-flag { box-shadow: 0 1px 3px rgba(217, 119, 6, 0.35); }
+.dash-screen .dd-dup { background: var(--warn-soft); color: var(--warn); border-color: #f6d79a; }
+.dash-screen .dd-stale-pill { background: #f1f5f9; color: var(--faint); }
+
+.dash-screen .dd-linkbtn { text-decoration: none; border-radius: 6px; padding: 2px 4px; margin: -2px -4px; transition: background 0.15s; }
+.dash-screen .dd-linkbtn:hover { background: var(--accent-soft); text-decoration: underline; }

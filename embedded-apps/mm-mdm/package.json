@@ -14,9 +14,11 @@
     "react-dom": "19.2.9"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
     "@types/node": "20.14.10",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.3.5",
     "typescript": "5.5.4"
   },
   "description": "Material Master MDM portal (replacement of /INOWITS/MM_CREATE_PROC): create, review and approve material master requests",
