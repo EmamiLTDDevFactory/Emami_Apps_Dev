@@ -78,9 +78,8 @@ export default function WorklistScreen() {
 
   return (
     <>
-      <section className="card">
-        <div className="card-bar">
-          <div className="block-head"><span className="block-icon"><IconInbox size={16} /></span><h2>Work Inbox</h2></div>
+      <section className="card worklist-screen">
+        <div className="card-bar card-bar-end">
           <div className="wl-actions">
             {page && page.items.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportCsv(page.items)} title="Exports the rows of this page"><IconFile size={14} /> Export page (CSV)</button>}
             <button type="button" className="btn btn-ghost btn-sm" onClick={load}><IconRefresh size={14} /> Refresh</button>
@@ -93,7 +92,7 @@ export default function WorklistScreen() {
         </div>
       </section>
 
-      <section className="card card-flush">
+      <section className="card card-flush worklist-screen">
         <form className="wl-filters" onSubmit={apply}>
           <label>App
             <select value={f.app} onChange={(e) => { set('app', e.target.value); }}>

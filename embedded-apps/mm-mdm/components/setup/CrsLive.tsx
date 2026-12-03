@@ -262,7 +262,7 @@ export default function CrsLive() {
   const err = (k: string) => (tried ? errors[k] : undefined);
 
   return (
-    <div className="su-layout">
+    <div className={`su-layout ${done ? '' : 'su-no-aside'}`}>
       <section className="card su-card" aria-label="CRS product group creation">
         {loadError && <p className="err su-msg" role="alert">{loadError}</p>}
         {formError && <p className="err su-msg" role="alert" style={{ whiteSpace: 'pre-line' }}>{formError}</p>}

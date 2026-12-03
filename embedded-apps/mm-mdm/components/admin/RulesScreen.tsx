@@ -24,10 +24,7 @@ export default function RulesScreen() {
 
   return (
     <>
-      <section className="card">
-        <div className="card-bar">
-          <div className="block-head"><span className="block-icon"><IconFlow size={16} /></span><h2>Rules maintenance</h2></div>
-        </div>
+      <section className="card rules-screen">
         <p className="muted rl-lead">
           Default value rules fill fields of a new request automatically (for example the storage location from plant and material type).
           Field control decides which fields are shown, mandatory or display only for a material type. Everything here is read from and saved to SAP.

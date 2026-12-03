@@ -21,7 +21,7 @@ export default function DomainPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page domain-screen">
       <header className="page-header">
         <div>
           <span className="tcode-chip">{domain.tcode}</span>

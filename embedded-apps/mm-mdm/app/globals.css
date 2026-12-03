@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Source+Sans+3:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 /* Tailwind: utilities only, Preflight/base reset intentionally skipped so it
    can't override the existing custom CSS used by every other screen.
@@ -55,7 +55,7 @@
   --shadow-lg: 0 16px 40px -12px rgba(24, 26, 33, 0.22);
   --ring: 0 0 0 3px rgba(49, 87, 232, 0.18);
   /* type */
-  --sans: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sans: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 }
 
@@ -65,7 +65,7 @@ body {
   font-family: var(--sans); font-size: 14px; line-height: 1.5; color: var(--ink); background: var(--bg-grad);
   -webkit-font-smoothing: antialiased; font-feature-settings: 'cv11', 'ss01';
 }
-h1, h2, h3, h4 { font-family: 'Lexend', var(--sans); margin: 0; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; }
+h1, h2, h3, h4 { font-family: var(--sans); margin: 0; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
 h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
 h2 { font-size: 18px; }
 h3 { font-size: 15px; margin-bottom: 12px; }
@@ -152,8 +152,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-radius: 10px; overflow: hidden; transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 .tcode:focus-within { background: #fff; border-color: var(--accent); box-shadow: var(--ring); }
-.tcode-prefix { font-family: var(--mono); font-size: 12px; color: var(--faint); padding-left: 12px; }
-.tcode input { flex: 1; min-width: 0; height: 100%; background: transparent; border: 0; font-family: var(--mono); font-size: 13px; padding: 0 8px; text-transform: uppercase; }
+.tcode-prefix { font-family: var(--mono); font-size: 12px; line-height: 1; color: var(--faint); padding-left: 12px; display: flex; align-items: center; }
+.tcode input { flex: 1; min-width: 0; height: 100%; background: transparent; border: 0; font-family: var(--mono); font-size: 13px; line-height: 1; padding: 0 8px; text-transform: uppercase; }
 .tcode input::placeholder { text-transform: none; color: var(--faint); font-family: var(--sans); }
 .tcode input:focus { outline: none; }
 .tcode-go {
@@ -1813,8 +1813,8 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .stat-card { padding: 10px 12px; }
 .dd-lead { margin: 0 14px 8px; }
 
-/* ---- tables: navy header like the cockpit ---- */
-.table th { background: var(--navy); color: rgba(255, 255, 255, 0.95); border-bottom: 0; padding: 8px 12px; font-size: 11px; letter-spacing: 0.03em; }
+/* ---- tables: light header, consistent with the rest of the app ---- */
+.table th { background: var(--subtle); color: var(--muted); border-bottom: 1px solid var(--line); padding: 8px 12px; font-size: 11px; letter-spacing: 0.03em; }
 .table th .dd-th, .table th button { color: inherit; }
 .table th:first-child { border-top-left-radius: 8px; } .table th:last-child { border-top-right-radius: 8px; }
 .table td { padding: 8px 12px; }
@@ -2107,6 +2107,7 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
    Home screen — visual polish only (scoped to .home-screen so nothing
    here affects other screens that share .stat-cards/.legend/.home-grid/etc)
    ===================================================================== */
+.home-screen { max-width: none; }
 .home-screen .hero { box-shadow: var(--shadow-lg); }
 .home-screen .hero::after { background: radial-gradient(circle, rgba(67, 56, 202, 0.3), transparent 70%); }
 .home-screen .hero .btn-lg { transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.12s; }
@@ -2146,12 +2147,24 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .su-screen .su-node:hover { background: var(--subtle); }
 .su-screen .su-next { box-shadow: var(--shadow-sm); }
 .su-screen .su-next:hover { transform: translateY(-1px); }
+.su-screen .su-no-aside { grid-template-columns: minmax(0, 1fr); }
+.su-screen .su-no-aside .su-side { display: none; }
 
 /* CRS approval/view screen */
 .crs-view-screen { max-width: none; }
 .crs-view-screen.card { box-shadow: var(--shadow-md); }
 .crs-view-screen .card-bar { background: linear-gradient(180deg, #fff, var(--subtle)); }
 .crs-view-screen .table tbody tr:hover { background: var(--accent-soft); }
+
+/* Product Hierarchy approval/view screen */
+.ph-view-screen { max-width: none; }
+.ph-view-screen.card { box-shadow: var(--shadow-md); }
+.ph-view-screen .card-bar { background: linear-gradient(180deg, #fff, var(--subtle)); }
+.ph-view-screen .table tbody tr:hover { background: var(--accent-soft); }
+
+/* "Soon" placeholder pages (Customer/Vendor/GL Account/etc.) */
+.domain-screen { max-width: none; }
+.domain-screen .placeholder { box-shadow: var(--shadow-md); }
 
 /* =====================================================================
    Material Master — visual polish only (scoped to .material-screen;
@@ -2165,3 +2178,27 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .material-screen .stat-cards .stat-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--accent-line); }
 .material-screen .page-tabs { box-shadow: inset 0 0 0 1px var(--line-soft); }
 .material-screen .page-tabs .tab { transition: background 0.15s, color 0.15s; }
+.material-screen .nr-card, .material-screen .summary-card { box-shadow: var(--shadow-md); }
+.material-screen .keydata, .material-screen .views-card, .material-screen .details-card { box-shadow: var(--shadow-md); }
+
+/* =====================================================================
+   Work Inbox — visual polish only (scoped to .worklist-screen)
+   ===================================================================== */
+.admin-page:has(> .worklist-screen) { max-width: none; }
+.worklist-screen.card { box-shadow: var(--shadow-md); }
+.worklist-screen .wl-bar:hover { background: var(--subtle); }
+.worklist-screen .schip { transition: background 0.15s, color 0.15s, border-color 0.15s; }
+
+/* Workflow maintenance + the 4 Master-maintenance sub-screens (all share
+   .wf-page) — dense data-grid tool, deliberately left as-is; just the
+   same gutter fix as every other admin screen */
+.admin-page:has(> .wf-page) { max-width: none; }
+
+/* Master maintenance hub (the 4 tiles) */
+.admin-page:has(> .maintenance-screen) { max-width: none; }
+.maintenance-screen .tile { transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+.maintenance-screen .tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+
+/* Rules maintenance */
+.admin-page:has(> .rules-screen) { max-width: none; }
+.rules-screen.card { box-shadow: var(--shadow-md); }
