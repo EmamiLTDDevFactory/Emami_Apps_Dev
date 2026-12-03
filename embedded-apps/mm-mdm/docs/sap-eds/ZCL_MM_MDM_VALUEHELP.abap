@@ -130,7 +130,15 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
                                               ELSE <dt>-item_text ) ) TO rt_item.
         ENDLOOP.
 
-      WHEN 'MEINS' OR 'GEWEI' OR 'VOLEH'.
+      WHEN 'GEWEI'.     "weight units only (dimension MASS): the full list also offers molar units such as Gram/Mol, which SAP rejects
+        SELECT a~msehi AS item_key, a~msehl AS item_text FROM t006a AS a INNER JOIN t006 AS u ON u~msehi = a~msehi
+          WHERE a~spras = @sy-langu AND u~dimid = 'MASS' INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+
+      WHEN 'VOLEH'.     "volume units only (dimension VOLUME)
+        SELECT a~msehi AS item_key, a~msehl AS item_text FROM t006a AS a INNER JOIN t006 AS u ON u~msehi = a~msehi
+          WHERE a~spras = @sy-langu AND u~dimid = 'VOLUME' INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+
+      WHEN 'MEINS'.
         SELECT msehi AS item_key, msehl AS item_text FROM t006a WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
       WHEN 'MATKL'.     "material groups of the material type (/INOWITS/MAT_GRP, as the Web Dynpro list), all groups when no type is given

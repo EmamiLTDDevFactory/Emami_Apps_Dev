@@ -932,6 +932,9 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
       IF mv_matnr IS INITIAL.
         zcx_mm_mdm=>raise_text( |Material type { lv_mtart } needs the material number typed in (external number range)| ).
       ENDIF.
+    ELSEIF mv_matnr IS NOT INITIAL.
+      "a number was drawn by an earlier attempt whose save failed (nothing exists in MARA): reuse it, do not burn another
+      CLEAR sy-subrc.
     ELSE.
       CALL FUNCTION 'BAPI_STDMATERIAL_GETINTNUMBER'
         EXPORTING
