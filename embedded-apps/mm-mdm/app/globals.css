@@ -237,6 +237,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); transition: transform 0.15s, box-shadow 0.15s;
 }
 .stat-card:hover {  }
+.stat-card.tone-blue { border-left: 4px solid var(--accent); }
+.stat-card.tone-amber { border-left: 4px solid var(--warn); }
+.stat-card.tone-violet { border-left: 4px solid var(--violet); }
+.stat-card.tone-green { border-left: 4px solid var(--ok); }
 .stat-icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none; }
 .stat-text { display: grid; line-height: 1.2; }
 .stat-text strong { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -849,6 +853,26 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .card-bar .block-head { margin-bottom: 0; }
 
 .tasks { list-style: none; margin: 0; padding: 8px; display: grid; gap: 4px; }
+/* Status-colored left accent (same idea as the Expense app's claim cards) -
+   reuses the existing badge-* status classes so the color always matches
+   the status pill already shown on the same row/card. */
+.accent-left { border-left: 4px solid var(--line); }
+.accent-left.badge-neutral { border-left-color: var(--faint); }
+.accent-left.badge-info { border-left-color: var(--accent); }
+.accent-left.badge-success { border-left-color: var(--ok); }
+.accent-left.badge-warn { border-left-color: var(--warn); }
+.accent-left.badge-error { border-left-color: var(--err); }
+.accent-left.badge-forward { border-left-color: var(--violet); }
+/* table rows: an inset shadow instead of a real border, so cell padding doesn't shift */
+tr.badge-neutral { box-shadow: inset 4px 0 0 var(--faint); }
+tr.badge-info { box-shadow: inset 4px 0 0 var(--accent); }
+tr.badge-success { box-shadow: inset 4px 0 0 var(--ok); }
+tr.badge-warn { box-shadow: inset 4px 0 0 var(--warn); }
+tr.badge-error { box-shadow: inset 4px 0 0 var(--err); }
+tr.badge-forward { box-shadow: inset 4px 0 0 var(--violet); }
+.task.accent-left { border-left-width: 4px; }
+.mini-tasks a.accent-left { border-left-width: 4px; }
+
 .task { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 12px; border: 1px solid transparent; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
 .task:hover { background: #f8faff; border-color: var(--accent-line); }
 .task-icon { flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; }
@@ -1771,17 +1795,17 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .shell-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 28px; background: var(--bg); }
 .topbar { display: block; padding: 0; background: none; border: 0; }
 .banner-line { display: none; }
-.banner { display: flex; align-items: center; gap: 12px; padding: 10px 20px; color: var(--ink); background: #fff; border-bottom: 1px solid var(--line); }
+.banner { display: flex; align-items: center; gap: 12px; padding: 10px 20px; color: #fff; background: var(--accent); border-bottom: 1px solid transparent; }
 .banner-title { min-width: 0; flex: 1 1 auto; }
-.banner-title h1 { color: var(--ink); font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.banner-title p { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav-toggle { color: var(--ink); width: 36px; height: 36px; display: none; place-items: center; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 0; }
-.nav-toggle:hover { background: var(--hover); }
-.tcode { flex: 0 1 320px; height: 34px; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }
+.banner-title h1 { color: #fff; font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.banner-title p { color: rgba(255, 255, 255, 0.78); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-toggle { color: #fff; width: 36px; height: 36px; display: none; place-items: center; border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 0; }
+.nav-toggle:hover { background: rgba(255, 255, 255, 0.22); }
+.tcode { flex: 0 1 320px; height: 34px; background: #fff; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 8px; }
 .tcode-go { height: 26px; margin: 3px; background: var(--ink); }
 .tcode-go:hover { background: #2c3040; }
 .topbar-right { margin-left: 0; }
-.user-chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 3px 12px 3px 4px; font-weight: 500; font-size: 12px; max-width: 220px; }
+.user-chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.12); color: #fff; border-radius: 8px; padding: 3px 12px 3px 4px; font-weight: 500; font-size: 12px; max-width: 220px; }
 .user-chip .avatar { width: 24px; height: 24px; font-size: 10px; }
 .user-chip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .statusbar { padding: 0 16px; font-size: 11.5px; background: #fff; }
@@ -2055,7 +2079,7 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .tdx-panel .dd-factions .btn { height: 30px; }
 @media (max-width: 640px) { .dd-filters.tdx-panel { margin: 0 14px 12px; grid-template-columns: 1fr 1fr; } }
 
-.banner-icon { display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; background: var(--accent-soft, #eef1fb); color: var(--accent, #3157e8); border: 1px solid var(--accent-line, #c7d0f5); }
+.banner-icon { display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; background: rgba(255, 255, 255, 0.16); color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); }
 
 /* =====================================================================
    Dashboard screen — visual polish only (scoped to .dash-screen so
@@ -2072,7 +2096,7 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 
 .dash-screen .dd-table thead th { background: var(--subtle); }
 .dash-screen .dd-table tbody tr { transition: background 0.12s, box-shadow 0.12s; }
-.dash-screen .dd-table tbody tr:hover { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent), 0 2px 8px -4px rgba(15, 23, 42, 0.18); }
+.dash-screen .dd-table tbody tr:hover { background: var(--accent-soft); }
 .dash-screen .dd-table .badge { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
 
 .dash-screen .dd-pager { background: var(--subtle); border-radius: 0 0 var(--radius-lg) var(--radius-lg); justify-content: space-between; }

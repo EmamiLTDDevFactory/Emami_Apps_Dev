@@ -223,7 +223,7 @@ function Row({ r, open }: { r: DashRow; open: () => void }) {
     ? <><strong>{r.pendingLevel || '?'}</strong> <span className="muted">{r.pendingType}{r.pendingDept ? ` · ${r.pendingDept}` : ''}</span></>
     : <span className="muted">—</span>;
   return (
-    <tr onClick={open}>
+    <tr onClick={open} className={STATUS_CLS[r.status] ?? 'badge-neutral'}>
       <td>
         <span className={`badge ${STATUS_CLS[r.status] ?? 'badge-neutral'}`}>{r.statusText}</span>
         {r.flags.length > 0 && <span className="dd-flag animate-pulse" title={r.flags.join(', ').replace(/_/g, ' ').toLowerCase()}><span aria-hidden>!</span><span className="dd-sr"> status and workflow disagree: {r.flags.join(', ').replace(/_/g, ' ').toLowerCase()}</span></span>}

@@ -6,7 +6,7 @@ import { useMdm } from '@/lib/store';
 import { DOMAINS } from '@/lib/tcodes';
 import { RequestHeader, listRequests } from '@/lib/mmApi';
 import { StatusCode } from '@/lib/types';
-import { STATUS, STATUS_CODES } from '@/lib/workflowConfig';
+import { STATUS, STATUS_CODES, statusOf } from '@/lib/workflowConfig';
 import { ErrorState, LoadingState, StatCards, StatusBadge, requestHref } from '@/components/ui';
 import {
   DOMAIN_ICONS, IconAlert, IconArrowRight, IconBox, IconChart, IconCheck, IconClock, IconDraft, IconInbox, IconPlus, IconSparkle,
@@ -56,7 +56,11 @@ export default function Overview() {
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const material = DOMAINS.find((d) => d.id === 'material')!;
   const planned = DOMAINS.filter((d) => !d.enabled);
-  const first = user.name.split(' ')[0];
+  // user.name is SAP's displayName, falling back to the login e-mail when SAP has none set -
+  // greet with a proper "Firstname Lastname" in that fallback case instead of the raw address.
+  const emailName = /^([a-z]+)\.([a-z]+)@/i.exec(user.name);
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+  const first = emailName ? `${cap(emailName[1])} ${cap(emailName[2])}` : user.name.split(' ')[0];
 
   return (
     <div className="page home-screen">
@@ -171,7 +175,7 @@ export default function Overview() {
               <ul className="mini-tasks">
                 {myItems.slice(0, 5).map((r) => (
                   <li key={r.transId}>
-                    <Link href={requestHref(r.transId)}>
+                    <Link href={requestHref(r.transId)} className={`accent-left ${statusOf(r.status).cls}`}>
                       <span className="mini-text">
                         <strong>{r.description || 'Untitled request'}</strong>
                         <small className="muted"><span className="matno">{r.transId}</span> · {r.appId}</small>

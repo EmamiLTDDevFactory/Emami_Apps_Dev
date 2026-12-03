@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { RequestHeader, listRequests } from '@/lib/mmApi';
-import { STATUS, STATUS_CODES, appLabel } from '@/lib/workflowConfig';
+import { STATUS, STATUS_CODES, appLabel, statusOf } from '@/lib/workflowConfig';
 import { StatusCode } from '@/lib/types';
 import { ErrorState, LoadingState, RequestTable, StatCards, StatusBadge, requestHref } from '../ui';
 import { IconArrowRight, IconBox, IconCheck, IconClock, IconDraft, IconFlow, IconInbox, IconPlus, IconSearch, IconSparkle, IconUndo } from '../icons';
@@ -96,7 +96,7 @@ export default function MaterialHome() {
               <ul className="tasks">
                 {waiting.map((r) => (
                   <li key={r.transId}>
-                    <Link href={requestHref(r.transId)} className="task">
+                    <Link href={requestHref(r.transId)} className={`task accent-left ${statusOf(r.status).cls}`}>
                       <span className="task-icon tone-blue" aria-hidden><IconBox size={18} /></span>
                       <span className="task-text">
                         <span className="task-top">
