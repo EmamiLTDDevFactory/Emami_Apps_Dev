@@ -68,7 +68,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
 
   const [prio] = useState<string[]>(readBPriority);
   const [frtBk, setFrtBk] = useState<{ matnr: string; land1: string; histFrom: string; histTo: string; finalBasic: number | null; title: string } | null>(null);
-  const [breakup, setBreakup] = useState<{ matnr: string; bukrs: string; land1: string; title: string } | null>(null);
+  const [breakup, setBreakup] = useState<{ matnr: string; bukrs: string; land1: string; title: string; from: string; to: string } | null>(null);
   const [srcDrawer, setSrcDrawer] = useState<RateSourceTarget | null>(null);
 
   // Rate basis of the projection: Avg base price or Last purchase price (Info record / Contract), globally and per material (BudRateSrcDtlSet).
@@ -344,7 +344,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
                               </table>
                               <div className="mb-1 mt-3 flex flex-wrap items-center gap-3">
                                 <p className="text-xs font-semibold">Prices — BudRateSrcDtlSet <span className="font-normal text-muted">(avg base price: material + country; Info record / Contract: material + company code)</span></p>
-                                <Button size="sm" onClick={() => setBreakup({ matnr: g.Matnr, bukrs: g.plants[0]?.Bukrs ?? '', land1: g.Land1 || f.land1, title: g.Maktx })}><BarChart3 size={13} /> Avg base price breakup</Button>
+                                <Button size="sm" onClick={() => setBreakup({ matnr: g.Matnr, bukrs: g.plants[0]?.Bukrs ?? '', land1: g.Land1 || f.land1, title: g.Maktx, from: win.from, to: win.to })}><BarChart3 size={13} /> Avg base price breakup</Button>
                                 <Button size="sm" onClick={() => { const dd = dtl[dKey(g)]; const bu = Array.isArray(dd) ? historyBreakup(g.Matcat, dd, prio, effOf(g).mode) : null; setFrtBk({ matnr: g.Matnr, land1: g.Land1 || f.land1, histFrom: win.from, histTo: win.to, finalBasic: bu?.derived ?? null, title: g.Maktx }); }}><Truck size={13} /> Freight breakup</Button>
                                 <Button size="sm" variant="primary" onClick={() => openSrc(g, '')}><ListTree size={13} /> Source &amp; freight details</Button>
                               </div>
@@ -380,7 +380,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
           </div>
         </Panel>
       )}
-      <RateSourceDrawer target={srcDrawer} onClose={() => setSrcDrawer(null)} onOpenBase={srcDrawer ? () => setBreakup({ matnr: srcDrawer.matnr, bukrs: srcDrawer.bukrs, land1: srcDrawer.land1, title: srcDrawer.maktx }) : undefined} />
+      <RateSourceDrawer target={srcDrawer} onClose={() => setSrcDrawer(null)} onOpenBase={srcDrawer ? () => setBreakup({ matnr: srcDrawer.matnr, bukrs: srcDrawer.bukrs, land1: srcDrawer.land1, title: srcDrawer.maktx, from: win.from, to: win.to }) : undefined} />
       {frtBk && <FreightBreakup {...frtBk} onClose={() => setFrtBk(null)} />}
       {breakup && <BasePriceBreakup {...breakup} onClose={() => setBreakup(null)} />}
     </div>
