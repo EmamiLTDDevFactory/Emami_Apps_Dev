@@ -312,6 +312,22 @@ export interface BasePrcBreakup {
   byMonth: { month: string; qty: number; value: number; avg: number | null }[];
   currency: string; uom: string;
 }
+/** The PO lines (no SAP summary row) dated inside the selection screen's From / To window (any date text with 8 digits, yyyymmdd compare). Without a usable window every row is kept. */
+export function basePrcInWindow(rows: BasePrcRow[], from?: string, to?: string): BasePrcRow[] {
+  const f = (from ?? '').replace(/\D/g, ''), t = (to ?? '').replace(/\D/g, '');
+  if (f.length !== 8 && t.length !== 8) return rows;
+  return rows.filter((r) => r.Rowtype !== 'S' && (f.length !== 8 || r.Podate >= f) && (t.length !== 8 || r.Podate <= t));
+}
+
+/** BudRateSrcDtlSet's BASE row is SAP's average over the last year; restate it as the weighted average of the POs inside the window (no PO in the window = no base price). */
+export function withWindowBase(dtl: BudRateSrcDtlRow[], po: BasePrcRow[], from?: string, to?: string): BudRateSrcDtlRow[] {
+  if ((from ?? '').replace(/\D/g, '').length !== 8 && (to ?? '').replace(/\D/g, '').length !== 8) return dtl;
+  const avg = basePrcBreakup(basePrcInWindow(po, from, to)).avg;
+  const isBase = (r: BudRateSrcDtlRow) => r.RateSrc.trim().toUpperCase() === 'BASE';
+  if (avg === null) return dtl.filter((r) => !isBase(r));
+  return dtl.map((r) => (isBase(r) ? { ...r, Rate: avg, RatePc: avg, PriceUnit: 1, LandedRate: r.LandedRate > 0 ? avg + r.FrtTotal : r.LandedRate } : r));
+}
+
 export function basePrcBreakup(rows: BasePrcRow[]): BasePrcBreakup {
   const det = rows.filter((r) => r.Rowtype !== 'S');
   const sum = rows.find((r) => r.Rowtype === 'S') ?? null;

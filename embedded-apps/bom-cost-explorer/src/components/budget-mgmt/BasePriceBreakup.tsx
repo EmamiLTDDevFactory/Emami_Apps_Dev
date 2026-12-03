@@ -11,7 +11,7 @@ import { useChartTheme } from '../charts';
 import { ErrorBox, NO_RECORDS, errorText, td, th } from './shared';
 import { fetchBasePrcDet } from '@/lib/budgetMgmt/api';
 import type { BasePrcRow } from '@/lib/budgetMgmt/types';
-import { basePrcBreakup, basePrcMonthly, basePrcPoints, showDate, stripZeros } from '@/lib/budgetMgmt/rules';
+import { basePrcBreakup, basePrcInWindow, basePrcMonthly, basePrcPoints, showDate, stripZeros } from '@/lib/budgetMgmt/rules';
 import { fmtNum } from '@/lib/format';
 import AiNarrateSlot from '../ai/AiNarrateSlot';
 import { rateOutlook } from '@/lib/ai/forecast';
@@ -34,12 +34,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to,
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
 
   // Only the POs dated inside the selection screen's From / To window count; SAP's own summary row covers every PO, so it is dropped when a window applies.
-  const inWindow = useMemo(() => {
-    if (!rows) return null;
-    const f = (from ?? '').replace(/\D/g, ''), t2 = (to ?? '').replace(/\D/g, '');
-    if (f.length !== 8 && t2.length !== 8) return rows;
-    return rows.filter((r) => r.Rowtype !== 'S' && (f.length !== 8 || r.Podate >= f) && (t2.length !== 8 || r.Podate <= t2));
-  }, [rows, from, to]);
+  const inWindow = useMemo(() => (rows ? basePrcInWindow(rows, from, to) : null), [rows, from, to]);
   const b = useMemo(() => (inWindow ? basePrcBreakup(inWindow) : null), [inWindow]);
   const cur = b?.currency || 'INR';
   // Rate over time, weighted by quantity: per month (bars = quantity, line = the month's weighted average) or per PO line (dot size = quantity).
