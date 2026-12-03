@@ -56,7 +56,7 @@ export default function RequestPage({ transId }: { transId: string }) {
 
   const loadFc = useCallback((r: LoadedRequest) => {
     setFcError('');
-    getFieldControl(r.header.materialType, r.level).then(setFc).catch((e: Error) => { setFc(null); setFcError(e.message); });
+    getFieldControl(r.header.materialType, r.level, r.header.transId).then(setFc).catch((e: Error) => { setFc(null); setFcError(e.message); });
   }, []);
 
   const load = useCallback(() => {
