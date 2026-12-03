@@ -106,7 +106,8 @@ export default function RequestPage({ transId }: { transId: string }) {
     if (b.kind === 'comments') return { shown: true, displayOnly: false, required: false };
     if (b.table === 'class') c = idx.of(b.entity, 'ATWRT') ?? idx.ofEntity(b.entity) ?? { shown: true, displayOnly: false, required: false };
     else if (b.kind === 'table' || b.kind === 'longtext') c = idx.ofEntity(b.entity) ?? { shown: true, displayOnly: false, required: false };
-    else c = idx.of(b.entity, b.field) ?? idx.general(b.field);
+    // a field SAP's configuration has no row for is shown and open, as in the Web Dynpro screen (a row that hides it or locks it still wins)
+    else c = idx.of(b.entity, b.field) ?? idx.general(b.field) ?? { shown: true, displayOnly: false, required: false };
     return c && c.shown ? c : null;
   }
   function ctlOfDef(def: FieldDef): Ctl | null {
