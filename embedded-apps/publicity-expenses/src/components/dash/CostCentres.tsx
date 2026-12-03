@@ -1,6 +1,6 @@
 'use client';
 /**
- * Cost centres and reconciliation (from ZC_ATLBTL_EXP_DETAIL, totalled on the server): HO vs Units, profit centres,
+ * Cost centres and reconciliation (from ZC_ATLBTL_EXP_DETAIL, totalled on the server): HO vs Units, segments (FAGLFLEXT-SEGMENT, in the ProfitCenter field),
  * cost-centre types, mapping rules R01..R11 / R99, top cost centres, non-brand groups, unmapped spend ("Not covered by
  * mapping logic", "Brand - hierarchy not found") and the check that the detail adds up to the summary (report = G/L).
  * Uses the period and company only; the dimension filters do not apply here (said on screen).
@@ -50,7 +50,7 @@ export default function CostCentres() {
           sub={`G/L ${short(rec.glTotal)} = report ${short(rec.summaryCy)} + excluded ${short(rec.excludedCy)}`} />
         <Kpi icon={AlertTriangle} tone={unPct > 2 ? 'warn' : 'good'} label="Unmapped spend" value={pctPlain(unPct)} sub={`${short(data.unmapped.cy)} in ${data.unmapped.rows} lines`} />
         <Kpi icon={Building2} label="Cost centres with postings" value={String(rec.costCenters)} sub={`${rec.lines} posting lines`} />
-        <Kpi icon={Network} label="Profit centres" value={String(data.byProfitCenter.length)} sub={`top: ${data.byProfitCenter[0]?.key ?? '–'}`} />
+        <Kpi icon={Network} label="Segments" value={String(data.byProfitCenter.length)} sub={`top: ${data.byProfitCenter[0]?.key ?? '–'}`} />
       </div>
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Card title="HO vs Units" sub="CY YTD">
@@ -67,7 +67,7 @@ export default function CostCentres() {
         <Card title="Top cost centres" sub="CY YTD · tick = PY">
           <BarList max={15} rows={bars(data.topCostCenters, (b) => `${b.key} ${b.name ?? ''}`)} fmt={fmt} compareLabel="PY" />
         </Card>
-        <Card title="Profit centres" sub="CY YTD · tick = PY">
+        <Card title="Segments" sub="CY YTD · tick = PY">
           <BarList max={15} rows={bars(data.byProfitCenter)} fmt={fmt} compareLabel="PY" />
         </Card>
       </div>

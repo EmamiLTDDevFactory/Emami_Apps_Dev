@@ -184,3 +184,18 @@ test('mock mapping rules follow the AMDP: non-brand groups have no hierarchy loo
     }
     assert.ok(rows.some((r) => r.ProductGroup === 'Misc - HO non Brand'), 'mock has Misc - HO non Brand lines');
 });
+
+test('site follows the segment (AMDP Change F): ProfitCenter = segment, UN* -> UN (CY Actual Units), else HO; HO / Units totals agree with the summary', () => {
+    const rows = mock.detail('2026', 8, {});
+    assert.ok(rows.length > 0);
+    const det = { HO: 0, UN: 0 };
+    for (const r of rows) {
+        assert.equal(r.Site, /^UN/.test(r.ProfitCenter) ? 'UN' : 'HO', `${r.ProfitCenter} -> ${r.Site}`);
+        assert.equal(r.CostCenterProfitCenter, r.ProfitCenter);
+        det[r.Site] += r.CYYTDAmount;
+    }
+    const sum = { HO: 0, UN: 0 };
+    for (const r of mock.summary('2026', 8, {})) sum[r.Site] += r.CYYTDAmount;
+    for (const s of ['HO', 'UN']) assert.ok(Math.abs(det[s] - sum[s]) < 1, `${s}: detail ${det[s]} vs summary ${sum[s]}`);
+    assert.ok(rows.some((r) => r.Site === 'UN') && rows.some((r) => r.Site === 'HO'));
+});

@@ -18,7 +18,7 @@ ATL / BTL advertisement expenses MIS for Emami on the SAP CDS views from
 | Brands | Category / brand family / brand: share of spend and its shift (pp), YoY, Pareto (how many brands make 80 %), top-5 share, ATL : BTL mix per brand, RB used |
 | Media mix | ATL media split (TV, digital, print, radio, cinema, sponsorship) and digital share of ATL, BTL activity split (free issue & sampling, visibility, consumer & trade promotion, e-commerce, research), mix shift vs PY, top G/L accounts |
 | Budget vs actual | OB / RB, utilisation, OB → RB revision, projected full year vs RB FY, over-running and under-utilised brands |
-| Cost centres | HO vs Units, cost-centre type, mapping rule, top cost centres, profit centres, non-brand and unmapped spend, excluded by rule, G/L = report + excluded |
+| Cost centres | HO vs Units, cost-centre type, mapping rule, top cost centres, segments, non-brand and unmapped spend, excluded by rule, G/L = report + excluded |
 | Settings (Admin) | Exclusion rules, budget upload (OB / RB versions), mapping overrides, audit log - see below |
 
 ## Settings (Manage Access role Admin; role User only views)
@@ -26,7 +26,7 @@ ATL / BTL advertisement expenses MIS for Emami on the SAP CDS views from
 Stored in Postgres schema `publicity_expenses` (created on first use, additive only): `exclusion_rule`, `budget_version`,
 `budget_line`, `setting`, `audit`. Every change applies to every user at once and is written to the audit log.
 
-- **Exclusion rules** - take items out of the report: G/L account, cost centre, profit centre, cost-centre type (KOSAR),
+- **Exclusion rules** - take items out of the report: G/L account, cost centre, segment, cost-centre type (KOSAR),
   company code, product group, mapping rule.
   - Values are **picked from the CDS / AMDP results** of the selected period (multi-select with search, names, CY / PY
     amounts, "already excluded by rule #"); an optional **pattern** (range `508000-508099`, wildcard `EH19*`, lists) catches
@@ -71,8 +71,8 @@ Fiscal year and unit (₹ lakh default, crore, rupees) pick one value; every oth
 ## Drill-down (the basis behind a figure)
 
 `POST /detail` with the report rows under the figure (one key, or all keys of a sub-total), the header group(s), site and
-G/L of the column and the filters in force. One line per G/L x cost centre x profit centre (ZC_ATLBTL_EXP_DETAIL):
-G/L and name, cost centre and description, **company code**, profit centre, site, report row, mapping rule / lookup
+G/L of the column and the filters in force. One line per G/L x cost centre x segment (ZC_ATLBTL_EXP_DETAIL):
+G/L and name, cost centre and description, **company code**, segment, site, report row, mapping rule / lookup
 field, **one column per picked period** (that period alone) and the CY / PY total of the selection. The drawer checks
 that the lines add up to the figure clicked (and flags a difference between the period columns and the SAP YTD, e.g.
 special periods 13-16); views: posting lines, by G/L, by cost centre, by report row; search; Excel with the selection,
@@ -137,7 +137,11 @@ All inside this app's router; the shared `server.js` is not changed. Limits are 
 - **Product grouping lives in SAP** (AMDP `ZCL_ATLBTL_EXPENSE_AMDP`, spec folder `07_CHANGE_2026-11-26_STEPS.md`); the
   app shows `ProductGroup` / `ReportingKey` / `MappingRule` as SAP sends them. Change E (2026-12-02): MKTG_ (R06: 1000,
   EH*, type H) and PROV-MKTG_ (R07: 1000, EMUM, type H) cost centres are "Misc - HO non Brand" (`NB-HO`) instead of a
-  KOSTL lookup in the product hierarchy. The mock data uses the same rule codes.
+  KOSTL lookup in the product hierarchy. Change F (2026-12-03): every criterion tests the posting's segment
+  (FAGLFLEXT-SEGMENT) instead of the profit centre (CSKS-PRCTR / FAGLFLEXT-PRCTR), and the site follows the segment:
+  `UN*` = **CY Actual Units**, anything else = **CY Actual HO**. No CDS change: the segment comes in the existing
+  `ProfitCenter` field, which the app labels "Segment" (drill-down, Excel, Cost centres dashboard, exclusion dimension;
+  the stored dimension key stays `PROFIT_CENTER`). The mock data uses the same rule codes and segments.
 
 ## Configuration (server `.env`, see `backend/.env.example`)
 

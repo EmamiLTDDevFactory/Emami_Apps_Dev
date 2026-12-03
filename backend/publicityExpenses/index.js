@@ -16,7 +16,7 @@
                      selected period, and skuGroups = the ZNET_SALE_MASTER rows of their SKU groups (one cached read of
                      the master). GET with key / gl / site, or skus: true, also puts the SKUs on each line (older clients).
      GET  /trend     ?fy&periods[&companies][&exclusions=off]   CY / PY per period 1..latest selected, by header group
-     GET  /breakdown ?fy&periods[&companies][&exclusions=off]   detail totals by site, profit centre, type, rule, cost centre
+     GET  /breakdown ?fy&periods[&companies][&exclusions=off]   detail totals by site, segment, type, rule, cost centre
    Admin only (role Admin):
      GET    /exclusions ?fy&periods                  rules + what each removes in the selection
      GET    /exclusions/candidates ?dimension&fy&periods[&companies]   values found in the CDS results, with names and amounts
@@ -501,7 +501,7 @@ const drillRow = (r) => { const o = {}; for (const f of DRILL_FIELDS) if (r[f] !
 
 /*
    Drill-down of any report figure: one report row (key) or a sub-total (keys of its rows), optionally one G/L, sites,
-   header groups. Lines = G/L x cost centre x profit centre with the selection total (read like the summary, so it equals
+   header groups. Lines = G/L x cost centre x segment with the selection total (read like the summary, so it equals
    the report figure) and the amount of each selected period (cy[i] / py[i] for periods[i]) - the basis to check against
    SAP (FAGLB03 / KSB1). The SKUs of every line (ZNET_SALE_MASTER: ZSKUGRCODECRS, product, type, range, category) come
    once per SKU group in skuGroups { SkuGroupKey: [...] } from the cached master - no SAP call per line, any drill-down.

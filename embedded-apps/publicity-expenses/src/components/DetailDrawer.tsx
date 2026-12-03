@@ -1,7 +1,7 @@
 'use client';
 /**
  * Drill-down of a report figure - the basis behind it, to check against SAP (FAGLB03 / KSB1): the posting lines of
- * ZC_ATLBTL_EXP_DETAIL (G/L x cost centre x profit centre of the report rows under the figure) with company code,
+ * ZC_ATLBTL_EXP_DETAIL (G/L x cost centre x segment of the report rows under the figure; the segment comes in the ProfitCenter field) with company code,
  * cost-centre description, mapping rule and the amount of every selected period (P04, P05, ...) next to the total of
  * the selection. The screen checks that the lines add up to the figure clicked. Views: posting lines, by G/L, by cost
  * centre, by report row. At the end of every posting line: its SKU group in ZNET_SALE_MASTER - ZSKUGRCODECRS, product,
@@ -174,7 +174,7 @@ export default function DetailDrawer({ cell, onClose }: { cell: Cell; onClose: (
       ['Read at', fmtDateTime(ready.meta.fetchedAt)],
       [],
     ];
-    const head = ['Company code', 'Reporting key', 'Report row', 'Header', 'G/L', 'G/L name', 'Cost centre', 'Cost centre description', 'CC type', 'Profit centre', 'Site', 'Mapping rule', 'Lookup field', 'Derived no.', 'Product hierarchy', 'Sales brand',
+    const head = ['Company code', 'Reporting key', 'Report row', 'Header', 'G/L', 'G/L name', 'Cost centre', 'Cost centre description', 'CC type', 'Segment', 'Site', 'Mapping rule', 'Lookup field', 'Derived no.', 'Product hierarchy', 'Sales brand',
       ...(multiP ? per.map((x) => `CY ${x}`) : []), `CY ${sel.cy}`, ...(multiP ? per.map((x) => `PY ${x}`) : []), `PY ${sel.py}`,
       ...SKU_COLS.map((c) => (c.field === c.label ? c.field : `${c.field} (${c.label.toLowerCase()})`))];
     const body = rowsOut.map((l) => [l.CompanyCode, l.ReportingKey, rowLabel(l), l.HeaderLabel ?? '', noZeros(l.GLAccount), l.GLAccountName ?? '', l.CostCenter ?? '', l.CostCenterName ?? '', l.CostCenterType ?? '', l.ProfitCenter ?? '', l.Site ?? '',
@@ -285,7 +285,7 @@ export default function DetailDrawer({ cell, onClose }: { cell: Cell; onClose: (
             ))}
           </div>
           <p className="text-2xs text-muted" data-testid="drill-basis">
-            <b className="text-ink">Basis:</b> {source} · CDS ZC_ATLBTL_EXP_DETAIL (G/L × cost centre × profit centre) · fiscal year {filters.fy} · read as <span className="font-mono">{ready.reads.text}</span>
+            <b className="text-ink">Basis:</b> {source} · CDS ZC_ATLBTL_EXP_DETAIL (G/L × cost centre × segment) · fiscal year {filters.fy} · read as <span className="font-mono">{ready.reads.text}</span>
             {' '}· {companies} · {q.excl === false ? 'without exclusion rules' : `exclusion rules in force for ${P(sel.latest)} applied`}. Each period column is that period alone; CY is the selection total, read the same way as the report.
             {' '}The last columns are the line&apos;s SKU group in ZNET_SALE_MASTER (first 9 characters of ZSKUGRCODECRS); the amount is booked per cost centre, not split per SKU.
           </p>
@@ -323,7 +323,7 @@ export default function DetailDrawer({ cell, onClose }: { cell: Cell; onClose: (
               <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:border-b [&_th]:border-line [&_th]:bg-panel">
                 {view === 'lines' ? (
                   <tr className="border-b border-line align-bottom text-2xs uppercase tracking-wide text-muted">
-                    {['', 'G/L', 'Cost centre', 'Co. code', 'Profit centre', 'Site', ...(multiRow ? ['Report row'] : []), 'Mapping'].map((h, i) => <th key={`${h}${i}`} className="whitespace-nowrap px-2 py-2 font-bold">{h}</th>)}
+                    {['', 'G/L', 'Cost centre', 'Co. code', 'Segment', 'Site', ...(multiRow ? ['Report row'] : []), 'Mapping'].map((h, i) => <th key={`${h}${i}`} className="whitespace-nowrap px-2 py-2 font-bold">{h}</th>)}
                     {amountHeads}
                     {skuHeads}
                   </tr>
