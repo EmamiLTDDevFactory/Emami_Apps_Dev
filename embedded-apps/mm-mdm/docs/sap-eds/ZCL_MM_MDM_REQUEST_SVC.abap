@@ -109,19 +109,24 @@ CLASS ZCL_MM_MDM_REQUEST_SVC IMPLEMENTATION.
         RETURN.
     ENDTRY.
     DATA(lv_st) = CONV string( ls_hdr-status ).
+    "A user with an open work item acts as reviewer / approver even when the same user is the initiator (checked first)
+    "Reviewer or approver: request in progress and an open work item of the user
+    "(a request whose workflow was started while its status stayed 00 is treated like a requested one)
+    IF lv_st = zif_mm_mdm_types=>gc_status-in_progress OR lv_st = zif_mm_mdm_types=>gc_status-requested
+       OR ( lv_st = zif_mm_mdm_types=>gc_status-draft AND ls_hdr-top_wi_id IS NOT INITIAL ).
+      DATA(lv_wi) = zcl_mm_mdm_workflow=>get_open_workitem( iv_transid = iv_transid iv_app_id = iv_app_id iv_user = iv_user ).
+    ENDIF.
+    "an open initiator step (level L0) is not a review: the initiator keeps submit there
+    IF lv_wi IS NOT INITIAL AND zcl_mm_mdm_workflow=>get_level( lv_wi ) <> zif_mm_mdm_types=>gc_level_initiator.
+      rs_allowed = VALUE #( edit = abap_true validate = abap_true approve = abap_true send_back = abap_true reject = abap_true forward = abap_true ).
+      RETURN.
+    ENDIF.
     "Initiator: draft, requested or sent back
     IF ls_hdr-user_id = iv_user AND ( lv_st = zif_mm_mdm_types=>gc_status-draft OR lv_st = zif_mm_mdm_types=>gc_status-requested
                                       OR lv_st = zif_mm_mdm_types=>gc_status-sent_back ).
       rs_allowed = VALUE #( edit = abap_true validate = abap_true save_draft = abap_true submit = abap_true
                             delete_draft = xsdbool( lv_st = zif_mm_mdm_types=>gc_status-draft ) ).
       RETURN.
-    ENDIF.
-    "Reviewer or approver: request in progress and an open work item of the user
-    "(a request whose workflow was started while its status stayed 00 is treated like a requested one)
-    IF ( lv_st = zif_mm_mdm_types=>gc_status-in_progress OR lv_st = zif_mm_mdm_types=>gc_status-requested
-         OR ( lv_st = zif_mm_mdm_types=>gc_status-draft AND ls_hdr-top_wi_id IS NOT INITIAL ) )
-       AND zcl_mm_mdm_workflow=>get_open_workitem( iv_transid = iv_transid iv_app_id = iv_app_id iv_user = iv_user ) IS NOT INITIAL.
-      rs_allowed = VALUE #( edit = abap_true validate = abap_true approve = abap_true send_back = abap_true reject = abap_true forward = abap_true ).
     ENDIF.
   ENDMETHOD.
 
