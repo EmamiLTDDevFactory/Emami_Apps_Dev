@@ -954,6 +954,11 @@ function CreateClaimInner() {
         setFormError(`Please enter a valid Claim Amount for ${formatMonthLabel(invalidAmountMonth)}.`);
         return;
       }
+      const dateMismatchMonth = pickedMonths.find((mk) => getMonthEntry(mk).dateMismatchWarning);
+      if (dateMismatchMonth) {
+        setFormError(getMonthEntry(dateMismatchMonth).dateMismatchWarning || 'The invoice date does not match the claimed month. Please attach the correct document.');
+        return;
+      }
       if (needsHodChoice && hodApprovers.length >= 2 && !selectedHodApprId) {
         setFormError('Please select the HoD to send this claim to.');
         return;
