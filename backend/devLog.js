@@ -109,7 +109,7 @@ function clean(body, creating) {
     if (!STATUSES.includes(v.status)) return { error: 'Unknown status.' };
     if (!PRIORITIES.includes(v.priority)) return { error: 'Unknown priority.' };
     if (!ENVS.includes(v.env)) return { error: 'Unknown environment.' };
-    if (v.sapType ? !SAP_TYPES.includes(v.sapType) : creating) return { error: 'Choose SAP or Non-SAP.' };
+    if (v.sapType && !SAP_TYPES.includes(v.sapType)) return { error: 'Unknown SAP / Non-SAP value.' };
     if (b.hours === '' || b.hours == null) v.hours = null;
     else {
         const h = Number(b.hours);

@@ -384,17 +384,12 @@ export default function WorkLog() {
             <h2>{form.id ? 'Edit entry' : 'New entry'}</h2>
             <div className="wl-grid">
               <div className="wl-field"><label htmlFor="wl-type">Type</label><select id="wl-type" value={form.type} onChange={setF('type')}>{TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
-              <div className="wl-field"><label htmlFor="wl-sap">SAP / Non-SAP</label><select id="wl-sap" required value={form.sapType} onChange={setF('sapType')}><option value="" disabled>Select…</option>{SAP_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
               <div className="wl-field"><label htmlFor="wl-date">Log date</label><input id="wl-date" type="date" required value={form.date} onChange={setF('date')} /></div>
               <div className="wl-field"><label htmlFor="wl-start">Start date</label><input id="wl-start" type="date" value={form.startDate} max={form.endDate || undefined} onChange={setF('startDate')} /></div>
               <div className="wl-field"><label htmlFor="wl-end">End date</label><input id="wl-end" type="date" value={form.endDate} min={form.startDate || undefined} onChange={setF('endDate')} /></div>
               <div className="wl-field wl-full"><label htmlFor="wl-title">Title</label><input id="wl-title" required maxLength={200} autoFocus value={form.title} onChange={setF('title')} placeholder="What happened or needs doing" /></div>
-              <div className="wl-field"><label htmlFor="wl-app">App</label><input id="wl-app" list="wl-apps" value={form.app} onChange={setF('app')} placeholder="Pick or type an app" /><datalist id="wl-apps">{appOptions.map((x) => <option key={x} value={x} />)}</datalist></div>
-              <div className="wl-field"><label htmlFor="wl-env">Environment</label><select id="wl-env" value={form.env} onChange={setF('env')}>{ENVS.map((x) => <option key={x} value={x}>{x || 'None'}</option>)}</select></div>
               <div className="wl-field"><label htmlFor="wl-status">Status</label><select id="wl-status" value={form.status} onChange={setF('status')}>{STATUSES.map((x) => <option key={x}>{x}</option>)}</select></div>
               <div className="wl-field"><label htmlFor="wl-prio">Priority</label><select id="wl-prio" value={form.priority} onChange={setF('priority')}>{PRIORITIES.map((x) => <option key={x}>{x}</option>)}</select></div>
-              <div className="wl-field"><label htmlFor="wl-ref">Reference</label><input id="wl-ref" maxLength={120} value={form.ref} onChange={setF('ref')} placeholder="TR no, commit, ticket, PR" /></div>
-              <div className="wl-field"><label htmlFor="wl-hours">Hours spent</label><input id="wl-hours" type="number" min="0" max="24" step="0.25" value={form.hours} onChange={setF('hours')} /></div>
               <div className="wl-field"><label htmlFor="wl-owner">Owner</label><input id="wl-owner" maxLength={60} value={form.owner} onChange={setF('owner')} /></div>
               <div className="wl-field"><label htmlFor="wl-fowner">Function owner</label><input id="wl-fowner" maxLength={60} value={form.functionOwner} onChange={setF('functionOwner')} placeholder="Business owner of the function" /></div>
               <div className="wl-field"><label htmlFor="wl-dev">Developer</label><input id="wl-dev" maxLength={60} value={form.developer} onChange={setF('developer')} placeholder="Who is building it" /></div>
