@@ -200,6 +200,22 @@ CLASS ZCL_MM_MDM_FIELD_CONTROL IMPLEMENTATION.
       ENDLOOP.
     ENDIF.
 
+    "views Workflow maintenance knows but the field configuration has no row for (texts, classification, EAN ...):
+    "one flag row each, so the screen can hide them or open them read-only like the others
+    SELECT DISTINCT view_name FROM /inowits/wf_lvl
+      WHERE app_id = 'MC' AND gen_type = @ls_mara-mtart
+      INTO TABLE @DATA(lt_allv).
+    LOOP AT lt_allv ASSIGNING FIELD-SYMBOL(<av>).
+      DATA(lv_vn) = condense( CONV string( <av> ) ).
+      CHECK lv_vn IS NOT INITIAL.
+      READ TABLE ct_item TRANSPORTING NO FIELDS WITH KEY view_name = lv_vn source = 'view'.
+      CHECK sy-subrc <> 0.
+      READ TABLE lt_vw ASSIGNING <v> WITH TABLE KEY name = lv_vn.
+      APPEND VALUE #( view_name = lv_vn field = 'VIEW_FLAG' source = 'view'
+                      shown = xsdbool( sy-subrc = 0 )
+                      display_only = xsdbool( sy-subrc = 0 AND <v>-ro = abap_true ) ) TO ct_item.
+    ENDLOOP.
+
     LOOP AT ct_item ASSIGNING FIELD-SYMBOL(<i>) WHERE source = 'view'.
       READ TABLE lt_vw ASSIGNING <v> WITH TABLE KEY name = condense( CONV string( <i>-view_name ) ).
       IF sy-subrc <> 0.
