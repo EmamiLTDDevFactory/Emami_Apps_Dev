@@ -12,9 +12,6 @@ import { PlusIcon, DownloadIcon, SearchIcon } from '../shared/icons.jsx';
 const TYPES = ['Task', 'Bug', 'Enhancement', 'Deployment', 'SAP Transport', 'Incident', 'Change Request', 'Security', 'Meeting', 'Decision', 'Time Log', 'Note'];
 const STATUSES = ['Open', 'In progress', 'Blocked', 'Done', "Won't do"];
 const PRIORITIES = ['Low', 'Medium', 'High', 'Critical'];
-const ENVS = ['', 'DEV', 'PRD', 'EDS', 'NGD', 'NGQ', 'NWP', 'Local'];
-const APPS = ['Hub', 'Admin Center', 'Audit & CAPA', 'Auditee Response', 'BOM Costing Cockpit', 'Budget Rates', 'Cascade Pricing', 'CCB', 'CAPEX', 'Costing Dashboard', 'CRS Product Grouping', 'Freight', 'Gate Entry', 'IBD Provision Tracking', 'Material Docs', 'mm-mdm', 'Mediclaim', 'PO Deviation Approval', 'Rate Auction', 'SAP Agent', 'Term Policy', 'Trip Trail', 'Variance Check', 'Access Requests', 'DB Dashboard', 'Dev Tracker', 'Backend / Infra', 'Other'];
-const SAP_TYPES = ['SAP', 'Non-SAP'];
 const OPEN = { Open: 1, 'In progress': 1, Blocked: 1 };
 
 const pad = (n) => (n < 10 ? `0${n}` : `${n}`);
@@ -44,7 +41,7 @@ function csvCell(v) {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
-const emptyForm = (owner) => ({ type: 'Task', date: todayStr(), startDate: '', endDate: '', title: '', app: '', env: '', sapType: '', status: 'Open', priority: 'Medium', ref: '', hours: '', owner: owner || '', functionOwner: '', developer: '', notes: '' });
+const emptyForm = (owner) => ({ type: 'Task', date: todayStr(), startDate: '', endDate: '', title: '', status: 'Open', priority: 'Medium', owner: owner || '', functionOwner: '', developer: '', notes: '' });
 
 export default function WorkLog() {
   const email = getCurrentUserEmail();
@@ -56,16 +53,14 @@ export default function WorkLog() {
   const [error, setError] = useState('');
   const [range, setRange] = useState('today');
   const [fType, setFType] = useState('');
-  const [fApp, setFApp] = useState('');
   const [fStatus, setFStatus] = useState('');
-  const [fSap, setFSap] = useState('');
   const [view, setView] = useState('entries'); // 'entries' | 'changes'
   const [changes, setChanges] = useState(null);
   const [changesError, setChangesError] = useState('');
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState(null);
   const [events, setEvents] = useState({});
-  const [remark, setRemark] = useState({ text: '', hours: '', env: '', ref: '', priority: 'Medium' });
+  const [remark, setRemark] = useState({ text: '', priority: 'Medium' });
   const [hiddenDays, setHiddenDays] = useState({}); // `${entryId}|${date}` -> true when that day is collapsed
   const [form, setForm] = useState(null); // null = closed, else { id?, ...fields }
   const [saving, setSaving] = useState(false);
@@ -102,13 +97,11 @@ export default function WorkLog() {
     return rows.filter((e) => {
       if (!inRange(e, range, t)) return false;
       if (fType && e.type !== fType) return false;
-      if (fApp && e.app !== fApp) return false;
       if (fStatus && e.status !== fStatus) return false;
-      if (fSap && e.sapType !== fSap) return false;
-      if (needle && `${e.issueId} ${e.title} ${e.notes} ${e.ref} ${e.app} ${e.owner} ${e.functionOwner} ${e.developer}`.toLowerCase().indexOf(needle) < 0) return false;
+      if (needle && `${e.issueId} ${e.title} ${e.notes} ${e.owner} ${e.functionOwner} ${e.developer}`.toLowerCase().indexOf(needle) < 0) return false;
       return true;
     });
-  }, [rows, range, fType, fApp, fStatus, fSap, q, t]);
+  }, [rows, range, fType, fStatus, q, t]);
 
   const days = useMemo(() => {
     const map = new Map();
@@ -118,16 +111,14 @@ export default function WorkLog() {
 
   const counts = useMemo(() => {
     const c = { Open: 0, 'In progress': 0, Blocked: 0, Done: 0 };
-    let hours = 0;
-    filtered.forEach((e) => { if (c[e.status] != null) c[e.status] += 1; hours += e.hours || 0; });
-    return { ...c, hours: Math.round(hours * 100) / 100 };
+    filtered.forEach((e) => { if (c[e.status] != null) c[e.status] += 1; });
+    return c;
   }, [filtered]);
 
-  const appOptions = useMemo(() => Array.from(new Set([...APPS, ...rows.map((r) => r.app).filter(Boolean)])).sort(), [rows]);
 
   function patchRow(saved) { setRows((rs) => (rs.some((r) => r.id === saved.id) ? rs.map((r) => (r.id === saved.id ? saved : r)) : [saved, ...rs])); }
   function setRemarkFor(entry) {
-    setRemark({ text: '', hours: '', env: entry ? entry.env : '', ref: entry ? entry.ref : '', priority: entry ? entry.priority : 'Medium' });
+    setRemark({ text: '', priority: entry ? entry.priority : 'Medium' });
   }
   async function loadEvents(id) {
     try { const ev = await apiWorkLogEvents(id, email); setEvents((m) => ({ ...m, [id]: ev })); } catch { /* history is secondary */ }
@@ -165,7 +156,7 @@ export default function WorkLog() {
   }
 
   function exportCsv() {
-    const cols = ['issueId', 'date', 'startDate', 'endDate', 'type', 'sapType', 'app', 'env', 'title', 'status', 'priority', 'ref', 'owner', 'functionOwner', 'developer', 'hours', 'notes'];
+    const cols = ['issueId', 'date', 'startDate', 'endDate', 'type', 'title', 'status', 'priority', 'owner', 'functionOwner', 'developer', 'notes'];
     const text = [cols.join(',')].concat(filtered.map((e) => cols.map((c) => csvCell(e[c])).join(','))).join('\n');
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -255,14 +246,12 @@ export default function WorkLog() {
                 <option value="open">All open items</option>
               </select>
               <select value={fType} onChange={(e) => setFType(e.target.value)} aria-label="Type"><option value="">All types</option>{TYPES.map((x) => <option key={x}>{x}</option>)}</select>
-              <select value={fApp} onChange={(e) => setFApp(e.target.value)} aria-label="App"><option value="">All apps</option>{appOptions.map((x) => <option key={x}>{x}</option>)}</select>
               <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} aria-label="Status"><option value="">Any status</option>{STATUSES.map((x) => <option key={x}>{x}</option>)}</select>
-              <select value={fSap} onChange={(e) => setFSap(e.target.value)} aria-label="SAP or Non-SAP"><option value="">SAP and Non-SAP</option>{SAP_TYPES.map((x) => <option key={x}>{x}</option>)}</select>
             </div>
 
             <div className="wl-summary">
               <span><b>{filtered.length}</b> entries</span><span><b>{counts['In progress']}</b> in progress</span><span><b>{counts.Open}</b> open</span>
-              <span><b>{counts.Blocked}</b> blocked</span><span><b>{counts.Done}</b> done</span><span><b>{counts.hours}</b> hours logged</span>
+              <span><b>{counts.Blocked}</b> blocked</span><span><b>{counts.Done}</b> done</span>
             </div>
 
             {loading && <div className="wl-empty">Loading the work log…</div>}
@@ -271,10 +260,9 @@ export default function WorkLog() {
             )}
 
             {days.map(([date, list]) => {
-              const hrs = list.reduce((s, e) => s + (e.hours || 0), 0);
               return (
                 <section className="wl-day" key={date}>
-                  <div className="wl-day-h"><h2>{date === t ? 'Today' : longDate(date)}</h2><span>{list.length} {list.length === 1 ? 'entry' : 'entries'}{hrs ? `, ${Math.round(hrs * 100) / 100} h` : ''}</span></div>
+                  <div className="wl-day-h"><h2>{date === t ? 'Today' : longDate(date)}</h2><span>{list.length} {list.length === 1 ? 'entry' : 'entries'}</span></div>
                   {list.map((e) => {
                     const open = openId === e.id;
                     const carried = e.date < t && OPEN[e.status];
@@ -286,9 +274,8 @@ export default function WorkLog() {
                           <div className="wl-main-text">
                             <div className="wl-title"><span className="mono wl-id">{e.issueId}</span> {e.title}</div>
                             <div className="wl-meta">
-                              {e.sapType && <span className="wl-sap">{e.sapType}</span>}{e.app && <span>{e.app}</span>}{e.env && <span>{e.env}</span>}{e.ref && <span className="mono">{e.ref}</span>}
                               {(e.startDate || e.endDate) && <span>{e.startDate || '…'} → {e.endDate || '…'}</span>}
-                              {e.owner && <span>Owner: {e.owner}</span>}{e.functionOwner && <span>Function owner: {e.functionOwner}</span>}{e.developer && <span>Dev: {e.developer}</span>}{e.hours ? <span>{e.hours} h</span> : null}
+                              {e.owner && <span>Owner: {e.owner}</span>}{e.functionOwner && <span>Function owner: {e.functionOwner}</span>}{e.developer && <span>Dev: {e.developer}</span>}
                               {(e.priority === 'High' || e.priority === 'Critical') && <span className={`wl-p-${e.priority}`}>{e.priority}</span>}
                               {carried && <span className="wl-carry">carried from {e.date}</span>}
                             </div>
@@ -301,7 +288,7 @@ export default function WorkLog() {
                             <div className="wl-actions">
                               <label htmlFor={`st-${e.id}`}>Status</label>
                               <select id={`st-${e.id}`} value={e.status} onChange={(ev) => changeStatus(e, ev.target.value)}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
-                              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForm({ ...emptyForm(), ...e, hours: e.hours == null ? '' : e.hours })}>Edit</button>
+                              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForm({ ...emptyForm(), ...e })}>Edit</button>
                               <button type="button" className="btn btn-ghost btn-sm wl-danger" onClick={() => remove(e)}>{confirmDel === e.id ? 'Click again to delete' : 'Delete'}</button>
                             </div>
                             {(() => {
@@ -309,33 +296,26 @@ export default function WorkLog() {
                               const remarks = evs.filter((x) => x.kind === 'update').sort((a, b) => (a.at < b.at ? 1 : -1));
                               const byDay = new Map();
                               remarks.forEach((x) => { const d = ymd(new Date(x.at)); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(x); });
-                              const total = remarks.reduce((sum, x) => sum + (x.hours || 0), 0);
                               const history = evs.filter((x) => x.kind !== 'update').slice().reverse();
                               return (
                                 <>
                                   <div className="wl-rem-head"><h3>Remarks log <span className="mono wl-id">{e.issueId}</span></h3>
-                                    <span className="wl-none">{remarks.length} {remarks.length === 1 ? 'remark' : 'remarks'}{total ? `, ${Math.round(total * 100) / 100} h` : ''}</span></div>
+                                    <span className="wl-none">{remarks.length} {remarks.length === 1 ? 'remark' : 'remarks'}</span></div>
                                   {!remarks.length && <p className="wl-none">No remarks yet. Each remark is stamped with the date and time when you save it.</p>}
                                   {Array.from(byDay.entries()).map(([day, list]) => {
                                     const key = `${e.id}|${day}`, hidden = !!hiddenDays[key];
-                                    const dh = list.reduce((sum, x) => sum + (x.hours || 0), 0);
                                     return (
                                       <div className="wl-rem-day" key={day}>
                                         <button type="button" className="wl-rem-day-h" aria-expanded={!hidden} onClick={() => setHiddenDays((m) => ({ ...m, [key]: !m[key] }))}>
                                           <span>{hidden ? '▸' : '▾'} {longDate(day)}</span>
-                                          <span className="wl-none">{list.length} {list.length === 1 ? 'remark' : 'remarks'}{dh ? `, ${Math.round(dh * 100) / 100} h` : ''}</span>
+                                          <span className="wl-none">{list.length} {list.length === 1 ? 'remark' : 'remarks'}</span>
                                         </button>
                                         {!hidden && list.map((x) => (
                                           <div className="wl-rem" key={x.id}>
                                             <div className="wl-rem-meta">
                                               <span className="mono wl-when">{new Date(x.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</span>
                                               {x.by && <span>{x.by}</span>}
-                                              {x.sapType && <span className="wl-sap">{x.sapType}</span>}
-                                              {x.app && <span>{x.app}</span>}
-                                              {x.env && <span>{x.env}</span>}
                                               {x.priority && <span>{x.priority}</span>}
-                                              {x.ref && <span className="mono">{x.ref}</span>}
-                                              {x.hours ? <span>{x.hours} h</span> : null}
                                             </div>
                                             <div className="wl-rem-text">{x.text}</div>
                                           </div>
@@ -347,12 +327,9 @@ export default function WorkLog() {
                                     <textarea placeholder="Add a remark. The date and time are recorded automatically." maxLength={1200} value={remark.text} aria-label="Remark"
                                       onChange={(ev) => setRemark((r) => ({ ...r, text: ev.target.value }))} />
                                     <div className="wl-rem-fields">
-                                      <div className="wl-field"><label htmlFor={`rh-${e.id}`}>Hours spent</label><input id={`rh-${e.id}`} type="number" min="0" max="24" step="0.25" value={remark.hours} onChange={(ev) => setRemark((r) => ({ ...r, hours: ev.target.value }))} /></div>
-                                      <div className="wl-field"><label htmlFor={`re-${e.id}`}>Environment</label><select id={`re-${e.id}`} value={remark.env} onChange={(ev) => setRemark((r) => ({ ...r, env: ev.target.value }))}>{ENVS.map((x) => <option key={x} value={x}>{x || 'None'}</option>)}</select></div>
                                       <div className="wl-field"><label htmlFor={`rp-${e.id}`}>Priority</label><select id={`rp-${e.id}`} value={remark.priority} onChange={(ev) => setRemark((r) => ({ ...r, priority: ev.target.value }))}>{PRIORITIES.map((x) => <option key={x}>{x}</option>)}</select></div>
-                                      <div className="wl-field"><label htmlFor={`rr-${e.id}`}>Reference</label><input id={`rr-${e.id}`} maxLength={120} value={remark.ref} onChange={(ev) => setRemark((r) => ({ ...r, ref: ev.target.value }))} /></div>
                                     </div>
-                                    <div className="wl-actions"><span className="wl-none">{e.sapType || 'SAP / Non-SAP not set'} · {e.app || 'No app'}</span><button type="button" className="btn btn-primary btn-sm" onClick={() => addUpdate(e)} disabled={!remark.text.trim()}>Add remark</button></div>
+                                    <div className="wl-actions"><span /><button type="button" className="btn btn-primary btn-sm" onClick={() => addUpdate(e)} disabled={!remark.text.trim()}>Add remark</button></div>
                                   </div>
                                   {history.length > 0 && (
                                     <details className="wl-hist-wrap"><summary>Change history ({history.length})</summary>
