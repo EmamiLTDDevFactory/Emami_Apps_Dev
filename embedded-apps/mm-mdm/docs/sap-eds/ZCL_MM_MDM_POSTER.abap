@@ -162,6 +162,10 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
     IF sy-subrc <> 0.
       zcx_mm_mdm=>raise_text( |No material data found for request { mv_transid ALPHA = OUT }| ).
     ENDIF.
+    "Gram/Mol (GM) is a molar unit, never a weight: requests saved while the list offered it mean Gram (G)
+    IF ms-mara-gewei = 'GM'.
+      ms-mara-gewei = 'G'.
+    ENDIF.
     SELECT SINGLE * FROM /inowits/mm_marc WHERE transid = @lv_t INTO @ms-marc.
     SELECT SINGLE * FROM /inowits/mm_mard WHERE transid = @lv_t INTO @ms-mard.
     SELECT SINGLE * FROM /inowits/mm_mbew WHERE transid = @lv_t INTO @ms-mbew.
@@ -713,6 +717,10 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
     ENDIF.
     IF line_exists( lt_msg[ severity = 'E' ] ) OR line_exists( lt_msg[ severity = 'A' ] ).
       CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      "M3305 (material does not exist) only follows the real error of a new material: hide it so the cause is what the user reads
+      IF lines( lt_msg ) > 1.
+        DELETE lt_msg WHERE code = 'M3305'.
+      ENDIF.
       zcx_mm_mdm=>raise_msgs( lt_msg ).
     ENDIF.
     IF iv_test = abap_true.
