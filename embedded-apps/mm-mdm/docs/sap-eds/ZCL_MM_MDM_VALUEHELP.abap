@@ -146,6 +146,9 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
                                               ELSE <dt>-item_text ) ) TO rt_item.
         ENDLOOP.
 
+      WHEN 'UNITISO'.   "internal unit (key) and its ISO code (text): the Gateway shows units as ISO codes, the hub converts back
+        SELECT msehi AS item_key, isocode AS item_text FROM t006 WHERE isocode <> @space INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+
       WHEN 'DISPO'.     "MRP controllers (T024D), of the plant when given; the code is 3 characters
         DATA(lv_dw) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).
         IF lv_dw IS NOT INITIAL.
