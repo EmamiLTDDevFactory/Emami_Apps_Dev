@@ -597,9 +597,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .progress small { font-size: 12.5px; }
 .ring {
   --p: 0; flex: none; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center;
-  background: conic-gradient(var(--accent) calc(var(--p) * 1%), #e6eaf3 0);
+  background: conic-gradient(var(--violet) calc(var(--p) * 1%), #e6eaf3 0);
 }
-.ring > span { width: 46px; height: 46px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 12.5px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.ring > span { width: 46px; height: 46px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 12.5px; font-weight: 600; color: var(--violet); font-variant-numeric: tabular-nums; }
 .ring-done { background: conic-gradient(var(--ok) 100%, var(--ok) 0); }
 .ring-done > span { color: var(--ok); }
 .checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
@@ -611,13 +611,22 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .tick { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid #cbd5e1; display: grid; place-items: center; flex: none; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
 .checklist .done button { color: var(--muted); }
 .checklist .done .tick { background: var(--ok); border-color: var(--ok); color: #fff; }
-.preview { border-radius: 12px; padding: 14px; background: #f6f8ff; border: 1px solid var(--line); display: grid; gap: 8px; }
+.preview { border-radius: 12px; padding: 14px; background: var(--violet-soft); border: 1px solid #ddd0fb; display: grid; gap: 8px; }
 .preview-label { font-size: 11px; font-weight: 600; color: var(--muted); }
 .preview-desc { font-family: var(--mono); font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
 .preview-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .preview-ph { font-size: 12px; color: var(--accent); }
 .side-actions { display: grid; gap: 8px; }
 .side-actions-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.side-actions .btn { border-radius: 999px; }
+
+/* New material request form - icon chips + pill inputs, matching an approved reference design.
+   Content/labels are unchanged; scoped to .new-request/.nr-side since .fgroup/.fgroup-icon,
+   .vh-input, .ph-code etc. are shared with other screens (Rules maintenance, Workflow, ...). */
+.new-request .fgroup-icon { background: var(--violet-soft); color: var(--violet); border: none; }
+.new-request .field input:not([type="checkbox"]), .new-request .field select,
+.new-request .vh-input, .new-request .vh-desc, .new-request .desc-input, .new-request .display-value, .new-request .longtext-line,
+.new-request .ph-code { border-radius: 999px; }
 
 /* ---------- Request page ---------- */
 .req-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; margin-bottom: 18px; flex-wrap: wrap; }

@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMdm } from '@/lib/store';
@@ -20,7 +19,7 @@ import SuccessModal from '../setup/SuccessModal';
 import KeyField from './KeyField';
 import { ErrorState } from '../ui';
 import {
-  IconAlert, IconArrowRight, IconBuilding, IconChart, IconCheck, IconDoc, IconSearch, IconSparkle, IconTag, IconTruck,
+  IconAlert, IconArrowRight, IconBuilding, IconChart, IconCheck, IconDoc, IconSearch, IconTag, IconTruck,
 } from '../icons';
 
 const emptyData = (): MaterialData => {
@@ -220,13 +219,6 @@ export default function NewRequest() {
   };
   const keyP = sectionProgress('key');
   const orgP = sectionProgress('org');
-  const steps = [
-    { n: 1, label: 'Request type', done: true },
-    { n: 2, label: 'Key data', done: keyP.done === keyP.total, p: keyP },
-    { n: 3, label: 'Organizational data', done: orgP.done === orgP.total, p: orgP },
-  ];
-  const current = steps.find((s) => !s.done)?.n ?? 4;
-  const goTo = (n: number) => document.getElementById(`sec-${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   if (sessionState === 'error') {
     return <section className="card"><ErrorState title="Material master is not available" message={sessionError} onRetry={retrySession} /></section>;
@@ -234,37 +226,8 @@ export default function NewRequest() {
 
   return (
     <>
-      <section className="home-banner nr-banner">
-        <div className="home-banner-text">
-          <p className="eyebrow"><IconSparkle size={13} /> MC · Create material</p>
-          <h2>New material request</h2>
-          <p>Fill in the key and organizational data and submit. SAP routes the request through its approval workflow; the material views are maintained by the levels it assigns.</p>
-        </div>
-        <ol className="nr-steps" aria-label="Steps">
-          {steps.map((s) => (
-            <li key={s.n} className={s.done ? 'done' : s.n === current ? 'current' : ''}>
-              <button type="button" onClick={() => goTo(s.n)}>
-                <span className="nr-step-dot" aria-hidden>{s.done ? <IconCheck size={13} /> : s.n}</span>
-                <span className="nr-step-text">
-                  <strong>{s.label}</strong>
-                  <small>{s.done ? 'Complete' : s.p ? `${s.p.done} of ${s.p.total} required` : 'To do'}</small>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
-      </section>
-
       <div className="nr-layout">
         <div className="new-request">
-          <section className="card nr-card" id="sec-1">
-            <SectionHead n={1} title="Request type" text="This screen creates a new material. To change or extend a posted material, pick it in Material master data." done />
-            <div className="ref-box">
-              <span className="muted small">Change (MX) and extension (ME) start from a posted material: </span>
-              <Link href="/master/material/data" className="btn btn-sm">Open posted materials <IconArrowRight size={14} /></Link>
-            </div>
-          </section>
-
           <section className="card nr-card" id="sec-2">
             <SectionHead n={2} title="Material creation: key data" text="Type a code, or press F4 / the search button to pick from the list. Every list is read from SAP." progress={keyP} />
             <FieldGroup icon={<IconTag size={14} />} title="Classification">
