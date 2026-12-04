@@ -119,6 +119,7 @@ function CreateClaimInner() {
   const dynamicExpenseTypes = expenseTypes.map((et, index) => ({
     id: et.id || `${et.name}-${index}`,
     name: et.name,
+    saknr: et.saknr,
   }));
   const [typeSearch, setTypeSearch] = useState('');
   const filteredExpenseTypes = dynamicExpenseTypes.filter((type) => type.name.toLowerCase().includes(typeSearch.toLowerCase()));
@@ -1607,7 +1608,7 @@ function CreateClaimInner() {
                 onClick={() => { setExpenseType(type.name); setTypeModalVisible(false); }}
                 className="flex w-full items-center justify-between border-b border-line py-2.5 text-left text-sm text-ink last:border-b-0 hover:bg-cream"
               >
-                {type.name}
+                {type.name}{type.saknr ? ` (${type.saknr})` : ''}
                 {expenseType === type.name && <Check size={16} className="text-brand" />}
               </button>
             ))
