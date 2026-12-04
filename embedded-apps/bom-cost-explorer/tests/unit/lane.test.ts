@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freightPerKm, traztdDays, transitOf, crsRows, fyMonths, fyStartYear, laneCrsFilter, laneTotals, monthEnd, routeRows, shipmentFilter, simulate, DEFAULT_DRIVERS, type LaneCrs } from '@/lib/lane/lane';
+import { laneTotal, freightPerKm, traztdDays, transitOf, crsRows, fyMonths, fyStartYear, laneCrsFilter, laneTotals, monthEnd, routeRows, shipmentFilter, simulate, DEFAULT_DRIVERS, type LaneCrs } from '@/lib/lane/lane';
 
 const r = (lane: string, crs: string, cartons: number, freight: number, route = 'R1', month = '202604', from = 'UN01', to = 'DP44'): LaneCrs =>
   ({ month, lane, route, routeText: `${route} name`, from, to, crs, crsText: `${crs} text`, shipments: 1, deliveries: 1, cartons, freight, stdRaw: 0, actCtn: 0, actBase: 0, fromCity: '', toCity: '' });
@@ -90,5 +90,15 @@ describe('transit and per-km figures', () => {
     expect(s1.rows.find((x) => x.crs === 'B')!.mfg.qty).toBeCloseTo(550);
     const s2 = simulate(cr, laneTotals([r('MFG2MG', 'A', 1000, 5000)]).lanes, base, { qtyPct: { A: 20 }, qty: { A: 900 } });
     expect(s2.rows.find((x) => x.crs === 'A')!.mfg.qty).toBe(900);
+  });
+});
+
+describe('same-kind movements', () => {
+  it('totals of the extra lanes are kept apart from the budget lanes', () => {
+    const rows = [r('MFG2MFG', 'A', 40, 400), r('DEP2DEP', 'A', 60, 300), r('MFG2MG', 'A', 100, 500)];
+    expect(laneTotal(rows, 'MFG2MFG').cartons).toBe(40);
+    expect(laneTotal(rows, 'DEP2DEP').freight).toBe(300);
+    expect(laneTotals(rows).lanes.MFG2MG.cartons).toBe(100);
+    expect(routeRows(rows, 'DEP2DEP')).toHaveLength(1);
   });
 });

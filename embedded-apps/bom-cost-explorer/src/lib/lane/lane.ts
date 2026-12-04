@@ -14,6 +14,17 @@ export const LANE_TYPES: { id: LaneType; label: string; short: string }[] = [
   { id: 'MG2DEP', label: 'Mother godown → Selling depot', short: 'MG → Depot' },
 ];
 
+/** movements between two plants of the same kind, shown on their own tab (not part of the budget lanes) */
+export type ExtraLane = 'MFG2MFG' | 'DEP2DEP';
+export type LaneKey = LaneType | ExtraLane;
+export const EXTRA_LANES: { id: ExtraLane; label: string; short: string }[] = [
+  { id: 'MFG2MFG', label: 'MFG unit → MFG unit', short: 'MFG → MFG' },
+  { id: 'DEP2DEP', label: 'Selling depot → Selling depot', short: 'Depot → Depot' },
+];
+export const ALL_LANES: { id: LaneKey; label: string; short: string }[] = [...LANE_TYPES, ...EXTRA_LANES];
+/** totals of one lane type (any of the four) */
+export const laneTotal = (rows: LaneCrs[], lane: LaneKey): Totals => sumOf(rows.filter((r) => r.lane === lane));
+
 export const LANE_CRS_SET = 'LaneCrsSet';
 export const LANE_SHP_SET = 'LaneShpSet';
 export const MAX_SHIPMENT_ROWS = 20000;
@@ -63,7 +74,7 @@ export async function fetchLaneCrs(fromMonth: string, toMonth: string, signal?: 
   };
 }
 
-export function shipmentFilter(from: string, to: string, lane: LaneType | '', route: string, fromPlant = '', toPlant = ''): string {
+export function shipmentFilter(from: string, to: string, lane: LaneKey | '', route: string, fromPlant = '', toPlant = ''): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error('Give the shipment date range.');
   if (from > to) throw new Error('The From date must not be after the To date.');
   const parts = [`ShipDate ge datetime'${from}T00:00:00'`, `ShipDate le datetime'${to}T00:00:00'`];
@@ -77,7 +88,7 @@ export function shipmentFilter(from: string, to: string, lane: LaneType | '', ro
   return parts.join(' and ');
 }
 
-export async function fetchShipments(from: string, to: string, lane: LaneType | '', route: string, fromPlant: string, toPlant: string, signal?: AbortSignal): Promise<{ rows: ShipmentRow[]; ms: number; cut: boolean }> {
+export async function fetchShipments(from: string, to: string, lane: LaneKey | '', route: string, fromPlant: string, toPlant: string, signal?: AbortSignal): Promise<{ rows: ShipmentRow[]; ms: number; cut: boolean }> {
   const r = await readSet<RawShp>(LANE_SHP_SET, SHP_FIELDS, new Set(['ShipDate']), shipmentFilter(from, to, lane, route, fromPlant, toPlant), signal);
   const rows = r.rows.map((x) => ({ shipment: noZeros(t(x.Shipment)), delivery: noZeros(t(x.Delivery)), date: t(x.ShipDate).slice(0, 10), lane: t(x.LaneType), route: t(x.Route), routeText: t(x.RouteText), from: t(x.FromPlant), to: t(x.ToPlant), truck: t(x.TruckType), items: num(x.Items), cartons: num(x.Cartons), freight: num(x.Freight), stdDays: traztdDays(num(x.StdTransit)), actDays: num(x.ActDaysBase) > 0 ? num(x.ActDaysCtn) / num(x.ActDaysBase) : null, fromCity: t(x.FromCity), toCity: t(x.ToCity) }));
   return { rows, ms: r.ms, cut: rows.length >= MAX_SHIPMENT_ROWS };
@@ -113,7 +124,7 @@ export interface RouteRow extends Totals {
   stdDays: number | null; actDays: number | null; fromCity: string; toCity: string;
 }
 /** the routes of a lane type (route + plants), most cartons first; share = of the lane's cartons */
-export function routeRows(rows: LaneCrs[], lane: LaneType): RouteRow[] {
+export function routeRows(rows: LaneCrs[], lane: LaneKey): RouteRow[] {
   const m = new Map<string, LaneCrs[]>();
   for (const r of rows) if (r.lane === lane) { const k = `${r.route}|${r.from}|${r.to}`; (m.get(k) ?? m.set(k, []).get(k)!).push(r); }
   const total = rows.filter((r) => r.lane === lane).reduce((a, r) => a + r.cartons, 0);

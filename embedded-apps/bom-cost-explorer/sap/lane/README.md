@@ -25,3 +25,5 @@ Freight of a delivery without freight cost shows 0; the budget then uses the lan
 `ZI_SHP_ITM` now also reads (left joins, read only; ZVTTKJOIN and every freight / carton column are untouched) VTTK start / end date, TVRO-TRAZTD of the route and T001W-ORT01 of both plants.
 `ZC_SHP_LNCRS` / `ZC_SHP_BRK` carry `std_transit` (raw TRAZTD, hhmmss: 720000 = 72 h = 3 days), `act_days_ctn` / `act_days_base` (actual days x cartons and the cartons they cover, so the app averages weighted by cartons) and `from_city` / `to_city`.
 Structures ZSHP_LCRS_S_ROW / ZSHP_BRK_S_ROW and the LaneCrsSet / LaneShpSet properties StdTransit, ActDaysCtn, ActDaysBase, FromCity, ToCity were added at the end. The km comes from the hub backend (route-distance: OpenStreetMap + OSRM, no key).
+
+Lane types now also `MFG2MFG` (UN.. / 3P.. to UN.. / 3P..) and `DEP2DEP` (both plants in ZMGD_DEPOT-WERKS); lane_type is CHAR 7. They have their own tab in the app and stay out of the two budget lanes.

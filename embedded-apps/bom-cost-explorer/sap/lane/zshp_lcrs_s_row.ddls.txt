@@ -2,7 +2,7 @@
 @AbapCatalog.enhancementCategory : #NOT_EXTENSIBLE
 define type zshp_lcrs_s_row {
   ship_month : abap.char(6);
-  lane_type  : abap.char(6);
+  lane_type  : abap.char(7);
   route      : routr;
   route_text : routbez;
   from_plant : werks_d;

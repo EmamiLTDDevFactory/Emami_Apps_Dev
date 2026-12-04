@@ -11,7 +11,7 @@ import { Button, Card, Empty, Field, Segmented, Stat, cx, inputCls } from '../ui
 import { exportTable, type XCol } from '@/lib/client/export';
 import {
   DEFAULT_DRIVERS, LANE_TYPES, MAX_SHIPMENT_ROWS, crsRows, fetchLaneCrs, fetchShipments, fyLabel, fyMonths, fyStartYear, laneTotals, monthEnd, monthStart, monthsWithData,
-  freightPerKm, routeRows, simulate, type CrsRow, type Drivers, type LaneCrs, type LaneType, type Overrides, type ShipmentRow, type SimLane, type Totals,
+  ALL_LANES, EXTRA_LANES, freightPerKm, laneTotal, routeRows, simulate, type CrsRow, type Drivers, type LaneCrs, type LaneKey, type LaneType, type Overrides, type ShipmentRow, type SimLane, type Totals,
 } from '@/lib/lane/lane';
 import { toDay } from '@/lib/wac/dates';
 import { kmOf, useDistances } from '@/lib/lane/useDistances';
@@ -31,9 +31,9 @@ const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toLocaleStr
 const rate = (v: number | null) => (v === null ? '—' : money(v));
 const monthInput = (ym: string) => `${ym.slice(0, 4)}-${ym.slice(4, 6)}`;
 const fromInput = (v: string) => v.replace('-', '');
-const laneLabel = (id: string) => LANE_TYPES.find((l) => l.id === id)?.label ?? id;
+const laneLabel = (id: string) => ALL_LANES.find((l) => l.id === id)?.label ?? id;
 
-type Tab = 'analysis' | 'breakup' | 'budget';
+type Tab = 'analysis' | 'between' | 'breakup' | 'budget';
 interface Run { rows: LaneCrs[]; ms: number; range: string; from: string; to: string }
 
 function More({ shown, total, onMore }: { shown: number; total: number; onMore: (n: number) => void }) {
@@ -60,12 +60,12 @@ export default function LaneScreen() {
   const [state, setState] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' });
   const ctl = useRef<AbortController | null>(null);
   // breakup tab
-  const [bLane, setBLane] = useState<LaneType | ''>('');
+  const [bLane, setBLane] = useState<LaneKey | ''>('');
   const [bRoute, setBRoute] = useState('');
   const [bFromP, setBFromP] = useState('');
   const [bToP, setBToP] = useState('');
   // analysis selection: lane and supplying -> receiving plant
-  const [sLane, setSLane] = useState<LaneType | ''>('');
+  const [sLane, setSLane] = useState<LaneKey | ''>('');
   const [sFromP, setSFromP] = useState('');
   const [sToP, setSToP] = useState('');
   const [bFrom, setBFrom] = useState('');
@@ -89,7 +89,7 @@ export default function LaneScreen() {
     } catch (e) { if (!ac.signal.aborted) setState({ busy: false, error: e instanceof Error ? e.message : String(e) }); }
   };
 
-  const runShip = async (lane: LaneType | '' = bLane, route = bRoute, from = bFrom, to = bTo, fp = bFromP, tp = bToP) => {
+  const runShip = async (lane: LaneKey | '' = bLane, route = bRoute, from = bFrom, to = bTo, fp = bFromP, tp = bToP) => {
     shipCtl.current?.abort();
     const ac = new AbortController(); shipCtl.current = ac;
     setShip((s) => ({ rows: s?.rows ?? [], ms: 0, cut: false, busy: true, error: '', asked: '' }));
@@ -98,7 +98,7 @@ export default function LaneScreen() {
       if (!ac.signal.aborted) setShip({ rows: r.rows, ms: r.ms, cut: r.cut, busy: false, error: '', asked: `${from} to ${to}${lane ? ` · ${laneLabel(lane)}` : ''}${route ? ` · route ${route.toUpperCase()}` : ''}${fp ? ` · from ${fp.toUpperCase()}` : ''}${tp ? ` · to ${tp.toUpperCase()}` : ''}` });
     } catch (e) { if (!ac.signal.aborted) setShip({ rows: [], ms: 0, cut: false, busy: false, error: e instanceof Error ? e.message : String(e), asked: '' }); }
   };
-  const openBreakup = (lane: LaneType, route: string) => { setBLane(lane); setBRoute(route); setBFromP(sFromP); setBToP(sToP); setTab('breakup'); void runShip(lane, route, bFrom, bTo, sFromP, sToP); };
+  const openBreakup = (lane: LaneKey, route: string) => { setBLane(lane); setBRoute(route); setBFromP(sFromP); setBToP(sToP); setTab('breakup'); void runShip(lane, route, bFrom, bTo, sFromP, sToP); };
 
   const all = run?.rows ?? [];
   const tot = useMemo(() => laneTotals(all), [all]);
@@ -129,13 +129,13 @@ export default function LaneScreen() {
       {!run && !state.busy && !state.error && <Empty title="No report yet">Choose the base period and select Execute.</Empty>}
       {run && (
         <>
-          <div className="w-[34rem] max-w-full"><Segmented<Tab> size="sm" label="Report" value={tab} onChange={setTab} options={[{ value: 'analysis', label: 'Lane and CRS analysis' }, { value: 'breakup', label: 'Shipment breakup' }, { value: 'budget', label: 'Budget simulation' }]} /></div>
+          <div className="w-[48rem] max-w-full"><Segmented<Tab> size="sm" label="Report" value={tab} onChange={setTab} options={[{ value: 'analysis', label: 'Lane and CRS analysis' }, { value: 'between', label: 'Unit ↔ unit, depot ↔ depot' }, { value: 'breakup', label: 'Shipment breakup' }, { value: 'budget', label: 'Budget simulation' }]} /></div>
           {tab === 'analysis' && (
             <>
               <Card title="Selection" bodyClass="flex flex-wrap items-end gap-3">
                 <Field label="Lane">{(id) => (
-                  <select id={id} className={cx(inputCls, 'w-64')} value={sLane} onChange={(e) => setSLane(e.target.value as LaneType | '')}>
-                    <option value="">All movements</option>{LANE_TYPES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                  <select id={id} className={cx(inputCls, 'w-64')} value={sLane} onChange={(e) => setSLane(e.target.value as LaneKey | '')}>
+                    <option value="">All movements</option>{ALL_LANES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
                   </select>)}</Field>
                 <Field label="Supplying plant">{(id) => <input id={id} className={cx(inputCls, 'w-28')} value={sFromP} maxLength={4} placeholder="e.g. UN13" onChange={(e) => setSFromP(e.target.value.toUpperCase())} />}</Field>
                 <Field label="Receiving plant">{(id) => <input id={id} className={cx(inputCls, 'w-28')} value={sToP} maxLength={4} placeholder="e.g. DP29" onChange={(e) => setSToP(e.target.value.toUpperCase())} />}</Field>
@@ -145,6 +145,7 @@ export default function LaneScreen() {
               <Analysis run={run} tot={vTot} crs={vCrs} all={view} onBreakup={openBreakup} />
             </>
           )}
+          {tab === 'between' && <Between all={view} onBreakup={openBreakup} />}
           {tab === 'breakup' && (
             <Breakup fromP={bFromP} setFromP={setBFromP} toP={bToP} setToP={setBToP} lane={bLane} setLane={setBLane} route={bRoute} setRoute={setBRoute} from={bFrom} setFrom={setBFrom} to={bTo} setTo={setBTo} ship={ship} onRun={() => void runShip()} />
           )}
@@ -167,7 +168,7 @@ function LaneCards({ tot }: { tot: ReturnType<typeof laneTotals> }) {
   );
 }
 
-function Analysis({ run, tot, crs, all, onBreakup }: { run: Run; tot: ReturnType<typeof laneTotals>; crs: CrsRow[]; all: LaneCrs[]; onBreakup: (lane: LaneType, route: string) => void }) {
+function Analysis({ run, tot, crs, all, onBreakup }: { run: Run; tot: ReturnType<typeof laneTotals>; crs: CrsRow[]; all: LaneCrs[]; onBreakup: (lane: LaneKey, route: string) => void }) {
   const [limit, setLimit] = useState(PAGE_ROWS);
   const cityPairs = useMemo(() => LANE_TYPES.flatMap((l) => routeRows(all, l.id)).map((r) => ({ from: r.fromCity, to: r.toCity })), [all]);
   const { dist, busy: distBusy, error: distError } = useDistances(cityPairs);
@@ -233,7 +234,25 @@ function Analysis({ run, tot, crs, all, onBreakup }: { run: Run; tot: ReturnType
   );
 }
 
-function LaneRoutes({ lane, label, all, t, onBreakup, dist }: { lane: LaneType; label: string; all: LaneCrs[]; t: Totals; onBreakup: (lane: LaneType, route: string) => void; dist: Map<string, Dist> }) {
+/** Shipments between two plants of the same kind (MFG unit -> MFG unit, selling depot -> selling depot): kept out of the two budget lanes */
+function Between({ all, onBreakup }: { all: LaneCrs[]; onBreakup: (lane: LaneKey, route: string) => void }) {
+  const cityPairs = useMemo(() => EXTRA_LANES.flatMap((l) => routeRows(all, l.id)).map((r) => ({ from: r.fromCity, to: r.toCity })), [all]);
+  const { dist, busy: distBusy, error: distError } = useDistances(cityPairs);
+  const tots = EXTRA_LANES.map((l) => ({ l, t: laneTotal(all, l.id) }));
+  if (!tots.some((x) => x.t.cartons > 0 || x.t.shipments > 0)) return <Empty title="No such movement">No MFG unit to MFG unit or selling depot to selling depot shipment in this period.</Empty>;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {tots.map(({ l, t }) => <Stat key={l.id} label={l.label} value={`${ctn(t.cartons)} cartons`} sub={`INR ${lakh(t.freight)} lakh · ${rate(t.rate)} / carton · ${int(t.shipments)} shipments`} />)}
+      </div>
+      {tots.map(({ l, t }) => <LaneRoutes key={l.id} lane={l.id} label={l.label} all={all} t={t} onBreakup={onBreakup} dist={dist} />)}
+      {(distBusy || distError) && <p role={distError ? 'alert' : 'status'} className={cx('rounded-xl border px-3 py-2 text-xs', distError ? 'border-bad/40 bg-bad/5 text-bad' : 'border-line bg-sunken text-muted')}>{distError ? `Distances not available: ${distError}` : 'Working out the road distances between the plants…'}</p>}
+      <p className="text-xs text-muted">These movements are not part of the two budget lanes (MFG → Mother godown, Mother godown → Depot). MFG unit = plant starting UN or 3P; selling depot = ZMGD_DEPOT-WERKS. Use Shipments on a route for the shipment breakup.</p>
+    </div>
+  );
+}
+
+function LaneRoutes({ lane, label, all, t, onBreakup, dist }: { lane: LaneKey; label: string; all: LaneCrs[]; t: Totals; onBreakup: (lane: LaneKey, route: string) => void; dist: Map<string, Dist> }) {
   const rows = useMemo(() => routeRows(all, lane), [all, lane]);
   const [limit, setLimit] = useState(PAGE_ROWS);
   return (
@@ -263,7 +282,7 @@ function LaneRoutes({ lane, label, all, t, onBreakup, dist }: { lane: LaneType; 
 /* ------------------------------------------------------------ shipment breakup ------------------------------------------------------------ */
 function Breakup({ fromP, setFromP, toP, setToP, lane, setLane, route, setRoute, from, setFrom, to, setTo, ship, onRun }: {
   fromP: string; setFromP: (v: string) => void; toP: string; setToP: (v: string) => void;
-  lane: LaneType | ''; setLane: (v: LaneType | '') => void; route: string; setRoute: (v: string) => void; from: string; setFrom: (v: string) => void; to: string; setTo: (v: string) => void;
+  lane: LaneKey | ''; setLane: (v: LaneKey | '') => void; route: string; setRoute: (v: string) => void; from: string; setFrom: (v: string) => void; to: string; setTo: (v: string) => void;
   ship: { rows: ShipmentRow[]; ms: number; cut: boolean; busy: boolean; error: string; asked: string } | null; onRun: () => void;
 }) {
   const [limit, setLimit] = useState(PAGE_ROWS);
@@ -293,8 +312,8 @@ function Breakup({ fromP, setFromP, toP, setToP, lane, setLane, route, setRoute,
     <div className="flex flex-col gap-3">
       <Card title="Shipments" bodyClass="flex flex-wrap items-end gap-3">
         <Field label="Lane">{(id) => (
-          <select id={id} className={cx(inputCls, 'w-64')} value={lane} onChange={(e) => setLane(e.target.value as LaneType | '')}>
-            <option value="">Both lanes and other</option>{LANE_TYPES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+          <select id={id} className={cx(inputCls, 'w-64')} value={lane} onChange={(e) => setLane(e.target.value as LaneKey | '')}>
+            <option value="">Both lanes and other</option>{ALL_LANES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
           </select>)}</Field>
         <Field label="Route code (optional)">{(id) => <input id={id} className={cx(inputCls, 'w-36')} value={route} placeholder="e.g. ZAMJPR" onChange={(e) => setRoute(e.target.value.toUpperCase())} />}</Field>
         <Field label="Supplying plant">{(id) => <input id={id} className={cx(inputCls, 'w-28')} value={fromP} maxLength={4} placeholder="e.g. UN13" onChange={(e) => setFromP(e.target.value.toUpperCase())} />}</Field>
@@ -325,7 +344,7 @@ function Breakup({ fromP, setFromP, toP, setToP, lane, setLane, route, setRoute,
                 <tbody>
                   {rows.slice(0, limit).map((r) => (
                     <tr key={`${r.shipment}|${r.delivery}|${r.from}|${r.to}`} className="border-t border-line/60 hover:bg-sunken/40">
-                      <td className={cx(td, 'font-mono font-semibold')}>{r.shipment}</td><td className={cx(td, 'font-mono')}>{r.delivery}</td><td className={td}>{r.date}</td><td className={td}>{LANE_TYPES.find((l) => l.id === r.lane)?.short ?? 'Other'}</td>
+                      <td className={cx(td, 'font-mono font-semibold')}>{r.shipment}</td><td className={cx(td, 'font-mono')}>{r.delivery}</td><td className={td}>{r.date}</td><td className={td}>{ALL_LANES.find((l) => l.id === r.lane)?.short ?? 'Other'}</td>
                       <td className={td} title={r.routeText}><span className="font-mono">{r.route}</span> <span className="text-muted">{r.routeText}</span></td><td className={cx(td, 'font-mono')}>{r.from}</td><td className={cx(td, 'font-mono')}>{r.to}</td><td className={td}>{r.truck || '—'}</td>
                       <td className={tdN}>{int(r.items)}</td><td className={cx(tdN, 'font-semibold')}>{ctn(r.cartons)}</td><td className={tdN}>{r.freight ? money(r.freight) : <span className="text-faint" title="No freight cost posted for this delivery">—</span>}</td><td className={tdN}>{rate(r.cartons > 0 && r.freight > 0 ? r.freight / r.cartons : null)}</td>
                       <td className={tdN}>{days(r.stdDays)}</td><td className={tdN}>{days(r.actDays)}</td><td className={tdN} title={`${r.fromCity || '—'} → ${r.toCity || '—'}`}>{kmText(kmOf(dist, r.fromCity, r.toCity))}</td><td className={tdN}>{rate(perKm(r))}</td>
