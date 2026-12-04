@@ -312,7 +312,7 @@ export interface BasePrcBreakup {
   byMonth: { month: string; qty: number; value: number; avg: number | null }[];
   currency: string; uom: string;
 }
-/** The PO lines (no SAP summary row) dated inside the selection screen's From / To window (any date text with 8 digits, yyyymmdd compare). Without a usable window every row is kept. */
+/** The PO lines (no SAP summary row) whose goods receipt was posted inside the selection screen's From / To window (any date text with 8 digits, yyyymmdd compare). Without a usable window every row is kept. */
 export function basePrcInWindow(rows: BasePrcRow[], from?: string, to?: string): BasePrcRow[] {
   const f = (from ?? '').replace(/\D/g, ''), t = (to ?? '').replace(/\D/g, '');
   if (f.length !== 8 && t.length !== 8) return rows;
@@ -376,7 +376,7 @@ export const segmentOf = (mtart: string, matkl: string): Segment => (isPerfume(m
    and the weighted average looked wrong) ---------- */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export interface BasePrcMonth { month: string; label: string; /** weighted average of the month (value / quantity); null when nothing was bought */ rate: number | null; qty: number; value: number; lines: number }
-/** One point per calendar month from the first to the last PO date (months without a purchase kept, empty), each the weighted average of its lines. */
+/** One point per calendar month from the first to the last GR posting date (months without a purchase kept, empty), each the weighted average of its lines. */
 export function basePrcMonthly(b: Pick<BasePrcBreakup, 'lines'>): BasePrcMonth[] {
   const m = new Map<string, { q: Decimal; v: Decimal; n: number }>();
   for (const l of b.lines) {
@@ -400,7 +400,7 @@ export function basePrcMonthly(b: Pick<BasePrcBreakup, 'lines'>): BasePrcMonth[]
   return out;
 }
 export interface BasePrcPoint { t: number; date: string; rate: number; qty: number; value: number; po: string; vendor: string }
-/** One dot per PO line with a quantity: x = PO date, y = its rate, size = its quantity. */
+/** One dot per PO line with a quantity: x = GR posting date, y = its rate, size = its quantity. */
 export function basePrcPoints(b: Pick<BasePrcBreakup, 'lines'>): BasePrcPoint[] {
   return b.lines.filter((l) => l.rate !== null && /^\d{8}$/.test(l.Podate)).map((l) => ({
     t: Date.UTC(Number(l.Podate.slice(0, 4)), Number(l.Podate.slice(4, 6)) - 1, Number(l.Podate.slice(6))), date: showDate(l.Podate), rate: l.rate as number, qty: l.Qtybase, value: l.Valuelocal,
