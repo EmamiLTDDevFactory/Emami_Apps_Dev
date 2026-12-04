@@ -7,7 +7,8 @@ import { downloadCsv, fmtNum, stamp } from '@/lib/format';
 import { nameFromEmail } from '@/lib/hub';
 import type { Data } from './App';
 import { BarList, DayColumns } from './charts';
-import { Button, Card, Empty, Select, Skeleton, Tabs, cx, inputBase } from './ui';
+import MultiSelect from './MultiSelect';
+import { Button, Card, Empty, Skeleton, Tabs, cx, inputBase } from './ui';
 
 const OTHER = 'Other';
 const moduleOf = (appId: string) => APP_CATALOG.find((a) => a.id === appId)?.cat ?? OTHER;
@@ -35,8 +36,8 @@ export default function DepartmentView({ data, onPerson, onApp }: { data: Data; 
   const [preset, setPreset] = useState<Preset>('30');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [dept, setDept] = useState('');
-  const [app, setApp] = useState('');
+  const [dept, setDept] = useState<string[]>([]);
+  const [app, setApp] = useState<string[]>([]);
   const [person, setPerson] = useState('');
   const [open, setOpen] = useState<string | null>(null);
 
@@ -62,7 +63,7 @@ export default function DepartmentView({ data, onPerson, onApp }: { data: Data; 
     const ids = new Set<string>(APP_CATALOG.map((a) => a.id));
     data.roster.forEach((u) => u.apps.forEach((g) => ids.add(g.appId)));
     (usage ?? []).forEach((r) => ids.add(r.appId));
-    return [...ids].filter((id) => !dept || moduleOf(id) === dept).sort((a, b) => appName(a).localeCompare(appName(b)));
+    return [...ids].filter((id) => !dept.length || dept.includes(moduleOf(id))).sort((a, b) => appName(a).localeCompare(appName(b)));
   }, [data.roster, usage, dept]);
   const people = useMemo(() => data.roster.filter((u) => u.isActive).map((u) => ({ email: u.email.toLowerCase(), name: u.usage.name || nameFromEmail(u.email) })).sort((a, b) => a.name.localeCompare(b.name)), [data.roster]);
 
@@ -74,7 +75,7 @@ export default function DepartmentView({ data, onPerson, onApp }: { data: Data; 
   }, [person, people]);
 
   const rows = useMemo(() => (usage ?? []).filter((r) =>
-    r.d >= range.from && r.d <= range.to && (!dept || moduleOf(r.appId) === dept) && (!app || r.appId === app) && (!personEmails || personEmails.has(r.email))), [usage, range, dept, app, personEmails]);
+    r.d >= range.from && r.d <= range.to && (!dept.length || dept.includes(moduleOf(r.appId))) && (!app.length || app.includes(r.appId)) && (!personEmails || personEmails.has(r.email))), [usage, range, dept, app, personEmails]);
 
   const depts = useMemo<Dept[]>(() => {
     const active = data.roster.filter((u) => u.isActive);
@@ -84,7 +85,7 @@ export default function DepartmentView({ data, onPerson, onApp }: { data: Data; 
       const email = u.email.toLowerCase();
       if (personEmails && !personEmails.has(email)) continue;
       for (const g of u.apps) {
-        if (app && g.appId !== app) continue;
+        if (app.length && !app.includes(g.appId)) continue;
         const x = get(moduleOf(g.appId));
         if (!x.access.has(g.appId)) x.access.set(g.appId, new Set());
         x.access.get(g.appId)!.add(email);
@@ -100,7 +101,7 @@ export default function DepartmentView({ data, onPerson, onApp }: { data: Data; 
     }
     const out: Dept[] = [];
     m.forEach((x, name) => {
-      if (dept && name !== dept) return;
+      if (dept.length && !dept.includes(name)) return;
       const ids = new Set([...x.access.keys(), ...x.opened.keys()]);
       const apps = [...ids].map((appId) => ({
         appId,
@@ -141,8 +142,8 @@ export default function DepartmentView({ data, onPerson, onApp }: { data: Data; 
   }, [rows]);
 
   const totalOpens = rows.reduce((s, r) => s + r.opens, 0);
-  const filtered = !!(dept || app || person.trim());
-  const reset = () => { setDept(''); setApp(''); setPerson(''); setPreset('30'); setFrom(''); setTo(''); };
+  const filtered = !!(dept.length || app.length || person.trim());
+  const reset = () => { setDept([]); setApp([]); setPerson(''); setPreset('30'); setFrom(''); setTo(''); };
 
   const exportCsv = () => downloadCsv(
     `department-app-usage-${range.from}-to-${range.to}-${stamp()}.csv`,
@@ -170,8 +171,9 @@ export default function DepartmentView({ data, onPerson, onApp }: { data: Data; 
               <input type="date" aria-label="To date" className={cx(inputBase, 'h-9')} value={to || today} min={from || undefined} max={today} onChange={(e) => setTo(e.target.value)} />
             </>
           )}
-          <Select label="Department" value={dept} onChange={(v) => { setDept(v); setApp(''); setOpen(null); }} options={[{ value: '', label: 'All departments' }, ...modules.map((x) => ({ value: x, label: x }))]} />
-          <Select label="App" value={app} onChange={setApp} options={[{ value: '', label: 'All apps' }, ...appsInScope.map((x) => ({ value: x, label: appName(x) }))]} className="max-w-[14rem]" />
+          <MultiSelect label="Departments" allLabel="All departments" options={modules.map((x) => ({ value: x, label: x }))} value={dept}
+            onChange={(v) => { setDept(v); setApp((cur) => (v.length ? cur.filter((id) => v.includes(moduleOf(id))) : cur)); setOpen(null); }} />
+          <MultiSelect label="Apps" allLabel="All apps" options={appsInScope.map((x) => ({ value: x, label: appName(x) }))} value={app} onChange={setApp} className="max-w-[14rem]" />
           <label className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
             <input list="du-people" className={cx(inputBase, 'h-9 w-52 pl-8')} placeholder="Person (name or email)" aria-label="Person" value={person} onChange={(e) => setPerson(e.target.value)} />
@@ -195,7 +197,7 @@ export default function DepartmentView({ data, onPerson, onApp }: { data: Data; 
           <div className="grid gap-3 lg:grid-cols-3">
             <Card title="Opens by day" bodyClass="p-3" className="lg:col-span-3"><DayColumns days={days} unit="opens" /></Card>
             <Card title="By department" sub="Click to filter" bodyClass="p-3">
-              {depts.some((d) => d.opens) ? <BarList rows={depts.filter((d) => d.opens).map((d) => ({ key: d.name, label: d.name, value: d.opens, detail: `${d.used} of ${d.access} with access used it` }))} unit="opens" onPick={(k) => { setDept(dept === k ? '' : k); setApp(''); }} max={12} /> : <p className="text-xs text-muted">No opens in this range.</p>}
+              {depts.some((d) => d.opens) ? <BarList rows={depts.filter((d) => d.opens).map((d) => ({ key: d.name, label: d.name, value: d.opens, detail: `${d.used} of ${d.access} with access used it` }))} unit="opens" onPick={(k) => { setDept((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k])); setApp([]); }} max={12} /> : <p className="text-xs text-muted">No opens in this range.</p>}
             </Card>
             <Card title="Top apps" sub="Click for the app" bodyClass="p-3">
               {topApps.length ? <BarList rows={topApps} unit="opens" onPick={onApp} max={10} /> : <p className="text-xs text-muted">No opens in this range.</p>}
