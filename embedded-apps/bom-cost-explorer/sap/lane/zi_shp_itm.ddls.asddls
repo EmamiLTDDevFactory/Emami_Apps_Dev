@@ -26,7 +26,7 @@ define view ZI_SHP_ITM
       i.from_plant                                                       as from_plant,
       i.to_plant                                                         as to_plant,
       case when mf.mother_plant is not null and dd.depot_plant is not null then cast( 'MG2DEP' as abap.char( 6 ) )
-           when mt.mother_plant is not null and mf.mother_plant is null then cast( 'MFG2MG' as abap.char( 6 ) )
+           when mt.mother_plant is not null and ( i.from_plant like 'UN%' or i.from_plant like '3P%' ) then cast( 'MFG2MG' as abap.char( 6 ) )
            else cast( 'OTHER' as abap.char( 6 ) ) end                    as lane_type,
       m.zskugrcodecrs                                                    as crs,
       m.zskugroupcrs                                                     as crs_text,

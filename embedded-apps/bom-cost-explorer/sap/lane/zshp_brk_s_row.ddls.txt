@@ -12,6 +12,6 @@ define type zshp_brk_s_row {
   truck_type : abap.char(10);
   waers      : waers;
   items      : abap.dec(11,0);
-  cartons    : abap.dec(17,0);
+  cartons    : abap.dec(17,3);
   freight    : abap.dec(17,2);
 }

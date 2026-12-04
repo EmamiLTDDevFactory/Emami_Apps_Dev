@@ -13,7 +13,7 @@ describe('financial year and filters', () => {
   it('checks the ranges', () => {
     expect(laneCrsFilter('202604', '202612')).toBe("ShipMonth ge '202604' and ShipMonth le '202612'");
     expect(() => laneCrsFilter('202612', '202604')).toThrow();
-    expect(shipmentFilter('2026-04-01', '2026-04-30', 'MG2DEP', 'zamjpr')).toBe("ShipDate ge datetime'2026-04-01T00:00:00' and ShipDate le datetime'2026-04-30T00:00:00' and LaneType eq 'MG2DEP' and Route eq 'ZAMJPR'");
+    expect(shipmentFilter('2026-04-01', '2026-04-30', 'MG2DEP', 'zamjpr', 'un13', 'DP29')).toBe("ShipDate ge datetime'2026-04-01T00:00:00' and ShipDate le datetime'2026-04-30T00:00:00' and LaneType eq 'MG2DEP' and Route eq 'ZAMJPR'" + " and FromPlant eq 'UN13' and ToPlant eq 'DP29'");
     expect(() => shipmentFilter('2026-04-01', '2026-04-30', '', 'a;b')).toThrow();
   });
 });

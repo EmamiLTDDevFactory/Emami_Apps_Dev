@@ -57,18 +57,22 @@ export async function fetchLaneCrs(fromMonth: string, toMonth: string, signal?: 
   };
 }
 
-export function shipmentFilter(from: string, to: string, lane: LaneType | '', route: string): string {
+export function shipmentFilter(from: string, to: string, lane: LaneType | '', route: string, fromPlant = '', toPlant = ''): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error('Give the shipment date range.');
   if (from > to) throw new Error('The From date must not be after the To date.');
   const parts = [`ShipDate ge datetime'${from}T00:00:00'`, `ShipDate le datetime'${to}T00:00:00'`];
   if (lane) parts.push(`LaneType eq '${lane}'`);
   const r = route.trim().toUpperCase();
   if (r) { if (!/^[A-Z0-9]{1,6}$/.test(r)) throw new Error('A route code is up to 6 letters or digits.'); parts.push(`Route eq '${r}'`); }
+  for (const [field, v] of [['FromPlant', fromPlant], ['ToPlant', toPlant]] as const) {
+    const c = v.trim().toUpperCase();
+    if (c) { if (!/^[A-Z0-9]{1,4}$/.test(c)) throw new Error('A plant code is up to 4 letters or digits.'); parts.push(`${field} eq '${c}'`); }
+  }
   return parts.join(' and ');
 }
 
-export async function fetchShipments(from: string, to: string, lane: LaneType | '', route: string, signal?: AbortSignal): Promise<{ rows: ShipmentRow[]; ms: number; cut: boolean }> {
-  const r = await readSet<RawShp>(LANE_SHP_SET, SHP_FIELDS, new Set(['ShipDate']), shipmentFilter(from, to, lane, route), signal);
+export async function fetchShipments(from: string, to: string, lane: LaneType | '', route: string, fromPlant: string, toPlant: string, signal?: AbortSignal): Promise<{ rows: ShipmentRow[]; ms: number; cut: boolean }> {
+  const r = await readSet<RawShp>(LANE_SHP_SET, SHP_FIELDS, new Set(['ShipDate']), shipmentFilter(from, to, lane, route, fromPlant, toPlant), signal);
   const rows = r.rows.map((x) => ({ shipment: noZeros(t(x.Shipment)), delivery: noZeros(t(x.Delivery)), date: t(x.ShipDate).slice(0, 10), lane: t(x.LaneType), route: t(x.Route), routeText: t(x.RouteText), from: t(x.FromPlant), to: t(x.ToPlant), truck: t(x.TruckType), items: num(x.Items), cartons: num(x.Cartons), freight: num(x.Freight) }));
   return { rows, ms: r.ms, cut: rows.length >= MAX_SHIPMENT_ROWS };
 }

@@ -102,7 +102,7 @@
     lo_p->set_filterable( abap_false ).
     lo_p = lo_et->create_property( iv_property_name = 'Cartons' iv_abap_fieldname = 'CARTONS' ).
     lo_p->set_type_edm_decimal( ).
-    lo_p->set_precison( iv_precision = 0 ).
+    lo_p->set_precison( iv_precision = 3 ).
     lo_p->set_maxlength( iv_max_length = 17 ).
     lo_p->set_nullable( abap_true ).
     lo_p->set_creatable( abap_false ).
@@ -229,7 +229,7 @@
     lo_p->set_filterable( abap_false ).
     lo_p = lo_et->create_property( iv_property_name = 'Cartons' iv_abap_fieldname = 'CARTONS' ).
     lo_p->set_type_edm_decimal( ).
-    lo_p->set_precison( iv_precision = 0 ).
+    lo_p->set_precison( iv_precision = 3 ).
     lo_p->set_maxlength( iv_max_length = 17 ).
     lo_p->set_nullable( abap_true ).
     lo_p->set_creatable( abap_false ).

@@ -21,6 +21,8 @@ const td = 'whitespace-nowrap px-2 py-1 align-middle';
 const tdN = `${td} num text-right`;
 const PAGE_ROWS = 200;
 const int = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+/** Cartons = quantity / pieces per carton, so shipment-level values are fractional. */
+const ctn = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const money = (v: number) => v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const lakh = (v: number) => (v / 100000).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`);
@@ -55,6 +57,12 @@ export default function LaneScreen() {
   // breakup tab
   const [bLane, setBLane] = useState<LaneType | ''>('');
   const [bRoute, setBRoute] = useState('');
+  const [bFromP, setBFromP] = useState('');
+  const [bToP, setBToP] = useState('');
+  // analysis selection: lane and supplying -> receiving plant
+  const [sLane, setSLane] = useState<LaneType | ''>('');
+  const [sFromP, setSFromP] = useState('');
+  const [sToP, setSToP] = useState('');
   const [bFrom, setBFrom] = useState('');
   const [bTo, setBTo] = useState('');
   const [ship, setShip] = useState<{ rows: ShipmentRow[]; ms: number; cut: boolean; busy: boolean; error: string; asked: string } | null>(null);
@@ -76,20 +84,24 @@ export default function LaneScreen() {
     } catch (e) { if (!ac.signal.aborted) setState({ busy: false, error: e instanceof Error ? e.message : String(e) }); }
   };
 
-  const runShip = async (lane: LaneType | '' = bLane, route = bRoute, from = bFrom, to = bTo) => {
+  const runShip = async (lane: LaneType | '' = bLane, route = bRoute, from = bFrom, to = bTo, fp = bFromP, tp = bToP) => {
     shipCtl.current?.abort();
     const ac = new AbortController(); shipCtl.current = ac;
     setShip((s) => ({ rows: s?.rows ?? [], ms: 0, cut: false, busy: true, error: '', asked: '' }));
     try {
-      const r = await fetchShipments(from, to, lane, route, ac.signal);
-      if (!ac.signal.aborted) setShip({ rows: r.rows, ms: r.ms, cut: r.cut, busy: false, error: '', asked: `${from} to ${to}${lane ? ` · ${laneLabel(lane)}` : ''}${route ? ` · route ${route.toUpperCase()}` : ''}` });
+      const r = await fetchShipments(from, to, lane, route, fp, tp, ac.signal);
+      if (!ac.signal.aborted) setShip({ rows: r.rows, ms: r.ms, cut: r.cut, busy: false, error: '', asked: `${from} to ${to}${lane ? ` · ${laneLabel(lane)}` : ''}${route ? ` · route ${route.toUpperCase()}` : ''}${fp ? ` · from ${fp.toUpperCase()}` : ''}${tp ? ` · to ${tp.toUpperCase()}` : ''}` });
     } catch (e) { if (!ac.signal.aborted) setShip({ rows: [], ms: 0, cut: false, busy: false, error: e instanceof Error ? e.message : String(e), asked: '' }); }
   };
-  const openBreakup = (lane: LaneType, route: string) => { setBLane(lane); setBRoute(route); setTab('breakup'); void runShip(lane, route, bFrom, bTo); };
+  const openBreakup = (lane: LaneType, route: string) => { setBLane(lane); setBRoute(route); setBFromP(sFromP); setBToP(sToP); setTab('breakup'); void runShip(lane, route, bFrom, bTo, sFromP, sToP); };
 
   const all = run?.rows ?? [];
   const tot = useMemo(() => laneTotals(all), [all]);
   const crs = useMemo(() => crsRows(all), [all]);
+  const fp = sFromP.trim().toUpperCase(); const tp = sToP.trim().toUpperCase();
+  const view = useMemo(() => (!sLane && !fp && !tp ? all : all.filter((r) => (!sLane || r.lane === sLane) && (!fp || r.from === fp) && (!tp || r.to === tp))), [all, sLane, fp, tp]);
+  const vTot = useMemo(() => laneTotals(view), [view]);
+  const vCrs = useMemo(() => crsRows(view), [view]);
   const months = useMemo(() => monthsWithData(all), [all]);
 
   return (
@@ -113,9 +125,23 @@ export default function LaneScreen() {
       {run && (
         <>
           <div className="w-[34rem] max-w-full"><Segmented<Tab> size="sm" label="Report" value={tab} onChange={setTab} options={[{ value: 'analysis', label: 'Lane and CRS analysis' }, { value: 'breakup', label: 'Shipment breakup' }, { value: 'budget', label: 'Budget simulation' }]} /></div>
-          {tab === 'analysis' && <Analysis run={run} tot={tot} crs={crs} all={all} onBreakup={openBreakup} />}
+          {tab === 'analysis' && (
+            <>
+              <Card title="Selection" bodyClass="flex flex-wrap items-end gap-3">
+                <Field label="Lane">{(id) => (
+                  <select id={id} className={cx(inputCls, 'w-64')} value={sLane} onChange={(e) => setSLane(e.target.value as LaneType | '')}>
+                    <option value="">All movements</option>{LANE_TYPES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                  </select>)}</Field>
+                <Field label="Supplying plant">{(id) => <input id={id} className={cx(inputCls, 'w-28')} value={sFromP} maxLength={4} placeholder="e.g. UN13" onChange={(e) => setSFromP(e.target.value.toUpperCase())} />}</Field>
+                <Field label="Receiving plant">{(id) => <input id={id} className={cx(inputCls, 'w-28')} value={sToP} maxLength={4} placeholder="e.g. DP29" onChange={(e) => setSToP(e.target.value.toUpperCase())} />}</Field>
+                {(sLane || fp || tp) && <Button onClick={() => { setSLane(''); setSFromP(''); setSToP(''); }}>Clear</Button>}
+                <span className="pb-2 text-xs text-faint">Narrows the tables below ("overall" then means the selected movements). Lane 1 = plants UN… / 3P… to a mother godown; Lane 2 = mother godown to selling depot.</span>
+              </Card>
+              <Analysis run={run} tot={vTot} crs={vCrs} all={view} onBreakup={openBreakup} />
+            </>
+          )}
           {tab === 'breakup' && (
-            <Breakup lane={bLane} setLane={setBLane} route={bRoute} setRoute={setBRoute} from={bFrom} setFrom={setBFrom} to={bTo} setTo={setBTo} ship={ship} onRun={() => void runShip()} />
+            <Breakup fromP={bFromP} setFromP={setBFromP} toP={bToP} setToP={setBToP} lane={bLane} setLane={setBLane} route={bRoute} setRoute={setBRoute} from={bFrom} setFrom={setBFrom} to={bTo} setTo={setBTo} ship={ship} onRun={() => void runShip()} />
           )}
           {tab === 'budget' && <Budget key={fy} fy={fy} run={run} tot={tot} crs={crs} months={months} />}
         </>
@@ -224,7 +250,8 @@ function LaneRoutes({ lane, label, all, t, onBreakup }: { lane: LaneType; label:
 }
 
 /* ------------------------------------------------------------ shipment breakup ------------------------------------------------------------ */
-function Breakup({ lane, setLane, route, setRoute, from, setFrom, to, setTo, ship, onRun }: {
+function Breakup({ fromP, setFromP, toP, setToP, lane, setLane, route, setRoute, from, setFrom, to, setTo, ship, onRun }: {
+  fromP: string; setFromP: (v: string) => void; toP: string; setToP: (v: string) => void;
   lane: LaneType | ''; setLane: (v: LaneType | '') => void; route: string; setRoute: (v: string) => void; from: string; setFrom: (v: string) => void; to: string; setTo: (v: string) => void;
   ship: { rows: ShipmentRow[]; ms: number; cut: boolean; busy: boolean; error: string; asked: string } | null; onRun: () => void;
 }) {
@@ -239,7 +266,7 @@ function Breakup({ lane, setLane, route, setRoute, from, setFrom, to, setTo, shi
       { header: 'Shipment', width: 12, get: (i) => rows[i].shipment }, { header: 'Delivery', width: 12, get: (i) => rows[i].delivery }, { header: 'Shipment date', width: 13, get: (i) => rows[i].date },
       { header: 'Lane', width: 28, get: (i) => laneLabel(rows[i].lane) }, { header: 'Route', width: 9, get: (i) => rows[i].route }, { header: 'Route name', width: 28, get: (i) => rows[i].routeText },
       { header: 'From', width: 8, get: (i) => rows[i].from }, { header: 'To', width: 8, get: (i) => rows[i].to }, { header: 'Truck type', width: 11, get: (i) => rows[i].truck },
-      { header: 'Items', width: 8, dp: 0, get: (i) => rows[i].items }, { header: 'Cartons', width: 11, dp: 0, get: (i) => rows[i].cartons },
+      { header: 'Items', width: 8, dp: 0, get: (i) => rows[i].items }, { header: 'Cartons', width: 11, dp: 2, get: (i) => rows[i].cartons },
       { header: 'Freight (INR)', width: 16, dp: 2, curr: 'INR', get: (i) => rows[i].freight }, { header: 'Rate / carton (INR)', width: 14, dp: 2, curr: 'INR', get: (i) => (rows[i].cartons > 0 && rows[i].freight > 0 ? Number((rows[i].freight / rows[i].cartons).toFixed(2)) : null) },
     ],
     extraParams: [['Report', 'Shipments behind a lane: cartons and freight per shipment and delivery'], ['Selection', ship?.asked ?? '']],
@@ -252,6 +279,8 @@ function Breakup({ lane, setLane, route, setRoute, from, setFrom, to, setTo, shi
             <option value="">Both lanes and other</option>{LANE_TYPES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
           </select>)}</Field>
         <Field label="Route code (optional)">{(id) => <input id={id} className={cx(inputCls, 'w-36')} value={route} placeholder="e.g. ZAMJPR" onChange={(e) => setRoute(e.target.value.toUpperCase())} />}</Field>
+        <Field label="Supplying plant">{(id) => <input id={id} className={cx(inputCls, 'w-28')} value={fromP} maxLength={4} placeholder="e.g. UN13" onChange={(e) => setFromP(e.target.value.toUpperCase())} />}</Field>
+        <Field label="Receiving plant">{(id) => <input id={id} className={cx(inputCls, 'w-28')} value={toP} maxLength={4} placeholder="e.g. DP29" onChange={(e) => setToP(e.target.value.toUpperCase())} />}</Field>
         <Field label="Shipment date from">{(id) => <input id={id} type="date" className={cx(inputCls, 'w-40')} value={from} onChange={(e) => setFrom(e.target.value)} />}</Field>
         <Field label="to">{(id) => <input id={id} type="date" className={cx(inputCls, 'w-40')} value={to} onChange={(e) => setTo(e.target.value)} />}</Field>
         <Button onClick={onRun} disabled={ship?.busy || !from || !to || from > to}><Play size={14} /> {ship?.busy ? 'Reading from SAP…' : 'Show shipments'}</Button>
@@ -264,7 +293,7 @@ function Breakup({ lane, setLane, route, setRoute, from, setFrom, to, setTo, shi
           {ship.cut && <p role="status" className="rounded-xl border border-warn/30 bg-warn/5 px-3 py-2 text-sm text-warn">Only the newest {MAX_SHIPMENT_ROWS.toLocaleString()} shipments were read; narrow the lane, route or dates.</p>}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Shipment lines" value={int(rows.length)} sub={`${ship.asked} · ${(ship.ms / 1000).toFixed(1)} s in SAP`} />
-            <Stat label="Cartons" value={int(tot.c)} /><Stat label="Freight (INR)" value={money(tot.f)} /><Stat label="Rate / carton (INR)" value={rate(tot.c > 0 && tot.f > 0 ? tot.f / tot.c : null)} />
+            <Stat label="Cartons" value={ctn(tot.c)} /><Stat label="Freight (INR)" value={money(tot.f)} /><Stat label="Rate / carton (INR)" value={rate(tot.c > 0 && tot.f > 0 ? tot.f / tot.c : null)} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input aria-label="Search shipments" className={cx(inputCls, 'w-72')} placeholder="Search shipment, delivery, route or plant…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -279,7 +308,7 @@ function Breakup({ lane, setLane, route, setRoute, from, setFrom, to, setTo, shi
                     <tr key={`${r.shipment}|${r.delivery}|${r.from}|${r.to}`} className="border-t border-line/60 hover:bg-sunken/40">
                       <td className={cx(td, 'font-mono font-semibold')}>{r.shipment}</td><td className={cx(td, 'font-mono')}>{r.delivery}</td><td className={td}>{r.date}</td><td className={td}>{LANE_TYPES.find((l) => l.id === r.lane)?.short ?? 'Other'}</td>
                       <td className={td} title={r.routeText}><span className="font-mono">{r.route}</span> <span className="text-muted">{r.routeText}</span></td><td className={cx(td, 'font-mono')}>{r.from}</td><td className={cx(td, 'font-mono')}>{r.to}</td><td className={td}>{r.truck || '—'}</td>
-                      <td className={tdN}>{int(r.items)}</td><td className={cx(tdN, 'font-semibold')}>{int(r.cartons)}</td><td className={tdN}>{r.freight ? money(r.freight) : <span className="text-faint" title="No freight cost posted for this delivery">—</span>}</td><td className={tdN}>{rate(r.cartons > 0 && r.freight > 0 ? r.freight / r.cartons : null)}</td>
+                      <td className={tdN}>{int(r.items)}</td><td className={cx(tdN, 'font-semibold')}>{ctn(r.cartons)}</td><td className={tdN}>{r.freight ? money(r.freight) : <span className="text-faint" title="No freight cost posted for this delivery">—</span>}</td><td className={tdN}>{rate(r.cartons > 0 && r.freight > 0 ? r.freight / r.cartons : null)}</td>
                     </tr>
                   ))}
                   {!rows.length && <tr><td colSpan={12} className="px-3 py-6 text-center text-muted">No shipment for this selection.</td></tr>}
