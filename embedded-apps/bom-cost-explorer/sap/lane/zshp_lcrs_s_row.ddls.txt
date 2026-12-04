@@ -1,0 +1,17 @@
+@EndUserText.label : 'Costing Cockpit: lane and CRS freight row'
+@AbapCatalog.enhancementCategory : #NOT_EXTENSIBLE
+define type zshp_lcrs_s_row {
+  ship_month : abap.char(6);
+  lane_type  : abap.char(6);
+  route      : routr;
+  route_text : routbez;
+  from_plant : werks_d;
+  to_plant   : werks_d;
+  crs        : abap.char(30);
+  crs_text   : abap.char(50);
+  waers      : waers;
+  shipments  : abap.dec(11,0);
+  deliveries : abap.dec(11,0);
+  cartons    : abap.dec(17,0);
+  freight    : abap.dec(17,2);
+}

@@ -1,18 +1,65 @@
 import { describe, expect, it } from 'vitest';
-import { laneFilter, laneTotals, sumLanes, type LaneDay } from '@/lib/lane/lane';
+import { crsRows, fyMonths, fyStartYear, laneCrsFilter, laneTotals, monthEnd, routeRows, shipmentFilter, simulate, DEFAULT_DRIVERS, type LaneCrs } from '@/lib/lane/lane';
 
-const d = (Route: string, Cartons: string, Freight: string, Shipments = '1'): LaneDay => ({ Route, ShipDate: null, RouteText: `${Route} text`, Waers: 'INR', Shipments, Deliveries: '1', Cartons, Freight });
-describe('lane wise shipments', () => {
-  it('builds the date filter and checks the range', () => {
-    expect(laneFilter('2026-11-01', '2026-11-30')).toBe("ShipDate ge datetime'2026-11-01T00:00:00' and ShipDate le datetime'2026-11-30T00:00:00'");
-    expect(laneFilter('2026-11-01', '2026-11-30', ['zamjpr'])).toContain("Route eq 'ZAMJPR'");
-    expect(() => laneFilter('2026-12-01', '2026-11-30')).toThrow();
+const r = (lane: string, crs: string, cartons: number, freight: number, route = 'R1', month = '202604', from = 'UN01', to = 'DP44'): LaneCrs =>
+  ({ month, lane, route, routeText: `${route} name`, from, to, crs, crsText: `${crs} text`, shipments: 1, deliveries: 1, cartons, freight });
+const data = [r('MFG2MG', 'A', 1000, 5000), r('MFG2MG', 'B', 500, 0), r('MG2DEP', 'A', 800, 8000, 'R2', '202604', 'DP44', 'DP12'), r('MG2DEP', 'A', 200, 2000, 'R3', '202605', 'DP44', 'DP15'), r('OTHER', 'A', 300, 900)];
+
+describe('financial year and filters', () => {
+  it('April to March', () => {
+    expect(fyStartYear('2026-12-04')).toBe(2026); expect(fyStartYear('2027-02-01')).toBe(2026); expect(fyStartYear('2026-04-01')).toBe(2026);
+    expect(fyMonths(2026)[0]).toBe('202604'); expect(fyMonths(2026)[11]).toBe('202703'); expect(monthEnd('202602')).toBe('2026-02-28');
   });
-  it('totals each lane over its days, most cartons first, freight per carton', () => {
-    const rows = sumLanes([d('A', '100', '500'), d('B', '300', '0'), d('A', '100', '300', '2')]);
-    expect(rows.map((r) => r.route)).toEqual(['B', 'A']);
-    expect(rows[1]).toMatchObject({ cartons: 200, freight: 800, shipments: 3, days: 2, perCarton: 4 });
-    expect(rows[0].perCarton).toBeNull();
-    expect(laneTotals(rows)).toMatchObject({ lanes: 2, cartons: 500, freight: 800 });
+  it('checks the ranges', () => {
+    expect(laneCrsFilter('202604', '202612')).toBe("ShipMonth ge '202604' and ShipMonth le '202612'");
+    expect(() => laneCrsFilter('202612', '202604')).toThrow();
+    expect(shipmentFilter('2026-04-01', '2026-04-30', 'MG2DEP', 'zamjpr')).toBe("ShipDate ge datetime'2026-04-01T00:00:00' and ShipDate le datetime'2026-04-30T00:00:00' and LaneType eq 'MG2DEP' and Route eq 'ZAMJPR'");
+    expect(() => shipmentFilter('2026-04-01', '2026-04-30', '', 'a;b')).toThrow();
+  });
+});
+
+describe('analysis', () => {
+  it('lane totals and overall (OTHER counted in overall only)', () => {
+    const t = laneTotals(data);
+    expect(t.lanes.MFG2MG).toMatchObject({ cartons: 1500, freight: 5000 });
+    expect(t.lanes.MG2DEP).toMatchObject({ cartons: 1000, freight: 10000, rate: 10 });
+    expect(t.overall.cartons).toBe(2800);
+    expect(t.other.cartons).toBe(300);
+  });
+  it('routes of a lane with their share', () => {
+    const rows = routeRows(data, 'MG2DEP');
+    expect(rows.map((x) => x.route)).toEqual(['R2', 'R3']);
+    expect(rows[0].share).toBeCloseTo(0.8);
+  });
+  it('CRS ratios against the lane and the overall quantity', () => {
+    const c = crsRows(data);
+    const a = c.find((x) => x.crs === 'A')!;
+    expect(a.mfgShare).toBeCloseTo(1000 / 1500);
+    expect(a.depToMfg).toBeCloseTo(1);
+    expect(a.mfgOfOverall).toBeCloseTo(1000 / 2300);
+    expect(c.find((x) => x.crs === 'B')!.depToMfg).toBe(0);
+  });
+});
+
+describe('budget simulation', () => {
+  const cr = crsRows(data);
+  const lanes = laneTotals(data).lanes;
+  it('with no drivers it reproduces this year (a CRS without freight takes the lane average rate)', () => {
+    const s = simulate(cr, lanes, DEFAULT_DRIVERS);
+    expect(s.mfg.qty).toBe(1500); expect(s.dep.qty).toBe(1000); expect(s.dep.freight).toBeCloseTo(10000); expect(s.mfg.freight).toBeCloseTo(5000 + 500 * (5000 / 1500)); // CRS B has no posted freight: it takes the lane's average rate
+  });
+  it('growth and rate change', () => {
+    const s = simulate(cr, lanes, { ...DEFAULT_DRIVERS, growthPct: 10, ratePct: { MFG2MG: 0, MG2DEP: 5 } });
+    expect(s.mfg.qty).toBeCloseTo(1650); expect(s.dep.qty).toBeCloseTo(1100); expect(s.dep.freight).toBeCloseTo(1100 * 10 * 1.05);
+  });
+  it('an entered CRS quantity drives lane 2 through this year\'s ratio; a CRS without a rate takes the lane average', () => {
+    const s = simulate(cr, lanes, DEFAULT_DRIVERS, { qty: { A: 2000, B: 100 } });
+    const a = s.rows.find((x) => x.crs === 'A')!; const b = s.rows.find((x) => x.crs === 'B')!;
+    expect(a.mfg.qty).toBe(2000); expect(a.dep.qty).toBeCloseTo(2000); expect(a.mfg.rate).toBeCloseTo(5);
+    expect(b.mfg.rate).toBeCloseTo(lanes.MFG2MG.rate!); expect(b.mfg.rateFromLane).toBe(true);
+  });
+  it('an entered rate wins; annualise multiplies the base', () => {
+    const s = simulate(cr, lanes, { ...DEFAULT_DRIVERS, annualise: 2 }, { rate: { 'A|MG2DEP': 20 } });
+    expect(s.rows.find((x) => x.crs === 'A')!.dep.rate).toBe(20); expect(s.mfg.qty).toBe(3000);
   });
 });

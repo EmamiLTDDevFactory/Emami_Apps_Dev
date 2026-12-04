@@ -1,0 +1,21 @@
+# Budget > Lane wise shipments (logistics budget)
+
+Lanes (mother godowns and their depots from table ZMGD_DEPOT, WERKS = depot, M_WERKS = mother godown):
+- `MFG2MG` manufacturing unit (any plant that is not a mother godown) to a mother godown
+- `MG2DEP` mother godown to a selling depot
+- `OTHER` everything else (shown as "Other movements", counted in the overall quantity)
+
+CDS (package ZEMAMI), read in this order:
+`ZI_SHP_DTL_BASE` (ZMMSHIPMNTDTL items, as the report ZMM_SHIPMENT_DTL_TRUCK_DTL; UMREZ = cartons, widened to dec 15) ->
+`ZI_SHP_FRT_DLV` (freight per delivery: VFKN-NETWR by VFKN-REBEL, currency VFKP-WAERS; VFKN-VBELN is empty) ->
+`ZI_SHP_DLV_CTN` (cartons and freight per shipment + delivery; shipment date is a grouping column so a date filter is applied before grouping) ->
+`ZI_SHP_ITM` (item rows: lane type, CRS = MARA-ZSKUGRCODECRS, freight shared over the delivery's items by cartons; helper views `ZI_MG_PLANT`, `ZI_MG_DEPOT`) ->
+`ZC_SHP_LNCRS` (month x lane x route x plants x CRS) and `ZC_SHP_BRK` (shipment + delivery breakup).
+`ZI_SHP_COST_ITEM` / `ZI_SHP_COST_DLV` / `ZI_SHP_DLV` / `ZC_SHP_LANE` (+ `LaneSet`) are the first version (via ZVTTKJOIN), no longer used by the screen.
+
+OData ZMM_BOM_COST_SRV (ZCL_ZMM_BOM_COST_MPC_EXT `lcrs_define` / `shpbrk_define`, DPC_EXT branch in `lcrs_dpc.abap`; model stamp 20261204120000):
+- `LaneCrsSet` key ShipMonth, LaneType, Route, FromPlant, ToPlant, Crs; filter ShipMonth ge / le (YYYYMM, required), LaneType, Route, FromPlant, ToPlant, Crs. Structure ZSHP_LCRS_S_ROW.
+- `LaneShpSet` key Shipment, Delivery, FromPlant, ToPlant; filter ShipDate ge / le (required), LaneType, Route, FromPlant, ToPlant, Shipment; newest first, at most 20000 rows. Structure ZSHP_BRK_S_ROW.
+
+Transports on EDS: EDSK9B0EUY (first version, released) and EDSK9B0EVV (the objects above + class changes; Basis to release and import into NGQ, then NWP).
+Freight of a delivery without freight cost shows 0; the budget then uses the lane's average carton rate for that CRS (marked on screen).

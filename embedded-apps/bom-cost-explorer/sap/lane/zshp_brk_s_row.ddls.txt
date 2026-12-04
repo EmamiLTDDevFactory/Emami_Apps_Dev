@@ -1,0 +1,17 @@
+@EndUserText.label : 'Costing Cockpit: shipment breakup row'
+@AbapCatalog.enhancementCategory : #NOT_EXTENSIBLE
+define type zshp_brk_s_row {
+  shipment   : tknum;
+  delivery   : vbeln_vl;
+  ship_date  : dats;
+  lane_type  : abap.char(6);
+  route      : routr;
+  route_text : routbez;
+  from_plant : werks_d;
+  to_plant   : werks_d;
+  truck_type : abap.char(10);
+  waers      : waers;
+  items      : abap.dec(11,0);
+  cartons    : abap.dec(17,0);
+  freight    : abap.dec(17,2);
+}

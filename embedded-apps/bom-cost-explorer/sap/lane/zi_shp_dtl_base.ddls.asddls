@@ -9,6 +9,7 @@ define view ZI_SHP_DTL_BASE
   key s.tknum                                   as shipment,
   key s.vbeln                                   as delivery,
   key s.posnr                                   as item,
+      s.matnr                                   as material,
       s.shpmnt_date                             as shipment_date,
       s.vttk_route                              as route,
       s.bezei                                   as route_text,
