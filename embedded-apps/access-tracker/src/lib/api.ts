@@ -132,14 +132,11 @@ export interface UserActivity {
  * /admin/user/:email/activity route; an older backend answers 404. */
 export const getUserActivity = (email: string) => get<UserActivity>(`/admin/user/${encodeURIComponent(email)}/activity`, 'activity');
 
-export interface DepartmentUsage {
-  department: string;
-  totalUsers: number;
-  /** Users in the department who opened at least one app. */
-  activeUsers: number;
+/** One user's opens of one app on one day (IST); the Department usage view filters and groups these. */
+export interface UserAppUsage {
+  d: string;
+  email: string;
+  appId: string;
   opens: number;
-  lastOpened: string | null;
-  apps: { appId: string; opens: number; users: number }[];
-  users: { email: string; name: string | null; opens: number }[];
 }
-export const getDepartmentUsage = () => get<DepartmentUsage[]>('/admin/departments', 'departments');
+export const getModuleUsage = () => get<UserAppUsage[]>('/admin/departments', 'usage');

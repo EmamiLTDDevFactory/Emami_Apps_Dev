@@ -37,7 +37,7 @@ const NAV: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'access', label: 'Who has access', hint: 'Users, levels and app roles', icon: Users },
   { id: 'changes', label: 'Change log', hint: 'Every grant and revoke', icon: History },
   { id: 'activity', label: 'Sign-in activity', hint: 'Last login, sessions, app use', icon: ActivityIcon },
-  { id: 'departments', label: 'Department usage', hint: 'Which departments use which apps', icon: Building2 },
+  { id: 'departments', label: 'Department usage', hint: 'Usage by module tile', icon: Building2 },
 ];
 
 type State = { kind: 'checking' } | { kind: 'nohub' } | { kind: 'loading' } | { kind: 'denied'; message: string } | { kind: 'error'; message: string } | { kind: 'ready'; data: Data };
@@ -172,7 +172,7 @@ export default function App() {
             {view === 'overview' && <Overview data={data} onGo={go} onPerson={setPerson} onApp={setAppDetail} />}
             {view === 'access' && <AccessView key={intent.n} intent={intent.v} data={data} onPerson={setPerson} />}
             {view === 'changes' && <ChangeLog data={data} onPerson={setPerson} />}
-            {view === 'departments' && <DepartmentView onPerson={setPerson} onApp={setAppDetail} />}
+            {view === 'departments' && <DepartmentView data={data} onPerson={setPerson} onApp={setAppDetail} />}
             {view === 'activity' && <ActivityView key={intent.n} intent={intent.v} data={data} onPerson={setPerson} onApp={setAppDetail} />}
           </div>
         </main>
