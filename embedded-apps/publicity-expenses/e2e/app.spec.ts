@@ -58,17 +58,28 @@ test('VAPT: the pages call no third party (font bundled), and the production bui
   expect(violations).toEqual([]);
 });
 
+test('defaults: year to date up to the previous period (n-1) and the MIS report down to Ranges', async ({ page }) => {
+  await signIn(page);
+  await page.goto(`${BASE}?v=report`);
+  await expect(page.getByText('Mock data').first()).toBeVisible({ timeout: 60_000 });
+  // Same rule as defaultSelection() (IST): April -> previous fiscal year P01..P12, else P01..P(n-1).
+  const ist = new Date(Date.now() + 330 * 60_000); const m = ist.getUTCMonth() + 1; const y = ist.getUTCFullYear();
+  const fy = m >= 4 ? y : y - 1; const period = m >= 4 ? m - 3 : m + 9;
+  const want = period === 1 ? { fy: fy - 1, pp: '1-12' } : { fy, pp: period - 1 === 1 ? '1' : `1-${period - 1}` };
+  await expect.poll(() => new URL(page.url()).searchParams.get('pp')).toBe(want.pp);
+  expect(new URL(page.url()).searchParams.get('fy')).toBe(String(want.fy));
+  await expect(page.getByRole('tab', { name: 'Ranges' })).toHaveAttribute('aria-selected', 'true');
+});
+
 test('MIS report: G/L columns open, a figure drills down and the drill-down adds up to it', async ({ page }, info) => {
   // Every G/L column at once (~40k cells) paints in ~2 s in the page, but Playwright's own checks on that DOM take minutes
   // on a busy PC, so the test opens the G/L columns of one header group (same code path) and "All" only on desktop.
   test.setTimeout(240_000);
   await signIn(page);
   await open(page, 'report', info.project.name === 'mobile-360', 'report-start');
-  if (info.project.name === 'mobile-360') {
-    // Phones open on the compact layout at range level: switch to the MIS layout with every row.
-    await page.getByRole('tab', { name: 'MIS layout' }).click();
-    await page.getByRole('tab', { name: 'All rows' }).click();
-  }
+  // The report opens at range level (phones also on the compact layout): switch to the MIS layout with every row.
+  if (info.project.name === 'mobile-360') await page.getByRole('tab', { name: 'MIS layout' }).click();
+  await page.getByRole('tab', { name: 'All rows' }).click();
   const grid = page.getByTestId('mis-grid');
   const cols = () => grid.locator('thead tr').nth(1).locator('th').count();
   const before = await cols();

@@ -4,7 +4,7 @@ import { ArrowLeft, BarChart3, Building2, Calendar, Gauge, LayoutDashboard, Mega
 import { api, ApiError } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
 import { AppContext, type Ctx, type View } from '@/lib/context';
-import { amt, compactPeriods, currentPeriod, fmtDateTime, isYtd, parsePeriodList, range, selLabel, type Unit } from '@/lib/format';
+import { amt, compactPeriods, defaultSelection, fmtDateTime, isYtd, parsePeriodList, range, selLabel, type Unit } from '@/lib/format';
 import { getHubEmail, hasHubSession, nameFromEmail } from '@/lib/hub';
 import { applyFilters } from '@/lib/model';
 import type { AppConfig, Filters, Me, Meta, SummaryRow } from '@/lib/types';
@@ -39,7 +39,7 @@ const VIEWS = new Set<View>(NAV.map((n) => n.id));
 const DEFAULT_COMPANIES = ['1000', 'EM01'];
 const LIST_KEYS = ['site', 'groups', 'categories', 'brands', 'gls'] as const;
 function readUrl(): { view: View; filters: Filters; unit: Unit } {
-  const cur = currentPeriod();
+  const def = defaultSelection(); // YTD up to the previous period (n-1)
   const q = typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const view = (q.get('v') as View) || 'overview';
   const unit = q.get('u') as Unit;
@@ -48,13 +48,14 @@ function readUrl(): { view: View; filters: Filters; unit: Unit } {
   let periods = parsePeriodList(q.get('pp') || '');
   const old = Number(q.get('p'));
   if (!periods.length && Number.isInteger(old) && old >= 1 && old <= 12) periods = range(1, old);
-  if (!periods.length) periods = [cur.period];
+  const fyQ = /^20\d\d$/.test(q.get('fy') || '') ? (q.get('fy') as string) : '';
+  if (!periods.length) periods = !fyQ || fyQ === def.fy ? def.periods : range(1, 12);
   const cc = (q.get('cc') || '').toUpperCase();
   return {
     view: VIEWS.has(view) ? view : 'overview',
     unit: unit === 'crore' || unit === 'inr' ? unit : 'lakh',
     filters: {
-      fy: /^20\d\d$/.test(q.get('fy') || '') ? (q.get('fy') as string) : cur.fy,
+      fy: fyQ || def.fy,
       periods,
       companies: cc === 'ALL' ? [] : cc ? cc.split(/[|,]/).filter((c) => /^[A-Z0-9]{4}$/.test(c)) : DEFAULT_COMPANIES,
       site: list('site'), groups: list('groups'), categories: list('categories'), brands: list('brands'), gls: list('gl'),

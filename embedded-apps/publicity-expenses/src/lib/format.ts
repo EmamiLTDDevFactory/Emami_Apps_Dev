@@ -76,6 +76,16 @@ export function currentPeriod(now = new Date()): { fy: string; period: number } 
   return { fy: String(m >= 4 ? y : y - 1), period: m >= 4 ? m - 3 : m + 9 };
 }
 
+/**
+ * Default selection: year to date up to the previous period (n-1), the last closed month. In April (P01) that is the
+ * whole previous fiscal year (P01..P12).
+ */
+export function defaultSelection(now = new Date()): { fy: string; periods: number[] } {
+  const cur = currentPeriod(now);
+  if (cur.period === 1) return { fy: String(Number(cur.fy) - 1), periods: range(1, 12) };
+  return { fy: cur.fy, periods: range(1, cur.period - 1) };
+}
+
 // ---------------------------------------------------------------- period selections (any set of periods of one fiscal year)
 
 export const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);

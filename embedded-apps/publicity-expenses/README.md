@@ -54,7 +54,8 @@ Fiscal year and unit (₹ lakh default, crore, rupees) pick one value; every oth
 
 - **Periods** (`pp=1-8`, `pp=4-6,9`): tick any periods of the fiscal year, or a quick pick (this period, YTD, last
   closed, Q1-Q4, full year). Figures are the picked periods **added up**, against the same periods of the previous year;
-  P01..Pn is the MIS YTD. The app opens on the **current period only** (one SAP read). SAP is read as few times as
+  P01..Pn is the MIS YTD. The app opens on **YTD up to the previous period** (P01..Pn-1, the last closed month; in
+  April the whole previous fiscal year; one SAP read). SAP is read as few times as
   possible (`backend/publicityExpenses/selection.js`): a run P01..Pn is one read (YTD n), a run Pa..Pb is YTD b - YTD a-1,
   a single period is that period's amount - so a YTD always equals SAP's own YTD. Since the SAP change of 2026-11-26 the
   views also carry each period alone (`CYP01Amount`..`CYP12Amount`, `PYP01Amount`..`PYP12Amount`): then **one read of
@@ -63,7 +64,7 @@ Fiscal year and unit (₹ lakh default, crore, rupees) pick one value; every oth
   above without them (`PUBEXP_SAP_MONTHS=off` forces the fall-back; `/health` shows `monthFields`). Budget "YTD" = the budget of the
   picked months; projections = average of the picked periods x 12. Exclusion rules in force for the latest picked
   period apply. Links from before (`p=7`) still open as YTD up to P07.
-- **Company codes** (`cc=1000|EM01`, `cc=all`): default **1000 + EM01** (with the current fiscal year and the current period). SAP is read once per period for all companies and
+- **Company codes** (`cc=1000|EM01`, `cc=all`): default **1000 + EM01** (with YTD up to the previous period). SAP is read once per period for all companies and
   filtered on the server, so switching companies does not read SAP again; the list offers every company with data.
 - Site, report header, category, brand family, **G/L account** (new; budget-only lines have no G/L, so a G/L filter
   leaves them out).
@@ -134,6 +135,7 @@ All inside this app's router; the shared `server.js` is not changed. Limits are 
   from the run-rate, phased straight-line. `PUBEXP_BUDGET_SOURCE=sap` switches to the CDS values; nothing changes in the app.
 - **A&P as % of net sales**: not shown (expenses only for now).
 - Fiscal year April–March: FY 2026 = FY'27, period 7 = Oct'26.
+- The MIS report opens with rows down to **Ranges** (MIS layout columns); Brands / All rows are one tap away.
 - **Product grouping lives in SAP** (AMDP `ZCL_ATLBTL_EXPENSE_AMDP`, spec folder `07_CHANGE_2026-11-26_STEPS.md`); the
   app shows `ProductGroup` / `ReportingKey` / `MappingRule` as SAP sends them. Change E (2026-12-02): MKTG_ (R06: 1000,
   EH*, type H) and PROV-MKTG_ (R07: 1000, EMUM, type H) cost centres are "Misc - HO non Brand" (`NB-HO`) instead of a
