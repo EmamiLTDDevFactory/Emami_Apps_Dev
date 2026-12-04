@@ -33,3 +33,7 @@ Lane types now also `MFG2MFG` (UN.. / 3P.. to UN.. / 3P..) and `DEP2DEP` (both p
 NWP's ZMGD_DEPOT lists a manufacturing unit (UN13) as supplying plant of depots, which made UN13 -> DP44 count as Mother godown -> Depot.
 `ZI_MG_PLANT` now leaves out UN.. / 3P.. plants (a mother godown is never a manufacturing unit). `ZI_SHP_ITM`: MG2DEP = from a mother godown to a depot that is not a mother godown (ZMGD_DEPOT-WERKS or any DP..);
 MFG2MG = from UN.. / 3P.. to a mother godown; MFG2MFG; DEP2DEP = depot (ZMGD_DEPOT-WERKS or DP.. that is not a mother godown) to depot.
+
+## 04.12.2026 (4): faster LaneCrsSet (transport EDSK9B0EWQ)
+
+`ZC_SHP_LNCRS` has the shipment date as a grouping column and the DPC turns the ShipMonth range into a date range, so SAP applies the dates before grouping (a filter on the derived month alone cannot be used). The app reads one month per request, four at a time, and filters LaneType in SAP when not every lane is ticked.

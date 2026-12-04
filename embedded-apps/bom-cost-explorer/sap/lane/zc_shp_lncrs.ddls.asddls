@@ -2,11 +2,12 @@
 @AbapCatalog.compiler.compareFilter: true
 @AccessControl.authorizationCheck: #NOT_REQUIRED
 @EndUserText.label: 'Cartons and freight by month, lane type, route and CRS'
-/* Budget > Lane wise shipments: one row per month, lane type, route (with its from / to plants) and CRS. Used by OData ZMM_BOM_COST_SRV LaneCrsSet. */
+/* Budget > Lane wise shipments: one row per month, lane type, route (with its from / to plants) and CRS. Used by OData ZMM_BOM_COST_SRV LaneCrsSet. The shipment date is a grouping column on purpose (04.12.2026): a date range asked of the view is then applied before the grouping; the OData class sums the days back to months. */
 define view ZC_SHP_LNCRS
   as select from ZI_SHP_ITM as t
 {
   key t.ship_month                       as ship_month,
+  key t.shipment_date                    as shipment_date,
   key t.lane_type                        as lane_type,
   key t.route                            as route,
   key t.from_plant                       as from_plant,
@@ -26,4 +27,4 @@ define view ZC_SHP_LNCRS
       @Semantics.amount.currencyCode: 'currency'
       sum( t.freight )                   as freight
 }
-group by t.ship_month, t.lane_type, t.route, t.from_plant, t.to_plant, t.crs, t.currency
+group by t.ship_month, t.shipment_date, t.lane_type, t.route, t.from_plant, t.to_plant, t.crs, t.currency

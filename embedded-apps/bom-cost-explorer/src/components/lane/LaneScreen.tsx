@@ -10,8 +10,8 @@ import PlanFrame from '../plan/PlanFrame';
 import { Button, Card, Empty, Field, Segmented, Stat, cx, inputCls } from '../ui';
 import { exportTable, type XCol } from '@/lib/client/export';
 import {
-  DEFAULT_DRIVERS, LANE_TYPES, MAX_SHIPMENT_ROWS, crsRows, fetchLaneCrs, fetchShipments, fyLabel, fyMonths, fyStartYear, laneTotals, monthEnd, monthStart, monthsWithData,
-  ALL_LANES, EXTRA_LANES, freightPerKm, laneTotal, routeRows, simulate, type CrsRow, type Drivers, type LaneCrs, type LaneKey, type LaneType, type Overrides, type ShipmentRow, type SimLane, type Totals,
+  DEFAULT_DRIVERS, LANE_TYPES, MAX_SHIPMENT_ROWS, crsRows, ALL_LANE_IDS, SELECTABLE_LANES, clearLaneCache, fetchLaneCrs, fetchShipments, fyLabel, fyMonths, fyStartYear, laneTotals, monthEnd, monthStart, monthsWithData,
+  ALL_LANES, EXTRA_LANES, freightPerKm, laneTotal, routeRows, simulate, type CrsRow, type Drivers, type LaneCrs, type LaneKey, type LaneSel, type LaneType, type Overrides, type ShipmentRow, type SimLane, type Totals,
 } from '@/lib/lane/lane';
 import { toDay } from '@/lib/wac/dates';
 import { kmOf, useDistances } from '@/lib/lane/useDistances';
@@ -34,7 +34,7 @@ const fromInput = (v: string) => v.replace('-', '');
 const laneLabel = (id: string) => ALL_LANES.find((l) => l.id === id)?.label ?? id;
 
 type Tab = 'analysis' | 'between' | 'breakup' | 'budget';
-interface Run { rows: LaneCrs[]; ms: number; range: string; from: string; to: string }
+interface Run { rows: LaneCrs[]; ms: number; range: string; from: string; to: string; lanes: LaneSel[]; cached: number }
 
 function More({ shown, total, onMore }: { shown: number; total: number; onMore: (n: number) => void }) {
   if (total <= shown) return null;
@@ -57,7 +57,8 @@ export default function LaneScreen() {
   const [toM, setToM] = useState(`${today.slice(0, 4)}${today.slice(5, 7)}`);
   const [tab, setTab] = useState<Tab>('analysis');
   const [run, setRun] = useState<Run | null>(null);
-  const [state, setState] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' });
+  const [state, setState] = useState<{ busy: boolean; error: string; progress?: string }>({ busy: false, error: '' });
+  const [lanesSel, setLanesSel] = useState<LaneSel[]>(ALL_LANE_IDS);
   const ctl = useRef<AbortController | null>(null);
   // breakup tab
   const [bLane, setBLane] = useState<LaneKey | ''>('');
@@ -77,12 +78,12 @@ export default function LaneScreen() {
   const execute = async () => {
     ctl.current?.abort();
     const ac = new AbortController(); ctl.current = ac;
-    setState({ busy: true, error: '' });
+    setState({ busy: true, error: '', progress: '' });
     try {
-      const r = await fetchLaneCrs(fromM, toM, ac.signal);
+      const r = await fetchLaneCrs(fromM, toM, lanesSel, ac.signal, (d, n) => !ac.signal.aborted && setState({ busy: true, error: '', progress: `${d} of ${n} months` }));
       if (ac.signal.aborted) return;
       const range = `${monthInput(fromM)} to ${monthInput(toM)}`;
-      setRun({ rows: r.rows, ms: r.ms, range, from: fromM, to: toM });
+      setRun({ rows: r.rows, ms: r.ms, range, from: fromM, to: toM, lanes: lanesSel, cached: r.cached });
       setBFrom(monthStart(fromM)); setBTo(monthEnd(toM));
       setShip(null);
       setState({ busy: false, error: '' });
@@ -122,14 +123,26 @@ export default function LaneScreen() {
           </select>)}</Field>
         <Field label="From month">{(id) => <input id={id} type="month" className={cx(inputCls, 'w-40')} value={monthInput(fromM)} max={monthInput(toM)} onChange={(e) => e.target.value && setFromM(fromInput(e.target.value))} />}</Field>
         <Field label="To month">{(id) => <input id={id} type="month" className={cx(inputCls, 'w-40')} value={monthInput(toM)} min={monthInput(fromM)} onChange={(e) => e.target.value && setToM(fromInput(e.target.value))} />}</Field>
-        <Button onClick={execute} disabled={state.busy || fromM > toM}><Play size={14} /> {state.busy ? 'Reading from SAP…' : 'Execute'}</Button>
-        <span className="pb-2 text-xs text-faint">One summarised read (month x lane x route x CRS); the shipments are read only when you open the breakup.</span>
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 text-xs font-medium text-muted">Lanes</legend>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {SELECTABLE_LANES.map((l) => (
+              <label key={l.id} className="flex items-center gap-1.5 text-xs">
+                <input type="checkbox" checked={lanesSel.includes(l.id)} onChange={(e) => setLanesSel((cur) => (e.target.checked ? ALL_LANE_IDS.filter((x) => x === l.id || cur.includes(x)) : cur.filter((x) => x !== l.id)))} /> {l.label}
+              </label>
+            ))}
+            <button type="button" className="text-xs text-accent underline" onClick={() => setLanesSel(lanesSel.length === ALL_LANE_IDS.length ? [] : ALL_LANE_IDS)}>{lanesSel.length === ALL_LANE_IDS.length ? 'Clear' : 'All lanes'}</button>
+          </div>
+        </fieldset>
+        <Button onClick={execute} disabled={state.busy || fromM > toM || !lanesSel.length}><Play size={14} /> {state.busy ? `Reading from SAP… ${state.progress ?? ''}` : 'Execute'}</Button>
+        <span className="pb-2 text-xs text-faint">One small read per month, a few at a time (finished months are kept for 30 minutes); only the lanes ticked are read. The shipments are read when you open the breakup.</span>
       </Card>
       {state.error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-bad/40 bg-bad/5 px-3 py-2 text-sm text-bad"><AlertTriangle size={15} /> {state.error}</p>}
       {!run && !state.busy && !state.error && <Empty title="No report yet">Choose the base period and select Execute.</Empty>}
       {run && (
         <>
           <div className="w-[48rem] max-w-full"><Segmented<Tab> size="sm" label="Report" value={tab} onChange={setTab} options={[{ value: 'analysis', label: 'Lane and CRS analysis' }, { value: 'between', label: 'Unit ↔ unit, depot ↔ depot' }, { value: 'breakup', label: 'Shipment breakup' }, { value: 'budget', label: 'Budget simulation' }]} /></div>
+          {(run.lanes.length < ALL_LANE_IDS.length) && <p role="status" className="rounded-xl border border-warn/30 bg-warn/5 px-3 py-2 text-xs text-warn">Only these lanes were read: {run.lanes.map((l) => SELECTABLE_LANES.find((x) => x.id === l)?.label).join(', ')}. "Overall" means these lanes{run.lanes.includes('MFG2MG') && run.lanes.includes('MG2DEP') ? '' : '; the budget simulation needs both budget lanes (MFG unit → Mother godown and Mother godown → Selling depot)'}.</p>}
           {tab === 'analysis' && (
             <>
               <Card title="Selection" bodyClass="flex flex-wrap items-end gap-3">
