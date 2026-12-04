@@ -531,6 +531,8 @@ apiRouter.get('/me/activity', async (req, res) => {
  * Scoped through the same `scope` (active authorized users) as /admin/overview's own app_opens
  * CTE, so an app's total doesn't get inflated by opens from someone who's since been deactivated
  * or removed. */
+require('./departmentUsage').register(apiRouter, { requireAccessManager });
+
 apiRouter.get('/admin/apps', requireAccessManager, async (req, res) => {
     try {
         const { rows } = await pool.query(`
