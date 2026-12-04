@@ -16,7 +16,8 @@ import { CRS_PATH, CRS_TCODE, SETUP_PATH, SETUP_TCODE } from '@/lib/tcodes';
 import { fmtAgo } from '@/lib/format';
 import { ValueHelpDialog, ValueHelpField } from '../ValueHelp';
 import CrsLive from './CrsLive';
-import { IconArrowRight, IconBox, IconCheck, IconFile, IconGrid, IconRefresh, IconSparkle, IconTrash, IconTree, IconUpload } from '../icons';
+import SuccessModal from './SuccessModal';
+import { IconArrowRight, IconBox, IconCheck, IconClock, IconFile, IconFlow, IconGrid, IconLayers, IconRefresh, IconSparkle, IconTag, IconTrash, IconTree, IconUpload } from '../icons';
 
 type Mode = 'hierarchy' | 'crs';
 const DESC_MAX = 40;
@@ -87,6 +88,7 @@ export default function HierarchyCrs({ only }: { only?: Mode }) {
 interface CodeRowProps {
   id: string;
   label: string;
+  icon?: JSX.Element;
   tech?: string;
   code: string;
   text: string;
@@ -107,7 +109,7 @@ interface CodeRowProps {
 }
 
 /** Code with F4 help + description. An existing code fills its description; a new code asks for one. */
-function CodeRow({ id, label, tech, code, text, options, len, numeric, disabled, disabledHint, error, suggest, helpOptions, helpLoading, onHelp, onPickFull, onChange }: CodeRowProps) {
+function CodeRow({ id, label, icon, tech, code, text, options, len, numeric, disabled, disabledHint, error, suggest, helpOptions, helpLoading, onHelp, onPickFull, onChange }: CodeRowProps) {
   const [raw, setRaw] = useState(code);
   const [open, setOpen] = useState(false);
   useEffect(() => setRaw(code), [code]);
@@ -127,6 +129,7 @@ function CodeRow({ id, label, tech, code, text, options, len, numeric, disabled,
   return (
     <div className={`su-row ${disabled ? 'su-row-off' : ''} ${error ? 'field-error' : ''} field`}>
       <label htmlFor={id} className="su-label">
+        {icon && <span className="su-label-icon" aria-hidden>{icon}</span>}
         {label}
         {tech && <span className="tech">{tech}</span>}
       </label>
@@ -196,19 +199,19 @@ function CodeRow({ id, label, tech, code, text, options, len, numeric, disabled,
 }
 
 interface DescRowProps {
-  id: string; label: string; code: string; text: string; options: Opt[]; disabled?: boolean; disabledHint?: string; error?: string;
+  id: string; label: string; icon?: JSX.Element; code: string; text: string; options: Opt[]; disabled?: boolean; disabledHint?: string; error?: string;
   helpOptions: Opt[]; helpLoading?: boolean; onHelp: () => void; onPickFull: (path: string, label: string) => void;
   onChange: (code: string, text: string) => void;
 }
 
 /** Product / SKU / Variant / Scheme: the requester types the description, SAP gives the code after the final approver (an existing node can still be picked with F4) */
-function DescRow({ id, label, code, text, options, disabled, disabledHint, error, helpOptions, helpLoading, onHelp, onPickFull, onChange }: DescRowProps) {
+function DescRow({ id, label, icon, code, text, options, disabled, disabledHint, error, helpOptions, helpLoading, onHelp, onPickFull, onChange }: DescRowProps) {
   const [open, setOpen] = useState(false);
   const existing = !!code;
   void options;
   return (
     <div className={`su-row ${disabled ? 'su-row-off' : ''} ${error ? 'field-error' : ''} field`}>
-      <label htmlFor={id} className="su-label">{label}</label>
+      <label htmlFor={id} className="su-label">{icon && <span className="su-label-icon" aria-hidden>{icon}</span>}{label}</label>
       <div className="su-inputs">
         <div className="vh-input su-desc-wide">
           <input
@@ -311,6 +314,7 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
 
   const [busy, setBusy] = useState(false);
   const [liveError, setLiveError] = useState('');
+  const [success, setSuccess] = useState<{ title: string; message?: string } | null>(null);
 
   async function submitLive() {
     setLiveError(''); setBusy(true);
@@ -318,7 +322,7 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
       const f = phFieldsOf(rows.map((r) => ({ code: r.code, text: r.isNew ? r.text.trim() : r.text })));
       await phValidate(f, 'I');
       const res = await phInitiate(f);
-      notify('success', res.message || 'Product hierarchy request raised');
+      setSuccess({ title: 'Request submitted', message: res.message || 'Product hierarchy request raised' });
       setLast(`${res.transactionId.replace(/^0+/, '')} (waiting for approval)`);
       setLevels(emptyLevels()); setTried(false); phReset(); onCreated();
     } catch (e) {
@@ -336,7 +340,7 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
       filled.push(c);
       return { code: c, text: r.isNew ? r.text.trim() : r.text, isNew: r.isNew };
     }), user.name);
-    notify('success', `Product hierarchy ${rec.code} created (${rec.newLevels.length} new node${rec.newLevels.length === 1 ? '' : 's'})`);
+    setSuccess({ title: 'Product hierarchy created', message: `${rec.code} (${rec.newLevels.length} new node${rec.newLevels.length === 1 ? '' : 's'})` });
     setLast(rec.code);
     setLevels(emptyLevels());
     setTried(false);
@@ -345,18 +349,23 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
 
   const recent = mounted ? listHierarchies().slice(0, 6) : [];
 
+  const PH_ICONS = [IconGrid, IconTag, IconBox, IconLayers, IconTree, IconSparkle];
+
   return (
-    <div className="su-layout">
+    <div className="su-layout su-ph">
       <section className="card su-card" aria-labelledby="ph-form-title">
         <h3 id="ph-form-title" className="sr-only">Product hierarchy levels</h3>
         {loadErrors.length > 0 && <p className="err su-msg" role="alert">{loadErrors[0]}</p>}
         {liveError && <p className="err su-msg" role="alert" style={{ whiteSpace: 'pre-line' }}>{liveError}</p>}
         <div className="su-rows">
-          {rows.map((r, i) => (i > LAST_CODED ? (
+          {rows.map((r, i) => {
+            const RowIcon = PH_ICONS[i];
+            return i > LAST_CODED ? (
             <DescRow
               key={PH_LEVELS[i]}
               id={`ph-${i}`}
               label={PH_LEVELS[i]}
+              icon={<RowIcon size={14} />}
               code={r.code}
               text={r.text}
               options={r.enabled ? opts[i] : []}
@@ -372,6 +381,7 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
               key={PH_LEVELS[i]}
               id={`ph-${i}`}
               label={PH_LEVELS[i]}
+              icon={<RowIcon size={14} />}
               code={r.code}
               text={r.text}
               options={r.enabled ? opts[i] : []}
@@ -385,9 +395,9 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
               onPickFull={(c, t) => set(i, c, t)}
               onChange={(c, t) => set(i, c, t)}
             />
-          )))}
+          );})}
           <div className="su-row field">
-            <span className="su-label">Product hierarchy<span className="tech">PRDHA</span></span>
+            <span className="su-label"><span className="su-label-icon" aria-hidden><IconFlow size={14} /></span>Product hierarchy<span className="tech">PRDHA</span></span>
             <div className="su-inputs">
               <div className="ph-code su-ph-code" aria-live="polite" aria-label={`Product hierarchy ${codes.join('')}`}>
                 {PH_LEVELS.map((name, i) => (
@@ -408,8 +418,8 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
       </section>
 
       <aside className="su-side">
-        <div className="card su-preview">
-          <h4>Preview</h4>
+        <div className="card card-flush su-preview">
+          <h4><IconTree size={15} /> Preview</h4>
           <ol className="su-tree">
             {rows.map((r, i) => (
               <li key={PH_LEVELS[i]} className={`su-node ${r.code ? 'on' : ''} ${r.isNew ? 'new' : ''}`} style={{ ['--d' as string]: i }}>
@@ -437,23 +447,30 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
           </div>
         )}
 
-        <div className="card su-recent">
-          <h4>Recently created</h4>
-          {recent.length === 0 ? (
-            <p className="muted small">No hierarchies created yet.</p>
-          ) : (
-            <ul>
-              {recent.map((h) => (
-                <li key={h.code + h.at}>
-                  <span className="mono su-recent-code">{h.code}</span>
-                  <span className="su-recent-text">{h.texts.slice(1, 4).join(' › ')}</span>
-                  <small className="muted">{h.by} · {fmtAgo(h.at)}</small>
-                </li>
-              ))}
-            </ul>
-          )}
+        <div className="card card-flush su-recent">
+          <h4><IconClock size={15} /> Recently created</h4>
+          <div className="su-recent-body">
+            {recent.length === 0 ? (
+              <div className="su-recent-empty">
+                <span className="su-recent-empty-icon" aria-hidden><IconFile size={18} /></span>
+                <p className="muted small">No hierarchies created yet.</p>
+              </div>
+            ) : (
+              <ul>
+                {recent.map((h) => (
+                  <li key={h.code + h.at}>
+                    <span className="mono su-recent-code">{h.code}</span>
+                    <span className="su-recent-text">{h.texts.slice(1, 4).join(' › ')}</span>
+                    <small className="muted">{h.by} · {fmtAgo(h.at)}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       </aside>
+
+      {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
     </div>
   );
 }
@@ -482,6 +499,7 @@ function CrsForm({ version, mounted, onCreated }: { version: number; mounted: bo
   const [comments, setComments] = useState('');
   const [tried, setTried] = useState(false);
   const [drag, setDrag] = useState(false);
+  const [success, setSuccess] = useState<{ title: string; message?: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -534,7 +552,7 @@ function CrsForm({ version, mounted, onCreated }: { version: number; mounted: bo
       skuSize: sizeNum, unit, businessVertical: vertical, files, comments: comments.trim(), by: user.name,
     }, newCodes);
     if (typeof res === 'string') { notify('error', res); return; }
-    notify('success', `CRS grouping ${res.grouping} created`);
+    setSuccess({ title: 'CRS grouping created', message: res.grouping });
     reset();
     onCreated();
   }
@@ -682,6 +700,8 @@ function CrsForm({ version, mounted, onCreated }: { version: number; mounted: bo
           <IconArrowRight size={16} />
         </Link>
       </aside>
+
+      {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
     </div>
   );
 }

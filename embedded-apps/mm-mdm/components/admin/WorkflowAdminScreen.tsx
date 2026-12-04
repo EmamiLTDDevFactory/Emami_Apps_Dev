@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { WfCfg, WfKey, WfMeta, WfSummary, emptyKey, wfApi } from '@/lib/admin/wfApi';
 import { keyText, sameKey, visibleKeyFields } from '@/lib/admin/wfLogic';
-import { IconCopy, IconPlus, IconSearch, IconTrash } from '../icons';
+import { IconAlert, IconCopy, IconGrid, IconPlus, IconSearch, IconTrash } from '../icons';
 import { ErrorState, LoadingState } from '../ui';
 import GroupEditor, { EditorTarget } from './wf/GroupEditor';
 import LogPanel from './wf/LogPanel';
@@ -86,9 +86,9 @@ export default function WorkflowAdminScreen() {
           </div>
           <div className="wf-form-btns">
             <button type="submit" className="btn btn-sm btn-primary" disabled={!appId || busy}><IconSearch size={14} /> Search</button>
-            <button type="button" className="btn btn-sm" disabled={!appId} onClick={() => guard(() => { setTarget({ kind: 'new', appId }); setDirty(false); setTop('groups'); })}><IconPlus size={14} /> New</button>
-            <button type="button" className="btn btn-sm" disabled={!appId || !filter.genType} title="Copy all combinations of the type in the filter" onClick={() => guard(() => setCopy({ key: { ...emptyKey(appId), genType: filter.genType }, mode: 'type' }))}><IconCopy size={14} /> Copy type</button>
-            <button type="button" className={`btn btn-sm ${top === 'mass' ? 'btn-primary' : ''}`} onClick={() => setTop(top === 'mass' ? 'groups' : 'mass')}>Mass Agent Change</button>
+            <button type="button" className="btn btn-sm wf-btn-new" disabled={!appId} onClick={() => guard(() => { setTarget({ kind: 'new', appId }); setDirty(false); setTop('groups'); })}><IconPlus size={14} /> New</button>
+            <button type="button" className="btn btn-sm wf-btn-copy" disabled={!appId || !filter.genType} title="Copy all combinations of the type in the filter" onClick={() => guard(() => setCopy({ key: { ...emptyKey(appId), genType: filter.genType }, mode: 'type' }))}><IconCopy size={14} /> Copy type</button>
+            <button type="button" className={`btn btn-sm wf-btn-mass ${top === 'mass' ? 'on' : ''}`} onClick={() => setTop(top === 'mass' ? 'groups' : 'mass')}>Mass Agent Change</button>
             <span className="wf-form-sep" />
             {TOPS.filter(([id]) => id !== 'groups' && id !== 'mass').map(([id, label]) => <button key={id} type="button" className={`btn btn-sm btn-ghost ${top === id ? 'on' : ''}`} onClick={() => setTop(top === id ? 'groups' : id)}>{label}</button>)}
           </div>
@@ -99,7 +99,7 @@ export default function WorkflowAdminScreen() {
       {top === 'groups' && (
         <div className="wf-board">
           <details className="card wf-list wf-pane wf-fold" aria-label="General details" open>
-            <summary className="wf-pane-bar"><h2>General Details</h2><span className="muted">{list ? `${list.length} found` : ''}</span></summary>
+            <summary className="wf-pane-bar"><h2><span className="wf-pane-icon" aria-hidden><IconGrid size={13} /></span>General Details</h2><span className="muted">{list ? `${list.length} found` : ''}</span></summary>
             <MessageBox error={err} />
             {!appId && <div className="empty"><p>Choose an application to see its combinations.</p></div>}
             {busy && <LoadingState text="Reading the combinations from SAP…" />}
@@ -135,7 +135,12 @@ export default function WorkflowAdminScreen() {
                 onDeleted={() => { setTarget(null); setDirty(false); refresh(); }}
                 onCopy={(k) => setCopy({ key: k, mode: 'single' })} onCancelNew={() => { setTarget(null); setDirty(false); }} />
             ) : (
-              <section className="card wf-pane wf-placeholder"><div className="empty"><p>{appId ? 'Select a combination, or create a new one.' : 'Choose an application first.'}</p></div></section>
+              <section className="card wf-pane wf-placeholder">
+                <div className="empty">
+                  <span className="wf-placeholder-icon" aria-hidden><IconAlert size={16} /></span>
+                  <p>{appId ? 'Select a combination, or create a new one.' : 'Choose an application first.'}</p>
+                </div>
+              </section>
             )}
           </div>
         </div>

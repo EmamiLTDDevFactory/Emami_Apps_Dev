@@ -9,12 +9,17 @@ import { StatusCode } from '@/lib/types';
 import { STATUS, STATUS_CODES, statusOf } from '@/lib/workflowConfig';
 import { ErrorState, LoadingState, StatCards, StatusBadge, requestHref } from '@/components/ui';
 import {
-  DOMAIN_ICONS, IconAlert, IconArrowRight, IconBox, IconChart, IconCheck, IconClock, IconDraft, IconInbox, IconPlus, IconSparkle,
+  DOMAIN_ICONS, IconAlert, IconArrowRight, IconBox, IconChart, IconCheck, IconClock, IconDraft, IconInbox, IconSparkle,
 } from '@/components/icons';
 
 /** Donut colours per status (match the badges) */
 const STATUS_COLOR: Record<StatusCode, string> = {
   '00': '#94a3b8', '01': '#3157e8', '02': '#6d8cf5', '03': '#059669', '04': '#d97706', '05': '#dc2626',
+};
+
+/** Distinct accent per "coming soon" master data object on the Home screen */
+const PLANNED_COLOR: Record<string, string> = {
+  customer: 'indigo', vendor: 'orange', glaccount: 'green', costcenter: 'violet', profitcenter: 'amber', bank: 'teal',
 };
 
 export default function Overview() {
@@ -73,10 +78,6 @@ export default function Overview() {
               : waiting > 0 ? `${waiting} request${waiting > 1 ? 's are' : ' is'} waiting for you.` : 'Your queue is clear.'}
           </p>
         </div>
-        <div className="hero-actions">
-          {myItems[0] && <Link href={requestHref(myItems[0].transId)} className="btn btn-lg btn-white">Open next work item <IconArrowRight size={16} /></Link>}
-          <Link href="/master/material/new" className={`btn btn-lg ${myItems[0] ? 'btn-glass' : 'btn-white'}`}><IconPlus size={16} /> New material request</Link>
-        </div>
       </header>
 
       {sessionState === 'error' && <section className="card"><ErrorState title="Material master is not available" message={sessionError} onRetry={retrySession} /></section>}
@@ -116,7 +117,7 @@ export default function Overview() {
             {planned.map((d) => {
               const Icon = DOMAIN_ICONS[d.id] ?? IconBox;
               return (
-                <Link key={d.id} href={`/master/${d.id}`} className="tile tile-off">
+                <Link key={d.id} href={`/master/${d.id}`} className={`tile tile-off tile-c-${PLANNED_COLOR[d.id] ?? 'indigo'}`}>
                   <span className="tile-top">
                     <span className="tile-icon"><Icon size={20} /></span>
                     <span className="tile-code">{d.tcode}</span>
