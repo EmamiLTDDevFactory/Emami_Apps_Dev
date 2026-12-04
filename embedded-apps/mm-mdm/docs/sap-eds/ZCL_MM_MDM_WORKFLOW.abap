@@ -110,6 +110,8 @@ CLASS ZCL_MM_MDM_WORKFLOW IMPLEMENTATION.
         IMPORTING ev_initiator_mail_id = ms_mail-initiator_mail et_mail_id = ms_mail-mail_ids ev_is_next_lvl = lv_nxt
                   et_message = lt_msg et_agent = lt_agent ).
     ELSE.
+      "a reviewer must not pass on a request that SAP would refuse to post at the last level
+      NEW zcl_mm_mdm_poster( )->check_postable( iv_transid = iv_transid iv_app_id = iv_app_id ).
       /inowits/cl_wf=>mat_complete(
         EXPORTING iv_workitem_id = lv_wid iv_workitem_text = iv_comment
         IMPORTING ev_initiator_mail_id = ms_mail-initiator_mail et_mail_id = ms_mail-mail_ids ev_is_next_lvl = lv_nxt

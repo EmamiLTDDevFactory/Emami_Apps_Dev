@@ -50,6 +50,10 @@ export interface ExpenseClaim {
   bezei?: string;
   expenseAmt?: number;
   taxAmaount?: number;
+  // Invoice/receipt number of the claim's first CLAIMNAV line - already written to SAP at
+  // submit time, now also read back so a new claim's extracted invoice number can be checked
+  // against the employee's own existing claims before allowing submission.
+  receiptNo?: string;
   status: ClaimStatus;
   workflowHistory: WorkflowEvent[];
   currentApprover?: string;

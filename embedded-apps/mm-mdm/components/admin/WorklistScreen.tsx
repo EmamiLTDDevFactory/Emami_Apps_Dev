@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminApiError, getAdminSession } from '@/lib/admin/adminApi';
 import { UwlMeta, UwlPage, UwlQuery, uwlAll, uwlMeta, uwlMy, UwlItem } from '@/lib/admin/uwlApi';
 import { ErrorState, LoadingState } from '../ui';
-import { IconFile, IconInbox, IconRefresh, IconUsers } from '../icons';
+import { IconAlert, IconClock, IconFile, IconGrid, IconInbox, IconRefresh, IconUsers } from '../icons';
 import UwlTable, { SortKey } from './uwl/uwlTable';
 
 const PAGE = 50;
@@ -78,30 +78,30 @@ export default function WorklistScreen() {
 
   return (
     <>
-      <section className="card worklist-screen">
+      <section className="card worklist-screen wi-head">
         <div className="card-bar card-bar-end">
           <div className="wl-actions">
             {page && page.items.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportCsv(page.items)} title="Exports the rows of this page"><IconFile size={14} /> Export page (CSV)</button>}
             <button type="button" className="btn btn-ghost btn-sm" onClick={load}><IconRefresh size={14} /> Refresh</button>
           </div>
         </div>
-        <p className="muted wl-lead">Open work items of the master data workflows, read live from SAP. Read only: nothing here approves, forwards or changes a request.</p>
+        <p className="wl-lead"><span className="wl-lead-icon" aria-hidden><IconAlert size={12} /></span><span>Open work items of the master data workflows, read live from SAP. Read only: nothing here approves, forwards or changes a request.</span></p>
         <div className="status-chips" role="tablist" aria-label="View">
-          <button role="tab" aria-selected={tab === 'my'} className={`schip ${tab === 'my' ? 'on' : ''}`} onClick={() => switchTab('my')}>My work</button>
-          {isAdmin && <button role="tab" aria-selected={tab === 'all'} className={`schip ${tab === 'all' ? 'on' : ''}`} onClick={() => switchTab('all')}><IconUsers size={13} /> All users</button>}
+          <button role="tab" aria-selected={tab === 'my'} className={`schip wi-chip-my ${tab === 'my' ? 'on' : ''}`} onClick={() => switchTab('my')}>My work</button>
+          {isAdmin && <button role="tab" aria-selected={tab === 'all'} className={`schip wi-chip-all ${tab === 'all' ? 'on' : ''}`} onClick={() => switchTab('all')}><IconUsers size={13} /> All users</button>}
         </div>
       </section>
 
       <section className="card card-flush worklist-screen">
         <form className="wl-filters" onSubmit={apply}>
-          <label>App
+          <label><span className="wl-label-text"><span className="su-label-icon" aria-hidden><IconGrid size={12} /></span>App</span>
             <select value={f.app} onChange={(e) => { set('app', e.target.value); }}>
               <option value="">All apps</option>
               {(meta?.apps ?? []).map((a) => <option key={a.key} value={a.key}>{a.key} · {a.label} ({a.n})</option>)}
             </select>
           </label>
-          <label>Created from (date &amp; time)<input type="datetime-local" value={f.from} disabled={f.allDates} onChange={(e) => set('from', e.target.value)} /></label>
-          <label>Created to (date &amp; time)<input type="datetime-local" value={f.to} disabled={f.allDates} onChange={(e) => set('to', e.target.value)} /></label>
+          <label><span className="wl-label-text"><span className="su-label-icon" aria-hidden><IconClock size={12} /></span>Created from (date &amp; time)</span><input type="datetime-local" value={f.from} disabled={f.allDates} onChange={(e) => set('from', e.target.value)} /></label>
+          <label><span className="wl-label-text"><span className="su-label-icon" aria-hidden><IconClock size={12} /></span>Created to (date &amp; time)</span><input type="datetime-local" value={f.to} disabled={f.allDates} onChange={(e) => set('to', e.target.value)} /></label>
           <label className="wl-check"><input type="checkbox" checked={f.allDates} onChange={(e) => set('allDates', e.target.checked)} /> All dates</label>
           {tab === 'all' && (
             <>
@@ -127,7 +127,7 @@ export default function WorklistScreen() {
             </>
           )}
           <div className="wl-filter-actions">
-            <button type="submit" className="btn btn-sm">Apply</button>
+            <button type="submit" className="btn btn-sm btn-primary">Apply</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={reset}>Reset</button>
           </div>
         </form>

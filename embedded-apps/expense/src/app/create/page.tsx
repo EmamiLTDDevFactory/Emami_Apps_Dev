@@ -17,6 +17,7 @@ import {
   MIME_TO_EXTENSION,
 } from '../../lib/attachmentCompression';
 import { getDocumentAsync } from '../../lib/documentPicker';
+import { displayClaimNumber } from '../../utils/claim-number';
 import { Attachment, MobileMonthItem } from '../../types';
 
 const COST_CENTERS = ['CC-SA', 'CC-ENG-GLOBAL', 'CC-MARKETING-UK', 'CC-FINANCE-HQ', 'CC-IT-INFRA'];
@@ -70,9 +71,13 @@ type MonthClaimEntry = {
   dateMismatchWarning: string | null;
   // OCR-read invoice/bill number, shown read-only on the card for reference back to the document.
   invoiceNumber: string | null;
+  // Set right after upload when this card's invoice/bill number already belongs to one of this
+  // employee's own existing claims - shown immediately, same as dateMismatchWarning, instead of
+  // only being caught at Submit time.
+  duplicateInvoiceWarning: string | null;
 };
 
-const BLANK_MONTH_ENTRY: MonthClaimEntry = { attachment: null, claimAmount: '', eligibleAmount: null, eligibilityChecked: false, category: null, dateMismatchWarning: null, invoiceNumber: null };
+const BLANK_MONTH_ENTRY: MonthClaimEntry = { attachment: null, claimAmount: '', eligibleAmount: null, eligibilityChecked: false, category: null, dateMismatchWarning: null, invoiceNumber: null, duplicateInvoiceWarning: null };
 
 const blobToBase64 = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -119,6 +124,7 @@ function CreateClaimInner() {
   const dynamicExpenseTypes = expenseTypes.map((et, index) => ({
     id: et.id || `${et.name}-${index}`,
     name: et.name,
+    saknr: et.saknr,
   }));
   const [typeSearch, setTypeSearch] = useState('');
   const filteredExpenseTypes = dynamicExpenseTypes.filter((type) => type.name.toLowerCase().includes(typeSearch.toLowerCase()));
@@ -180,6 +186,14 @@ function CreateClaimInner() {
   // but no HSN was readable from the document" - the user must key it in manually at that point.
   const [documentExtractionLoading, setDocumentExtractionLoading] = useState(false);
   const [documentExtractionError, setDocumentExtractionError] = useState('');
+  // Invoice number read from the Original Expense Document (non-mobile/ADM flow) - already
+  // returned by the same extraction endpoint the mobile flow uses, just not captured here until
+  // now. Used to warn when this invoice was already used on one of this employee's own claims.
+  const [extractedInvoiceNumber, setExtractedInvoiceNumber] = useState('');
+  // Shown immediately under the Original Expense Document, right after upload - same idea as the
+  // mobile flow's per-month duplicateInvoiceWarning, just kept separate here since this flow has
+  // one document instead of one per month.
+  const [duplicateInvoiceError, setDuplicateInvoiceError] = useState('');
   // Which attachment section (if any) is currently picking/compressing a file - there was no
   // visual feedback during this step before, so a large file (especially a PDF needing heavy
   // compression) made the UI look stuck/broken for however long that silently took.
@@ -269,6 +283,8 @@ function CreateClaimInner() {
     setHsnAutoFillMissing(false);
     setDocumentExtractionLoading(false);
     setDocumentExtractionError('');
+    setExtractedInvoiceNumber('');
+    setDuplicateInvoiceError('');
     setJustification('');
     setOriginalExpenseDocument([]);
     setSupportingDocuments([]);
@@ -780,7 +796,10 @@ function CreateClaimInner() {
           }
         }
 
-        return { ...prev, [monthKey]: { ...entry, claimAmount, dateMismatchWarning, invoiceNumber: invoiceNumber || null } };
+        const dupClaimId = findDuplicateInvoiceClaim(invoiceNumber || '');
+        const duplicateInvoiceWarning = dupClaimId ? `This invoice has already been used in claim #${displayClaimNumber(dupClaimId)}.` : null;
+
+        return { ...prev, [monthKey]: { ...entry, claimAmount, dateMismatchWarning, invoiceNumber: invoiceNumber || null, duplicateInvoiceWarning } };
       });
     } catch {
       // Same as the existing single-document flow: a failed read just leaves the fields for the
@@ -821,7 +840,7 @@ function CreateClaimInner() {
   };
 
   const removeMonthAttachment = (monthKey: string) => {
-    setMonthClaims((prev) => ({ ...prev, [monthKey]: { ...getMonthEntry(monthKey), attachment: null, dateMismatchWarning: null, invoiceNumber: null } }));
+    setMonthClaims((prev) => ({ ...prev, [monthKey]: { ...getMonthEntry(monthKey), attachment: null, dateMismatchWarning: null, invoiceNumber: null, duplicateInvoiceWarning: null } }));
   };
 
   const setMonthClaimAmount = (monthKey: string, value: string) => {
@@ -854,7 +873,10 @@ function CreateClaimInner() {
         return;
       }
 
-      const { gstin, hsnSac: extractedHsn, totalAmount } = response.data || {};
+      const { gstin, hsnSac: extractedHsn, totalAmount, invoiceNumber } = response.data || {};
+      setExtractedInvoiceNumber(invoiceNumber || '');
+      const dupClaimId = findDuplicateInvoiceClaim(invoiceNumber || '');
+      setDuplicateInvoiceError(dupClaimId ? `This invoice has already been used in claim #${displayClaimNumber(dupClaimId)}.` : '');
       const normalizedExtractedGstin = (gstin || '').toString().replace(/\s+/g, '').toUpperCase();
       const isRealGstin = GSTIN_PATTERN.test(normalizedExtractedGstin);
 
@@ -945,6 +967,8 @@ function CreateClaimInner() {
 
   const handleRemoveOriginalExpenseDocument = (id: string) => {
     setOriginalExpenseDocument((prev) => prev.filter((a) => a.id !== id));
+    setExtractedInvoiceNumber('');
+    setDuplicateInvoiceError('');
     setFormError('');
   };
 
@@ -956,6 +980,17 @@ function CreateClaimInner() {
   const handleRemoveManagerApprovedAttachment = (id: string) => {
     setManagerApprovedAttachments((prev) => prev.filter((a) => a.id !== id));
     setFormError('');
+  };
+
+  // Warn-and-block when the invoice number just read off this document already belongs to one of
+  // this employee's own existing claims. Blank/unreadable invoice numbers are skipped entirely -
+  // this only ever compares two non-empty values, never blocks on "couldn't tell". Excludes the
+  // claim currently being edited/resubmitted so resubmitting your own claim doesn't flag itself.
+  const findDuplicateInvoiceClaim = (invoiceNumber: string): string | null => {
+    const needle = invoiceNumber.trim();
+    if (!needle) return null;
+    const hit = claims.find((c) => c.id !== existingClaimId && (c.receiptNo || '').trim() === needle);
+    return hit ? hit.id : null;
   };
 
   const handleSubmit = async (isDraft: boolean) => {
@@ -983,6 +1018,12 @@ function CreateClaimInner() {
       const dateMismatchMonth = pickedMonths.find((mk) => getMonthEntry(mk).dateMismatchWarning);
       if (dateMismatchMonth) {
         setFormError(getMonthEntry(dateMismatchMonth).dateMismatchWarning || 'The invoice date does not match the claimed month. Please attach the correct document.');
+        return;
+      }
+      const duplicateInvoiceMonth = pickedMonths.find((mk) => findDuplicateInvoiceClaim(getMonthEntry(mk).invoiceNumber || ''));
+      if (duplicateInvoiceMonth) {
+        const dupClaimId = findDuplicateInvoiceClaim(getMonthEntry(duplicateInvoiceMonth).invoiceNumber || '');
+        setFormError(`This invoice has already been used in claim #${displayClaimNumber(dupClaimId!)}.`);
         return;
       }
       if (needsHodChoice && hodApprovers.length >= 2 && !selectedHodApprId) {
@@ -1078,6 +1119,12 @@ function CreateClaimInner() {
 
     if (gstinChoice === 'yes' && !hsnSac.trim()) {
       setFormError("HSN Code couldn't be auto-detected from the document. Please enter it manually before submitting.");
+      return;
+    }
+
+    const duplicateInvoiceClaimId = findDuplicateInvoiceClaim(extractedInvoiceNumber);
+    if (duplicateInvoiceClaimId) {
+      setFormError(`This invoice has already been used in claim #${displayClaimNumber(duplicateInvoiceClaimId)}.`);
       return;
     }
 
@@ -1203,6 +1250,9 @@ function CreateClaimInner() {
         )}
         {documentExtractionError && (
           <p className="mt-2 text-xs font-semibold text-red">{documentExtractionError}</p>
+        )}
+        {duplicateInvoiceError && (
+          <p className="mt-2 text-xs font-semibold text-red">{duplicateInvoiceError}</p>
         )}
       </Card>
       )}
@@ -1417,6 +1467,9 @@ function CreateClaimInner() {
                     {entry!.dateMismatchWarning && (
                       <p className="mb-3 text-xs font-semibold text-red">{entry!.dateMismatchWarning}</p>
                     )}
+                    {entry!.duplicateInvoiceWarning && (
+                      <p className="mb-3 text-xs font-semibold text-red">{entry!.duplicateInvoiceWarning}</p>
+                    )}
 
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                       <Field label="Invoice Number">
@@ -1607,7 +1660,7 @@ function CreateClaimInner() {
                 onClick={() => { setExpenseType(type.name); setTypeModalVisible(false); }}
                 className="flex w-full items-center justify-between border-b border-line py-2.5 text-left text-sm text-ink last:border-b-0 hover:bg-cream"
               >
-                {type.name}
+                {type.name}{type.saknr ? ` (${type.saknr})` : ''}
                 {expenseType === type.name && <Check size={16} className="text-brand" />}
               </button>
             ))

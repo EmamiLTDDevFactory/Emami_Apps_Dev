@@ -131,3 +131,12 @@ export interface UserActivity {
 /** Sign-in times and sessions (with the apps opened in each) for one user. Needs the backend's
  * /admin/user/:email/activity route; an older backend answers 404. */
 export const getUserActivity = (email: string) => get<UserActivity>(`/admin/user/${encodeURIComponent(email)}/activity`, 'activity');
+
+/** One user's opens of one app on one day (IST); the Department usage view filters and groups these. */
+export interface UserAppUsage {
+  d: string;
+  email: string;
+  appId: string;
+  opens: number;
+}
+export const getModuleUsage = () => get<UserAppUsage[]>('/admin/departments', 'usage');

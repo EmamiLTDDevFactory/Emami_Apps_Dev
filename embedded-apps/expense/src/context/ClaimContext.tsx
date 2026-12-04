@@ -217,6 +217,7 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
   let justification = '';
   let expenseDate = '';
   let itemNo = '';
+  let receiptNo = '';
   const claimNavResults = sap.CLAIMNAV?.results || (Array.isArray(sap.CLAIMNAV) ? sap.CLAIMNAV : []);
   if (claimNavResults.length > 0) {
     const firstLine = claimNavResults[0];
@@ -230,6 +231,7 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
     justification = firstLine.Description || '';
     expenseDate = firstLine.ExpenseDate || '';
     itemNo = firstLine.ItemNo || '';
+    receiptNo = firstLine.ReceiptNo || '';
   }
 
   // Handle ClaimDate (use CreatedOn as fallback if ClaimDate is null)
@@ -293,6 +295,7 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
     // page.tsx's identical persistedExpenseAmt/persistedTaxAmount read of this same header).
     expenseAmt: parseFloat(sap.ExpenseAmt || '0') || 0,
     taxAmaount: parseFloat(sap.TaxAmaount || '0') || 0,
+    receiptNo,
     workflowHistory: [],
   };
 };

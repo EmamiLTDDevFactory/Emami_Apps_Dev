@@ -222,6 +222,24 @@ if (apps.length === 0) {
 const defaultConcurrency = Math.max(2, Math.min(apps.length, Math.floor(os.cpus().length / 2) || 1));
 const concurrency = Number(process.env.EMBEDDED_APPS_CONCURRENCY) || defaultConcurrency;
 
+const SESSION_GUARD_TAG = '<script src="/session-guard.js"></script>';
+
+// Adds the session guard to every HTML page under dir that doesn't have it yet. Returns how many pages changed.
+function injectSessionGuard(dir) {
+  let changed = 0;
+  if (!fs.existsSync(dir)) return changed;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) { changed += injectSessionGuard(full); continue; }
+    if (!entry.name.endsWith('.html')) continue;
+    const html = fs.readFileSync(full, 'utf8');
+    if (html.includes('/session-guard.js')) continue;
+    const next = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${SESSION_GUARD_TAG}`) : null;
+    if (next) { fs.writeFileSync(full, next); changed += 1; }
+  }
+  return changed;
+}
+
 async function main() {
   console.log(`\nInstalling and building ${apps.length} embedded app(s), ${concurrency} at a time...`);
 
@@ -357,6 +375,11 @@ async function main() {
   // rewrite rules below configured manually) knows which app prefixes need a
   // full catch-all fallback to their own index.html, without hardcoding names.
   fs.writeFileSync(path.join(MAIN_DIST, '.spa-apps.json'), JSON.stringify(spaFallbackApps));
+
+  // Every embedded app page loads the shared session guard (hub-next/public/session-guard.js, served at
+  // /session-guard.js), so an app that is already open signs out when the Emami Apps session expires.
+  const guarded = injectSessionGuard(path.join(MAIN_DIST, 'apps'));
+  console.log(`Session guard added to ${guarded} embedded app page(s).`);
 
   console.log('\nEmbedded apps merged successfully.');
 

@@ -50,7 +50,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to,
       <div className="absolute inset-0 bg-ink/50" onClick={onClose} />
       <div className="relative flex max-h-[92vh] w-full max-w-6xl flex-col rounded-2xl border border-line bg-panel shadow-pop">
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <div><p className="text-sm font-semibold">Avg base price breakup — {stripZeros(matnr)}</p><p className="text-xs text-muted">{title} · company code {bukrs || '1000'} · country {land1}{from && to ? ` · PO date ${from} to ${to}` : ''}</p></div>
+          <div><p className="text-sm font-semibold">Avg base price breakup — {stripZeros(matnr)}</p><p className="text-xs text-muted">{title} · company code {bukrs || '1000'} · country {land1}{from && to ? ` · GR posting date ${from} to ${to}` : ''}</p></div>
           <Button size="sm" onClick={onClose}><X size={13} /> Close</Button>
         </div>
         <div className="overflow-auto p-4">
@@ -141,7 +141,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to,
                 <p className="mb-1 text-xs font-semibold">Purchase-order lines behind the average</p>
                 <div className="max-h-[40vh] overflow-auto rounded-xl border border-line">
                   <table className="w-full border-collapse">
-                    <thead className="sticky top-0 bg-sunken"><tr><th className={th}>PO date</th><th className={th}>PO</th><th className={th}>Item</th><th className={th}>Vendor</th><th className={th}>Plant</th><th className={cx(th, 'text-right')}>Quantity</th><th className={th}>UoM</th><th className={cx(th, 'text-right')}>Value ({cur})</th><th className={cx(th, 'text-right')}>Rate</th><th className={cx(th, 'text-right')}>Qty share</th></tr></thead>
+                    <thead className="sticky top-0 bg-sunken"><tr><th className={th}>GR posting date</th><th className={th}>PO</th><th className={th}>Item</th><th className={th}>Vendor</th><th className={th}>Plant</th><th className={cx(th, 'text-right')}>Quantity</th><th className={th}>UoM</th><th className={cx(th, 'text-right')}>Value ({cur})</th><th className={cx(th, 'text-right')}>Rate</th><th className={cx(th, 'text-right')}>Qty share</th></tr></thead>
                     <tbody>
                       {b.lines.map((l) => (
                         <tr key={l.Rowid} className="border-b border-line/60">

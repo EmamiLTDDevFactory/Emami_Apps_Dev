@@ -75,7 +75,7 @@ function fromOData(entity, o) {
     for (const [prop, v] of Object.entries(o)) {
         if (prop === '__metadata' || prop === 'TransId' || (v && typeof v === 'object' && '__deferred' in v)) continue;
         const name = toName(prop);
-        row[name] = isDate(entity, name) ? sapDate(v) : v;
+        row[name] = isDate(entity, name) ? sapDate(v) : unitFromSap(name, v);
     }
     return row;
 }
@@ -84,15 +84,37 @@ function toOData(entity, row) {
     const o = {};
     for (const [name, v] of Object.entries(row)) {
         if (name === 'TRANSID') continue;
-        o[toProp(name)] = isDate(entity, name) ? (typeof v === 'string' && v ? toSapDate(v) : null) : v;   // an empty date is null: SAP rejects ''
+        o[toProp(name)] = isDate(entity, name) ? (typeof v === 'string' && v ? toSapDate(v) : null) : unitToSap(name, v);   // an empty date is null: SAP rejects ''
     }
     return o;
 }
 
+// The Gateway converts every unit property (sap:semantics="unit-of-measure") to the ISO code on the way out (PC -> PCE) and expects the
+// ISO code on the way in. The screens work with the SAP unit (PC, KAR, G), so the unit fields are converted here, both ways, with the
+// ISO table of SAP (T006). Without it a unit typed as PC was not understood by the Gateway and the field stayed empty.
+const UNIT_FIELDS = new Set(['AUSME', 'BEZME', 'BSTME', 'ERGEI', 'ERVOE', 'FRTME', 'GEWEI', 'LHME1', 'LHME2', 'LHME3', 'LVSME', 'LZEIH', 'MEABM', 'MEINH', 'MEINS', 'MESUB', 'SCHME', 'VOLEH', 'VPBME', 'VRKME']);
+let unitMaps = null;
+let unitLoad = null;
+async function loadUnits(c) {
+    if (unitMaps) return unitMaps;
+    if (!unitLoad) {
+        unitLoad = sap.odata.get(c, `${GENERIC_VALUE_HELP}?$filter=${encodeURIComponent("Name eq 'UNITISO'")}`).then((json) => {
+            const toIso = new Map();
+            const toInt = new Map();
+            for (const o of sap.results(json)) { const k = String(o.Key ?? ''); const iso = String(o.Text ?? ''); if (k && iso) { toIso.set(k, iso); if (!toInt.has(iso)) toInt.set(iso, k); } }
+            if (toIso.size) unitMaps = { toIso, toInt };
+            return unitMaps;
+        }).catch((e) => { console.error('[mm-mdm] unit ISO table not read:', e.message); return null; }).finally(() => { unitLoad = null; });
+    }
+    return unitLoad;
+}
+const unitFromSap = (name, v) => (UNIT_FIELDS.has(name) && unitMaps && typeof v === 'string' && v ? (unitMaps.toInt.get(v) ?? v) : v);
+const unitToSap = (name, v) => (UNIT_FIELDS.has(name) && unitMaps && typeof v === 'string' && v ? (unitMaps.toIso.get(v) ?? v) : v);
+
 const enc = (s) => `'${String(s).replace(/'/g, "''")}'`;
 function key(entity, transId, row) {
     const cfg = ENTITY_SETS[entity];
-    const parts = cfg.keys.map((k) => (k === 'TransId' ? `TransId=${enc(transId)}` : `${k}=${enc((row && row[toName(k)]) ?? '')}`));
+    const parts = cfg.keys.map((k) => (k === 'TransId' ? `TransId=${enc(transId)}` : `${k}=${enc(unitToSap(toName(k), (row && row[toName(k)]) ?? ''))}`));
     return `${cfg.set}(${parts.join(',')})`;
 }
 
@@ -127,6 +149,7 @@ const toMessages = (rows) => rows.map((m) => ({ code: String(m.Code ?? ''), mess
 
 // ------------------------------------------------------------------ the service (screen model <-> OData)
 async function load(c, id) {
+    await loadUnits(c);
     // One collection read per entity set instead of a single $expand: key reads and $expand over the 20 sets are rejected by the
     // service on the dev system, collection reads with $filter are not, and they run side by side.
     const json = await sap.odata.get(c, `${SET.request}?$filter=TransId eq ${enc(id)}`);
@@ -166,6 +189,7 @@ async function load(c, id) {
  * The screen compares it with the request to mark the fields that were changed. Only the data rows (no header, no history).
  */
 async function loadBase(c, id) {
+    await loadUnits(c);
     const baseId = String(Number(id) + 5000000000).padStart(10, '0');
     const byId = `?$filter=TransId eq ${enc(baseId)}`;
     const parts = await Promise.all(Object.entries(ENTITY_SETS).map(async ([entity, cfg]) => [entity, cfg, sap.results(await sap.odata.get(c, `${cfg.set}${byId}`))]));

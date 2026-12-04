@@ -333,3 +333,4 @@ router.get('/me/org-profile', async (req, res) => {
 
 module.exports = router;
 module.exports.invalidatePeopleDirectory = invalidatePeopleDirectory;
+module.exports.getUserBase = getUserBase;

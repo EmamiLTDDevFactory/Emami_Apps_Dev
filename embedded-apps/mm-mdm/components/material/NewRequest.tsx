@@ -16,6 +16,7 @@ import { hierarchyText } from '@/lib/valueHelps';
 import { fetchDescRules, fetchDivVertical, fetchVertSorg, fetchVsorgDc } from '@/lib/phApi';
 import { vhText } from '@/lib/mmValueHelp';
 import { LongTextField, ProductHierarchyField, ValueHelpField } from '../ValueHelp';
+import SuccessModal from '../setup/SuccessModal';
 import KeyField from './KeyField';
 import { ErrorState } from '../ui';
 import {
@@ -50,6 +51,7 @@ export default function NewRequest() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState('');
   const [busy, setBusy] = useState<'' | 'dup' | 'desc' | 'draft' | 'submit'>('');
+  const [success, setSuccess] = useState<{ title: string; message?: string; transId: string } | null>(null);
   const [tried, setTried] = useState(false);
   // Maintained in Master maintenance: business verticals of a division, and the starting text of the description per vertical
   const [divMap, setDivMap] = useState<Record<string, string[]>>({});
@@ -183,13 +185,14 @@ export default function NewRequest() {
       const hasWork = Object.keys(patch.single).length > 0 || Object.keys(patch.multi).length > 0;
       if (submitNow) {
         await submitRequest(transId, patch);
-        notify('success', `Request ${transId} submitted for approval`);
+        void refreshInbox();
+        setSuccess({ title: 'Request submitted', message: `Request ${transId} submitted for approval`, transId });
       } else {
         if (hasWork) await saveRequest(transId, patch);
         notify('success', `Draft ${transId} saved`);
+        void refreshInbox();
+        router.push(`/master/material/requests/view?id=${encodeURIComponent(transId)}`);
       }
-      void refreshInbox();
-      router.push(`/master/material/requests/view?id=${encodeURIComponent(transId)}`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'The request could not be saved.';
       if (transId) {
@@ -425,6 +428,14 @@ export default function NewRequest() {
           </section>
         </aside>
       </div>
+
+      {success && (
+        <SuccessModal
+          title={success.title}
+          message={success.message}
+          onClose={() => { const id = success.transId; setSuccess(null); router.push(`/master/material/requests/view?id=${encodeURIComponent(id)}`); }}
+        />
+      )}
     </>
   );
 }

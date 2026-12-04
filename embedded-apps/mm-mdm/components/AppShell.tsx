@@ -21,6 +21,7 @@ const ADMIN_LINKS = [
   { href: '/admin/vert-sorg', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid, maint: true },
   { href: '/admin/vsorg-dc', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid, maint: true },
   { href: '/admin/desc-rules', label: 'Description rule', tcode: 'MDM_DESCR', Icon: IconTree, maint: true },
+  { href: '/admin/view-fields', label: 'View field visibility', tcode: 'MDM_VWFLD', Icon: IconLayers, maint: true },
 ] as { href: string; label: string; tcode: string; Icon: typeof IconGrid; maint?: boolean }[];
 const isMaintPath = (p: string) => ADMIN_LINKS.some((a) => a.maint && p.startsWith(a.href));
 

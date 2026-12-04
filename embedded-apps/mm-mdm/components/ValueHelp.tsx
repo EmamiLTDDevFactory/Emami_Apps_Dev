@@ -1,6 +1,6 @@
 'use client';
 
-import { KeyboardEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { KeyboardEvent, type JSX, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Opt, PH_LENGTH, PH_LEVELS, decodeHierarchy, getHierarchyOptions, phSegLen, splitHierarchy } from '@/lib/valueHelps';
 import { phError, phLive, phLoad, phLoadCode, phSubscribe, phTick } from '@/lib/phApi';
 
@@ -11,6 +11,7 @@ import { phError, phLive, phLoad, phLoadCode, phSubscribe, phTick } from '@/lib/
 interface ValueHelpFieldProps {
   id: string;
   label: string;
+  icon?: JSX.Element;
   tech?: string;
   required?: boolean;
   value: string;
@@ -24,7 +25,7 @@ interface ValueHelpFieldProps {
   blockedReason?: (value: string) => string | undefined;
 }
 
-export function ValueHelpField({ id, label, tech, required, value, options, onChange, disabled, disabledHint, error, blockedReason }: ValueHelpFieldProps) {
+export function ValueHelpField({ id, label, icon, tech, required, value, options, onChange, disabled, disabledHint, error, blockedReason }: ValueHelpFieldProps) {
   const [text, setText] = useState(value);
   const [localError, setLocalError] = useState('');
   const [open, setOpen] = useState(false);
@@ -78,6 +79,7 @@ export function ValueHelpField({ id, label, tech, required, value, options, onCh
   return (
     <div className={`field vh-field ${msg ? 'field-error' : ''}`}>
       <label htmlFor={id} className="field-label">
+        {icon && <span className="su-label-icon" aria-hidden>{icon}</span>}
         {label}
         {required && <span className="req">*</span>}
         {tech && <span className="tech">{tech}</span>}

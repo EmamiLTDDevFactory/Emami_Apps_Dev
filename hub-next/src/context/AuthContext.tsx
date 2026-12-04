@@ -375,6 +375,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const recordActivity = () => {
       storage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now()));
     };
+    // Embedded apps load /session-guard.js, which signs an open app out after this much idle time too.
+    storage.setItem('emami_apps_idle_limit_ms', String(INACTIVITY_LIMIT_MS));
 
     const lastRecordedRaw = storage.getItem(LAST_ACTIVITY_STORAGE_KEY);
     const lastRecorded = lastRecordedRaw ? Number(lastRecordedRaw) : Date.now();

@@ -12,6 +12,13 @@ CLASS zcl_mm_mdm_poster DEFINITION PUBLIC FINAL CREATE PUBLIC GLOBAL FRIENDS zcl
                 iv_app_id  TYPE zif_mm_mdm_types=>ty_app_id
       RAISING   zcx_mm_mdm.
 
+    "! Dry run of the posting for a request that is still in approval: the BAPI runs with a placeholder number and is rolled back,
+    "! so a reviewer is stopped at once when SAP would refuse the material. Nothing is created or stored, no number is drawn.
+    METHODS check_postable
+      IMPORTING iv_transid TYPE zif_mm_mdm_types=>ty_transid
+                iv_app_id  TYPE zif_mm_mdm_types=>ty_app_id
+      RAISING   zcx_mm_mdm.
+
   PRIVATE SECTION.
     "! Switched on only when every step below is implemented (tests may set mv_enabled).
     CONSTANTS c_implemented TYPE abap_bool VALUE abap_true.
@@ -155,12 +162,30 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD check_postable.
+    mv_transid = iv_transid.
+    IF iv_app_id <> 'MC'.
+      RETURN.
+    ENDIF.
+    read_staging( ).
+    IF already_posted( ) = abap_true.
+      RETURN.
+    ENDIF.
+    mv_matnr = COND #( WHEN ms-mara-matnr IS NOT INITIAL THEN ms-mara-matnr ELSE '000000000499999999' ).
+    call_bapi( abap_true ).
+  ENDMETHOD.
+
+
   METHOD read_staging.
     DATA(lv_t) = COND zif_mm_mdm_types=>ty_transid( WHEN iv_transid IS NOT INITIAL THEN iv_transid ELSE mv_transid ).
     CLEAR: ms, ms_sel, mt_marm, mt_mean, mt_mlan, mt_stax.
     SELECT SINGLE * FROM /inowits/mm_mara WHERE transid = @lv_t INTO @ms-mara.
     IF sy-subrc <> 0.
       zcx_mm_mdm=>raise_text( |No material data found for request { mv_transid ALPHA = OUT }| ).
+    ENDIF.
+    "Gram/Mol (GM) is a molar unit, never a weight: requests saved while the list offered it mean Gram (G)
+    IF ms-mara-gewei = 'GM'.
+      ms-mara-gewei = 'G'.
     ENDIF.
     SELECT SINGLE * FROM /inowits/mm_marc WHERE transid = @lv_t INTO @ms-marc.
     SELECT SINGLE * FROM /inowits/mm_mard WHERE transid = @lv_t INTO @ms-mard.
@@ -713,6 +738,10 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
     ENDIF.
     IF line_exists( lt_msg[ severity = 'E' ] ) OR line_exists( lt_msg[ severity = 'A' ] ).
       CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      "M3305 (material does not exist) only follows the real error of a new material: hide it so the cause is what the user reads
+      IF lines( lt_msg ) > 1.
+        DELETE lt_msg WHERE code = 'M3305'.
+      ENDIF.
       zcx_mm_mdm=>raise_msgs( lt_msg ).
     ENDIF.
     IF iv_test = abap_true.
@@ -947,8 +976,8 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
         zcx_mm_mdm=>raise_text( |No material number could be drawn for type { lv_mtart }| ).
       ENDIF.
     ENDIF.
-    UPDATE /inowits/m_trans SET obj_value = @mv_matnr WHERE transid = @mv_transid.
-    COMMIT WORK AND WAIT.
+    "the number is stored on the request only once the material exists (step 2): a failed post must not leave a number behind
+    "that does not exist in SAP
     "attachments and comments (DMS) are not ported yet
   ENDMETHOD.
 
@@ -960,6 +989,8 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
 
   METHOD step2_save_material.
     call_bapi( abap_false ).
+    UPDATE /inowits/m_trans SET obj_value = @mv_matnr WHERE transid = @mv_transid.
+    COMMIT WORK AND WAIT.
     "Split valuation: a second call creates the valuation type with the defaults of that type (not for plants 3P*)
     DATA(ls_mbew) = ms-mbew.
     IF ls_mbew-bwtar IS NOT INITIAL AND ms-marc-werks(2) <> '3P'.

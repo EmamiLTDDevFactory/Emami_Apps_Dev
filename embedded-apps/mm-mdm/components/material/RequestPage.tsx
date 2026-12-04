@@ -23,6 +23,7 @@ import { ErrorState, LoadingState, MaterialNo, StatusBadge } from '../ui';
 import { AttachmentsPanel, CommentsPanel, Ctl, FieldInput, MessagePanel } from './Fields';
 import KeyField from './KeyField';
 import { LongTextField, ProductHierarchyField } from '../ValueHelp';
+import SuccessModal from '../setup/SuccessModal';
 import {
   IconBox, IconBuilding, IconCheck, IconClock, IconDraft, IconEye, IconFlow, IconLayers, IconSave, IconSearch, IconSend, IconShare,
   IconTag, IconTrash, IconUndo, IconUser, IconX,
@@ -55,6 +56,7 @@ export default function RequestPage({ transId }: { transId: string }) {
   const [busy, setBusy] = useState(false);
   const [baseData, setBaseData] = useState<BaseData | null>(null);
   const [onlyChanged, setOnlyChanged] = useState(false);
+  const [success, setSuccess] = useState<{ title: string; message?: string } | null>(null);
 
   const loadFc = useCallback((r: LoadedRequest) => {
     setFcError('');
@@ -181,7 +183,7 @@ export default function RequestPage({ transId }: { transId: string }) {
     if (first) focusField(first);
   }
 
-  async function perform(fn: () => Promise<{ request: LoadedRequest; messages: SapMessage[] }>, success: string, inDialog = false): Promise<boolean> {
+  async function perform(fn: () => Promise<{ request: LoadedRequest; messages: SapMessage[] }>, successText: string, inDialog = false, onCleanSuccess?: () => void): Promise<boolean> {
     setBusy(true);
     setMessages([]);
     try {
@@ -190,7 +192,11 @@ export default function RequestPage({ transId }: { transId: string }) {
       loadFc(res.request);
       const msgs = toFieldMessages(res.messages, buildBindings(knownFields(res.request.data, fc)));
       setMessages(msgs);
-      notify(msgs.some((m) => m.severity === 'E') ? 'warning' : 'success', success);
+      // A clean run (no messages back from SAP at all) gets the smooth popup; anything SAP actually
+      // flagged (even just a warning) still needs the status bar + message panel, so that feedback
+      // isn't hidden behind a dismissable "OK".
+      if (msgs.length === 0 && onCleanSuccess) onCleanSuccess();
+      else notify(msgs.some((m) => m.severity === 'E') ? 'warning' : 'success', successText);
       void refreshInbox();
       return true;
     } catch (e) {
@@ -237,7 +243,11 @@ export default function RequestPage({ transId }: { transId: string }) {
       catch (e) { fail(e, true); } finally { setBusy(false); }
       return;
     }
-    if (dialog === 'submit') ok = await perform(() => submitRequest(id, patch(), comment), `Request ${id} submitted`, true);
+    if (dialog === 'submit') {
+      const resubmit = req.header.status === '04';
+      ok = await perform(() => submitRequest(id, patch(), comment), `Request ${id} submitted`, true,
+        () => setSuccess({ title: resubmit ? 'Request resubmitted' : 'Request submitted', message: `Request ${id} ${resubmit ? 'resubmitted' : 'submitted'} for approval` }));
+    }
     else if (dialog === 'approve') ok = await perform(() => actOnRequest(id, 'approve', { ...(dirty ? { data: patch() } : {}), comment }), 'Approved', true);
     else {
       const action = dialog as WorkflowAction;
@@ -605,6 +615,8 @@ export default function RequestPage({ transId }: { transId: string }) {
           </div>
         </div>
       )}
+
+      {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
     </div>
   );
 }
