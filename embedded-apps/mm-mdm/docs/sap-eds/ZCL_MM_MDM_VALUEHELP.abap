@@ -130,6 +130,28 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
                                               ELSE <dt>-item_text ) ) TO rt_item.
         ENDLOOP.
 
+      WHEN 'DISPO'.     "MRP controllers (T024D), of the plant when given; the code is 3 characters
+        DATA(lv_dw) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).
+        IF lv_dw IS NOT INITIAL.
+          SELECT dispo AS item_key, dsnam AS item_text FROM t024d WHERE werks = @lv_dw ORDER BY dispo INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ELSE.
+          SELECT DISTINCT dispo AS item_key, dsnam AS item_text FROM t024d
+            WHERE werks LIKE '3P%' OR werks LIKE 'UN%' OR werks LIKE 'HD%' OR werks LIKE 'UL%' OR werks LIKE 'UB%'
+            ORDER BY dispo INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ENDIF.
+        DELETE ADJACENT DUPLICATES FROM rt_item COMPARING item_key.
+
+      WHEN 'FHORI'.     "scheduling margin keys (T436A), of the plant when given
+        DATA(lv_fw) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).
+        IF lv_fw IS NOT INITIAL.
+          SELECT fhori AS item_key FROM t436a WHERE werks = @lv_fw ORDER BY fhori INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ELSE.
+          SELECT DISTINCT fhori AS item_key FROM t436a
+            WHERE werks LIKE '3P%' OR werks LIKE 'UN%' OR werks LIKE 'HD%' OR werks LIKE 'UL%' OR werks LIKE 'UB%'
+            ORDER BY fhori INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ENDIF.
+        DELETE ADJACENT DUPLICATES FROM rt_item COMPARING item_key.
+
       WHEN 'GEWEI'.     "weight units only (dimension MASS): the full list also offers molar units such as Gram/Mol, which SAP rejects
         SELECT a~msehi AS item_key, a~msehl AS item_text FROM t006a AS a INNER JOIN t006 AS u ON u~msehi = a~msehi
           WHERE a~spras = @sy-langu AND u~dimid = 'MASS' INTO CORRESPONDING FIELDS OF TABLE @rt_item.
