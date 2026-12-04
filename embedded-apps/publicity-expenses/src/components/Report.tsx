@@ -126,7 +126,7 @@ export default function Report() {
   const { rows, config, filters, unit, fmt, sel } = useApp();
   const [mode, setMode] = useState<Mode>('mis');
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
-  const [depth, setDepth] = useState<Depth>(3);
+  const [depth, setDepth] = useState<Depth>(1); // opens down to Ranges (user, 2026-12-04)
   const [toggled, setToggled] = useState<Set<string>>(new Set()); // rows opened / closed by hand against the depth
   const [showZero, setShowZero] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
