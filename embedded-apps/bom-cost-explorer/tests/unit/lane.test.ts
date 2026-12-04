@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { crsRows, fyMonths, fyStartYear, laneCrsFilter, laneTotals, monthEnd, routeRows, shipmentFilter, simulate, DEFAULT_DRIVERS, type LaneCrs } from '@/lib/lane/lane';
+import { laneTotal, freightPerKm, traztdDays, transitOf, crsRows, fyMonths, fyStartYear, laneCrsFilter, laneTotals, monthEnd, routeRows, shipmentFilter, simulate, DEFAULT_DRIVERS, type LaneCrs } from '@/lib/lane/lane';
 
 const r = (lane: string, crs: string, cartons: number, freight: number, route = 'R1', month = '202604', from = 'UN01', to = 'DP44'): LaneCrs =>
-  ({ month, lane, route, routeText: `${route} name`, from, to, crs, crsText: `${crs} text`, shipments: 1, deliveries: 1, cartons, freight });
+  ({ month, lane, route, routeText: `${route} name`, from, to, crs, crsText: `${crs} text`, shipments: 1, deliveries: 1, cartons, freight, stdRaw: 0, actCtn: 0, actBase: 0, fromCity: '', toCity: '' });
 const data = [r('MFG2MG', 'A', 1000, 5000), r('MFG2MG', 'B', 500, 0), r('MG2DEP', 'A', 800, 8000, 'R2', '202604', 'DP44', 'DP12'), r('MG2DEP', 'A', 200, 2000, 'R3', '202605', 'DP44', 'DP15'), r('OTHER', 'A', 300, 900)];
 
 describe('financial year and filters', () => {
@@ -61,5 +61,44 @@ describe('budget simulation', () => {
   it('an entered rate wins; annualise multiplies the base', () => {
     const s = simulate(cr, lanes, { ...DEFAULT_DRIVERS, annualise: 2 }, { rate: { 'A|MG2DEP': 20 } });
     expect(s.rows.find((x) => x.crs === 'A')!.dep.rate).toBe(20); expect(s.mfg.qty).toBe(3000);
+  });
+});
+
+describe('transit and per-km figures', () => {
+  it('reads TRAZTD as hhmmss and gives days', () => {
+    expect(traztdDays(720000)).toBe(3);
+    expect(traztdDays(240000)).toBe(1);
+    expect(traztdDays(0)).toBeNull();
+  });
+  it('weights the actual transit by cartons and ignores shipments without dates', () => {
+    const a = { ...r('MFG2MG', 'A', 100, 0), stdRaw: 480000, actCtn: 200, actBase: 100, fromCity: 'KOLKATA', toCity: 'PATNA' };
+    const b = { ...r('MFG2MG', 'A', 300, 0), stdRaw: 480000, actCtn: 1200, actBase: 300 };
+    const c = r('MFG2MG', 'A', 50, 0);
+    const t = transitOf([a, b, c]);
+    expect(t.stdDays).toBe(2); expect(t.actDays).toBeCloseTo(3.5); expect(t.fromCity).toBe('KOLKATA'); expect(t.toCity).toBe('PATNA');
+    expect(transitOf([c]).actDays).toBeNull();
+  });
+  it('freight per km of an average shipment', () => {
+    expect(freightPerKm(10000, 4, 250)).toBe(10);
+    expect(freightPerKm(10000, 4, null)).toBeNull(); expect(freightPerKm(0, 4, 250)).toBeNull();
+  });
+  it('a CRS own % increase replaces the growth driver, an entered quantity wins over both', () => {
+    const cr = crsRows([r('MFG2MG', 'A', 1000, 5000), r('MFG2MG', 'B', 500, 0)]);
+    const base = { ...DEFAULT_DRIVERS, growthPct: 10 };
+    const s1 = simulate(cr, laneTotals([r('MFG2MG', 'A', 1000, 5000)]).lanes, base, { qtyPct: { A: 20 } });
+    expect(s1.rows.find((x) => x.crs === 'A')!.mfg.qty).toBeCloseTo(1200);
+    expect(s1.rows.find((x) => x.crs === 'B')!.mfg.qty).toBeCloseTo(550);
+    const s2 = simulate(cr, laneTotals([r('MFG2MG', 'A', 1000, 5000)]).lanes, base, { qtyPct: { A: 20 }, qty: { A: 900 } });
+    expect(s2.rows.find((x) => x.crs === 'A')!.mfg.qty).toBe(900);
+  });
+});
+
+describe('same-kind movements', () => {
+  it('totals of the extra lanes are kept apart from the budget lanes', () => {
+    const rows = [r('MFG2MFG', 'A', 40, 400), r('DEP2DEP', 'A', 60, 300), r('MFG2MG', 'A', 100, 500)];
+    expect(laneTotal(rows, 'MFG2MFG').cartons).toBe(40);
+    expect(laneTotal(rows, 'DEP2DEP').freight).toBe(300);
+    expect(laneTotals(rows).lanes.MFG2MG.cartons).toBe(100);
+    expect(routeRows(rows, 'DEP2DEP')).toHaveLength(1);
   });
 });

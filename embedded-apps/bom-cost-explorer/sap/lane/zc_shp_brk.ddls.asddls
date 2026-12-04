@@ -16,6 +16,11 @@ define view ZC_SHP_BRK
       t.truck_type                       as truck_type,
       t.currency                         as currency,
       min( t.route_text )                as route_text,
+      min( t.std_transit )               as std_transit,
+      sum( t.act_days_ctn )              as act_days_ctn,
+      sum( t.act_days_base )             as act_days_base,
+      min( t.from_city )                 as from_city,
+      min( t.to_city )                   as to_city,
       count( * )                         as items,
       sum( t.cartons )                   as cartons,
       @Semantics.amount.currencyCode: 'currency'

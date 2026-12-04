@@ -4,7 +4,7 @@ define type zshp_brk_s_row {
   shipment   : tknum;
   delivery   : vbeln_vl;
   ship_date  : dats;
-  lane_type  : abap.char(6);
+  lane_type  : abap.char(7);
   route      : routr;
   route_text : routbez;
   from_plant : werks_d;
@@ -14,4 +14,9 @@ define type zshp_brk_s_row {
   items      : abap.dec(11,0);
   cartons    : abap.dec(17,3);
   freight    : abap.dec(17,2);
+  std_transit   : abap.dec(11,0);
+  act_days_ctn  : abap.dec(17,3);
+  act_days_base : abap.dec(17,3);
+  from_city     : abap.char(35);
+  to_city       : abap.char(35);
 }
