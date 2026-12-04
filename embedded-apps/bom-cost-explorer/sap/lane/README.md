@@ -27,3 +27,9 @@ Freight of a delivery without freight cost shows 0; the budget then uses the lan
 Structures ZSHP_LCRS_S_ROW / ZSHP_BRK_S_ROW and the LaneCrsSet / LaneShpSet properties StdTransit, ActDaysCtn, ActDaysBase, FromCity, ToCity were added at the end. The km comes from the hub backend (route-distance: OpenStreetMap + OSRM, no key).
 
 Lane types now also `MFG2MFG` (UN.. / 3P.. to UN.. / 3P..) and `DEP2DEP` (both plants in ZMGD_DEPOT-WERKS); lane_type is CHAR 7. They have their own tab in the app and stay out of the two budget lanes.
+
+## 04.12.2026 (3): lane rules by plant kind (transport EDSK9B0EWQ)
+
+NWP's ZMGD_DEPOT lists a manufacturing unit (UN13) as supplying plant of depots, which made UN13 -> DP44 count as Mother godown -> Depot.
+`ZI_MG_PLANT` now leaves out UN.. / 3P.. plants (a mother godown is never a manufacturing unit). `ZI_SHP_ITM`: MG2DEP = from a mother godown to a depot that is not a mother godown (ZMGD_DEPOT-WERKS or any DP..);
+MFG2MG = from UN.. / 3P.. to a mother godown; MFG2MFG; DEP2DEP = depot (ZMGD_DEPOT-WERKS or DP.. that is not a mother godown) to depot.
