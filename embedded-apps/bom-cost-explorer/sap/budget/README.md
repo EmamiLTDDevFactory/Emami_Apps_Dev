@@ -2,6 +2,18 @@
 
 Not generated: kept so the app's budget logic and SAP stay readable side by side. Transport **EDSK9B0ERF** (with the CSTB / CSTO exclusion views).
 
+## 04.12.2026: average base price by goods-receipt posting date (transport EDSK9B0EW4)
+
+A PO line now counts in the average base price when its goods receipt (latest movement 101 posting date, EKBE-BUDAT) falls in the From / To range; PO creation date (EKKO-BEDAT) no longer matters, and a PO with no GR yet is left out.
+`ZI_BASPRC_GR_RAW` adds PostingDate, `ZI_BASPRC_GR_QTY` LastGrDate, `ZI_BASPRC_ITEM` / `_C2` / `_GRP` carry GrDate, `ZI_BASPRC_MATL_AGG` filters on it.
+`BasePrcDetSet` (class ZCL_ZMM_BOM_COST_DPC_EXT) filters on GrDate and sends it in the existing `Podate` field (no model change); the app labels it "GR posting date".
+
+## 03.12.2026: held POs out of the average base price (transport EDSK9B0EVK)
+
+`ZI_BASPRC_ITEM` (the single PO-item source behind ZI_BASPRC_ITEM_C2 / _GRP / _MATL_AGG / _MATL, i.e. the weighted average and the PO lines of BasePrcDetSet)
+now has `and ekko.memory = ''`: a held PO (EKKO-MEMORY = 'X') never counts. Active on EDS; 0 held POs left in the view (EDS has 210 of ~302k).
+The history-window grid average itself is restated in the app from BasePrcDetSet (see `withWindowBase` in src/lib/budgetMgmt/rules.ts).
+
 ## 29.11.2026 changes (every change is marked `(29.11.2026)` in the source)
 
 Only these two classes changed; the shared CDS views (ZMM_INFO_RATE_MATL, ZMM_CONT_RATE_MATL, ZI_BUD_HIST_PURCHASE ...) are untouched.
