@@ -14,4 +14,9 @@ define type zshp_brk_s_row {
   items      : abap.dec(11,0);
   cartons    : abap.dec(17,3);
   freight    : abap.dec(17,2);
+  std_transit   : abap.dec(11,0);
+  act_days_ctn  : abap.dec(17,3);
+  act_days_base : abap.dec(17,3);
+  from_city     : abap.char(35);
+  to_city       : abap.char(35);
 }

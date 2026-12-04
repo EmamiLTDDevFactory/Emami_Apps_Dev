@@ -11,7 +11,7 @@
 
    Mounted at /api/me/route-distance (rides the existing nginx /api/me rule):
      POST /   { pairs: [{ from, to }] } (max 200)  ->  { results: [{ from, to, km, status: 'ok' | 'same' | 'unknown' | 'pending' }] }
-   Costing Cockpit grant with the Freight analysis screen.
+   Costing Cockpit grant with the Freight analysis screen or the Budget > Lane wise shipments screen (plant city to plant city).
 */
 const express = require('express');
 const jwt = require('jsonwebtoken');
@@ -53,7 +53,7 @@ async function requireUser(req, res, next) {
             pool.query('SELECT role, tiles FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = $2', [email, APP_ID]),
             pool.query('SELECT is_active FROM emami_apps.authorized_users WHERE email = $1', [email]),
         ]);
-        if (!grant.rows.length || user.rows[0]?.is_active === false || !tileAllowed(grant.rows[0].tiles, SCREEN)) return res.status(403).json({ success: false, error: 'You do not have access to the Freight analysis.' });
+        if (!grant.rows.length || user.rows[0]?.is_active === false || !(tileAllowed(grant.rows[0].tiles, SCREEN) || tileAllowed(grant.rows[0].tiles, 'lane-shipments'))) return res.status(403).json({ success: false, error: 'You do not have access to the Freight analysis or Lane wise shipments.' });
         next();
     } catch (e) {
         console.error('[route-distance]', e.message);

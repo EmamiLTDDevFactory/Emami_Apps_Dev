@@ -17,6 +17,11 @@ define view ZC_SHP_LNCRS
       min( t.crs_text )                  as crs_text,
       count( distinct t.shipment )       as shipments,
       count( distinct t.delivery )       as deliveries,
+      min( t.std_transit )               as std_transit,
+      sum( t.act_days_ctn )              as act_days_ctn,
+      sum( t.act_days_base )             as act_days_base,
+      min( t.from_city )                 as from_city,
+      min( t.to_city )                   as to_city,
       sum( t.cartons )                   as cartons,
       @Semantics.amount.currencyCode: 'currency'
       sum( t.freight )                   as freight

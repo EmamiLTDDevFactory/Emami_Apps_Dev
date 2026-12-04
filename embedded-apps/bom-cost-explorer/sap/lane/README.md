@@ -19,3 +19,9 @@ OData ZMM_BOM_COST_SRV (ZCL_ZMM_BOM_COST_MPC_EXT `lcrs_define` / `shpbrk_define`
 
 Transports on EDS: EDSK9B0EUY (first version, released) and EDSK9B0EVV (the objects above + class changes; Basis to release and import into NGQ, then NWP).
 Freight of a delivery without freight cost shows 0; the budget then uses the lane's average carton rate for that CRS (marked on screen).
+
+## 04.12.2026: transit time and city columns (transport EDSK9B0EW0)
+
+`ZI_SHP_ITM` now also reads (left joins, read only; ZVTTKJOIN and every freight / carton column are untouched) VTTK start / end date, TVRO-TRAZTD of the route and T001W-ORT01 of both plants.
+`ZC_SHP_LNCRS` / `ZC_SHP_BRK` carry `std_transit` (raw TRAZTD, hhmmss: 720000 = 72 h = 3 days), `act_days_ctn` / `act_days_base` (actual days x cartons and the cartons they cover, so the app averages weighted by cartons) and `from_city` / `to_city`.
+Structures ZSHP_LCRS_S_ROW / ZSHP_BRK_S_ROW and the LaneCrsSet / LaneShpSet properties StdTransit, ActDaysCtn, ActDaysBase, FromCity, ToCity were added at the end. The km comes from the hub backend (route-distance: OpenStreetMap + OSRM, no key).

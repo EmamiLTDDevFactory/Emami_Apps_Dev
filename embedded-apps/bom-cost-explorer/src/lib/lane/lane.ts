@@ -18,16 +18,22 @@ export const LANE_CRS_SET = 'LaneCrsSet';
 export const LANE_SHP_SET = 'LaneShpSet';
 export const MAX_SHIPMENT_ROWS = 20000;
 
-const CRS_FIELDS = { ShipMonth: ['ShipMonth', 's'], LaneType: ['LaneType', 's'], Route: ['Route', 's'], FromPlant: ['FromPlant', 's'], ToPlant: ['ToPlant', 's'], Crs: ['Crs', 's'], RouteText: ['RouteText', 's'], CrsText: ['CrsText', 's'], Waers: ['Waers', 's'], Shipments: ['Shipments', 's'], Deliveries: ['Deliveries', 's'], Cartons: ['Cartons', 's'], Freight: ['Freight', 's'] } as const satisfies FieldMap;
-const SHP_FIELDS = { Shipment: ['Shipment', 's'], Delivery: ['Delivery', 's'], FromPlant: ['FromPlant', 's'], ToPlant: ['ToPlant', 's'], ShipDate: ['ShipDate', 't'], LaneType: ['LaneType', 's'], Route: ['Route', 's'], RouteText: ['RouteText', 's'], TruckType: ['TruckType', 's'], Waers: ['Waers', 's'], Items: ['Items', 's'], Cartons: ['Cartons', 's'], Freight: ['Freight', 's'] } as const satisfies FieldMap;
+const CRS_FIELDS = { ShipMonth: ['ShipMonth', 's'], LaneType: ['LaneType', 's'], Route: ['Route', 's'], FromPlant: ['FromPlant', 's'], ToPlant: ['ToPlant', 's'], Crs: ['Crs', 's'], RouteText: ['RouteText', 's'], CrsText: ['CrsText', 's'], Waers: ['Waers', 's'], Shipments: ['Shipments', 's'], Deliveries: ['Deliveries', 's'], Cartons: ['Cartons', 's'], Freight: ['Freight', 's'], StdTransit: ['StdTransit', 's'], ActDaysCtn: ['ActDaysCtn', 's'], ActDaysBase: ['ActDaysBase', 's'], FromCity: ['FromCity', 's'], ToCity: ['ToCity', 's'] } as const satisfies FieldMap;
+const SHP_FIELDS = { Shipment: ['Shipment', 's'], Delivery: ['Delivery', 's'], FromPlant: ['FromPlant', 's'], ToPlant: ['ToPlant', 's'], ShipDate: ['ShipDate', 't'], LaneType: ['LaneType', 's'], Route: ['Route', 's'], RouteText: ['RouteText', 's'], TruckType: ['TruckType', 's'], Waers: ['Waers', 's'], Items: ['Items', 's'], Cartons: ['Cartons', 's'], Freight: ['Freight', 's'], StdTransit: ['StdTransit', 's'], ActDaysCtn: ['ActDaysCtn', 's'], ActDaysBase: ['ActDaysBase', 's'], FromCity: ['FromCity', 's'], ToCity: ['ToCity', 's'] } as const satisfies FieldMap;
 
-interface RawCrs { ShipMonth: string; LaneType: string; Route: string; FromPlant: string; ToPlant: string; Crs: string; RouteText: string; CrsText: string; Waers: string; Shipments: string; Deliveries: string; Cartons: string; Freight: string }
-interface RawShp { Shipment: string; Delivery: string; FromPlant: string; ToPlant: string; ShipDate: string | null; LaneType: string; Route: string; RouteText: string; TruckType: string; Waers: string; Items: string; Cartons: string; Freight: string }
+interface RawCrs { ShipMonth: string; LaneType: string; Route: string; FromPlant: string; ToPlant: string; Crs: string; RouteText: string; CrsText: string; Waers: string; Shipments: string; Deliveries: string; Cartons: string; Freight: string; StdTransit: string; ActDaysCtn: string; ActDaysBase: string; FromCity: string; ToCity: string }
+interface RawShp { Shipment: string; Delivery: string; FromPlant: string; ToPlant: string; ShipDate: string | null; LaneType: string; Route: string; RouteText: string; TruckType: string; Waers: string; Items: string; Cartons: string; Freight: string; StdTransit: string; ActDaysCtn: string; ActDaysBase: string; FromCity: string; ToCity: string }
 
 /** one SAP row: a month of one lane (route, plants) and CRS */
-export interface LaneCrs { month: string; lane: string; route: string; routeText: string; from: string; to: string; crs: string; crsText: string; shipments: number; deliveries: number; cartons: number; freight: number }
-export interface ShipmentRow { shipment: string; delivery: string; date: string; lane: string; route: string; routeText: string; from: string; to: string; truck: string; items: number; cartons: number; freight: number }
+export interface LaneCrs { month: string; lane: string; route: string; routeText: string; from: string; to: string; crs: string; crsText: string; shipments: number; deliveries: number; cartons: number; freight: number; stdRaw: number; actCtn: number; actBase: number; fromCity: string; toCity: string }
+export interface ShipmentRow { shipment: string; delivery: string; date: string; lane: string; route: string; routeText: string; from: string; to: string; truck: string; items: number; cartons: number; freight: number; stdDays: number | null; actDays: number | null; fromCity: string; toCity: string }
 
+/** Standard transit time of the route (TVRO-TRAZTD, the field ZVTTKJOIN shows) in days. SAP keeps it as a duration hhmmss (720000 = 72:00:00), so days = hours / 24. */
+export function traztdDays(raw: number): number | null {
+  if (!(raw > 0)) return null;
+  const h = Math.floor(raw / 10000), m = Math.floor(raw / 100) % 100, sec = raw % 100;
+  return (h + m / 60 + sec / 3600) / 24;
+}
 const num = (v: unknown) => { const x = Number(String(v ?? '').replace(/,/g, '').trim()); return Number.isFinite(x) ? x : 0; };
 const t = (v: unknown) => String(v ?? '').trim();
 const noZeros = (v: string) => v.replace(/^0+(?=\d)/, '');
@@ -53,7 +59,7 @@ export async function fetchLaneCrs(fromMonth: string, toMonth: string, signal?: 
   const r = await readSet<RawCrs>(LANE_CRS_SET, CRS_FIELDS, new Set(), laneCrsFilter(fromMonth, toMonth), signal);
   return {
     ms: r.ms,
-    rows: r.rows.map((x) => ({ month: t(x.ShipMonth), lane: t(x.LaneType), route: t(x.Route), routeText: t(x.RouteText), from: t(x.FromPlant), to: t(x.ToPlant), crs: t(x.Crs), crsText: t(x.CrsText), shipments: num(x.Shipments), deliveries: num(x.Deliveries), cartons: num(x.Cartons), freight: num(x.Freight) })),
+    rows: r.rows.map((x) => ({ month: t(x.ShipMonth), lane: t(x.LaneType), route: t(x.Route), routeText: t(x.RouteText), from: t(x.FromPlant), to: t(x.ToPlant), crs: t(x.Crs), crsText: t(x.CrsText), shipments: num(x.Shipments), deliveries: num(x.Deliveries), cartons: num(x.Cartons), freight: num(x.Freight), stdRaw: num(x.StdTransit), actCtn: num(x.ActDaysCtn), actBase: num(x.ActDaysBase), fromCity: t(x.FromCity), toCity: t(x.ToCity) })),
   };
 }
 
@@ -73,7 +79,7 @@ export function shipmentFilter(from: string, to: string, lane: LaneType | '', ro
 
 export async function fetchShipments(from: string, to: string, lane: LaneType | '', route: string, fromPlant: string, toPlant: string, signal?: AbortSignal): Promise<{ rows: ShipmentRow[]; ms: number; cut: boolean }> {
   const r = await readSet<RawShp>(LANE_SHP_SET, SHP_FIELDS, new Set(['ShipDate']), shipmentFilter(from, to, lane, route, fromPlant, toPlant), signal);
-  const rows = r.rows.map((x) => ({ shipment: noZeros(t(x.Shipment)), delivery: noZeros(t(x.Delivery)), date: t(x.ShipDate).slice(0, 10), lane: t(x.LaneType), route: t(x.Route), routeText: t(x.RouteText), from: t(x.FromPlant), to: t(x.ToPlant), truck: t(x.TruckType), items: num(x.Items), cartons: num(x.Cartons), freight: num(x.Freight) }));
+  const rows = r.rows.map((x) => ({ shipment: noZeros(t(x.Shipment)), delivery: noZeros(t(x.Delivery)), date: t(x.ShipDate).slice(0, 10), lane: t(x.LaneType), route: t(x.Route), routeText: t(x.RouteText), from: t(x.FromPlant), to: t(x.ToPlant), truck: t(x.TruckType), items: num(x.Items), cartons: num(x.Cartons), freight: num(x.Freight), stdDays: traztdDays(num(x.StdTransit)), actDays: num(x.ActDaysBase) > 0 ? num(x.ActDaysCtn) / num(x.ActDaysBase) : null, fromCity: t(x.FromCity), toCity: t(x.ToCity) }));
   return { rows, ms: r.ms, cut: rows.length >= MAX_SHIPMENT_ROWS };
 }
 
@@ -94,13 +100,24 @@ export function laneTotals(rows: LaneCrs[]): { overall: Totals; lanes: Record<La
   };
 }
 
-export interface RouteRow extends Totals { route: string; text: string; from: string; to: string; share: number }
+/** standard (route master) and actual (cartons-weighted) transit days of a group of rows */
+export function transitOf(g: LaneCrs[]): { stdDays: number | null; actDays: number | null; fromCity: string; toCity: string } {
+  const base = g.reduce((a, r) => a + r.actBase, 0);
+  return { stdDays: traztdDays(Math.max(0, ...g.map((r) => r.stdRaw))), actDays: base > 0 ? g.reduce((a, r) => a + r.actCtn, 0) / base : null, fromCity: g.find((r) => r.fromCity)?.fromCity ?? '', toCity: g.find((r) => r.toCity)?.toCity ?? '' };
+}
+/** freight of an average shipment of the route per km (route freight / shipments / km) */
+export const freightPerKm = (freight: number, shipments: number, km: number | null | undefined): number | null => (km && km > 0 && shipments > 0 && freight > 0 ? freight / shipments / km : null);
+export interface RouteRow extends Totals {
+  route: string; text: string; from: string; to: string; share: number;
+  /** route master transit (days) and the actual transit (days, VTTK end - start date, weighted by cartons); null when none */
+  stdDays: number | null; actDays: number | null; fromCity: string; toCity: string;
+}
 /** the routes of a lane type (route + plants), most cartons first; share = of the lane's cartons */
 export function routeRows(rows: LaneCrs[], lane: LaneType): RouteRow[] {
   const m = new Map<string, LaneCrs[]>();
   for (const r of rows) if (r.lane === lane) { const k = `${r.route}|${r.from}|${r.to}`; (m.get(k) ?? m.set(k, []).get(k)!).push(r); }
   const total = rows.filter((r) => r.lane === lane).reduce((a, r) => a + r.cartons, 0);
-  return [...m.values()].map((g) => ({ route: g[0].route, text: g.find((x) => x.routeText)?.routeText ?? '', from: g[0].from, to: g[0].to, ...sumOf(g), share: total > 0 ? g.reduce((a, r) => a + r.cartons, 0) / total : 0 }))
+  return [...m.values()].map((g) => ({ route: g[0].route, text: g.find((x) => x.routeText)?.routeText ?? '', from: g[0].from, to: g[0].to, ...sumOf(g), share: total > 0 ? g.reduce((a, r) => a + r.cartons, 0) / total : 0, ...transitOf(g) }))
     .sort((a, b) => b.cartons - a.cartons || a.route.localeCompare(b.route));
 }
 
@@ -142,6 +159,9 @@ export interface Overrides {
   qty?: Record<string, number>;
   /** budget cartons entered for a CRS in lane 2 (otherwise lane 1 qty x this year's lane 2 / lane 1 ratio) */
   qty2?: Record<string, number>;
+  /** % increase of this year's cartons for one CRS in lane 1 / lane 2 (negative = decrease); used where no cartons are entered, instead of the growth driver */
+  qtyPct?: Record<string, number>;
+  qty2Pct?: Record<string, number>;
   /** carton rate entered for a CRS and lane (INR per carton) */
   rate?: Record<string, number>;
 }
@@ -152,8 +172,8 @@ export interface SimRow { crs: string; text: string; mfg: SimLane; dep: SimLane;
 
 /**
  * Next year's budget from this year's ratios:
- *  lane 1 cartons  = entered CRS cartons, else this year's x annualise x (1 + growth %)
- *  lane 2 cartons  = entered, else lane 1 budget cartons x (this year's lane 2 cartons / lane 1 cartons of that CRS)  [a CRS without lane 1 grows like lane 1 would]
+ *  lane 1 cartons  = entered CRS cartons, else this year's x annualise x (1 + the CRS's own % increase, else the growth %)
+ *  lane 2 cartons  = entered, else this year's x annualise x (1 + the CRS's own % increase), else lane 1 budget cartons x (this year's lane 2 cartons / lane 1 cartons of that CRS)  [a CRS without lane 1 grows like lane 1 would]
  *  carton rate     = entered, else this year's rate of the CRS and lane x (1 + rate change %), else the lane's average rate (flagged)
  *  freight         = cartons x carton rate
  */
@@ -168,11 +188,13 @@ export function simulate(cr: CrsRow[], lanes: Record<LaneType, Totals>, d: Drive
   };
   const rows: SimRow[] = cr.map((r) => {
     const eq = o.qty?.[r.crs];
-    const q1Auto = r.mfg.cartons * d.annualise * g;
+    const p1 = o.qtyPct?.[r.crs];
+    const q1Auto = r.mfg.cartons * d.annualise * (p1 !== undefined && Number.isFinite(p1) ? 1 + p1 / 100 : g);
     const q1 = eq !== undefined && Number.isFinite(eq) ? eq : q1Auto;
     const ratio = r.depToMfg;
     const eq2 = o.qty2?.[r.crs];
-    const q2 = eq2 !== undefined && Number.isFinite(eq2) ? eq2 : ratio !== null ? q1 * ratio : r.dep.cartons * d.annualise * g;
+    const p2 = o.qty2Pct?.[r.crs];
+    const q2 = eq2 !== undefined && Number.isFinite(eq2) ? eq2 : p2 !== undefined && Number.isFinite(p2) ? r.dep.cartons * d.annualise * (1 + p2 / 100) : ratio !== null ? q1 * ratio : r.dep.cartons * d.annualise * g;
     const mfg = build(r.mfg, 'MFG2MG', q1, eq !== undefined, `${r.crs}|MFG2MG`);
     const dep = build(r.dep, 'MG2DEP', q2, eq2 !== undefined, `${r.crs}|MG2DEP`);
     return { crs: r.crs, text: r.text, mfg, dep, ratio, freight: mfg.freight + dep.freight };

@@ -11,9 +11,11 @@ import { Button, Card, Empty, Field, Segmented, Stat, cx, inputCls } from '../ui
 import { exportTable, type XCol } from '@/lib/client/export';
 import {
   DEFAULT_DRIVERS, LANE_TYPES, MAX_SHIPMENT_ROWS, crsRows, fetchLaneCrs, fetchShipments, fyLabel, fyMonths, fyStartYear, laneTotals, monthEnd, monthStart, monthsWithData,
-  routeRows, simulate, type CrsRow, type Drivers, type LaneCrs, type LaneType, type Overrides, type ShipmentRow, type SimLane, type Totals,
+  freightPerKm, routeRows, simulate, type CrsRow, type Drivers, type LaneCrs, type LaneType, type Overrides, type ShipmentRow, type SimLane, type Totals,
 } from '@/lib/lane/lane';
 import { toDay } from '@/lib/wac/dates';
+import { kmOf, useDistances } from '@/lib/lane/useDistances';
+import type { Dist } from '@/lib/freight/distance';
 
 const th = 'sticky top-0 z-10 whitespace-nowrap bg-sunken px-2 py-1.5 text-left text-[10px] font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
@@ -44,6 +46,9 @@ function More({ shown, total, onMore }: { shown: number; total: number; onMore: 
     </div>
   );
 }
+
+const days = (v: number | null) => (v === null ? '—' : v.toLocaleString('en-IN', { maximumFractionDigits: 1 }));
+const kmText = (v: number | null) => (v === null ? '—' : Math.round(v).toLocaleString('en-IN'));
 
 export default function LaneScreen() {
   const today = toDay(new Date());
@@ -164,6 +169,8 @@ function LaneCards({ tot }: { tot: ReturnType<typeof laneTotals> }) {
 
 function Analysis({ run, tot, crs, all, onBreakup }: { run: Run; tot: ReturnType<typeof laneTotals>; crs: CrsRow[]; all: LaneCrs[]; onBreakup: (lane: LaneType, route: string) => void }) {
   const [limit, setLimit] = useState(PAGE_ROWS);
+  const cityPairs = useMemo(() => LANE_TYPES.flatMap((l) => routeRows(all, l.id)).map((r) => ({ from: r.fromCity, to: r.toCity })), [all]);
+  const { dist, busy: distBusy, error: distError } = useDistances(cityPairs);
   if (!all.length) return <Empty title="No shipments">SAP returned no shipment for {run.range}.</Empty>;
   const noLane = tot.lanes.MFG2MG.cartons === 0 && tot.lanes.MG2DEP.cartons === 0;
   const exportAnalysis = (fmt: 'xlsx' | 'csv') => {
@@ -184,6 +191,8 @@ function Analysis({ run, tot, crs, all, onBreakup }: { run: Run; tot: ReturnType
         { header: 'From', width: 8, get: (i) => routes[i].r.from }, { header: 'To', width: 8, get: (i) => routes[i].r.to },
         { header: 'Shipments', width: 10, dp: 0, get: (i) => routes[i].r.shipments }, { header: 'Cartons', width: 12, dp: 0, get: (i) => routes[i].r.cartons },
         { header: '% of lane cartons', width: 12, dp: 4, get: (i) => routes[i].r.share }, { header: 'Freight (INR)', width: 16, dp: 2, curr: 'INR', get: (i) => routes[i].r.freight }, { header: 'Rate / carton (INR)', width: 14, dp: 2, curr: 'INR', get: (i) => routes[i].r.rate },
+        { header: 'Standard transit (days)', width: 12, dp: 1, get: (i) => routes[i].r.stdDays }, { header: 'Actual transit (days)', width: 12, dp: 1, get: (i) => routes[i].r.actDays },
+        { header: 'Actual distance (km)', width: 12, dp: 0, get: (i) => kmOf(dist, routes[i].r.fromCity, routes[i].r.toCity) }, { header: 'Freight per km (avg shipment, INR)', width: 16, dp: 2, curr: 'INR', get: (i) => freightPerKm(routes[i].r.freight, routes[i].r.shipments, kmOf(dist, routes[i].r.fromCity, routes[i].r.toCity)) },
       ] }],
       extraParams: [['Report', 'Logistics budget base: cartons and freight by lane, route and CRS'], ['Period', run.range], ['Carton rate', 'freight / cartons; freight of a delivery shared over its items by cartons']],
     });
@@ -218,30 +227,32 @@ function Analysis({ run, tot, crs, all, onBreakup }: { run: Run; tot: ReturnType
         </div>
         <More shown={Math.min(limit, crs.length)} total={crs.length} onMore={setLimit} />
       </Card>
-      {LANE_TYPES.map((l) => <LaneRoutes key={l.id} lane={l.id} label={l.label} all={all} t={tot.lanes[l.id]} onBreakup={onBreakup} />)}
+      {LANE_TYPES.map((l) => <LaneRoutes key={l.id} lane={l.id} label={l.label} all={all} t={tot.lanes[l.id]} onBreakup={onBreakup} dist={dist} />)}
+      {(distBusy || distError) && <p role={distError ? 'alert' : 'status'} className={cx('rounded-xl border px-3 py-2 text-xs', distError ? 'border-bad/40 bg-bad/5 text-bad' : 'border-line bg-sunken text-muted')}>{distError ? `Distances not available: ${distError}` : 'Working out the road distances between the plants (kept after the first time)…'}</p>}
     </div>
   );
 }
 
-function LaneRoutes({ lane, label, all, t, onBreakup }: { lane: LaneType; label: string; all: LaneCrs[]; t: Totals; onBreakup: (lane: LaneType, route: string) => void }) {
+function LaneRoutes({ lane, label, all, t, onBreakup, dist }: { lane: LaneType; label: string; all: LaneCrs[]; t: Totals; onBreakup: (lane: LaneType, route: string) => void; dist: Map<string, Dist> }) {
   const rows = useMemo(() => routeRows(all, lane), [all, lane]);
   const [limit, setLimit] = useState(PAGE_ROWS);
   return (
     <Card title={`${label}: lanes (routes)`} bodyClass="p-0">
       <div className="max-h-[50vh] overflow-auto">
         <table className="w-full text-xs leading-tight">
-          <thead><tr><th className={th}>Route</th><th className={th}>Route name</th><th className={th}>From</th><th className={th}>To</th><th className={thN}>Shipments</th><th className={thN}>Cartons</th><th className={thN}>% of lane</th><th className={thN}>Freight (INR)</th><th className={thN}>Rate / carton</th><th className={th} /></tr></thead>
+          <thead><tr><th className={th}>Route</th><th className={th}>Route name</th><th className={th}>From</th><th className={th}>To</th><th className={thN}>Shipments</th><th className={thN}>Cartons</th><th className={thN}>% of lane</th><th className={thN}>Freight (INR)</th><th className={thN}>Rate / carton</th><th className={thN} title="Route master transit time (TVRO-TRAZTD, as in ZVTTKJOIN)">Std transit (days)</th><th className={thN} title="Shipment end date - start date (VTTK DATEN - DATBG), weighted by cartons">Actual transit (days)</th><th className={thN} title="Road distance between the two plants' places (OpenStreetMap / OSRM), indicative">Actual distance (km)</th><th className={thN} title="Freight of an average shipment of the route / actual distance">Freight / km (INR)</th><th className={th} /></tr></thead>
           <tbody>
             {rows.slice(0, limit).map((r) => (
               <tr key={`${r.route}|${r.from}|${r.to}`} className="border-t border-line/60 hover:bg-sunken/40">
                 <td className={cx(td, 'font-mono font-semibold')}>{r.route || '—'}</td><td className={td}>{r.text || '—'}</td><td className={cx(td, 'font-mono')}>{r.from}</td><td className={cx(td, 'font-mono')}>{r.to}</td>
                 <td className={tdN}>{int(r.shipments)}</td><td className={cx(tdN, 'font-semibold')}>{int(r.cartons)}</td><td className={tdN}>{pct(r.share)}</td><td className={tdN}>{r.freight ? money(r.freight) : '—'}</td><td className={tdN}>{rate(r.rate)}</td>
+                <td className={tdN}>{days(r.stdDays)}</td><td className={tdN}>{days(r.actDays)}</td>{(() => { const km = kmOf(dist, r.fromCity, r.toCity); return <><td className={tdN} title={`${r.fromCity || '—'} → ${r.toCity || '—'}`}>{kmText(km)}</td><td className={tdN}>{rate(freightPerKm(r.freight, r.shipments, km))}</td></>; })()}
                 <td className={td}><Button size="sm" variant="ghost" onClick={() => onBreakup(lane, r.route)}>Shipments</Button></td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={10} className="px-3 py-5 text-center text-muted">No shipment in this lane for the period.</td></tr>}
+            {!rows.length && <tr><td colSpan={14} className="px-3 py-5 text-center text-muted">No shipment in this lane for the period.</td></tr>}
           </tbody>
-          {rows.length > 0 && <tfoot><tr className="border-t-2 border-line font-bold"><td className={td} colSpan={4}>Lane total</td><td className={tdN}>{int(t.shipments)}</td><td className={tdN}>{int(t.cartons)}</td><td className={tdN}>100.0 %</td><td className={tdN}>{money(t.freight)}</td><td className={tdN}>{rate(t.rate)}</td><td /></tr></tfoot>}
+          {rows.length > 0 && <tfoot><tr className="border-t-2 border-line font-bold"><td className={td} colSpan={4}>Lane total</td><td className={tdN}>{int(t.shipments)}</td><td className={tdN}>{int(t.cartons)}</td><td className={tdN}>100.0 %</td><td className={tdN}>{money(t.freight)}</td><td className={tdN}>{rate(t.rate)}</td><td colSpan={5} /></tr></tfoot>}
         </table>
       </div>
       <More shown={Math.min(limit, rows.length)} total={rows.length} onMore={setLimit} />
@@ -260,6 +271,11 @@ function Breakup({ fromP, setFromP, toP, setToP, lane, setLane, route, setRoute,
   useEffect(() => setLimit(PAGE_ROWS), [ship, q]);
   const rows = useMemo(() => { const s = q.trim().toLowerCase(); return (ship?.rows ?? []).filter((r) => !s || `${r.shipment} ${r.delivery} ${r.route} ${r.routeText} ${r.from} ${r.to}`.toLowerCase().includes(s)); }, [ship, q]);
   const tot = useMemo(() => rows.reduce((a, r) => ({ c: a.c + r.cartons, f: a.f + r.freight }), { c: 0, f: 0 }), [rows]);
+  // freight of a whole shipment (all its deliveries read) against the road km between its two plants' places
+  const shipFreight = useMemo(() => { const m = new Map<string, number>(); for (const r of ship?.rows ?? []) m.set(r.shipment, (m.get(r.shipment) ?? 0) + r.freight); return m; }, [ship]);
+  const cityPairs = useMemo(() => (ship?.rows ?? []).map((r) => ({ from: r.fromCity, to: r.toCity })), [ship]);
+  const { dist, busy: distBusy, error: distError } = useDistances(cityPairs);
+  const perKm = (r: ShipmentRow) => { const km = kmOf(dist, r.fromCity, r.toCity); const f = shipFreight.get(r.shipment) ?? 0; return km && f > 0 ? f / km : null; };
   const doExport = (fmt: 'xlsx' | 'csv') => void exportTable({
     fmt, name: 'Shipment breakup', count: rows.length,
     cols: [
@@ -268,6 +284,8 @@ function Breakup({ fromP, setFromP, toP, setToP, lane, setLane, route, setRoute,
       { header: 'From', width: 8, get: (i) => rows[i].from }, { header: 'To', width: 8, get: (i) => rows[i].to }, { header: 'Truck type', width: 11, get: (i) => rows[i].truck },
       { header: 'Items', width: 8, dp: 0, get: (i) => rows[i].items }, { header: 'Cartons', width: 11, dp: 2, get: (i) => rows[i].cartons },
       { header: 'Freight (INR)', width: 16, dp: 2, curr: 'INR', get: (i) => rows[i].freight }, { header: 'Rate / carton (INR)', width: 14, dp: 2, curr: 'INR', get: (i) => (rows[i].cartons > 0 && rows[i].freight > 0 ? Number((rows[i].freight / rows[i].cartons).toFixed(2)) : null) },
+      { header: 'Standard transit (days)', width: 12, dp: 1, get: (i) => rows[i].stdDays }, { header: 'Actual transit (days)', width: 12, dp: 1, get: (i) => rows[i].actDays },
+      { header: 'Actual distance (km)', width: 12, dp: 0, get: (i) => kmOf(dist, rows[i].fromCity, rows[i].toCity) }, { header: 'Shipment freight per km (INR)', width: 16, dp: 2, curr: 'INR', get: (i) => { const v = perKm(rows[i]); return v === null ? null : Number(v.toFixed(2)); } },
     ],
     extraParams: [['Report', 'Shipments behind a lane: cartons and freight per shipment and delivery'], ['Selection', ship?.asked ?? '']],
   });
@@ -295,6 +313,7 @@ function Breakup({ fromP, setFromP, toP, setToP, lane, setLane, route, setRoute,
             <Stat label="Shipment lines" value={int(rows.length)} sub={`${ship.asked} · ${(ship.ms / 1000).toFixed(1)} s in SAP`} />
             <Stat label="Cartons" value={ctn(tot.c)} /><Stat label="Freight (INR)" value={money(tot.f)} /><Stat label="Rate / carton (INR)" value={rate(tot.c > 0 && tot.f > 0 ? tot.f / tot.c : null)} />
           </div>
+          {(distBusy || distError) && <p role={distError ? 'alert' : 'status'} className={cx('rounded-xl border px-3 py-2 text-xs', distError ? 'border-bad/40 bg-bad/5 text-bad' : 'border-line bg-sunken text-muted')}>{distError ? `Distances not available: ${distError}` : 'Working out the road distances between the plants (kept after the first time)…'}</p>}
           <div className="flex flex-wrap items-center gap-2">
             <input aria-label="Search shipments" className={cx(inputCls, 'w-72')} placeholder="Search shipment, delivery, route or plant…" value={q} onChange={(e) => setQ(e.target.value)} />
             <Button size="sm" onClick={() => doExport('xlsx')} disabled={!rows.length}><FileSpreadsheet size={14} /> Excel</Button><Button size="sm" variant="ghost" onClick={() => doExport('csv')} disabled={!rows.length}>CSV</Button>
@@ -302,16 +321,17 @@ function Breakup({ fromP, setFromP, toP, setToP, lane, setLane, route, setRoute,
           <div className="overflow-hidden rounded-2xl border border-line bg-panel shadow-card">
             <div className="max-h-[65vh] overflow-auto">
               <table className="w-full text-xs leading-tight">
-                <thead><tr><th className={th}>Shipment</th><th className={th}>Delivery</th><th className={th}>Date</th><th className={th}>Lane</th><th className={th}>Route</th><th className={th}>From</th><th className={th}>To</th><th className={th}>Truck</th><th className={thN}>Items</th><th className={thN}>Cartons</th><th className={thN}>Freight (INR)</th><th className={thN}>Rate / carton</th></tr></thead>
+                <thead><tr><th className={th}>Shipment</th><th className={th}>Delivery</th><th className={th}>Date</th><th className={th}>Lane</th><th className={th}>Route</th><th className={th}>From</th><th className={th}>To</th><th className={th}>Truck</th><th className={thN}>Items</th><th className={thN}>Cartons</th><th className={thN}>Freight (INR)</th><th className={thN}>Rate / carton</th><th className={thN} title="Route master transit time (TVRO-TRAZTD)">Std transit (days)</th><th className={thN} title="VTTK end date - start date">Actual transit (days)</th><th className={thN} title="Road distance between the plants' places (OpenStreetMap / OSRM), indicative">Distance (km)</th><th className={thN} title="Freight of the whole shipment / distance">Shipment freight / km</th></tr></thead>
                 <tbody>
                   {rows.slice(0, limit).map((r) => (
                     <tr key={`${r.shipment}|${r.delivery}|${r.from}|${r.to}`} className="border-t border-line/60 hover:bg-sunken/40">
                       <td className={cx(td, 'font-mono font-semibold')}>{r.shipment}</td><td className={cx(td, 'font-mono')}>{r.delivery}</td><td className={td}>{r.date}</td><td className={td}>{LANE_TYPES.find((l) => l.id === r.lane)?.short ?? 'Other'}</td>
                       <td className={td} title={r.routeText}><span className="font-mono">{r.route}</span> <span className="text-muted">{r.routeText}</span></td><td className={cx(td, 'font-mono')}>{r.from}</td><td className={cx(td, 'font-mono')}>{r.to}</td><td className={td}>{r.truck || '—'}</td>
                       <td className={tdN}>{int(r.items)}</td><td className={cx(tdN, 'font-semibold')}>{ctn(r.cartons)}</td><td className={tdN}>{r.freight ? money(r.freight) : <span className="text-faint" title="No freight cost posted for this delivery">—</span>}</td><td className={tdN}>{rate(r.cartons > 0 && r.freight > 0 ? r.freight / r.cartons : null)}</td>
+                      <td className={tdN}>{days(r.stdDays)}</td><td className={tdN}>{days(r.actDays)}</td><td className={tdN} title={`${r.fromCity || '—'} → ${r.toCity || '—'}`}>{kmText(kmOf(dist, r.fromCity, r.toCity))}</td><td className={tdN}>{rate(perKm(r))}</td>
                     </tr>
                   ))}
-                  {!rows.length && <tr><td colSpan={12} className="px-3 py-6 text-center text-muted">No shipment for this selection.</td></tr>}
+                  {!rows.length && <tr><td colSpan={18} className="px-3 py-6 text-center text-muted">No shipment for this selection.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -330,13 +350,13 @@ function loadSaved(fy: number): Saved | null { try { const v = window.localStora
 function saveSaved(fy: number, s: Saved) { try { window.localStorage.setItem(storeKey(fy), JSON.stringify(s)); } catch { /* private window: the simulation just is not remembered */ } }
 
 /** a number box that keeps what is typed and reports a number (or nothing when empty) */
-function NumBox({ value, placeholder, onChange, className }: { value: number | undefined; placeholder: string; onChange: (v: number | undefined) => void; className?: string }) {
+function NumBox({ value, placeholder, onChange, className, signed }: { value: number | undefined; placeholder: string; onChange: (v: number | undefined) => void; className?: string; signed?: boolean }) {
   const [text, setText] = useState(value === undefined ? '' : String(value));
   useEffect(() => { setText(value === undefined ? '' : String(value)); }, [value]);
   return (
     <input className={cx(inputCls, 'h-7 w-24 px-1.5 text-right text-xs', value !== undefined && 'border-accent bg-accent/5', className)} inputMode="decimal" value={text} placeholder={placeholder}
       aria-label={placeholder}
-      onChange={(e) => { const s = e.target.value.replace(/[^0-9.]/g, ''); setText(s); const n = s === '' ? undefined : Number(s); onChange(n !== undefined && Number.isFinite(n) ? n : undefined); }} />
+      onChange={(e) => { const s = e.target.value.replace(signed ? /[^0-9.-]/g : /[^0-9.]/g, ''); setText(s); const n = s === '' || s === '-' ? undefined : Number(s); onChange(n !== undefined && Number.isFinite(n) ? n : undefined); }} />
   );
 }
 
@@ -360,10 +380,10 @@ function Budget({ fy, run, tot, crs, months }: { fy: number; run: Run; tot: Retu
       fmt, name: `Logistics budget simulation ${fyLabel(fy + 1)}`, count: sim.rows.length,
       cols: [
         { header: 'CRS code', width: 18, get: (i) => sim.rows[i].crs }, { header: 'CRS', width: 36, get: (i) => sim.rows[i].text },
-        { header: 'MFG→MG this year cartons', width: 14, dp: 0, get: (i) => mf(sim.rows[i]).baseQty }, { header: 'MFG→MG budget cartons', width: 14, dp: 0, get: (i) => Math.round(mf(sim.rows[i]).qty) },
+        { header: 'MFG→MG this year cartons', width: 14, dp: 0, get: (i) => mf(sim.rows[i]).baseQty }, { header: 'MFG→MG budget cartons', width: 14, dp: 0, get: (i) => Math.round(mf(sim.rows[i]).qty) }, { header: 'MFG→MG cartons +% entered', width: 12, dp: 2, get: (i) => over.qtyPct?.[sim.rows[i].crs] ?? null },
         { header: 'MFG→MG this year rate', width: 12, dp: 2, curr: 'INR', get: (i) => mf(sim.rows[i]).baseRate }, { header: 'MFG→MG budget rate', width: 12, dp: 2, curr: 'INR', get: (i) => mf(sim.rows[i]).rate },
         { header: 'MFG→MG budget freight (INR)', width: 18, dp: 2, curr: 'INR', get: (i) => Number(mf(sim.rows[i]).freight.toFixed(2)) },
-        { header: 'MG→Depot this year cartons', width: 14, dp: 0, get: (i) => dp(sim.rows[i]).baseQty }, { header: 'MG→Depot budget cartons', width: 14, dp: 0, get: (i) => Math.round(dp(sim.rows[i]).qty) },
+        { header: 'MG→Depot this year cartons', width: 14, dp: 0, get: (i) => dp(sim.rows[i]).baseQty }, { header: 'MG→Depot budget cartons', width: 14, dp: 0, get: (i) => Math.round(dp(sim.rows[i]).qty) }, { header: 'MG→Depot cartons +% entered', width: 12, dp: 2, get: (i) => over.qty2Pct?.[sim.rows[i].crs] ?? null },
         { header: 'MG→Depot this year rate', width: 12, dp: 2, curr: 'INR', get: (i) => dp(sim.rows[i]).baseRate }, { header: 'MG→Depot budget rate', width: 12, dp: 2, curr: 'INR', get: (i) => dp(sim.rows[i]).rate },
         { header: 'MG→Depot budget freight (INR)', width: 18, dp: 2, curr: 'INR', get: (i) => Number(dp(sim.rows[i]).freight.toFixed(2)) },
         { header: 'Total budget freight (INR)', width: 18, dp: 2, curr: 'INR', get: (i) => Number(sim.rows[i].freight.toFixed(2)) },
@@ -389,7 +409,7 @@ function Budget({ fy, run, tot, crs, months }: { fy: number; run: Run; tot: Retu
         </label>
         <Button size="sm" variant="ghost" onClick={reset}><RotateCcw size={14} /> Reset</Button>
         <Button size="sm" onClick={() => doExport('xlsx')} disabled={!sim.rows.length}><FileSpreadsheet size={14} /> Excel</Button><Button size="sm" variant="ghost" onClick={() => doExport('csv')} disabled={!sim.rows.length}>CSV</Button>
-        <p className="w-full text-xs text-muted">Enter the CRS cartons for the MFG → Mother godown lane when they are known (blue boxes); the Mother godown → Depot cartons follow from this year&apos;s Depot / MFG ratio unless you type them. Where a CRS has no freight yet, the lane&apos;s average rate is used (marked). Kept in this browser.</p>
+        <p className="w-full text-xs text-muted">Enter the CRS cartons for the MFG → Mother godown lane when they are known (blue boxes), or a % increase on this year's cartons per CRS (Cartons +%; blank = the growth driver above); the Mother godown → Depot cartons follow from this year&apos;s Depot / MFG ratio unless you type them. Where a CRS has no freight yet, the lane&apos;s average rate is used (marked). Kept in this browser.</p>
       </Card>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="This year freight (INR lakh)" value={lakh(baseFreight)} sub={`${run.range}${drivers.annualise !== 1 ? ' · not annualised here' : ''}`} />
@@ -402,9 +422,9 @@ function Budget({ fy, run, tot, crs, months }: { fy: number; run: Run; tot: Retu
           <table className="w-full text-xs leading-tight">
             <caption className="sr-only">Budget simulation by CRS: cartons and carton rate of both lanes</caption>
             <thead>
-              <tr><th className={th} rowSpan={2}>CRS</th><th className={cx(th, 'text-center')} colSpan={5}>{LANE_TYPES[0].label}</th><th className={cx(th, 'text-center')} colSpan={5}>{LANE_TYPES[1].label}</th><th className={thN} rowSpan={2}>Total budget freight (INR)</th></tr>
-              <tr><th className={thN}>This yr cartons</th><th className={thN}>Budget cartons</th><th className={thN}>This yr rate</th><th className={thN}>Budget rate</th><th className={thN}>Freight (INR)</th>
-                <th className={thN}>This yr cartons</th><th className={thN}>Budget cartons</th><th className={thN}>This yr rate</th><th className={thN}>Budget rate</th><th className={thN}>Freight (INR)</th></tr>
+              <tr><th className={th} rowSpan={2}>CRS</th><th className={cx(th, 'text-center')} colSpan={6}>{LANE_TYPES[0].label}</th><th className={cx(th, 'text-center')} colSpan={6}>{LANE_TYPES[1].label}</th><th className={thN} rowSpan={2}>Total budget freight (INR)</th></tr>
+              <tr><th className={thN}>This yr cartons</th><th className={thN}>Budget cartons</th><th className={thN} title="% increase on this year's cartons of the CRS (negative = decrease). Used when no budget cartons are typed; blank = the growth driver">Cartons +%</th><th className={thN}>This yr rate</th><th className={thN}>Budget rate</th><th className={thN}>Freight (INR)</th>
+                <th className={thN}>This yr cartons</th><th className={thN}>Budget cartons</th><th className={thN} title="% increase on this year's cartons of the CRS (negative = decrease). Used when no budget cartons are typed; blank = the growth driver">Cartons +%</th><th className={thN}>This yr rate</th><th className={thN}>Budget rate</th><th className={thN}>Freight (INR)</th></tr>
             </thead>
             <tbody>
               {sim.rows.slice(0, limit).map((r) => (
@@ -412,11 +432,13 @@ function Budget({ fy, run, tot, crs, months }: { fy: number; run: Run; tot: Retu
                   <td className={cx(td, 'max-w-[18rem] truncate')} title={`${r.crs} ${r.text}`}><span className="font-mono text-accent">{r.crs}</span> <span className="text-muted">{r.text}</span></td>
                   <td className={tdN}>{int(r.mfg.baseQty)}</td>
                   <td className={tdN}><NumBox value={over.qty?.[r.crs]} placeholder={int(r.mfg.qty)} onChange={(v) => setO('qty', r.crs, v)} /></td>
+                  <td className={tdN}><NumBox signed value={over.qtyPct?.[r.crs]} placeholder={`${drivers.growthPct}`} onChange={(v) => setO('qtyPct', r.crs, v)} className={cx('w-16', over.qty?.[r.crs] !== undefined && 'opacity-40')} /></td>
                   <td className={tdN}>{rate(r.mfg.baseRate)}</td>
                   <td className={tdN}><NumBox value={over.rate?.[`${r.crs}|MFG2MG`]} placeholder={rate(r.mfg.rate)} onChange={(v) => setO('rate', `${r.crs}|MFG2MG`, v)} className={r.mfg.rateFromLane ? 'border-warn' : ''} /></td>
                   <td className={tdN}>{money(r.mfg.freight)}</td>
                   <td className={tdN}>{int(r.dep.baseQty)}</td>
                   <td className={tdN}><NumBox value={over.qty2?.[r.crs]} placeholder={int(r.dep.qty)} onChange={(v) => setO('qty2', r.crs, v)} /></td>
+                  <td className={tdN}><NumBox signed value={over.qty2Pct?.[r.crs]} placeholder="ratio" onChange={(v) => setO('qty2Pct', r.crs, v)} className={cx('w-16', over.qty2?.[r.crs] !== undefined && 'opacity-40')} /></td>
                   <td className={tdN}>{rate(r.dep.baseRate)}</td>
                   <td className={tdN}><NumBox value={over.rate?.[`${r.crs}|MG2DEP`]} placeholder={rate(r.dep.rate)} onChange={(v) => setO('rate', `${r.crs}|MG2DEP`, v)} className={r.dep.rateFromLane ? 'border-warn' : ''} /></td>
                   <td className={tdN}>{money(r.dep.freight)}</td>
@@ -426,8 +448,8 @@ function Budget({ fy, run, tot, crs, months }: { fy: number; run: Run; tot: Retu
               {!sim.rows.length && <tr><td colSpan={12} className="px-3 py-6 text-center text-muted">No CRS movement in the two lanes for the base period.</td></tr>}
             </tbody>
             <tfoot><tr className="border-t-2 border-line font-bold"><td className={td}>Total</td>
-              <td className={tdN}>{int(sim.mfg.baseQty)}</td><td className={tdN}>{int(sim.mfg.qty)}</td><td className={tdN}>{rate(sim.mfg.baseRate)}</td><td className={tdN}>{rate(sim.mfg.rate)}</td><td className={tdN}>{money(sim.mfg.freight)}</td>
-              <td className={tdN}>{int(sim.dep.baseQty)}</td><td className={tdN}>{int(sim.dep.qty)}</td><td className={tdN}>{rate(sim.dep.baseRate)}</td><td className={tdN}>{rate(sim.dep.rate)}</td><td className={tdN}>{money(sim.dep.freight)}</td><td className={tdN}>{money(sim.freight)}</td></tr></tfoot>
+              <td className={tdN}>{int(sim.mfg.baseQty)}</td><td className={tdN}>{int(sim.mfg.qty)}</td><td className={tdN} /><td className={tdN}>{rate(sim.mfg.baseRate)}</td><td className={tdN}>{rate(sim.mfg.rate)}</td><td className={tdN}>{money(sim.mfg.freight)}</td>
+              <td className={tdN}>{int(sim.dep.baseQty)}</td><td className={tdN}>{int(sim.dep.qty)}</td><td className={tdN} /><td className={tdN}>{rate(sim.dep.baseRate)}</td><td className={tdN}>{rate(sim.dep.rate)}</td><td className={tdN}>{money(sim.dep.freight)}</td><td className={tdN}>{money(sim.freight)}</td></tr></tfoot>
           </table>
         </div>
         <More shown={Math.min(limit, sim.rows.length)} total={sim.rows.length} onMore={setLimit} />
