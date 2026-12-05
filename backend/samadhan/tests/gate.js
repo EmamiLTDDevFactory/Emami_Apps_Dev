@@ -20,7 +20,8 @@ const ROOT = path.resolve(__dirname, '..', '..', '..');
 const BACKEND = path.join(ROOT, 'backend');
 const FRONT = path.join(ROOT, 'embedded-apps', 'samadhan');
 // Next 15 cannot re-clean an existing .next on a OneDrive folder (readlink EINVAL on .next/diagnostics): start each build from an empty .next.
-const cleanNext = () => fs.rmSync(path.join(FRONT, '.next'), { recursive: true, force: true });
+// OneDrive may hold a just-written file for a moment (EPERM / EBUSY): retry for up to ~10 s.
+const cleanNext = () => fs.rmSync(path.join(FRONT, '.next'), { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
 const ART = path.join(ROOT, 'docs', 'v7', 'test-artifacts');
 const PG_BIN = process.env.SAMADHAN_PG_BIN || 'C:\\Program Files\\PostgreSQL\\18\\bin';
 const PG_PORT = 55432;
