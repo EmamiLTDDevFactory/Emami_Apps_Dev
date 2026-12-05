@@ -60,19 +60,69 @@ export const monthStart = (ym: string) => `${ym.slice(0, 4)}-${ym.slice(4, 6)}-0
 export const monthEnd = (ym: string) => { const d = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(4, 6)), 0)); return d.toISOString().slice(0, 10); };
 
 /* ------------------------------------------------ SAP reads ------------------------------------------------ */
-export function laneCrsFilter(fromMonth: string, toMonth: string): string {
+/** every lane type SAP sends (the four named lanes and the rest) */
+export type LaneSel = LaneKey | 'OTHER';
+export const SELECTABLE_LANES: { id: LaneSel; label: string }[] = [...ALL_LANES.map((l) => ({ id: l.id, label: l.label })), { id: 'OTHER', label: 'Other movements' }];
+export const ALL_LANE_IDS: LaneSel[] = SELECTABLE_LANES.map((l) => l.id);
+
+export function laneCrsFilter(fromMonth: string, toMonth: string, lanes: readonly LaneSel[] = ALL_LANE_IDS): string {
   if (!/^\d{6}$/.test(fromMonth) || !/^\d{6}$/.test(toMonth)) throw new Error('Give the months (From and To).');
   if (fromMonth > toMonth) throw new Error('The From month must not be after the To month.');
-  return `ShipMonth ge '${fromMonth}' and ShipMonth le '${toMonth}'`;
+  const pick = ALL_LANE_IDS.filter((l) => lanes.includes(l));
+  if (!pick.length) throw new Error('Choose at least one lane.');
+  const base = `ShipMonth ge '${fromMonth}' and ShipMonth le '${toMonth}'`;
+  return pick.length === ALL_LANE_IDS.length ? base : `${base} and (${pick.map((l) => `LaneType eq '${l}'`).join(' or ')})`;
 }
 
-export async function fetchLaneCrs(fromMonth: string, toMonth: string, signal?: AbortSignal): Promise<{ rows: LaneCrs[]; ms: number }> {
-  const r = await readSet<RawCrs>(LANE_CRS_SET, CRS_FIELDS, new Set(), laneCrsFilter(fromMonth, toMonth), signal);
-  return {
-    ms: r.ms,
-    rows: r.rows.map((x) => ({ month: t(x.ShipMonth), lane: t(x.LaneType), route: t(x.Route), routeText: t(x.RouteText), from: t(x.FromPlant), to: t(x.ToPlant), crs: t(x.Crs), crsText: t(x.CrsText), shipments: num(x.Shipments), deliveries: num(x.Deliveries), cartons: num(x.Cartons), freight: num(x.Freight), stdRaw: num(x.StdTransit), actCtn: num(x.ActDaysCtn), actBase: num(x.ActDaysBase), fromCity: t(x.FromCity), toCity: t(x.ToCity) })),
-  };
+/** the months from..to (YYYYMM) */
+export function monthsBetween(fromMonth: string, toMonth: string): string[] {
+  const out: string[] = [];
+  let y = Number(fromMonth.slice(0, 4)), m = Number(fromMonth.slice(4, 6));
+  const ty = Number(toMonth.slice(0, 4)), tm = Number(toMonth.slice(4, 6));
+  while ((y < ty || (y === ty && m <= tm)) && out.length < 120) { out.push(monthKey(y, m)); m += 1; if (m > 12) { m = 1; y += 1; } }
+  return out;
 }
+
+const mapCrs = (x: RawCrs): LaneCrs => ({ month: t(x.ShipMonth), lane: t(x.LaneType), route: t(x.Route), routeText: t(x.RouteText), from: t(x.FromPlant), to: t(x.ToPlant), crs: t(x.Crs), crsText: t(x.CrsText), shipments: num(x.Shipments), deliveries: num(x.Deliveries), cartons: num(x.Cartons), freight: num(x.Freight), stdRaw: num(x.StdTransit), actCtn: num(x.ActDaysCtn), actBase: num(x.ActDaysBase), fromCity: t(x.FromCity), toCity: t(x.ToCity) });
+
+/** finished months do not change much: kept for this browser session (30 minutes) so a second run over the same year is instant */
+const CACHE_MS = 30 * 60_000;
+const monthCache = new Map<string, { rows: LaneCrs[]; at: number }>();
+export const clearLaneCache = () => monthCache.clear();
+
+/**
+ * One request per month, a few at a time: a year is twelve small reads that run side by side instead of one long read (each is also
+ * cut down on SAP by the shipment date and the lanes chosen). onProgress(done, total) after every month; a month that fails is asked once more.
+ */
+export async function fetchLaneCrs(fromMonth: string, toMonth: string, lanes: readonly LaneSel[] = ALL_LANE_IDS, signal?: AbortSignal, onProgress?: (done: number, total: number) => void): Promise<{ rows: LaneCrs[]; ms: number; cached: number }> {
+  laneCrsFilter(fromMonth, toMonth, lanes);                                  // validates
+  const months = monthsBetween(fromMonth, toMonth);
+  const laneKey = ALL_LANE_IDS.filter((l) => lanes.includes(l)).join(',');
+  const thisMonth = toDayMonth();
+  const t0 = Date.now();
+  const parts = new Map<string, LaneCrs[]>();
+  let done = 0, cached = 0, next = 0;
+  const one = async (m: string) => {
+    const key = `${m}|${laneKey}`;
+    const hit = monthCache.get(key);
+    if (hit && m < thisMonth && Date.now() - hit.at < CACHE_MS) { parts.set(m, hit.rows); cached += 1; return; }
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = await readSet<RawCrs>(LANE_CRS_SET, CRS_FIELDS, new Set(), laneCrsFilter(m, m, lanes), signal);
+        const rows = r.rows.map(mapCrs);
+        parts.set(m, rows);
+        if (m < thisMonth) monthCache.set(key, { rows, at: Date.now() });
+        return;
+      } catch (e) { lastErr = e; if (signal?.aborted) throw e; await new Promise((res) => setTimeout(res, 1500)); }
+    }
+    throw lastErr;
+  };
+  const worker = async () => { while (next < months.length) { const m = months[next++]; await one(m); done += 1; onProgress?.(done, months.length); } };
+  await Promise.all(Array.from({ length: Math.min(4, months.length) }, worker));
+  return { rows: months.flatMap((m) => parts.get(m) ?? []), ms: Date.now() - t0, cached };
+}
+function toDayMonth(): string { const d = new Date(); return monthKey(d.getFullYear(), d.getMonth() + 1); }
 
 export function shipmentFilter(from: string, to: string, lane: LaneKey | '', route: string, fromPlant = '', toPlant = ''): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error('Give the shipment date range.');

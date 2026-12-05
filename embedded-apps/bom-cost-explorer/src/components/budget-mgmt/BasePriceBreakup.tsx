@@ -75,14 +75,14 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to,
                     <AiNarrateSlot className="mt-2" label="Explain the outlook with AI" build={() => rateOutlookSpec({ material: stripZeros(matnr), title, unit: b.uom, currency: cur, out: outlook })} />
                   </div>
                 )}
-                <p className="mt-2 text-xs text-muted">Avg base price = Σ value of the lines ÷ Σ quantity of the lines. A line with a negative value (a return or credit) lowers the average.</p>
+                <p className="mt-2 text-xs text-muted">Avg base price = Σ GR value ÷ Σ GR quantity of the goods receipts posted in the range (value = PO base price × received quantity at the exchange rate posted with the receipt; freight and duty left out; subcontracting, CSTO / CSTB and 3P → 3P transfers excluded). A reversal (102) is a negative line.</p>
               </section>
 
               <section aria-label="Charts" className="grid gap-4 lg:grid-cols-2">
                 <div className="rounded-xl border border-line p-3">
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold">Rate over time vs the weighted average ({cur} / {b.uom || 'unit'})</p>
-                    <Segmented size="sm" label="Rate chart" value={rateView} onChange={setRateView} options={[{ value: 'month', label: 'By month' }, { value: 'line', label: 'By PO line' }]} />
+                    <Segmented size="sm" label="Rate chart" value={rateView} onChange={setRateView} options={[{ value: 'month', label: 'By month' }, { value: 'line', label: 'By GR line' }]} />
                   </div>
                   <div className="h-64">
                     <ResponsiveContainer>
@@ -141,7 +141,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to,
                 <p className="mb-1 text-xs font-semibold">Purchase-order lines behind the average</p>
                 <div className="max-h-[40vh] overflow-auto rounded-xl border border-line">
                   <table className="w-full border-collapse">
-                    <thead className="sticky top-0 bg-sunken"><tr><th className={th}>GR posting date</th><th className={th}>PO</th><th className={th}>Item</th><th className={th}>Vendor</th><th className={th}>Plant</th><th className={cx(th, 'text-right')}>Quantity</th><th className={th}>UoM</th><th className={cx(th, 'text-right')}>Value ({cur})</th><th className={cx(th, 'text-right')}>Rate</th><th className={cx(th, 'text-right')}>Qty share</th></tr></thead>
+                    <thead className="sticky top-0 bg-sunken"><tr><th className={th}>GR posting date</th><th className={th}>PO</th><th className={th}>Item</th><th className={th}>Vendor</th><th className={th}>Plant</th><th className={cx(th, 'text-right')}>GR quantity</th><th className={th}>UoM</th><th className={cx(th, 'text-right')}>GR value ({cur})</th><th className={cx(th, 'text-right')}>Rate</th><th className={cx(th, 'text-right')}>Qty share</th></tr></thead>
                     <tbody>
                       {b.lines.map((l) => (
                         <tr key={l.Rowid} className="border-b border-line/60">

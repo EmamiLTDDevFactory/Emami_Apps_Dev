@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { laneTotal, freightPerKm, traztdDays, transitOf, crsRows, fyMonths, fyStartYear, laneCrsFilter, laneTotals, monthEnd, routeRows, shipmentFilter, simulate, DEFAULT_DRIVERS, type LaneCrs } from '@/lib/lane/lane';
+import { monthsBetween, laneTotal, freightPerKm, traztdDays, transitOf, crsRows, fyMonths, fyStartYear, laneCrsFilter, laneTotals, monthEnd, routeRows, shipmentFilter, simulate, DEFAULT_DRIVERS, type LaneCrs } from '@/lib/lane/lane';
 
 const r = (lane: string, crs: string, cartons: number, freight: number, route = 'R1', month = '202604', from = 'UN01', to = 'DP44'): LaneCrs =>
   ({ month, lane, route, routeText: `${route} name`, from, to, crs, crsText: `${crs} text`, shipments: 1, deliveries: 1, cartons, freight, stdRaw: 0, actCtn: 0, actBase: 0, fromCity: '', toCity: '' });
@@ -100,5 +100,17 @@ describe('same-kind movements', () => {
     expect(laneTotal(rows, 'DEP2DEP').freight).toBe(300);
     expect(laneTotals(rows).lanes.MFG2MG.cartons).toBe(100);
     expect(routeRows(rows, 'DEP2DEP')).toHaveLength(1);
+  });
+});
+
+describe('lane selection and month reads', () => {
+  it('adds a lane clause only when not every lane is chosen', () => {
+    expect(laneCrsFilter('202604', '202604', ['MFG2MG', 'MG2DEP', 'MFG2MFG', 'DEP2DEP', 'OTHER'])).toBe("ShipMonth ge '202604' and ShipMonth le '202604'");
+    expect(laneCrsFilter('202604', '202604', ['MG2DEP', 'MFG2MG'])).toBe("ShipMonth ge '202604' and ShipMonth le '202604' and (LaneType eq 'MFG2MG' or LaneType eq 'MG2DEP')");
+    expect(() => laneCrsFilter('202604', '202604', [])).toThrow();
+  });
+  it('lists the months of a year in order', () => {
+    expect(monthsBetween('202604', '202703')).toHaveLength(12);
+    expect(monthsBetween('202611', '202702')).toEqual(['202611', '202612', '202701', '202702']);
   });
 });
