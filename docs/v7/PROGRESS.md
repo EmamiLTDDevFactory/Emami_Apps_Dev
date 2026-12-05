@@ -189,6 +189,9 @@ update reminder «30» min; problem detection «3» incidents / 7 days; external
   agent: Assign to me, SLA bars, filter chips, Go to menu, activity filter. Problem-candidate job: no rewrite of unchanged rows.
 - New routes: `/self/tickets/:id/attachments|confirm`, `/self/notices[/:id/affected]`, `/self/articles/:id[/feedback]`, `GET|PUT /tickets/:id/major/notice`.
   No migration, no new table (notices in `settings`), no shared-file change.
+- Gate on the merge with main f740a082: all Samadhan stages green (55 E2E, VAPT 44/44, repo `vapt-gate` passed). Shared backend
+  tests 197/200: the 3 failures are MM-MDM tests in `backend/test/mmMdmPhCrs.test.js` (expect `CrsValidate?Mode=...`, the code sends
+  it %-encoded since 6cbe4152). They fail on main as it is, independent of Samadhan; pushed with the user's OK (2026-12-05) - for the MM-MDM owner.
 
 **2026-11-06:** merged latest `origin/main` twice (7 commits, no conflicts), gate GREEN 23/23 on the merged code (shared
 backend tests 51/51), pushed `Feature/Animesh` (fast-forward `d3d2d72..9cda884`) and `main` (`--no-ff`, `4b5a1f3..51e246e`).
