@@ -667,6 +667,9 @@ export interface AgentPrefs {
   workspace?: string | null;
   /** v7 Phase 3: recently used application ids (New ticket shows them first). */
   recentApps?: number[];
+  /** 2026-12-03: favourite screens (shown in the top row) and the last tickets opened (Go to menu). */
+  favScreens?: string[];
+  recentTickets?: { id: number; s: string }[];
 }
 
 /** Admin > General options every screen can read (meta.options). */

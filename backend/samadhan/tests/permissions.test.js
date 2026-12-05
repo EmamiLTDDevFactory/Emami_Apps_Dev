@@ -42,7 +42,7 @@ const OLD_MIN = {
     // v7 Phase 6 routes that did not exist before: the registers are a reporting screen (Supervisor and up by default).
     'GET /registers': 'Supervisor', 'GET /registers/:kind': 'Supervisor',
     // v7 Phase 7: declaring / standing down a major incident and editing the PIR (Supervisor and up by default).
-    'POST /tickets/:id/major': 'Supervisor', 'DELETE /tickets/:id/major': 'Supervisor', 'PUT /tickets/:id/pir': 'Supervisor',
+    'POST /tickets/:id/major': 'Supervisor', 'DELETE /tickets/:id/major': 'Supervisor', 'PUT /tickets/:id/pir': 'Supervisor', 'PUT /tickets/:id/major/notice': 'Supervisor',
     // v7 Phase 9: desk analytics sit with Analytics (Supervisor and up).
     'GET /analytics/desks': 'Supervisor',
     // ITSM support model (7.11): the vendor scorecard sits with Analytics (Supervisor and up).

@@ -61,6 +61,7 @@ const RULES = [
     ['GET', '/admin/catalog', 'admin.catalog'], ['POST', '/admin/catalog', 'admin.catalog'], ['DELETE', '/admin/catalog/:iid', 'admin.catalog'],
     // problem.js (v7 Phase 7)
     ['POST', '/tickets/:id/major', 'ticket.declareMajor'], ['DELETE', '/tickets/:id/major', 'ticket.declareMajor'], ['POST', '/tickets/:id/major/update', 'ticket.note'],
+    ['GET', '/tickets/:id/major/notice', 'ticket.view'], ['PUT', '/tickets/:id/major/notice', 'ticket.declareMajor'],
     ['GET', '/tickets/:id/pir', 'ticket.view'], ['PUT', '/tickets/:id/pir', 'ticket.pir.edit'],
     ['GET', '/tickets/:id/problem', 'ticket.view'], ['POST', '/tickets/:id/problem', 'problem.manage'], ['PUT', '/tickets/:id/known-error', 'problem.manage'],
     ['GET', '/problem-candidates', 'problem.manage'], ['POST', '/problem-candidates/:cid/create', 'problem.manage'], ['POST', '/problem-candidates/:cid/dismiss', 'problem.manage'],

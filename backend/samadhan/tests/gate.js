@@ -203,7 +203,9 @@ async function e2e() {
     await startBackend('e2e_test', BACKEND, { FRONTEND_ORIGIN: `http://localhost:${WEB_PORT}` });
     const S = 'samadhan';
     const people = { admin: 'e2e.admin@test.samadhan.local', sup: 'e2e.sup@test.samadhan.local', agent: 'e2e.agent@test.samadhan.local' };
-    for (const [k, role] of [['admin', 'Admin'], ['sup', 'Supervisor'], ['agent', 'Agent']]) psql('e2e_test', `INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ('${people[k]}', 'samadhan', '${role}')`);
+    // 2026-12-05: a Requester (self-service) persona too.
+    people.requester = 'e2e.requester@test.samadhan.local';
+    for (const [k, role] of [['admin', 'Admin'], ['sup', 'Supervisor'], ['agent', 'Agent'], ['requester', 'Requester']]) psql('e2e_test', `INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ('${people[k]}', 'samadhan', '${role}')`);
     const jwt = require(path.join(BACKEND, 'node_modules', 'jsonwebtoken'));
     const tok = (e) => jwt.sign({ email: e }, SECRET, { expiresIn: '2h' });
     const api = `http://localhost:${API_PORT}/api/samadhan`;
@@ -213,6 +215,7 @@ async function e2e() {
     psql('e2e_test', `INSERT INTO ${S}.csat_requests ("ticketId", token) VALUES (${Number(created.ticket.id)}, '${require(path.join(__dirname, '..', 'constants')).csatKey(csatToken)}')`);
     const data = {
         admin: { email: people.admin, token: tok(people.admin) }, sup: { email: people.sup, token: tok(people.sup) }, agent: { email: people.agent, token: tok(people.agent) },
+        requester: { email: people.requester, token: tok(people.requester) },
         ticketId: created.ticket.id, ticketSubject: 'E2E seeded ticket', csatToken, api,
     };
     cleanNext();

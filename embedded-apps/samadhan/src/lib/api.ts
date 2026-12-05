@@ -455,6 +455,9 @@ export const changeAdmin = {
 export const declareMajor = (ticketId: number, b: { bridgeUrl?: string; note?: string }) => request<{ ticket: Ticket }>('POST', `/tickets/${ticketId}/major`, b);
 export const standDownMajor = (ticketId: number, note?: string) => request('DELETE', `/tickets/${ticketId}/major`, { note });
 export const majorUpdate = (ticketId: number, text: string) => request('POST', `/tickets/${ticketId}/major/update`, { text });
+type MajorNotice = { text: string; at: string; by: string | null } | null;
+export const majorNotice = (ticketId: number) => get<{ notice: MajorNotice }>(`/tickets/${ticketId}/major/notice`).then((r) => r.notice);
+export const saveMajorNotice = (ticketId: number, text: string) => request<{ notice: MajorNotice }>('PUT', `/tickets/${ticketId}/major/notice`, { text }).then((r) => r.notice);
 export const savePir = (ticketId: number, b: Partial<Omit<Pir, 'timeline' | 'correctiveActions' | 'preventiveActions'>> & { timeline?: string; correctiveActions?: string; preventiveActions?: string; reviewed?: boolean }) =>
   request<{ pir: Pir }>('PUT', `/tickets/${ticketId}/pir`, b).then((r) => r.pir);
 export const linkProblem = (ticketId: number, problemId: number | null) => request('POST', `/tickets/${ticketId}/problem`, { problemId });
@@ -473,11 +476,21 @@ export interface SelfTicket {
   category: string | null; function: string | null; deskName: string | null; applicationName: string | null; groupName: string | null; agentName: string | null;
   createdAt: string; updatedAt: string; firstResponseDueAt: string | null; resolutionDueAt: string | null; firstRespondedAt: string | null; resolvedAt: string | null;
   description?: string;
+  /** 2026-12-05: the team waits for the requester; the requester may confirm the fix. */
+  waitingOnYou?: boolean; canConfirm?: boolean; closedAt?: string | null;
 }
-export interface SelfMe { me: { name: string; email: string; role: string; isAgent: boolean }; apps: { id: number; code: string; name: string; workspaceName: string | null }[]; counts: { open: number; all: number }; helpdesk: { name: string; email?: string; phone?: string } }
+export interface SelfMe { me: { name: string; email: string; role: string; isAgent: boolean }; apps: { id: number; code: string; name: string; workspaceName: string | null }[]; counts: { open: number; all: number }; helpdesk: { name: string; email?: string; phone?: string }; files?: { perFileMb: number; filesPerAction: number } | null }
+export interface SelfNotice { id: number; text: string; at: string; affected: boolean }
+export interface SelfFile { id: number; name: string; size: number; at: string }
 export const selfMe = () => get<SelfMe>('/self/me');
 export const selfTickets = (status: 'open' | 'closed' | '' = '') => get<{ items: SelfTicket[] }>(`/self/tickets${qs({ status: status || undefined })}`).then((r) => r.items);
-export const selfTicket = (id: number) => get<{ ticket: SelfTicket; conversation: { id: number; mine: boolean; author: string; html: string; at: string }[] }>(`/self/tickets/${id}`);
+export const selfTicket = (id: number) => get<{ ticket: SelfTicket; conversation: { id: number; mine: boolean; author: string; html: string; at: string }[]; files?: SelfFile[] }>(`/self/tickets/${id}`);
+export const selfUpload = (id: number, file: Blob, name: string) => sendFile<{ attachment: { id: number; name: string; size: number } }>(`/self/tickets/${id}/attachments`, file, name).then((r) => r.attachment);
+export const selfConfirm = (id: number) => request<{ closed: boolean }>('POST', `/self/tickets/${id}/confirm`);
+export const selfNotices = () => get<{ items: SelfNotice[] }>('/self/notices').then((r) => r.items);
+export const selfAffected = (id: number, details = '') => request<{ ticket: { id: number }; already?: boolean }>('POST', `/self/notices/${id}/affected`, { details }).then((r) => r.ticket);
+export const selfArticle = (id: number) => get<{ article: { id: number; title: string; body: string; updatedAt: string } }>(`/self/articles/${id}`).then((r) => r.article);
+export const selfArticleFeedback = (id: number, helpful: boolean) => request('POST', `/self/articles/${id}/feedback`, { helpful });
 export const selfCreate = (b: { subject: string; description: string; recordClass?: string; applicationId?: number | null; phone?: string }) =>
   request<{ ticket: { id: number; ref: string; subject: string; typeLabel: string; priorityLabel: string; deskName: string | null; groupName: string | null; resolutionDueAt: string | null; firstResponseDueAt: string | null } }>('POST', '/self/tickets', b).then((r) => r.ticket);
 export const selfReply = (id: number, text: string) => request('POST', `/self/tickets/${id}/reply`, { text });

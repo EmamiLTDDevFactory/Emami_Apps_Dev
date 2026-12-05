@@ -8,7 +8,9 @@ const { grantFor } = require('../lib/access');
 const { createTicket, addRequesterReply } = require('../lib/tickets');
 const { fail, setting, textToHtml, wrap } = require('../lib/util');
 const { RECORD_CLASS_LABEL } = require('../lib/intakeSeed');
-const { PHONE_RE, PRIORITIES } = require('../constants');
+const { PHONE_RE, PRIORITIES, STATUS } = require('../constants');
+const { limits, saveAttachment } = require('../lib/attachments');
+const { storageInfo } = require('../lib/storage');
 
 /*
    Self-service for end users (2026-12-01): an employee of any group company raises and follows their OWN tickets.
@@ -46,7 +48,7 @@ async function selfAccess(req, res, next) {
 router.use('/self', selfAccess, rateLimit);
 
 const MINE = `JOIN samadhan.contacts c ON c.id = t."requesterId" WHERE lower(c.email) = $1 AND t."deletedAt" IS NULL AND NOT t.spam`;
-const SUMMARY = `t.id, t.subject, t.priority, t."recordClass", t.category, t."function", t.source, t."createdAt", t."updatedAt", t."firstResponseDueAt",
+const SUMMARY = `t.id, t."statusId", t.subject, t.priority, t."recordClass", t.category, t."function", t.source, t."createdAt", t."updatedAt", t."firstResponseDueAt",
     t."resolutionDueAt", t."firstRespondedAt", t."resolvedAt", t."closedAt", t."applicationId", t."workspaceId",
     s.name AS "statusName", s."isResolved", s."isClosed", g.name AS "groupName", a.name AS "agentName"`;
 const JOINS = `JOIN samadhan.ticket_statuses s ON s.id = t."statusId" LEFT JOIN samadhan.groups g ON g.id = t."groupId" LEFT JOIN samadhan.agents a ON a.id = t."agentId"`;
@@ -60,6 +62,9 @@ async function decorate(rows) {
             typeLabel: RECORD_CLASS_LABEL[t.recordClass] ?? 'Request', priorityLabel: PRIORITIES[t.priority] ?? '',
             // Only the agent's first name is shown to requesters.
             agentName: t.agentName ? String(t.agentName).split(' ')[0] : null,
+            // 2026-12-05: the team is waiting for the requester (an answer, or a confirmation that it works).
+            waitingOnYou: !t.isClosed && /from (the )?(user|requester)/i.test(String(t.statusName ?? '')),
+            canConfirm: !t.isClosed && (t.isResolved || /^resolved/i.test(String(t.statusName ?? ''))),
         };
     });
 }
@@ -73,7 +78,8 @@ router.get('/self/me', wrap(async (req, res) => {
     const counts = (await pool.query(
         `SELECT count(*) FILTER (WHERE NOT s."isResolved")::int AS open, count(*)::int AS "all" FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" ${MINE}`,
         [req.self.email])).rows[0];
-    res.json({ success: true, me: { name: req.self.name, email: req.self.email, role: req.self.role, isAgent: AGENT_ROLES.includes(req.self.role) }, apps, counts,
+    const files = storageInfo().enabled ? (await limits()).portal : null;
+    res.json({ success: true, me: { name: req.self.name, email: req.self.email, role: req.self.role, isAgent: AGENT_ROLES.includes(req.self.role) }, apps, counts, files,
         helpdesk: { name: await require('../lib/config').option('general.helpdeskName'), email: await require('../lib/config').option('general.supportEmail'), phone: await require('../lib/config').option('general.supportPhone') } });
 }));
 
@@ -101,7 +107,78 @@ router.get('/self/tickets/:id', wrap(async (req, res) => {
            OR (cv.kind = 'INCOMING' AND (cv."fromEmail" IS NULL OR cv."fromEmail" = '' OR lower(cv."fromEmail") = $2)))
          ORDER BY cv."createdAt", cv.id`, [t.id, req.self.email])).rows
         .map((x) => ({ id: x.id, mine: x.kind === 'INCOMING', author: x.kind === 'INCOMING' ? 'You' : (x.agentName ? String(x.agentName).split(' ')[0] : 'Service desk'), html: x.bodyHtml, at: x.createdAt }));
-    res.json({ success: true, ticket: t, conversation: conv });
+    // The requester's own files (portal / e-mail uploads): names only.
+    const files = (await pool.query(`SELECT id, "fileName", size, "createdAt" FROM samadhan.ticket_attachments WHERE "ticketId" = $1 AND channel IN ('portal', 'email') AND "deletedAt" IS NULL ORDER BY "createdAt"`, [t.id])
+        .catch(() => ({ rows: [] }))).rows.map((f) => ({ id: f.id, name: f.fileName, size: Number(f.size), at: f.createdAt }));
+    res.json({ success: true, ticket: t, conversation: conv, files });
+}));
+
+/** 2026-12-05: a screenshot or file for one of my open tickets (raw body, name in X-File-Name), like the portal upload. */
+router.post('/self/tickets/:id/attachments', express.raw({ type: () => true, limit: '11mb' }), wrap(async (req, res) => {
+    const t = await mine(req, req.params.id);
+    if (t.isClosed) throw fail(400, 'This ticket is closed. Please raise a new one and mention its number.');
+    if (!storageInfo().enabled) throw fail(503, 'Files cannot be added right now. Please reply to the ticket e-mail with the file.');
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw fail(400, 'Send the file as the request body.');
+    const already = (await pool.query(`SELECT count(*)::int AS n FROM samadhan.ticket_attachments WHERE "ticketId" = $1 AND channel = 'portal' AND "deletedAt" IS NULL`, [t.id])).rows[0].n;
+    if (already >= 20) throw fail(413, 'This ticket already has 20 of your files. Please reply to the ticket e-mail to send more.');
+    let name = String(req.get('x-file-name') || '');
+    try { name = decodeURIComponent(name); } catch { /* keep as sent */ }
+    const row = await saveAttachment(t.id, { name, buffer: req.body, channel: 'portal', actor: req.self.email });
+    res.status(201).json({ success: true, attachment: { id: row.id, name: row.fileName, size: Number(row.size) } });
+}));
+
+/** 2026-12-05: "Yes, it works now" on a resolved ticket: closes it (or marks it resolved when the team asked for a confirmation). */
+router.post('/self/tickets/:id/confirm', wrap(async (req, res) => {
+    const t = await mine(req, req.params.id);
+    if (!t.canConfirm) throw fail(400, 'You can confirm once the team has marked the ticket resolved.');
+    const { loadTicket } = require('../lib/notify');
+    const { updateTicket } = require('../lib/tickets');
+    const { assertResolvable } = require('../lib/ticketOps');
+    const target = t.isResolved ? STATUS.CLOSED : STATUS.RESOLVED;
+    let moved = true;
+    try {
+        await assertResolvable(target, await loadTicket(t.id));
+        await updateTicket(t.id, { statusId: target }, null);
+    } catch (e) {
+        if (e.status !== 400) throw e;
+        moved = false; // a rule of the desk is still open: the team sees the confirmation and closes it themselves
+    }
+    const html = textToHtml('Confirmed by the requester: it works now. Thank you.');
+    await pool.query(`INSERT INTO samadhan.conversations ("ticketId", kind, "bodyHtml", "bodyText", "fromEmail", channel, "createdAt") VALUES ($1, 'INCOMING', $2, $3, $4, 'portal', now())`,
+        [t.id, html, 'Confirmed by the requester: it works now. Thank you.', req.self.email]);
+    await require('../lib/util').logActivity(t.id, 'requester_confirmed', { closed: moved }, null);
+    res.json({ success: true, closed: moved });
+}));
+
+/** 2026-12-05: known issues the service desk has announced (open major incidents), with "this affects me too". */
+router.get('/self/notices', wrap(async (req, res) => {
+    const notices = await require('../lib/problem').requesterNotices();
+    if (!notices.length) return res.json({ success: true, items: [] });
+    const linked = new Set((await pool.query(
+        `SELECT l."linkedId" AS id FROM samadhan.ticket_links l JOIN samadhan.tickets t ON t.id = l."ticketId" ${MINE.replace('WHERE', 'AND l."linkedId" = ANY($2::int[]) WHERE')}`,
+        [req.self.email, notices.map((n) => n.id)])).rows.map((r) => r.id));
+    res.json({ success: true, items: notices.map((n) => ({ id: n.id, text: n.text, at: n.at, affected: linked.has(n.id) })) });
+}));
+
+router.post('/self/notices/:id/affected', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const notice = (await require('../lib/problem').requesterNotices()).find((n) => n.id === id);
+    if (!notice) throw fail(404, 'This issue is no longer open.');
+    const existing = (await pool.query(
+        `SELECT t.id FROM samadhan.ticket_links l JOIN samadhan.tickets t ON t.id = l."ticketId" ${MINE.replace('WHERE', 'AND l."linkedId" = $2 WHERE')} LIMIT 1`,
+        [req.self.email, id])).rows[0];
+    if (existing) return res.json({ success: true, ticket: { id: existing.id }, already: true });
+    const recent = (await pool.query(`SELECT count(*)::int AS n FROM samadhan.tickets t ${MINE} AND t."createdAt" > now() - interval '1 hour'`, [req.self.email])).rows[0].n;
+    if (recent >= 20) throw fail(429, 'You have raised many tickets in the last hour. Please wait a little.');
+    const note = String(req.body?.details ?? '').trim().slice(0, 2000);
+    const t = await createTicket({
+        subject: `Also affected: ${notice.text}`.slice(0, 300), description: textToHtml(note || 'I am affected by this known issue as well.'), source: 'Portal',
+        fields: { recordClass: 'INCIDENT' }, applicationId: notice.applicationId ?? undefined, classificationSource: notice.applicationId ? 'manual' : undefined,
+        requester: { email: req.self.email, name: req.self.name }, notifyRequester: true, actorName: req.self.name,
+    });
+    await pool.query('INSERT INTO samadhan.ticket_links ("ticketId", "linkedId") VALUES ($1, $2), ($2, $1) ON CONFLICT DO NOTHING', [t.id, id]);
+    await require('../lib/util').logActivity(t.id, 'linked', { tickets: [id], via: 'self-service known issue' }, null);
+    res.status(201).json({ success: true, ticket: { id: t.id } });
 }));
 
 /** Raise a ticket: same intake as mail (classified, routed, assigned, SLA and an acknowledgement e-mail). */
@@ -165,6 +242,31 @@ router.get('/self/articles', wrap(async (req, res) => {
         `SELECT id, title, left(regexp_replace(body, '<[^>]+>', ' ', 'g'), 300) AS excerpt FROM samadhan.articles WHERE status = 'published'
          AND (title ILIKE $1 OR body ILIKE $1 OR $2 = ANY(tags)) ORDER BY title LIMIT 8`, [`%${q.replace(/[%_]/g, '')}%`, q.toLowerCase()]);
     res.json({ success: true, items: rows });
+}));
+
+/** 2026-12-05: one published article to read in full (the browser sanitises the HTML). */
+router.get('/self/articles/:id', wrap(async (req, res) => {
+    if (!/^[1-9][0-9]{0,9}$/.test(String(req.params.id))) throw fail(404, 'Article not found.');
+    const a = (await pool.query(`SELECT id, title, body, "updatedAt" FROM samadhan.articles WHERE id = $1 AND status = 'published'`, [Number(req.params.id)])).rows[0];
+    if (!a) throw fail(404, 'Article not found.');
+    await pool.query('UPDATE samadhan.articles SET views = views + 1 WHERE id = $1', [a.id]).catch(() => {});
+    res.json({ success: true, article: a });
+}));
+
+/** "Was this helpful?" - once per person and article for this server's lifetime (counts are a guide, not a vote). */
+const voted = new Set();
+router.post('/self/articles/:id/feedback', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw fail(404, 'Article not found.');
+    const key = `${req.self.email}|${id}`;
+    if (!voted.has(key)) {
+        const col = req.body?.helpful === true ? 'helpful' : '"notHelpful"';
+        const r = await pool.query(`UPDATE samadhan.articles SET ${col} = ${col} + 1 WHERE id = $1 AND status = 'published' RETURNING id`, [id]);
+        if (!r.rows.length) throw fail(404, 'Article not found.');
+        voted.add(key);
+        if (voted.size > 50_000) voted.delete(voted.values().next().value);
+    }
+    res.json({ success: true });
 }));
 
 module.exports = router;

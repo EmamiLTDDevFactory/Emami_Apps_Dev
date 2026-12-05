@@ -33,6 +33,16 @@ router.post('/tickets/:id/major/update', wrap(async (req, res) => {
     res.json({ success: true });
 }));
 
+// 2026-12-05: the plain-language notice shown to requesters in self-service while the major incident is open.
+router.get('/tickets/:id/major/notice', wrap(async (req, res) => {
+    await loadTicket(idOf(req));
+    res.json({ success: true, notice: await pr.requesterNoticeOf(idOf(req)) });
+}));
+router.put('/tickets/:id/major/notice', wrap(async (req, res) => {
+    await loadTicket(idOf(req));
+    res.json({ success: true, notice: await pr.setRequesterNotice(idOf(req), req.body?.text, req.agent) });
+}));
+
 // ---------- PIR ----------
 router.get('/tickets/:id/pir', wrap(async (req, res) => {
     await loadTicket(idOf(req));

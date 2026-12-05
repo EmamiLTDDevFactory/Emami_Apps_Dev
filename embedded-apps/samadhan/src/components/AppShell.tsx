@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Bug, ChevronDown, HelpCircle, KeyRound, PlusCircle, Settings2, ShoppingBag, SlidersHorizontal, Wrench, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Bug, ChevronDown, HelpCircle, History, KeyRound, PlusCircle, Search, Settings2, ShoppingBag, SlidersHorizontal, Star, Wrench, type LucideIcon } from 'lucide-react';
 import { availableWorkspaces, multiDesk } from '@/lib/workspaces';
 import { useSamadhan, type Screen } from '@/lib/context';
 import type { Availability } from '@/lib/types';
@@ -147,16 +147,92 @@ export function DeskBar() {
   );
 }
 
+/**
+ * "Go to" (2026-12-03): type to find any screen, star screens (a starred Control / Govern screen also shows in the row),
+ * and jump back to the last tickets opened. Shortcut G.
+ */
+function GoTo({ items, active, favs, onToggleFav, onOpen, recent, onOpenTicket }: {
+  items: NavItem[]; active: Screen; favs: string[]; onToggleFav: (s: Screen) => void; onOpen: (n: NavItem) => void;
+  recent: { id: number; s: string }[]; onOpenTicket: (id: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  // The row scrolls sideways (overflow), so the panel is placed against the window under the button.
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const close = () => { setOpen(false); setQ(''); };
+  const ref = useDismiss(open, close);
+  useEffect(() => {
+    if (!open) return;
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
+  }, [open, ref]);
+  useEffect(() => {
+    const onKey = () => setOpen(true);
+    window.addEventListener('samadhan:goto', onKey);
+    return () => window.removeEventListener('samadhan:goto', onKey);
+  }, []);
+  const term = q.trim().toLowerCase();
+  const screens = items.filter((n) => !term || `${n.label} ${n.hint} ${n.group}`.toLowerCase().includes(term))
+    .sort((a, b) => Number(favs.includes(b.id)) - Number(favs.includes(a.id)));
+  const tickets = recent.filter((r) => !term || `${r.id} ${r.s}`.toLowerCase().includes(term));
+  const first = () => { if (screens[0]) { close(); onOpen(screens[0]); } else if (tickets[0]) { close(); onOpenTicket(tickets[0].id); } };
+  return (
+    <div ref={ref} className="relative ml-auto shrink-0" data-testid="goto-menu">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))} title="Find a screen or a recent ticket (G)"
+        className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-line px-2.5 py-1.5 text-[13px] font-semibold text-muted transition hover:bg-sunken hover:text-ink">
+        <Search size={14} /><span className="hidden sm:inline">Go to</span><kbd className="hidden rounded border border-line bg-sunken px-1 text-[10px] md:inline">G</kbd>
+      </button>
+      {open && (
+        <div role="menu" style={pos ? { top: pos.top, right: pos.right } : undefined}
+          className="fixed left-2 z-50 max-h-[75vh] overflow-y-auto rounded-xl border border-line bg-panel p-1.5 shadow-card sm:left-auto sm:w-80">
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') first(); }}
+            placeholder="Find a screen or a recent ticket…" aria-label="Find a screen or a recent ticket" className="mb-1 h-9 w-full rounded-lg border border-line bg-bg px-2.5 text-[13px] focus:border-accent focus:outline-none" />
+          {screens.length > 0 && <div className="px-2 pb-0.5 pt-1 text-[10.5px] font-bold uppercase tracking-wider text-faint">Screens</div>}
+          {screens.map((n) => {
+            const fav = favs.includes(n.id);
+            return (
+              <div key={n.id} className={cx('flex items-center rounded-lg', active === n.id ? 'bg-accent/10 text-accent' : 'hover:bg-sunken')}>
+                <button type="button" role="menuitem" onClick={() => { close(); onOpen(n); }} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-1.5 text-left">
+                  <n.icon size={14} className="shrink-0 text-accent" />
+                  <span className="min-w-0"><span className="block truncate text-[13px] font-semibold">{n.label}</span><span className="block truncate text-[11px] text-muted">{n.hint}</span></span>
+                </button>
+                <button type="button" onClick={() => onToggleFav(n.id)} aria-pressed={fav} aria-label={fav ? `Remove ${n.label} from favourites` : `Add ${n.label} to favourites`} title={fav ? 'Remove from favourites' : 'Add to favourites (shows in the top row)'}
+                  className={cx('grid h-8 w-8 shrink-0 place-items-center rounded-lg', fav ? 'text-warn' : 'text-faint hover:text-warn')}>
+                  <Star size={14} fill={fav ? 'currentColor' : 'none'} />
+                </button>
+              </div>
+            );
+          })}
+          {tickets.length > 0 && <div className="mt-1 border-t border-line px-2 pb-0.5 pt-2 text-[10.5px] font-bold uppercase tracking-wider text-faint">Recently viewed tickets</div>}
+          {tickets.map((r) => (
+            <button key={r.id} type="button" role="menuitem" onClick={() => { close(); onOpenTicket(r.id); }} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-sunken" data-testid="recent-ticket">
+              <History size={14} className="shrink-0 text-muted" />
+              <span className="num shrink-0 text-2xs font-bold text-muted">#{r.id}</span>
+              <span className="min-w-0 truncate text-[13px]">{r.s || 'Ticket'}</span>
+            </button>
+          ))}
+          {!screens.length && !tickets.length && <p className="px-2 py-2 text-2xs text-muted">Nothing matches. Search ticket contents with the search box at the top.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Row 3: the sections. Operate items in a row; Control and Govern as menus (their screens are used less often). */
-export function SectionBar({ items, active, onOpen, onBack }: { items: NavItem[]; active: Screen; onOpen: (n: NavItem) => void; onBack: () => void }) {
+export function SectionBar({ items, active, onOpen, onBack, favs = [], onToggleFav, recent = [], onOpenTicket }: {
+  items: NavItem[]; active: Screen; onOpen: (n: NavItem) => void; onBack: () => void;
+  favs?: string[]; onToggleFav?: (s: Screen) => void; recent?: { id: number; s: string }[]; onOpenTicket?: (id: number) => void;
+}) {
   const operate = items.filter((n) => n.group === 'Operate');
   const groups = (['Control', 'Govern'] as const).map((g) => ({ g, list: items.filter((n) => n.group === g) })).filter((x) => x.list.length);
+  // Starred Control / Govern screens join the row (Operate ones are there already).
+  const starred = items.filter((n) => n.group !== 'Operate' && favs.includes(n.id));
   return (
     <div className="border-b border-line bg-panel">
       <nav aria-label="Sections" className="scroll-thin mx-auto flex max-w-7xl items-center gap-0.5 overflow-x-auto px-2 py-1.5 lg:px-4">
         <button type="button" onClick={onBack} aria-label="Back" title="Back" className="mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink"><ArrowLeft size={16} /></button>
         <span className="sr-only">Operate</span>
-        {operate.map((n) => (
+        {[...operate, ...starred].map((n) => (
           <button key={n.id} type="button" title={n.hint} aria-current={active === n.id ? 'page' : undefined} onClick={() => onOpen(n)}
             className={cx('flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-semibold transition', active === n.id ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-sunken hover:text-ink')}>
             <n.icon size={14} />{n.label}
@@ -167,6 +243,7 @@ export function SectionBar({ items, active, onOpen, onBack }: { items: NavItem[]
             {(close) => list.map((n) => <MenuItem key={n.id} icon={n.icon} label={n.label} hint={n.hint} current={active === n.id} onClick={() => { close(); onOpen(n); }} />)}
           </Menu>
         ))}
+        {onToggleFav && onOpenTicket && <GoTo items={items} active={active} favs={favs} onToggleFav={onToggleFav} onOpen={onOpen} recent={recent} onOpenTicket={onOpenTicket} />}
       </nav>
     </div>
   );

@@ -184,6 +184,12 @@ update reminder «30» min; problem detection «3» incidents / 7 days; external
 
 ## Next
 
+**2026-12-05: ease of use (video study of the common ITSM tool + Jira / Freshservice / Zendesk patterns, `SERVICENOW-UX-STUDY.md` §5).**
+- Self-service redesign (search for answers, known issues with "This affects me too", files, labelled tracker, waiting for you / "Yes, it works");
+  agent: Assign to me, SLA bars, filter chips, Go to menu, activity filter. Problem-candidate job: no rewrite of unchanged rows.
+- New routes: `/self/tickets/:id/attachments|confirm`, `/self/notices[/:id/affected]`, `/self/articles/:id[/feedback]`, `GET|PUT /tickets/:id/major/notice`.
+  No migration, no new table (notices in `settings`), no shared-file change.
+
 **2026-11-06:** merged latest `origin/main` twice (7 commits, no conflicts), gate GREEN 23/23 on the merged code (shared
 backend tests 51/51), pushed `Feature/Animesh` (fast-forward `d3d2d72..9cda884`) and `main` (`--no-ff`, `4b5a1f3..51e246e`).
 Dev backend deployed (RENAME-FOLLOWUPS §1, first box): `/api/samadhan` and `/api/setu` both live on port 4001, legacy

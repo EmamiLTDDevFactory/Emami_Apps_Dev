@@ -106,10 +106,19 @@ export default function TicketView({ id }: { id: number }) {
   return <TicketScreen data={data} reload={load} />;
 }
 
+/** 2026-12-03: what the conversation shows - everything, or one kind of entry (field changes = the activity log only). */
+type ShowKind = 'all' | 'replies' | 'notes' | 'calls' | 'changes';
+const SHOW_TABS: { id: ShowKind; label: string }[] = [
+  { id: 'all', label: 'All' }, { id: 'replies', label: 'Replies' }, { id: 'notes', label: 'Internal' }, { id: 'calls', label: 'Calls' }, { id: 'changes', label: 'Field changes' },
+];
+
 function TicketScreen({ data, reload }: { data: TicketDetail; reload: () => Promise<void> }) {
   const { ticket: t } = data;
-  const { meta } = useSamadhan();
+  const { meta, rememberTicket } = useSamadhan();
   const [replying, setReplying] = useState(false);
+  const [show, setShow] = useState<ShowKind>('all');
+  // 2026-12-03: the Go to menu lists the last tickets opened.
+  useEffect(() => { rememberTicket(t.id, t.subject); }, [t.id, t.subject, rememberTicket]);
   // v7 Phase 4: SAP details for the SAP / S/4 desks (or whenever some exist); external references outside Secondary Sales.
   const deskKey = workspaceById(meta, t.workspaceId)?.key;
   const showSap = deskKey === 'SAP' || deskKey === 'S4_PROGRAM' || !!data.sap;
@@ -135,9 +144,13 @@ function TicketScreen({ data, reload }: { data: TicketDetail; reload: () => Prom
       <TicketHeader ticket={t} reload={reload} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-4">
-          <Thread data={data} />
+          <div className="flex flex-wrap items-center gap-2" data-testid="activity-filter">
+            <span className="text-2xs font-bold uppercase tracking-wide text-muted">Show</span>
+            <Tabs label="Show" tabs={SHOW_TABS} value={show} onChange={setShow} />
+          </div>
+          {show !== 'changes' && <Thread data={data} show={show} />}
           <Composer ticket={t} reload={reload} onTyping={setReplying} />
-          <ActivityLog items={data.activities} />
+          {(show === 'all' || show === 'changes') && <ActivityLog items={data.activities} />}
         </div>
         <div className="space-y-4">
           <TicketAssist ticket={t} reload={reload} />
@@ -202,8 +215,33 @@ function ClassificationHint({ ticket: t, reload }: Props & { reload: () => Promi
   );
 }
 
+/** 2026-12-05: share of the SLA time used (wall clock minus paused time; reaches 100% exactly at the due time). */
+function SlaBar({ label, start, due, doneAt, pausedMins, violated }: { label: string; start: string; due: string | null; doneAt: string | null; pausedMins: number; violated: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { if (doneAt) return; const id = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(id); }, [doneAt]);
+  if (!due) return null;
+  const s = new Date(start).getTime();
+  const total = new Date(due).getTime() - s;
+  if (!(total > 0)) return null;
+  const end = doneAt ? new Date(doneAt).getTime() : now;
+  const pct = Math.max(0, Math.round(((end - s - (doneAt ? 0 : pausedMins * 60_000)) / total) * 100));
+  const tone = violated || pct >= 100 ? 'bg-bad' : pct >= 75 ? 'bg-warn' : 'bg-good';
+  return (
+    <div className="min-w-0" data-testid="sla-bar" title={`${label}: ${pct}% of the time used${doneAt ? ' (met)' : ''}`}>
+      <div className="flex justify-between text-[10px] font-bold text-muted"><span>{label}</span><span className="num">{doneAt ? (violated ? 'late' : 'met') : `${Math.min(pct, 999)}%`}</span></div>
+      <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-sunken"><div className={cx('h-full rounded-full transition-all', tone)} style={{ width: `${Math.min(pct, 100)}%` }} /></div>
+    </div>
+  );
+}
+
 function TicketHeader({ ticket: t, reload }: Props & { reload: () => Promise<void> }) {
-  const { meta, can } = useSamadhan();
+  const { me, meta, can } = useSamadhan();
+  const [assigning, setAssigning] = useState(false);
+  // 2026-12-05 "Assign to me": one click instead of opening the Assignee field.
+  const assignToMe = async () => {
+    setAssigning(true);
+    try { await updateTicket(t.id, { agentId: me.id, expectedUpdatedAt: t.updatedAt }); await reload(); } catch (e) { setError(e instanceof Error ? e.message : 'Could not assign.'); } finally { setAssigning(false); }
+  };
   const toggleConfidential = async () => {
     if (!window.confirm(t.confidential ? 'Make this ticket visible to everyone in the desk again?' : 'Mark this ticket confidential? Only people allowed to see confidential tickets will find it.')) return;
     try { await updateTicket(t.id, { confidential: !t.confidential, expectedUpdatedAt: t.updatedAt }); await reload(); } catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); }
@@ -254,6 +292,9 @@ function TicketHeader({ ticket: t, reload }: Props & { reload: () => Promise<voi
           <ClassificationHint ticket={t} reload={reload} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {t.agentId !== me.id && !t.isClosed && can('ticket.edit') && can('ticket.assign') && (
+            <Button size="sm" disabled={assigning} onClick={assignToMe} data-testid="assign-to-me">{assigning ? <Spinner /> : <User size={13} />} Assign to me</Button>
+          )}
           <SeverityPill severity={t.severity} />
           <PriorityPill priority={t.priority} />
           <StatusPill t={t} />
@@ -265,18 +306,27 @@ function TicketHeader({ ticket: t, reload }: Props & { reload: () => Promise<voi
         <div><div className="font-bold uppercase tracking-wide text-muted">Resolution due</div><span className={cx('num font-semibold', t.resViolated && 'text-bad')}>{fmtDateTime(t.resolutionDueAt)}</span></div>
         <div><div className="font-bold uppercase tracking-wide text-muted">{t.resolvedAt ? 'Resolved' : 'SLA paused so far'}</div><span className="num font-semibold">{t.resolvedAt ? fmtDateTime(t.resolvedAt) : fmtMins(t.slaPausedMins)}</span></div>
       </div>
+      {(t.firstResponseDueAt || t.resolutionDueAt) && (
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <SlaBar label="First response" start={t.createdAt} due={t.firstResponseDueAt} doneAt={t.firstRespondedAt} pausedMins={t.slaPausedMins ?? 0} violated={Boolean(t.frViolated)} />
+          <SlaBar label="Resolution" start={t.createdAt} due={t.resolutionDueAt} doneAt={t.resolvedAt} pausedMins={t.slaPausedMins ?? 0} violated={Boolean(t.resViolated)} />
+        </div>
+      )}
       <IncidentLifecycle ticket={t} />
     </Card>
   );
 }
 
-function Thread({ data }: { data: TicketDetail }) {
-  const { ticket: t, conversations, calls } = data;
+function Thread({ data, show = 'all' }: { data: TicketDetail; show?: ShowKind }) {
+  const { ticket: t } = data;
+  // 2026-12-03 filter: replies = the conversation with the requester (in, out, forwards); notes = private notes only.
+  const conversations = data.conversations.filter((c) => show === 'all' || (show === 'notes' ? c.kind === 'NOTE' : show === 'replies' && c.kind !== 'NOTE'));
+  const calls = show === 'all' || show === 'calls' ? data.calls : [];
   // v7: files per message (portal uploads have no message of their own: they go with the description).
   const files = data.attachments ?? [];
   const filesOf = (convId: number | null) => files.filter((a) => (convId === null ? a.conversationId === null && a.channel === 'portal' : a.conversationId === convId));
   // Tickets created from email already carry the first message as an INCOMING conversation.
-  const showDescription = !conversations.some((c) => c.kind === 'INCOMING') && t.description;
+  const showDescription = (show === 'all' || show === 'replies') && !data.conversations.some((c) => c.kind === 'INCOMING') && t.description;
   // Messages and phone calls in one timeline.
   const entries = [
     ...conversations.map((c) => ({ at: c.createdAt, key: `m${c.id}`, c, call: null as CallLog | null })),
@@ -303,7 +353,7 @@ function Thread({ data }: { data: TicketDetail }) {
           footer={<Paperclips files={filesOf(e.c.id)} ticketId={t.id} />}
         />
       )))}
-      {!showDescription && entries.length === 0 && <p className="text-sm text-muted">No messages yet.</p>}
+      {!showDescription && entries.length === 0 && <p className="text-sm text-muted">{show === 'all' ? 'No messages yet.' : 'Nothing of this kind on the ticket.'}</p>}
     </div>
   );
 }

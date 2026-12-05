@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, BookOpen, Boxes, Layers, Calendar, CalendarRange, ClipboardCheck, Columns3, Rocket, Table2, FileSpreadsheet, Headset, Inbox, Keyboard, LayoutDashboard, PieChart, PlusCircle, RefreshCw, Settings, ShieldX, Users } from 'lucide-react';
 import { ApiError, getMe, getMeta, savePrefs, setAvailability, setUnauthorizedHandler, type TicketQuery } from '@/lib/api';
 import { availableWorkspaces, multiDesk } from '@/lib/workspaces';
@@ -174,6 +174,43 @@ export default function App() {
     });
   }, []);
 
+  // 2026-12-03 navigation: recently viewed tickets and favourite screens, kept in My preferences.
+  // Recent tickets are saved at most once per 30 s (opening tickets must not use up the per-person write limit);
+  // they stay on the server, not in browser storage (no ticket subjects left on a shared PC).
+  const recentSave = useRef<{ timer: ReturnType<typeof setTimeout> | null; list: { id: number; s: string }[] | null }>({ timer: null, list: null });
+  useEffect(() => () => {
+    const r = recentSave.current;
+    if (r.timer) { clearTimeout(r.timer); if (r.list) savePrefs({ recentTickets: r.list }).catch(() => {}); }
+  }, []);
+  const rememberTicket = useCallback((id: number, subject: string) => {
+    setState((s) => {
+      if (s.kind !== 'ready') return s;
+      const old = s.prefs.recentTickets ?? [];
+      if (old[0]?.id === id && old[0]?.s === subject.slice(0, 100)) return s;
+      const recentTickets = [{ id, s: subject.slice(0, 100) }, ...old.filter((r) => r.id !== id)].slice(0, 10);
+      const r = recentSave.current;
+      r.list = recentTickets;
+      if (!r.timer) {
+        r.timer = setTimeout(() => {
+          const list = r.list;
+          r.timer = null;
+          r.list = null;
+          if (list) savePrefs({ recentTickets: list }).catch(() => {});
+        }, 30_000);
+      }
+      return { ...s, prefs: { ...s.prefs, recentTickets } };
+    });
+  }, []);
+  const toggleFavScreen = useCallback((screen: Screen) => {
+    setState((s) => {
+      if (s.kind !== 'ready') return s;
+      const old = s.prefs.favScreens ?? [];
+      const favScreens = old.includes(screen) ? old.filter((x) => x !== screen) : [...old, screen].slice(0, 12);
+      savePrefs({ favScreens }).catch(() => {});
+      return { ...s, prefs: { ...s.prefs, favScreens } };
+    });
+  }, []);
+
   const reloadMeta = useCallback(async () => {
     const meta = await getMeta();
     setState((s) => (s.kind === 'ready' ? { ...s, meta } : s));
@@ -206,8 +243,10 @@ export default function App() {
       workspace,
       setWorkspace,
       rememberApp,
+      rememberTicket,
+      toggleFavScreen,
     };
-  }, [state, reloadMeta, listIds, setWorkspace, rememberApp]);
+  }, [state, reloadMeta, listIds, setWorkspace, rememberApp, rememberTicket, toggleFavScreen]);
 
   // Screen guard (v7 §K 9.1): a screen the person may not use - from the menu, a deep link or a typed ?screen= - goes to
   // their first allowed screen with a notice. The API refuses the data anyway (403); this only keeps the page honest.
@@ -297,7 +336,8 @@ export default function App() {
           <PersonMenu statuses={meta.agentStatuses} availBusy={availBusy} onAvailability={changeAvailability} onPreferences={() => setPrefsOpen('list')} />
         </header>
         <DeskBar />
-        <SectionBar items={visibleNav} active={activeNav} onBack={back} onOpen={(n) => (n.id === 'tickets' ? ctx.openList({}) : ctx.go(n.id))} />
+        <SectionBar items={visibleNav} active={activeNav} onBack={back} onOpen={(n) => (n.id === 'tickets' ? ctx.openList({}) : ctx.go(n.id))}
+          favs={state.prefs.favScreens ?? []} onToggleFav={toggleFavScreen} recent={state.prefs.recentTickets ?? []} onOpenTicket={ctx.openTicket} />
         <main className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
           <div className="mx-auto max-w-7xl">
             {denied && <div className="mb-3"><Notice tone="warn" onClose={() => setDenied(false)}>You don&apos;t have access to that screen. Ask a Samadhan admin if you need it.</Notice></div>}

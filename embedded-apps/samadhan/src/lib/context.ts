@@ -38,6 +38,9 @@ export interface Samadhan {
   setWorkspace: (key: string) => void;
   /** Remember an application as recently used (New ticket shows recent ones first). */
   rememberApp: (applicationId: number) => void;
+  /** 2026-12-03: remember a ticket as recently viewed (Go to menu), and star / unstar a screen. */
+  rememberTicket: (id: number, subject: string) => void;
+  toggleFavScreen: (s: Screen) => void;
 }
 
 export type NewTicketPreset = { parentId?: number; [key: string]: string | number | undefined };
