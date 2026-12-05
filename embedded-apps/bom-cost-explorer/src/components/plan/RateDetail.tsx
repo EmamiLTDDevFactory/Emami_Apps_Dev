@@ -73,7 +73,7 @@ export default function RateDetail({ line, ranQuery, calls, loadedOptions }: { l
   return (
     <div className="mt-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-xs font-bold uppercase tracking-wide text-muted">Rate sources and calculation</h4>
+        <h4 className="text-xs font-semibold tracking-wide text-muted">Rate sources and calculation</h4>
         <Segmented label="Basis" size="sm" value={basis} onChange={setBasis} options={[{ value: 'unit' as const, label: `Per ${tx(line.Meins) || 'unit'}` }, { value: 'fg' as const, label: 'Per FG pc' }, { value: 'fg1000' as const, label: 'Per 1,000 FG' }]} />
       </div>
       <p className="text-2xs text-muted">
@@ -83,7 +83,7 @@ export default function RateDetail({ line, ranQuery, calls, loadedOptions }: { l
 
       {sel && (
         <div className="rounded-xl border border-good/40 bg-good/5 p-3 text-xs">
-          <p className="mb-1.5 font-bold">How SAP&apos;s selected rate becomes the plan cost ({sourceLabel(sel.source)}{sel.vendorName ? ` · ${sel.vendorName}` : ''})</p>
+          <p className="mb-1.5 font-semibold">How SAP&apos;s selected rate becomes the plan cost ({sourceLabel(sel.source)}{sel.vendorName ? ` · ${sel.vendorName}` : ''})</p>
           <ol className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 num">
             <Step t={`Price in SAP (${sel.cond}${sel.doc ? ` · ${sel.doc}` : ''})`} v={`${money(sel.rate)} ${sel.currency} / ${fmtNum(sel.pricingUnit.toFixed(3), 0, 'X')} ${sel.condUnit}`} />
             <Step t={`÷ pricing unit ${fmtNum(sel.pricingUnit.toFixed(3), 0, 'X')}`} v={`${money(sel.perCondUnit, 6)} ${sel.currency} / ${sel.condUnit}`} />
@@ -112,7 +112,7 @@ export default function RateDetail({ line, ranQuery, calls, loadedOptions }: { l
               <tbody>
                 {calc.rows.map((r) => (
                   <tr key={r.key} className={cx('border-t border-line/50', r.selected && 'bg-good/10 font-semibold')}>
-                    <td className={tdCls}><SourceBadge source={r.source} />{r.selected && <span className="ml-1 rounded bg-good/20 px-1 text-[10px] font-bold text-good">selected</span>}{best === r && !r.selected && <span className="ml-1 rounded bg-accent/15 px-1 text-[10px] font-bold text-accent">cheapest</span>}</td>
+                    <td className={tdCls}><SourceBadge source={r.source} />{r.selected && <span className="ml-1 rounded bg-good/20 px-1 text-[10px] font-semibold text-good">selected</span>}{best === r && !r.selected && <span className="ml-1 rounded bg-accent/15 px-1 text-[10px] font-semibold text-accent">cheapest</span>}</td>
                     <td className={cx(tdCls, 'max-w-[170px] truncate')} title={`${r.vendor} ${r.vendorName} ${r.doc}`}>{r.vendorName ? `${r.vendorName} (${r.vendor})` : '—'}{r.doc && <span className="text-faint"> · {r.doc}</span>}{r.cond && <span className="text-faint"> · {r.cond}</span>}</td>
                     <td className={cx(tdCls, 'text-2xs')}>{fmtDate(r.validFrom) || '—'}{r.validTo && r.validTo !== r.validFrom ? <><br />to {r.validTo >= '9999' ? 'unlimited' : fmtDate(r.validTo)}</> : ''}</td>
                     <td className={tdNum}>{money(r.rate)} {r.currency} / {fmtNum(r.pricingUnit.toFixed(3), 0, 'X')} {r.condUnit}</td>
@@ -144,7 +144,7 @@ export default function RateDetail({ line, ranQuery, calls, loadedOptions }: { l
                 {opts.map((x, i) => (
                   <Fragment key={i}>
                     <tr className={cx('border-t border-line/50', x.selected && 'bg-good/10 font-semibold')}>
-                      <td className={tdCls}><SourceBadge source={x.o.Source} />{x.selected && <span className="ml-1 rounded bg-good/20 px-1 text-[10px] font-bold text-good">selected</span>}</td>
+                      <td className={tdCls}><SourceBadge source={x.o.Source} />{x.selected && <span className="ml-1 rounded bg-good/20 px-1 text-[10px] font-semibold text-good">selected</span>}</td>
                       <td className={tdCls}>{x.o.Plant}</td><td className={tdCls}>{x.o.Cond}</td>
                       <td className={tdNum}>{fmtNum(x.o.Rate, 4)} {x.o.Curr}</td><td className={tdNum}>{fmtNum(x.o.FxInr, 5)}</td>
                       <td className={tdNum}>{money(x.perUnitInr, 6)}</td><td className={tdNum}>{money(x.freightInr, 6)}</td><td className={cx(tdNum, 'font-semibold')}>{money(x.landedInr, 6)}</td>
@@ -163,5 +163,5 @@ export default function RateDetail({ line, ranQuery, calls, loadedOptions }: { l
 }
 
 function Step({ t, v, strong }: { t: string; v: string; strong?: boolean }) {
-  return <><li className={cx('list-none text-muted', strong && 'font-semibold text-ink')}>{t}</li><span className={cx('text-right', strong && 'font-bold')}>{v}</span></>;
+  return <><li className={cx('list-none text-muted', strong && 'font-semibold text-ink')}>{t}</li><span className={cx('text-right', strong && 'font-semibold')}>{v}</span></>;
 }

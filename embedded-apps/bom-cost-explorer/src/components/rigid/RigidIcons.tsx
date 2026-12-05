@@ -14,7 +14,7 @@ export default function RigidIcons({ matnr, active, onOpen }: { matnr: string; a
     if (matnr) void rigidMoulds(matnr).then((n) => { if (live) setMoulds(n); });
     return () => { live = false; };
   }, [matnr]);
-  const btn = 'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-2xs font-bold transition';
+  const btn = 'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-2xs font-semibold transition';
   return (
     <span className="inline-flex items-center gap-1.5">
       <button type="button" aria-label="Cost breakup (budget)" title="Cost breakup: the budget rate build-up of this material" onClick={() => onOpen(active === 'cost' ? null : 'cost')}

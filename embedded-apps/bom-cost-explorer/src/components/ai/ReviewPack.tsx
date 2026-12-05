@@ -16,7 +16,7 @@ export default function ReviewPack() {
   };
   return (
     <div className="rounded-xl border border-line bg-panel p-4">
-      <h3 className="text-sm font-extrabold">Monthly review pack</h3>
+      <h3 className="text-sm font-semibold">Monthly review pack</h3>
       <p className="mb-2 text-xs text-muted">Press &quot;Explain with AI&quot; on the MIS, bridge, Sales, Margin, Cost breakup, Data quality and Freight screens; the latest review of each is collected here for one document.</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="ghost" onClick={() => setItems(readPack())}><RefreshCw size={13} /> Refresh</Button>

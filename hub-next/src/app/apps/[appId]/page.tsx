@@ -18,6 +18,7 @@ export function generateStaticParams() {
   return Array.from(new Set([...ids, ...slugs])).map((appId) => ({ appId }));
 }
 
-export default function AppDetailPage({ params }: { params: { appId: string } }) {
-  return <AppDetailClient appId={params.appId} />;
+export default async function AppDetailPage({ params }: { params: Promise<{ appId: string }> }) {
+  const { appId } = await params;
+  return <AppDetailClient appId={appId} />;
 }

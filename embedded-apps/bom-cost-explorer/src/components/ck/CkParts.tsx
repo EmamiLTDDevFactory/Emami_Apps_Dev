@@ -13,7 +13,7 @@ import type { CkCompRow, CkHeaderRow, CkItemRow, CkListRow } from '@/lib/ck/type
 import { compareEstimates, dec, filterItems, isOlderEstimateMsg, groupColor, groupName, itemTypes, keyFromRow, partComps, sameKey, sortComps, statusTone, stdCheck, type StatusTone } from '@/lib/ck/view';
 import type { CkEstimateKey } from '@/lib/ck/filter';
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -25,7 +25,7 @@ export function StatusChip({ text }: { text: string }) { return <Pill tone={tone
 
 /* ------------------------------ header card ------------------------------ */
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="flex min-w-0 flex-col"><dt className="text-2xs font-bold uppercase tracking-wide text-muted">{label}</dt><dd className="min-w-0 break-words text-sm">{children}</dd></div>;
+  return <div className="flex min-w-0 flex-col"><dt className="text-2xs font-semibold tracking-wide text-muted">{label}</dt><dd className="min-w-0 break-words text-sm">{children}</dd></div>;
 }
 const val = (s: string | null | undefined) => (s && String(s).trim() ? s : NA);
 const day = (iso: string | null) => (iso ? fmtDate(iso) : NA);
@@ -36,7 +36,7 @@ export function HeaderCard({ h, onCopy, copied }: { h: CkHeaderRow; onCopy: () =
     <section className="rounded-2xl border border-line bg-panel p-4 shadow-card" aria-label="Cost estimate header">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-base font-extrabold"><span className="font-mono text-accent">{h.Matnr}</span> {h.Maktx}</h2>
+          <h2 className="text-base font-semibold"><span className="font-mono text-accent">{h.Matnr}</span> {h.Maktx}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <StatusChip text={h.StatusTxt || h.Status} />
             {h.CurStd && <Pill tone="accent" title="The latest released estimate touching the last 30 days">Standard (last 30 days)</Pill>}
@@ -62,23 +62,23 @@ export function HeaderCard({ h, onCopy, copied }: { h: CkHeaderRow; onCopy: () =
       </dl>
       <div className="mt-3 grid gap-3 rounded-xl border border-line bg-sunken/50 p-3 md:grid-cols-4">
         <div>
-          <div className="text-2xs font-bold uppercase tracking-wide text-muted">Total per unit (this estimate)</div>
-          <div className="num text-xl font-extrabold" title={h.ValueBasis ? `Value basis: ${h.ValueBasis}` : undefined}>{money(h.TotalUnit, h.Curr)}</div>
+          <div className="text-2xs font-semibold tracking-wide text-muted">Total per unit (this estimate)</div>
+          <div className="num text-xl font-semibold" title={h.ValueBasis ? `Value basis: ${h.ValueBasis}` : undefined}>{money(h.TotalUnit, h.Curr)}</div>
           <div className="text-2xs text-muted">per lot {money(h.TotalLot, h.Curr, 2)}{h.ValueBasis && <span title={h.ValueBasis} className="ml-1 inline-flex align-middle text-faint"><Info size={12} aria-label={`Value basis: ${h.ValueBasis}`} /></span>}</div>
         </div>
         <div>
-          <div className="text-2xs font-bold uppercase tracking-wide text-muted">Standard price</div>
-          <div className="num text-xl font-extrabold">{money(h.StdPrice, h.Curr)}</div>
+          <div className="text-2xs font-semibold tracking-wide text-muted">Standard price</div>
+          <div className="num text-xl font-semibold">{money(h.StdPrice, h.Curr)}</div>
           <div className="text-2xs text-muted">price control {h.PriceCtrl || 'n/a'} · price unit {dec(h.Peinh) ? fmtQty(h.Peinh) : 'n/a'}</div>
         </div>
         <div>
-          <div className="text-2xs font-bold uppercase tracking-wide text-muted">Moving average price</div>
-          <div className="num text-xl font-extrabold">{money(h.MapPrice, h.Curr)}</div>
+          <div className="text-2xs font-semibold tracking-wide text-muted">Moving average price</div>
+          <div className="num text-xl font-semibold">{money(h.MapPrice, h.Curr)}</div>
           <div className="text-2xs text-muted">fixed unit {val(h.FixedUnit)} · variable unit {val(h.VarUnit)}</div>
         </div>
         <div>
-          <div className="text-2xs font-bold uppercase tracking-wide text-muted">Difference to standard price</div>
-          <div className="num text-xl font-extrabold">{dec(h.StdDiff) ? <>{fmtSigned(dec(h.StdDiff)!, 4, h.Curr)} <span className="text-sm text-muted">{h.Curr}</span></> : NA}</div>
+          <div className="text-2xs font-semibold tracking-wide text-muted">Difference to standard price</div>
+          <div className="num text-xl font-semibold">{dec(h.StdDiff) ? <>{fmtSigned(dec(h.StdDiff)!, 4, h.Curr)} <span className="text-sm text-muted">{h.Curr}</span></> : NA}</div>
           <div className="text-2xs text-muted">{chk.pct ? `${chk.pct.gt(0) ? '+' : chk.pct.lt(0) ? '−' : ''}${chk.pct.abs().toFixed(2)} %` : 'n/a'}</div>
         </div>
         <div className="flex items-center md:col-span-4">
@@ -108,8 +108,8 @@ export function ComponentsTab({ comps }: { comps: CkCompRow[] }) {
           <thead className="bg-sunken"><tr><th className={th}>Cost component</th><th className={th}>Group</th><th className={thN}>Total per unit</th><th className={thN}>Share</th></tr></thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={`${r.CompNo}-${i}`} className={cx('border-t border-line/60', r.IsSum && 'bg-sunken/60 font-extrabold', r.IsMemo && 'text-faint')}>
-                <td className={td}>{r.CompNo && <span className="font-mono text-xs text-muted">{r.CompNo} </span>}{r.CompTxt}{r.IsMemo && <span className="ml-1.5 rounded bg-sunken px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted" title="Memo component: shown for information, not part of the cost share">Memo</span>}</td>
+              <tr key={`${r.CompNo}-${i}`} className={cx('border-t border-line/60', r.IsSum && 'bg-sunken/60 font-semibold', r.IsMemo && 'text-faint')}>
+                <td className={td}>{r.CompNo && <span className="font-mono text-xs text-muted">{r.CompNo} </span>}{r.CompTxt}{r.IsMemo && <span className="ml-1.5 rounded bg-sunken px-1.5 py-0.5 text-[10px] font-semibold text-muted" title="Memo component: shown for information, not part of the cost share">Memo</span>}</td>
                 <td className={td}>{r.IsSum ? <span>Total</span> : <span className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: groupColor(String(r.Grp)) }} />{groupName(String(r.Grp))}</span>}</td>
                 <td className={tdN}>{money(r.Total, r.Curr)}</td>
                 <td className={tdN}>{r.IsMemo ? <span className="text-faint" title="Memo component: left out of the share">n/a</span> : dec(r.SharePct) ? `${fmtNum(r.SharePct, 1, 'X')} %` : NA}</td>
@@ -120,7 +120,7 @@ export function ComponentsTab({ comps }: { comps: CkCompRow[] }) {
       </div>
       <div className="flex min-w-0 flex-col gap-3">
         <div className="rounded-xl border border-line p-3">
-          <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">Cost per unit, by component (coloured by group)</h3>
+          <h3 className="mb-1 text-xs font-semibold tracking-wide text-muted">Cost per unit, by component (coloured by group)</h3>
           <div className="h-20" role="img" aria-label="Stacked bar of the cost components per unit, coloured by group">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={bar} layout="vertical" margin={{ top: 0, right: 4, bottom: 0, left: 0 }}>
@@ -133,7 +133,7 @@ export function ComponentsTab({ comps }: { comps: CkCompRow[] }) {
           <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-2xs text-muted">{groups.map((g) => <li key={g} className="inline-flex items-center gap-1"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: groupColor(g) }} />{groupName(g)}</li>)}</ul>
         </div>
         <div className="rounded-xl border border-line p-3">
-          <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">Share by component</h3>
+          <h3 className="mb-1 text-xs font-semibold tracking-wide text-muted">Share by component</h3>
           <div className="h-56" role="img" aria-label="Donut chart of the cost components per unit">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
@@ -166,7 +166,7 @@ export function ItemsTab({ items, onOpen, originMap, originState, onLoadOrigins 
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {kinds.map((k) => (
-          <button key={k.code} type="button" aria-pressed={types.has(k.code)} onClick={() => toggle(k.code)} className={cx('rounded-full border px-3 py-1 text-xs font-bold', types.has(k.code) ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{k.text} <span className="font-normal">({k.n})</span></button>
+          <button key={k.code} type="button" aria-pressed={types.has(k.code)} onClick={() => toggle(k.code)} className={cx('rounded-full border px-3 py-1 text-xs font-semibold', types.has(k.code) ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{k.text} <span className="font-normal">({k.n})</span></button>
         ))}
         <input aria-label="Search items" className={cx(inputCls, 'w-56')} placeholder="Search item, material, cost element…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select aria-label="Origin group" className={cx(inputCls, 'w-48')} value={ogrp} onChange={(e) => setOgrp(e.target.value)}>
@@ -240,7 +240,7 @@ export function EstimatesTab({ rows, active, onOpen, onCompare, compare }: { row
                   <td className={td}>{val(r.Klvar)}</td><td className={td}>{val(r.Tvers)}</td><td className={td}>{day(r.Kadky)}</td>
                   <td className={td}>{day(r.Kadat)} – {day(r.Bidat)}</td>
                   <td className={tdN}>{dec(r.Losgr) ? <>{fmtQty(r.Losgr)} {r.Meeht}</> : NA}</td>
-                  <td className={cx(tdN, 'font-bold')}>{money(r.Total, r.Curr)}</td>
+                  <td className={cx(tdN, 'font-semibold')}>{money(r.Total, r.Curr)}</td>
                   <td className={td}>{r.Ernam} <span className="text-2xs text-muted">{r.Erdat ? fmtDate(r.Erdat) : ''}</span></td>
                   <td className={td}>{k && <Button size="sm" variant={isOpen ? 'secondary' : 'ghost'} onClick={() => onOpen(r)} aria-pressed={isOpen}>{isOpen ? 'Open' : 'Show this estimate'}</Button>}</td>
                 </tr>
@@ -276,7 +276,7 @@ function CompareTable({ data }: { data: CompareData }) {
           {rows.map((r, i) => {
             const d = dec(r.diff);
             return (
-              <tr key={`${r.CompNo}-${i}`} className={cx('border-t border-line/60', r.IsSum && 'bg-sunken/60 font-extrabold')}>
+              <tr key={`${r.CompNo}-${i}`} className={cx('border-t border-line/60', r.IsSum && 'bg-sunken/60 font-semibold')}>
                 <td className={td}>{r.CompNo && <span className="font-mono text-xs text-muted">{r.CompNo} </span>}{r.CompTxt}</td>
                 <td className={td}>{r.IsSum ? 'Total' : groupName(r.Grp)}</td>
                 <td className={tdN}>{r.a === null ? NA : money(r.a, r.curA)}</td>

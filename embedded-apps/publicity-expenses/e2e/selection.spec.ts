@@ -15,23 +15,23 @@ const kpiTotal = async (page: Page) => {
   return (await card.locator('.num').first().innerText()).trim();
 };
 
-test('opens on company 1000 and the current period only; YTD, quarters and companies are one click away', async ({ page }, info) => {
+test('opens on companies 1000 + EM01 and YTD up to the previous period (n-1); quarters and companies are one click away', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await signIn(page);
   await page.goto(BASE);
   await expect(page.getByText('Total A&P spend').first()).toBeVisible({ timeout: 60_000 });
-  // Defaults written to the URL: one period, company 1000.
-  await expect.poll(() => new URL(page.url()).searchParams.get('pp')).toMatch(/^\d{1,2}$/);
-  expect(new URL(page.url()).searchParams.get('cc')).toBe('1000');
-  await expect(page.getByTestId('selection-line')).toContainText('company 1000');
-  const single = await kpiTotal(page);
-
-  // One click to the YTD of the current period.
-  await page.getByRole('button', { name: /^Show YTD-/ }).click();
-  await expect.poll(() => new URL(page.url()).searchParams.get('pp')).toMatch(/^1-\d{1,2}$|^1$/);
-  await expect(page.getByTestId('period-picker')).toContainText('YTD-');
-  await expect.poll(() => kpiTotal(page)).not.toBe(single);
+  // Defaults written to the URL: YTD up to the previous period (IST; in April the whole previous fiscal year),
+  // companies 1000 + EM01.
+  const now = new Date(Date.now() + 5.5 * 3600_000);
+  const fyNow = now.getUTCMonth() >= 3 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+  const pNow = ((now.getUTCMonth() + 9) % 12) + 1;
+  const want = pNow === 1 ? { fy: fyNow - 1, pp: '1-12' } : { fy: fyNow, pp: pNow === 2 ? '1' : `1-${pNow - 1}` };
+  await expect.poll(() => new URL(page.url()).searchParams.get('pp')).toBe(want.pp);
+  expect(new URL(page.url()).searchParams.get('fy')).toBe(String(want.fy));
+  expect(new URL(page.url()).searchParams.get('cc')).toBe('1000|EM01');
+  await expect(page.getByTestId('selection-line')).toContainText('company 1000, EM01');
+  if (want.pp !== '1') await expect(page.getByTestId('period-picker')).toContainText('YTD-');
 
   // Tick P04..P06 = Q2.
   await page.getByTestId('period-picker').click();
@@ -49,13 +49,13 @@ test('opens on company 1000 and the current period only; YTD, quarters and compa
   await expect(page.getByTestId('selection-line')).toContainText(/Q2 FY'\d\d vs Q2 FY'\d\d/);
   const q2 = await kpiTotal(page);
 
-  // Add company EM01 (phones: open the filters first).
+  // Take company EM01 out (phones: open the filters first).
   if (info.project.name === 'mobile-360') await page.getByRole('button', { name: /^Filters/ }).click();
   await page.getByRole('button', { name: /^Company/ }).click();
   await page.getByRole('option', { name: 'EM01' }).click();
   await page.keyboard.press('Escape');
-  await expect.poll(() => new URL(page.url()).searchParams.get('cc')).toBe('1000|EM01');
-  await expect(page.getByTestId('selection-line')).toContainText('company 1000, EM01');
+  await expect.poll(() => new URL(page.url()).searchParams.get('cc')).toBe('1000');
+  await expect(page.getByTestId('selection-line')).toContainText('company 1000');
   await expect.poll(() => kpiTotal(page)).not.toBe(q2);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${info.project.name === 'mobile-360' ? 'm' : 'd'}-selection.png` });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

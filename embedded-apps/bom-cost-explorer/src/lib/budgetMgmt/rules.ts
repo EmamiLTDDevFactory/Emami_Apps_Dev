@@ -89,13 +89,28 @@ export function groupHistory(rows: BudHistRow[]): BudHistGroup[] {
     const qty = plants.reduce((s, r) => s.plus(String(r.NetQty)), new Decimal(0));
     const val = plants.reduce((s, r) => s.plus(String(r.NetValue)), new Decimal(0));
     const same = (f: (r: BudHistRow) => string) => (plants.every((r) => f(r) === f(h)) ? f(h) : '');
+    const mapOnly = isMapRow(plants);
     return {
       key, Matnr: h.Matnr, Maktx: h.Maktx, Land1: h.Land1, Mtart: same((r) => r.Mtart), Matkl: h.Matkl, Segment: segmentOf(same((r) => r.Mtart) || h.Mtart, h.Matkl), BaseUom: same((r) => r.BaseUom), Currency: same((r) => r.Currency),
-      NetQty: qty.toNumber(), NetValue: val.toNumber(), AvgRate: qty.isZero() ? 0 : val.div(qty).toNumber(), CtryValue: h.CtryValue, Matcat: h.Matcat,
+      NetQty: qty.toNumber(), NetValue: val.toNumber(), AvgRate: qty.isZero() ? (mapOnly ? mapRate(plants) : 0) : val.div(qty).toNumber(), CtryValue: h.CtryValue, Matcat: h.Matcat,
       plants: [...plants].sort((a, b) => a.Werks.localeCompare(b.Werks)),
+      ...(mapOnly ? { MapOnly: true } : {}),
     };
   });
 }
+
+/**
+ * (29.11.2026) A material NOT bought in the history window but consumed (movement 261): SAP sends it with nil quantity and value and its moving average
+ * price (MBEW) as the average rate. It shows that price only: no last purchase price, no avg base price, and the rate taken is the moving average price.
+ * A bought material never comes with nil quantity and a price, so nothing else is affected.
+ */
+export const isMapRow = (plants: Pick<BudHistRow, 'NetQty' | 'NetValue' | 'AvgRate'>[]): boolean =>
+  plants.length > 0 && plants.every((r) => r.NetQty === 0 && r.NetValue === 0) && plants.some((r) => r.AvgRate > 0);
+/** The moving average price of such a material (SAP sends one country row; several rows: their average). */
+const mapRate = (plants: Pick<BudHistRow, 'AvgRate'>[]): number => {
+  const p = plants.filter((r) => r.AvgRate > 0);
+  return p.length ? p.reduce((a, r) => a.plus(String(r.AvgRate)), new Decimal(0)).div(p.length).toNumber() : 0;
+};
 
 /** Biggest country total first (the order of the History table). */
 export const sortByCountryTotal = (groups: BudHistGroup[]): BudHistGroup[] => [...groups].sort((a, b) => b.CtryValue - a.CtryValue);
@@ -293,10 +308,26 @@ export interface BasePrcBreakup {
   totalQty: number; totalValue: number; avg: number | null;
   /** SAP's own summary row (type S), when it sent one. */
   sapAvg: number | null; sapQty: number | null; sapValue: number | null; agrees: boolean;
-  byVendor: { vendor: string; qty: number; value: number; avg: number | null; qtyShare: number }[];
+  byVendor: { vendor: string; qty: number; value: number; avg: number | null; qtyShare: number; /** LFA1 name ('' when SAP sent none) */ vendorName?: string }[];
   byMonth: { month: string; qty: number; value: number; avg: number | null }[];
   currency: string; uom: string;
 }
+/** The PO lines (no SAP summary row) whose goods receipt was posted inside the selection screen's From / To window (any date text with 8 digits, yyyymmdd compare). Without a usable window every row is kept. */
+export function basePrcInWindow(rows: BasePrcRow[], from?: string, to?: string): BasePrcRow[] {
+  const f = (from ?? '').replace(/\D/g, ''), t = (to ?? '').replace(/\D/g, '');
+  if (f.length !== 8 && t.length !== 8) return rows;
+  return rows.filter((r) => r.Rowtype !== 'S' && (f.length !== 8 || r.Podate >= f) && (t.length !== 8 || r.Podate <= t));
+}
+
+/** BudRateSrcDtlSet's BASE row is SAP's average over the last year; restate it as the weighted average of the POs inside the window (no PO in the window = no base price). */
+export function withWindowBase(dtl: BudRateSrcDtlRow[], po: BasePrcRow[], from?: string, to?: string): BudRateSrcDtlRow[] {
+  if ((from ?? '').replace(/\D/g, '').length !== 8 && (to ?? '').replace(/\D/g, '').length !== 8) return dtl;
+  const avg = basePrcBreakup(basePrcInWindow(po, from, to)).avg;
+  const isBase = (r: BudRateSrcDtlRow) => r.RateSrc.trim().toUpperCase() === 'BASE';
+  if (avg === null) return dtl.filter((r) => !isBase(r));
+  return dtl.map((r) => (isBase(r) ? { ...r, Rate: avg, RatePc: avg, PriceUnit: 1, LandedRate: r.LandedRate > 0 ? avg + r.FrtTotal : r.LandedRate } : r));
+}
+
 export function basePrcBreakup(rows: BasePrcRow[]): BasePrcBreakup {
   const det = rows.filter((r) => r.Rowtype !== 'S');
   const sum = rows.find((r) => r.Rowtype === 'S') ?? null;
@@ -311,7 +342,9 @@ export function basePrcBreakup(rows: BasePrcRow[]): BasePrcBreakup {
     for (const r of det) { const k = key(r); const g = m.get(k) ?? { q: new Decimal(0), v: new Decimal(0) }; g.q = g.q.plus(String(r.Qtybase)); g.v = g.v.plus(String(r.Valuelocal)); m.set(k, g); }
     return m;
   };
-  const byVendor = Array.from(group((r) => r.Vendor || '—'), ([vendor, g]) => ({ vendor, qty: g.q.toNumber(), value: g.v.toNumber(), avg: rate(g.v, g.q), qtyShare: qty.isZero() ? 0 : g.q.div(qty).toNumber() })).sort((a, b) => b.value - a.value);
+  const names = new Map<string, string>();
+  for (const r of det) if (r.Vendname && !names.has(r.Vendor || '—')) names.set(r.Vendor || '—', r.Vendname);
+  const byVendor = Array.from(group((r) => r.Vendor || '—'), ([vendor, g]) => ({ vendor, qty: g.q.toNumber(), value: g.v.toNumber(), avg: rate(g.v, g.q), qtyShare: qty.isZero() ? 0 : g.q.div(qty).toNumber(), ...(names.has(vendor) ? { vendorName: names.get(vendor) } : {}) })).sort((a, b) => b.value - a.value);
   const byMonth = Array.from(group((r) => (/^\d{8}$/.test(r.Podate) ? `${r.Podate.slice(0, 4)}-${r.Podate.slice(4, 6)}` : '—')), ([month, g]) => ({ month, qty: g.q.toNumber(), value: g.v.toNumber(), avg: rate(g.v, g.q) })).sort((a, b) => a.month.localeCompare(b.month));
   const avg = rate(val, qty);
   const sapAvg = sum ? sum.Wtdavglocal : null;
@@ -338,3 +371,39 @@ export function frtBreakup(rows: FrtDtlRow[], finalBasic: number | null = null):
 /** Perfume = material type ROH with material group 106; every other material is Raw Material. */
 export const isPerfume = (mtart: string, matkl: string): boolean => mtart.trim().toUpperCase() === 'ROH' && matkl.trim().replace(/^0+(?=\d)/, '') === '106';
 export const segmentOf = (mtart: string, matkl: string): Segment => (isPerfume(mtart, matkl) ? 'Perfume' : 'Raw Material');
+
+/* ---------- Avg base price breakup charts (27.11.2026: the old chart gave every PO line an equal bar, so a 1 KG line weighed as much as a 20,000 KG one
+   and the weighted average looked wrong) ---------- */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export interface BasePrcMonth { month: string; label: string; /** weighted average of the month (value / quantity); null when nothing was bought */ rate: number | null; qty: number; value: number; lines: number }
+/** One point per calendar month from the first to the last GR posting date (months without a purchase kept, empty), each the weighted average of its lines. */
+export function basePrcMonthly(b: Pick<BasePrcBreakup, 'lines'>): BasePrcMonth[] {
+  const m = new Map<string, { q: Decimal; v: Decimal; n: number }>();
+  for (const l of b.lines) {
+    if (!/^\d{8}$/.test(l.Podate)) continue;
+    const k = `${l.Podate.slice(0, 4)}-${l.Podate.slice(4, 6)}`;
+    const g = m.get(k) ?? { q: new Decimal(0), v: new Decimal(0), n: 0 };
+    g.q = g.q.plus(String(l.Qtybase)); g.v = g.v.plus(String(l.Valuelocal)); g.n++;
+    m.set(k, g);
+  }
+  const keys = [...m.keys()].sort();
+  if (!keys.length) return [];
+  const out: BasePrcMonth[] = [];
+  let [y, mo] = keys[0].split('-').map(Number);
+  const [ey, em] = keys[keys.length - 1].split('-').map(Number);
+  while (y < ey || (y === ey && mo <= em)) {
+    const k = `${y}-${String(mo).padStart(2, '0')}`;
+    const g = m.get(k);
+    out.push({ month: k, label: `${MONTHS[mo - 1]} ${String(y).slice(2)}`, rate: g && !g.q.isZero() ? g.v.div(g.q).toNumber() : null, qty: g ? g.q.toNumber() : 0, value: g ? g.v.toNumber() : 0, lines: g?.n ?? 0 });
+    mo++; if (mo > 12) { mo = 1; y++; }
+  }
+  return out;
+}
+export interface BasePrcPoint { t: number; date: string; rate: number; qty: number; value: number; po: string; vendor: string }
+/** One dot per PO line with a quantity: x = GR posting date, y = its rate, size = its quantity. */
+export function basePrcPoints(b: Pick<BasePrcBreakup, 'lines'>): BasePrcPoint[] {
+  return b.lines.filter((l) => l.rate !== null && /^\d{8}$/.test(l.Podate)).map((l) => ({
+    t: Date.UTC(Number(l.Podate.slice(0, 4)), Number(l.Podate.slice(4, 6)) - 1, Number(l.Podate.slice(6))), date: showDate(l.Podate), rate: l.rate as number, qty: l.Qtybase, value: l.Valuelocal,
+    po: `${l.Ebeln}/${l.Ebelp}`, vendor: l.Vendname ? `${l.Vendor} · ${l.Vendname}` : l.Vendor,
+  })).sort((a, c) => a.t - c.t);
+}

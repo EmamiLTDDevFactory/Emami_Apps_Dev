@@ -2,8 +2,9 @@
    Protection and transport for the Publicity Expenses API. Lives in this app's router only: the shared server.js (and
    every other app on it) is not changed. In memory, per process (PM2 runs one instance of the hub backend).
 
-   - securityHeaders: every answer (also 401 / 403 / 404 / 429) says no sniffing, no framing, no caching, no referrer,
-     and drops X-Powered-By.
+   - securityHeaders: every answer (also 401 / 403 / 404 / 405 / 429) says no sniffing, no framing, no caching, no
+     referrer, same-site resources only, and drops X-Powered-By. methodAllowList: other methods (TRACE ...) -> 405.
+   - errorHandler: an error no route caught -> short JSON, never an Express HTML page with a stack trace.
    - ipLimit: before the session check, per client IP (the address nginx forwards), a high flood ceiling.
    - userLimit: after the session check, per user, sliding windows (all requests / reads that skip the cache / drill-downs /
      changes) -> 429 with Retry-After. inFlight: at most N requests of one user at the same time.
@@ -39,8 +40,30 @@ function securityHeaders(req, res, next) {
         'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
         'Referrer-Policy': 'no-referrer',
         'Cache-Control': 'no-store',
+        Pragma: 'no-cache',
+        'Cross-Origin-Resource-Policy': 'same-site',
     });
     next();
+}
+
+/** Methods the API answers; anything else (TRACE, CONNECT, PROPFIND ...) -> 405 before any other work. */
+const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS']);
+function methodAllowList(req, res, next) {
+    if (METHODS.has(req.method)) return next();
+    return res.status(405).set('Allow', [...METHODS].join(', ')).json({ success: false, error: 'Method not allowed.' });
+}
+
+/**
+ * Last stop for an error no route caught (a middleware throwing, a malformed body that reached the router): short JSON
+ * with the same status class, never an Express HTML page with a stack trace; the detail goes to the server log only.
+ */
+// eslint-disable-next-line no-unused-vars
+function errorHandler(err, req, res, next) {
+    const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+    console.error(`[publicity-expenses] ${req.method} ${req.originalUrl} -> ${status}:`, err?.message || err);
+    if (res.headersSent) return next(err);
+    const error = status === 413 ? 'Request too large.' : status < 500 ? 'Bad request.' : 'Internal server error.';
+    return res.status(status).json({ success: false, error });
 }
 
 const LOOPBACK = /^(::1|127\.|::ffff:127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|::ffff:(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.)/;
@@ -156,4 +179,4 @@ async function sendJson(req, res, status, body) {
 /** Tests: forget the counters. */
 function resetLimits() { counters.forEach((c) => c.reset()); active.clear(); }
 
-module.exports = { securityHeaders, ipLimit, userLimits, inFlight, sapSlot, sapStats, sendJson, clientIp, resetLimits, Busy, LIMITS };
+module.exports = { securityHeaders, methodAllowList, errorHandler, METHODS, ipLimit, userLimits, inFlight, sapSlot, sapStats, sendJson, clientIp, resetLimits, Busy, LIMITS };

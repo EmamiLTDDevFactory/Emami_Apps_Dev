@@ -14,11 +14,11 @@ ATL / BTL advertisement expenses MIS for Emami on the SAP CDS views from
 | Screen | What it shows |
 |---|---|
 | Overview | Total A&P (GR Total LR) and MIS spend YTD with YoY, ATL : BTL ratio and its shift, budget utilisation (CY / RB YTD), month spend vs same month PY, full-year run-rate vs RB FY, monthly CY vs PY trend, header groups, top 10 brands, watch list |
-| MIS report | The summary layout of the sheet (RB FY, RB YTD, OB FY, OB YTD, CY HO, CY Units, CY Total, PY Total per header group, GR Total MIS, DSR, GR Total LR); click a group heading (or "All G/L columns") for the drill-down layout's G/L columns; click **any** figure - a report row, a sub-total (brand, range, category), the grand total, GR Total MIS / LR - for the drill-down (below); compact layout; Excel export |
+| MIS report | The summary layout of the sheet (RB FY, RB YTD, OB FY, OB YTD, CY HO, CY Units, CY Total, PY Total per header group, GR Total MIS, DSR, GR Total LR); click a group heading (or "All G/L columns") for the drill-down layout's G/L columns; click **any** figure - a report row, a sub-total (brand, range, category), the grand total, GR Total MIS / LR - for the drill-down (below); compact layout with **Variance (CY - PY)** and **% Var** per header group and GR Total MIS / LR: a chip with a direction icon and RAG colour (red = more than 10 % above PY, amber = up to 10 % above, green = lower or the same, blue **New** = no spend in PY at all, counted as +100 %; **Stopped** = spend in PY, none now, -100 %), legend above the grid, Excel adds the status in words; Excel export |
 | Brands | Category / brand family / brand: share of spend and its shift (pp), YoY, Pareto (how many brands make 80 %), top-5 share, ATL : BTL mix per brand, RB used |
 | Media mix | ATL media split (TV, digital, print, radio, cinema, sponsorship) and digital share of ATL, BTL activity split (free issue & sampling, visibility, consumer & trade promotion, e-commerce, research), mix shift vs PY, top G/L accounts |
 | Budget vs actual | OB / RB, utilisation, OB → RB revision, projected full year vs RB FY, over-running and under-utilised brands |
-| Cost centres | HO vs Units, cost-centre type, mapping rule, top cost centres, profit centres, non-brand and unmapped spend, excluded by rule, G/L = report + excluded |
+| Cost centres | HO vs Units, cost-centre type, mapping rule, top cost centres, segments, non-brand and unmapped spend, excluded by rule, G/L = report + excluded |
 | Settings (Admin) | Exclusion rules, budget upload (OB / RB versions), mapping overrides, audit log - see below |
 
 ## Settings (Manage Access role Admin; role User only views)
@@ -26,7 +26,7 @@ ATL / BTL advertisement expenses MIS for Emami on the SAP CDS views from
 Stored in Postgres schema `publicity_expenses` (created on first use, additive only): `exclusion_rule`, `budget_version`,
 `budget_line`, `setting`, `audit`. Every change applies to every user at once and is written to the audit log.
 
-- **Exclusion rules** - take items out of the report: G/L account, cost centre, profit centre, cost-centre type (KOSAR),
+- **Exclusion rules** - take items out of the report: G/L account, cost centre, segment, cost-centre type (KOSAR),
   company code, product group, mapping rule.
   - Values are **picked from the CDS / AMDP results** of the selected period (multi-select with search, names, CY / PY
     amounts, "already excluded by rule #"); an optional **pattern** (range `508000-508099`, wildcard `EH19*`, lists) catches
@@ -54,12 +54,17 @@ Fiscal year and unit (₹ lakh default, crore, rupees) pick one value; every oth
 
 - **Periods** (`pp=1-8`, `pp=4-6,9`): tick any periods of the fiscal year, or a quick pick (this period, YTD, last
   closed, Q1-Q4, full year). Figures are the picked periods **added up**, against the same periods of the previous year;
-  P01..Pn is the MIS YTD. The app opens on the **current period only** (one SAP read). SAP is read as few times as
+  P01..Pn is the MIS YTD. The app opens on **YTD up to the previous period** (P01..Pn-1, the last closed month; in
+  April the whole previous fiscal year; one SAP read). SAP is read as few times as
   possible (`backend/publicityExpenses/selection.js`): a run P01..Pn is one read (YTD n), a run Pa..Pb is YTD b - YTD a-1,
-  a single period is that period's amount - so a YTD always equals SAP's own YTD. Budget "YTD" = the budget of the
+  a single period is that period's amount - so a YTD always equals SAP's own YTD. Since the SAP change of 2026-11-26 the
+  views also carry each period alone (`CYP01Amount`..`CYP12Amount`, `PYP01Amount`..`PYP12Amount`): then **one read of
+  P12 per fiscal year** serves every period selection, the monthly trend and the drill-down period columns (YTD n =
+  P01 + .. + Pn, exactly SAP's YTD). The server notices the fields in SAP's answers by itself and falls back to the reads
+  above without them (`PUBEXP_SAP_MONTHS=off` forces the fall-back; `/health` shows `monthFields`). Budget "YTD" = the budget of the
   picked months; projections = average of the picked periods x 12. Exclusion rules in force for the latest picked
   period apply. Links from before (`p=7`) still open as YTD up to P07.
-- **Company codes** (`cc=1000|EM01`, `cc=all`): default **1000**. SAP is read once per period for all companies and
+- **Company codes** (`cc=1000|EM01`, `cc=all`): default **1000 + EM01** (with YTD up to the previous period). SAP is read once per period for all companies and
   filtered on the server, so switching companies does not read SAP again; the list offers every company with data.
 - Site, report header, category, brand family, **G/L account** (new; budget-only lines have no G/L, so a G/L filter
   leaves them out).
@@ -67,13 +72,19 @@ Fiscal year and unit (₹ lakh default, crore, rupees) pick one value; every oth
 ## Drill-down (the basis behind a figure)
 
 `POST /detail` with the report rows under the figure (one key, or all keys of a sub-total), the header group(s), site and
-G/L of the column and the filters in force. One line per G/L x cost centre x profit centre (ZC_ATLBTL_EXP_DETAIL):
-G/L and name, cost centre and description, **company code**, profit centre, site, report row, mapping rule / lookup
+G/L of the column and the filters in force. One line per G/L x cost centre x segment (ZC_ATLBTL_EXP_DETAIL):
+G/L and name, cost centre and description, **company code**, **profit centre** (the posting's FAGLFLEXT-PRCTR, which the mapping rules test)
+and **segment** (the posting's FAGLFLEXT-SEGMENT: UN* = CY Actual Units, else HO), site, report row, mapping rule / lookup
 field, **one column per picked period** (that period alone) and the CY / PY total of the selection. The drawer checks
 that the lines add up to the figure clicked (and flags a difference between the period columns and the SAP YTD, e.g.
 special periods 13-16); views: posting lines, by G/L, by cost centre, by report row; search; Excel with the selection,
 the source and how SAP was read (sheets: lines, by G/L, by cost centre, by report row, SKUs). Each picked period is one
-whole-period SAP read the first time (~5 s on NWP), cached 10 minutes.
+whole-period SAP read the first time (~5 s on NWP), cached 10 minutes. To make the first click fast, the server starts
+those reads in the background as soon as the report is read, and asks SAP only for the fields the app uses (`$select`:
+~4 MB a period instead of ~12 MB; it falls back to every field if SAP refuses, `PUBEXP_SAP_SELECT=off` /
+`PUBEXP_WARM_DETAIL=off` switch these off). The table scrolls in its own box: header row frozen at the top, total row
+at the bottom, arrow keys / Page Up / Page Down scroll it (it takes the focus when the lines arrive). The Excel file
+holds the lines on the screen: with a search, only the matching lines and their total (file name ends `-filtered`).
 
 **ZNET_SALE_MASTER columns** at the end of every posting line (screen and Excel): ZSKUGRCODECRS (`SkuGroupCode`),
 Product, Prd_Typ (`ProductType`), Prd_Rng (`ProductRange`), Item_Cat (`ItemCategory`) of the line's SKU group; the
@@ -91,9 +102,13 @@ All inside this app's router; the shared `server.js` is not changed. Limits are 
 - **Access**: hub session (JWT HS256) + Manage Access grant on every route; settings routes need role Admin; every
   change is in the audit log. Input is validated (fiscal year, periods, company codes, reporting keys, G/L, header
   groups, sizes); SQL is parameterised; SAP is read only (GET), its URLs and sign-in never reach the browser.
-- **Headers** on every answer (also 401 / 403 / 404 / 429): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+- **VAPT** (2026-12-02): see [VAPT.md](VAPT.md) for findings P1-P8, the OWASP Top 10 mapping and the items left to the
+  hub / server owners. In short: a `<meta>` CSP in production builds; Inter bundled (no third-party requests); methods
+  other than GET / HEAD / POST / PUT / DELETE / OPTIONS get 405; an uncaught error gets short JSON; ids are capped at
+  the integer range and fiscal years at 2000-2099; `/health` read counters are admin-only; `npm audit` reports 0.
+- **Headers** on every answer (also 401 / 403 / 404 / 405 / 429): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`,
-  `Cache-Control: no-store`; `X-Powered-By` removed.
+  `Cache-Control: no-store`, `Pragma: no-cache`, `Cross-Origin-Resource-Policy: same-site`; `X-Powered-By` removed.
 - **Rate limits** (429 + `Retry-After`; env `PUBEXP_RATE_*`): per client IP before the session check 3,000/min (an
   office behind one address shares it); per user 300 requests/min, 90 drill-downs/min, 60 changes/min, 30 Refresh
   reads per 5 min, at most 8 requests at the same time.
@@ -121,6 +136,22 @@ All inside this app's router; the shared `server.js` is not changed. Limits are 
   from the run-rate, phased straight-line. `PUBEXP_BUDGET_SOURCE=sap` switches to the CDS values; nothing changes in the app.
 - **A&P as % of net sales**: not shown (expenses only for now).
 - Fiscal year April–March: FY 2026 = FY'27, period 7 = Oct'26.
+- The MIS report opens with rows down to **Ranges** (MIS layout columns); Brands / All rows are one tap away.
+- **Product grouping lives in SAP** (AMDP `ZCL_ATLBTL_EXPENSE_AMDP`, spec folder `07_CHANGE_2026-11-26_STEPS.md`); the
+  app shows `ProductGroup` / `ReportingKey` / `MappingRule` as SAP sends them. Change E (2026-12-02): MKTG_ (R06: 1000,
+  EH*, type H) and PROV-MKTG_ (R07: 1000, EMUM, type H) cost centres are "Misc - HO non Brand" (`NB-HO`) instead of a
+  KOSTL lookup in the product hierarchy. Change F (2026-12-03): every criterion tests the posting's segment
+  (FAGLFLEXT-SEGMENT) instead of the profit centre (CSKS-PRCTR / FAGLFLEXT-PRCTR), and the site follows the segment:
+  `UN*` = **CY Actual Units**, anything else = **CY Actual HO**. No CDS change: the segment comes in the existing
+  `ProfitCenter` field, which the app labels "Segment" (drill-down, Excel, Cost centres dashboard, exclusion dimension;
+  the stored dimension key stays `PROFIT_CENTER`). The mock data uses the same rule codes and segments.
+  Change K (2026-12-05, sheet "Brand Cost center derivation logic"): the rules test only the posting company code
+  (FAGLFLEXT-RBUKRS), the segment (UN* / EH* / EMUM* / DP*), the cost-centre type (CSKS-KOSAR) and text (CSKT-KTEXT);
+  no profit centre in the logic. The brand number follows the cost-centre code format (BD1521 -> 21 under every
+  segment). `CostCenterProfitCenter` (FAGLFLEXT-PRCTR) is a CDS key of the drill-down.
+  Change L (2026-12-05, revised sheet): the rules test the posting profit centre FAGLFLEXT-PRCTR (UN* / EH* / EMUM* /
+  DP*) instead of the segment; the segment decides only CY Actual HO / Units. Company code EM01 + EH* + type H stays
+  "Misc - HO non Brand"; IBD = 1000 / EM01 + EH* + type H + CORP04 / PCORP04 / LA* / CA*.
 
 ## Configuration (server `.env`, see `backend/.env.example`)
 

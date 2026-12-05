@@ -47,7 +47,7 @@ export default function BridgeBlock({ plants, asOf, bn }: { plants: string; asOf
   return (
     <div className="rounded-2xl border border-line bg-panel p-4 shadow-card">
       <div className="flex flex-wrap items-center gap-3">
-        <h3 className="text-sm font-extrabold">Variance bridge: budget to actual (year to date)</h3>
+        <h3 className="text-sm font-semibold">Variance bridge: budget to actual (year to date)</h3>
         <Button size="sm" onClick={run} disabled={busy || !plants.trim()}>{busy ? 'Reading from SAP…' : rows ? 'Run again' : 'Run the bridge'}</Button>
         {busy && <Spinner className="h-4 w-4" />}
         {rows && (
@@ -73,7 +73,7 @@ export default function BridgeBlock({ plants, asOf, bn }: { plants: string; asOf
                 const na = NA.has(l.effect);
                 const edge = l.effect === 'BUDGET' || l.effect === 'ACTUAL';
                 return (
-                  <tr key={l.effect} className={cx('border-t border-line/60', edge && 'bg-sunken/50 font-bold')}>
+                  <tr key={l.effect} className={cx('border-t border-line/60', edge && 'bg-sunken/50 font-semibold')}>
                     <td className="px-2.5 py-1.5 text-left text-xs">{LABEL[l.effect] ?? l.effect}</td>
                     <td className={cx(tdCls, !edge && !na && (l.value.gt(0) ? 'text-bad' : l.value.lt(0) ? 'text-good' : ''))}>{na ? 'n/a' : lakh(l.value, 2)}</td>
                     <td className={tdCls}>{na || edge || budget.isZero() ? '' : `${l.value.gt(0) ? '+' : ''}${l.value.div(budget).times(100).toFixed(2)} %`}</td>

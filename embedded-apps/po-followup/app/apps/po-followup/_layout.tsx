@@ -68,7 +68,7 @@ function LayoutContent() {
   const [hubEmail, setHubEmail] = useState<string | null>(null);
   const [today] = useState(() => formatDateCompact(new Date()));
   const { confirmLeave } = useUnsavedChanges();
-  useScreenHistoryTracker();
+  useScreenHistoryTracker(authorized === true);
 
   useEffect(() => {
     setHubEmail(getHubEmail());

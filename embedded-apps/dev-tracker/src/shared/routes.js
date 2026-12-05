@@ -26,6 +26,7 @@ export const ROUTES = {
   timeline: `${BASE_PATH}/dashboard/#timeline`,
   reports: `${BASE_PATH}/dashboard/#reports`,
   changeLog: `${BASE_PATH}/change-log/`,
+  workLog: `${BASE_PATH}/work-log/`,
   importCenter: `${BASE_PATH}/import-center/`,
   settings: `${BASE_PATH}/settings/`,
   // Change Control Board — governance pages ahead of development (see src/ccb).

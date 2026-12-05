@@ -8,7 +8,7 @@ const scope = (o: PkgOvr) => [o.Matnr && `Material ${stripZeros(o.Matnr)}`, o.Ma
 
 export default function AuditView({ rows, loading }: { rows: PkgOvr[]; loading: boolean }) {
   const sorted = useMemo(() => [...rows].sort((a, b) => `${b.OvrDate}${b.OvrTime}`.localeCompare(`${a.OvrDate}${a.OvrTime}`)), [rows]);
-  const th = 'whitespace-nowrap border-b border-line px-2 py-1.5 text-left text-xs font-bold';
+  const th = 'whitespace-nowrap border-b border-line px-2 py-1.5 text-left text-xs font-semibold';
   return (
     <div className="max-h-[65vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
       <table className="w-full min-w-[900px] border-collapse">

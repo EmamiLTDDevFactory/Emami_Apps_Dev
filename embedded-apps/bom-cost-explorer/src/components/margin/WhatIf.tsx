@@ -67,7 +67,7 @@ function Screen({ email }: { email: string }) {
 
   const extra = (
     <fieldset className="flex flex-col gap-3 rounded-xl border border-line p-3">
-      <legend className="px-1 text-2xs font-bold uppercase tracking-wide text-muted">What if ...</legend>
+      <legend className="px-1 text-2xs font-semibold tracking-wide text-muted">What if ...</legend>
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
         <Num label="New MRP" hint="Or a new selling price, not both." error={inErr.newMrp} value={inp.newMrp} onChange={(v) => patch({ newMrp: v })} unit="price currency" />
         <Num label="New selling price" error={inErr.newSp} value={inp.newSp} onChange={(v) => patch({ newSp: v })} unit="price currency" />

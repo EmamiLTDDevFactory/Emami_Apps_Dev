@@ -305,8 +305,8 @@ export function KpiView({ rows, r, s, plan, onApply }: { rows: PlanCostLine[]; r
           <div className="grid grid-cols-3 gap-2 text-center">
             {(['A', 'B', 'C'] as const).map((c) => (
               <div key={c} className="rounded-xl border border-line px-2 py-2">
-                <div className="text-2xl font-extrabold">{a.counts[c]}</div>
-                <div className="text-2xs font-semibold uppercase text-muted">Class {c} components</div>
+                <div className="text-2xl font-semibold">{a.counts[c]}</div>
+                <div className="text-2xs font-semibold text-muted">Class {c} components</div>
                 <div className="text-xs">{a.shares[c].toFixed(1)}% of cost</div>
               </div>
             ))}

@@ -54,7 +54,59 @@ export async function openFile(id: string, name: string): Promise<void> {
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
+/* ---- Distribution Planning (backend/tmsPlanning.js, <api>/me/smartruck-tms/planning). Shapes: docs/DISTRIBUTION_PLANNING.md */
+export interface PlanningHealth { name?: string; ok?: boolean; rows?: number; error?: string; asOf?: string }
+export interface PlanningStatus {
+  job: { running: boolean; step?: string; error?: string; startedAt?: string };
+  config: { seeded: boolean; sites?: number; lanes?: number; materials?: number; seededAt?: string };
+  forecast: { uploadedAt: string; by: string; rows: number } | null;
+  snapshot: { id: string; builtAt: string; by: string; counts?: Record<string, number>; health?: Record<string, PlanningHealth> | PlanningHealth[]; warnings?: string[]; ms?: number } | null;
+  sapLive: boolean;
+}
+export interface ForecastRow { material: string; plant: string; channel: string; m0: number; m1: number; additional: number; w1?: number; w2?: number; w3?: number; w4?: number }
+/** The dataset is gzip JSON; a browser already inflates Content-Encoding: gzip, a raw application/gzip body (magic 1f 8b) is inflated here. */
+async function planningDatasetFetch(): Promise<unknown> {
+  let res: Response;
+  try { res = await fetch(`${apiBase()}/planning/dataset`, { cache: 'no-store', headers: { Accept: 'application/json', ...(token() ? { Authorization: `Bearer ${token()}` } : {}) } }); } catch { throw new ApiError(0, 'The Emami Apps server cannot be reached. Check your connection and try again.'); }
+  if (!res.ok) { const j = await res.json().catch(() => ({}) as { error?: string }); throw new ApiError(res.status, (j as { error?: string }).error || `The server answered HTTP ${res.status}.`); }
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) return JSON.parse(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  return JSON.parse(new TextDecoder().decode(buf));
+}
+export interface MirrorStatus { sapConnected: boolean; tables: Record<string, number>; acknowledged: { tbl: string; state: string; n: number; last_sent: string | null }[]; failed: { tbl: string; ekey: string; error: string; attempts: number; next_try: string }[]; last: { sent: number; failed: number; pending: number; total: number; error: string; at: string } | null }
+export interface PoStep { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }
+export interface PoMail { role: string; plant?: string; to?: string; sent: boolean; simulated?: boolean; error?: string; subject?: string; at?: string }
+export interface PlanPo { n: number; key: string; ref: string; from: string; to: string; kind: string; docType?: string; mail?: PoMail[]; items: { matnr: string; desc: string; qty: number; cases: number }[]; status: 'Pending' | 'Created' | 'Failed'; poNumber?: string; existing?: boolean; message?: string; check?: { ok: boolean; message: string; docType?: string; at: string }; createdAt?: string; createdBy?: string }
+export interface DispatchMail { plant: string; to?: string; pos: number; pieces: number; subject: string; text: string; sent: boolean; simulated?: boolean; error?: string; at?: string }
+export interface PlanSummary { id: number; savedAt: string; by: string; planDate: string; name: string; division: string; status: 'Draft' | 'Released' | 'Superseded'; releasedAt: string | null; lineCount: number; pos: number; created: number; failed: number }
+export interface PlanDetail extends Omit<PlanSummary, 'pos'> { releasedBy?: string; dispatchMail?: DispatchMail[]; pos: PlanPo[]; lines: { material: string; desc: string; from: string; to: string; leg: number; pcs: number; cases: number; truck: string; crit: boolean }[]; processed?: number; test?: boolean }
+export interface PlanLineIn { material: string; desc: string; from: string; to: string; leg: number; pcs: number; cases: number; truck: string; crit: boolean }
+export interface DashLane { key: string; from: string; to: string; poNumber: string; docType: string; trucks: number; planned: number; assigned: number; counts: Record<string, number>; totals: Record<string, number>; state: 'no-indent' | 'running' | 'late' | 'done'; trips: { sin: string; vehicleNo: string; status: string; obd: boolean; picked: boolean; loaded: boolean; invoiced: boolean; left: boolean; detention: string }[] }
+export interface DashPlant { plant: string; lanes: DashLane[]; counts: Record<string, number>; totals: Record<string, number>; late: number }
+export interface Dashboard { released: boolean; date: string; planId?: number; planDate?: string; name?: string; steps?: { key: string; label: string }[]; pastCutoff?: boolean; cutoff?: string; kpi?: Record<string, { done: number; total: number }>; late?: number; plants?: DashPlant[] }
+export interface WatchItem { level: 'late' | 'risk'; plant: string; lane: string; poNumber: string; sin?: string; vehicleNo?: string; problem: string; detention?: string }
+export interface Watchlist { released: boolean; date: string; pastCutoff?: boolean; atRisk?: boolean; cutoff?: string; items: WatchItem[] }
+export interface DashDate { date: string; planId: number; name: string; releasedAt: string | null }
 export const liveApi = {
+  planDashboardDates: () => send<{ today: string; dates: DashDate[] }>('/planning/plans/dashboard/dates'),
+  planWatchlist: (date?: string) => send<Watchlist>(`/planning/plans/watchlist${date ? `?date=${date}` : ''}`),
+  planDashboard: (date?: string) => send<Dashboard>(`/planning/plans/dashboard${date ? `?date=${date}` : ''}`),
+  planDashboardRefresh: (date?: string) => send<{ refreshed: number; failed: number }>('/planning/plans/dashboard/refresh', { method: 'POST', body: { date } }),
+  planTracker: (id: number) => send<{ id: number; pos: { key: string; from: string; to: string; poNumber: string; docType: string; steps: PoStep[] }[] }>(`/planning/plans/${id}/tracker`),
+  planRelease: (id: number) => send<PlanDetail>(`/planning/plans/${id}/release`, { method: 'POST', body: {} }),
+  planList: () => send<{ plans: PlanSummary[] }>('/planning/plans'),
+  planGet: (id: number) => send<PlanDetail>(`/planning/plans/${id}`),
+  planSave: (b: { name: string; planDate: string; division: string; lines: PlanLineIn[] }) => send<PlanDetail>('/planning/plans', { method: 'POST', body: b }),
+  planDelete: (id: number) => send<{ deleted: number }>(`/planning/plans/${id}`, { method: 'DELETE' }),
+  planSto: (id: number, b: { keys?: string[]; test?: boolean }) => send<PlanDetail>(`/planning/plans/${id}/sto`, { method: 'POST', body: b }),
+  mirrorStatus: () => send<MirrorStatus>('/mirror/status'),
+  mirrorResend: (all: boolean) => send<{ rows: number }>('/mirror/resend', { method: 'POST', body: { all } }),
+  planningStatus: () => send<PlanningStatus>('/planning/status'),
+  planningDataset: () => planningDatasetFetch(),
+  planningRefresh: () => send<{ started: boolean }>('/planning/refresh', { method: 'POST', body: {} }),
+  planningForecast: (rows: ForecastRow[]) => send<{ rows: number; plants?: number; materials?: number }>('/planning/forecast', { method: 'POST', body: { rows } }),
+  planningConfig: () => send<Record<string, unknown>>('/planning/config'),
+  planningSeed: (dpData: unknown) => send<Record<string, unknown>>('/planning/seed', { method: 'POST', body: dpData }),
   me: () => send<Me>('/me'),
   db: (allUnits: boolean) => send<{ db: Db; serverNow: number }>(`/db${allUnits ? '?allUnits=1' : ''}`),
   cmd: <R = Record<string, unknown>>(c: Record<string, unknown>) => send<{ result: R; db: Db }>('/cmd', { method: 'POST', body: c }),

@@ -4,18 +4,22 @@ import { FileSpreadsheet, SlidersHorizontal, BarChart3, Truck, ChevronDown, Chev
 import { Wand2 } from 'lucide-react';
 import BasePriceBreakup from './BasePriceBreakup';
 import FreightBreakup from './FreightBreakup';
+import RateSourceDrawer, { type RateSourceTarget } from './RateSourceDrawer';
+import { ListTree } from 'lucide-react';
 import { HIST_COLS, clearHistLayout, readHistLayout, writeHistLayout } from '@/lib/budgetMgmt/columns';
 import { exportTable, type XCol } from '@/lib/client/export';
 import { Button, Field, Spinner, cx, inputCls } from '../ui';
 import { CatBadge, ErrorBox, Panel, StatTile, bandClass, FilterRow, SegmentBadge, SegmentChips, type SegmentFilter, NO_RECORDS, OkBox, SkeletonRows, SourceChip, errorText, td, th } from './shared';
-import { fetchFrtDtl, fetchHistory, fetchRateSrcDtl, fetchRates, postGenerate } from '@/lib/budgetMgmt/api';
+import { fetchBasePrcDet, fetchFrtDtl, fetchHistory, fetchRateSrcDtl, fetchRates, postGenerate } from '@/lib/budgetMgmt/api';
 import { COUNTRIES, MATERIAL_TYPES, type BudHistRow, type BudRateRow, type BudRateSrcDtlRow, LAST_PRICE_MODES, type LastPriceMode, type HistoryFilter } from '@/lib/budgetMgmt/types';
-import { frtBreakup, csvList, CATBASIS_KEY, BASIS_KEY, LASTP_KEY, landedRate, rowMatches, type ColFilters, freightText, RATE_BASES, avgBasePrice, lastPrice, type RateBasis, defaultHistWindow, filterHistory, groupHistory, historyBreakup, projectedValue, readBPriority, showDate, sortByCountryTotal, stripZeros, validateHistory, type Errors } from '@/lib/budgetMgmt/rules';
+import { withWindowBase, frtBreakup, csvList, CATBASIS_KEY, BASIS_KEY, LASTP_KEY, landedRate, rowMatches, type ColFilters, freightText, RATE_BASES, avgBasePrice, lastPrice, type RateBasis, defaultHistWindow, filterHistory, groupHistory, historyBreakup, projectedValue, readBPriority, showDate, sortByCountryTotal, stripZeros, validateHistory, type Errors } from '@/lib/budgetMgmt/rules';
 import { fmtNum } from '@/lib/format';
 
 /** Rupees as lakhs (1 lakh = 100,000). */
 const lakh = (v: number) => v / 100000;
 const plantKey = (g: string, r: BudHistRow) => `${g}|${r.Bukrs}|${r.Werks}`;
+/** (29.11.2026) A material not bought in the window but consumed (261): moving average price only, no last purchase price / avg base price. */
+const MAP_RULE = 'No purchase in the history window, consumed (261): moving average price (MBEW), nil procured quantity, no freight added';
 
 export default function HistoryTab({ segment, setSegment, gjahr, email, onGenerated }: { segment: SegmentFilter; setSegment: (v: SegmentFilter) => void; gjahr: string; email: string; onGenerated: (g: { land1: string; gjahr: string; message: string }) => void }) {
   const [f, setF] = useState<HistoryFilter>(() => { const w = defaultHistWindow(gjahr); return { land1: 'IN', gjahr, histFrom: w.from, histTo: w.to, catAFrom: '8,000,000', catBFrom: '4,000,000', mtart: [] }; });
@@ -64,7 +68,8 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
 
   const [prio] = useState<string[]>(readBPriority);
   const [frtBk, setFrtBk] = useState<{ matnr: string; land1: string; histFrom: string; histTo: string; finalBasic: number | null; title: string } | null>(null);
-  const [breakup, setBreakup] = useState<{ matnr: string; bukrs: string; land1: string; title: string } | null>(null);
+  const [breakup, setBreakup] = useState<{ matnr: string; bukrs: string; land1: string; title: string; from: string; to: string } | null>(null);
+  const [srcDrawer, setSrcDrawer] = useState<RateSourceTarget | null>(null);
 
   // Rate basis of the projection: Avg base price or Last purchase price (Info record / Contract), globally and per material (BudRateSrcDtlSet).
   const [basis, setBasisState] = useState<RateBasis>('LAST');
@@ -94,7 +99,9 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
     setDtl({}); setFrt({}); setRowSel({});
     if (!groups.length) return;
     let live = true; let next = 0;
-    const worker = async () => { while (live && next < groups.length) { const g = groups[next++]; try { const list = await fetchRateSrcDtl(g.Matnr, g.plants[0]?.Bukrs ?? '', g.Land1 || f.land1); if (live) setDtl((x) => ({ ...x, [dKey(g)]: list })); } catch (x) { if (live) setDtl((y) => ({ ...y, [dKey(g)]: { error: errorText(x) } })); }
+    const worker = async () => { while (live && next < groups.length) { const g = groups[next++];
+      if (g.MapOnly) { if (live) { setDtl((x) => ({ ...x, [dKey(g)]: [] })); setFrt((x) => ({ ...x, [dKey(g)]: { total: 0, n: 0 } })); } continue; }
+      try { const bk = g.plants[0]?.Bukrs ?? '', ld = g.Land1 || f.land1; let list = await fetchRateSrcDtl(g.Matnr, bk, ld); if (list.some((r) => r.RateSrc.trim().toUpperCase() === 'BASE')) list = withWindowBase(list, await fetchBasePrcDet(g.Matnr, bk, ld), win.from, win.to); if (live) setDtl((x) => ({ ...x, [dKey(g)]: list })); } catch (x) { if (live) setDtl((y) => ({ ...y, [dKey(g)]: { error: errorText(x) } })); }
       try { const b = frtBreakup(await fetchFrtDtl(g.Matnr, g.Land1 || f.land1, win.from, win.to)); if (live) setFrt((x) => ({ ...x, [dKey(g)]: { total: b.total, n: b.lines.length } })); } catch (x) { if (live) setFrt((y) => ({ ...y, [dKey(g)]: { error: errorText(x) } })); } } };
     for (let i = 0; i < 3; i++) void worker();
     return () => { live = false; };
@@ -113,17 +120,18 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
   const rowVals = (g: (typeof groups)[number]): Record<string, string | number | null | undefined> => {
     const dd = dtl[dKey(g)]; const rows2 = Array.isArray(dd) ? dd : null;
     const sel = rowSel[g.key]; const { basis: effBasis, mode: effMode } = effOf(g);
-    const ab = rows2 ? avgBasePrice(rows2) : null; const lp = rows2 ? lastPrice(rows2, effMode) : null;
-    const rate = effBasis === 'AVG' ? (ab ? ab.RatePc : null) : (lp ? lp.row.RatePc : null);
-    const bu = rows2 ? historyBreakup(g.Matcat, rows2, prio, effMode) : null;
+    const mp = !!g.MapOnly;
+    const ab = rows2 && !mp ? avgBasePrice(rows2) : null; const lp = rows2 && !mp ? lastPrice(rows2, effMode) : null;
+    const rate = mp ? g.AvgRate : effBasis === 'AVG' ? (ab ? ab.RatePc : null) : (lp ? lp.row.RatePc : null);
+    const bu = rows2 && !mp ? historyBreakup(g.Matcat, rows2, prio, effMode) : null;
     const sv = saved[g.Matnr] ?? [];
     const spread = (f: (r: BudRateRow) => number) => (sv.length ? Math.max(...sv.map(f)) : null);
     return {
       material: stripZeros(g.Matnr), description: g.Maktx, uom: g.BaseUom, netQty: g.NetQty, netValue: lakh(g.NetValue), curr: g.Currency, avgRate: g.AvgRate, ctryValue: g.CtryValue,
-      avgBase: ab ? ab.RatePc : null, lastPrice: lp ? lp.row.RatePc : null, lastSrc: lp ? lp.row.RateSrc : '', basis: sel ? (sel.basis === 'AVG' ? 'Avg base price' : `Last ${sel.mode}`) : 'Global',
-      projRate: rate, projValue: rate == null ? null : lakh(projectedValue(g.NetQty, rate)), cat: g.Matcat, segment: g.Segment, derived: bu ? bu.derived : null, freight: sv.length ? spread((r) => r.FrtTotal) : bu?.pick ? bu.pick.FrtTotal : null, landed: sv.length ? spread((r) => r.LandedRate) : bu?.pick ? landedRate(bu.pick.RatePc, bu.pick.FrtTotal, true) : null,
-      frtTotal: ((x) => (x && 'total' in x ? x.total : null))(frt[dKey(g)]),
-      rule: bu ? `${bu.rule} ${bu.steps.map((x) => x.k).join(' ')}` : '',
+      avgBase: ab ? ab.RatePc : null, lastPrice: lp ? lp.row.RatePc : null, lastSrc: lp ? lp.row.RateSrc : '', basis: mp ? 'Moving average price' : sel ? (sel.basis === 'AVG' ? 'Avg base price' : `Last ${sel.mode}`) : 'Global',
+      projRate: rate, projValue: rate == null ? null : lakh(projectedValue(g.NetQty, rate)), cat: g.Matcat, segment: g.Segment, derived: mp ? g.AvgRate : bu ? bu.derived : null, freight: sv.length ? spread((r) => r.FrtTotal) : mp ? null : bu?.pick ? bu.pick.FrtTotal : null, landed: sv.length ? spread((r) => r.LandedRate) : mp ? g.AvgRate : bu?.pick ? landedRate(bu.pick.RatePc, bu.pick.FrtTotal, true) : null,
+      frtTotal: mp ? null : ((x) => (x && 'total' in x ? x.total : null))(frt[dKey(g)]),
+      rule: mp ? MAP_RULE : bu ? `${bu.rule} ${bu.steps.map((x) => x.k).join(' ')}` : '',
     };
   };
   const shown = filtering ? searched.filter((g) => rowMatches(rowVals(g), colF)) : searched;
@@ -147,6 +155,15 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
     };
     const cols = [X('Material', 'material', undefined, 14), ...HIST_COLS.filter((c) => !hidden.includes(c.key)).map((c) => all[c.key])];
     void exportTable({ fmt: 'xlsx', name: `Budget history ${f.land1} ${f.gjahr}`, cols, count: list.length, extraParams: [['Country', f.land1], ['Year', f.gjahr], ['History window', `${win.from} to ${win.to}`], ['Segment', segment], ['Delivery Charges', 'Freight total of the freight breakup (FrtDtlSet), per unit']] });
+  };
+  /** Rate source & freight details drawer of a material, focused on the price row clicked ('' = the rate taken). */
+  const openSrc = (g: (typeof groups)[number], focus: string) => {
+    const dd = dtl[dKey(g)]; const list = Array.isArray(dd) ? dd : [];
+    const bu = g.MapOnly ? null : historyBreakup(g.Matcat, list, prio, effOf(g).mode);
+    setSrcDrawer({
+      matnr: g.Matnr, maktx: g.Maktx, land1: g.Land1 || f.land1, bukrs: g.plants[0]?.Bukrs || '1000', mtart: g.Mtart, uom: g.BaseUom, histFrom: win.from, histTo: win.to,
+      rows: g.MapOnly ? [] : list, focus, pick: bu?.pick ?? null, rule: g.MapOnly ? MAP_RULE : bu?.rule ?? '', map: g.MapOnly ? g.AvgRate : null,
+    });
   };
   const counts = useMemo(() => { const c = { A: 0, B: 0, C: 0 }; for (const g of groups) if (g.Matcat in c) c[g.Matcat as 'A']++; return c; }, [groups]);
   const num = (k: keyof HistoryFilter) => (v: string) => set(k, v);
@@ -176,7 +193,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
       {error && <ErrorBox>{error}</ErrorBox>}
       {genErr && <ErrorBox>{genErr}</ErrorBox>}
       {rows && rows.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-accent/30 bg-gradient-to-r from-accent/10 via-panel to-sim/10 px-3 py-2 shadow-card">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2">
           <Button variant="primary" onClick={() => void generate()} disabled={genBusy}>{genBusy ? <Spinner /> : <Wand2 size={14} />} Generate Draft Rates (all)</Button>
           <Button onClick={() => void generate(picked)} disabled={genBusy || !picked.length}>{genBusy ? <Spinner /> : <Wand2 size={14} />} Generate for selected ({picked.length})</Button>
           <span className="text-xs text-muted">Saves a draft rate (status D) for every material of this history, or only for the ticked materials; you edit and submit them in Rates & Edit.</span>
@@ -193,7 +210,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
           <Field label="Last purchase price from">{(id) => <select id={id} className={inputCls} value={lpMode} onChange={(e) => setLpMode(e.target.value as LastPriceMode)}>{LAST_PRICE_MODES.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}</select>}</Field>
           <fieldset className="pb-0.5"><legend className="mb-1 text-xs font-semibold">By category <span className="font-normal text-muted">(overrides the global basis)</span></legend>
             <div className="flex gap-2">{(['A', 'B', 'C'] as const).map((c) => (
-              <label key={c} className="flex items-center gap-1 text-xs font-bold"><CatBadge cat={c} />
+              <label key={c} className="flex items-center gap-1 text-xs font-semibold"><CatBadge cat={c} />
                 <select aria-label={`Rate basis of category ${c}`} className="h-9 rounded-xl border border-line bg-panel px-2 text-xs font-normal" value={catSel[c] ?? ''} onChange={(e) => setCatSel(c, e.target.value)}>
                   <option value="">Global</option><option value="AVG">Avg base price</option>{LAST_PRICE_MODES.map((m) => <option key={m.v} value={`L|${m.v}`}>Last: {m.label}</option>)}</select></label>
             ))}</div>
@@ -222,7 +239,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
             <span className="text-xs font-semibold">Category</span>
             {(['A', 'B', 'C'] as const).map((c) => (
               <button key={c} type="button" aria-pressed={cats.includes(c)} onClick={() => setCats((x) => (x.includes(c) ? x.filter((y) => y !== c) : [...x, c]))}
-                className={cx('rounded-full px-3 py-1 text-xs font-bold ring-1', cats.includes(c) ? 'bg-accent text-white ring-accent' : 'bg-panel text-ink ring-line')}>{c} ({counts[c]})</button>
+                className={cx('rounded-full px-3 py-1 text-xs font-semibold ring-1', cats.includes(c) ? 'bg-accent text-white ring-accent' : 'bg-panel text-ink ring-line')}>{c} ({counts[c]})</button>
             ))}
           </div>
           <span className="text-xs text-muted">{shown.length} of {groups.length} materials</span>
@@ -232,7 +249,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
             <Button size="sm" variant="ghost" onClick={exportXlsx}><FileSpreadsheet size={14} /> Excel</Button>
             {colMenu && (
               <div className="absolute right-0 top-9 z-30 w-64 rounded-xl border border-line bg-panel p-3 shadow-pop" role="dialog" aria-label="Columns">
-                <p className="mb-1 text-xs font-bold">Show columns</p>
+                <p className="mb-1 text-xs font-semibold">Show columns</p>
                 <div className="max-h-64 overflow-auto">{HIST_COLS.map((c) => <label key={c.key} className="flex items-center gap-2 py-0.5 text-xs"><input type="checkbox" checked={!hidden.includes(c.key)} onChange={() => toggleCol(c.key)} />{c.label}</label>)}</div>
                 <div className="mt-2 flex flex-wrap gap-2 border-t border-line pt-2">
                   <Button size="sm" variant="primary" onClick={saveLayout}>Save layout</Button><Button size="sm" onClick={resetLayout}>Reset</Button><Button size="sm" variant="ghost" onClick={() => setColMenu(false)}>Close</Button>
@@ -269,44 +286,51 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
                           <td className={td}>{isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
                           <td className={cx(td, 'num')}>{stripZeros(g.Matnr)}</td><td className={td}>{g.Maktx}</td><td className={td}>{g.BaseUom || '—'}</td>
                           <td className={cx(td, 'num text-right')}>{fmtNum(g.NetQty, 3)}</td><td className={cx(td, 'num text-right')}>{fmtNum(lakh(g.NetValue), 3)}</td><td className={td}>{g.Currency || '—'}</td>
-                          <td className={cx(td, 'num text-right')}>{fmtNum(g.AvgRate, 3)}</td><td className={cx(td, 'num text-right')}>{fmtNum(g.CtryValue, 2)}</td>{(() => {
+                          <td className={cx(td, 'num text-right')} title={g.MapOnly ? 'Moving average price (MBEW): not bought in the history window, consumed (261)' : undefined}>{fmtNum(g.AvgRate, 3)}{g.MapOnly && <span className="ml-1 rounded bg-sim/15 px-1 text-[10px] font-semibold text-sim">MAP</span>}</td><td className={cx(td, 'num text-right')}>{fmtNum(g.CtryValue, 2)}</td>{(() => {
                             const dd = dtl[dKey(g)]; const rows2 = Array.isArray(dd) ? dd : null;
                             const sel = rowSel[g.key]; const { basis: effBasis, mode: effMode } = effOf(g);
-                            const ab = rows2 ? avgBasePrice(rows2) : null; const lp = rows2 ? lastPrice(rows2, effMode) : null;
+                            const mp = !!g.MapOnly;
+                            const ab = rows2 && !mp ? avgBasePrice(rows2) : null; const lp = rows2 && !mp ? lastPrice(rows2, effMode) : null;
                             const dash = !dd ? '…' : !rows2 ? 'n/a' : null;
-                            const rate = effBasis === 'AVG' ? (ab ? ab.RatePc : null) : (lp ? lp.row.RatePc : null);
+                            const rate = mp ? g.AvgRate : effBasis === 'AVG' ? (ab ? ab.RatePc : null) : (lp ? lp.row.RatePc : null);
                             const val = effBasis === 'AVG' ? 'AVG' : `L|${effMode}`;
                             return <>
                               <td className={cx(td, 'num text-right')} title={!rows2 && dd ? (dd as { error: string }).error : ab ? `Weighted average base price, valid from ${showDate(ab.ValidFrom)}` : undefined}>{dash ?? (ab ? fmtNum(ab.RatePc, 3) : '—')}</td>
-                              <td className={td}>{dash ?? (lp ? <span className="inline-flex items-center gap-1.5" title={`${lp.row.Vendor ? `${lp.row.Vendor} ${lp.row.Vendname} — ` : ''}valid from ${showDate(lp.row.ValidFrom)}`}><span className="num font-bold">{fmtNum(lp.row.RatePc, 3)}</span><SourceChip src={lp.row.RateSrc} /></span> : '—')}</td>
-                              <td className={td} onClick={(e) => e.stopPropagation()}>
+                              <td className={td}>{dash ?? (lp ? <span className="inline-flex items-center gap-1.5" title={`${lp.row.Vendor ? `${lp.row.Vendor} ${lp.row.Vendname} — ` : ''}valid from ${showDate(lp.row.ValidFrom)}`}><span className="num font-semibold">{fmtNum(lp.row.RatePc, 3)}</span><SourceChip src={lp.row.RateSrc} /></span> : '—')}</td>
+                              {mp ? <td className={td}><span className="text-2xs font-semibold text-sim" title={MAP_RULE}>Moving avg</span></td> : <td className={td} onClick={(e) => e.stopPropagation()}>
                                 <select aria-label="Rate basis of this material" className="rounded border border-line bg-panel px-1 py-0.5 text-2xs" value={sel ? val : ''}
                                   onChange={(e) => { const v = e.target.value; setRowSel((x) => { const { [g.key]: _, ...rest } = x; if (!v) return rest; if (v === 'AVG') return { ...rest, [g.key]: { basis: 'AVG', mode: lpMode } }; return { ...rest, [g.key]: { basis: 'LAST', mode: v.split('|')[1] as LastPriceMode } }; }); }}>
                                   <option value="">Global</option><option value="AVG">Avg base price</option>
-                                  {LAST_PRICE_MODES.map((m) => <option key={m.v} value={`L|${m.v}`}>Last: {m.label}</option>)}</select></td>
+                                  {LAST_PRICE_MODES.map((m) => <option key={m.v} value={`L|${m.v}`}>Last: {m.label}</option>)}</select></td>}
                               {!dd ? <><td className={cx(td, 'text-right text-faint')}>…</td><td className={cx(td, 'text-right text-faint')}>…</td></>
                                 : <><td className={cx(td, 'num text-right')}>{rate == null ? '—' : fmtNum(rate, 3)}</td><td className={cx(td, 'num text-right')}>{rate == null ? '—' : fmtNum(lakh(projectedValue(g.NetQty, rate)), 3)}</td></>}
                             </>; })()}
                           <td className={td}><CatBadge cat={g.Matcat} /></td><td className={td}><SegmentBadge segment={g.Segment} /></td>
                           {(() => {
                             if (!Array.isArray(dtl[dKey(g)])) return <><td className={cx(td, 'text-right text-faint')}>…</td><td className={td} /><td className={td} /><td className={cx(td, 'text-right text-faint')}>…</td><td className={td}><span className="text-faint">…</span></td></>;
+                            if (g.MapOnly) {
+                              const sv = saved[g.Matnr] ?? [];
+                              const one = (f: (r: BudRateRow) => number) => { const v = Array.from(new Set(sv.map(f))); return v.length === 1 ? fmtNum(v[0], 3) : v.length ? `${fmtNum(Math.min(...v), 3)} – ${fmtNum(Math.max(...v), 3)}` : null; };
+                              return <><td className={cx(td, 'num text-right font-semibold')}>{fmtNum(g.AvgRate, 3)}</td><td className={cx(td, 'num text-right')} title="The moving average price includes the delivery costs">{one((r) => r.FrtTotal) ?? '—'}</td><td className={cx(td, 'num text-right font-semibold')}>{one((r) => r.LandedRate) ?? fmtNum(g.AvgRate, 3)}</td><td className={cx(td, 'num text-right text-faint')}>—</td>
+                                <td className="min-w-64 px-2 py-1.5 text-2xs"><div className="font-semibold">{MAP_RULE}</div><div className="num text-muted">Moving average price {fmtNum(g.AvgRate, 3)}</div></td></>;
+                            }
                             const bu = historyBreakup(g.Matcat, dtl[dKey(g)] as BudRateSrcDtlRow[], prio, effOf(g).mode);
-                            return <><td className={cx(td, 'num text-right font-extrabold')}>{bu.derived == null ? '—' : fmtNum(bu.derived, 3)}</td>{(() => {
+                            return <><td className={cx(td, 'num text-right font-semibold')}>{bu.derived == null ? '—' : fmtNum(bu.derived, 3)}</td>{(() => {
                               const sv = saved[g.Matnr] ?? [];
                               const one = (f: (r: BudRateRow) => number) => { const v = Array.from(new Set(sv.map(f))); return v.length === 0 ? '—' : v.length === 1 ? fmtNum(v[0], 3) : `${fmtNum(Math.min(...v), 3)} – ${fmtNum(Math.max(...v), 3)}`; };
-                              if (sv.length) { const lines = sv.flatMap((r) => r.FrtLines); const t = lines.length ? `Freight line items: ${freightText(sv[0].FrtLines)}` : undefined; return <><td className={cx(td, 'num text-right')} title={t}>{one((r) => r.FrtTotal)}</td><td className={cx(td, 'num text-right font-extrabold')}>{one((r) => r.LandedRate)}</td></>; }
+                              if (sv.length) { const lines = sv.flatMap((r) => r.FrtLines); const t = lines.length ? `Freight line items: ${freightText(sv[0].FrtLines)}` : undefined; return <><td className={cx(td, 'num text-right')} title={t}>{one((r) => r.FrtTotal)}</td><td className={cx(td, 'num text-right font-semibold')}>{one((r) => r.LandedRate)}</td></>; }
                               // No saved rate yet: the freight of the source the rule picked (marked *).
                               const pk = bu.pick; const t = pk ? (pk.FrtLines.length ? `From ${pk.RateSrc}: ${freightText(pk.FrtLines)}` : `From ${pk.RateSrc}: no freight`) : undefined;
-                              return <><td className={cx(td, 'num text-right')} title={t}>{pk ? `${fmtNum(pk.FrtTotal, 3)}*` : '—'}</td><td className={cx(td, 'num text-right font-extrabold')} title={t}>{pk ? `${fmtNum(landedRate(pk.RatePc, pk.FrtTotal, true), 3)}*` : '—'}</td></>;
+                              return <><td className={cx(td, 'num text-right')} title={t}>{pk ? `${fmtNum(pk.FrtTotal, 3)}*` : '—'}</td><td className={cx(td, 'num text-right font-semibold')} title={t}>{pk ? `${fmtNum(landedRate(pk.RatePc, pk.FrtTotal, true), 3)}*` : '—'}</td></>;
                             })()}
-                              {(() => { const fz = frt[dKey(g)]; return <td className={cx(td, 'num text-right font-extrabold')} title={fz && 'error' in fz ? fz.error : fz ? `Sum of ${fz.n} freight condition type${fz.n === 1 ? '' : 's'}` : undefined}>{!fz ? '…' : 'error' in fz ? 'n/a' : fmtNum(fz.total, 3)}</td>; })()}
-                              <td className="min-w-64 px-2 py-1.5 text-2xs"><div className="font-bold">{bu.rule}</div><div className="num text-muted">{bu.steps.map((x) => `${x.k} ${fmtNum(x.v, 3)}`).join(' · ')}</div></td></>;
+                              {(() => { const fz = frt[dKey(g)]; return <td className={cx(td, 'num text-right font-semibold')} title={fz && 'error' in fz ? fz.error : fz ? `Sum of ${fz.n} freight condition type${fz.n === 1 ? '' : 's'}` : undefined}>{!fz ? '…' : 'error' in fz ? 'n/a' : fmtNum(fz.total, 3)}</td>; })()}
+                              <td className="min-w-64 px-2 py-1.5 text-2xs"><div className="font-semibold">{bu.rule}</div><div className="num text-muted">{bu.steps.map((x) => `${x.k} ${fmtNum(x.v, 3)}`).join(' · ')}</div></td></>;
                           })()}
                         </tr>
                         {isOpen && (
                           <tr className="border-b border-line bg-bg">
                             <td colSpan={22} className="px-4 py-3">
-                              <p className="mb-2 text-xs font-bold">{stripZeros(g.Matnr)} — {g.Maktx} — by plant</p>
+                              <p className="mb-2 text-xs font-semibold">{stripZeros(g.Matnr)} — {g.Maktx} — by plant</p>
                               <table className="w-full max-w-4xl border-collapse">
                                 <thead><tr><th className={th}>Plant</th><th className={th}>UOM</th><th className={cx(th, 'text-right')}>Net Qty</th><th className={cx(th, 'text-right')}>Net Value (Lakhs)</th><th className={th}>Curr</th><th className={cx(th, 'text-right')}>Avg Rate</th></tr></thead>
                                 <tbody>
@@ -319,11 +343,14 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
                                 </tbody>
                               </table>
                               <div className="mb-1 mt-3 flex flex-wrap items-center gap-3">
-                                <p className="text-xs font-bold">Prices — BudRateSrcDtlSet <span className="font-normal text-muted">(avg base price: material + country; Info record / Contract: material + company code)</span></p>
-                                <Button size="sm" onClick={() => setBreakup({ matnr: g.Matnr, bukrs: g.plants[0]?.Bukrs ?? '', land1: g.Land1 || f.land1, title: g.Maktx })}><BarChart3 size={13} /> Avg base price breakup</Button>
+                                <p className="text-xs font-semibold">Prices — BudRateSrcDtlSet <span className="font-normal text-muted">(avg base price: material + country; Info record / Contract: material + company code)</span></p>
+                                <Button size="sm" onClick={() => setBreakup({ matnr: g.Matnr, bukrs: g.plants[0]?.Bukrs ?? '', land1: g.Land1 || f.land1, title: g.Maktx, from: win.from, to: win.to })}><BarChart3 size={13} /> Avg base price breakup</Button>
                                 <Button size="sm" onClick={() => { const dd = dtl[dKey(g)]; const bu = Array.isArray(dd) ? historyBreakup(g.Matcat, dd, prio, effOf(g).mode) : null; setFrtBk({ matnr: g.Matnr, land1: g.Land1 || f.land1, histFrom: win.from, histTo: win.to, finalBasic: bu?.derived ?? null, title: g.Maktx }); }}><Truck size={13} /> Freight breakup</Button>
+                                <Button size="sm" variant="primary" onClick={() => openSrc(g, '')}><ListTree size={13} /> Source &amp; freight details</Button>
                               </div>
+                              {g.MapOnly && <p className="mb-2 max-w-4xl rounded-lg border border-sim/30 bg-sim/[0.06] px-3 py-2 text-xs"><span className="font-semibold">Moving average price {fmtNum(g.AvgRate, 3)} {g.Currency}/{g.BaseUom}.</span> Not bought in the history window, consumed in process orders (261): procured quantity nil, no last purchase price, no avg base price; this price is the rate taken.</p>}
                               {(() => { const dd = dtl[dKey(g)];
+                                if (g.MapOnly) return null;
                                 if (!dd) return <Spinner />;
                                 if (!Array.isArray(dd)) return <ErrorBox>{dd.error}</ErrorBox>;
                                 if (!dd.length) return <p className="text-xs text-muted">{NO_RECORDS}</p>;
@@ -331,12 +358,12 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
                                   <table className="w-full max-w-4xl border-collapse">
                                     <thead><tr><th className={th}>Source</th><th className={th}>Cond</th><th className={th}>Vendor</th><th className={cx(th, 'text-right')}>Rate</th><th className={th}>Curr</th><th className={cx(th, 'text-right')}>Per</th><th className={th}>Valid</th><th className={cx(th, 'text-right')}>Rate/Pc</th><th className={th}>Freight line items</th><th className={cx(th, 'text-right')}>Freight</th><th className={cx(th, 'text-right')}>Landed</th></tr></thead>
                                     <tbody>{dd.map((x, j) => (
-                                      <tr key={j} className="border-b border-line/60">
+                                      <tr key={j} className="cursor-pointer border-b border-line/60 hover:bg-accent/[0.06]" title="Open the full calculation of this source and its freight" onClick={() => openSrc(g, x.RateSrc)}>
                                         <td className={td}><SourceChip src={x.RateSrc} /></td><td className={td}>{x.CondType || '—'}</td><td className={td}>{x.Vendor ? `${x.Vendor} ${x.Vendname}` : '—'}</td>
                                         <td className={cx(td, 'num text-right')}>{fmtNum(x.Rate, 2)}</td><td className={td}>{x.Currency}</td><td className={cx(td, 'num text-right')}>{x.PriceUnit || '—'} {x.CondUnit}</td>
                                         <td className={td}>{x.ValidFrom ? `${showDate(x.ValidFrom)} – ${showDate(x.ValidTo)}` : '—'}</td>
-                                        <td className={cx(td, 'num text-right font-extrabold text-accent')}>{fmtNum(x.RatePc, 2)}</td>
-                                        <td className={cx(td, 'num')}>{x.FrtLines.length ? freightText(x.FrtLines) : '—'}</td><td className={cx(td, 'num text-right')}>{fmtNum(x.FrtTotal, 2)}</td><td className={cx(td, 'num text-right font-extrabold')}>{fmtNum(x.LandedRate > 0 ? x.LandedRate : x.RatePc + x.FrtTotal, 2)} {x.LandedCurr}</td>
+                                        <td className={cx(td, 'num text-right font-semibold text-accent')}>{fmtNum(x.RatePc, 2)}</td>
+                                        <td className={cx(td, 'num')}>{x.FrtLines.length ? freightText(x.FrtLines) : '—'}</td><td className={cx(td, 'num text-right')}>{fmtNum(x.FrtTotal, 2)}</td><td className={cx(td, 'num text-right font-semibold')}>{fmtNum(x.LandedRate > 0 ? x.LandedRate : x.RatePc + x.FrtTotal, 2)} {x.LandedCurr}</td>
                                       </tr>))}</tbody>
                                   </table>
                                 ); })()}
@@ -353,6 +380,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
           </div>
         </Panel>
       )}
+      <RateSourceDrawer target={srcDrawer} onClose={() => setSrcDrawer(null)} onOpenBase={srcDrawer ? () => setBreakup({ matnr: srcDrawer.matnr, bukrs: srcDrawer.bukrs, land1: srcDrawer.land1, title: srcDrawer.maktx, from: win.from, to: win.to }) : undefined} />
       {frtBk && <FreightBreakup {...frtBk} onClose={() => setFrtBk(null)} />}
       {breakup && <BasePriceBreakup {...breakup} onClose={() => setBreakup(null)} />}
     </div>

@@ -95,7 +95,7 @@ export default function FgPerPiece({ rows, rates, query, lines }: { rows: FgSour
         actions={<Button size="sm" onClick={doExport} title="Excel: FG per pc + component rates + parameters"><FileSpreadsheet size={14} /> Excel</Button>}
       >
         <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Country">
-          <span className="mr-1 text-xs font-bold text-muted">Country</span>
+          <span className="mr-1 text-xs font-semibold text-muted">Country</span>
           <button type="button" aria-pressed={!country} onClick={() => setCountry('')} className={cx('rounded-full border px-2.5 py-0.5 text-xs font-semibold', !country ? 'border-accent bg-accent text-white' : 'border-line bg-panel')}>All</button>
           {countries.map((c) => (
             <button key={c.land1} type="button" aria-pressed={country === c.land1} onClick={() => setCountry(c.land1)} className={cx('rounded-full border px-2.5 py-0.5 text-xs font-semibold', country === c.land1 ? 'border-accent bg-accent text-white' : 'border-line bg-panel')}>
@@ -134,7 +134,7 @@ export default function FgPerPiece({ rows, rates, query, lines }: { rows: FgSour
                         const f = r.sources[s];
                         if (hidden(s)) return <td key={s} className={cx(tdNum, 'text-faint')}>…</td>;
                         return (
-                          <td key={s} className={cx(tdNum, r.lowest === s && 'font-bold text-good', f.priced < f.leaves && 'text-warn')} title={`${f.priced} of ${f.leaves} components priced`}>
+                          <td key={s} className={cx(tdNum, r.lowest === s && 'font-semibold text-good', f.priced < f.leaves && 'text-warn')} title={`${f.priced} of ${f.leaves} components priced`}>
                             {f.perPc ? <button type="button" className="underline decoration-dotted hover:decoration-solid" title="Show the calculation" onClick={() => setPc({ key: r.key, basis: s })}>{fmtRate(f.perPc)}{f.priced < f.leaves ? '*' : ''}</button> : '—'}
                           </td>
                         );

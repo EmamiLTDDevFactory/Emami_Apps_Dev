@@ -10,7 +10,7 @@
  *  - business vertical and one supporting document are required; size and unit belong to the SKU group
  *  - the request goes to the approver; the approver sees it in "Waiting for my approval"
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import {
   CrsRequest, CrsTask, CrsValueRow, CrsVertical, PhApiError, crsApprove, crsInitiate, crsReject, crsValidate,
@@ -19,10 +19,10 @@ import {
 import { CRS_UNITS } from '@/lib/setupData';
 import { fmtAgo } from '@/lib/format';
 import { ValueHelpDialog } from '../ValueHelp';
-import { IconCheck, IconFile, IconRefresh, IconTrash, IconUpload } from '../icons';
+import SuccessModal from './SuccessModal';
+import { IconBox, IconCheck, IconChart, IconFile, IconFlow, IconLayers, IconRefresh, IconTree, IconTrash, IconUpload } from '../icons';
 
 const DESC_MAX = 40;
-const MAX_FILE = 3 * 1024 * 1024;
 
 interface Lvl { code: string; text: string }
 const none = (): Lvl => ({ code: '', text: '' });
@@ -36,6 +36,8 @@ function sapAgo(d: string, t: string): string {
 
 const fmtSize = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
+const MAX_FILE = 3 * 1024 * 1024;
+
 function toBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let bin = '';
@@ -44,7 +46,7 @@ function toBase64(buf: ArrayBuffer): string {
 }
 
 interface RowProps {
-  id: string; label: string; tech: string;
+  id: string; label: string; icon?: JSX.Element; tech: string;
   value: Lvl; options: { value: string; label: string }[];
   /** the level above is new (or not chosen yet): nothing exists below it */
   forcedNew: boolean; forcedHint?: string;
@@ -52,7 +54,7 @@ interface RowProps {
   onChange: (v: Lvl) => void;
 }
 
-function LevelRow({ id, label, tech, value, options, forcedNew, forcedHint, loading, error, onChange }: RowProps) {
+function LevelRow({ id, label, icon, tech, value, options, forcedNew, forcedHint, loading, error, onChange }: RowProps) {
   const [open, setOpen] = useState(false);
   const [raw, setRaw] = useState(value.code);
   useEffect(() => setRaw(value.code), [value.code]);
@@ -69,7 +71,7 @@ function LevelRow({ id, label, tech, value, options, forcedNew, forcedHint, load
 
   return (
     <div className={`su-row field ${forcedNew ? 'su-row-off' : ''} ${error ? 'field-error' : ''}`}>
-      <label htmlFor={id} className="su-label">{label}<span className="tech">{tech}</span></label>
+      <label htmlFor={id} className="su-label">{icon && <span className="su-label-icon" aria-hidden>{icon}</span>}{label}<span className="tech">{tech}</span></label>
       <div className="su-inputs">
         <div className="vh-input su-code">
           <input
@@ -142,6 +144,7 @@ export default function CrsLive() {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [done, setDone] = useState<CrsRequest | null>(null);
+  const [success, setSuccess] = useState<{ title: string; message?: string } | null>(null);
   const [drag, setDrag] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -233,9 +236,9 @@ export default function CrsLive() {
     setBusy(true);
     try {
       await crsValidate(fields(), 'I');
-      const res = await crsInitiate({ ...fields(), flName: file!.name, flType: file!.type, flData: file!.data });
+      const res = await crsInitiate({ ...fields(), flName: file!.name, flType: file!.type || 'application/octet-stream', flData: file!.data });
       setDone(res);
-      notify('success', res.message || 'CRS request raised');
+      setSuccess({ title: 'Request submitted', message: res.message || 'CRS request raised' });
       reset();
       refreshLists();
     } catch (e) {
@@ -261,31 +264,25 @@ export default function CrsLive() {
   const err = (k: string) => (tried ? errors[k] : undefined);
 
   return (
-    <div className="su-layout">
-      <section className="card su-card" aria-labelledby="crs-live-title">
-        <div className="su-banner">
-          <div>
-            <h2 id="crs-live-title">CRS Product Group Creation</h2>
-            <p>Pick existing CRS codes with F4, or leave a code blank and describe a new one – SAP gives it a number when the request is approved.</p>
-          </div>
-        </div>
+    <div className={`su-layout su-crs ${done ? '' : 'su-no-aside'}`}>
+      <section className="card su-card" aria-label="CRS product group creation">
         {loadError && <p className="err su-msg" role="alert">{loadError}</p>}
         {formError && <p className="err su-msg" role="alert" style={{ whiteSpace: 'pre-line' }}>{formError}</p>}
 
         <div className="su-rows">
-          <LevelRow id="crs-prod" label="CRS Products" tech="CRSPRD" value={product} options={opt(products)} forcedNew={false}
+          <LevelRow id="crs-prod" label="CRS Products" icon={<IconBox size={14} />} tech="CRSPRD" value={product} options={opt(products)} forcedNew={false}
             loading={loading > 0} error={err('product')}
             onChange={(v) => { setProduct(v); setGroup(none()); setSku(none()); }} />
-          <LevelRow id="crs-grp" label="CRS Products Group" tech="PRD_GRP" value={group} options={opt(groups)} forcedNew={!productExists && !!(product.code || product.text)}
+          <LevelRow id="crs-grp" label="CRS Products Group" icon={<IconLayers size={14} />} tech="PRD_GRP" value={group} options={opt(groups)} forcedNew={!productExists && !!(product.code || product.text)}
             forcedHint="The CRS product is new, so its group is new as well" loading={loading > 0} error={err('group')}
             onChange={(v) => { setGroup(v); setSku(none()); }} />
-          <LevelRow id="crs-sku" label="CRS SKU Group" tech="SKU_GRP" value={sku} options={opt(skus)}
+          <LevelRow id="crs-sku" label="CRS SKU Group" icon={<IconFlow size={14} />} tech="SKU_GRP" value={sku} options={opt(skus)}
             forcedNew={(!productExists && !!(product.code || product.text)) || (!groupExists && !!(group.code || group.text))}
             forcedHint="The CRS group is new, so its SKU group is new as well" loading={loading > 0} error={err('sku')}
             onChange={setSku} />
 
           <div className={`su-row field ${err('size') ? 'field-error' : ''}`}>
-            <label htmlFor="crs-size" className="su-label">SKU size<span className="tech">ZSKUSIZE</span></label>
+            <label htmlFor="crs-size" className="su-label"><span className="su-label-icon" aria-hidden><IconChart size={14} /></span>SKU size<span className="tech">ZSKUSIZE</span></label>
             <div className="su-inputs su-size">
               <div className="su-size-box">
                 <input id="crs-size" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={size} onChange={(e) => setSize(e.target.value)} />
@@ -299,7 +296,7 @@ export default function CrsLive() {
           </div>
 
           <div className={`su-row field ${err('vertical') ? 'field-error' : ''}`}>
-            <label htmlFor="crs-vertical" className="su-label">Business vertical<span className="tech">ZBUSINESS</span></label>
+            <label htmlFor="crs-vertical" className="su-label"><span className="su-label-icon" aria-hidden><IconTree size={14} /></span>Business vertical<span className="tech">ZBUSINESS</span></label>
             <div className="su-inputs">
               <select id="crs-vertical" value={vertical} onChange={(e) => setVertical(e.target.value)} aria-invalid={!!err('vertical')}>
                 <option value="">Select…</option>
@@ -355,43 +352,9 @@ export default function CrsLive() {
           </div>
         )}
 
-        <div className="card su-recent">
-          <h4>Waiting for my approval {tasks.length > 0 && <span className="su-tag">{tasks.length}</span>}</h4>
-          {tasks.length === 0 ? <p className="muted small">Nothing is waiting for you.</p> : (
-            <ul>
-              {tasks.map((t) => {
-                const r = requests.find((x) => x.transactionId === t.transactionId);
-                return (
-                  <li key={t.wiId}>
-                    <span className="mono su-recent-code">{t.transactionId.replace(/^0+/, '')}</span>
-                    <span className="su-recent-text">{r ? `${r.crsProdDesc} › ${r.prdGrpDesc} › ${r.skuGrpDesc}` : t.text}</span>
-                    <small className="muted">{t.initiator}{r ? ` · ${sapAgo(r.createdOn, r.createdAt)}` : ''}</small>
-                    <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8, marginTop: 6 }}>
-                      <button type="button" className="btn btn-primary btn-sm" disabled={acting === t.wiId} onClick={() => act('approve', t)}>Approve</button>
-                      <button type="button" className="btn btn-ghost btn-sm btn-danger-ghost" disabled={acting === t.wiId} onClick={() => act('reject', t)}>Reject</button>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-
-        <div className="card su-recent">
-          <h4>Recent requests</h4>
-          {requests.length === 0 ? <p className="muted small">No requests yet.</p> : (
-            <ul>
-              {requests.slice(0, 8).map((r) => (
-                <li key={r.transactionId}>
-                  <span className="mono su-recent-code">{r.transactionId.replace(/^0+/, '')}</span>
-                  <span className="su-recent-text">{r.crsProdDesc} › {r.prdGrpDesc} › {r.skuGrpDesc}</span>
-                  <small className="muted">{r.step === 'C' ? `Created ${r.crsProd}/${r.prdGrp}/${r.skuGrp}` : 'Waiting for approval'} · {r.initiator} · {sapAgo(r.createdOn, r.createdAt)}</small>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
       </aside>
+
+      {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
     </div>
   );
 }

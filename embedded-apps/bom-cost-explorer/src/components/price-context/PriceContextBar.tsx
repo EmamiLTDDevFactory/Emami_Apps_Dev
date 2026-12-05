@@ -61,7 +61,7 @@ export default function PriceContextBar() {
     <div ref={root} className="relative">
       <button type="button" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}
         className={cx('inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold', ready ? 'border-accent/50 bg-accent/10 text-accent' : 'border-line bg-panel text-ink hover:bg-sunken')}>
-        <Tags size={14} aria-hidden /> Price context{ready && <span className="rounded-full bg-accent px-1.5 text-2xs font-bold text-white">on</span>}
+        <Tags size={14} aria-hidden /> Price context{ready && <span className="rounded-full bg-accent px-1.5 text-2xs font-semibold text-white">on</span>}
       </button>
       {open && (
         <div role="dialog" aria-label="Price context" className="absolute right-0 top-9 z-40 max-h-[80vh] w-[min(860px,calc(100vw-24px))] overflow-auto rounded-xl border border-line bg-panel p-3 shadow-pop">
@@ -76,7 +76,7 @@ export default function PriceContextBar() {
             filterRows={filters?.status === 'done' ? filters.data : null} filterLoading={filters?.status === 'loading'} filterError={filters?.status === 'error' ? filters.error : null} onLoadFilters={loadFilters} canLoadFilters={state.vkorg.length > 0}
             neverCounted={never} email={email} onApplyPreset={(p) => replace({ ...state, ...p.value })}
           />
-          <div className="mt-2 flex justify-between text-2xs"><span className="text-faint">{active ? `${active} include / exclude list${active === 1 ? '' : 's'} active. ` : ''}Stored in the address (?pc=) and for this browser session.</span><button type="button" className="font-bold text-accent underline" onClick={() => replace(DEFAULT_PC)}>Reset</button></div>
+          <div className="mt-2 flex justify-between text-2xs"><span className="text-faint">{active ? `${active} include / exclude list${active === 1 ? '' : 's'} active. ` : ''}Stored in the address (?pc=) and for this browser session.</span><button type="button" className="font-semibold text-accent underline" onClick={() => replace(DEFAULT_PC)}>Reset</button></div>
         </div>
       )}
     </div>

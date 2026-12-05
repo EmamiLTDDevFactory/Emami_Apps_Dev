@@ -11,7 +11,7 @@
  *
  * Safety guards: NWP only with APP_ENV=production and production only with NWP; read-only (GET).
  */
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const SYSTEMS = ['NGD', 'NGQ', 'NWP'] as const;
 export type SapSystem = (typeof SYSTEMS)[number];

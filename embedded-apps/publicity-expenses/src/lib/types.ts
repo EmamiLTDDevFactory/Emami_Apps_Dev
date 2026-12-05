@@ -67,7 +67,7 @@ export interface Sku {
 }
 
 /**
- * One posting line of a drill-down (ZC_ATLBTL_EXP_DETAIL: G/L x cost centre x profit centre of a report row).
+ * One posting line of a drill-down (ZC_ATLBTL_EXP_DETAIL: G/L x cost centre x segment of a report row).
  * CYYTDAmount / PYYTDAmount = total of the selected periods (equals the report figure); cy[i] / py[i] = the amount of
  * period periods[i] alone. Empty text fields are left out by the server.
  */
@@ -82,7 +82,10 @@ export interface DrillLine {
   CostCenter?: string;
   CostCenterName?: string;
   CostCenterType?: string;
+  /** FAGLFLEXT-SEGMENT of the posting (AMDP Change F, 2026-12-03; was the profit centre). UN% = Units, else HO. */
   ProfitCenter?: string;
+  /** Posting profit centre FAGLFLEXT-PRCTR - the mapping rules test it (UN* / EH* / EMUM* / DP*); ProfitCenter carries the segment. */
+  CostCenterProfitCenter?: string;
   MappingRule?: string;
   LookupField?: string;
   DerivedCostCenterNo?: string;

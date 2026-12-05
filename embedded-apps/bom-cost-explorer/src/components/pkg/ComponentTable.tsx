@@ -6,7 +6,7 @@ import { NumEdit, type CellApi } from './NumEdit';
 import { changed, fmtPct3, fmtRate4, fmtSigned3, stripZeros } from '@/lib/pkg/rules';
 import type { PkgGroup } from '@/lib/pkg/types';
 
-const th = 'whitespace-nowrap border-b border-line px-2 py-1 text-right text-2xs font-bold text-muted';
+const th = 'whitespace-nowrap border-b border-line px-2 py-1 text-right text-2xs font-semibold text-muted';
 const td = 'whitespace-nowrap px-2 py-1 text-right text-xs tabular-nums';
 
 /** Components of one material: only the ZBUD % is editable. The BOM % is SAP's and can never be overridden. */
@@ -41,7 +41,7 @@ export default function ComponentTable({ g, cell }: { g: PkgGroup; cell: CellApi
         {!g.comps.length && <tr><td colSpan={9} className="px-2 py-2 text-center text-muted">No components</td></tr>}
       </tbody>
       <tfoot>
-        <tr className="font-bold">
+        <tr className="font-semibold">
           <td colSpan={3} className="px-2 py-1 text-right text-muted">Total % used</td>
           <td className={cx(td, ok ? 'text-good' : 'text-bad')}>{fmtPct3(totalPct.toNumber())} {ok ? '(OK)' : '(must be 100)'}</td>
           <td colSpan={3} className="px-2 py-1 text-right text-muted">Sum budgeted</td>

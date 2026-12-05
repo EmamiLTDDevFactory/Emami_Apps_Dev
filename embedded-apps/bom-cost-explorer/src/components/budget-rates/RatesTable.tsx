@@ -60,7 +60,7 @@ export default function RatesTable({ rows, tableType, gjahr, onRecalc, recalcBus
       <div className="max-h-[65vh] overflow-auto">
         <table className="w-full border-collapse text-xs">
           <thead className="sticky top-0 z-10 bg-sunken">
-            <tr>{cols.map((c) => <th key={c.key} className={cx('whitespace-nowrap border-b border-line px-2 py-1.5 font-bold', c.kind === 'a' || c.kind === 'p' ? 'text-right' : 'text-left')}>{label(c)}</th>)}</tr>
+            <tr>{cols.map((c) => <th key={c.key} className={cx('whitespace-nowrap border-b border-line px-2 py-1.5 font-semibold', c.kind === 'a' || c.kind === 'p' ? 'text-right' : 'text-left')}>{label(c)}</th>)}</tr>
           </thead>
           <tbody>
             {lines.slice(0, SHOW_MAX).map((l, i) => (

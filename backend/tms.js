@@ -28,6 +28,11 @@ const sapSvc = require('./tmsSap');
 const integ = require('./tmsIntegrations');
 const ulip = require('./tmsUlip');
 const { MAX_FILE } = require('./tmsTrips');
+const planningMod = require('./tmsPlanning');
+const plantsMod = require('./tmsPlants');
+const mirrorMod = require('./tmsMirror');
+const plansMod = require('./tmsPlans');
+const { makeFetchSet } = require('./tmsPlanningSap');
 
 const APP_ID = 'smartruck-tms';
 const router = express.Router();
@@ -98,6 +103,7 @@ function createService(store, depsForCaller) {
     };
     return {
         sessionUser,
+        async withUser(caller, fn) { return store.withDb((db) => fn(sessionUser(db, caller)), { write: false }); },
         async me(caller) {
             return store.withDb((db) => {
                 const u = sessionUser(db, caller); u.lastSignin = new Date().toISOString();
@@ -109,12 +115,15 @@ function createService(store, depsForCaller) {
         },
         async run(caller, cmd) {
             const deps = depsFor(caller);
-            let consentRequest, mailRequest;
+            let consentRequests = [], mailRequest, mailRequests = [];
             const out = await store.withDb(async (db) => {
                 const u = sessionUser(db, caller);
                 try {
                     const { result } = await engine.apply(db, cmd, u, deps);
-                    consentRequest = result.consentRequest; mailRequest = result.mailRequest; delete result.mailRequest;
+                    if (result.consentRequest) consentRequests.push(result.consentRequest);
+                    if (Array.isArray(result.consentRequests)) consentRequests.push(...result.consentRequests);
+                    mailRequest = result.mailRequest; delete result.mailRequest;
+                    mailRequests = Array.isArray(result.mailRequests) ? result.mailRequests : []; delete result.mailRequests; delete result.consentRequests;
                     await store.audit(u.email, cmd.type, true, '');
                     return { result, db: engine.scopedDb(db, u, !!cmd.allUnits) };
                 } catch (e) { await store.audit(u.email, cmd && cmd.type, false, e.message); throw e; }
@@ -125,7 +134,17 @@ function createService(store, depsForCaller) {
                 out.result.mail = m;
                 if (m.sent) await store.withDb((db) => { const i = db.invoices.find((x) => x.id === mailRequest.invoiceId); if (i) { i.mailedAt = new Date().toISOString(); i.history.push({ at: i.mailedAt, actor: 'System', text: `Mailed to ${mailRequest.to}` }); } });
             }
-            if (consentRequest) { const r = await deps.consent.request(consentRequest).catch(() => ({ requested: false })); out.result.consent = r; }
+            if (mailRequests.length) {
+                // one mail per transporter, each with only that transporter's own lines; a failed mail never fails the command (TMS_MAIL_URL unset => simulated, nothing leaves the box)
+                const mails = [];
+                for (const r of mailRequests) {
+                    const m = await deps.mail.send({ to: r.to, subject: r.subject, text: r.text }).catch((e) => ({ sent: false, error: e.message }));
+                    mails.push({ indentId: r.indentId, itemNo: r.itemNo, carrierId: r.carrierId, to: r.to, sent: !!m.sent, ...(m.simulated ? { simulated: true } : {}), ...(m.error ? { error: m.error } : {}) });
+                }
+                await store.withDb((db) => { for (const m of mails) { const ind = (db.indents || []).find((x) => x.id === m.indentId); const it = ind && (ind.items || []).find((x) => x.itemNo === m.itemNo); if (it) it.mail = { to: m.to, sent: m.sent, ...(m.simulated ? { simulated: true } : {}), ...(m.error ? { error: m.error } : {}), at: new Date().toISOString() }; } }).catch((e) => console.error('[tms] mail outcome', e.message));
+                out.result.mails = mails;
+            }
+            for (const cr of consentRequests) { const r = await deps.consent.request(cr).catch(() => ({ requested: false })); out.result.consent = r; }
             return out;
         },
         /** Recipient link: no session; the token is the credential. Returns only what publicTrack allows. */
@@ -173,8 +192,34 @@ function createService(store, depsForCaller) {
                 return { updated: n };
             });
         },
+        /** Automatic lane sync (freight rates ZB00 -> lanes / transporters): runs when the newest synced lane is older than TMS_LANE_SYNC_HOURS (default 24; "off" disables).
+            A failed run is retried after an hour, not every minute. Uses the same syncLanes command as the screen, as a system administrator, and is written to the audit log. */
+        async laneSyncIfDue(nowMs = Date.now()) {
+            const hrs = String(process.env.TMS_LANE_SYNC_HOURS || '24').trim().toLowerCase();
+            if (hrs === 'off' || hrs === '0') return { skipped: 'off' };
+            const every = Math.max(1, Number(hrs) || 24) * 3600_000;
+            if (this._laneRetryAt && nowMs < this._laneRetryAt) return { skipped: 'retry-wait' };
+            const deps = depsFor({ email: '' });
+            try {
+                return await store.withDb(async (db) => {
+                    const newest = Math.max(0, ...(db.lanes || []).map((l) => Date.parse(l.syncedAt || '') || 0));
+                    if (nowMs - newest < every) return { skipped: 'fresh' };
+                    const u = { id: 'SYSTEM', name: 'System (automatic lane sync)', email: 'system:lane-sync', roles: ['Admin'], units: (db.units || []).map((x) => x.id) };
+                    const { result } = await engine.apply(db, { type: 'syncLanes' }, u, deps, nowMs);
+                    await store.audit(u.email, 'syncLanes', true, `auto: ${result.lanes} lanes, ${result.rates} rates, ${result.skippedCount} skipped`);
+                    console.info(`[tms] automatic lane sync: ${result.lanes} lanes, ${result.rates} rates, ${result.carriersAdded} carriers added`);
+                    return { synced: true, ...result };
+                });
+            } catch (e) {
+                this._laneRetryAt = nowMs + 3600_000;
+                console.error('[tms] automatic lane sync failed (retry in 1 h):', e.message);
+                try { await store.audit('system:lane-sync', 'syncLanes', false, e.message); } catch { /* ignore */ }
+                return { failed: e.message };
+            }
+        },
         /** Periodic: close auctions, flag GPS gaps / e-way bills, pull payment status from SAP. */
         async background() {
+            await this.laneSyncIfDue().catch(() => null);
             const deps = depsFor({ email: '' });
             return store.withDb(async (db) => {
                 const s = engine.sweep(db, Date.now());
@@ -188,10 +233,13 @@ function createService(store, depsForCaller) {
 }
 
 const depsFor = (caller) => ({
-    sap: { deliveries: (n) => sapSvc.deliveries(n, caller), shipment: (n) => sapSvc.shipment(n, caller), lanes: () => sapSvc.lanes(caller), vendors: () => sapSvc.vendors(caller), customers: () => sapSvc.customers(caller), checkPoSo: (q) => sapSvc.checkPoSo(q, caller), postFreightInvoice: (i) => sapSvc.postFreightInvoice(i, caller), paymentStatus: (d) => sapSvc.paymentStatus(d, caller) },
+    sap: { poStep: (o) => sapSvc.poStep(o, caller), deliveries: (n) => sapSvc.deliveries(n, caller), shipment: (n) => sapSvc.shipment(n, caller), lanes: () => sapSvc.lanes(caller), tripInvoices: (q) => sapSvc.tripInvoices(q, caller), freightConditions: (q) => sapSvc.freightConditions(q, caller), writeTripVehicle: (v) => sapSvc.writeTripVehicle(v, caller), parallelCheck: (q) => sapSvc.parallelCheck(q, caller), vendors: () => sapSvc.vendors(caller), customers: () => sapSvc.customers(caller), checkPoSo: (q) => sapSvc.checkPoSo(q, caller), postFreightInvoice: (i) => sapSvc.postFreightInvoice(i, caller), paymentStatus: (d) => sapSvc.paymentStatus(d, caller) },
     consent: integ.consent, eway: integ.eway, mail: integ.mail, ulip,
+    plans: { getPo: (planId, key) => plansRef.api.getPo(planId, key), findPo: (no) => plansRef.api.findPo(no) },
 });
-const service = createService(pgStore(), depsFor);
+let plansRef;      // set below, once the saved-plans module exists (deps are built per request)
+const pgs = pgStore();
+const service = createService(pgs, depsFor);
 
 // ------------------------------------------------------------------ hub session and grant
 function verifiedEmail(req) {
@@ -207,7 +255,7 @@ async function requireUser(req, res, next) {
             pool.query('SELECT role FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = $2', [email, APP_ID]),
             pool.query('SELECT is_active FROM emami_apps.authorized_users WHERE email = $1', [email]),
         ]);
-        if (!grant.rows.length || (user.rows[0] && user.rows[0].is_active === false)) return res.status(403).json({ error: 'You do not have access to SmarTruck TMS. Ask an Emami Apps admin for it in Admin Center.' });
+        if (!grant.rows.length || (user.rows[0] && user.rows[0].is_active === false)) return res.status(403).json({ error: 'You do not have access to Trip Trail. Ask an Emami Apps admin for it in Admin Center.' });
         req.caller = { email, hubRole: grant.rows[0].role };
         next();
     } catch (e) { console.error('[tms] access check', e.message); res.status(500).json({ error: 'Could not verify your access.' }); }
@@ -246,18 +294,62 @@ router.use(requireUser);
 router.use(express.json({ limit: '8mb' }));
 router.get('/me', handle('me', (req) => service.me(req.caller)));
 router.get('/db', handle('db', (req) => service.snapshot(req.caller, req.query.allUnits === '1')));
-router.post('/cmd', handle('cmd', (req) => service.run(req.caller, req.body || {})));
+router.post('/cmd', handle('cmd', async (req) => { const r = await service.run(req.caller, req.body || {}); mirror.kick(); return r; }));
 router.get('/file/:id', async (req, res) => {
     try { const f = await service.file(req.caller, String(req.params.id)); res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name.replace(/[^\w.\- ]/g, '_')}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }); res.send(f.buffer); }
     catch (e) { const st = e instanceof engine.EngineError ? e.status : 500; res.status(st).json({ error: st === 500 ? 'Unexpected error.' : e.message }); }
 });
 router.get('/reports/catalog', handle('reports.catalog', async () => ({ catalog: reports.catalog(), count: reports.count() })));
 router.get('/reports/:name', handle('report', (req) => service.report(req.caller, String(req.params.name), req.query.allUnits === '1')));
+// Distribution Planning: live-SAP dataset for Sanjoy Paul's planning engine (docs/DISTRIBUTION_PLANNING.md). Own tables, own permissions (plan.*).
+const planning = planningMod.create({
+    pool, fetchSet: makeFetchSet(),
+    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po', 'plan.release'] : [])) })),
+});
+// Saved plans and the STOs made from them (tmsPlans.js): one PO per supplying -> receiving plant pair, created in SAP only on request.
+const plans = plansMod.create({
+    pool, sapSto: (o) => sapSvc.createSto(o, { email: '' }), mirror: (r) => sapSvc.mirrorWrite(r, { email: '' }),
+    readDb: () => pgs.withDb((db) => db, { write: false }), sendMail: (m) => integ.mail.send(m),
+    plantEmails: async (codes) => { const r = await sapSvc.plants({ codes }, { email: '' }); const out = {}; for (const x of r.rows || []) if (x.email) out[x.code] = x.email; return out; },
+    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po', 'plan.release'] : [])) })),
+});
+plansRef = plans;
+// Dashboard: read the SAP side (picking, goods issue, shipment, invoice, cost) of every trip of the day's released plan, so the dashboard shows current progress
+router.post('/planning/plans/dashboard/refresh', handle('dash.refresh', async (req) => {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body && req.body.date)) ? req.body.date : plansMod.istParts(Date.now()).date;
+    const plan = await plans.api.releasedFor(date); if (!plan) return { refreshed: 0, failed: 0 };
+    const db = await pgs.withDb((d) => d, { write: false });
+    const sins = (db.indents || []).filter((i) => i.poRef && i.poRef.planId === plan.id && i.status !== 'Cancelled').flatMap((i) => (i.items || []).map((it) => it.orderId)).filter(Boolean)
+        .flatMap((o) => (db.shipments || []).filter((s) => s.orderId === o && s.status !== 'Cancelled' && s.status !== 'Completed').map((s) => s.sin)).slice(0, 80);
+    let ok = 0, failed = 0;
+    for (const sin of sins) { try { await service.run(req.caller, { type: 'refreshPoStatus', sin }); ok++; } catch { failed++; } }
+    return { refreshed: ok, failed };
+}));
+router.use('/planning/plans', plans.router);
+router.use('/planning', planning.router);
+// Plants: SAP PlantSet merged with the server-side coordinate table (tms_plant_geo). GET = any TMS user, seed-geo / geo = Admin. See tmsPlants.js.
+const plants = plantsMod.create({
+    pool, sapConfigured: () => !sapSvc.simulated(), sapPlants: (caller, q) => sapSvc.plants(q, caller),
+    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [] })),
+});
+router.use('/plants', plants.router);
+// SAP mirror: every Trip Trail transaction is also saved in the ZTMS_* tables in SAP (tmsMirror.js). TMS_SAP_MIRROR=off switches it off. Admin only to look or re-send.
+const mirror = mirrorMod.create({ pool, readDb: () => pgs.withDb((db) => db, { write: false }), sapWrite: (r) => sapSvc.mirrorWrite(r, { email: '' }), sapReady: () => !sapSvc.simulated() && String(process.env.TMS_SAP_MIRROR || '').toLowerCase() !== 'off' });
+const adminOnly = (fn) => handle('mirror', async (req) => { const u = await service.withUser(req.caller, (x) => x); if (!engine.isAdmin(u)) throw new engine.EngineError('Only an Admin can see or control the SAP mirror.', 403); return fn(req); });
+router.get('/mirror/status', adminOnly(() => mirror.status()));
+router.post('/mirror/resend', adminOnly(async (req) => { const r = await mirror.resend({ failedOnly: !(req.body && req.body.all) }); mirror.kick(); return r; }));
 router.post('/admin/import', handle('import', (req) => service.importData(req.caller, req.body, req.query.dryRun === '1')));
 
 // Background sweep: only one process should do this per environment; set TMS_BACKGROUND=off on the others.
 if (process.env.TMS_BACKGROUND !== 'off' && process.env.NODE_ENV !== 'test' && !process.env.LAMBDA_TASK_ROOT) {
-    const t = setInterval(() => { if (process.env.PGHOST) service.background().catch((e) => console.error('[tms] background', e.message)); }, 60_000);
+    // after the dispatch cutoff: flag the trips of today's released plan that have not left (HO watch list + notification)
+    const watchTick = async () => {
+        const ist = plansMod.istParts(Date.now()); if (ist.min < plansMod.cutoffMinutes()) return;
+        const plan = await plans.api.releasedFor(ist.date); if (!plan) return;
+        const pending = await pgs.withDb((db) => engine.trips.watchSweep(db, plan.id, Date.now(), { dry: true }), { write: false });
+        if (pending) await pgs.withDb((db) => engine.trips.watchSweep(db, plan.id, Date.now()));
+    };
+    const t = setInterval(() => { if (process.env.PGHOST) { service.background().catch((e) => console.error('[tms] background', e.message)); mirror.sync().catch(() => null); watchTick().catch((e) => console.error('[tms] watch', e.message)); } }, 60_000);
     if (t.unref) t.unref();
 }
 

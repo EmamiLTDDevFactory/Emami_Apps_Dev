@@ -20,7 +20,7 @@ import { BASE_PATH } from '@/lib/client/session';
 
 export interface CompareSelection { vkorg: string[]; vtweg?: string[]; segment?: string[]; daysBack?: number; auart?: ListFilter; pstyv?: ListFilter; kdgrp?: ListFilter; kunnr?: ListFilter }
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -93,7 +93,7 @@ export default function CompareWithCost({ materials, plants, selection, onRows, 
             <tbody>
               {rows.map((r) => (
                 <tr key={cogmKey(r)} className="border-t border-line/60">
-                  <td className={td}><span className="font-mono font-bold text-accent">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span></td>
+                  <td className={td}><span className="font-mono font-semibold text-accent">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span></td>
                   <td className={td}>{r.Werks}</td><td className={td}>{r.Market}</td><td className={td}>{r.Channel}</td>
                   <td className={tdN}>{money(r.Mrp, r.Curr)} <span className="text-2xs text-muted">/{r.SellUom}</span></td>
                   <td className={tdN}>{money(r.SellPrice, r.Curr)} <span className="text-2xs text-muted">/{r.SellUom}</span></td>

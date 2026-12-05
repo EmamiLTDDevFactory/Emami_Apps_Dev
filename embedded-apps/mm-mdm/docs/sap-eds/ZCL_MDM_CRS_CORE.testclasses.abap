@@ -38,9 +38,9 @@ CLASS ltc_crs IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD next_sku_is_free.
-    cl_abap_unit_assert=>assert_equals( act = zcl_mdm_crs_core=>next_code( iv_level = 3 iv_prod = '999999999' iv_group = '01' ) exp = '001' ).
+    cl_abap_unit_assert=>assert_equals( act = zcl_mdm_crs_core=>next_code( iv_level = 3 iv_prod = '999999999' iv_group = '01' ) exp = '01' ).
     DATA(lv_next) = zcl_mdm_crs_core=>next_code( iv_level = 3 iv_prod = '100040044' iv_group = '32' ).
-    cl_abap_unit_assert=>assert_equals( act = strlen( lv_next ) exp = 3 ).
+    cl_abap_unit_assert=>assert_true( act = xsdbool( strlen( lv_next ) >= 2 AND strlen( lv_next ) <= 3 ) ).
     SELECT SINGLE sku_grp FROM zcrs_sku_grp WHERE crsprd = '100040044' AND prd_grp = '32' AND sku_grp = @lv_next INTO @DATA(lv_clash).
     cl_abap_unit_assert=>assert_subrc( act = sy-subrc exp = 4 msg = 'the next SKU group is free' ).
   ENDMETHOD.

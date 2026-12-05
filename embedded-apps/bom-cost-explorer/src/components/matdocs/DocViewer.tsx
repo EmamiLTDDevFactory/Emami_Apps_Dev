@@ -35,7 +35,7 @@ export default function DocViewer({ doc, onClose }: { doc: MatDoc; onClose: () =
   const body = (
     <Drawer open onClose={onClose} width={1100} title={
       <div>
-        <div className="text-sm font-bold">{DOC_LABEL[cur.type]}: <span className="font-mono">{cur.matnr}</span> {cur.maktx}</div>
+        <div className="text-sm font-semibold">{DOC_LABEL[cur.type]}: <span className="font-mono">{cur.matnr}</span> {cur.maktx}</div>
         <div className="text-2xs text-muted">{cur.title} · attached {cur.created || '-'}{cur.createdBy ? ` by ${cur.createdBy}` : ''}{cur.size ? ` · ${sizeText(cur.size)}` : ''}</div>
       </div>
     }>
@@ -48,8 +48,8 @@ export default function DocViewer({ doc, onClose }: { doc: MatDoc; onClose: () =
               </select>
             </label>
           )}
-          {url && <a href={url} download={file} className="inline-flex h-7 items-center gap-1 rounded-full border border-line px-2.5 text-2xs font-bold hover:border-accent"><Download size={13} aria-hidden /> Download</a>}
-          {url && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1 rounded-full border border-line px-2.5 text-2xs font-bold hover:border-accent"><ExternalLink size={13} aria-hidden /> Open in new tab</a>}
+          {url && <a href={url} download={file} className="inline-flex h-7 items-center gap-1 rounded-full border border-line px-2.5 text-2xs font-semibold hover:border-accent"><Download size={13} aria-hidden /> Download</a>}
+          {url && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1 rounded-full border border-line px-2.5 text-2xs font-semibold hover:border-accent"><ExternalLink size={13} aria-hidden /> Open in new tab</a>}
           {doc.versions > 1 && <span className="text-2xs text-muted">{doc.versions} versions in SAP</span>}
         </div>
         {busy && <p className="flex items-center gap-2 text-sm text-muted"><Spinner className="h-4 w-4" /> Reading the PDF from SAP {prog}</p>}

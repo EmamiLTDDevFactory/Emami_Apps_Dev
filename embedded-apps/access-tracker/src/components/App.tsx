@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { Activity as ActivityIcon, ArrowLeft, Calendar, History, LayoutDashboard, Menu, RefreshCw, ShieldX, User, Users, X, type LucideIcon } from 'lucide-react';
+import { Activity as ActivityIcon, ArrowLeft, Building2, Calendar, History, LayoutDashboard, Menu, RefreshCw, ShieldX, User, Users, X, type LucideIcon } from 'lucide-react';
 import { ApiError, getAppStats, getHistory, getOverview, getRoster, type AccessChange, type AppStat, type Overview as OverviewData, type RosterUser } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
 import { fmtTime, type Recency } from '@/lib/format';
@@ -11,6 +11,7 @@ import Overview from './Overview';
 import AccessView from './AccessView';
 import ChangeLog from './ChangeLog';
 import ActivityView from './ActivityView';
+import DepartmentView from './DepartmentView';
 import UserDrawer from './UserDrawer';
 import AppDetail from './AppDetail';
 
@@ -22,7 +23,7 @@ export interface Data {
   loadedAt: string;
 }
 
-export type View = 'overview' | 'access' | 'changes' | 'activity';
+export type View = 'overview' | 'access' | 'changes' | 'activity' | 'departments';
 /** Preset filters a drill-down (e.g. an Overview KPI card) opens its target view with. */
 export interface Intent {
   app?: string;
@@ -36,6 +37,7 @@ const NAV: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'access', label: 'Who has access', hint: 'Users, levels and app roles', icon: Users },
   { id: 'changes', label: 'Change log', hint: 'Every grant and revoke', icon: History },
   { id: 'activity', label: 'Sign-in activity', hint: 'Last login, sessions, app use', icon: ActivityIcon },
+  { id: 'departments', label: 'Department usage', hint: 'Usage by module tile', icon: Building2 },
 ];
 
 type State = { kind: 'checking' } | { kind: 'nohub' } | { kind: 'loading' } | { kind: 'denied'; message: string } | { kind: 'error'; message: string } | { kind: 'ready'; data: Data };
@@ -170,6 +172,7 @@ export default function App() {
             {view === 'overview' && <Overview data={data} onGo={go} onPerson={setPerson} onApp={setAppDetail} />}
             {view === 'access' && <AccessView key={intent.n} intent={intent.v} data={data} onPerson={setPerson} />}
             {view === 'changes' && <ChangeLog data={data} onPerson={setPerson} />}
+            {view === 'departments' && <DepartmentView data={data} onPerson={setPerson} onApp={setAppDetail} />}
             {view === 'activity' && <ActivityView key={intent.n} intent={intent.v} data={data} onPerson={setPerson} onApp={setAppDetail} />}
           </div>
         </main>

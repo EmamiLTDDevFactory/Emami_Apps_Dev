@@ -35,6 +35,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const { pool } = require('./db');
+const status = require('./mmMdmPhStatus');
 const { JWT_SECRET } = require('./sessionAuth');
 
 const APP_ID = 'mm-mdm';
@@ -58,12 +59,20 @@ const clean = (row) => {
 };
 
 /** GET <base>/<set>?$filter=..&$top=.. -> rows. $filter is built from the allowed parts only, never from raw client text. */
-async function sapGet(caller, set, filters = [], top = 0) {
+/** The hub signs in to SAP as one technical user; the signed-in person travels as query options (zphmail + zphkey) that the SAP side
+ *  accepts only with the shared key (MM_PH_PROXY_SECRET). Without the key nothing is sent and SAP sees the technical user. */
+function identParams(caller) {
+    const key = env('MM_PH_PROXY_SECRET');
+    return key && caller && caller.user ? [`zphmail=${encodeURIComponent(caller.user)}`, `zphkey=${encodeURIComponent(key)}`] : [];
+}
+
+async function sapGet(caller, set, filters = [], top = 0, extra = []) {
     if (!base()) throw new SapError('The SAP connection for the product hierarchy is not configured on the server (MM_PH_SAP_ODATA_BASE).', 503);
     const params = [];
     if (filters.length) params.push(`$filter=${encodeURIComponent(filters.join(' and '))}`);
     if (top > 0) params.push(`$top=${top}`);
     if (env('MM_PH_SAP_CLIENT')) params.push(`sap-client=${encodeURIComponent(env('MM_PH_SAP_CLIENT'))}`);
+    params.push(...identParams(caller), ...extra);
     let res;
     try {
         res = await fetch(`${base()}/${set}${params.length ? `?${params.join('&')}` : ''}`, {
@@ -117,7 +126,7 @@ async function requireUser(req, res, next) {
             pool.query('SELECT is_active FROM emami_apps.authorized_users WHERE email = $1', [email]),
         ]);
         if (!grant.rows.length || (user.rows[0] && user.rows[0].is_active === false)) return res.status(403).json({ error: 'You do not have access to Material master. Ask an Emami Apps admin for it in Admin Center.' });
-        req.caller = { user: email };
+        req.caller = { user: email, isAdmin: String(grant.rows[0].role || '').toLowerCase() === 'admin' };
         next();
     } catch (e) {
         console.error('[mm-mdm-ph] access check', e.message);
@@ -154,7 +163,13 @@ router.get('/levels', handle('levels', async (req) => {
     }
     if (req.query.code) { const c = safe(req.query.code); if (!c) throw new SapError('code has characters that are not allowed.', 400); f.push(`Code eq ${q(c)}`); }
     if (req.query.text) { const t = safe(req.query.text); if (!t) throw new SapError('text has characters that are not allowed.', 400); f.push(`Text eq ${q(t)}`); }
-    return (await sapGet(req.caller, 'LevelValueSet', f, topOf(req.query.top))).map(mapLevel);
+    let rows = (await sapGet(req.caller, 'LevelValueSet', f, topOf(req.query.top))).map(mapLevel);
+    // Product, SKU, Variant, Scheme: only the active masters (deactivated in Hierarchy masters maintenance) when asked
+    if (String(req.query.activeOnly || '') === '1' && status.PRODH_LEN[level]) {
+        const off = await status.inactiveSet(Number(level));
+        if (off.size) rows = rows.filter((r) => !off.has(r.prodh));
+    }
+    return rows;
 }));
 
 router.get('/cost-centers', handle('cost-centers', async (req) => {
@@ -169,6 +184,16 @@ router.get('/requests', handle('requests', async (req) => {
     if (req.query.initiator) { const i = safe(req.query.initiator); if (!i) throw new SapError('initiator has characters that are not allowed.', 400); f.push(`Initiator eq ${q(i)}`); }
     if (req.query.step) { if (!/^[IACD]$/.test(String(req.query.step))) throw new SapError('step must be I, A, C or D.', 400); f.push(`Step eq ${q(req.query.step)}`); }
     return (await sapGet(req.caller, 'RequestSet', f, topOf(req.query.top, 100) || 50)).map(mapRequest);
+}));
+
+/** one request by transaction id (the approver opens it from the Work Inbox) */
+router.get('/requests/:id', handle('request-one', async (req) => {
+    const id = String(req.params.id || '').replace(/^0+/, '');
+    if (!/^\d{1,20}$/.test(id)) throw new SapError('The request number is not valid.', 400);
+    const rows = (await sapGet(req.caller, 'RequestSet', [], 500)).map(mapRequest);
+    const r = rows.find((x) => String(x.transactionId || '').replace(/^0+/, '') === id);
+    if (!r) throw new SapError(`Request ${id} was not found or is not visible to you.`, 404);
+    return r;
 }));
 
 router.get('/tasks', handle('tasks', async (req) => (await sapGet(req.caller, 'WorkItemSet')).map(mapTask)));
@@ -195,7 +220,8 @@ const CRS_PARAMS = [['CrsProd', 'crsProd', 10], ['CrsProdDesc', 'crsProdDesc', 4
 /** POST to the gateway with a CSRF token. `path` is relative to the service root; `json` is an entity body or null. */
 async function sapPost(caller, path, json = null) {
     if (!base()) throw new SapError('The SAP connection for the product hierarchy is not configured on the server (MM_PH_SAP_ODATA_BASE).', 503);
-    const client = env('MM_PH_SAP_CLIENT') ? `${path.includes('?') ? '&' : '?'}sap-client=${encodeURIComponent(env('MM_PH_SAP_CLIENT'))}` : '';
+    const extra = [...(env('MM_PH_SAP_CLIENT') ? [`sap-client=${encodeURIComponent(env('MM_PH_SAP_CLIENT'))}`] : []), ...identParams(caller)];
+    const client = extra.length ? `${path.includes('?') ? '&' : '?'}${extra.join('&')}` : '';
     const common = { 'X-Emami-User': caller.user, Accept: 'application/json' };
     let res;
     try {
@@ -205,7 +231,11 @@ async function sapPost(caller, path, json = null) {
         const headers = { ...common, 'X-CSRF-Token': token };
         if (cookie) headers.Cookie = cookie;
         if (json) headers['Content-Type'] = 'application/json';
-        res = await fetch(`${base()}/${path}${client}`, { method: 'POST', headers, body: json ? JSON.stringify(json) : undefined, cache: 'no-store' });
+        // The Azure proxy drops the query string of a POST (SAP then answers an empty 404): send it as an encoded path, "Name%3F<query>"
+        let target = `${path}${client}`;
+        const qi = target.indexOf('?');
+        if (qi >= 0) target = `${target.slice(0, qi)}%3F${encodeURIComponent(target.slice(qi + 1))}`;
+        res = await fetch(`${base()}/${target}`, { method: 'POST', headers, body: json ? JSON.stringify(json) : undefined, cache: 'no-store' });
     } catch (e) { throw new SapError(`SAP is not reachable: ${e.message}`); }
     const raw = await res.text();
     let body = {};
@@ -247,6 +277,28 @@ router.get('/crs/requests', handle('crs-requests', async (req) => {
     return (await sapGet(req.caller, 'CrsRequestSet', f, topOf(req.query.top, 100) || 50)).map(mapCrsRequest);
 }));
 
+router.get('/crs/requests/:id', handle('crs-request-one', async (req) => {
+    const id = String(req.params.id || '').replace(/^0+/, '');
+    if (!/^\d{1,20}$/.test(id)) throw new SapError('The request number is not valid.', 400);
+    const rows = (await sapGet(req.caller, 'CrsRequestSet', [`TransactionId eq ${q(id)}`], 5)).map(mapCrsRequest);
+    const r = rows.find((x) => String(x.transactionId || '').replace(/^0+/, '') === id);
+    if (!r) throw new SapError(`Request ${id} was not found or is not visible to you.`, 404);
+    return r;
+}));
+
+// the attached document of a CRS request (kept in AL11 by SAP): { name, type, data (base64) } for the preview; only for a request the caller can see
+router.get('/crs/requests/:id/file', handle('crs-request-file', async (req) => {
+    const id = String(req.params.id || '').replace(/^0+/, '');
+    if (!/^\d{1,20}$/.test(id)) throw new SapError('The request number is not valid.', 400);
+    const rows = await sapGet(req.caller, 'CrsRequestSet', [`TransactionId eq ${q(id)}`], 5, ['zphfile=X']);
+    const r = rows.find((x) => String(x.TransactionId || '').replace(/^0+/, '') === id);
+    if (!r) throw new SapError(`Request ${id} was not found or is not visible to you.`, 404);
+    const data = String(r.FlData || '');
+    if (!data) throw new SapError('The document is not available on the SAP server.', 404);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new SapError('The document could not be read.', 502);
+    return { name: r.FlName, type: r.FlType, data };
+}));
+
 router.get('/crs/tasks', handle('crs-tasks', async (req) => (await sapGet(req.caller, 'CrsWorkItemSet')).map(mapCrsTask)));
 
 router.post('/crs/validate', handle('crs-validate', async (req) => {
@@ -258,12 +310,13 @@ router.post('/crs/validate', handle('crs-validate', async (req) => {
 
 router.post('/crs/requests', handle('crs-initiate', async (req) => {
     const b = req.body || {};
+    // SAP stores the file in AL11 /sftproot/CRS_GRP and its name and mime type in ZMDM_CR_CREATE
     const data = String(b.flData || '');
-    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new SapError('Attach the supporting document (flData must be base64).', 400);
+    if (!String(b.flName || '').trim() || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new SapError('Attach the supporting document (flName and flData as base64).', 400);
     const body = {
         CrsProd: param(b.crsProd, 10), CrsProdDesc: param(b.crsProdDesc, 40), PrdGrp: param(b.prdGrp, 3), PrdGrpDesc: param(b.prdGrpDesc, 40),
         SkuGrp: param(b.skuGrp, 3), SkuGrpDesc: param(b.skuGrpDesc, 40), BusVert: param(b.busVert, 2), SkuSize: param(b.skuSize, 20),
-        Unit: param(b.unit, 3), Comments: param(b.comments, 255), FlName: param(b.flName, 128), FlType: param(b.flType, 128), FlData: data,
+        Unit: param(b.unit, 3), Comments: param(b.comments, 255), FlName: param(b.flName, 128), FlType: param(b.flType || 'application/octet-stream', 128), FlData: data,
     };
     return mapCrsRequest(await sapPost(req.caller, 'CrsRequestSet', body));
 }));
@@ -290,14 +343,63 @@ const PH_PARAMS = [['Banner', 'banner', 2], ['BannerDesc', 'bannerDesc', 40], ['
 const phFields = (b) => Object.fromEntries(PH_PARAMS.map(([sap, key, max]) => [sap, param(b[key], max)]));
 const wiOf = (b) => { if (!/^\d{1,12}$/.test(String(b.wiId || ''))) throw new SapError('wiId is required.', 400); return String(b.wiId); };
 
+const adminOnly = (req) => { if (!req.caller.isAdmin) throw new SapError('Only an Emami Apps admin of Material master may maintain the hierarchy masters.', 403); };
+
+/** Hierarchy masters maintenance: the masters of one level (3 Product, 4 SKU, 5 Variant, 6 Scheme) with their active / deactive status */
+router.get('/ph/masters', handle('ph-masters', async (req) => {
+    adminOnly(req);
+    const level = String(req.query.level || '');
+    if (!status.PRODH_LEN[level]) throw new SapError('level must be 3 (Product), 4 (SKU), 5 (Variant) or 6 (Scheme).', 400);
+    const f = [`Level eq ${q(level)}`];
+    if (req.query.code) { const c = safe(req.query.code); if (!c) throw new SapError('code has characters that are not allowed.', 400); f.push(`Code eq ${q(c)}`); }
+    if (req.query.text) { const t = safe(req.query.text); if (!t) throw new SapError('text has characters that are not allowed.', 400); f.push(`Text eq ${q(t)}`); }
+    const [sap, st] = await Promise.all([sapGet(req.caller, 'LevelValueSet', f, 3000), status.statusOf(Number(level))]);
+    const want = String(req.query.status || '');
+    const rows = sap.map(mapLevel).filter((r) => r.code).map((r) => {
+        const s = st.get(r.prodh);
+        return { ...r, active: s ? s.active : true, changedBy: s ? s.by : '', changedAt: s ? s.at : null };
+    }).filter((r) => (want === 'active' ? r.active : want === 'inactive' ? !r.active : true));
+    rows.sort((a, b) => a.code.localeCompare(b.code) || String(a.text).localeCompare(String(b.text)) || a.prodh.localeCompare(b.prodh));
+    return { level: Number(level), rows };
+}));
+
+router.post('/ph/masters/status', handle('ph-masters-status', async (req) => {
+    adminOnly(req);
+    const b = req.body || {};
+    const level = String(b.level || '');
+    const len = status.PRODH_LEN[level];
+    if (!len) throw new SapError('level must be 3 (Product), 4 (SKU), 5 (Variant) or 6 (Scheme).', 400);
+    if (typeof b.active !== 'boolean') throw new SapError('active must be true or false.', 400);
+    const list = Array.isArray(b.prodhs) ? [...new Set(b.prodhs.map(String))] : [];
+    if (!list.length || list.length > 1000) throw new SapError('Choose between 1 and 1000 masters.', 400);
+    if (list.some((p) => !new RegExp(`^\\d{${len}}$`).test(p))) throw new SapError('A master key is not valid for this level.', 400);
+    const n = await status.setStatus(Number(level), list, b.active, req.caller.user);
+    return { updated: n, active: b.active };
+}));
+
+/** A request may not use a deactivated Product, SKU, Variant or Scheme (a blank code = a new master, always allowed) */
+async function assertActive(b) {
+    let path = `${b.banner || ''}${b.brand || ''}`;
+    if (path.length !== 6) return;
+    for (const [level, key] of [[3, 'product'], [4, 'sku'], [5, 'variant'], [6, 'scheme']]) {
+        const code = String(b[key] || '').trim();
+        if (!code) return;
+        path += code;
+        if (path.length === status.PRODH_LEN[level] && await status.isInactive(level, path)) {
+            throw new SapError(`${status.LEVEL_NAME[level]} ${code} is deactivated. Choose an active one.`, 400);
+        }
+    }
+}
+
 router.post('/ph/validate', handle('ph-validate', async (req) => {
+    if (['I', undefined, ''].includes((req.body || {}).mode)) await assertActive(req.body || {});
     const b = req.body || {};
     const mode = ['I', 'A', 'C'].includes(b.mode) ? b.mode : 'I';
     const r = await sapPost(req.caller, crsFnPath('Validate', { Mode: mode, ...phFields(b) }));
     return { ok: true, message: r.Message || 'Valid', request: mapRequest(r) };
 }));
 
-router.post('/ph/requests', handle('ph-initiate', async (req) => mapRequest(await sapPost(req.caller, 'RequestSet', phFields(req.body || {})))));
+router.post('/ph/requests', handle('ph-initiate', async (req) => { await assertActive(req.body || {}); return mapRequest(await sapPost(req.caller, 'RequestSet', phFields(req.body || {}))); }));
 
 router.post('/ph/approve', handle('ph-approve', async (req) => {
     const b = req.body || {};
@@ -313,6 +415,73 @@ router.post('/ph/assign-cost-center', handle('ph-cost-center', async (req) => {
 
 router.post('/ph/reject', handle('ph-reject', async (req) => mapRequest(await sapPost(req.caller, crsFnPath('RejectRequest', { WiId: wiOf(req.body || {}) })))));
 router.post('/ph/send-back', handle('ph-send-back', async (req) => mapRequest(await sapPost(req.caller, crsFnPath('SendBackRequest', { WiId: wiOf(req.body || {}) })))));
+
+/* ---------------- Master maintenance of Material Creation: division <-> business vertical, description rule (SAP tables ZMDM_DIV_VERT, ZMDM_DESC_RULE) ---------------- */
+
+const maintAdmin = (req) => { if (!req.caller.isAdmin) throw new SapError('Only an Emami Apps admin of Material master may maintain this.', 403); };
+const CODE = /^[A-Za-z0-9]{1,6}$/;
+const mapDv = (r) => ({ division: r.Division, vertical: r.Vertical, changedBy: r.ChangedBy, changedAt: r.ChangedOn || null });
+const mapDr = (r) => ({ vertical: r.Vertical, prefix: r.Prefix, changedBy: r.ChangedBy, changedAt: r.ChangedOn || null });
+
+router.get('/maint/div-vertical', handle('maint-div-vertical', async (req) => ({ rows: (await sapGet(req.caller, 'DivVertSet', [], 3000)).map(mapDv) })));
+router.put('/maint/div-vertical', handle('maint-div-vertical-set', async (req) => {
+    maintAdmin(req);
+    const b = req.body || {};
+    const division = String(b.division || '').trim().toUpperCase();
+    const list = [...new Set((Array.isArray(b.verticals) ? b.verticals : []).map((v) => String(v).trim().toUpperCase()))];
+    if (!CODE.test(division)) throw new SapError('The division is not valid.', 400);
+    if (list.length > 40 || list.some((v) => !CODE.test(v))) throw new SapError('A business vertical code is not valid.', 400);
+    await sapPost(req.caller, crsFnPath('SaveDivVert', { Division: division, Verticals: list.join(',') }));
+    return { division, verticals: list };
+}));
+const mapVs = (r) => ({ vertical: r.Vertical, salesOrg: r.SalesOrg, changedBy: r.ChangedBy, changedAt: r.ChangedOn || null });
+router.get('/maint/vert-sorg', handle('maint-vert-sorg', async (req) => ({ rows: (await sapGet(req.caller, 'VertSorgSet', [], 3000)).map(mapVs) })));
+router.put('/maint/vert-sorg', handle('maint-vert-sorg-set', async (req) => {
+    maintAdmin(req);
+    const b = req.body || {};
+    const vertical = String(b.vertical || '').trim().toUpperCase();
+    const list = [...new Set((Array.isArray(b.salesOrgs) ? b.salesOrgs : []).map((v) => String(v).trim().toUpperCase()))];
+    if (!CODE.test(vertical)) throw new SapError('The business vertical is not valid.', 400);
+    if (list.length > 40 || list.some((v) => !/^[A-Z0-9]{1,4}$/.test(v))) throw new SapError('A sales organization code is not valid.', 400);
+    await sapPost(req.caller, crsFnPath('SaveVertSorg', { Vertical: vertical, SalesOrgs: list.join(',') }));
+    return { vertical, salesOrgs: list };
+}));
+const mapVd = (r) => ({ vertical: r.Vertical, salesOrg: r.SalesOrg, distChan: r.DistChan, changedBy: r.ChangedBy, changedAt: r.ChangedOn || null });
+router.get('/maint/vsorg-dc', handle('maint-vsorg-dc', async (req) => ({ rows: (await sapGet(req.caller, 'VsorgDcSet', [], 3000)).map(mapVd) })));
+router.put('/maint/vsorg-dc', handle('maint-vsorg-dc-set', async (req) => {
+    maintAdmin(req);
+    const b = req.body || {};
+    const vertical = String(b.vertical || '').trim().toUpperCase();
+    const salesOrg = String(b.salesOrg || '').trim().toUpperCase();
+    const list = [...new Set((Array.isArray(b.channels) ? b.channels : []).map((v) => String(v).trim().toUpperCase()))];
+    if (!CODE.test(vertical)) throw new SapError('The business vertical is not valid.', 400);
+    if (!/^[A-Z0-9]{1,4}$/.test(salesOrg)) throw new SapError('The sales organization is not valid.', 400);
+    if (list.length > 40 || list.some((v) => !/^[A-Z0-9]{1,2}$/.test(v))) throw new SapError('A distribution channel code is not valid.', 400);
+    await sapPost(req.caller, crsFnPath('SaveVsorgDc', { Vertical: vertical, SalesOrg: salesOrg, Channels: list.join(',') }));
+    return { vertical, salesOrg, channels: list };
+}));
+router.get('/maint/desc-rules', handle('maint-desc-rules', async (req) => ({ rows: (await sapGet(req.caller, 'DescRuleSet', [], 3000)).map(mapDr) })));
+router.put('/maint/desc-rules', handle('maint-desc-rules-set', async (req) => {
+    maintAdmin(req);
+    const b = req.body || {};
+    const vertical = String(b.vertical || '').trim().toUpperCase();
+    const list = [...new Set((Array.isArray(b.prefixes) ? b.prefixes : []).map((p) => String(p == null ? '' : p).replace(/\s+/g, ' ').trim().toUpperCase()).filter(Boolean))];
+    if (!CODE.test(vertical)) throw new SapError('The business vertical is not valid.', 400);
+    if (list.length > 50 || list.some((p) => p.length > 40 || /[|\u0000-\u001f]/.test(p))) throw new SapError('A starting text must be 1 to 40 characters without "|" (at most 50 per vertical).', 400);
+    await sapPost(req.caller, crsFnPath('SaveDescRule', { Vertical: vertical, Prefixes: list.join('|') }));
+    return { vertical, prefixes: list };
+}));
+
+/** '' when the description follows the rule of the business vertical (or there is none); else the message to show. Used by Material Creation. */
+router.descRuleProblem = async (caller, vertical, description) => {
+    const v = String(vertical || '').trim().toUpperCase();
+    if (!v) return '';
+    const rules = (await sapGet(caller, 'DescRuleSet', [`Vertical eq ${q(v)}`], 100)).map((r) => r.Prefix).filter(Boolean);
+    if (!rules.length) return '';
+    const d = String(description || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    if (rules.some((p) => d.startsWith(p))) return '';
+    return `For business vertical ${v} the material description must start with ${rules.map((p) => `"${p}"`).join(' or ')}.`;
+};
 
 module.exports = router;
 module.exports._test = { mapLevel, mapRequest, mapTask, mapCostCenter, safe, clean, mapCrsValue, mapCrsRequest, mapCrsTask, crsFnPath, crsFields, param, phFields };

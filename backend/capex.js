@@ -3,6 +3,7 @@
    existing nginx /api/me rule). The app is a static export; these routes are its data layer.
 
      GET  /health                     { ok, system, user }   (the SAP user the e-mail resolved to: role, plants, admin)
+     GET  /vendors/search?q=<term>    { rows: [{ lifnr, name }] }  (server-cached vendor master, searched here - see capexVendorCache.js)
      GET  /odata/<Set>[(key)][/<Nav>]  OData query options pass through ($filter $select $expand $orderby $top $skip $inlinecount)
      POST /fn/<Function>              body = the function's parameters -> its result ({ Success, Message, ... })
      POST /entity/<Set>               body = entity (deep insert allowed)
@@ -17,6 +18,7 @@ const jwt = require('jsonwebtoken');
 const { pool } = require('./db');
 const { JWT_SECRET } = require('./sessionAuth');
 const sap = require('./capexSap');
+const vendorCache = require('./capexVendorCache');
 
 const APP_ID = 'capex-portal';
 const router = express.Router();
@@ -87,6 +89,18 @@ router.get('/health', async (req, res) => {
     } catch (e) {
         res.status(502).json({ ok: false, error: e.message, system: sap.sapSystem() });
     }
+});
+
+// Vendor search: cached server-side (see capexVendorCache.js) so a search is a small, fast lookup
+// instead of every browser downloading SAP's full ~57k-row vendor master once per page view (SAP's
+// own gateway ignores $filter/$top on VendSet, so that used to be the only way to search it).
+router.get('/vendors/search', async (req, res) => {
+    const term = String(req.query.q || '').trim();
+    if (term.length < 2) return res.json({ rows: [] });
+    try {
+        await vendorCache.ensureFresh(req.email);
+        res.json({ rows: vendorCache.search(term) });
+    } catch (e) { fail(res, e, 'vendor search'); }
 });
 
 // Regex routes: valid on Express 4 and 5 (a bare '*' is rejected by Express 5's path-to-regexp).

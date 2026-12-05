@@ -18,7 +18,7 @@ import { PriceCells, PriceHeads, PriceScope } from '../price-context/slots';
 import { WITH_FREIGHT_LABEL, WITH_FREIGHT_SOURCES } from '@/lib/rates/withFreight';
 import type { Decimal } from '@/lib/cost/decimal';
 
-const th = 'sticky top-0 z-10 bg-panel px-2 py-2 text-left text-2xs font-bold uppercase tracking-wide text-muted shadow-[0_1px_0_rgb(var(--line))]';
+const th = 'sticky top-0 z-10 bg-panel px-2 py-2 text-left text-2xs font-semibold tracking-wide text-muted shadow-[0_1px_0_rgb(var(--line))]';
 const thN = `${th} text-right`;
 const td = 'px-2 py-1.5 align-top';
 const tdN = `${td} num text-right whitespace-nowrap`;
@@ -161,7 +161,7 @@ function FgLine({ f, types }: { f: FgRow; types: RateType[] }) {
       {types.map((t) => {
         const x = f.perPc[t];
         const incomplete = x.value && x.priced < f.leaves;
-        return <td key={t} className={cx(tdN, low === t && 'font-bold text-good', incomplete && 'text-faint')} title={`${x.priced} of ${f.leaves} components priced`}><Dual inr={x.value} locPerInr={f.locPerInr} curr={f.curr} /></td>;
+        return <td key={t} className={cx(tdN, low === t && 'font-semibold text-good', incomplete && 'text-faint')} title={`${x.priced} of ${f.leaves} components priced`}><Dual inr={x.value} locPerInr={f.locPerInr} curr={f.curr} /></td>;
       })}
       <td className={tdN}><Dual inr={f.freightPc} locPerInr={f.locPerInr} curr={f.curr} /></td>
       <td className={cx(tdN, 'font-semibold')}><Dual inr={f.landedPc} locPerInr={f.locPerInr} curr={f.curr} /></td>
@@ -188,7 +188,7 @@ function ComponentCard({ title, list, types, frt }: { title: string; list: Compo
                 <td className={tdN}>{c.fgs}</td>
                 <td className={tdN}>{fmtQty(c.qty)} <span className="text-2xs text-faint">{c.meins}</span></td>
                 {types.map((t) => (
-                  <td key={t} className={cx(tdN, c.rates[t] && c.min && c.rates[t]!.eq(c.min) && t !== 'CHEAPEST' && 'font-bold text-good', t === 'SELECTED' && 'bg-accent/[0.05]')}><Dual inr={c.rates[t]} locPerInr={c.locPerInr} curr={c.curr} /></td>
+                  <td key={t} className={cx(tdN, c.rates[t] && c.min && c.rates[t]!.eq(c.min) && t !== 'CHEAPEST' && 'font-semibold text-good', t === 'SELECTED' && 'bg-accent/[0.05]')}><Dual inr={c.rates[t]} locPerInr={c.locPerInr} curr={c.curr} /></td>
                 ))}
                 {frt && WITH_FREIGHT_SOURCES.flatMap((src) => [
                   <td key={`${src}l`} className={tdN}>{locCell(c.withFrt[src].loc, c.withFrt[src].locCurr)}</td>,

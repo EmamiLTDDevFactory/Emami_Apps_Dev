@@ -4,16 +4,16 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { RequestHeader, listRequests } from '@/lib/mmApi';
-import { STATUS, STATUS_CODES, appLabel } from '@/lib/workflowConfig';
+import { STATUS, STATUS_CODES, appLabel, statusOf } from '@/lib/workflowConfig';
 import { StatusCode } from '@/lib/types';
 import { ErrorState, LoadingState, RequestTable, StatCards, StatusBadge, requestHref } from '../ui';
-import { IconArrowRight, IconBox, IconCheck, IconClock, IconDraft, IconFlow, IconInbox, IconPlus, IconSearch, IconSparkle, IconUndo } from '../icons';
+import { IconArrowRight, IconBox, IconCheck, IconClock, IconDraft, IconFlow, IconInbox, IconSearch, IconUndo } from '../icons';
 
 const byStarted = (a: RequestHeader, b: RequestHeader) => b.startDate.localeCompare(a.startDate) || b.transId.localeCompare(a.transId);
 
 /** Home: what waits for me (SAP's inbox) and the requests I raised, both read live from SAP */
 export default function MaterialHome() {
-  const { user, sessionState, sessionError, retrySession, inbox, inboxState, inboxError, refreshInbox } = useMdm();
+  const { sessionState, sessionError, retrySession, inbox, inboxState, inboxError, refreshInbox } = useMdm();
   const [mine, setMine] = useState<RequestHeader[]>([]);
   const [mineState, setMineState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [mineError, setMineError] = useState('');
@@ -32,41 +32,12 @@ export default function MaterialHome() {
   const count = (s: StatusCode) => mine.filter((r) => r.status === s).length;
   const shown = filter === 'all' ? mineSorted : mineSorted.filter((r) => r.status === filter);
 
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const next = waiting[0];
-  const first = user.name.split(' ')[0];
-
   if (sessionState === 'error') {
     return <section className="card"><ErrorState title="Material master is not available" message={sessionError} onRetry={retrySession} /></section>;
   }
 
   return (
     <>
-      <section className="home-banner">
-        <div className="home-banner-text">
-          <p className="eyebrow"><IconSparkle size={13} /> {user.department || 'Material master'}</p>
-          <h2>{greeting}{first ? `, ${first}` : ''}</h2>
-          <p>
-            {inboxState === 'error'
-              ? 'The inbox could not be read from SAP.'
-              : waiting.length === 0
-                ? 'Nothing is waiting for your action. Start a new request or pick a posted material to change or extend.'
-                : `${waiting.length} request${waiting.length > 1 ? 's are' : ' is'} waiting for your action.`}
-          </p>
-        </div>
-        <div className="home-banner-actions">
-          {next && (
-            <Link href={requestHref(next.transId)} className="btn btn-lg btn-white">
-              Open next work item <IconArrowRight size={16} />
-            </Link>
-          )}
-          <Link href="/master/material/new" className={`btn btn-lg ${next ? 'btn-glass' : 'btn-white'}`}>
-            <IconPlus size={16} /> New material request
-          </Link>
-        </div>
-      </section>
-
       <StatCards
         items={[
           { label: 'Waiting for me', value: waiting.length, icon: <IconInbox />, tone: 'blue' as const },
@@ -96,7 +67,7 @@ export default function MaterialHome() {
               <ul className="tasks">
                 {waiting.map((r) => (
                   <li key={r.transId}>
-                    <Link href={requestHref(r.transId)} className="task">
+                    <Link href={requestHref(r.transId)} className={`task accent-left ${statusOf(r.status).cls}`}>
                       <span className="task-icon tone-blue" aria-hidden><IconBox size={18} /></span>
                       <span className="task-text">
                         <span className="task-top">

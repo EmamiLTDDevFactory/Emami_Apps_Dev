@@ -8,7 +8,7 @@ import { FieldKey, MaterialData, Message, ViewId } from '@/lib/types';
 import { FieldDef, KEY_FIELD_BY_KEY, VIEWS, VIEW_BY_ID, VIEW_CATEGORIES, FIELD_BY_KEY, displayValue } from '@/lib/fieldConfig';
 import { DESCRIPTION_MAX, LONG_TEXT_MAX } from '@/lib/keyFields';
 import {
-  Binding, Control, buildBindings, changedFields, fromBackend, indexFieldControl, isDirty, knownFields, toFieldMessages, toPatch, viewSelected,
+  Binding, Control, buildBindings, changedFields, fromBackend, indexFieldControl, isDirty, knownFields, SAP_VIEWS_OF, toFieldMessages, toPatch, viewSelected,
 } from '@/lib/mmMap';
 import {
   BaseData, FieldControl, LoadedRequest, MmApiError, SapMessage, WorkflowAction, actOnRequest, checkDuplicates, deleteRequest, getBase, getFieldControl,
@@ -23,6 +23,7 @@ import { ErrorState, LoadingState, MaterialNo, StatusBadge } from '../ui';
 import { AttachmentsPanel, CommentsPanel, Ctl, FieldInput, MessagePanel } from './Fields';
 import KeyField from './KeyField';
 import { LongTextField, ProductHierarchyField } from '../ValueHelp';
+import SuccessModal from '../setup/SuccessModal';
 import {
   IconBox, IconBuilding, IconCheck, IconClock, IconDraft, IconEye, IconFlow, IconLayers, IconSave, IconSearch, IconSend, IconShare,
   IconTag, IconTrash, IconUndo, IconUser, IconX,
@@ -31,6 +32,8 @@ import {
 type DialogAction = 'submit' | 'approve' | 'sendback' | 'reject' | 'forward' | 'delete';
 
 /** Key fields a user may change on an existing request; the org data and the material type are fixed once the request has started */
+const VIEW_IDS_OF_FIELD: Record<string, string[]> = {};
+for (const v of VIEWS) for (const g of v.groups) for (const f of g.fields) (VIEW_IDS_OF_FIELD[f.key] = VIEW_IDS_OF_FIELD[f.key] ?? []).push(v.id);
 const EDITABLE_KEYS: FieldKey[] = ['materialGroup', 'division', 'businessVertical', 'scheme', 'prodHierarchy', 'description', 'longText'];
 const ORG_TYPE: Record<string, string> = { P: 'New plant / storage location', S: 'New sales area', V: 'New valuation type' };
 
@@ -53,10 +56,11 @@ export default function RequestPage({ transId }: { transId: string }) {
   const [busy, setBusy] = useState(false);
   const [baseData, setBaseData] = useState<BaseData | null>(null);
   const [onlyChanged, setOnlyChanged] = useState(false);
+  const [success, setSuccess] = useState<{ title: string; message?: string } | null>(null);
 
   const loadFc = useCallback((r: LoadedRequest) => {
     setFcError('');
-    getFieldControl(r.header.materialType, r.level).then(setFc).catch((e: Error) => { setFc(null); setFcError(e.message); });
+    getFieldControl(r.header.materialType, r.level, r.header.transId).then(setFc).catch((e: Error) => { setFc(null); setFcError(e.message); });
   }, []);
 
   const load = useCallback(() => {
@@ -104,14 +108,19 @@ export default function RequestPage({ transId }: { transId: string }) {
     if (b.kind === 'comments') return { shown: true, displayOnly: false, required: false };
     if (b.table === 'class') c = idx.of(b.entity, 'ATWRT') ?? idx.ofEntity(b.entity) ?? { shown: true, displayOnly: false, required: false };
     else if (b.kind === 'table' || b.kind === 'longtext') c = idx.ofEntity(b.entity) ?? { shown: true, displayOnly: false, required: false };
-    else c = idx.of(b.entity, b.field);
+    // a field SAP's configuration has no row for is shown and open, as in the Web Dynpro screen (a row that hides it or locks it still wins)
+    else c = idx.of(b.entity, b.field) ?? idx.general(b.field) ?? { shown: true, displayOnly: false, required: false };
     return c && c.shown ? c : null;
   }
   function ctlOfDef(def: FieldDef): Ctl | null {
     const b = bindings.byKey[def.key];
     const c = controlOf(b);
     if (!c) return null;
-    const edit = !!allowed?.edit && !c.displayOnly && !b!.alias && !def.readOnly && def.type !== 'ref';
+    // views of the level (Workflow maintenance): a field is open when one of the views holding it is Active and not Read-only
+    const gates = (VIEW_IDS_OF_FIELD[def.key] ?? []).map((id) => idx.ofViews(SAP_VIEWS_OF[id] ?? [])).filter((g): g is { shown: boolean; displayOnly: boolean } => !!g);
+    if (gates.length && !gates.some((g) => g.shown)) return null;
+    const viewRo = gates.length > 0 && gates.filter((g) => g.shown).every((g) => g.displayOnly);
+    const edit = !!allowed?.edit && !viewRo && !c.displayOnly && !b!.alias && !def.readOnly && def.type !== 'ref';
     return { mode: edit ? 'edit' : 'display', required: c.required };
   }
   const keyEditable = (k: FieldKey): boolean => {
@@ -174,7 +183,7 @@ export default function RequestPage({ transId }: { transId: string }) {
     if (first) focusField(first);
   }
 
-  async function perform(fn: () => Promise<{ request: LoadedRequest; messages: SapMessage[] }>, success: string, inDialog = false): Promise<boolean> {
+  async function perform(fn: () => Promise<{ request: LoadedRequest; messages: SapMessage[] }>, successText: string, inDialog = false, onCleanSuccess?: () => void): Promise<boolean> {
     setBusy(true);
     setMessages([]);
     try {
@@ -183,7 +192,11 @@ export default function RequestPage({ transId }: { transId: string }) {
       loadFc(res.request);
       const msgs = toFieldMessages(res.messages, buildBindings(knownFields(res.request.data, fc)));
       setMessages(msgs);
-      notify(msgs.some((m) => m.severity === 'E') ? 'warning' : 'success', success);
+      // A clean run (no messages back from SAP at all) gets the smooth popup; anything SAP actually
+      // flagged (even just a warning) still needs the status bar + message panel, so that feedback
+      // isn't hidden behind a dismissable "OK".
+      if (msgs.length === 0 && onCleanSuccess) onCleanSuccess();
+      else notify(msgs.some((m) => m.severity === 'E') ? 'warning' : 'success', successText);
       void refreshInbox();
       return true;
     } catch (e) {
@@ -230,7 +243,11 @@ export default function RequestPage({ transId }: { transId: string }) {
       catch (e) { fail(e, true); } finally { setBusy(false); }
       return;
     }
-    if (dialog === 'submit') ok = await perform(() => submitRequest(id, patch(), comment), `Request ${id} submitted`, true);
+    if (dialog === 'submit') {
+      const resubmit = req.header.status === '04';
+      ok = await perform(() => submitRequest(id, patch(), comment), `Request ${id} submitted`, true,
+        () => setSuccess({ title: resubmit ? 'Request resubmitted' : 'Request submitted', message: `Request ${id} ${resubmit ? 'resubmitted' : 'submitted'} for approval` }));
+    }
     else if (dialog === 'approve') ok = await perform(() => actOnRequest(id, 'approve', { ...(dirty ? { data: patch() } : {}), comment }), 'Approved', true);
     else {
       const action = dialog as WorkflowAction;
@@ -598,6 +615,8 @@ export default function RequestPage({ transId }: { transId: string }) {
           </div>
         </div>
       )}
+
+      {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
     </div>
   );
 }

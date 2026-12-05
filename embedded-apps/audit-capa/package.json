@@ -17,26 +17,16 @@
     "dayjs": "^1.11.21",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-router-dom": "^7.18.2",
-    "react-scripts": "5.0.1",
+    "react-router-dom": "^7.18.7",
     "react-signature-canvas": "^1.1.0-alpha.2",
     "recharts": "^3.10.1",
     "web-vitals": "^2.1.4"
   },
-  "devDependencies": {
-    "cross-env": "^7.0.3"
-  },
   "scripts": {
-    "start": "react-scripts start",
-    "build": "cross-env PUBLIC_URL=/apps/audit-capa BUILD_PATH=dist react-scripts build",
-    "test": "react-scripts test",
-    "eject": "react-scripts eject"
-  },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
+    "start": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest"
   },
   "browserslist": {
     "production": [
@@ -49,5 +39,11 @@
       "last 1 firefox version",
       "last 1 safari version"
     ]
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.0",
+    "jsdom": "^31.0.1",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

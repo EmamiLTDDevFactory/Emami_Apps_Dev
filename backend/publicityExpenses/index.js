@@ -16,7 +16,7 @@
                      selected period, and skuGroups = the ZNET_SALE_MASTER rows of their SKU groups (one cached read of
                      the master). GET with key / gl / site, or skus: true, also puts the SKUs on each line (older clients).
      GET  /trend     ?fy&periods[&companies][&exclusions=off]   CY / PY per period 1..latest selected, by header group
-     GET  /breakdown ?fy&periods[&companies][&exclusions=off]   detail totals by site, profit centre, type, rule, cost centre
+     GET  /breakdown ?fy&periods[&companies][&exclusions=off]   detail totals by site, segment, type, rule, cost centre
    Admin only (role Admin):
      GET    /exclusions ?fy&periods                  rules + what each removes in the selection
      GET    /exclusions/candidates ?dimension&fy&periods[&companies]   values found in the CDS results, with names and amounts
@@ -32,7 +32,8 @@
      GET    /settings/mapping ?fy&period  PUT /settings/mapping
      GET    /audit
    Exclusions apply to every screen and every user (the meta says what was excluded); ?exclusions=off shows the report
-   without them, for checking. Raw SAP answers are cached 10 minutes per fiscal year / period, all companies in one
+   without them, for checking. Raw SAP answers are cached 10 minutes per fiscal year / period (or one read of P12 per
+   fiscal year when the views carry each period alone, CYP01Amount..; see periodRows), all companies in one
    read (the company filter is applied here, so switching companies does not read SAP again; ?refresh=1 skips the
    cache); rules, budget and mapping are read on every request, so a change shows at once.
 
@@ -103,6 +104,9 @@ function requireAdmin(req, res, next) {
 // ---------------------------------------------------------------- input
 
 class BadInput extends Error { constructor(m) { super(m); this.status = 400; } }
+/** Database ids are Postgres integers: a larger number never reaches the database (it would fail there with a 500). */
+const MAX_ID = 2147483647;
+const okFy = (n) => Number.isInteger(n) && n >= 2000 && n <= 2099;
 const KEY_RE = /^[A-Za-z0-9 _\-/&.()]{1,30}$/;
 const GROUP_RE = /^[A-Za-z0-9 _\-/&.()]{1,60}$/;
 const MAX_KEYS = 5000;
@@ -149,7 +153,8 @@ function params(q, { cell = false } = {}) {
 const cache = new Map();
 function cached(key, refresh, load, ttl = TTL) {
     const hit = cache.get(key);
-    if (!refresh && hit && Date.now() - hit.at < ttl) return hit.promise;
+    // A refresh reuses a read made in the last 15 s (one Refresh click fans out to several periods of the same year read).
+    if (hit && Date.now() - hit.at < (refresh ? 15000 : ttl)) return hit.promise;
     const promise = load();
     cache.set(key, { at: Date.now(), promise });
     promise.catch(() => cache.delete(key));
@@ -159,16 +164,104 @@ function cached(key, refresh, load, ttl = TTL) {
 
 const byCompany = (rows, companies) => (companies?.length ? rows.filter((r) => companies.includes(r.CompanyCode)) : rows);
 
-/** Summary rows of ONE fiscal period as SAP returns them (YTD + period amounts); all companies read once, filtered here. */
+/*
+   One read per fiscal year (SAP change 2026-11-26): the views carry each period alone, CYP01Amount..CYP12Amount and
+   PYP01Amount..PYP12Amount. One read of period 12 then gives every period of the year: YTD(n) = P01 + .. + Pn (SAP's
+   YTD adds periods 1..n only), period n = Pn, and the AMDP keeps every row with postings anywhere in the year in every
+   period's answer, so the rows are the same as a read of that period. Without the fields (views not changed yet,
+   PUBEXP_SAP_MONTHS=off, or the budget read from SAP: budget YTD exists per period only) every period is read as before.
+   Whether the views carry the fields is learned from the answers themselves (per source and kind, the last answer
+   decides), so the old views never cost an extra read and a change in SAP is picked up without a restart.
+*/
+const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
+const months = {}; // `${source}|${kind}` -> true / false (unknown until the first answer)
+const monthsAt = {}; // when that was learned
+const MONTH_FIELDS = MONTHS.flatMap((m) => [`CYP${m}Amount`, `PYP${m}Amount`]);
+/** Learn from an answer whether the views carry the month fields (not from a $select answer that left them out). */
+function learnMonths(kind, rows) {
+    if (!rows.length || rows.withoutMonths) return;
+    const k = `${source()}|${kind}`;
+    months[k] = hasMonths(rows); monthsAt[k] = Date.now();
+}
+const hasMonths = (rows) => rows.length > 0 && 'CYP01Amount' in rows[0];
+const monthsOn = (kind) => process.env.PUBEXP_SAP_MONTHS !== 'off' && !(kind === 's' && envBudgetSource() === 'sap') && months[`${source()}|${kind}`] === true;
+const round2 = (x) => Math.round(x * 100) / 100;
+
+/** Rows of period n worked out from the year rows (a period-12 answer carrying the month fields). */
+function periodOf(yearRows, n) {
+    const p = MONTHS.slice(0, n);
+    const at = (r, f) => Number(r[f]) || 0;
+    return yearRows.map((r) => {
+        const cy = round2(p.reduce((s, m) => s + at(r, `CYP${m}Amount`), 0));
+        const py = round2(p.reduce((s, m) => s + at(r, `PYP${m}Amount`), 0));
+        return {
+            ...r, P_FiscalPeriod: String(n).padStart(3, '0'), CYYTDAmount: cy, PYYTDAmount: py,
+            CYPeriodAmount: at(r, `CYP${MONTHS[n - 1]}Amount`), PYPeriodAmount: at(r, `PYP${MONTHS[n - 1]}Amount`),
+            CYvsPYVariance: round2(cy - py), CYvsRBYTDDeviation: round2(cy - at(r, 'RBYTDAmount')),
+        };
+    });
+}
+
+/** All rows of one period (all companies, no filter): from the cached year read when SAP gives the month fields. */
+async function periodRows(kind, fy, period, refresh, read) {
+    if (monthsOn(kind)) {
+        const year = await cached(`${kind}Y|${source()}|${fy}`, refresh, async () => { readStats.year++; return read(12); });
+        learnMonths(kind, year);
+        if (hasMonths(year)) return period === 12 ? year : periodOf(year, period);
+        if (period === 12) return year;
+    }
+    readStats.period++;
+    const rows = await read(period);
+    learnMonths(kind, rows);
+    return rows;
+}
+const readStats = { year: 0, period: 0 };
+
+/** Summary rows of ONE fiscal period (YTD + period amounts, as SAP returns them); all companies read once, filtered here. */
 function rawSummary({ fy, period, companies, refresh }) {
     const src = source();
-    return cached(`s|${src}|${fy}|${period}`, refresh, async () => (src === 'sap' ? G.sapSlot(() => sap.fetchSummary(fy, period, {})) : mock.summary(fy, period, {})))
+    const read = (q) => (src === 'sap' ? G.sapSlot(() => sap.fetchSummary(fy, q, {})) : mock.summary(fy, q, {}));
+    return cached(`s|${src}|${fy}|${period}`, refresh, () => periodRows('s', fy, period, refresh, read))
         .then((rows) => byCompany(rows, companies));
 }
 
+/*
+   Detail reads ask SAP only for the fields the app uses ($select): on NWP a period answers ~4 MB instead of ~12 MB and
+   ~30 % faster. The first read (and one an hour while the views have no month fields) reads every field, to learn
+   whether the month fields are there. If SAP refuses the $select, every field is read for an hour (PUBEXP_SAP_SELECT=off:
+   always every field).
+*/
+const DETAIL_SELECT = ['CompanyCode', 'ReportingKey', 'GLAccount', 'GLAccountName', 'Site', 'ReportHeader', 'ReportHeaderSequence', 'FSVItem', 'CostCenter',
+    'CostCenterName', 'CostCenterType', 'ProfitCenter', 'CostCenterProfitCenter', 'MappingRule', 'LookupField', 'DerivedCostCenterNo', 'ProductHierarchy', 'SalesBrand', 'SkuGroupKey',
+    'ProductGroup', 'SerialNo', 'ItemCategory', 'T1', 'ProductRange', 'T2', 'ProductType', 'T3', 'Product', 'MISHeading', 'VisibleInMIS', 'Currency', ...sap.AMOUNTS];
+const HOUR = 60 * 60 * 1000;
+let selectFailedAt = 0;
+function detailSelect() {
+    if (process.env.PUBEXP_SAP_SELECT === 'off' || Date.now() - selectFailedAt < HOUR) return null;
+    const k = 'sap|d';
+    if (months[k] === undefined) return null;
+    if (months[k] === false && Date.now() - (monthsAt[k] || 0) > HOUR) return null;
+    return months[k] ? [...DETAIL_SELECT, ...MONTH_FIELDS] : DETAIL_SELECT;
+}
+async function sapDetail(fy, period) {
+    const select = detailSelect();
+    if (select) {
+        try {
+            const rows = await G.sapSlot(() => sap.fetchDetail(fy, period, {}, { select }));
+            if (!select.includes('CYP01Amount')) rows.withoutMonths = true;
+            return rows;
+        } catch (e) {
+            if (e instanceof G.Busy) throw e;
+            console.error('[publicity-expenses] detail read with $select failed - every field for an hour:', e.message);
+            selectFailedAt = Date.now();
+        }
+    }
+    return G.sapSlot(() => sap.fetchDetail(fy, period, {}));
+}
+
 /**
- * Detail rows of ONE fiscal period. `where` (report rows, sites) goes to SAP in direct mode when it is short; through
- * the gateway, or for long lists, the whole period is read once (cached) and filtered here. The G/L list is always
+ * Detail rows of ONE fiscal period. `where` (report rows, sites) goes to SAP in direct mode when it is short and the
+ * views have no month fields; otherwise the whole period is read once (cached; from the year read) and filtered here. The G/L list is always
  * filtered here, without leading zeros on either side (SAP sends 507926; a padded 0000507926 never matched it).
  * Company filter always here. SKUs come from the SKU master (skuGroups), never per line.
  */
@@ -180,10 +273,15 @@ function rawDetail({ fy, period, companies, refresh }, where = {}) {
     const keep = (r) => !gls || gls.has(glNo(r.GLAccount));
     const long = Object.values(rest).some((v) => Array.isArray(v) && v.length > 25);
     let promise;
-    if (src === 'sap' && Object.keys(where).length && (sap.isGateway() || long || !Object.keys(rest).length)) {
+    if (!Object.keys(where).length) {
+        const read = (q) => (src === 'sap' ? sapDetail(fy, q) : mock.detail(fy, q, {}));
+        promise = cached(ck, refresh, () => periodRows('d', fy, period, refresh, read));
+    } else if (src !== 'sap' || sap.isGateway() || long || !Object.keys(rest).length || monthsOn('d')) {
+        // Filtered here from the whole period (itself from the year read when SAP gives the month fields).
         promise = cached(ck, refresh, async () => (await rawDetail({ fy, period, refresh }, {})).filter((r) => sap.matches(r, rest) && keep(r)));
     } else {
-        promise = cached(ck, refresh, async () => (await (src === 'sap' ? G.sapSlot(() => sap.fetchDetail(fy, period, rest)) : mock.detail(fy, period, rest))).filter(keep));
+        // Direct SAP connection, short filter, no month fields: the filter goes to SAP.
+        promise = cached(ck, refresh, async () => (await G.sapSlot(() => sap.fetchDetail(fy, period, rest))).filter(keep));
     }
     return promise.then((rows) => byCompany(rows, companies));
 }
@@ -322,10 +420,22 @@ async function mapLimit(items, limit, fn) {
     return out;
 }
 
+/**
+ * A drill-down reads the whole-period detail of the selected periods (6-8 s a period on NWP the first time, then
+ * cached). Once the report is read, start those reads in the background - same cache, same SAP limit - so a click on
+ * a figure finds them ready. Errors are left to the drill-down itself.
+ */
+function warmDetail(p) {
+    if (source() !== 'sap' || process.env.PUBEXP_WARM_DETAIL === 'off') return;
+    const periods = uniq([...p.periods, ...S.termsOf(p.periods).map((t) => t.period)]);
+    mapLimit(periods, 2, (q) => rawDetail({ fy: p.fy, period: q, refresh: p.refresh })).catch(() => {});
+}
+
 // ---------------------------------------------------------------- routes
 
 // Order: headers on every answer -> flood ceiling per IP -> session + Manage Access -> per-user limits (see guard.js).
 router.use(G.securityHeaders);
+router.use(G.methodAllowList);
 router.use(G.ipLimit);
 router.use(requireUser);
 router.use(G.inFlight);
@@ -359,13 +469,18 @@ const meta = (p, extra = {}) => ({
     companies: p.companies, exclusionsOn: p.exclusions, fetchedAt: new Date().toISOString(), ...extra,
 });
 
-router.get('/health', handle('health', async () => ({ ok: true, source: source(), budget: envBudgetSource(), system: source() === 'sap' ? sap.systemLabel() : 'Mock data', sapReads: G.sapStats() })));
+// Read counters and SAP switches are for admins only (operational detail an ordinary user does not need).
+router.get('/health', handle('health', async (req) => ({
+    ok: true, source: source(), budget: envBudgetSource(), system: source() === 'sap' ? sap.systemLabel() : 'Mock data',
+    ...(req.role === 'Admin' ? { sapReads: G.sapStats(), monthFields: { ...months }, detailSelect: !!detailSelect(), reads: { ...readStats } } : {}),
+})));
 router.get('/me', handle('me', async (req) => ({ email: req.email, role: req.role, admin: req.role === 'Admin' })));
 router.get('/config', handle('config', async () => ({ config: { ...publicConfig(await mappingNow()), dimensions: Object.entries(R.DIMENSIONS).map(([id, d]) => ({ id, label: d.label, level: d.level })) } })));
 
 router.get('/summary', handle('summary', async (req) => {
     const p = params(req.query);
     const out = await reportRows(p);
+    warmDetail(p);
     const latest = await rawSummary({ fy: p.fy, period: p.period }); // cached by now
     // Company codes with data in the latest selected period (all companies), for the company filter.
     const companiesInData = uniq(latest.map((r) => r.CompanyCode).filter(Boolean)).sort();
@@ -380,13 +495,13 @@ const summaryRow = (r) => { const o = {}; for (const f of SUMMARY_FIELDS) if (r[
 
 /** What a drill-down line sends to the browser: the posting-line fields, the selection totals, one amount per selected period. */
 const DRILL_FIELDS = ['CompanyCode', 'ReportingKey', 'GLAccount', 'GLAccountName', 'Site', 'HeaderGroup', 'HeaderLabel', 'CostCenter', 'CostCenterName', 'CostCenterType',
-    'ProfitCenter', 'MappingRule', 'LookupField', 'DerivedCostCenterNo', 'ProductHierarchy', 'SalesBrand', 'SkuGroupKey', 'ProductGroup', 'ItemCategory', 'ProductRange', 'ProductType',
+    'ProfitCenter', 'CostCenterProfitCenter', 'MappingRule', 'LookupField', 'DerivedCostCenterNo', 'ProductHierarchy', 'SalesBrand', 'SkuGroupKey', 'ProductGroup', 'ItemCategory', 'ProductRange', 'ProductType',
     'MISHeading', 'Product', 'CYYTDAmount', 'PYYTDAmount', 'CYPeriodAmount', 'PYPeriodAmount', 'cy', 'py', 'to_NetSaleMaster', 'ExcludedBy'];
 const drillRow = (r) => { const o = {}; for (const f of DRILL_FIELDS) if (r[f] !== undefined && r[f] !== '') o[f] = r[f]; return o; };
 
 /*
    Drill-down of any report figure: one report row (key) or a sub-total (keys of its rows), optionally one G/L, sites,
-   header groups. Lines = G/L x cost centre x profit centre with the selection total (read like the summary, so it equals
+   header groups. Lines = G/L x cost centre x segment with the selection total (read like the summary, so it equals
    the report figure) and the amount of each selected period (cy[i] / py[i] for periods[i]) - the basis to check against
    SAP (FAGLB03 / KSB1). The SKUs of every line (ZNET_SALE_MASTER: ZSKUGRCODECRS, product, type, range, category) come
    once per SKU group in skuGroups { SkuGroupKey: [...] } from the cached master - no SAP call per line, any drill-down.
@@ -569,7 +684,7 @@ router.post('/exclusions', requireAdmin, handle('rule-create', async (req) => {
 
 router.put('/exclusions/:id', requireAdmin, handle('rule-update', async (req) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id < 1) throw new BadInput('Bad rule id.');
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ID) throw new BadInput('Bad rule id.');
     const v = R.validateRule(req.body);
     if (v.error) throw new BadInput(v.error);
     const before = (await rulesNow()).find((r) => r.id === id);
@@ -581,7 +696,7 @@ router.put('/exclusions/:id', requireAdmin, handle('rule-update', async (req) =>
 
 router.delete('/exclusions/:id', requireAdmin, handle('rule-delete', async (req) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id < 1) throw new BadInput('Bad rule id.');
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ID) throw new BadInput('Bad rule id.');
     const rule = await store().rules.remove(id);
     if (!rule) { const e = new Error('Rule not found.'); e.status = 404; throw e; }
     await audit(req, 'exclusion.delete', { rule });
@@ -604,7 +719,7 @@ router.post('/exclusions/bulk', requireAdmin, handle('rule-bulk', async (req) =>
 
 router.get('/budget', requireAdmin, handle('budget', async (req) => {
     const fy = Number(req.query.fy);
-    if (!Number.isInteger(fy)) throw new BadInput('Fiscal year must be a year like 2026.');
+    if (!okFy(fy)) throw new BadInput('Fiscal year must be a year like 2026.');
     const [active, versions] = await Promise.all([store().budget.active(fy), store().budget.versions(fy)]);
     const byHeader = (lines) => { const o = {}; for (const l of lines) o[l.headerGroup] = r2((o[l.headerGroup] || 0) + l.annual); return o; };
     return {
@@ -649,14 +764,14 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
     const mapping = await mappingNow();
     // Reporting keys known in SAP for the year (period 12 = every row that has postings in the year so far or last year).
     const known = new Map();
-    if (Number.isInteger(fy)) {
+    if (okFy(fy)) {
         for (const r of await rawSummary({ fy: String(fy), period: 12 }).catch(() => [])) {
             if (!known.has(r.ReportingKey)) known.set(r.ReportingKey, { key: r.ReportingKey, companyCode: r.CompanyCode });
             if (!known.has(r.ReportingKey.toUpperCase())) known.set(r.ReportingKey.toUpperCase(), { key: r.ReportingKey, companyCode: r.CompanyCode });
         }
     }
     const v = validateUpload(b, known, mapping);
-    const active = Number.isInteger(fy) ? await store().budget.active(fy) : {};
+    const active = okFy(fy) ? await store().budget.active(fy) : {};
     const kind = String(b.kind || '').toUpperCase();
     const prev = active[kind];
     const previous = prev ? { version: prev.version.version, total: prev.version.total, byHeader: prev.lines.reduce((o, l) => { o[l.headerGroup] = r2((o[l.headerGroup] || 0) + l.annual); return o; }, {}) } : null;
@@ -670,13 +785,13 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
 
 router.get('/budget/versions/:id/lines', requireAdmin, handle('budget-lines', async (req) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id < 1) throw new BadInput('Bad version id.');
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ID) throw new BadInput('Bad version id.');
     return { lines: await store().budget.lines(id) };
 }));
 
 router.post('/budget/versions/:id/activate', requireAdmin, handle('budget-activate', async (req) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id < 1) throw new BadInput('Bad version id.');
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ID) throw new BadInput('Bad version id.');
     const v = await store().budget.activate(id);
     if (!v) { const e = new Error('Version not found.'); e.status = 404; throw e; }
     await audit(req, 'budget.activate', { id, fy: v.fy, kind: v.kind, version: v.version });
@@ -685,7 +800,7 @@ router.post('/budget/versions/:id/activate', requireAdmin, handle('budget-activa
 
 router.post('/budget/deactivate', requireAdmin, handle('budget-deactivate', async (req) => {
     const fy = Number(req.body?.fy); const kind = String(req.body?.kind || '').toUpperCase();
-    if (!Number.isInteger(fy) || (kind !== 'OB' && kind !== 'RB')) throw new BadInput('Give fy and kind OB or RB.');
+    if (!okFy(fy) || (kind !== 'OB' && kind !== 'RB')) throw new BadInput('Give fy and kind OB or RB.');
     const versions = await store().budget.deactivate(fy, kind);
     await audit(req, 'budget.deactivate', { fy, kind, versions: versions.map((v) => v.version) });
     return { versions };
@@ -725,6 +840,7 @@ router.put('/settings/mapping', requireAdmin, handle('mapping-save', async (req)
 router.get('/audit', requireAdmin, handle('audit', async () => ({ entries: await store().audit.list(300) })));
 
 router.use((req, res) => res.status(404).json({ success: false, error: 'Not found.' }));
+router.use(G.errorHandler);
 
 module.exports = router;
-module.exports._test = { params, enrich, totalBy, source, reportRows, selectionSummary, selectionDetail };
+module.exports._test = { params, enrich, totalBy, source, reportRows, selectionSummary, selectionDetail, forgetMonthFields: () => { for (const k of Object.keys(months)) delete months[k]; selectFailedAt = 0; }, clearCache: () => cache.clear() };

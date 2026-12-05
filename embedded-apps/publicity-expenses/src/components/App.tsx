@@ -4,7 +4,7 @@ import { ArrowLeft, BarChart3, Building2, Calendar, Gauge, LayoutDashboard, Mega
 import { api, ApiError } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
 import { AppContext, type Ctx, type View } from '@/lib/context';
-import { amt, compactPeriods, currentPeriod, fmtDateTime, isYtd, parsePeriodList, range, selLabel, type Unit } from '@/lib/format';
+import { amt, compactPeriods, defaultSelection, fmtDateTime, isYtd, parsePeriodList, range, selLabel, type Unit } from '@/lib/format';
 import { getHubEmail, hasHubSession, nameFromEmail } from '@/lib/hub';
 import { applyFilters } from '@/lib/model';
 import type { AppConfig, Filters, Me, Meta, SummaryRow } from '@/lib/types';
@@ -32,11 +32,14 @@ const VIEWS = new Set<View>(NAV.map((n) => n.id));
 
 // ---------------------------------------------------------------- URL state (?v=report&fy=2026&pp=1-8&cc=1000|EM01&site=HO ...)
 
-/** The app opens on company 1000 and the current period only (one SAP read, so it opens fast). */
-const DEFAULT_COMPANIES = ['1000'];
+/**
+ * The app opens on companies 1000 + EM01, the current fiscal year and the current period only. All companies come
+ * from one SAP read per period (filtered on the server), so two companies open as fast as one.
+ */
+const DEFAULT_COMPANIES = ['1000', 'EM01'];
 const LIST_KEYS = ['site', 'groups', 'categories', 'brands', 'gls'] as const;
 function readUrl(): { view: View; filters: Filters; unit: Unit } {
-  const cur = currentPeriod();
+  const def = defaultSelection(); // YTD up to the previous period (n-1)
   const q = typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const view = (q.get('v') as View) || 'overview';
   const unit = q.get('u') as Unit;
@@ -45,13 +48,14 @@ function readUrl(): { view: View; filters: Filters; unit: Unit } {
   let periods = parsePeriodList(q.get('pp') || '');
   const old = Number(q.get('p'));
   if (!periods.length && Number.isInteger(old) && old >= 1 && old <= 12) periods = range(1, old);
-  if (!periods.length) periods = [cur.period];
+  const fyQ = /^20\d\d$/.test(q.get('fy') || '') ? (q.get('fy') as string) : '';
+  if (!periods.length) periods = !fyQ || fyQ === def.fy ? def.periods : range(1, 12);
   const cc = (q.get('cc') || '').toUpperCase();
   return {
     view: VIEWS.has(view) ? view : 'overview',
     unit: unit === 'crore' || unit === 'inr' ? unit : 'lakh',
     filters: {
-      fy: /^20\d\d$/.test(q.get('fy') || '') ? (q.get('fy') as string) : cur.fy,
+      fy: fyQ || def.fy,
       periods,
       companies: cc === 'ALL' ? [] : cc ? cc.split(/[|,]/).filter((c) => /^[A-Z0-9]{4}$/.test(c)) : DEFAULT_COMPANIES,
       site: list('site'), groups: list('groups'), categories: list('categories'), brands: list('brands'), gls: list('gl'),

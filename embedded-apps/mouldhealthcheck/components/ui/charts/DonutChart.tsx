@@ -104,7 +104,9 @@ export default function DonutChart({
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 16 },
-  center: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center" },
+  // Same values as StyleSheet.absoluteFillObject, spelled out: React Native 0.86's types no longer
+  // declare absoluteFillObject (react-native-web still ships it at runtime).
+  center: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" },
   centerLabel: { fontSize: font.h3, fontWeight: font.black, color: colors.ink },
   centerSub: { fontSize: font.micro, fontWeight: font.medium, color: colors.textMuted, marginTop: 2 },
   legend: { flex: 1, gap: 8, minWidth: 100 },

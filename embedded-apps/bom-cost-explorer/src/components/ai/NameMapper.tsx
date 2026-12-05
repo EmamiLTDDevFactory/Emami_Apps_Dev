@@ -30,7 +30,7 @@ export default function NameMapper() {
   const csv = () => rows && void navigator.clipboard?.writeText(['SAP code,SAP text,Suggested management name,Confidence,Reason', ...rows.map((r) => [r.code, r.text, r.suggestion, r.confidence, r.reason].map((x) => `"${String(x).replace(/"/g, '""')}"`).join(','))].join('\n'));
   return (
     <div className="rounded-xl border border-line bg-panel p-4">
-      <h3 className="text-sm font-extrabold">Name mapping helper</h3>
+      <h3 className="text-sm font-semibold">Name mapping helper</h3>
       <p className="mb-2 text-xs text-muted">Finds SAP brands that have no management name and suggests the matching name from the product hierarchy workbook. A suggestion is only a draft to review: nothing is saved or changed in SAP.</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={() => void run()} disabled={busy}><Sparkles size={13} /> {busy ? 'Working…' : 'Find unmapped brands'}</Button>
@@ -41,7 +41,7 @@ export default function NameMapper() {
       {rows && rows.length > 0 && (
         <div className="mt-3 max-h-[50vh] overflow-auto rounded-lg border border-line">
           <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-sunken/80 text-2xs uppercase text-muted"><tr><th className="px-2 py-1.5 text-left">SAP code</th><th className="text-left">SAP text</th><th className="text-left">Suggested name</th><th className="text-left">Confidence</th><th className="text-left">Why</th></tr></thead>
+            <thead className="sticky top-0 bg-sunken/80 text-2xs text-muted"><tr><th className="px-2 py-1.5 text-left">SAP code</th><th className="text-left">SAP text</th><th className="text-left">Suggested name</th><th className="text-left">Confidence</th><th className="text-left">Why</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.code} className="border-t border-line/60"><td className="px-2 py-1 font-mono">{r.code}</td><td>{r.text}</td><td className="font-semibold">{r.suggestion || '—'}</td>
                 <td>{r.confidence ? <Pill tone={r.confidence === 'high' ? 'good' : r.confidence === 'medium' ? 'warn' : 'neutral'}>{r.confidence}</Pill> : ''}</td><td className="text-muted">{r.reason}</td></tr>))}</tbody>

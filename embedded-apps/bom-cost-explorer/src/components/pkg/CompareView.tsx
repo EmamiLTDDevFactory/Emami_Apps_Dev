@@ -11,7 +11,7 @@ import type { PkgGroup, PkgScen } from '@/lib/pkg/types';
 
 const BASE = 'baseline';
 const tone = (d: number | null) => (d === null || d === 0 ? '' : d > 0 ? 'text-bad' : 'text-good');
-const th = 'whitespace-nowrap border-b border-line px-2 py-1.5 text-xs font-bold';
+const th = 'whitespace-nowrap border-b border-line px-2 py-1.5 text-xs font-semibold';
 const td = 'whitespace-nowrap px-2 py-1.5 text-xs tabular-nums text-right';
 
 export default function CompareView({ scen, scens, groups }: { scen: PkgScen; scens: PkgScen[]; groups: PkgGroup[] }) {
@@ -69,11 +69,11 @@ export default function CompareView({ scen, scens, groups }: { scen: PkgScen; sc
           <tbody>
             {rows.map((r) => (
               <tr key={r.Matnr} className="border-b border-line/60">
-                <td className="px-2 py-1.5 text-xs font-bold">{stripZeros(r.Matnr)}</td>
+                <td className="px-2 py-1.5 text-xs font-semibold">{stripZeros(r.Matnr)}</td>
                 <td className="max-w-[240px] truncate px-2 py-1.5 text-xs" title={r.Maktx}>{r.Maktx}</td>
                 <td className={td}>{fmtRate4(r.basicThis)}</td><td className={td}>{fmtRate4(r.budThis)}</td><td className={td}>{fmtVar2(r.varThis)}</td>
                 <td className={td}>{r.basicOther === null ? '—' : fmtRate4(r.basicOther)}</td><td className={td}>{r.budOther === null ? '—' : fmtRate4(r.budOther)}</td><td className={td}>{r.varOther === null ? '—' : fmtVar2(r.varOther)}</td>
-                <td className={`${td} font-bold ${tone(r.delta)}`}>{r.delta === null ? '—' : `${r.delta > 0 ? '▲ ' : r.delta < 0 ? '▼ ' : ''}${fmtRate4(r.delta)}`}</td>
+                <td className={`${td} font-semibold ${tone(r.delta)}`}>{r.delta === null ? '—' : `${r.delta > 0 ? '▲ ' : r.delta < 0 ? '▼ ' : ''}${fmtRate4(r.delta)}`}</td>
               </tr>
             ))}
             {!rows.length && <tr><td colSpan={9} className="px-3 py-8 text-center text-sm text-muted">No materials</td></tr>}

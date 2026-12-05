@@ -99,19 +99,19 @@ export default function ConnectionPage() {
 
   return (
     <div className="min-h-screen bg-bg">
-      <a href={`${BASE_PATH}/`} className="flex items-center gap-1.5 bg-plum px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-plum-deep"><ArrowLeft size={14} /> Back to Costing Cockpit</a>
+      <a href={`${BASE_PATH}/`} className="flex items-center gap-1.5 border-b border-line bg-panel px-4 py-2.5 text-[13px] font-medium text-ink hover:bg-sunken"><ArrowLeft size={14} /> Back to Costing Cockpit</a>
       <div className="mx-auto max-w-6xl space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-lg font-extrabold">SAP connection diagnostics</h1>
+          <h1 className="text-lg font-semibold">SAP connection diagnostics</h1>
           <EnvBadge system={c.system} appEnv={c.appEnv} />
         </div>
         <Card title="Active connection">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-            <div><dt className="text-2xs font-bold uppercase text-faint">System</dt><dd className="font-mono">{c.system} ({c.appEnv})</dd></div>
-            <div><dt className="text-2xs font-bold uppercase text-faint">Base URL</dt><dd className="break-all font-mono text-xs">{c.baseUrl}</dd></div>
-            <div><dt className="text-2xs font-bold uppercase text-faint">Auth</dt><dd className="font-mono">{c.authMode}{c.client ? ` · sap-client ${c.client}` : ' · no sap-client sent'}</dd></div>
+            <div><dt className="text-2xs font-semibold text-faint">System</dt><dd className="font-mono">{c.system} ({c.appEnv})</dd></div>
+            <div><dt className="text-2xs font-semibold text-faint">Base URL</dt><dd className="break-all font-mono text-xs">{c.baseUrl}</dd></div>
+            <div><dt className="text-2xs font-semibold text-faint">Auth</dt><dd className="font-mono">{c.authMode}{c.client ? ` · sap-client ${c.client}` : ' · no sap-client sent'}</dd></div>
             <div>
-              <dt className="text-2xs font-bold uppercase text-faint">Rate options</dt>
+              <dt className="text-2xs font-semibold text-faint">Rate options</dt>
               <dd className="flex items-center gap-2 font-mono">
                 {c.expand === 'off' ? 'off' : cap || 'unknown'}
                 {rcap?.at ? <span className="text-2xs text-faint">since {new Date(rcap.at).toLocaleTimeString()}</span> : null}
@@ -156,7 +156,7 @@ export default function ConnectionPage() {
           </p>
           {rcap?.probes.length ? (
             <table className="w-full text-xs">
-              <thead className="text-left text-2xs font-bold uppercase text-faint"><tr><th className="py-1">Probe</th><th>HTTP</th><th>Latency</th><th>Result / SAP message</th></tr></thead>
+              <thead className="text-left text-2xs font-semibold text-faint"><tr><th className="py-1">Probe</th><th>HTTP</th><th>Latency</th><th>Result / SAP message</th></tr></thead>
               <tbody>
                 {rcap.probes.map((p, i) => (
                   <tr key={i} className="border-t border-line align-top">
@@ -175,12 +175,12 @@ export default function ConnectionPage() {
 
         <Card title="Checks" actions={<Button variant="primary" onClick={run} disabled={running}><Play size={14} /> {running ? 'Running…' : 'Run checks'}</Button>}>
           <div className="mb-3 flex flex-wrap items-end gap-2">
-            <label className="text-xs font-bold text-muted">Material (d)<input className={cx(inputCls, 'mt-1 w-44')} value={matnr} onChange={(e) => setMatnr(e.target.value)} placeholder="e.g. 400000001" /></label>
-            <label className="text-xs font-bold text-muted">Plant (d)<input className={cx(inputCls, 'mt-1 w-28')} value={werks} onChange={(e) => setWerks(e.target.value)} placeholder="e.g. UN09" /></label>
+            <label className="text-xs font-semibold text-muted">Material (d)<input className={cx(inputCls, 'mt-1 w-44')} value={matnr} onChange={(e) => setMatnr(e.target.value)} placeholder="e.g. 400000001" /></label>
+            <label className="text-xs font-semibold text-muted">Plant (d)<input className={cx(inputCls, 'mt-1 w-28')} value={werks} onChange={(e) => setWerks(e.target.value)} placeholder="e.g. UN09" /></label>
             <p className="pb-2 text-xs text-faint">All calls are GET, from this browser straight to the SAP gateway.</p>
           </div>
           <table className="w-full text-sm">
-            <thead className="text-2xs font-bold uppercase tracking-wide text-faint"><tr><th className="py-1.5 text-left">Check</th><th className="text-left">Status</th><th className="text-right">HTTP</th><th className="text-right">Latency</th><th className="pl-4 text-left">Detail</th></tr></thead>
+            <thead className="text-2xs font-semibold tracking-wide text-faint"><tr><th className="py-1.5 text-left">Check</th><th className="text-left">Status</th><th className="text-right">HTTP</th><th className="text-right">Latency</th><th className="pl-4 text-left">Detail</th></tr></thead>
             <tbody>
               {probes.map((p) => (
                 <tr key={p.name} className="border-t border-line/70 align-top">
@@ -209,9 +209,9 @@ export default function ConnectionPage() {
             <p className="mb-2 text-sm"><strong>Entity sets:</strong> <span className="font-mono text-xs">{sets.join(', ')}</span></p>
             {meta && (
               <>
-                <p className="mb-1 text-sm"><strong>RateOptions navigation:</strong> {meta.hasRateOptionsNav ? <span className="text-good">present</span> : <span className="font-bold text-bad">missing</span>}</p>
+                <p className="mb-1 text-sm"><strong>RateOptions navigation:</strong> {meta.hasRateOptionsNav ? <span className="text-good">present</span> : <span className="font-semibold text-bad">missing</span>}</p>
                 <p className="mb-3 text-sm"><strong>First 10 CostLine properties:</strong> <span className="font-mono text-xs">{meta.costLineFirstProps.join(', ') || '—'}</span></p>
-                <p className={cx('mb-2 text-sm font-bold', meta.ok ? 'text-good' : 'text-bad')}>
+                <p className={cx('mb-2 text-sm font-semibold', meta.ok ? 'text-good' : 'text-bad')}>
                   {meta.ok ? '✓ Every entity set, the navigation and every property used by the code exists.' : `✗ ${meta.counts.bad} name(s) used by the code are missing - fix src/lib/sap/fields.ts / entities.ts.`}
                   <span className="ml-2 font-normal text-muted">{meta.counts.ok} OK · {meta.counts.warn} warnings · filterable {meta.counts.filterable}/{meta.counts.filterTotal}</span>
                 </p>

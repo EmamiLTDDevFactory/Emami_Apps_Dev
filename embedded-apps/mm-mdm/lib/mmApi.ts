@@ -125,6 +125,8 @@ export const listRequests = (q: { scope?: string; status?: string; materialType?
 export interface StartInput {
   materialType: string; industrySector: string; description: string; mainGroup?: string; subGroup?: string; subSubGroup?: string;
   manufacturerPart?: string; plant: string; storageLocation: string; salesOrg: string; distributionChannel: string; views: string[]; draft: boolean;
+  /** Only for the description rule check of the hub (the vertical itself is saved with the request data) */
+  businessVertical?: string;
 }
 export const startRequest = (i: StartInput) => request<LoadedRequest>('POST', '/requests', i);
 export const getRequest = (rid: string) => request<LoadedRequest>('GET', `/requests/${id(rid)}`);
@@ -141,7 +143,7 @@ export type WorkflowAction = 'approve' | 'sendback' | 'reject' | 'forward';
 export const actOnRequest = (rid: string, action: WorkflowAction, body: { data?: BackendData; comment?: string; agent?: string }) =>
   request<{ request: LoadedRequest; messages: SapMessage[] }>('POST', `/requests/${id(rid)}/${action}`, body);
 
-export const getFieldControl = (type: string, level: string) => request<FieldControl>('GET', `/fieldcontrol${qs({ type, level })}`);
+export const getFieldControl = (type: string, level: string, transId?: string) => request<FieldControl>('GET', `/fieldcontrol${qs({ type, level, transId })}`);
 export const getValueHelp = (name: string, params: Record<string, string> = {}) => request<ValueOption[]>('GET', `/valuehelp/${id(name)}${qs(params)}`);
 export const checkDuplicates = (description: string, materialType: string) => request<DuplicateHit[]>('POST', '/duplicates', { description, materialType });
 export const buildDescription = (i: { mainGroup?: string; subGroup?: string; subSubGroup?: string; description?: string; manufacturerPart?: string }) =>

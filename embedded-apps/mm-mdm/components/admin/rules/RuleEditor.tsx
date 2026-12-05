@@ -36,7 +36,7 @@ export default function RuleEditor({ app, screen, ruleSetId, canEdit, onDirty, o
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [help, setHelp] = useState<{ datele: string; text: string }[]>([]);
   const descCache = useRef<Record<string, string>>({});
-  const helpTimer = useRef<ReturnType<typeof setTimeout>>();
+  const helpTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const load = useCallback(() => {
     if (!ruleSetId) return;

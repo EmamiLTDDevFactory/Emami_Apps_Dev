@@ -70,7 +70,7 @@ export default function AssistantPanel({ open, onClose, onSettings, current, sys
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
         <Bot size={18} className="text-accent" />
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-bold">Costing assistant</div>
+          <div className="text-sm font-semibold">Costing assistant</div>
           <div className="truncate text-2xs text-muted">{current ? `On screen: ${current.query.materials.slice(0, 3).join(', ') || 'all FGs'} · plant ${current.query.plants.join(', ')} · qty ${current.query.explQty} · ${current.query.prio.join('>')} · SAP ${system}` : `No costing on screen · SAP ${system}`}</div>
         </div>
         <button type="button" aria-label="AI settings" onClick={onSettings} className="rounded p-1.5 text-muted hover:bg-sunken"><Settings size={15} /></button>
@@ -104,7 +104,7 @@ export default function AssistantPanel({ open, onClose, onSettings, current, sys
         )}
         {confirm && (
           <div className="mb-3 rounded-xl border border-accent/40 bg-accent/[0.05] p-3 text-xs">
-            <div className="mb-1 font-bold text-ink">Run SAP {confirm.tool === 'compare_plants' ? 'plant comparison' : 'costing'}?</div>
+            <div className="mb-1 font-semibold text-ink">Run SAP {confirm.tool === 'compare_plants' ? 'plant comparison' : 'costing'}?</div>
             <div>Materials {confirm.materials.join(', ')} · plant {confirm.plant} · qty {confirm.qty}</div>
             <div className="text-muted">Priority {confirm.prio} · donor {confirm.donor} · look-back {confirm.lookback} days · SAP {system}</div>
             <div className="mt-2 flex gap-2"><Button size="sm" variant="primary" onClick={() => answerConfirm(true)}>Run</Button><Button size="sm" onClick={() => answerConfirm(false)}>Cancel</Button></div>

@@ -60,7 +60,7 @@ function Group({ label, list, visible, open, onToggle, onGroup }: { label: strin
   useEffect(() => { if (box.current) box.current.indeterminate = on > 0 && !all; }, [on, all]);
   return (
     <details open={open} className="rounded-lg">
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1 text-sm font-bold hover:bg-sunken">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1 text-sm font-semibold hover:bg-sunken">
         <input ref={box} type="checkbox" aria-label={`Show or hide every ${label} column`} checked={all} onChange={(e) => onGroup(e.target.checked)} onClick={(e) => e.stopPropagation()} />
         <span className="flex-1">{label}</span><span className="text-2xs font-semibold text-faint">{on}/{list.length}</span>
       </summary>

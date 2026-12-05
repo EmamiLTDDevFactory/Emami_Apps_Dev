@@ -37,7 +37,7 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
     "Domain of the field in the staging tables (MARA first), then its fixed values
     DATA lt_dfies TYPE STANDARD TABLE OF dfies.
     DATA lt_values TYPE STANDARD TABLE OF dd07v.
-    LOOP AT VALUE string_table( ( `/INOWITS/MM_MARA` ) ( `/INOWITS/MM_MARC` ) ( `/INOWITS/MM_MVKE` ) ( `/INOWITS/MM_MBEW` ) ) INTO DATA(lv_tab).
+    LOOP AT VALUE string_table( ( `/INOWITS/MM_MARA` ) ( `/INOWITS/MM_MARC` ) ( `/INOWITS/MM_MVKE` ) ( `/INOWITS/MM_MBEW` ) ( `MARC` ) ( `MARA` ) ( `MVKE` ) ( `MBEW` ) ( `MLGN` ) ) INTO DATA(lv_tab).
       CLEAR lt_dfies.
       CALL FUNCTION 'DDIF_FIELDINFO_GET'
         EXPORTING tabname = CONV tabname( lv_tab ) fieldname = CONV fieldname( iv_field )
@@ -51,7 +51,23 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
         LOOP AT lt_values INTO DATA(ls_v) WHERE domvalue_l IS NOT INITIAL.
           APPEND VALUE #( item_key = ls_v-domvalue_l item_text = ls_v-ddtext ) TO rt_item.
         ENDLOOP.
-        RETURN.
+        "no fixed values: the codes of the field's check table (when it has one) so a code that does not exist cannot be typed
+        IF rt_item IS INITIAL AND lt_dfies[ 1 ]-checktable IS NOT INITIAL AND lt_dfies[ 1 ]-checktable(1) <> '*'.
+          DATA lt_codes TYPE STANDARD TABLE OF string WITH EMPTY KEY.
+          DATA(lv_fn) = CONV string( lt_dfies[ 1 ]-fieldname ).
+          DATA(lv_ct) = CONV string( lt_dfies[ 1 ]-checktable ).
+          TRY.
+              SELECT DISTINCT (lv_fn) FROM (lv_ct) INTO TABLE @lt_codes UP TO 500 ROWS.
+              LOOP AT lt_codes INTO DATA(lv_code) WHERE table_line IS NOT INITIAL.
+                APPEND VALUE #( item_key = lv_code item_text = lv_code ) TO rt_item.
+              ENDLOOP.
+            CATCH cx_root.
+              CLEAR rt_item.
+          ENDTRY.
+        ENDIF.
+        IF rt_item IS NOT INITIAL.
+          RETURN.
+        ENDIF.
       ENDIF.
     ENDLOOP.
   ENDMETHOD.
@@ -71,7 +87,10 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
         SELECT mbrsh AS item_key, mbbez AS item_text FROM t137t WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
       WHEN 'WERKS'.
-        SELECT werks AS item_key, name1 AS item_text FROM t001w ORDER BY werks INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        "only the plants of the material master process: 3P*, UN*, HD*, UL*, UB*
+        SELECT werks AS item_key, name1 AS item_text FROM t001w
+          WHERE werks LIKE '3P%' OR werks LIKE 'UN%' OR werks LIKE 'HD%' OR werks LIKE 'UL%' OR werks LIKE 'UB%'
+          ORDER BY werks INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
       WHEN 'LGORT'.
         DATA(lv_werks) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).
@@ -127,11 +146,54 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
                                               ELSE <dt>-item_text ) ) TO rt_item.
         ENDLOOP.
 
-      WHEN 'MEINS' OR 'GEWEI' OR 'VOLEH'.
+      WHEN 'UNITISO'.   "internal unit (key) and its ISO code (text): the Gateway shows units as ISO codes, the hub converts back
+        SELECT msehi AS item_key, isocode AS item_text FROM t006 WHERE isocode <> @space INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+
+      WHEN 'DISPO'.     "MRP controllers (T024D), of the plant when given; the code is 3 characters
+        DATA(lv_dw) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).
+        IF lv_dw IS NOT INITIAL.
+          SELECT dispo AS item_key, dsnam AS item_text FROM t024d WHERE werks = @lv_dw ORDER BY dispo INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ELSE.
+          SELECT DISTINCT dispo AS item_key, dsnam AS item_text FROM t024d
+            WHERE werks LIKE '3P%' OR werks LIKE 'UN%' OR werks LIKE 'HD%' OR werks LIKE 'UL%' OR werks LIKE 'UB%'
+            ORDER BY dispo INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ENDIF.
+        DELETE ADJACENT DUPLICATES FROM rt_item COMPARING item_key.
+
+      WHEN 'FHORI'.     "scheduling margin keys (T436A), of the plant when given
+        DATA(lv_fw) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).
+        IF lv_fw IS NOT INITIAL.
+          SELECT fhori AS item_key FROM t436a WHERE werks = @lv_fw ORDER BY fhori INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ELSE.
+          SELECT DISTINCT fhori AS item_key FROM t436a
+            WHERE werks LIKE '3P%' OR werks LIKE 'UN%' OR werks LIKE 'HD%' OR werks LIKE 'UL%' OR werks LIKE 'UB%'
+            ORDER BY fhori INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ENDIF.
+        DELETE ADJACENT DUPLICATES FROM rt_item COMPARING item_key.
+
+      WHEN 'GEWEI'.     "weight units only (dimension MASS): the full list also offers molar units such as Gram/Mol, which SAP rejects
+        SELECT a~msehi AS item_key, a~msehl AS item_text FROM t006a AS a INNER JOIN t006 AS u ON u~msehi = a~msehi
+          WHERE a~spras = @sy-langu AND u~dimid = 'MASS' INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+
+      WHEN 'VOLEH'.     "volume units only (dimension VOLUME)
+        SELECT a~msehi AS item_key, a~msehl AS item_text FROM t006a AS a INNER JOIN t006 AS u ON u~msehi = a~msehi
+          WHERE a~spras = @sy-langu AND u~dimid = 'VOLUME' INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+
+      WHEN 'MEINS' OR 'AUSME' OR 'BSTME' OR 'VRKME' OR 'FRTME' OR 'LVSME' OR 'LHME1' OR 'LHME2' OR 'LHME3' OR 'VABME' OR 'VPBME' OR 'SCHME'.
         SELECT msehi AS item_key, msehl AS item_text FROM t006a WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
-      WHEN 'MATKL'.
-        SELECT matkl AS item_key, wgbez AS item_text FROM t023t WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+      WHEN 'MATKL'.     "material groups of the material type (/INOWITS/MAT_GRP, as the Web Dynpro list), all groups when no type is given
+        DATA(lv_mt) = to_upper( filter_value( it_filter = it_filter iv_name = 'MTART' ) ).
+        IF lv_mt IS NOT INITIAL.
+          SELECT g~matkl AS item_key, t~wgbez AS item_text FROM /inowits/mat_grp AS g
+            LEFT OUTER JOIN t023t AS t ON t~matkl = g~matkl AND t~spras = @sy-langu
+            WHERE g~mtart = @lv_mt ORDER BY g~matkl INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ELSE.
+          SELECT matkl AS item_key, wgbez AS item_text FROM t023t WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ENDIF.
+
+      WHEN 'ZZSCHEME' OR 'ZSCHEME'.   "scheme of the key data screen = fixed values of domain ZSCHEME (T, C, F, 0, Z, R, E, M)
+        rt_item = from_domain_of_field( 'ZSCHEME' ).
 
       WHEN 'MGRP'.    "description hierarchy, level 1
         DATA(lv_mtart) = to_upper( filter_value( it_filter = it_filter iv_name = 'MTART' ) ).

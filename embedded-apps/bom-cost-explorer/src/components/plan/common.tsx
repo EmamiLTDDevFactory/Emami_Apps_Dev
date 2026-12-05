@@ -41,7 +41,7 @@ export function PlantChips({ ws }: { ws: Pick<PlanWorkspace, 'plants' | 'setPlan
   const known = new Set(all.map((p) => p.werks));
   return (
     <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Plants">
-      <span className="mr-1 text-xs font-bold text-muted">Plants</span>
+      <span className="mr-1 text-xs font-semibold text-muted">Plants</span>
       {all.map((p) => {
         const on = ws.plants.includes(p.werks);
         return (
@@ -94,7 +94,7 @@ export function PlanQueryBar({ query, onChange, onRun, onCancel, running, ms, ru
         {(id) => <MaterialPicker id={id} values={query.materials} onChange={(v) => set({ materials: v })} max={30} />}
       </Field>
       <div className="flex flex-col gap-1">
-        <span className="text-xs font-bold text-muted">Material types</span>
+        <span className="text-xs font-semibold text-muted">Material types</span>
         <Segmented<PlanCostQuery['mtartFilter']> size="sm" label="Material types" value={query.mtartFilter} onChange={(v) => set({ mtartFilter: v })} options={[{ value: 'A', label: 'All' }, { value: 'P', label: 'Packing' }, { value: 'R', label: 'RM + WIP' }]} />
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 md:col-span-2">
@@ -128,15 +128,15 @@ export function PlanQueryBar({ query, onChange, onRun, onCancel, running, ms, ru
       {ratesOpen && (
         <div className="grid gap-4 border-t border-line pt-3 md:col-span-2 md:grid-cols-[minmax(0,320px)_auto_auto]">
           <div>
-            <p className="mb-1 text-xs font-bold text-muted">Rate source priority <span className="font-normal">(tick the sources SAP may use; drag to order)</span></p>
+            <p className="mb-1 text-xs font-semibold text-muted">Rate source priority <span className="font-normal">(tick the sources SAP may use; drag to order)</span></p>
             <SourcePriorityEditor value={parsePrio(query.prio)} onChange={(v) => set({ prio: prioString(v) })} compact />
           </div>
-          <label className="flex flex-col gap-1 text-xs font-bold text-muted">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
             Donor plant
             <input data-field="plan-donor-plant" className={cx(inputCls, '!h-8 !w-28 font-normal')} placeholder="optional" maxLength={4} value={query.donorPlant} onChange={(e) => set({ donorPlant: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />
             <span className="font-normal text-faint">Rates from here when a plant has none</span>
           </label>
-          <label className="flex flex-col gap-1 text-xs font-bold text-muted">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
             Look-back
             <select className={cx(inputCls, '!h-8 !w-32 font-normal')} value={query.lookback} onChange={(e) => set({ lookback: Number(e.target.value) })}>
               {[...new Set([...LOOKBACK_CHOICES, query.lookback])].filter((n) => n > 0).sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n} days</option>)}
@@ -148,8 +148,8 @@ export function PlanQueryBar({ query, onChange, onRun, onCancel, running, ms, ru
   );
 }
 
-export const thCls = 'whitespace-nowrap px-2 py-1.5 text-left text-[11px] font-bold uppercase tracking-wide text-faint';
-export const thNum = 'whitespace-nowrap px-2 py-1.5 text-right text-[11px] font-bold uppercase tracking-wide text-faint';
+export const thCls = 'whitespace-nowrap px-2 py-1.5 text-left text-[11px] font-semibold tracking-wide text-faint';
+export const thNum = 'whitespace-nowrap px-2 py-1.5 text-right text-[11px] font-semibold tracking-wide text-faint';
 export const tdCls = 'whitespace-nowrap px-2 py-1';
 export const tdNum = 'num whitespace-nowrap px-2 py-1 text-right';
 
@@ -165,11 +165,11 @@ export function CostProgress({ ws }: { ws: Pick<PlanWorkspace, 'cost' | 'retryFa
         <>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Spinner className="h-3.5 w-3.5" />
-            <span className="font-bold">{p.total ? `Costing step ${Math.min(p.done + 1, p.total)} of ${p.total}` : 'Preparing the run…'}</span>
+            <span className="font-semibold">{p.total ? `Costing step ${Math.min(p.done + 1, p.total)} of ${p.total}` : 'Preparing the run…'}</span>
             {p.current.length > 0 && <span className="text-muted">now: {p.current.join(' · ')}</span>}
             <span className="text-muted">{p.lines.toLocaleString('en-IN')} cost lines so far{eta && ` · ${eta}`}</span>
           </div>
-          {p.total > 0 && <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-sunken"><div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} /></div>}
+          {p.total > 0 && <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-sunken"><div className="h-full bg-accent transition-colors" style={{ width: `${pct}%` }} /></div>}
           <p className="mt-1 text-2xs text-muted">The lines of each finished step are already in the table below; the rest keeps loading.</p>
         </>
       )}
@@ -177,7 +177,7 @@ export function CostProgress({ ws }: { ws: Pick<PlanWorkspace, 'cost' | 'retryFa
         <div className={cx('flex flex-wrap items-start gap-2', status === 'running' && 'mt-2 border-t border-line pt-2')}>
           <AlertTriangle size={14} className="mt-0.5 shrink-0 text-bad" />
           <div className="min-w-0 flex-1">
-            <p className="font-bold text-bad">{p.failed.reduce((a, f) => a + f.materials.length, 0)} FG(s) could not be costed</p>
+            <p className="font-semibold text-bad">{p.failed.reduce((a, f) => a + f.materials.length, 0)} FG(s) could not be costed</p>
             <p className="break-words text-muted">{p.failed.slice(0, 6).map((f) => `${f.werks || 'plan'} ${f.materials.map((m) => m.replace(/^0+/, '')).join(', ')}`).join(' · ')}{p.failed.length > 6 ? ' …' : ''}</p>
             <p className="break-words text-muted">{p.failed[0].message}</p>
           </div>

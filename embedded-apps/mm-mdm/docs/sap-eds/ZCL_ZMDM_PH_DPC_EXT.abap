@@ -15,6 +15,18 @@ CLASS zcl_zmdm_ph_dpc_ext DEFINITION PUBLIC INHERITING FROM zcl_zmdm_ph_dpc CREA
     METHODS workitemset_get_entity      REDEFINITION.
 
   PRIVATE SECTION.
+    "! reads the hub's e-mail + key query options of this request and hands them to the core
+    METHODS capture_identity.
+    "The service model's ABAP field names have no underscores (PRODUCTDESC), ours have (product_desc): CORRESPONDING would drop them
+    METHODS req_out
+      IMPORTING is_req TYPE zcl_mdm_ph_core=>ty_request
+      RETURNING VALUE(rs_out) TYPE zcl_zmdm_ph_mpc=>ts_request.
+    METHODS req_in
+      IMPORTING is_in TYPE zcl_zmdm_ph_mpc=>ts_request
+      RETURNING VALUE(rs_req) TYPE zcl_mdm_ph_core=>ty_request.
+    METHODS wi_out
+      IMPORTING is_item TYPE zcl_mdm_ph_core=>ty_work_item
+      RETURNING VALUE(rs_out) TYPE zcl_zmdm_ph_mpc=>ts_workitem.
     METHODS crs_out
       IMPORTING is_req TYPE zcl_mdm_crs_core=>ty_request
       RETURNING VALUE(rs_out) TYPE zcl_zmdm_ph_mpc_ext=>ts_crsrequest.
@@ -45,6 +57,33 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~execute_action.
+    capture_identity( ).
+    IF iv_action_name = 'SaveDivVert' OR iv_action_name = 'SaveDescRule' OR iv_action_name = 'SaveVertSorg' OR iv_action_name = 'SaveVsorgDc'.
+      TRY.
+          IF iv_action_name = 'SaveDivVert'.
+            DATA(ls_dvo) = VALUE zcl_zmdm_ph_mpc_ext=>ts_divvert(
+              division = param( it_params = it_parameter iv_name = 'Division' ) vertical = param( it_params = it_parameter iv_name = 'Verticals' ) ).
+            zcl_mdm_maint=>save_div_vert( iv_division = ls_dvo-division iv_verticals = param( it_params = it_parameter iv_name = 'Verticals' ) ).
+            copy_data_to_ref( EXPORTING is_data = ls_dvo CHANGING cr_data = er_data ).
+          ELSEIF iv_action_name = 'SaveVsorgDc'.
+            DATA(ls_vdo) = VALUE zcl_zmdm_ph_mpc_ext=>ts_vsorgdc( vertical = param( it_params = it_parameter iv_name = 'Vertical' )
+                                                                   salesorg = param( it_params = it_parameter iv_name = 'SalesOrg' ) ).
+            zcl_mdm_maint=>save_vsorg_dc( iv_vertical = ls_vdo-vertical iv_salesorg = ls_vdo-salesorg iv_channels = param( it_params = it_parameter iv_name = 'Channels' ) ).
+            copy_data_to_ref( EXPORTING is_data = ls_vdo CHANGING cr_data = er_data ).
+          ELSEIF iv_action_name = 'SaveVertSorg'.
+            DATA(ls_vso) = VALUE zcl_zmdm_ph_mpc_ext=>ts_vertsorg( vertical = param( it_params = it_parameter iv_name = 'Vertical' ) ).
+            zcl_mdm_maint=>save_vert_sorg( iv_vertical = ls_vso-vertical iv_salesorgs = param( it_params = it_parameter iv_name = 'SalesOrgs' ) ).
+            copy_data_to_ref( EXPORTING is_data = ls_vso CHANGING cr_data = er_data ).
+          ELSE.
+            DATA(ls_dro) = VALUE zcl_zmdm_ph_mpc_ext=>ts_descrule( vertical = param( it_params = it_parameter iv_name = 'Vertical' ) ).
+            zcl_mdm_maint=>save_desc_rule( iv_vertical = ls_dro-vertical iv_prefixes = param( it_params = it_parameter iv_name = 'Prefixes' ) ).
+            copy_data_to_ref( EXPORTING is_data = ls_dro CHANGING cr_data = er_data ).
+          ENDIF.
+        CATCH zcx_mdm_ph INTO DATA(lx_mt).
+          raise_busi( lx_mt ).
+      ENDTRY.
+      RETURN.
+    ENDIF.
     IF iv_action_name CP 'Crs*'.
       copy_data_to_ref( EXPORTING is_data = crs_action( it_params = it_parameter iv_name = iv_action_name )
                         CHANGING cr_data = er_data ).
@@ -76,7 +115,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       CATCH zcx_mdm_ph INTO DATA(lx).
         raise_busi( lx ).
     ENDTRY.
-    copy_data_to_ref( EXPORTING is_data = CORRESPONDING zcl_zmdm_ph_mpc=>ts_request( ls_req )
+    copy_data_to_ref( EXPORTING is_data = req_out( ls_req )
                       CHANGING cr_data = er_data ).
   ENDMETHOD.
 
@@ -149,14 +188,15 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
 
   METHOD requestset_create_entity.            " job I – Initiate
-    DATA ls_in TYPE zcl_mdm_ph_core=>ty_request.
-    io_data_provider->read_entry_data( IMPORTING es_data = ls_in ).
+    DATA ls_body TYPE zcl_zmdm_ph_mpc=>ts_request.
+    io_data_provider->read_entry_data( IMPORTING es_data = ls_body ).
+    DATA(ls_in) = req_in( ls_body ).
     TRY.
         zcl_mdm_ph_core=>initiate( CHANGING cs_request = ls_in ).
       CATCH zcx_mdm_ph INTO DATA(lx).
         raise_busi( lx ).
     ENDTRY.
-    er_entity = CORRESPONDING #( ls_in ).
+    er_entity = req_out( ls_in ).
   ENDMETHOD.
 
 
@@ -169,7 +209,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
           textid      = /iwbep/cx_mgw_busi_exception=>resource_not_found
           entity_type = iv_entity_name.
     ENDIF.
-    er_entity = CORRESPONDING #( lt_req[ 1 ] ).
+    er_entity = req_out( lt_req[ 1 ] ).
   ENDMETHOD.
 
 
@@ -183,9 +223,62 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
     IF lv_step IS NOT INITIAL.
       DELETE lt_req WHERE step <> lv_step.
     ENDIF.
-    et_entityset = CORRESPONDING #( lt_req ).
+    LOOP AT lt_req ASSIGNING FIELD-SYMBOL(<rq>).
+      APPEND req_out( <rq> ) TO et_entityset.
+    ENDLOOP.
     IF is_paging-skip > 0.
       DELETE et_entityset TO is_paging-skip.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD req_out.
+    rs_out = VALUE #(
+      transactionid = is_req-transaction_id wiid = is_req-wi_id
+      banner = is_req-banner bannerdesc = is_req-banner_desc brand = is_req-brand branddesc = is_req-brand_desc
+      product = is_req-product productdesc = is_req-product_desc sku = is_req-sku skudesc = is_req-sku_desc
+      variant = is_req-variant variantdesc = is_req-variant_desc scheme = is_req-scheme schemedesc = is_req-scheme_desc
+      hierarchy = is_req-hierarchy costcenter = is_req-cost_center costcenterdesc = is_req-cost_center_desc
+      step = is_req-step initiator = zcl_mdm_ph_core=>mail_of( is_req-initiator ) message = is_req-message ).
+    IF is_req-created_on IS NOT INITIAL.
+      rs_out-createdon = |{ is_req-created_on }{ is_req-created_at }|.
+      rs_out-createdat = is_req-created_at.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD req_in.
+    rs_req = VALUE #(
+      transaction_id = is_in-transactionid wi_id = is_in-wiid
+      banner = is_in-banner banner_desc = is_in-bannerdesc brand = is_in-brand brand_desc = is_in-branddesc
+      product = is_in-product product_desc = is_in-productdesc sku = is_in-sku sku_desc = is_in-skudesc
+      variant = is_in-variant variant_desc = is_in-variantdesc scheme = is_in-scheme scheme_desc = is_in-schemedesc
+      cost_center = is_in-costcenter ).
+  ENDMETHOD.
+
+
+  METHOD capture_identity.
+    DATA lv_mail TYPE string.
+    DATA lv_key  TYPE string.
+    IF mr_request_details IS BOUND.
+      LOOP AT mr_request_details->*-t_uri_query_parameter ASSIGNING FIELD-SYMBOL(<ls_qry>).
+        CASE to_lower( <ls_qry>-name ).
+          " the framework keeps query values percent-encoded
+          WHEN 'zphmail'. lv_mail = cl_http_utility=>unescape_url( <ls_qry>-value ).
+          WHEN 'zphkey'.  lv_key  = cl_http_utility=>unescape_url( <ls_qry>-value ).
+        ENDCASE.
+      ENDLOOP.
+    ENDIF.
+    zcl_mdm_ph_core=>set_identity( iv_mail = lv_mail iv_key = lv_key ).
+  ENDMETHOD.
+
+
+  METHOD wi_out.
+    rs_out = VALUE #(
+      wiid = is_item-wi_id transactionid = is_item-transaction_id mode = is_item-mode text = is_item-text
+      status = is_item-status initiator = zcl_mdm_ph_core=>mail_of( is_item-initiator ) ).
+    IF is_item-created_on IS NOT INITIAL.
+      rs_out-createdon = |{ is_item-created_on }000000|.
     ENDIF.
   ENDMETHOD.
 
@@ -221,7 +314,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
           textid      = /iwbep/cx_mgw_busi_exception=>resource_not_found
           entity_type = iv_entity_name.
     ENDIF.
-    er_entity = CORRESPONDING #( ls_item ).
+    er_entity = wi_out( ls_item ).
   ENDMETHOD.
 
 
@@ -231,11 +324,14 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       CATCH zcx_mdm_ph INTO DATA(lx).
         raise_busi( lx ).
     ENDTRY.
-    et_entityset = CORRESPONDING #( lt_items ).
+    LOOP AT lt_items ASSIGNING FIELD-SYMBOL(<wi>).
+      APPEND wi_out( <wi> ) TO et_entityset.
+    ENDLOOP.
   ENDMETHOD.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~get_entityset.
+    capture_identity( ).
     CASE iv_entity_set_name.
       WHEN 'CrsValueSet'.
         DATA(lv_level) = filter_value( it_filter = it_filter_select_options iv_prop = 'Level' ).
@@ -261,6 +357,34 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
           DELETE lt_out TO is_paging-skip.
         ENDIF.
         copy_data_to_ref( EXPORTING is_data = lt_out CHANGING cr_data = er_entityset ).
+      WHEN 'DivVertSet'.
+        DATA lt_dvr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_divvert WITH EMPTY KEY.
+        LOOP AT zcl_mdm_maint=>get_div_vert( ) ASSIGNING FIELD-SYMBOL(<dv>).
+          APPEND VALUE #( division = <dv>-division vertical = <dv>-vertical changedby = <dv>-changed_by
+                          changedon = |{ <dv>-changed_on }| changedat = |{ <dv>-changed_at }| ) TO lt_dvr.
+        ENDLOOP.
+        copy_data_to_ref( EXPORTING is_data = lt_dvr CHANGING cr_data = er_entityset ).
+      WHEN 'VsorgDcSet'.
+        DATA lt_vdr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_vsorgdc WITH EMPTY KEY.
+        LOOP AT zcl_mdm_maint=>get_vsorg_dc( ) ASSIGNING FIELD-SYMBOL(<vd>).
+          APPEND VALUE #( vertical = <vd>-vertical salesorg = <vd>-salesorg distchan = <vd>-distchan changedby = <vd>-changed_by
+                          changedon = |{ <vd>-changed_on }| changedat = |{ <vd>-changed_at }| ) TO lt_vdr.
+        ENDLOOP.
+        copy_data_to_ref( EXPORTING is_data = lt_vdr CHANGING cr_data = er_entityset ).
+      WHEN 'VertSorgSet'.
+        DATA lt_vsr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_vertsorg WITH EMPTY KEY.
+        LOOP AT zcl_mdm_maint=>get_vert_sorg( ) ASSIGNING FIELD-SYMBOL(<vs>).
+          APPEND VALUE #( vertical = <vs>-vertical salesorg = <vs>-salesorg changedby = <vs>-changed_by
+                          changedon = |{ <vs>-changed_on }| changedat = |{ <vs>-changed_at }| ) TO lt_vsr.
+        ENDLOOP.
+        copy_data_to_ref( EXPORTING is_data = lt_vsr CHANGING cr_data = er_entityset ).
+      WHEN 'DescRuleSet'.
+        DATA lt_drr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_descrule WITH EMPTY KEY.
+        LOOP AT zcl_mdm_maint=>get_desc_rules( ) ASSIGNING FIELD-SYMBOL(<dr>).
+          APPEND VALUE #( vertical = <dr>-vertical prefix = <dr>-prefix changedby = <dr>-changed_by
+                          changedon = |{ <dr>-changed_on }| changedat = |{ <dr>-changed_at }| ) TO lt_drr.
+        ENDLOOP.
+        copy_data_to_ref( EXPORTING is_data = lt_drr CHANGING cr_data = er_entityset ).
       WHEN 'CrsVerticalSet'.
         DATA lt_vert TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_crsvertical WITH EMPTY KEY.
         lt_vert = CORRESPONDING #( zcl_mdm_crs_core=>get_verticals( ) ).
@@ -270,7 +394,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
         TRY.
             LOOP AT zcl_mdm_crs_core=>get_inbox( ) ASSIGNING FIELD-SYMBOL(<w>).
               APPEND VALUE #( wiid = <w>-wi_id transactionid = <w>-transaction_id mode = <w>-mode text = <w>-text
-                              status = <w>-status initiator = <w>-initiator createdon = |{ <w>-created_on }| ) TO lt_wi.
+                              status = <w>-status initiator = zcl_mdm_ph_core=>mail_of( <w>-initiator ) createdon = |{ <w>-created_on }| ) TO lt_wi.
             ENDLOOP.
           CATCH zcx_mdm_ph INTO DATA(lx_w).
             raise_busi( lx_w ).
@@ -286,6 +410,13 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
             ASSIGNING FIELD-SYMBOL(<r>).
           APPEND crs_out( <r> ) TO lt_rq.
         ENDLOOP.
+        " the attached document's content only when asked for one request (query option zphfile=X): the preview of the T-ID
+        IF lines( lt_rq ) = 1 AND filter_value( it_filter = it_filter_select_options iv_prop = 'TransactionId' ) IS NOT INITIAL
+           AND mr_request_details IS BOUND.
+          LOOP AT mr_request_details->*-t_uri_query_parameter ASSIGNING FIELD-SYMBOL(<ls_f>) WHERE name = 'zphfile' AND value = 'X'.
+            lt_rq[ 1 ]-fldata = zcl_mdm_crs_core=>read_file( iv_trans = lt_rq[ 1 ]-transactionid iv_name = lt_rq[ 1 ]-flname ).
+          ENDLOOP.
+        ENDIF.
         IF is_paging-skip > 0.
           DELETE lt_rq TO is_paging-skip.
         ENDIF.
@@ -303,6 +434,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~get_entity.
+    capture_identity( ).
     IF iv_entity_set_name = 'CrsRequestSet'.
       DATA(lv_id) = VALUE string( it_key_tab[ name = 'TransactionId' ]-value OPTIONAL ).
       DATA(lt_req) = zcl_mdm_crs_core=>get_requests( iv_transaction_id = lv_id iv_max = 1 ).
@@ -325,6 +457,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~create_entity.
+    capture_identity( ).
     IF iv_entity_set_name = 'CrsRequestSet'.
       DATA ls_in TYPE zcl_zmdm_ph_mpc_ext=>ts_crsrequest.
       io_data_provider->read_entry_data( IMPORTING es_data = ls_in ).
@@ -389,7 +522,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       skugrp = is_req-sku_grp skugrpdesc = is_req-sku_grp_desc
       busvert = is_req-bus_vert skusize = COND #( WHEN is_req-sku_size IS NOT INITIAL THEN |{ is_req-sku_size }| ) unit = is_req-unit
       comments = is_req-comments flname = is_req-fl_name fltype = is_req-fl_type
-      step = is_req-step initiator = is_req-initiator
+      step = is_req-step initiator = zcl_mdm_ph_core=>mail_of( is_req-initiator )
       createdon = |{ is_req-created_on }| createdat = |{ is_req-created_at }|
       message = is_req-message ).
   ENDMETHOD.

@@ -157,9 +157,9 @@ export default function FgOrdersDrawer({ target, onClose }: { target: FgTarget |
                   {orders.map((o) => (
                     <Fragment key={o.aufnr}>
                       <tr className={cx('cursor-pointer border-t border-line/60 hover:bg-sunken', open === o.aufnr && 'bg-sunken')} onClick={() => setOpen(open === o.aufnr ? '' : o.aufnr)} tabIndex={0} role="button" onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setOpen(open === o.aufnr ? '' : o.aufnr)}>
-                        <td className="px-2.5 py-1.5 text-left text-xs font-bold">{o.aufnr.replace(/^0+/, '')}</td><td className="px-2.5 py-1.5 text-left text-xs">{day(o.first)}</td><td className="px-2.5 py-1.5 text-left text-xs">{o.batches.join(', ') || '-'}</td>
+                        <td className="px-2.5 py-1.5 text-left text-xs font-semibold">{o.aufnr.replace(/^0+/, '')}</td><td className="px-2.5 py-1.5 text-left text-xs">{day(o.first)}</td><td className="px-2.5 py-1.5 text-left text-xs">{o.batches.join(', ') || '-'}</td>
                         <td className={tdCls}>{o.qty.toNumber().toLocaleString('en-IN')} {o.uom}</td><td className={tdCls}>{money(o.rm, 0)}</td><td className={tdCls}>{money(o.pm, 0)}</td><td className={tdCls}>{money(o.perf, 0)}</td><td className={tdCls}>{money(o.conv, 0)}</td>
-                        <td className={cx(tdCls, 'font-bold')}>{money(o.landed, 0)}</td><td className={cx(tdCls, 'font-bold')}>{o.qty.gt(0) ? money(o.landed.div(o.qty), 4) : '-'}</td>
+                        <td className={cx(tdCls, 'font-semibold')}>{money(o.landed, 0)}</td><td className={cx(tdCls, 'font-semibold')}>{o.qty.gt(0) ? money(o.landed.div(o.qty), 4) : '-'}</td>
                       </tr>
                       {open === o.aufnr && o.docs.map((d) => (
                         <tr key={`${o.aufnr}-${d.Mblnr}-${d.Rowid}`} className="border-t border-line/40 bg-line/10 text-2xs">
@@ -177,7 +177,7 @@ export default function FgOrdersDrawer({ target, onClose }: { target: FgTarget |
                               <>
                                 <div className="mb-1 flex items-center gap-2"><Button size="sm" onClick={() => void loadCkItems(false)} disabled={busyI}>{busyI ? 'Reading CK13N…' : 'Compare with CK13N'}</Button>{errorI && <span className="text-2xs text-bad">{errorI}</span>}</div>
                                 <table className="w-full border-collapse text-2xs"><thead><tr><th className="text-left">Component</th><th className="text-left">Group</th><th className="text-right">Qty / pc</th><th className="text-right">Cost / pc ₹</th><th className="text-right">Qty</th><th className="text-right">Value ₹</th></tr></thead>
-                                  <tbody>{list.map((i) => <tr key={i.matnr} className="border-t border-line/30"><td className="text-left"><span className="font-bold">{i.matnr.replace(/^0+/, '')}</span> {i.maktx}</td><td className="text-left">{CAT_LABEL[i.cat]}</td><td className="text-right">{money(i.qtyPc, 5)} {i.meins}</td><td className="text-right">{money(i.costPc, 4)}</td><td className="text-right">{money(i.qty, 2)}</td><td className="text-right">{money(i.val, 2)}</td></tr>)}</tbody></table>
+                                  <tbody>{list.map((i) => <tr key={i.matnr} className="border-t border-line/30"><td className="text-left"><span className="font-semibold">{i.matnr.replace(/^0+/, '')}</span> {i.maktx}</td><td className="text-left">{CAT_LABEL[i.cat]}</td><td className="text-right">{money(i.qtyPc, 5)} {i.meins}</td><td className="text-right">{money(i.costPc, 4)}</td><td className="text-right">{money(i.qty, 2)}</td><td className="text-right">{money(i.val, 2)}</td></tr>)}</tbody></table>
                               </>
                             );
                           })()}
@@ -191,23 +191,23 @@ export default function FgOrdersDrawer({ target, onClose }: { target: FgTarget |
           )}
           {rigid && rigid.list.length > 0 && (
             <>
-              <h4 className="text-xs font-extrabold uppercase tracking-wide text-muted">Rigid packing (last saved ZRIGID rates)</h4>
+              <h4 className="text-xs font-semibold tracking-wide text-muted">Rigid packing (last saved ZRIGID rates)</h4>
               <p className="text-2xs text-muted">Rigid packing cost per piece of this finished good: {money(rigid.perPc, 4)} (resin {money(rigid.resin, 4)}, conversion {money(rigid.conv, 4)}, other {money(rigid.other, 4)}). It is part of the PM cost; saved rates are the ones ZRIGID posted for the item, not today&apos;s simulation.</p>
               <div className="overflow-auto rounded-xl border border-line">
                 <table className="w-full min-w-[760px] border-collapse">
                   <thead><tr><th className={cx(thCls, '!text-left')}>Rigid item</th><th className={thCls}>Qty / pc</th><th className={thCls}>Landed / 1000</th><th className={thCls}>Resin / 1000</th><th className={thCls}>Conv. / 1000</th><th className={thCls}>₹ / pc of FG</th><th className={cx(thCls, '!text-left')}>Saved rate valid</th><th className={thCls} /></tr></thead>
                   <tbody>{rigid.list.map((i) => (
-                    <tr key={i.comp} className="border-t border-line/60"><td className="px-2.5 py-1.5 text-left text-xs"><span className="font-bold">{i.comp}</span> <span className="text-muted">{i.compTxt}</span></td><td className={tdCls}>{money(i.qty, 4)}</td>
-                      <td className={tdCls}>{i.flag === 'OK' ? money(i.landed1000, 0) : '-'}</td><td className={tdCls}>{i.flag === 'OK' ? money(i.resin1000, 2) : '-'}</td><td className={tdCls}>{i.flag === 'OK' ? money(i.conv1000, 2) : '-'}</td><td className={cx(tdCls, 'font-bold')}>{i.flag === 'OK' ? money(i.qty.times(i.landed1000).div(1000), 4) : '-'}</td>
+                    <tr key={i.comp} className="border-t border-line/60"><td className="px-2.5 py-1.5 text-left text-xs"><span className="font-semibold">{i.comp}</span> <span className="text-muted">{i.compTxt}</span></td><td className={tdCls}>{money(i.qty, 4)}</td>
+                      <td className={tdCls}>{i.flag === 'OK' ? money(i.landed1000, 0) : '-'}</td><td className={tdCls}>{i.flag === 'OK' ? money(i.resin1000, 2) : '-'}</td><td className={tdCls}>{i.flag === 'OK' ? money(i.conv1000, 2) : '-'}</td><td className={cx(tdCls, 'font-semibold')}>{i.flag === 'OK' ? money(i.qty.times(i.landed1000).div(1000), 4) : '-'}</td>
                       <td className="px-2.5 py-1.5 text-left text-xs">{i.flag === 'OK' ? `${i.validFrom ?? ''} to ${i.validTo ?? ''}` : <span className="text-warn">no saved ZRIGID rate</span>}</td>
-                      <td className={tdCls}><button type="button" className="rounded-full border border-line px-2.5 py-0.5 text-2xs font-bold hover:border-accent hover:bg-accent/10" onClick={() => setMould({ matnr: i.comp, maktx: i.compTxt, werks: target.werks })}>Mould details</button></td></tr>
+                      <td className={tdCls}><button type="button" className="rounded-full border border-line px-2.5 py-0.5 text-2xs font-semibold hover:border-accent hover:bg-accent/10" onClick={() => setMould({ matnr: i.comp, maktx: i.compTxt, werks: target.werks })}>Mould details</button></td></tr>
                   ))}</tbody>
                 </table>
               </div>
             </>
           )}
           <div className="flex flex-wrap items-center gap-3">
-            <h4 className="text-xs font-extrabold uppercase tracking-wide text-muted">Item level actual: consumption of the process orders</h4>
+            <h4 className="text-xs font-semibold tracking-wide text-muted">Item level actual: consumption of the process orders</h4>
             <Button onClick={() => void loadActual()} disabled={busyA}>{busyA ? 'Reading…' : act ? 'Refresh actual items' : 'Load actual items'}</Button>
             {busyA && <Spinner className="h-4 w-4" />}
             {act && <span className="text-2xs text-muted">{act.covered} of {act.total} days read</span>}
@@ -223,7 +223,7 @@ export default function FgOrdersDrawer({ target, onClose }: { target: FgTarget |
                   <tbody>
                     {act.comps[catA].map((c) => (
                       <tr key={c.matnr} className="border-t border-line/60">
-                        <td className="px-2.5 py-1.5 text-left text-xs"><span className="font-bold">{c.matnr.replace(/^0+/, '')}</span> <span className="text-muted" title={c.maktx}>{c.maktx}</span></td>
+                        <td className="px-2.5 py-1.5 text-left text-xs"><span className="font-semibold">{c.matnr.replace(/^0+/, '')}</span> <span className="text-muted" title={c.maktx}>{c.maktx}</span></td>
                         <td className="px-2.5 py-1.5 text-left text-xs">{c.mtart}</td><td className={tdCls}>{money(c.qtyPc, 5)} {c.meins}</td><td className={tdCls}>{money(c.costPc, 4)}</td><td className={tdCls}>{c.share ? `${c.share.toFixed(1)} %` : '-'}</td><td className={tdCls}>{money(c.qty, 1)}</td><td className={tdCls}>{money(c.val, 0)}</td>
                       </tr>
                     ))}
@@ -234,7 +234,7 @@ export default function FgOrdersDrawer({ target, onClose }: { target: FgTarget |
             </>
           )}
           <div className="flex flex-wrap items-center gap-3">
-            <h4 className="text-xs font-extrabold uppercase tracking-wide text-muted">CK13N standard cost and variance</h4>
+            <h4 className="text-xs font-semibold tracking-wide text-muted">CK13N standard cost and variance</h4>
             <Button onClick={() => void loadCk()} disabled={busyK}>{busyK ? 'Reading…' : ck ? 'Refresh CK13N' : 'Compare with CK13N'}</Button>
             {busyK && <Spinner className="h-4 w-4" />}
           </div>
@@ -250,10 +250,10 @@ export default function FgOrdersDrawer({ target, onClose }: { target: FgTarget |
                     {ckRows.map((r) => {
                       const tone = !r.variance || (r.pct && r.pct.abs().lt(0.5)) ? '' : r.variance.gt(0) ? 'text-bad' : 'text-good';
                       return (
-                        <tr key={r.key} className={cx('border-t border-line/60', r.key === 'TOTAL' && 'bg-line/20 font-extrabold')}>
+                        <tr key={r.key} className={cx('border-t border-line/60', r.key === 'TOTAL' && 'bg-line/20 font-semibold')}>
                           <td className="px-2.5 py-1.5 text-left text-xs">{r.label}{r.note && <span className="ml-1 text-2xs text-muted">({r.note})</span>}</td>
                           <td className={tdCls}>{r.actual ? money(r.actual, 4) : '-'}</td><td className={tdCls}>{money(r.standard, 4)}</td>
-                          <td className={cx(tdCls, 'font-bold', tone)}>{r.variance ? `${r.variance.gt(0) ? '+' : ''}${money(r.variance, 4)}` : '-'}</td>
+                          <td className={cx(tdCls, 'font-semibold', tone)}>{r.variance ? `${r.variance.gt(0) ? '+' : ''}${money(r.variance, 4)}` : '-'}</td>
                           <td className={cx(tdCls, tone)}>{r.pct ? `${r.pct.gt(0) ? '+' : ''}${r.pct.toFixed(1)} %` : '-'}</td>
                         </tr>
                       );
@@ -264,7 +264,7 @@ export default function FgOrdersDrawer({ target, onClose }: { target: FgTarget |
             </>
           )}
           <div className="flex flex-wrap items-center gap-3">
-            <h4 className="text-xs font-extrabold uppercase tracking-wide text-muted">Item level: actual vs CK13N</h4>
+            <h4 className="text-xs font-semibold tracking-wide text-muted">Item level: actual vs CK13N</h4>
             <Button onClick={() => void loadCkItems()} disabled={busyI || busyA}>{busyI ? 'Reading…' : ckItems ? 'Refresh item comparison' : 'Compare items with CK13N'}</Button>
             {(busyI || (busyA && !!ckItems)) && <Spinner className="h-4 w-4" />}
             {itemVar && <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} /> Only variance over 5 % or one side missing</label>}
@@ -282,7 +282,7 @@ export default function FgOrdersDrawer({ target, onClose }: { target: FgTarget |
           )}
           {itemVar && <CkItemTable v={itemVar} onlyDiff={onlyDiff} />}
           <div className="flex flex-wrap items-center gap-3">
-            <h4 className="text-xs font-extrabold uppercase tracking-wide text-muted">Item level: components per piece</h4>
+            <h4 className="text-xs font-semibold tracking-wide text-muted">Item level: components per piece</h4>
             <Button onClick={() => void loadItems()} disabled={busyC}>{busyC ? 'Costing…' : comps ? 'Refresh items' : 'Load items (live costing)'}</Button>
             {busyC && <Spinner className="h-4 w-4" />}
           </div>
@@ -296,14 +296,14 @@ export default function FgOrdersDrawer({ target, onClose }: { target: FgTarget |
                   <tbody>
                     {items.map((c) => (
                       <tr key={`${c.Rowid}-${c.Idnrk}`} className="border-t border-line/60">
-                        <td className="px-2.5 py-1.5 text-left text-xs"><span className="font-bold">{c.Idnrk.replace(/^0+/, '')}</span> <span className="text-muted" title={c.CompTxt}>{c.CompTxt}</span></td>
+                        <td className="px-2.5 py-1.5 text-left text-xs"><span className="font-semibold">{c.Idnrk.replace(/^0+/, '')}</span> <span className="text-muted" title={c.CompTxt}>{c.CompTxt}</span></td>
                         <td className="px-2.5 py-1.5 text-left text-xs">{GRP[c.Grp] ?? c.Grp}</td><td className={tdCls}>{D(c.QtyPu).toNumber().toLocaleString('en-IN', { maximumFractionDigits: 5 })} {c.Uom}</td>
-                        <td className="px-2.5 py-1.5 text-left text-xs">{c.SrcSel ? <SourceBadge source={c.SrcSel} /> : '-'}</td><td className={tdCls}>{money(D(c.RateSel), 4)}</td><td className={cx(tdCls, 'font-bold')}>{money(D(c.CostSel), 4)}</td>
+                        <td className="px-2.5 py-1.5 text-left text-xs">{c.SrcSel ? <SourceBadge source={c.SrcSel} /> : '-'}</td><td className={tdCls}>{money(D(c.RateSel), 4)}</td><td className={cx(tdCls, 'font-semibold')}>{money(D(c.CostSel), 4)}</td>
                       </tr>
                     ))}
                     {items.length === 0 && <tr><td colSpan={6} className="p-3 text-center text-xs text-muted">No components.</td></tr>}
                   </tbody>
-                  <tfoot><tr className="border-t border-line bg-line/20 font-extrabold"><td className="px-2.5 py-1.5 text-left text-xs" colSpan={5}>Total per piece{grp === 'ALL' ? '' : ` (${GRP[grp]})`}</td><td className={tdCls}>{money(itemTotal, 4)}</td></tr></tfoot>
+                  <tfoot><tr className="border-t border-line bg-line/20 font-semibold"><td className="px-2.5 py-1.5 text-left text-xs" colSpan={5}>Total per piece{grp === 'ALL' ? '' : ` (${GRP[grp]})`}</td><td className={tdCls}>{money(itemTotal, 4)}</td></tr></tfoot>
                 </table>
               </div>
             </>
@@ -333,8 +333,8 @@ function CkItemTable({ v, onlyDiff, small }: { v: ItemVariance; onlyDiff: boolea
             const qtone = !r.qtyPct || r.qtyPct.abs().lt(0.5) ? '' : r.qtyPct.gt(0) ? 'text-bad' : 'text-good';
             const isTot = r === v.total; const isConv = r === v.conv;
             return (
-              <tr key={r.matnr || `x${i}`} className={cx('border-t border-line/60', isTot && 'bg-line/20 font-extrabold', isConv && 'bg-line/10')}>
-                <td className={tdl}>{r.matnr && <span className="font-bold">{r.matnr} </span>}<span className={r.matnr ? 'text-muted' : ''} title={r.text}>{r.text}</span>
+              <tr key={r.matnr || `x${i}`} className={cx('border-t border-line/60', isTot && 'bg-line/20 font-semibold', isConv && 'bg-line/10')}>
+                <td className={tdl}>{r.matnr && <span className="font-semibold">{r.matnr} </span>}<span className={r.matnr ? 'text-muted' : ''} title={r.text}>{r.text}</span>
                   {r.status === 'ck-only' && r.matnr && <span className="ml-1 rounded bg-warn/15 px-1 text-2xs text-warn">not consumed</span>}
                   {r.status === 'actual-only' && <span className="ml-1 rounded bg-warn/15 px-1 text-2xs text-warn">not in CK13N</span>}
                   {r.via && <span className="ml-1 text-2xs text-faint">via bulk {r.via}</span>}</td>
@@ -342,7 +342,7 @@ function CkItemTable({ v, onlyDiff, small }: { v: ItemVariance; onlyDiff: boolea
                 <td className={td}>{r.stdQty ? `${money(r.stdQty, 5)} ${r.stdUom}` : '-'}</td><td className={td}>{r.actQty ? `${money(r.actQty, 5)} ${r.actUom}` : '-'}</td>
                 <td className={cx(td, qtone)}>{r.qtyPct ? `${sign(r.qtyPct)}${r.qtyPct.toFixed(1)} %` : '-'}</td>
                 <td className={td}>{r.stdVal ? money(r.stdVal, 4) : '-'}</td><td className={td}>{r.actVal ? money(r.actVal, 4) : '-'}</td>
-                <td className={cx(td, 'font-bold', tone)}>{r.variance ? `${sign(r.variance)}${money(r.variance, 4)}` : '-'}</td>
+                <td className={cx(td, 'font-semibold', tone)}>{r.variance ? `${sign(r.variance)}${money(r.variance, 4)}` : '-'}</td>
                 <td className={cx(td, tone)}>{r.pct ? `${sign(r.pct)}${r.pct.toFixed(1)} %` : '-'}</td>
                 <td className={td}>{r.actTotQty ? money(r.actTotQty, 2) : ''}</td><td className={td}>{r.actTotVal ? money(r.actTotVal, 2) : ''}</td>
               </tr>

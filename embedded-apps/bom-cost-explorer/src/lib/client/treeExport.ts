@@ -123,18 +123,19 @@ export function bomTreeSheet({ tree, sim, simOn, agg, colIds, explQty }: BomTree
   return { name: 'BOM tree', cols, count: tree.nodes.length };
 }
 
-export interface ExportTreeInput extends BomTreeSheetInput { fmt: 'xlsx' | 'csv'; query: CostQuery; settings: SimSettings; messages: SapMessage[] }
+export interface ExportTreeInput extends BomTreeSheetInput { fmt: 'xlsx' | 'csv'; query: CostQuery; settings: SimSettings; messages: SapMessage[]; /** BOM Costing (Only Packing Material) */ pmOnly?: boolean }
 
 /** BOM costing > Excel / CSV: the tree sheet (shown columns), the Rate options sheet and Parameters. */
 export async function exportBomTree(x: ExportTreeInput) {
   const sheet = bomTreeSheet(x);
   const { extra, options } = costLineSheets({ query: x.query, rows: x.tree.rows, sim: x.sim, settings: x.settings });
   const notes: [string, string][] = [
+    ...(x.pmOnly ? [['Scope', 'Packing material only (BOM Costing - Only Packing Material): VERP / PKGN components and the levels above them; raw material, perfume and other components are left out of every figure'] as [string, string]] : []),
     ['Rows', `${sheet.count} tree rows (country, plant, FG and component rows)`],
     ['Columns', `the BOM tree columns shown on screen at the time of export (${x.colIds.length})`],
     ['WIP lines', 'a component with a sub-tree, or of type HALB: all cost columns are blank; its components carry the cost'],
     ['RM / PM / Perfume', 'FG rows: leaf cost by ROH (not group 106) = RM, PKGN and VERP = PM, ROH group 106 = Perfume; per unit = total / explosion quantity'],
     ...extra.filter(([k]) => k !== 'Rows'),
   ];
-  await exportTable({ fmt: x.fmt, name: sheet.name, query: x.query, cols: sheet.cols, count: sheet.count, extraParams: notes, messages: x.messages, extraSheets: x.fmt === 'xlsx' && options.count ? [options] : [] });
+  await exportTable({ fmt: x.fmt, name: sheet.name, ...(x.pmOnly ? { fileLabel: 'BOM tree packing material' } : {}), query: x.query, cols: sheet.cols, count: sheet.count, extraParams: notes, messages: x.messages, extraSheets: x.fmt === 'xlsx' && options.count ? [options] : [] });
 }

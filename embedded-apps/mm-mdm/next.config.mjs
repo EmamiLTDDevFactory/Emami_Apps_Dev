@@ -11,6 +11,8 @@ const nextConfig = {
   images: { unoptimized: true },
   reactStrictMode: true,
   env: { NEXT_PUBLIC_BASE_PATH: basePath },
+  // lower static-page build concurrency: trades a slower build for a much lower peak memory spike
+  experimental: { cpus: 1 },
 };
 
 export default nextConfig;

@@ -64,12 +64,20 @@ export default function LoginPage() {
   // ?ssoToken=. @emamigroup.com is entirely unaffected — that path still goes straight to
   // Microsoft via signInWithMicrosoft below.
   const [linkSentTo, setLinkSentTo] = useState<string | null>(null);
+  const [redirecting, setRedirecting] = useState(false);
   const [stepIdx, setStepIdx] = useState(0);
   useEffect(() => {
     if (!verifyingAuth) { setStepIdx(0); return; }
     const t = setInterval(() => setStepIdx((i) => Math.min(i + 1, SIGNIN_STEPS.length - 1)), 1400);
     return () => clearInterval(t);
   }, [verifyingAuth]);
+
+  // Back from Microsoft can restore this page from the bfcache with the loader still up.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) setRedirecting(false); };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
 
   useEffect(() => {
     if (isLoggedIn) router.replace('/');
@@ -117,7 +125,8 @@ export default function LoginPage() {
   }, [trimmedEmail, looksLikeEmail, isSsoDomain]);
 
   const signInWithMicrosoft = () => {
-    window.location.href = getMicrosoftSignInUrl();
+    setRedirecting(true); // show the loader straight away instead of leaving the form up while the browser leaves
+    window.location.href = getMicrosoftSignInUrl(trimmedEmail);
   };
 
   const signInWithEmail = async () => {
@@ -148,7 +157,7 @@ export default function LoginPage() {
     setLinkSentTo(trimmedEmail);
   };
 
-  if (verifyingAuth) return <SigningInScreen />;
+  if (verifyingAuth || redirecting) return <SigningInScreen mode={redirecting ? 'redirect' : 'verify'} />;
 
   const shownError = authError || localError;
   const busy = verifyingAuth || checkingAccess;

@@ -87,7 +87,7 @@ export default function Exclusions() {
       >
         {data.rules.length === 0 ? (
           <Empty title="No exclusion rules yet">
-            Take G/L accounts, cost centres, profit centres, cost-centre types, company codes, product groups or mapping rules out of the report.
+            Take G/L accounts, cost centres, segments, cost-centre types, company codes, product groups or mapping rules out of the report.
             Pick the values from the SAP data of the selected period, see what they remove, give a reason and an effective period.
           </Empty>
         ) : (

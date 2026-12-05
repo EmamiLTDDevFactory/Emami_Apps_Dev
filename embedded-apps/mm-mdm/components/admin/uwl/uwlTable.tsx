@@ -6,6 +6,15 @@ import { requestHref } from '../../ui';
 
 export type SortKey = 'created' | 'age' | 'app' | 'level' | 'status' | 'agent' | 'initiator' | 'request' | 'text';
 
+// Presentational only - keyed by the display text SAP already sends (reqStatus's exact code
+// domain for UWL items isn't confirmed to match the main request STATUS map elsewhere in this app),
+// with a safe neutral default for any text not recognised, so nothing here can mis-colour silently.
+const STATUS_TONE: Record<string, string> = {
+  Requested: 'badge-info', 'In progress': 'badge-info', Released: 'badge-success', Completed: 'badge-success',
+  Approved: 'badge-success', 'Saved as draft': 'badge-neutral', 'Sent back': 'badge-warn', Rejected: 'badge-error',
+};
+const statusTone = (text: string) => STATUS_TONE[text] ?? 'badge-neutral';
+
 function Th({ label, k, sort, dir, onSort, hint }: { label: string; k: SortKey; sort: string; dir: string; onSort: (k: SortKey) => void; hint?: string }) {
   const on = sort === k;
   return (
@@ -18,6 +27,12 @@ function Th({ label, k, sort, dir, onSort, hint }: { label: string; k: SortKey; 
 }
 
 export function ItemLink({ it }: { it: UwlItem }) {
+  if (it.appId === 'PH') {
+    return <Link className="row-link" href={`/master/hierarchy/view?id=${encodeURIComponent(it.transId)}`}>{it.text || it.transId}</Link>;
+  }
+  if (it.appId === 'CR') {
+    return <Link className="row-link" href={`/master/crs/view?id=${encodeURIComponent(it.transId)}`}>{it.text || it.transId}</Link>;
+  }
   if (OPENS_HERE.has(it.appId)) {
     return <Link className="row-link" href={requestHref(it.transId)}>{it.text || it.transId}</Link>;
   }
@@ -53,9 +68,9 @@ export default function UwlTable({ items, sort, dir, onSort, showAgent }: { item
                 <div className="wl-main"><ItemLink it={it} /></div>
                 <span className="matno muted">{it.transId.replace(/^0+/, '')}{it.objValue && ` · ${it.objValue.replace(/^0+/, '')}`} · WI {it.wiId.replace(/^0+/, '')}</span>
               </td>
-              <td><span className="pill" title={it.appName}>{it.appId}</span> <span className="muted wl-appname">{it.appName !== it.appId ? it.appName : ''}</span></td>
+              <td><span className="pill badge-info" title={it.appName}>{it.appId}</span> <span className="muted wl-appname">{it.appName !== it.appId ? it.appName : ''}</span></td>
               <td className="nowrap">{it.level ? <span title={it.levelNote}>{it.level}</span> : <span className="muted" title={it.levelNote}>closed</span>}</td>
-              <td><span className="pill" title={it.levelNote}>{it.statusText}</span>{it.orphan && <span className="wl-flag wl-flag-warn" title={it.levelNote}>stray item</span>}</td>
+              <td><span className={`pill ${statusTone(it.statusText)}`} title={it.levelNote}>{it.statusText}</span>{it.orphan && <span className="wl-flag wl-flag-warn" title={it.levelNote}>stray item</span>}</td>
               {showAgent && <td title={it.agents}>{it.agentNames || <span className="muted">none</span>}</td>}
               <td title={it.initiator}>{it.initiatorName || <span className="muted">-</span>}</td>
               <td className="nowrap">{it.created}</td>

@@ -22,14 +22,14 @@ import { useElapsed, useMarginRun } from '@/lib/margin/run';
 import { GROUP_BYS, GROUP_BY_LABEL, IMPACT_WORD, groupBoardSearch, impactBars, impactKind, portfolioSheet, sortGroups, type GroupBy, type ImpactKind } from '@/lib/margin/portfolioView';
 import type { MarginBoard } from '@/lib/margin/types';
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
 const NA = <span className="text-faint" title="No value from SAP">n/a</span>;
 const pctCell = (v: string) => (dec(v) === null ? NA : <>{fmtNum(v, 1, 'X')} %</>);
 const inr = (v: string) => (dec(v) === null ? NA : <>{fmtNum(v, 0, 'INR')} <span className="text-2xs text-muted">INR</span></>);
-const cnt = (v: number, tone?: 'bad' | 'warn') => <span className={cx(v > 0 && tone === 'bad' && 'font-bold text-bad', v > 0 && tone === 'warn' && 'font-bold text-warn')}>{v}</span>;
+const cnt = (v: number, tone?: 'bad' | 'warn') => <span className={cx(v > 0 && tone === 'bad' && 'font-semibold text-bad', v > 0 && tone === 'warn' && 'font-semibold text-warn')}>{v}</span>;
 
 function Impact({ v }: { v: string }) {
   const k: ImpactKind = impactKind(v);
@@ -69,9 +69,9 @@ export default function PortfolioScreen({ ctx }: { ctx: MarginCtx }) {
       <MarginSelection sel={sel} onChange={patch} plantsState={plantsState} email={ctx.email} errors={errors} onRun={show} onStop={stop} onRefresh={refresh} canRefresh={!!state.q} running={state.running} elapsed={elapsed}
         noMaterialsHint="Pick finished goods (or a product hierarchy or brand) and the plants: a live run needs both. A live run takes 25 finished goods at a time."
         extra={(
-          <fieldset className="flex flex-col gap-1"><legend className="text-2xs font-bold uppercase tracking-wide text-muted">Group by</legend>
+          <fieldset className="flex flex-col gap-1"><legend className="text-2xs font-semibold tracking-wide text-muted">Group by</legend>
             <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Group by">
-              {GROUP_BYS.map((g) => <button key={g} type="button" role="radio" aria-checked={groupBy === g} onClick={() => setGroupBy(g)} className={cx('rounded-full border px-3 py-1 text-xs font-bold', groupBy === g ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{GROUP_BY_LABEL[g]}</button>)}
+              {GROUP_BYS.map((g) => <button key={g} type="button" role="radio" aria-checked={groupBy === g} onClick={() => setGroupBy(g)} className={cx('rounded-full border px-3 py-1 text-xs font-semibold', groupBy === g ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{GROUP_BY_LABEL[g]}</button>)}
             </div>
           </fieldset>
         )} />
@@ -91,7 +91,7 @@ export default function PortfolioScreen({ ctx }: { ctx: MarginCtx }) {
           </div>
 
           <section aria-label="Annual impact by group" className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
-            <h2 className="text-sm font-extrabold">Annual impact by group (INR)</h2>
+            <h2 className="text-sm font-semibold">Annual impact by group (INR)</h2>
             <p className="text-xs text-muted">Positive = loss (cost up, amount remaining down), negative = saving. Groups with no impact from SAP are left out.</p>
             {bars.length === 0 ? <p className="mt-2 text-sm text-muted">SAP sent no annual impact for these groups.</p> : (
               <div className="mt-2" style={{ height: Math.max(180, bars.length * 30 + 40) }}>

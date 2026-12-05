@@ -36,6 +36,12 @@ CLASS zcl_zmm_mdm_srv_dpc_ext DEFINITION PUBLIC INHERITING FROM zcl_zmm_mdm_srv_
     TYPES tt_hsn     TYPE STANDARD TABLE OF zcl_zmm_mdm_srv_mpc=>hsnresult WITH DEFAULT KEY.
 
     DATA mo_req TYPE REF TO zcl_mm_mdm_request_svc.
+    "! error text when the signed-in user could not be mapped to one SAP user (checked by the actions that write)
+    DATA mv_ident_err TYPE string.
+
+    "! the hub's e-mail + key query options -> SY-UNAME becomes the signed-in user's SAP user (trusted technical user + valid key only)
+    METHODS capture_identity.
+    METHODS need_identity RAISING /iwbep/cx_mgw_busi_exception.
 
     METHODS req RETURNING VALUE(ro_req) TYPE REF TO zcl_mm_mdm_request_svc.
 
@@ -112,6 +118,8 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~create_entity.
+    capture_identity( ).
+    need_identity( ).
     IF iv_entity_set_name = 'AttachmentFileSet'.
       DATA ls_af TYPE zcl_zmm_mdm_srv_mpc_ext=>ts_attachmentfile.
       io_data_provider->read_entry_data( IMPORTING es_data = ls_af ).
@@ -178,6 +186,8 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~delete_entity.
+    capture_identity( ).
+    need_identity( ).
     IF iv_entity_set_name = 'AttachmentSet'.
       DATA(lv_dt) = transid_from( it_key_tab ).
       TRY.
@@ -199,6 +209,8 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~execute_action.
+    capture_identity( ).
+    need_identity( ).
     TRY.
         run_action( EXPORTING iv_action_name = iv_action_name it_parameter = it_parameter IMPORTING er_data = er_data ).
       CATCH zcx_mm_mdm INTO DATA(lx).
@@ -208,6 +220,7 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~get_entity.
+    capture_identity( ).
     DATA lr_ent TYPE REF TO data.
     CASE iv_entity_set_name.
 
@@ -237,6 +250,7 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~get_entityset.
+    capture_identity( ).
     DATA lr_tab TYPE REF TO data.
     FIELD-SYMBOLS <tab> TYPE STANDARD TABLE.
     FIELD-SYMBOLS <line> TYPE any.
@@ -425,6 +439,8 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~update_entity.
+    capture_identity( ).
+    need_identity( ).
     IF zcl_mm_mdm_naming=>is_staging( iv_entity_set_name ) = abap_false.
       raise_messages( VALUE #( ( code = 'E404' severity = 'E' message = |Entity set { iv_entity_set_name } is not supported| ) ) ).
       RETURN.
@@ -530,6 +546,40 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
                   iv_message_target = ls-target ).
     ENDLOOP.
     RAISE EXCEPTION TYPE /iwbep/cx_mgw_busi_exception EXPORTING message_container = lo_msg.
+  ENDMETHOD.
+
+
+  METHOD capture_identity.
+    DATA lv_mail TYPE string.
+    DATA lv_key  TYPE string.
+    CLEAR mv_ident_err.
+    IF mr_request_details IS BOUND.
+      LOOP AT mr_request_details->*-t_uri_query_parameter ASSIGNING FIELD-SYMBOL(<ls_qry>).
+        CASE to_lower( <ls_qry>-name ).
+          WHEN 'zphmail'. lv_mail = cl_http_utility=>unescape_url( <ls_qry>-value ).
+          WHEN 'zphkey'.  lv_key  = cl_http_utility=>unescape_url( <ls_qry>-value ).
+        ENDCASE.
+      ENDLOOP.
+    ENDIF.
+    IF lv_mail IS INITIAL.
+      RETURN.
+    ENDIF.
+    zcl_mdm_ph_core=>set_identity( iv_mail = lv_mail iv_key = lv_key ).
+    TRY.
+        DATA(lv_user) = zcl_mdm_ph_core=>acting_user( ).
+        IF lv_user IS NOT INITIAL AND lv_user <> sy-uname.
+          sy-uname = lv_user.             "same as /INOWITS/CL_WF=>START does with its IV_UNAME: every default user of the classes below follows
+        ENDIF.
+      CATCH zcx_mdm_ph INTO DATA(lx).
+        mv_ident_err = lx->get_text( ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD need_identity.
+    IF mv_ident_err IS NOT INITIAL.
+      raise_messages( VALUE #( ( code = 'E401' severity = 'E' message = mv_ident_err ) ) ).
+    ENDIF.
   ENDMETHOD.
 
 
@@ -717,8 +767,16 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
         copy_data_to_ref( EXPORTING is_data = lt_hr CHANGING cr_data = er_data ).
 
       WHEN 'GetFieldControl'.
+        "Level may carry the request: 'L1|0000026733' (the function import has no TransId parameter)
+        DATA(lv_lvlp) = CONV string( param( it_parameter = it_parameter iv_name = 'Level' ) ).
+        DATA(lv_fc_tid) = ``.
+        IF lv_lvlp CS '|'.
+          lv_fc_tid = substring_after( val = lv_lvlp sub = '|' ).
+          lv_lvlp   = substring_before( val = lv_lvlp sub = '|' ).
+        ENDIF.
         DATA(lt_fc) = zcl_mm_mdm_field_control=>get( iv_mtart = CONV #( param( it_parameter = it_parameter iv_name = 'MaterialType' ) )
-                                                    iv_level = CONV #( param( it_parameter = it_parameter iv_name = 'Level' ) ) iv_user = lv_user ).
+                                                    iv_level = CONV #( lv_lvlp ) iv_user = lv_user
+                                                    iv_transid = CONV #( lv_fc_tid ) ).
         DATA lt_fr TYPE tt_item.
         LOOP AT lt_fc INTO DATA(ls_f).
           APPEND INITIAL LINE TO lt_fr ASSIGNING FIELD-SYMBOL(<f>).
@@ -789,6 +847,8 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~create_stream.
+    capture_identity( ).
+    need_identity( ).
     "Slug = <request number>|<file name>, set by the hub backend; the person, date and level are SAP's.
     "The proxy in front of the Gateway drops the Slug header. The hub then sends the Content-Type
     "application/x-emami-att.<base64url of "<escaped slug>|<real mime type>">, which is unpacked here so that the stored mime type stays clean.
@@ -855,6 +915,7 @@ CLASS ZCL_ZMM_MDM_SRV_DPC_EXT IMPLEMENTATION.
 
 
   METHOD /iwbep/if_mgw_appl_srv_runtime~get_stream.
+    capture_identity( ).
     DATA ls_stream TYPE ty_s_media_resource.
     DATA(lv_transid) = transid_from( it_key_tab ).
     TRY.

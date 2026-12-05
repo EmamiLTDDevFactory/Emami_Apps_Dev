@@ -172,6 +172,22 @@ async function searchDirectory(q, limit = 10, { withOrg = false } = {}) {
         .slice(0, limit);
 }
 
+/** Whole-organisation people search straight from Entra ID (Graph), for pickers that must reach people who are not
+ * Emami Apps users (e.g. the CCB's "Raised by"). Prefix match on name, mail or UPN; enabled accounts with a mailbox only. */
+async function searchOrg(q, limit = 10) {
+    if (!configured()) return [];
+    const esc = q.replace(/'/g, "''");
+    const filter = `startswith(displayName,'${esc}') or startswith(mail,'${esc}') or startswith(userPrincipalName,'${esc}')`;
+    const params = new URLSearchParams({ $filter: filter, $select: 'mail,userPrincipalName,displayName,jobTitle,department,accountEnabled', $top: '25' });
+    const res = await fetch(`https://graph.microsoft.com/v1.0/users?${params}`, { headers: { Authorization: `Bearer ${await graphToken()}` } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Graph ${res.status} ${data?.error?.code || ''}`.trim());
+    return (data.value || [])
+        .filter((u) => u.accountEnabled !== false && u.mail && EMAIL_RE.test(u.mail))
+        .map((u) => ({ name: u.displayName || u.mail, email: String(u.mail).toLowerCase(), jobTitle: u.jobTitle || null, department: u.department || null }))
+        .slice(0, limit);
+}
+
 /** The verified email from an Emami Apps session token, or '' (magic-link tokens carry a `purpose` and are refused). */
 function sessionEmail(req) {
     const match = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
@@ -190,10 +206,65 @@ router.get('/me/directory-search', async (req, res) => {
     const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
     if (q.length < 2) return res.json({ success: true, configured: true, people: [] });
     try {
-        res.json({ success: true, configured: true, people: await searchDirectory(q) });
+        const people = await searchDirectory(q);
+        if (req.query.org === '1' && people.length < 10) {
+            // Whole organisation: add Entra ID people who are not (yet) Emami Apps users. A Graph failure keeps the user-base hits.
+            try {
+                const seen = new Set(people.map((p) => p.email));
+                for (const p of await searchOrg(q)) if (!seen.has(p.email) && people.length < 10) people.push(p);
+            } catch (err) {
+                console.error('[org-profile] Organisation search failed:', err.message);
+            }
+        }
+        res.json({ success: true, configured: true, people });
     } catch (err) {
         console.error('[org-profile] User search failed:', err.message);
         res.status(502).json({ success: false, configured: true, error: 'Could not search Emami Apps users right now.' });
+    }
+});
+
+/** Distinct departments across the whole organisation (Entra ID), cached; reaches functions (e.g. Sales) whose
+ * people are not Emami Apps users. Paged, enabled accounts with a mailbox only. */
+let orgDepts = { at: 0, names: [] };
+async function orgDepartments() {
+    if (!configured()) return [];
+    if (Date.now() - orgDepts.at < 6 * 60 * 60 * 1000) return orgDepts.names;
+    const names = new Map();
+    let url = 'https://graph.microsoft.com/v1.0/users?' + new URLSearchParams({ $select: 'department,mail,accountEnabled', $top: '999' });
+    const token = await graphToken();
+    for (let page = 0; url && page < 30; page++) {
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(`Graph ${res.status} ${data?.error?.code || ''}`.trim());
+        for (const u of data.value || []) {
+            const d = String(u.department || '').trim();
+            if (d && u.mail && u.accountEnabled !== false && !names.has(d.toLowerCase())) names.set(d.toLowerCase(), d);
+        }
+        url = data['@odata.nextLink'] || null;
+    }
+    orgDepts = { at: Date.now(), names: [...names.values()] };
+    return orgDepts.names;
+}
+
+/** Function (department) names from Entra ID, for pickers such as the Change Control Board's "Requesting function":
+ * the distinct, non-empty Graph departments of the active Emami Apps users. */
+router.get('/me/directory-functions', async (req, res) => {
+    if (!sessionEmail(req)) return res.status(401).json({ success: false, error: 'Sign in to Emami Apps first.' });
+    try {
+        const names = new Map();
+        for (const p of await getUserBase()) {
+            const d = String(p.department || '').trim();
+            if (d && !names.has(d.toLowerCase())) names.set(d.toLowerCase(), d);
+        }
+        try {
+            for (const d of await orgDepartments()) if (!names.has(d.toLowerCase())) names.set(d.toLowerCase(), d);
+        } catch (err) {
+            console.error('[org-profile] Organisation departments failed:', err.message);
+        }
+        res.json({ success: true, configured: configured(), functions: [...names.values()].sort((a, b) => a.localeCompare(b)) });
+    } catch (err) {
+        console.error('[org-profile] Function list failed:', err.message);
+        res.status(502).json({ success: false, configured: true, error: 'Could not load functions right now.' });
     }
 });
 
@@ -262,3 +333,4 @@ router.get('/me/org-profile', async (req, res) => {
 
 module.exports = router;
 module.exports.invalidatePeopleDirectory = invalidatePeopleDirectory;
+module.exports.getUserBase = getUserBase;

@@ -87,7 +87,7 @@ export function RequestTable({ requests, empty }: { requests: RequestHeader[]; e
           {requests.map((r) => {
             const href = requestHref(r.transId);
             return (
-              <tr key={r.transId} onClick={() => router.push(href)}>
+              <tr key={r.transId} onClick={() => router.push(href)} className={statusOf(r.status).cls}>
                 <td>
                   <div className="req-cell">
                     <span className="req-cell-icon" aria-hidden><IconDoc size={16} /></span>

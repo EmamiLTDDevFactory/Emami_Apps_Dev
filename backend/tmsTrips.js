@@ -32,15 +32,46 @@ function checkFile(f) {
     return { size: buf.length, mime, name };
 }
 
+/** E-way bill of a billing document as SAP holds it (ZEWAY_BILL_LOG): usable = has a number, not cancelled / rejected, not expired. */
+const ewbUntilMs = (x) => (x.ewbValid ? Date.parse(`${x.ewbValid}T${String(x.ewbValidTime || '235959').replace(/(\d\d)(\d\d)(\d\d)/, '$1:$2:$3')}+05:30`) : 0);
+function ewbProblem(x, nowMs) {
+    if (!x.ewbNo) return 'has no e-way bill in SAP (ZEWAY_BILL_LOG) yet - generate the e-way bill first';
+    if (['C', 'X', 'R'].includes(String(x.ewbStatus || '').toUpperCase())) return `e-way bill ${x.ewbNo} is not active (${String(x.ewbStatus).toUpperCase() === 'C' ? 'cancelled' : 'rejected'})`;
+    const until = ewbUntilMs(x);
+    if (until && until < nowMs) return `e-way bill ${x.ewbNo} expired on ${x.ewbValid}`;
+    return '';
+}
+const ewbFields = (x) => ({ ewbNo: x.ewbNo || '', ewbDate: x.ewbDate || '', ewbValid: x.ewbValid || '', ewbValidTime: x.ewbValidTime || '', ewbStatus: x.ewbStatus || '', ewbVehicle: x.ewbVehicle || '' });
+/** The trip carries the e-way bill of its invoices: first number, earliest expiry (the existing expiry sweep warns before it runs out). */
+function syncTripEway(s) {
+    const inv = (s.invoices || []).filter((i) => i.ewbNo);
+    s.ewayNo = inv.length ? inv.map((i) => i.ewbNo).join(', ').slice(0, 60) : s.ewayNo;
+    const ends = inv.map(ewbUntilMs).filter(Boolean);
+    if (ends.length) { const min = Math.min(...ends); const iso = new Date(min).toISOString(); if (s.ewayExpiry !== iso) { s.ewayExpiry = iso; delete s.ewayWarned; } }
+}
+
 function build(k, outward) {
     const { fail, need, can, inScope, isVendor, str, num, iso, id, log, notify, sees, shipOf, locOf, km, project, completeOrderIfDone, ingestPing } = k;
+    /** SAP key of a trip vehicle in ZTMS_TRIP_* (and in ZINSTA_* after cutover): never the same shape as an Instavans SIN (AVQ.../BLU...). */
+    const sapSinOf = (s) => `TT-${s.sin}`;
+    /** Write the trip vehicle and its invoice list to SAP; failures are kept on the trip (retry from the trip panel), never thrown. */
+    async function pushVehicle(s, deps, now) {
+        const plant = s.invoicePlant || ((s.invoices || [])[0] || {}).plant || ((s.deliveries || []).find((d) => d.plant) || {}).plant || '';
+        if (!plant) { s.sapVehicle = { ok: false, at: iso(now), message: 'No plant known yet (link deliveries or invoices first).' }; return s.sapVehicle; }
+        try {
+            const r = await deps.sap.writeTripVehicle({ sin: sapSinOf(s), shipmentId: s.indentId || s.orderId || '', plant, vehicleNo: s.vehicleNo, exit: !['Accepted', 'Assigned', 'Towards Pickup', 'At Pickup'].includes(s.status),
+                invoices: (s.invoices || []).map((i) => i.no) });
+            s.sapVehicle = { ok: !!r.ok, at: iso(now), message: r.message || '', target: r.target || '', ...(r.simulated ? { simulated: true } : {}) };
+        } catch (e) { s.sapVehicle = { ok: false, at: iso(now), message: e.message || 'SAP is not reachable.' }; }
+        return s.sapVehicle;
+    }
     const ensure = outward.ensure;
     const LIVE = ['Towards Pickup', 'At Pickup', 'In Transit', 'At Delivery'];
 
     const ROLE_PERMS = {
         'Depot User': ['indent.create', 'indent.cancel', 'trip.manage'],
         'Depot Head': ['indent.create', 'indent.cancel', 'trip.manage', 'loading.approve', 'charges.approve'],
-        'HO Logistics': ['indent.create', 'indent.cancel', 'indent.override', 'lane.manage', 'ship.update', 'report.view', 'trip.manage', 'loading.approve', 'charges.approve', 'invoice.review', 'settings.manage'],
+        'HO Logistics': ['indent.create', 'indent.cancel', 'indent.override', 'lane.manage', 'ship.update', 'report.view', 'trip.manage', 'loading.approve', 'charges.approve', 'invoice.review', 'settings.manage', 'plan.view', 'plan.release', 'detention.approve'],
     };
     const VENDOR_CMDS = ['vendorAssign', 'vendorDepart', 'vendorCheckpoint', 'vendorUploadPod', 'vendorInvoice'];
 
@@ -87,6 +118,15 @@ function build(k, outward) {
     }
 
     // ------------------------------------------------------------------------------------------------ handlers
+    /** The PO behind a trip: indent.poRef -> saved plan PO (number, items), read through deps.plans. */
+    async function poOf(db, s, deps) {
+        const ind = (db.indents || []).find((i) => i.id === s.indentId);
+        if (!ind || !ind.poRef) fail('This trip does not belong to an indent raised for a PO.', 409);
+        if (!deps.plans || typeof deps.plans.getPo !== 'function') fail('Saved plans are not available here.', 503);
+        const po = await deps.plans.getPo(ind.poRef.planId, ind.poRef.poKey);
+        if (!po || po.status !== 'Created' || !po.poNumber) fail('The PO is not created in SAP yet.', 409);
+        return { ind, po };
+    }
     const handlers = {
         saveSettings(db, c, u) {
             ensure(db); staffOnly(u, 'settings.manage', 'change settings');
@@ -99,27 +139,367 @@ function build(k, outward) {
             return { settings: next };
         },
 
-        /** Pull lanes (route, vendor, rate, distance, transit time) from SAP. Lanes whose locations are not in the app's master are reported, not guessed. */
+        /** Pull lanes from SAP: freight condition ZB00 (one row per route x transporter x mode). SAP route end points that are not yet locations are
+            added as locations (coordinates to be filled in Settings); truck codes become vehicle types (capacity from the code, volume unset).
+            Rows without both end points or with an unknown transporter are reported, not guessed. Vendor rows entered by hand are kept. */
         async syncLanes(db, c, u, now, deps) {
             ensure(db); need(u, 'lane.manage', 'sync lanes');
             const rows = await deps.sap.lanes();
             if (rows && rows.simulated) fail('SAP is not connected, so there is nothing to sync.', 503);
-            const by = new Map(), skipped = [];
+            // a gateway still on the old LaneSet model drops condition record, unit and mode: refuse rather than store per-KG rates as trip rates
+            if (rows.length && rows.every((r) => !r.condRecord)) fail('The SAP gateway still serves the old LaneSet model (no condition record, rate unit or mode). Ask Basis to clear the gateway metadata cache for ZTMS_SRV, then sync again.', 503);
+            const ALIAS = { BANGALORE: 'BENGALURU', CALCUTTA: 'KOLKATA', BOMBAY: 'MUMBAI', MADRAS: 'CHENNAI', TRICHUR: 'THRISSUR', PONDICHERR: 'PUDUCHERRY', GURGAON: 'GURUGRAM' };
+            const title = (x) => x.toLowerCase().replace(/\b[a-z]/g, (m) => m.toUpperCase());
+            let locsAdded = 0, vtAdded = 0, carriersAdded = 0;
+            const locFor = (code) => {
+                const k = String(code || '').trim().toUpperCase();
+                if (!k) return null;
+                const city = ALIAS[k] || k;
+                const hit = db.locs.find((l) => l.id.toUpperCase() === k || String(l.sapPoint || '').toUpperCase() === k || String(l.city).toUpperCase() === city);
+                if (hit) return hit.id;
+                const id = k.replace(/[^A-Z0-9]+/g, '-').slice(0, 20);
+                if (!db.locs.some((l) => l.id === id)) { db.locs.push({ id, city: title(k), state: '', zone: '', lat: 0, lon: 0, pincode: '', sapPoint: k, source: 'sap' }); locsAdded++; }
+                return id;
+            };
+            const isTruck = (v) => !!v && !/^(RTP|ABSL)/.test(v);
+            const capKg = (v) => { const m = /(\d+(?:\.\d+)?)\s*(?:MT|T)\b/.exec(v.replace(/-/g, ' ')); return m ? Math.round(Number(m[1]) * 1000) : 0; };
+            const PREF = { A973: 0, A964: 1, A972: 2 };
+            const by = new Map(), skipped = [], texts = { vehicles: {}, shipping: {} };
+            const carByCode = new Map(db.carriers.map((x) => [x.code, x]));
             for (const r of rows) {
-                const car = db.carriers.find((x) => x.code === r.vendor);
-                if (!db.locs.some((l) => l.id === r.fromLoc) || !db.locs.some((l) => l.id === r.toLoc) || !car) { skipped.push(`${r.fromLoc || '?'}-${r.toLoc || '?'} (${r.vendor || 'no vendor'})`); continue; }
-                const key = `${r.fromLoc}|${r.toLoc}`;
-                const e = by.get(key) || { fromLocId: r.fromLoc, toLocId: r.toLoc, distanceKm: r.distanceKm, transitH: r.transitH, vendors: [] };
-                if (!(r.rate > 0)) { skipped.push(`${key} (${r.vendor}: no rate)`); continue; }
-                e.vendors.push({ carrierId: car.id, priority: r.priority || e.vendors.length + 1, rate: r.rate });
+                let car = carByCode.get(r.vendor);
+                // a service agent with a freight rate but outside account group ZTRP (so not in Sync masters) is added from the rate row
+                if (!car && r.vendor && r.vendorName) {
+                    car = { id: `C${String(db.carriers.length + 1).padStart(3, '0')}`, name: r.vendorName, code: r.vendor, type: 'Broker', shortName: r.vendorName.split(' ')[0].toUpperCase(), paymentTerms: 'Net 30', weightage: 0, blocked: false, rating: 4, fleet: 0, lanes: [], rejectionPct: 0, fulfilledPct: 100, source: 'sap-lane' };
+                    db.carriers.push(car); carByCode.set(r.vendor, car); carriersAdded++;
+                }
+                if (!car) { skipped.push(`${r.route || '?'} (${r.vendor || 'no vendor'}: transporter not in SAP vendor master)`); continue; }
+                if (!(r.rate > 0)) { skipped.push(`${r.route || '?'} (${r.vendor}: no rate)`); continue; }
+                const from = locFor(r.fromLoc), to = locFor(r.toLoc);
+                if (!from || !to) { skipped.push(`${r.route || '?'} ${r.routeText || ''} (route has no start/end point in SAP)`.replace(/\s+/g, ' ')); continue; }
+                if (from === to) { skipped.push(`${r.route} ${r.routeText || ''} (local route: start and end are the same point)`.replace(/\s+/g, ' ')); continue; }
+                const vehicleType = isTruck(r.sapVehicle) ? r.sapVehicle : '';
+                if (vehicleType && !db.vehicleTypes.some((v) => v.code === vehicleType) && capKg(vehicleType) > 0) {
+                    db.vehicleTypes.push({ code: vehicleType, name: r.vehicleText || vehicleType, maxWeightKg: capKg(vehicleType), maxVolumeM3: 0, source: 'sap' }); vtAdded++;
+                }
+                const key = `${from}|${to}`;
+                const e = by.get(key) || { fromLocId: from, toLocId: to, distanceKm: r.distanceKm, transitH: r.transitH, sapRoutes: [], rows: new Map() };
+                if (r.route && !e.sapRoutes.includes(r.route)) e.sapRoutes.push(r.route);
+                if (!e.distanceKm && r.distanceKm) e.distanceKm = r.distanceKm;
+                if (!e.transitH && r.transitH) e.transitH = r.transitH;
+                // kept small: the whole document travels to every browser; texts go once into db.sapTexts
+                if (r.sapVehicle && r.vehicleText) texts.vehicles[r.sapVehicle] = r.vehicleText;
+                if (r.shippingType && r.shippingText) texts.shipping[r.shippingType] = r.shippingText;
+                const v = { carrierId: car.id, priority: 0, rate: r.rate, ...(r.currency !== 'INR' ? { currency: r.currency } : {}), per: r.perUnit, ...(r.perQty !== 1 ? { perQty: r.perQty } : {}), ...(vehicleType ? { vehicleType } : {}), sapVehicle: r.sapVehicle,
+                    rateBasis: r.rateBasis, shippingType: r.shippingType, sdabw: r.sdabw, shtyp: r.shtyp, route: r.route, condTable: r.condTable, condRecord: r.condRecord, source: 'sap' };
+                // one rate per transporter and mode; A973 (route + mode) wins over A964 (also needs transit days) and A972 (no shipping type)
+                const mk = [car.id, r.sapVehicle, r.rateBasis, r.shippingType, r.sdabw, r.shtyp].join('|');
+                const cur = e.rows.get(mk);
+                if (!cur || (PREF[v.condTable] ?? 9) < (PREF[cur.condTable] ?? 9) || ((PREF[v.condTable] ?? 9) === (PREF[cur.condTable] ?? 9) && v.rate < cur.rate)) e.rows.set(mk, v);
                 by.set(key, e);
             }
+            db.sapTexts = { vehicles: { ...((db.sapTexts || {}).vehicles || {}), ...texts.vehicles }, shipping: { ...((db.sapTexts || {}).shipping || {}), ...texts.shipping } };
+            let rates = 0;
             for (const e of by.values()) {
                 const lid = `LN-${e.fromLocId}-${e.toLocId}`, i = db.lanes.findIndex((l) => l.id === lid);
-                const row = { id: lid, ...e };
+                const manual = i >= 0 ? (db.lanes[i].vendors || []).filter((v) => v.source !== 'sap') : [];
+                const sapRows = [...e.rows.values()].sort((a, b) => [a.sapVehicle, a.rateBasis, a.shippingType, a.sdabw].join('|').localeCompare([b.sapVehicle, b.rateBasis, b.shippingType, b.sdabw].join('|')) || a.rate - b.rate);
+                let grp = '', n = 0;
+                for (const v of sapRows) { const g = [v.sapVehicle, v.rateBasis, v.shippingType, v.sdabw].join('|'); n = g === grp ? n + 1 : 1; grp = g; v.priority = n; }
+                rates += sapRows.length;
+                const row = { id: lid, fromLocId: e.fromLocId, toLocId: e.toLocId, distanceKm: e.distanceKm, transitH: e.transitH, sapRoutes: e.sapRoutes, vendors: [...manual, ...sapRows], syncedAt: iso(now) };
                 if (i >= 0) db.lanes[i] = row; else db.lanes.push(row);
             }
-            return { lanes: by.size, skipped };
+            // E-mail of the transporters on the lanes from the A964 freight-condition CDS (vendor master default address). Vendors outside account group ZTRP never come through
+            // syncMasters, so their mail address would stay empty. SAP wins over a typed address, an existing address is never blanked, a failure here never fails the sync.
+            let emailsFromSap = 0, emailWarning = '';
+            try {
+                const onLanes = new Set(rows.map((r) => r.vendor).filter(Boolean));
+                const mail = new Map();
+                if (typeof deps.sap.freightConditions === 'function') {
+                    for (let skip = 0; skip < 50000; skip += 5000) {
+                        const page = await deps.sap.freightConditions({ condType: 'ZB00', top: 5000, skip });
+                        if (!page || page.simulated) break;
+                        for (const f of page.rows) if (f.vendor && onLanes.has(f.vendor) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(f.vendorEmail || '').trim()) && !mail.has(f.vendor)) mail.set(f.vendor, String(f.vendorEmail).trim().toLowerCase());
+                        if (page.rows.length < 5000) break;
+                    }
+                }
+                for (const [code, m] of mail) { const car = carByCode.get(code); if (car && car.email !== m) { car.email = m; car.emailSource = 'sap'; emailsFromSap++; } }
+            } catch (e) { emailWarning = `E-mail addresses were not read from SAP: ${e.message}`; }
+            return { emailsFromSap, ...(emailWarning ? { emailWarning } : {}), lanes: by.size, rates, locationsAdded: locsAdded, vehicleTypesAdded: vtAdded, carriersAdded, skippedCount: skipped.length, skipped: [...new Set(skipped)].slice(0, 50) };
+        },
+
+        /* ---------------- Billing invoices on the trip vehicle (replaces Instavans / ZSMART_VEH) ----------------
+           Parallel run: SAP keeps them in ZTMS_TRIP_VEH / ZTMS_TRIP_INV only; the Instavans tables are written by SAP only after the cutover
+           switch (TVARVC ZTMS_INSTA_WRITE). The SAP key is TT-<sin> so it can never clash with an Instavans SIN. No mail is sent. */
+
+        /** Billing documents of the linked deliveries (not saved): what the depot would put on the vehicle. */
+        async findTripInvoices(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin);
+            if (isVendor(u)) fail('Invoices are put on the vehicle by the depot.', 403);
+            const dl = (s.deliveries || []).map((d) => d.no);
+            if (!dl.length) fail('Link the deliveries first, or enter the billing numbers.', 409);
+            const r = await deps.sap.tripInvoices({ deliveries: dl });
+            if (r.simulated) fail('SAP is not connected, so billing documents cannot be looked up.', 503);
+            return { rows: r.rows };
+        },
+
+        /** Put the vehicle's complete invoice list on the trip and write it to SAP. The list replaces the previous one (removed ones are flagged in SAP). */
+        async setTripInvoices(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin);
+            if (isVendor(u)) fail('Invoices are put on the vehicle by the depot.', 403);
+            if (s.status === 'Cancelled') fail('This trip is cancelled.', 409);
+            if (!s.vehicleNo || s.vehicleNo === '—') fail('Assign the vehicle first.', 409);
+            const nos = [...new Set((Array.isArray(c.invoices) ? c.invoices : []).map((x) => str(x, 12).replace(/^0+/, '')))].filter(Boolean);
+            if (nos.length > 50 || nos.some((x) => !/^\d{6,10}$/.test(x))) fail('Enter up to 50 billing document numbers (digits only).');
+            for (const o of db.shipments) if (o.sin !== s.sin && o.status !== 'Cancelled') for (const i of o.invoices || []) if (nos.includes(i.no)) fail(`Billing document ${i.no} is already on trip ${o.sin} (${o.vehicleNo}).`, 409);
+            const plant = str(c.plant, 4).toUpperCase() || (s.invoices && s.invoices[0] && s.invoices[0].plant) || ((s.deliveries || []).find((d) => d.plant) || {}).plant || '';
+            let rows = [];
+            if (nos.length) {
+                const r = await deps.sap.tripInvoices({ billing: nos, plant });
+                if (r.simulated) fail('SAP is not connected, so billing documents cannot be checked.', 503);
+                const noEwb = [];
+                for (const no of nos) {
+                    const x = r.rows.find((y) => y.no.replace(/^0+/, '') === no) || fail(`Billing document ${no} was not found in SAP.`, 404);
+                    if (x.message) fail(x.message, 409);
+                    if (x.ttSin && x.ttSin !== sapSinOf(s)) fail(`Billing document ${no} is already on Trip Trail vehicle ${x.ttVehicle} (${x.ttSin}).`, 409);
+                    const pr = ewbProblem(x, now); if (pr) noEwb.push(`${no} ${pr}`);
+                    rows.push({ no, plant: x.plant, date: x.date, customer: x.customerName || x.customer, cases: x.cases, value: x.value, currency: x.currency, grossKg: x.grossKg, netKg: x.netKg, ...ewbFields(x),
+                        ...(x.instaSin ? { instavans: { sin: x.instaSin, vehicle: x.instaVehicle } } : {}) });
+                }
+                // the e-way bill number is mandatory: the invoice goes on the vehicle (and against its order) only with an active, unexpired e-way bill from ZEWAY_BILL_LOG
+                if (noEwb.length) fail(`The e-way bill is mandatory. ${noEwb.join('; ')}.`, 409);
+            }
+            const before = (s.invoices || []).map((i) => i.no);
+            s.invoices = rows;
+            s.invoicePlant = rows[0] ? rows[0].plant : plant;
+            syncTripEway(s);
+            log(s, now, u.name, `Invoices on vehicle: ${nos.length ? rows.map((i) => `${i.no} (E-way ${i.ewbNo})`).join(', ') : 'none'}${before.length ? ` (was ${before.join(', ')})` : ''}`);
+            const sap = await pushVehicle(s, deps, now);
+            return { count: rows.length, sap };
+        },
+
+        /** Re-read the e-way bills of the invoices on the vehicle from SAP (ZEWAY_BILL_LOG): picks up a bill generated later, a vehicle update, an extension or a cancellation. */
+        async refreshTripEway(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin);
+            if (isVendor(u)) fail('Only the depot or HO can do this.', 403);
+            const inv = s.invoices || [];
+            if (!inv.length) fail('There are no invoices on this vehicle.', 409);
+            const r = await deps.sap.tripInvoices({ billing: inv.map((i) => i.no), plant: s.invoicePlant || inv[0].plant || '' });
+            if (r.simulated) fail('SAP is not connected, so the e-way bills cannot be read.', 503);
+            const problems = [];
+            for (const i of inv) {
+                const x = r.rows.find((y) => y.no.replace(/^0+/, '') === i.no); if (x) Object.assign(i, ewbFields(x));
+                const pr = ewbProblem(i, now); if (pr) problems.push({ no: i.no, problem: pr });
+            }
+            syncTripEway(s);
+            log(s, now, u.name, `E-way bills refreshed from SAP${problems.length ? `: ${problems.map((p) => `${p.no} ${p.problem}`).join('; ')}` : ''}`);
+            return { count: inv.length, problems };
+        },
+
+        /* ---------------- PO process in SAP, step by step (OBD -> shipment -> invoice), linked to the trip ----------------
+           The trip belongs to an indent raised for an STO PO (indent.poRef). Each step runs SAP's own BAPI through ZCL_TMS_PROC; "test" runs it and rolls it back (nothing is kept).
+           Shipment costing and the SES are made by SAP's existing enhancements; refreshPoStatus only reads them back. */
+
+        /** Create the outbound delivery (OBD) of this trip from the PO. The PO quantity is shared between the trips of the indent: the last trip without an OBD takes what is left,
+            the others an equal part (whole pieces); c.items [{ item, qty }] overrides. */
+        async createObd(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'create the delivery');
+            const { po } = await poOf(db, s, deps);
+            if (s.status !== 'Assigned') fail('The OBD is created once the transporter has allocated the truck (trip status Assigned), before departure.', 409);
+            if (s.obd && !c.test) fail(`OBD ${s.obd.number} already exists for this trip.`, 409);
+            const sibs = db.shipments.filter((x) => x.indentId === s.indentId && x.status !== 'Cancelled').sort((a, b) => String(a.sin).localeCompare(String(b.sin)));
+            const pending = sibs.filter((x) => !x.obd), pos = pending.findIndex((x) => x.sin === s.sin), last = pos === pending.length - 1 || pending.length <= 1;
+            const items = po.items.map((it, k) => {
+                const no = String((k + 1) * 10), used = sibs.filter((x) => x.obd && x.sin !== s.sin).reduce((a, x) => a + (((x.obd.items || []).find((i) => i.item === no) || {}).qty || 0), 0), left = Math.max(0, it.qty - used);
+                const given = Array.isArray(c.items) ? c.items.find((i) => String(i.item) === no || String(i.item) === String(k + 1)) : null;
+                const qty = given ? Math.round(Number(given.qty)) : last ? left : Math.floor(left / Math.max(1, pending.length));
+                if (given && (!Number.isFinite(qty) || qty < 0 || qty > left)) fail(`Item ${no}: quantity must be between 0 and ${left} (what is left of the PO).`);
+                return { item: no, matnr: it.matnr, desc: it.desc, qty, left };
+            }).filter((i) => i.qty > 0);
+            if (!items.length) fail('Nothing is left of the PO to put on this truck.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'OBD', ref: s.sin, params: { po: po.poNumber, items: items.map((i) => ({ item: i.item, qty: i.qty })) }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message, items };
+            const no = String((r.result && r.result.delivery) || '').trim();
+            if (!no) fail('SAP did not return a delivery number.', 502);
+            s.obd = { number: no, items: items.map((i) => ({ item: i.item, matnr: i.matnr, qty: i.qty })), shipPoint: (r.result && r.result.shipPoint) || '', at: iso(now), by: u.name };
+            log(s, now, u.name, `OBD ${no} created from PO ${po.poNumber} (${items.length} item(s), ${items.reduce((a, i) => a + i.qty, 0)} pcs)`);
+            // link the delivery to the trip like "Link deliveries" does, so loading check, invoices and tracking work from it
+            let linked = false;
+            try {
+                const d = await deps.sap.deliveries([no]);
+                if (!d.simulated && d.rows && d.rows[0]) { s.deliveries = [{ ...d.rows[0], source: 'sap' }]; s.loading = undefined; linked = true; }
+            } catch { /* the OBD exists; the depot can link it by hand */ }
+            return { delivery: no, items, message: r.message, linked };
+        },
+
+        /** Create the SAP shipment (VT01N) for this trip's OBD: type ZSD1, route of the delivery, the transporter and the vehicle. */
+        async createSapShipment(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'create the shipment');
+            await poOf(db, s, deps);
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('Create the OBD first (or assign the OBD(s) of this truck).', 409);
+            if ((s.sapShipment || s.eccShipmentNo) && !c.test) fail(`Shipment ${(s.sapShipment && s.sapShipment.number) || s.eccShipmentNo} already exists for this trip.`, 409);
+            const car = db.carriers.find((x) => x.id === s.carrierId) || fail('The transporter of this trip is unknown.', 409);
+            if (!s.vehicleNo || s.vehicleNo === '—') fail('Assign the vehicle first.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'SHIPMENT', ref: s.sin, params: { deliveries: dels, carrier: car.code, vehicle: s.vehicleNo, ext1: `TT-${s.sin}` }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            const no = String((r.result && r.result.shipment) || '').trim();
+            if (!no) fail('SAP did not return a shipment number.', 502);
+            s.sapShipment = { number: no, route: (r.result && r.result.route) || '', deliveries: dels, at: iso(now), by: u.name }; s.eccShipmentNo = s.eccShipmentNo || no;
+            log(s, now, u.name, `SAP shipment ${no} created for ${dels.length > 1 ? `OBDs ${dels.join(', ')}` : `OBD ${dels[0]}`}`);
+            return { shipment: no, message: r.message };
+        },
+
+        /** Post the goods issue (PGI) of every OBD on this truck, from Trip Trail (WS_DELIVERY_UPDATE in SAP). test = SAP checks it and rolls it back. A delivery that is already issued counts as done.
+            If the first deliveries are posted and a later one is refused, the posted ones are kept on the trip and the refusal is returned as `error` (SAP cannot undo a posted issue from here). */
+        async postPgi(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'post the goods issue');
+            await poOf(db, s, deps);
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('Create the OBD first (or assign the OBD(s) of this truck).', 409);
+            if (s.departedAt || ['In Transit', 'At Delivery', 'Completed', 'Cancelled'].includes(s.status)) fail('The truck has already left: goods issue is posted before departure.', 409);
+            const done = [], msgs = []; let error = '';
+            for (const d of dels) {
+                if (!c.test && s.pgi && (s.pgi.deliveries || []).some((x) => x.delivery === d)) { done.push((s.pgi.deliveries || []).find((x) => x.delivery === d)); continue; }
+                let r;
+                try { r = await deps.sap.poStep({ step: 'PGI', ref: `${s.sin}-${d}`.slice(0, 30), params: { delivery: d }, test: !!c.test }); }
+                catch (e) { error = `Delivery ${d}: ${e.message}`; break; }
+                msgs.push(r.message);
+                if (!c.test) done.push({ delivery: d, date: String((r.result && r.result.goodsIssueDate) || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'), existing: !!(r.result && r.result.existing) });
+            }
+            if (c.test) { if (error) fail(error, 409); return { test: true, message: msgs.join(' | ') }; }
+            if (!done.length) fail(error || 'The goods issue was not posted.', 409);
+            s.pgi = { deliveries: done, complete: done.length === dels.length, at: iso(now), by: u.name };
+            log(s, now, u.name, `Goods issue posted for ${done.map((x) => x.delivery).join(', ')}${error ? `; refused: ${error}` : ''}`);
+            if (s.pgi.complete) notify(db, now, 'info', `Goods issued for trip ${s.sin} (${s.vehicleNo}): ${dels.join(', ')}`);
+            // read the SAP side back so the dashboard shows "Loaded (PGI)" at once (best effort)
+            try { const { po } = await poOf(db, s, deps); const rr = await deps.sap.poStep({ step: 'STATUS', ref: s.sin, params: { po: po.poNumber, delivery: dels[0], shipment: (s.sapShipment && s.sapShipment.number) || s.eccShipmentNo || '' } }); s.sapStatus = { ...(rr.result || {}), at: iso(now) }; } catch { /* the status button reads it again */ }
+            return { pgi: s.pgi, ...(error ? { error } : {}), message: msgs.join(' | ') };
+        },
+
+        /** Create the invoice (billing document) from the OBD. The e-way bill follows in ZEWAY_BILL_LOG; the invoice goes on the vehicle (with its e-way bill) afterwards. */
+        async createBilling(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'create the invoice');
+            await poOf(db, s, deps);
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('Create the OBD first (or assign the OBD(s) of this truck).', 409);
+            if (s.billing && !c.test) fail(`Billing document ${s.billing.number} already exists for this trip.`, 409);
+            const made = [], msgs = [];
+            for (const d of dels) {       // one invoice per delivery
+                let r; try { r = await deps.sap.poStep({ step: 'BILLING', ref: `${s.sin}-${d}`.slice(0, 30), params: { delivery: d }, test: !!c.test }); } catch (e) { fail(`Delivery ${d}: ${e.message}`, 409); }
+                msgs.push(r.message);
+                if (!c.test) { const no = String((r.result && r.result.billing) || '').trim(); if (!no) fail(`SAP did not return a billing document for delivery ${d}.`, 502); made.push({ no, type: (r.result && r.result.billingType) || '', existing: !!(r.result && r.result.existing) }); }
+            }
+            if (c.test) return { test: true, message: msgs.join(' | ') };
+            s.billing = { number: made[0].no, numbers: made.map((m) => m.no), type: made[0].type, existing: made.every((m) => m.existing), at: iso(now), by: u.name };
+            log(s, now, u.name, `Billing document(s) ${made.map((m) => m.no).join(', ')} ${s.billing.existing ? 'found' : 'created'} for OBD(s) ${dels.join(', ')}`);
+            return { billing: made.map((m) => m.no).join(', '), message: msgs.join(' | ') };
+        },
+
+        /** Open OBDs of this truck's dispatch plant (not on a shipment, goods not issued) that can still be put on it, including earlier ones. */
+        async findOpenObd(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'look at open deliveries');
+            const { po } = await poOf(db, s, deps);
+            let r; try { r = await deps.sap.poStep({ step: 'OPENOBD', ref: s.sin, params: { plant: po.from, days: Math.min(60, Math.max(1, Number(c.days) || 30)) } }); } catch (e) { fail(e.message, 409); }
+            const taken = new Map(); for (const o of db.shipments) if (o.sin !== s.sin && !['Completed', 'Cancelled'].includes(o.status)) for (const d of o.deliveries || []) taken.set(String(d.no).replace(/^0+/, ''), o.sin);
+            const mine = new Set((s.deliveries || []).map((d) => String(d.no).replace(/^0+/, '')));
+            const rows = ((r.result && r.result.deliveries) || []).map((d) => ({ ...d, delivery: String(d.delivery).replace(/^0+/, ''), onTrip: taken.get(String(d.delivery).replace(/^0+/, '')) || '', mine: mine.has(String(d.delivery).replace(/^0+/, '')) }));
+            return { plant: po.from, rows };
+        },
+
+        /** What goes on this truck, line by line from its deliveries (SAP): material, batch, quantity, cases and weight. Kept on the trip for the loading sheet. */
+        async loadList(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'read the loading list');
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('Put an OBD on this truck first.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'LOADLIST', ref: s.sin, params: { deliveries: dels } }); } catch (e) { fail(e.message, 409); }
+            const lines = ((r.result && r.result.lines) || []).map((l) => ({ delivery: String(l.delivery).replace(/^0+/, ''), item: String(l.item), matnr: String(l.matnr), desc: String(l.desc || ''), batch: String(l.batch || ''), qty: Number(l.qty) || 0, uom: String(l.uom || ''), cases: Math.round((Number(l.cases) || 0) * 100) / 100, kg: Math.round((Number(l.kg) || 0) * 10) / 10 }));
+            s.loadList = { lines, at: iso(now), by: u.name };
+            return { lines, totals: { qty: lines.reduce((a, l) => a + l.qty, 0), cases: Math.round(lines.reduce((a, l) => a + l.cases, 0) * 100) / 100, kg: Math.round(lines.reduce((a, l) => a + l.kg, 0) * 10) / 10 } };
+        },
+
+        /** The Load Optimizer result for this truck (kept for the loading sheet the labourers use). */
+        saveLoadPlan(db, c, u, now) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'save the load plan');
+            const p = c.plan || {}, n = (v, max = 1e7) => { const x = Number(v); return Number.isFinite(x) ? Math.min(max, Math.max(0, x)) : 0; };
+            s.loadPlan = { truck: { lengthCm: n(p.truck && p.truck.lengthCm), widthCm: n(p.truck && p.truck.widthCm), heightCm: n(p.truck && p.truck.heightCm), maxWeightKg: n(p.truck && p.truck.maxWeightKg) },
+                utilizationPct: n(p.utilizationPct, 100), weightKg: n(p.weightKg), weightPct: n(p.weightPct, 1000), cartonsPlaced: n(p.cartonsPlaced), cartonsRequested: n(p.cartonsRequested), status: str(p.status, 20),
+                frontSharePct: n(p.frontSharePct, 100), rearSharePct: n(p.rearSharePct, 100),
+                byType: (Array.isArray(p.byType) ? p.byType : []).slice(0, 60).map((t) => ({ name: str(t.name, 80), requested: n(t.requested), placed: n(t.placed), weightKg: n(t.weightKg), reason: str(t.reason, 12) })), savedAt: iso(now), by: u.name };
+            log(s, now, u.name, `Load plan saved (${s.loadPlan.cartonsPlaced}/${s.loadPlan.cartonsRequested} cartons, ${Math.round(s.loadPlan.utilizationPct)}% volume)`);
+            return { loadPlan: s.loadPlan };
+        },
+
+        /** Read the SAP side of this trip's PO: goods receipt, delivery, shipment, invoice, shipment cost and SES. Also picks up documents the depot made in SAP itself. */
+        async refreshPoStatus(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin);
+            if (isVendor(u)) fail('Only the depot or HO can do this.', 403);
+            const { po } = await poOf(db, s, deps);
+            const delivery = (s.obd && s.obd.number) || ((s.deliveries || [])[0] || {}).no || '', shipment = (s.sapShipment && s.sapShipment.number) || s.eccShipmentNo || '';
+            let r; try { r = await deps.sap.poStep({ step: 'STATUS', ref: s.sin, params: { po: po.poNumber, delivery, shipment } }); } catch (e) { fail(e.message, 409); }
+            const x = r.result || {};
+            s.sapStatus = { ...x, at: iso(now) };
+            if (x.billing && x.billing.no && !s.billing) s.billing = { number: x.billing.no, type: x.billing.type || '', existing: true, at: iso(now), by: 'SAP' };
+            if (x.shipment && x.shipment.no && !s.sapShipment && !s.eccShipmentNo) { s.sapShipment = { number: x.shipment.no, route: x.shipment.route || '', at: iso(now), by: 'SAP' }; s.eccShipmentNo = x.shipment.no; }
+            return { status: s.sapStatus };
+        },
+
+        /* ---------------- Detention at the dispatch point ----------------
+           A trip of a released plan that has not left by the cutoff (21:00 IST) is flagged on the watch list (watchSweep). The depot then asks HO to keep the truck (detention); HO approves or rejects. */
+        requestDetention(db, c, u, now) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'request detention');
+            if (s.departedAt || ['In Transit', 'At Delivery', 'Completed', 'Cancelled'].includes(s.status)) fail('Detention applies to a truck that has not left the dispatch point.', 409);
+            if (s.detention && s.detention.status === 'Requested') fail('A detention request is already waiting for HO.', 409);
+            const reason = str(c.reason, 300); if (reason.length < 5) fail('Give the reason for keeping the truck (at least 5 characters).');
+            const until = c.until ? cleanDate(c.until, 'Expected departure', now, { future: true }) : 0;
+            s.detention = { status: 'Requested', reason, requestedAt: iso(now), by: u.name, ...(until ? { until: iso(until) } : {}) };
+            log(s, now, u.name, `Detention requested: ${reason}${until ? ` (expected departure ${iso(until)})` : ''}`);
+            notify(db, now, 'warn', `Detention approval needed: trip ${s.sin} (${s.vehicleNo}) at the dispatch point. ${reason}`);
+            return { detention: s.detention };
+        },
+        decideDetention(db, c, u, now) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'detention.approve', 'decide on detention');
+            if (!s.detention || s.detention.status !== 'Requested') fail('No detention request is waiting.', 409);
+            const approve = c.approve !== false, remark = str(c.remark, 300);
+            if (!approve && remark.length < 3) fail('Give a remark when rejecting.');
+            Object.assign(s.detention, { status: approve ? 'Approved' : 'Rejected', decidedAt: iso(now), decidedBy: u.name, remark });
+            log(s, now, u.name, `Detention ${s.detention.status.toLowerCase()}${remark ? `: ${remark}` : ''}`);
+            notify(db, now, approve ? 'info' : 'crit', `Detention ${s.detention.status.toLowerCase()} for trip ${s.sin} (${s.vehicleNo})${approve ? '' : `: ${remark}. Dispatch the truck.`}`);
+            return { detention: s.detention };
+        },
+
+        /** Re-send the trip vehicle to SAP (after SAP was unreachable). */
+        async syncTripVehicle(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin);
+            if (isVendor(u)) fail('Only the depot or HO can do this.', 403);
+            if (!s.invoices || (!s.invoices.length && !s.sapVehicle)) fail('There are no invoices on this vehicle.', 409);
+            const sap = await pushVehicle(s, deps, now);
+            if (!sap.ok) fail(`SAP did not take it: ${sap.message}`, 502);
+            return { sap };
+        },
+
+        /** Parallel run report: each billing document on a Trip Trail or Instavans vehicle, side by side (read only). */
+        async parallelCheck(db, c, u, now, deps) {
+            ensure(db);
+            if (isVendor(u) || !(can(u, 'report.view') || can(u, 'indent.create'))) fail('You cannot view this report.', 403);
+            const r = await deps.sap.parallelCheck({ plant: str(c.plant, 4).toUpperCase(), days: Math.min(366, Math.max(1, Number(c.days) || 30)) });
+            if (r.simulated) fail('SAP is not connected.', 503);
+            return { rows: r.rows };
         },
 
         async linkDeliveries(db, c, u, now, deps) {
@@ -178,7 +558,7 @@ function build(k, outward) {
             if (!['Assigned', 'Towards Pickup', 'At Pickup'].includes(s.status)) fail('The loading check applies before departure, once a vehicle is assigned.', 409);
             const vt = db.vehicleTypes.find((v) => v.code === s.vehicleType) || fail(`Vehicle type ${s.vehicleType} has no capacity set; add it under Settings.`, 409);
             const w = s.deliveries.reduce((a, d) => a + d.weightKg, 0), v = s.deliveries.reduce((a, d) => a + d.volumeM3, 0);
-            const wPct = (w / vt.maxWeightKg) * 100, vPct = (v / vt.maxVolumeM3) * 100, eff = Math.max(wPct, vPct);
+            const wPct = (w / vt.maxWeightKg) * 100, vPct = vt.maxVolumeM3 > 0 ? (v / vt.maxVolumeM3) * 100 : 0, eff = Math.max(wPct, vPct); // volume not set (SAP vehicle types): weight only
             const min = db.settings.capacityMinPct, reason = str(c.reason, 300);
             let approval = 'NotNeeded', approvedBy;
             if (eff > 100) {
@@ -233,6 +613,13 @@ function build(k, outward) {
             if (s.status !== 'Assigned') fail('Only a trip with an assigned vehicle can depart.', 409);
             if (!s.loading) fail('Do the loading check before departure.', 409);
             if (!['NotNeeded', 'Approved'].includes(s.loading.approval)) fail(`The loading check is ${s.loading.approval.toLowerCase()}; departure is blocked.`, 409);
+            // an indent trip leaves only with its invoice(s) on the vehicle, each with an active e-way bill (TMS_EWAY_AT_DEPARTURE=off lifts this)
+            if (s.indentId && process.env.TMS_EWAY_AT_DEPARTURE !== 'off') {
+                const invs = s.invoices || [];
+                if (!invs.length) fail('Put the billing invoice(s) on this vehicle first. The e-way bill number is mandatory before departure.', 409);
+                const bad = invs.map((i) => ({ no: i.no, p: ewbProblem(i, now) })).filter((x) => x.p);
+                if (bad.length) fail(`The e-way bill is mandatory before departure. ${bad.map((x) => `${x.no} ${x.p}`).join('; ')}.`, 409);
+            }
             const lr = str(c.lrNo, 20).toUpperCase();
             if (!/^[A-Z0-9][A-Z0-9\-/]{2,19}$/.test(lr)) fail('Enter a valid LR number (3-20 letters, digits, - or /).');
             if (db.shipments.some((x) => x.sin !== s.sin && x.carrierId === s.carrierId && x.status !== 'Cancelled' && String(x.lr).toUpperCase() === lr)) fail(`LR ${lr} is already used by this vendor.`, 409);
@@ -245,6 +632,8 @@ function build(k, outward) {
             addEvent(s, { at: iso(at), source: 'System', place: locOf(db, s.fromLocId).city, lat: locOf(db, s.fromLocId).lat, lon: locOf(db, s.fromLocId).lon, note: 'Departed' });
             updateEta(db, s, now);
             log(s, now, u.name, `Departed. LR ${lr}${seal ? `, seal ${seal}` : ''}`);
+            // vehicle left: mark the SAP trip vehicle as exited (best effort; a failure stays on the trip for retry)
+            if (s.invoices && s.invoices.length) await pushVehicle(s, deps, now);
             return { lr, trackToken: s.trackToken, etaAt: s.etaAt };
         },
 
@@ -320,8 +709,11 @@ function build(k, outward) {
             if (db.invoices.some((i) => i.carrierId === s.carrierId && i.invoiceNo === no && i.status !== 'Disapproved')) fail(`Invoice ${no} was already submitted by this vendor.`, 409);
             try { checkFile(c.file); } catch (e) { fail(e.message); }
             const extras = s.receipt && s.receipt.chargesApproval === 'Approved' ? s.receipt.unloadingCharge + s.receipt.detentionCharge : 0;
-            const basis = s.eccCost ? 'ECC shipment cost' : 'Agreed lane rate';
-            const expected = s.eccCost ? s.eccCost.net + (s.eccCost.tax || 0) : s.freight;
+            // per-KG lane rates (SAP ZB00) are priced on the delivered gross weight once deliveries are linked
+            const wKg = (s.deliveries || []).reduce((a, d) => a + (d.weightKg || 0), 0);
+            const perKg = !s.eccCost && s.freightRate && s.freightRate.per === 'KG' && wKg > 0;
+            const basis = s.eccCost ? 'ECC shipment cost' : perKg ? `Lane rate ${s.freightRate.rate}/KG x ${wKg} kg` : 'Agreed lane rate';
+            const expected = s.eccCost ? s.eccCost.net + (s.eccCost.tax || 0) : perKg ? Math.round(s.freightRate.rate * wKg * 100) / 100 : s.freight;
             const allowed = expected + extras;
             const variancePct = Math.round(((amount - allowed) / allowed) * 1000) / 10;
             const tol = db.settings.invoiceTolerancePct;
@@ -351,6 +743,21 @@ function build(k, outward) {
 
     // ------------------------------------------------------------------------------------------------ time-driven
     /** Called from the engine's sweep: refresh ETA for trips in transit, flag trips whose ECC shipment is still not linked. */
+    /** After the cutoff on the plan day: flag every trip of the released plan that has not left, once, and tell HO. dry = only count. */
+    function watchSweep(db, planId, now, { dry = false } = {}) {
+        ensure(db);
+        let n = 0;
+        const orders = new Set((db.indents || []).filter((i) => i.poRef && i.poRef.planId === planId && i.status !== 'Cancelled').flatMap((i) => (i.items || []).map((it) => it.orderId)).filter(Boolean));
+        for (const s of db.shipments) {
+            if (!orders.has(s.orderId) || s.watch || s.departedAt || ['In Transit', 'At Delivery', 'Completed', 'Cancelled'].includes(s.status)) continue;
+            n++; if (dry) continue;
+            s.watch = { at: iso(now), reason: 'Not dispatched by the cutoff' };
+            log(s, now, 'System', 'Not dispatched by the cutoff: on the HO watch list');
+            notify(db, now, 'crit', `Dispatch missed: trip ${s.sin} (${s.vehicleNo}) has not left the dispatch point after the cutoff. Detention needs HO approval.`);
+        }
+        return n;
+    }
+
     function sweepTrips(db, now) {
         ensure(db);
         let unlinked = 0;
@@ -393,6 +800,6 @@ function build(k, outward) {
         return { status: s.status === 'Completed' ? 'Delivered' : s.status === 'At Delivery' ? 'Arrived' : s.status, from: locOf(db, s.fromLocId).city, to: locOf(db, s.toLocId).city, vehicle: maskVeh(s.vehicleNo), etaAt: s.etaAt || null, plannedArrival: s.plannedArrival || null, delayed: !!s.delayFlag, lastPlace: last ? last.place : '', lastAt: last ? last.at : '', departedAt: s.departedAt || null, deliveredAt: s.status === 'Completed' ? s.arrivedAt : null };
     }
 
-    return { handlers, ROLE_PERMS, VENDOR_CMDS, sweepTrips, pollTracking, publicTrack, updateEta, maskVeh };
+    return { handlers, ROLE_PERMS, VENDOR_CMDS, sweepTrips, watchSweep, pollTracking, publicTrack, updateEta, maskVeh };
 }
 module.exports = { build, checkFile, MAX_FILE };

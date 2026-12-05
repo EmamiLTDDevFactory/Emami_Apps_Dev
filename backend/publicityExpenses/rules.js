@@ -1,5 +1,5 @@
 /*
-   Exclusion rules: take G/L accounts, cost centres, profit centres or cost-centre types out of the report.
+   Exclusion rules: take G/L accounts, cost centres, segments or cost-centre types out of the report.
 
    Rule { dimension, values[], pattern, fromFy, fromPeriod, toFy?, toPeriod?, reason, active }
    Dimensions: GL, COMPANY_CODE, PRODUCT_GROUP (summary level); COST_CENTER, PROFIT_CENTER, CC_TYPE, MAPPING_RULE (detail level).
@@ -20,7 +20,8 @@
 const DIMENSIONS = {
     GL: { label: 'G/L account', field: 'GLAccount', level: 'summary' },
     COST_CENTER: { label: 'Cost centre', field: 'CostCenter', level: 'detail' },
-    PROFIT_CENTER: { label: 'Profit centre', field: 'ProfitCenter', level: 'detail' },
+    // Key kept so saved rules stay valid; the field carries FAGLFLEXT-SEGMENT since AMDP Change F (2026-12-03).
+    PROFIT_CENTER: { label: 'Segment', field: 'ProfitCenter', level: 'detail' },
     CC_TYPE: { label: 'Cost-centre type (KOSAR)', field: 'CostCenterType', level: 'detail' },
     COMPANY_CODE: { label: 'Company code', field: 'CompanyCode', level: 'summary' },
     PRODUCT_GROUP: { label: 'Product group', field: 'ProductGroup', level: 'summary' },

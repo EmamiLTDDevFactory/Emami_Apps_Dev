@@ -110,6 +110,8 @@ CLASS ZCL_MM_MDM_WORKFLOW IMPLEMENTATION.
         IMPORTING ev_initiator_mail_id = ms_mail-initiator_mail et_mail_id = ms_mail-mail_ids ev_is_next_lvl = lv_nxt
                   et_message = lt_msg et_agent = lt_agent ).
     ELSE.
+      "a reviewer must not pass on a request that SAP would refuse to post at the last level
+      NEW zcl_mm_mdm_poster( )->check_postable( iv_transid = iv_transid iv_app_id = iv_app_id ).
       /inowits/cl_wf=>mat_complete(
         EXPORTING iv_workitem_id = lv_wid iv_workitem_text = iv_comment
         IMPORTING ev_initiator_mail_id = ms_mail-initiator_mail et_mail_id = ms_mail-mail_ids ev_is_next_lvl = lv_nxt
@@ -233,7 +235,27 @@ CLASS ZCL_MM_MDM_WORKFLOW IMPLEMENTATION.
                   ev_is_next_lvl = lv_nxt et_message = lt_msg et_agent = lt_agent ).
       check( lt_msg ).
       ms_mail-next_level = lv_nxt.
+      mo_req->set_status( iv_transid = iv_transid iv_app_id = iv_app_id iv_status = CONV #( zif_mm_mdm_types=>gc_status-requested ) ).
+      COMMIT WORK AND WAIT.
       RETURN.
+    ENDIF.
+
+    "0. A workflow of this request exists already (an earlier submit stopped half way): continue with its open initiator step
+    SELECT SINGLE top_wi_id FROM /inowits/m_trans WHERE transid = @iv_transid AND app_id = @iv_app_id INTO @DATA(lv_top_old).
+    IF lv_top_old IS NOT INITIAL.
+      SELECT SINGLE wi_id FROM swwwihead WHERE top_wi_id = @lv_top_old AND wi_stat = 'READY' AND wi_type = 'W' INTO @DATA(lv_old_item).
+      IF sy-subrc = 0.
+        lv_text = text_for( iv_transid ).
+        /inowits/cl_wf=>complete(
+          EXPORTING iv_workitem_id = lv_old_item iv_workitem_text = lv_text
+          IMPORTING ev_initiator_mail_id = ms_mail-initiator_mail et_mail_id = ms_mail-mail_ids ev_is_next_lvl = lv_nxt
+                    et_message = lt_msg et_agent = lt_agent ).
+        check( lt_msg ).
+        ms_mail-next_level = lv_nxt.
+        mo_req->set_status( iv_transid = iv_transid iv_app_id = iv_app_id iv_status = CONV #( zif_mm_mdm_types=>gc_status-requested ) ).
+        COMMIT WORK AND WAIT.
+        RETURN.
+      ENDIF.
     ENDIF.
 
     "1. Simulation: finds missing agents or definitions before anything is started
@@ -254,14 +276,30 @@ CLASS ZCL_MM_MDM_WORKFLOW IMPLEMENTATION.
     check( lt_msg ).
     CLEAR lt_msg.
 
-    "3. Complete the initiator step, which passes the request to the first reviewer
-    "   (to confirm in a debug run: the old SUBMIT completes the work item returned by the start)
+    "3. Complete the initiator step only when the workflow has one. /INOWITS/CL_WF=>MAT_START answers ev_is_next_lvl = 'X'
+    "   when the maintained levels of the request have no initiator level (type I): the work item of the first
+    "   reviewer (L1) then already exists and must wait for its own agent. Completing the returned work item in that case
+    "   would approve L1 as the technical user and send the request straight on to L2.
+    IF lv_nxt = 'X'.
+      ms_mail-next_level = lv_nxt.
+      mo_req->set_status( iv_transid = iv_transid iv_app_id = iv_app_id iv_status = CONV #( zif_mm_mdm_types=>gc_status-requested ) ).
+      COMMIT WORK AND WAIT.
+      RETURN.
+    ENDIF.
+    "   The start returns the id of the workflow itself: the step to complete is its open initiator work item.
+    SELECT SINGLE wi_id FROM swwwihead WHERE top_wi_id = @lv_wid AND wi_stat = 'READY' AND wi_type = 'W' INTO @DATA(lv_init_item).
+    IF sy-subrc <> 0.
+      lv_init_item = lv_wid.
+    ENDIF.
     /inowits/cl_wf=>complete(
-      EXPORTING iv_workitem_id = lv_wid iv_workitem_text = lv_text
+      EXPORTING iv_workitem_id = lv_init_item iv_workitem_text = lv_text
       IMPORTING ev_initiator_mail_id = ms_mail-initiator_mail et_mail_id = ms_mail-mail_ids ev_is_next_lvl = lv_nxt
                 et_message = lt_msg et_agent = lt_agent ).
     check( lt_msg ).
     ms_mail-next_level = lv_nxt.
+    "the request is submitted: status Requested (L0 initiated), the engine moves it on to In progress with the first level
+    mo_req->set_status( iv_transid = iv_transid iv_app_id = iv_app_id iv_status = CONV #( zif_mm_mdm_types=>gc_status-requested ) ).
+    COMMIT WORK AND WAIT.
   ENDMETHOD.
 
 
@@ -275,12 +313,12 @@ CLASS ZCL_MM_MDM_WORKFLOW IMPLEMENTATION.
     LOOP AT it_wf ASSIGNING FIELD-SYMBOL(<l>).
       DATA(ls) = VALUE zif_mm_mdm_types=>ty_msg( code = 'WF' severity = 'E' ).
       "type of the message: first matching component
-      LOOP AT VALUE string_table( ( `MSGTY` ) ( `MESSAGE_TYPE` ) ( `TYPE` ) ) INTO DATA(lv_tc).
+      LOOP AT VALUE string_table( ( `MSG_TYPE` ) ( `MSGTY` ) ( `MESSAGE_TYPE` ) ( `TYPE` ) ) INTO DATA(lv_tc).
         ASSIGN COMPONENT lv_tc OF STRUCTURE <l> TO FIELD-SYMBOL(<ty>).
         IF sy-subrc = 0. ls-severity = COND #( WHEN <ty> = 'E' OR <ty> = 'A' THEN 'E' WHEN <ty> = 'W' THEN 'W' ELSE 'I' ). EXIT. ENDIF.
       ENDLOOP.
       "text of the message: first matching component, else all character components joined
-      LOOP AT VALUE string_table( ( `MESSAGE` ) ( `TEXT` ) ( `MSGTXT` ) ) INTO DATA(lv_xc).
+      LOOP AT VALUE string_table( ( `LINE` ) ( `MESSAGE` ) ( `TEXT` ) ( `MSGTXT` ) ) INTO DATA(lv_xc).
         ASSIGN COMPONENT lv_xc OF STRUCTURE <l> TO FIELD-SYMBOL(<tx>).
         IF sy-subrc = 0. ls-message = <tx>. EXIT. ENDIF.
       ENDLOOP.

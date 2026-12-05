@@ -53,7 +53,7 @@ export default function NewScenarioDrawer({ open, busy, error, onClose, onCreate
           <ol className="flex flex-wrap items-center gap-1.5" aria-label="Rate source priority">
             {f.prio.map((p, i) => (
               <li key={p} draggable onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag !== null) move(drag, i); setDrag(null); }}
-                className={cx('flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-2xs font-bold ring-1 ring-line', SRC_META[p] ?? 'bg-sunken')}>
+                className={cx('flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-2xs font-semibold ring-1 ring-line', SRC_META[p] ?? 'bg-sunken')}>
                 <GripVertical size={12} className="cursor-grab opacity-60" aria-hidden />
                 <span>{i + 1}. {p}</span>
                 <button type="button" aria-label={`Move ${p} earlier`} disabled={i === 0} className="rounded p-0.5 disabled:opacity-30" onClick={() => move(i, i - 1)}><ArrowLeft size={11} /></button>

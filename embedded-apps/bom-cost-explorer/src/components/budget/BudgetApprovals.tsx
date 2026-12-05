@@ -48,11 +48,11 @@ export default function BudgetApprovals({ email, role }: { email: string; role: 
             </div>
             <div className="scroll-thin overflow-auto rounded-2xl border border-line">
               <table className="w-full border-separate border-spacing-0 text-[13px]">
-                <thead><tr className="text-left text-2xs font-extrabold uppercase text-muted">{['Year', 'Version', 'Lines', 'Plants', 'Initiated by', 'On', 'Remarks', ''].map((h) => <th key={h} className="border-b border-line bg-sunken px-2.5 py-2">{h}</th>)}</tr></thead>
+                <thead><tr className="text-left text-2xs font-semibold text-muted">{['Year', 'Version', 'Lines', 'Plants', 'Initiated by', 'On', 'Remarks', ''].map((h) => <th key={h} className="border-b border-line bg-sunken px-2.5 py-2">{h}</th>)}</tr></thead>
                 <tbody>
                   {groups.map((g) => (
                     <tr key={g.key} className="odd:bg-panel even:bg-sunken/40">
-                      <td className="border-b border-line/60 px-2.5 py-2 font-bold">{g.gjahr}</td>
+                      <td className="border-b border-line/60 px-2.5 py-2 font-semibold">{g.gjahr}</td>
                       <td className="border-b border-line/60 px-2.5 py-2"><Pill tone="accent">v{g.version}</Pill></td>
                       <td className="num border-b border-line/60 px-2.5 py-2">{g.lines}</td>
                       <td className="border-b border-line/60 px-2.5 py-2">{g.plants.join(', ')}</td>
@@ -86,7 +86,7 @@ function VersionDrawer({ group, email, onClose }: { group: PendingGroup | null; 
   useEffect(() => { if (group && tab === 'components') void startPendingDet(email, group.gjahr, group.version, CTX); }, [group, tab, email]);
   const n = (v: string, dp = 4) => fmtNum(v, dp, 'X');
   return (
-    <Drawer open={!!group} onClose={onClose} width={1100} title={group && <div><div className="text-xs font-bold text-accent">Year {group.gjahr} · version {group.version}</div><div className="text-sm font-extrabold">{group.lines} lines · {group.plants.join(', ')}</div></div>}>
+    <Drawer open={!!group} onClose={onClose} width={1100} title={group && <div><div className="text-xs font-semibold text-accent">Year {group.gjahr} · version {group.version}</div><div className="text-sm font-semibold">{group.lines} lines · {group.plants.join(', ')}</div></div>}>
       {group && (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -97,10 +97,10 @@ function VersionDrawer({ group, email, onClose }: { group: PendingGroup | null; 
           {tab === 'lines' && (
             <div className="scroll-thin max-h-[64vh] overflow-auto rounded-2xl border border-line">
               <table className="w-full border-separate border-spacing-0 text-[13px]">
-                <thead><tr className="text-left text-2xs font-extrabold uppercase text-muted">{['Material', 'Description', 'Plant', 'Scheme', 'CRS SKU', 'B-RM', 'B-PM', 'B-Perfume', 'Budget / pc', 'Proj / pc', 'Actual / pc', 'Info rate / pc (info)'].map((h, i) => <th key={h} className={cx('sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2', i > 4 && 'text-right')}>{h}</th>)}</tr></thead>
+                <thead><tr className="text-left text-2xs font-semibold text-muted">{['Material', 'Description', 'Plant', 'Scheme', 'CRS SKU', 'B-RM', 'B-PM', 'B-Perfume', 'Budget / pc', 'Proj / pc', 'Actual / pc', 'Info rate / pc (info)'].map((h, i) => <th key={h} className={cx('sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2', i > 4 && 'text-right')}>{h}</th>)}</tr></thead>
                 <tbody>{group.rows.map((r) => (
                   <tr key={r.Rowid} className="odd:bg-panel even:bg-sunken/40">
-                    <td className="border-b border-line/60 px-2.5 py-1.5 font-mono text-xs font-bold text-accent">{r.Matnr}</td><td className="border-b border-line/60 px-2.5 py-1.5">{r.Maktx}</td><td className="border-b border-line/60 px-2.5 py-1.5">{r.Werks}</td>
+                    <td className="border-b border-line/60 px-2.5 py-1.5 font-mono text-xs font-semibold text-accent">{r.Matnr}</td><td className="border-b border-line/60 px-2.5 py-1.5">{r.Maktx}</td><td className="border-b border-line/60 px-2.5 py-1.5">{r.Werks}</td>
                     <td className="border-b border-line/60 px-2.5 py-1.5">{r.Zscheme}</td><td className="border-b border-line/60 px-2.5 py-1.5">{r.Zskugrcodecrs}</td>
                     {[r.RmCost, r.PmCost, r.PerfumeCost, r.CostPc, r.PcostPc, r.AcostPc, r.LRate].map((v, i) => <td key={i} className="num border-b border-line/60 px-2.5 py-1.5 text-right">{n(v)}</td>)}
                   </tr>))}</tbody>
@@ -114,7 +114,7 @@ function VersionDrawer({ group, email, onClose }: { group: PendingGroup | null; 
               {det?.status === 'done' && (
                 <div className="scroll-thin max-h-[64vh] overflow-auto rounded-2xl border border-line">
                   <table className="w-full border-separate border-spacing-0 text-[13px]">
-                    <thead><tr className="text-left text-2xs font-extrabold uppercase text-muted">{['FG', 'Plant', 'Component', 'Description', 'Type', 'Origin', 'Qty', 'Budget / pc', 'Proj / pc', 'Actual / pc', 'Info rate (info)'].map((h, i) => <th key={h} className={cx('sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2', i > 5 && 'text-right')}>{h}</th>)}</tr></thead>
+                    <thead><tr className="text-left text-2xs font-semibold text-muted">{['FG', 'Plant', 'Component', 'Description', 'Type', 'Origin', 'Qty', 'Budget / pc', 'Proj / pc', 'Actual / pc', 'Info rate (info)'].map((h, i) => <th key={h} className={cx('sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2', i > 5 && 'text-right')}>{h}</th>)}</tr></thead>
                     <tbody>{(det.data ?? []).map((r) => (
                       <tr key={r.Rowid} className="odd:bg-panel even:bg-sunken/40">
                         <td className="border-b border-line/60 px-2.5 py-1.5 font-mono text-xs">{r.Matnr}</td><td className="border-b border-line/60 px-2.5 py-1.5">{r.Werks}</td><td className="border-b border-line/60 px-2.5 py-1.5 font-mono text-xs">{r.Idnrk}</td>
@@ -155,7 +155,7 @@ function ApproveModal({ groups, email, onClose, onDone }: { groups: PendingGroup
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" onClick={() => void go()} disabled={busy}>{busy ? <><Spinner /> Approving…</> : 'Approve'}</Button></>}>
       <div className="flex flex-col gap-3 text-sm">
         <p>{groups?.map((g) => `${g.gjahr} v${g.version} (${g.lines} lines)`).join(' · ')}</p>
-        <label className="flex flex-col gap-1 text-xs font-bold text-muted">Approver remarks
+        <label className="flex flex-col gap-1 text-xs font-semibold text-muted">Approver remarks
           <input className={inputCls} maxLength={100} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
         </label>
         <p className="text-2xs text-faint">Approval is final in SAP: the version becomes the approved budget cost of its year.</p>

@@ -60,16 +60,17 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
 
 export default function ShellLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { ready, isLoggedIn, verifyingAuth } = useAuth();
+  const { ready, isLoggedIn, verifyingAuth, signingOut } = useAuth();
 
   useEffect(() => {
-    if (ready && !isLoggedIn) router.replace('/login');
-  }, [ready, isLoggedIn, router]);
+    if (ready && !isLoggedIn && !signingOut) router.replace('/login');
+  }, [ready, isLoggedIn, signingOut, router]);
 
   // Avoids flashing the shell (or a blank page) for the instant between `ready` becoming true and
   // the redirect above actually landing on /login.
   // Microsoft SSO / magic-link callbacks land here (/?ssoToken=), so show the loader while the
   // token is verified or the saved session is restored instead of a blank page.
+  if (!isLoggedIn && signingOut) return <SigningInScreen mode="signout" />;
   if (!isLoggedIn) return !ready || verifyingAuth ? <SigningInScreen /> : null;
 
   return (

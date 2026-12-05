@@ -38,7 +38,7 @@ export default function MarginSelection({ sel, onChange, plantsState, email, err
   const [open, setOpen] = useState(true);
   return (
     <div className="rounded-2xl border border-line bg-panel shadow-card">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-bold">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold">
         {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} Selection
         <span className="ml-2 truncate text-xs font-normal text-muted">{summary ?? `${sel.materials.length || 'no'} material(s) · ${sel.plants.join(', ') || 'no plant'} · latest sales order · ${sel.source === 'L' ? 'live' : 'snapshot'}`}</span>
       </button>
@@ -53,13 +53,13 @@ export default function MarginSelection({ sel, onChange, plantsState, email, err
             </Field>
           </div>
           <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
-            <div className="flex max-w-xs flex-col gap-1"><span className="text-2xs font-bold uppercase tracking-wide text-muted">Prices</span>
+            <div className="flex max-w-xs flex-col gap-1"><span className="text-2xs font-semibold tracking-wide text-muted">Prices</span>
               <p className="text-xs text-muted">Selling price and MRP of the latest sales order of the finished good (any sales organisation), with the costed RM / PM / perfume cost.</p>
             </div>
             {!noSource && (
-              <fieldset className="flex flex-col gap-1"><legend className="text-2xs font-bold uppercase tracking-wide text-muted">Data</legend>
+              <fieldset className="flex flex-col gap-1"><legend className="text-2xs font-semibold tracking-wide text-muted">Data</legend>
                 <div className="flex gap-1.5" role="radiogroup" aria-label="Live or snapshot">
-                  {([['L', 'Live'], ['S', 'Snapshot']] as const).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={sel.source === k} onClick={() => onChange({ source: k })} className={cx('rounded-full border px-3 py-1 text-xs font-bold', sel.source === k ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{l}</button>)}
+                  {([['L', 'Live'], ['S', 'Snapshot']] as const).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={sel.source === k} onClick={() => onChange({ source: k })} className={cx('rounded-full border px-3 py-1 text-xs font-semibold', sel.source === k ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{l}</button>)}
                 </div>
                 {sel.source === 'L' && <p className="max-w-xs text-xs text-warn">Live costing: about 10-15 s per 25 finished goods.</p>}
               </fieldset>

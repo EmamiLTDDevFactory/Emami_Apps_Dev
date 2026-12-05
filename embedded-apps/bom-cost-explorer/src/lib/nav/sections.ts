@@ -2,7 +2,7 @@
  * The side pane of Costing Cockpit: six sections, each opening a page of tiles. One list drives the side pane, the section pages and the header
  * chip, so a screen is added in one place. Flags and roles decide what is listed; a section with no visible item is dropped.
  */
-import { BellRing, Boxes, Calculator, Calendar, ClipboardList, Factory, GitCompareArrows, Layers, LineChart, Scale, Tags, TrendingUp, Truck, Upload, type LucideIcon } from 'lucide-react';
+import { BellRing, Boxes, Percent, Calculator, Calendar, ClipboardList, Factory, GitCompareArrows, Layers, LineChart, Scale, Tags, TrendingUp, Truck, Upload, type LucideIcon } from 'lucide-react';
 import { PLAN_MODULE_ENABLED } from '../plan/flag';
 import { AI_ENABLED } from '../ai/config';
 import { WATCH_ENABLED } from '../watch/api';
@@ -17,8 +17,8 @@ import { budgetNavItems } from '../budget/roles';
 import { MODE_LABEL, type Mode } from '../query/schema';
 
 /** Which screen of a route-based page is active (also the `active` prop of PlanFrame). */
-export type PlanNav = 'plans' | 'upload' | 'watch' | 'freight' | 'freight-analysis' | 'wac' | 'ck' | 'so' | 'psum' | 'psum-report' | 'margin' | 'margin-whatif' | 'margin-alerts' | 'margin-portfolio' | 'margin-history' | 'margin-data' | 'budget' | 'budget-rates' | 'budget-rate-mgmt' | 'pkg-budget' | 'dash' | 'section';
-export type SectionId = 'costing' | 'analysis' | 'margin' | 'budget' | 'plan' | 'monitoring';
+export type PlanNav = 'pm-costing' | 'plans' | 'upload' | 'watch' | 'freight' | 'freight-analysis' | 'wac' | 'ck' | 'so' | 'psum' | 'psum-report' | 'margin' | 'margin-whatif' | 'margin-alerts' | 'margin-portfolio' | 'margin-history' | 'margin-data' | 'budget' | 'budget-rates' | 'budget-rate-mgmt' | 'pkg-budget' | 'lane-shipments' | 'dash' | 'povar' | 'section';
+export type SectionId = 'costing' | 'analysis' | 'variance' | 'margin' | 'budget' | 'plan' | 'monitoring';
 
 export interface NavItem {
   id: string; label: string; hint: string; icon: LucideIcon;
@@ -30,7 +30,7 @@ export interface NavItem {
   plan?: PlanNav;
 }
 export interface NavSection { id: SectionId; label: string; hint: string; icon: LucideIcon; items: NavItem[] }
-export interface NavFlags { wac: boolean; ck: boolean; so: boolean; psum: boolean; marginRole: string; budgetRole: string; /** screens this person is limited to in Manage Access (null / absent = every screen their role gets) */ tiles?: string[] | null }
+export interface NavFlags { wac: boolean; ck: boolean; so: boolean; psum: boolean; /** Variance check (ZMM_PCOST / ZMM_COST); absent = hidden */ povar?: boolean; marginRole: string; budgetRole: string; /** screens this person is limited to in Manage Access (null / absent = every screen their role gets) */ tiles?: string[] | null }
 
 /** The Manage Access screen id of a nav item or `plan` value. Must match backend/appTiles.js (margin screens and plan screens share one id each). */
 export const tileOf = (id: string): string => (id.startsWith('margin') ? 'margin' : id === 'plans' || id === 'upload' ? 'plan' : id);
@@ -46,6 +46,9 @@ const MODE_HINT: Record<Mode, string> = {
   M: 'Exploded RM / PM requirement',
 };
 const modeItem = (m: Mode): NavItem => ({ id: `mode-${m}`, label: MODE_LABEL[m], hint: MODE_HINT[m], icon: MODE_ICON[m], mode: m });
+
+/** BOM costing limited to packing material (VERP / PKGN): its own route and its own Manage Access screen id, so it can be granted alone. */
+const PM_COSTING: NavItem = { id: 'pm-costing', label: 'BOM Costing (Only Packing Material)', hint: 'Multi-level costing of a finished good, packing material (VERP / PKGN) only', icon: Boxes, path: '/pm-costing/', plan: 'pm-costing' };
 
 export function navSections(f: NavFlags): NavSection[] {
   const analysis: NavItem[] = [
@@ -73,14 +76,17 @@ export function navSections(f: NavFlags): NavSection[] {
   if (BUDGET_RATES_ENABLED) budget.push({ id: 'budget-rates', label: 'Component rates', hint: 'Domestic / international rates from SAP, Excel upload, recalculate', icon: Tags, path: '/budget-rates/', plan: 'budget-rates' });
   if (BUDGET_RATE_MGMT_ENABLED) budget.push({ id: 'budget-rate-mgmt', label: 'Raw Material (Budget Rate Preparation)', hint: 'History and A/B/C classes, Raw Material / Perfume, edit rates, submit, approve', icon: Scale, path: '/budget-rate-management/', plan: 'budget-rate-mgmt' });
   if (PKG_BUDGET_ENABLED) budget.push({ id: 'pkg-budget', label: 'Packing budget rate', hint: 'Packing material scenarios, edit rates and ZBUD %, finalise', icon: Boxes, path: '/pkg/', plan: 'pkg-budget' });
+  budget.push({ id: 'lane-shipments', label: 'Lane wise shipments', hint: 'Cartons shipped and shipment value by lane (route)', icon: Truck, path: '/lane-shipments/', plan: 'lane-shipments' });
   const plan: NavItem[] = PLAN_MODULE_ENABLED ? [
     { id: 'plans', label: 'Plans', hint: 'Plans in SAP, breakup and cost', icon: ClipboardList, path: '/plan/', plan: 'plans' },
     { id: 'upload', label: 'Upload plan', hint: 'Excel template, check, save', icon: Upload, path: '/plan/upload/', plan: 'upload' },
   ] : [];
+  const variance: NavItem[] = f.povar ? [{ id: 'povar', label: 'Process order variance', hint: 'Orders over 4 % vs standard (ZMM_PCOST) and the component rates behind them (ZMM_COST)', icon: Percent, path: '/variance-check/', plan: 'povar' }] : [];
   const monitoring: NavItem[] = AI_ENABLED && WATCH_ENABLED ? [{ id: 'watch', label: 'Cost watch', hint: 'Daily 06:00 cost alerts and digest', icon: BellRing, path: '/watch/', plan: 'watch' }] : [];
   const all: NavSection[] = [
-    { id: 'costing', label: 'Costing', hint: 'Cost a finished good', icon: Layers, items: [modeItem('B'), modeItem('C')] },
+    { id: 'costing', label: 'Costing', hint: 'Cost a finished good', icon: Layers, items: [modeItem('B'), PM_COSTING, modeItem('C')] },
     { id: 'analysis', label: 'Analysis', hint: 'Rates, freight, actual cost, standard cost and prices', icon: LineChart, items: [...analysis, ...dash] },
+    { id: 'variance', label: 'Variance check', hint: 'Process orders vs standard, and the components behind the variance', icon: Percent, items: variance },
     { id: 'margin', label: 'Margin', hint: 'Cost against selling price', icon: Scale, items: margin },
     { id: 'budget', label: 'Budget', hint: 'Budget cost of finished goods', icon: Calculator, items: budget },
     { id: 'plan', label: 'Production Plan', hint: 'Plans, breakup and cost', icon: ClipboardList, items: plan },
