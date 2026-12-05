@@ -1,7 +1,8 @@
 'use client';
 /**
  * Drill-down of a report figure - the basis behind it, to check against SAP (FAGLB03 / KSB1): the posting lines of
- * ZC_ATLBTL_EXP_DETAIL (G/L x cost centre x segment of the report rows under the figure; the segment comes in the ProfitCenter field) with company code,
+ * ZC_ATLBTL_EXP_DETAIL (G/L x cost centre x segment x profit centre of the report rows under the figure; the segment comes in the ProfitCenter field,
+ * the posting's profit centre FAGLFLEXT-PRCTR - the input of the mapping rules - in CostCenterProfitCenter) with company code,
  * cost-centre description, mapping rule and the amount of every selected period (P04, P05, ...) next to the total of
  * the selection. The screen checks that the lines add up to the figure clicked. Views: posting lines, by G/L, by cost
  * centre, by report row. At the end of every posting line: its SKU group in ZNET_SALE_MASTER - ZSKUGRCODECRS, product,
@@ -114,7 +115,7 @@ export default function DetailDrawer({ cell, onClose }: { cell: Cell; onClose: (
     const t = find.trim().toLowerCase();
     const idx = lines.map((l, i) => ({ l, i }));
     if (!t) return idx;
-    return idx.filter(({ l }) => [l.GLAccount, noZeros(l.GLAccount), l.GLAccountName, l.CostCenter, l.CostCenterName, l.CompanyCode, l.ProfitCenter, rowLabel(l), l.ReportingKey, l.HeaderLabel, l.MappingRule,
+    return idx.filter(({ l }) => [l.GLAccount, noZeros(l.GLAccount), l.GLAccountName, l.CostCenter, l.CostCenterName, l.CompanyCode, l.ProfitCenter, l.CostCenterProfitCenter, rowLabel(l), l.ReportingKey, l.HeaderLabel, l.MappingRule,
       ...skusOf(l).flatMap((s) => [s.SkuGroupCode, s.Material, s.Product, s.ProductType, s.ProductRange, s.ItemCategory])]
       .some((x) => (x ?? '').toLowerCase().includes(t)));
   }, [lines, find, skusOf]);
@@ -174,10 +175,10 @@ export default function DetailDrawer({ cell, onClose }: { cell: Cell; onClose: (
       ['Read at', fmtDateTime(ready.meta.fetchedAt)],
       [],
     ];
-    const head = ['Company code', 'Reporting key', 'Report row', 'Header', 'G/L', 'G/L name', 'Cost centre', 'Cost centre description', 'CC type', 'Segment', 'Site', 'Mapping rule', 'Lookup field', 'Derived no.', 'Product hierarchy', 'Sales brand',
+    const head = ['Company code', 'Reporting key', 'Report row', 'Header', 'G/L', 'G/L name', 'Cost centre', 'Cost centre description', 'CC type', 'Profit centre', 'Segment', 'Site', 'Mapping rule', 'Lookup field', 'Derived no.', 'Product hierarchy', 'Sales brand',
       ...(multiP ? per.map((x) => `CY ${x}`) : []), `CY ${sel.cy}`, ...(multiP ? per.map((x) => `PY ${x}`) : []), `PY ${sel.py}`,
       ...SKU_COLS.map((c) => (c.field === c.label ? c.field : `${c.field} (${c.label.toLowerCase()})`))];
-    const body = rowsOut.map((l) => [l.CompanyCode, l.ReportingKey, rowLabel(l), l.HeaderLabel ?? '', noZeros(l.GLAccount), l.GLAccountName ?? '', l.CostCenter ?? '', l.CostCenterName ?? '', l.CostCenterType ?? '', l.ProfitCenter ?? '', l.Site ?? '',
+    const body = rowsOut.map((l) => [l.CompanyCode, l.ReportingKey, rowLabel(l), l.HeaderLabel ?? '', noZeros(l.GLAccount), l.GLAccountName ?? '', l.CostCenter ?? '', l.CostCenterName ?? '', l.CostCenterType ?? '', l.CostCenterProfitCenter ?? '', l.ProfitCenter ?? '', l.Site ?? '',
       l.MappingRule ?? '', l.LookupField ?? '', l.DerivedCostCenterNo ?? '', l.ProductHierarchy ?? '', l.SalesBrand ?? '',
       ...(multiP ? l.cy.map(v) : []), v(l.CYYTDAmount), ...(multiP ? l.py.map(v) : []), v(l.PYYTDAmount),
       ...SKU_COLS.map((c) => skuValues(skusOf(l), c.key).join(', '))]);
@@ -219,7 +220,7 @@ export default function DetailDrawer({ cell, onClose }: { cell: Cell; onClose: (
       <td className="num whitespace-nowrap px-2 py-1.5 text-right text-muted" data-testid={testid ? 'drill-total-py' : undefined}>{fmt(t.pyT)}</td>
     </>
   );
-  const textCols = view === 'lines' ? 7 + (multiRow ? 1 : 0) : 5;
+  const textCols = view === 'lines' ? 8 + (multiRow ? 1 : 0) : 5;
   const skuHeads = SKU_COLS.map((c, i) => (
     <th key={c.key} className={cx('whitespace-nowrap px-2 py-2 font-bold', i === 0 && 'border-l border-line')}>
       <div>{c.field}</div><div className="text-[10px] font-medium normal-case text-faint">{c.field === c.label ? 'ZNET_SALE_MASTER' : c.label}</div>
@@ -323,7 +324,7 @@ export default function DetailDrawer({ cell, onClose }: { cell: Cell; onClose: (
               <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:border-b [&_th]:border-line [&_th]:bg-panel">
                 {view === 'lines' ? (
                   <tr className="border-b border-line align-bottom text-2xs uppercase tracking-wide text-muted">
-                    {['', 'G/L', 'Cost centre', 'Co. code', 'Segment', 'Site', ...(multiRow ? ['Report row'] : []), 'Mapping'].map((h, i) => <th key={`${h}${i}`} className="whitespace-nowrap px-2 py-2 font-bold">{h}</th>)}
+                    {['', 'G/L', 'Cost centre', 'Co. code', 'Profit centre', 'Segment', 'Site', ...(multiRow ? ['Report row'] : []), 'Mapping'].map((h, i) => <th key={`${h}${i}`} className="whitespace-nowrap px-2 py-2 font-bold">{h}</th>)}
                     {amountHeads}
                     {skuHeads}
                   </tr>
@@ -352,7 +353,8 @@ export default function DetailDrawer({ cell, onClose }: { cell: Cell; onClose: (
                         <td className="px-2 py-1.5"><div className="font-semibold">{noZeros(l.GLAccount)}</div><div className="max-w-[12rem] truncate text-2xs text-muted" title={`${l.GLAccountName ?? ''} · ${l.HeaderLabel ?? ''}`}>{l.GLAccountName}{l.HeaderLabel ? ` · ${l.HeaderLabel}` : ''}</div></td>
                         <td className="px-2 py-1.5"><div className="font-semibold">{l.CostCenter || '–'}</div><div className="max-w-[15rem] text-2xs leading-snug text-muted">{l.CostCenterName}{l.CostCenterType ? ` · type ${l.CostCenterType}` : ''}</div></td>
                         <td className="px-2 py-1.5 font-semibold">{l.CompanyCode}</td>
-                        <td className="px-2 py-1.5">{l.ProfitCenter}</td>
+                        <td className="px-2 py-1.5" title="Posting profit centre (FAGLFLEXT-PRCTR) - used by the mapping rules; the segment decides CY Actual HO / Units">{l.CostCenterProfitCenter || '–'}</td>
+                        <td className="px-2 py-1.5" title="Segment of the posting: UN* = CY Actual Units, else CY Actual HO">{l.ProfitCenter || '–'}</td>
                         <td className="px-2 py-1.5">{l.Site === 'UN' ? 'Units' : l.Site}</td>
                         {multiRow && <td className="px-2 py-1.5"><div className="max-w-[12rem] truncate" title={rowLabel(l)}>{rowLabel(l)}</div><div className="text-2xs text-muted">{l.ReportingKey}</div></td>}
                         <td className="px-2 py-1.5"><Pill title={`Looked up in ${l.LookupField ?? '–'}, derived number ${l.DerivedCostCenterNo ?? '–'}${l.ProductHierarchy ? `, product hierarchy ${l.ProductHierarchy}` : ''}`}>{l.MappingRule ?? '–'}</Pill><div className="text-2xs text-muted">{l.LookupField}</div></td>

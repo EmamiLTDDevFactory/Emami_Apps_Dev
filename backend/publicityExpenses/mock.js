@@ -218,14 +218,15 @@ function detail(fy, period, where, { expand = false } = {}) {
             delete part.Currency;
             const [rule, lookup] = l.row._brand ? (l.site === 'HO' ? RULES_HO : RULES_UN)[Math.floor(r() * (l.site === 'HO' ? 3 : 2))] : [NB_RULE[l.row.ProductGroup] || 'R99', l.row.ProductGroup === 'Brand - hierarchy not found' ? 'KOSTL' : ''];
             const cc = (l.site === 'HO' ? `${em ? 'EI' : 'EH'}${num}${k ? k : ''}` : `${em ? 'EU' : 'UN'}${pad(1 + Math.floor(r() * 6), 2)}${num}`);
-            // ProfitCenter carries the posting's segment (FAGLFLEXT-SEGMENT, AMDP Change F 2026-12-03); the site follows
-            // it: UN% = Units, anything else = HO.
-            const segment = l.site === 'HO' ? (em ? 'EH00' : ['EH00', 'EMUM', 'DP01'][k % 3]) : `UN${pad(1 + Math.floor(r() * 6), 2)}`;
+            // ProfitCenter carries the posting's segment (FAGLFLEXT-SEGMENT; segments carry a suffix, EH0001 / UN0201) and the
+            // site follows it: UN% = Units, anything else = HO. CostCenterProfitCenter = the posting profit centre (FAGLFLEXT-PRCTR) the rules use.
+            const pc = l.site === 'HO' ? (em ? 'EH00' : ['EH00', 'EMUM', 'DP01'][k % 3]) : `UN${pad(1 + Math.floor(r() * 6), 2)}`;
+            const segment = `${pc}0${1 + (k % 2)}`;
             const row = {
                 ...base, ProfitCenter: segment,
                 CostCenter: cc, CostCenterType: l.row._brand ? 'B' : (r() < 0.5 ? 'M' : 'S'), ControllingArea: '1000', ChartOfAccounts: 'EMLC',
                 GLAccountName: l.gl.name, CostCenterName: l.row._brand ? `${l.row.Product.slice(0, 28)} - ${l.site}` : `${l.row.ProductGroup.slice(0, 28)}`,
-                CostCenterCompanyCode: l.company, CostCenterProfitCenter: segment, FSVVersion: 'ZATL', FSVItem: `ATLBTL${pad(l.gl.headerSeq, 2)}`,
+                CostCenterCompanyCode: l.company, CostCenterProfitCenter: pc, FSVVersion: 'ZATL', FSVItem: `ATLBTL${pad(l.gl.headerSeq, 2)}`,
                 ReportHeader: l.gl.header, ReportHeaderSequence: l.gl.headerSeq, MappingRule: rule, LookupField: lookup, DerivedCostCenterNo: lookup ? num : '',
                 ProductHierarchy: l.row._brand ? `0${pad(Number(l.row.T1), 2)}${pad(Number(l.row.T3), 3)}${num}0` : '', SalesBrand: l.row._brand ? l.row.ProductType : '',
                 SkuGroupKey: skuKeyOf(l.row),

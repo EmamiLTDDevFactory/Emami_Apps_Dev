@@ -119,6 +119,9 @@ test('MIS report: G/L columns open, a figure drills down and the drill-down adds
   await expect(drawer.getByTestId('drill-check')).toBeVisible();
   // SKUs come with the lines: the ZNET_SALE_MASTER columns at the end, and a line opens to its SKUs.
   await expect(drawer.getByTestId('drill-table').locator('thead')).toContainText('ZSKUGRCODECRS');
+  // Profit centre (rules) and segment (HO / Units) side by side, so a line is never ambiguous.
+  await expect(drawer.getByTestId('drill-table').locator('thead')).toContainText('Profit centre');
+  await expect(drawer.getByTestId('drill-table').locator('thead')).toContainText('Segment');
   const showSkus = drawer.getByRole('button', { name: 'Show SKUs' }).first();
   await expect(showSkus).toBeVisible();
   await showSkus.click();
