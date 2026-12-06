@@ -21,6 +21,12 @@
   row), SVGs minified + `accessory.svg`; uploaded catalogue pictures capped at 500 KB (was 1 MB), image cache ≤ 8 MB.
 - Main menu: every screen is a button in the section row (Control / Govern are small group labels, no drop-downs);
   badges on Tickets (my open tickets) and My approvals (waiting for me), refreshed every 2 min / on navigation.
+- Parent / child (mass outage, the common ITSM pattern): resolving a parent resolves its open children with the
+  parent's root cause / resolution code / RCA (`lib/family.js`, called from updateTicket); one reply on the parent can
+  go to every child's requester (`toChildren` on POST /tickets/:id/messages); existing tickets can be made children
+  (`POST /tickets/:id/children`, permission ticket.child); "This affects me too" in self-service makes the requester's
+  ticket a child of the known issue. Change requests keep "children first" (tasks); setting
+  `tickets.parentResolvesChildren` = false restores the old rule everywhere. No migration.
 - Gate: down / up of 7.17 added (gate.js). Tests: `itsm.api.test.js` asset section, e2e tabs + custody panel.
 - Shared files: none changed (Samadhan-owned paths only).
 

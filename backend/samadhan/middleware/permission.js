@@ -35,7 +35,7 @@ const RULES = [
             ...(req.body?.patch?.agentId !== undefined || req.body?.patch?.groupId !== undefined ? ['ticket.assign'] : []),
             ...(req.body?.patch?.priority !== undefined ? ['ticket.overridePriority'] : [])];
     }],
-    ['POST', '/tickets/:id/merge', 'ticket.merge'], ['POST', '/tickets/:id/links', 'ticket.link'], ['POST', '/tickets/:id/watch', 'ticket.view'],
+    ['POST', '/tickets/:id/merge', 'ticket.merge'], ['POST', '/tickets/:id/links', 'ticket.link'], ['POST', '/tickets/:id/children', 'ticket.child'], ['POST', '/tickets/:id/watch', 'ticket.view'],
     ['POST', '/tickets/:id/scenarios/:sid', 'scenario.run'], ['POST', '/tickets/:id/presence', 'ticket.view'],
     ['POST', '/tickets/:id/messages', (req) => ({ REPLY: 'ticket.reply', NOTE: 'ticket.note', FORWARD: 'ticket.forward' })[String(req.body?.kind || '')] || 'ticket.reply'],
     ['POST', '/tickets/:id/time-logs', 'ticket.edit'], ['POST', '/tickets/:id/calls', 'ticket.edit'],

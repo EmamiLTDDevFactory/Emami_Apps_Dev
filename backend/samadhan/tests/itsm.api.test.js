@@ -372,6 +372,34 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
     r = await call(A1, 'GET', '/itsm/overview');
     check(r.status === 200 && r.body.tickets.incidents >= 1 && r.body.cis.total >= 3 && r.body.supplier.vendors >= 22 && typeof r.body.kb.published === 'number', 'ITSM overview: live numbers per practice', r.body);
 
+    // ---- parent / child (2026-12-06): a mass outage - resolve the parent, the children follow with one notice ----
+    meta = (await call(A1, 'GET', '/meta')).body;
+    const euc = meta.byWorkspace?.INFRA_IT?.tree?.find((n) => n.value === 'End-user IT');
+    const mk = (subject, extra = {}) => ticket(A1, { subject, applicationId: app('EUC').id, category: 'End-user IT', function: euc?.children?.[0], ...extra });
+    r = await mk('Mobile sync failing - Kolkata');
+    const par = r.body.ticket;
+    r = await mk('Mobile sync failing - Pune', { parentId: par.id });
+    const kid1 = r.body.ticket;
+    r = await mk('Mobile sync failing - Delhi', { requesterEmail: 'delhi.user@example.com', requesterName: 'Delhi User' });
+    const kid2 = r.body.ticket;
+    r = await call(A1, 'POST', `/tickets/${par.id}/children`, { ids: [kid2.id, par.id, 99999999] });
+    check(r.status === 200 && r.body.added.includes(kid2.id) && r.body.skipped.some((s) => s.id === 99999999), 'existing ticket added as a child (unknown ids skipped)', r.body);
+    r = await call(A1, 'POST', `/tickets/${kid1.id}/children`, { ids: [kid2.id] });
+    check(r.status === 400, 'a child ticket cannot become a parent');
+    r = await call(A1, 'POST', `/tickets/${par.id}/children`, { ids: [kid1.id] });
+    check(r.status === 200 && r.body.skipped[0]?.why === 'already a child', 'adding a child twice is harmless', r.body);
+    r = await call(A1, 'GET', `/tickets/${par.id}`);
+    check(r.body.childResolution === 'cascade' && r.body.children.length === 2, 'parent: 2 children, resolving it resolves them', { mode: r.body.childResolution, n: r.body.children?.length });
+    r = await call(A1, 'PATCH', `/tickets/${par.id}`, { rootCauseCategory: 'Configuration', resolutionCode: 'Fixed – configuration', rcaSolution: 'Sync server certificate renewed.' });
+    check(r.status === 200, 'parent: resolution filled', r.body);
+    r = await call(A1, 'POST', `/tickets/${par.id}/messages`, { kind: 'REPLY', text: 'Mobile sync is working again. Please check and confirm.', toChildren: true, statusAfter: 4 });
+    check(r.status === 201 && r.body.children === 2, 'one notice on the parent goes to both children', r.body);
+    for (const k of [kid1, kid2]) {
+        r = await call(A1, 'GET', `/tickets/${k.id}`);
+        check(r.body.ticket.isResolved && r.body.ticket.rcaSolution === 'Sync server certificate renewed.' && r.body.conversations.some((c) => /working again/.test(c.bodyText ?? '')) && r.body.activities.some((a) => a.action === 'resolved_with_parent'),
+            `child #${k.id} resolved with the parent (resolution + notice)`, { resolved: r.body.ticket.isResolved, rca: r.body.ticket.rcaSolution });
+    }
+
     await call(ADMIN, 'PUT', '/admin/workspaces/flag', { enabled: false });
     await db.end();
     console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

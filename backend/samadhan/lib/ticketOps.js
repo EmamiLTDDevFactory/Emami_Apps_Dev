@@ -19,7 +19,9 @@ async function assertResolvable(statusId, ticket) {
     const next = (await pool.query('SELECT "isResolved" FROM samadhan.ticket_statuses WHERE id = $1', [statusId])).rows[0];
     if (!next) throw fail(400, 'Unknown status.');
     if (!next.isResolved) return;
-    if (ticket.id) {
+    // 2026-12-06: by default resolving a parent resolves its children (lib/family.js); change requests (tasks) and a
+    // desk that switched tickets.parentResolvesChildren off keep "children first".
+    if (ticket.id && (await require('./family').childMode(ticket)) === 'block') {
         const open = await pool.query(
             `SELECT t.id FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"
              WHERE t."parentId" = $1 AND NOT s."isResolved" AND t."deletedAt" IS NULL ORDER BY t.id`,

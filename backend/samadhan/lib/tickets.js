@@ -380,6 +380,8 @@ async function updateTicket(id, patch, actorAgentId, opts = {}) {
     // v7 Phase 7: priority raised to Urgent in Production -> major incident; a resolved problem tells its incidents' agents.
     if (changed.includes('priority')) await require('./problem').autoMajor(id);
     if (changed.includes('statusId') && t.isResolved && !before.isResolved) await require('./problem').afterProblemResolved(t).catch((e) => console.error('[samadhan] problem resolved:', e.message));
+    // 2026-12-06: resolving a parent resolves its open children with the parent's resolution (lib/family.js).
+    if (changed.includes('statusId') && t.isResolved && !before.isResolved && !t.parentId) await require('./family').afterParentResolved(t, actorAgentId).catch((e) => console.error('[samadhan] resolve children:', e.message));
     if (!opts.skipAutomations) await runRules('ON_UPDATE', id, changed);
     return t;
 }

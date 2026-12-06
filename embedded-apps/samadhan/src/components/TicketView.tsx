@@ -149,7 +149,7 @@ function TicketScreen({ data, reload }: { data: TicketDetail; reload: () => Prom
             <Tabs label="Show" tabs={SHOW_TABS} value={show} onChange={setShow} />
           </div>
           {show !== 'changes' && <Thread data={data} show={show} />}
-          <Composer ticket={t} reload={reload} onTyping={setReplying} />
+          <Composer ticket={t} reload={reload} onTyping={setReplying} openChildren={data.children.length} />
           {(show === 'all' || show === 'changes') && <ActivityLog items={data.activities} />}
         </div>
         <div className="space-y-4">
@@ -408,7 +408,9 @@ function Message({ kind, who, sub, at, html, whatsapp, footer }: { kind: Convers
   );
 }
 
-function Composer({ ticket: t, reload, onTyping }: Props & { reload: () => Promise<void>; onTyping: (typing: boolean) => void }) {
+function Composer({ ticket: t, reload, onTyping, openChildren = 0 }: Props & { reload: () => Promise<void>; onTyping: (typing: boolean) => void; openChildren?: number }) {
+  // 2026-12-06: on a parent, one reply can go to every child ticket's requester (mass outage notice).
+  const [toChildren, setToChildren] = useState(true);
   const { me, meta, mailEnabled, whatsappEnabled, attachments, can } = useSamadhan();
   const lim = attachments?.limits;
   const withFiles = Boolean(attachments?.enabled) && can('attachment.upload');
@@ -491,7 +493,7 @@ function Composer({ ticket: t, reload, onTyping }: Props & { reload: () => Promi
         if (up.errors.length) throw new Error(`Nothing was sent - ${up.errors.join(' · ')}`);
         attachmentIds = up.saved.map((a) => a.id);
       }
-      const delivery = await addMessage(t.id, { kind, text, attachmentIds, ...(statusAfter ? { statusAfter: Number(statusAfter) } : {}), ...(kind === 'FORWARD' ? { to, cc } : kind === 'REPLY' && cc && !viaWhatsApp ? { cc } : {}) });
+      const delivery = await addMessage(t.id, { kind, text, attachmentIds, ...(statusAfter ? { statusAfter: Number(statusAfter) } : {}), ...(kind === 'FORWARD' ? { to, cc } : kind === 'REPLY' && cc && !viaWhatsApp ? { cc } : {}), ...(kind === 'REPLY' && openChildren > 0 && toChildren ? { toChildren: true } : {}) });
       setStatusAfter('');
       setText('');
       tray.clear();
@@ -580,6 +582,12 @@ function Composer({ ticket: t, reload, onTyping }: Props & { reload: () => Promi
               : `or drop / paste a screenshot · max ${lim?.agent.perFileMb ?? 10} MB each`} />
         )}
         {msg && <Notice tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Notice>}
+        {kind === 'REPLY' && openChildren > 0 && (
+          <label className="flex items-center gap-2 rounded-lg bg-accent/5 px-2.5 py-1.5 text-2xs font-semibold" data-testid="reply-to-children">
+            <input type="checkbox" checked={toChildren} onChange={(e) => setToChildren(e.target.checked)} className="accent-[rgb(var(--accent))]" />
+            Also send this reply to the requesters of the {openChildren} child ticket{openChildren > 1 ? 's' : ''} (each on their own ticket; closed ones are skipped)
+          </label>
+        )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <select aria-label="Then set status" value={statusAfter} onChange={(e) => setStatusAfter(e.target.value)} className={cx('h-9 max-w-[240px] text-xs', inputBase)} title="Change the status in the same step (required fields are checked first)">
             <option value="">Keep status ({t.statusName})</option>

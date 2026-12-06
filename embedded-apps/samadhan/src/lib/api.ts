@@ -210,8 +210,10 @@ export const updateTicket = (id: number, patch: Json) => request<{ ticket: Ticke
 /** v7 Phase 3: confirm the automatic classification (no applicationId) or change the application. */
 export const classifyTicket = (id: number, applicationId?: number) =>
   request<{ ticket: Ticket }>('POST', `/tickets/${id}/classify`, applicationId ? { applicationId } : {}).then((r) => r.ticket);
-export const addMessage = (id: number, body: { kind: 'REPLY' | 'NOTE' | 'FORWARD'; text: string; to?: string; cc?: string; statusAfter?: number; attachmentIds?: number[] }) =>
+export const addMessage = (id: number, body: { kind: 'REPLY' | 'NOTE' | 'FORWARD'; text: string; to?: string; cc?: string; statusAfter?: number; attachmentIds?: number[]; toChildren?: boolean }) =>
   request<{ delivery: { sent: boolean; reason?: string } | null }>('POST', `/tickets/${id}/messages`, body).then((r) => r.delivery);
+/** 2026-12-06: make existing tickets children of this one (mass outage). */
+export const addChildren = (id: number, ids: number[]) => request<{ added: number[]; skipped: { id: number; why: string }[] }>('POST', `/tickets/${id}/children`, { ids });
 export const logCall = (id: number, body: { phone: string; direction: 'OUTBOUND' | 'INBOUND'; outcome: string; durationMins: number; notes: string }) =>
   request('POST', `/tickets/${id}/calls`, body);
 export const addTimeLog = (id: number, minutes: number, note: string) => request('POST', `/tickets/${id}/time-logs`, { minutes, note });

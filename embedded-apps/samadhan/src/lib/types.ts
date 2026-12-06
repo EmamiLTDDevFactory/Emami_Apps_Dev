@@ -363,6 +363,8 @@ export interface TicketDetail {
   links: RelatedTicket[];
   children: RelatedTicket[];
   parent: RelatedTicket | null;
+  /** 2026-12-06: 'cascade' = resolving this ticket resolves its children; 'block' = children first. */
+  childResolution?: 'cascade' | 'block';
   csat: { rating: 1 | 2 | 3; comment: string | null; createdAt: string } | null;
   todos: Todo[];
   /** v7 Phase 4 (null / [] before migration 7.4) */

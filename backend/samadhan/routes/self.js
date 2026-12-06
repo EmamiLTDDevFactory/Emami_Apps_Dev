@@ -194,6 +194,8 @@ router.post('/self/notices/:id/affected', wrap(async (req, res) => {
     });
     await pool.query('INSERT INTO samadhan.ticket_links ("ticketId", "linkedId") VALUES ($1, $2), ($2, $1) ON CONFLICT DO NOTHING', [t.id, id]);
     await require('../lib/util').logActivity(t.id, 'linked', { tickets: [id], via: 'self-service known issue' }, null);
+    // 2026-12-06: also a child of the known issue, so resolving it resolves this one and its notice reaches the requester.
+    await require('../lib/family').adopt(id, [t.id], null).catch((e) => console.error('[samadhan] known issue child', id, e.message));
     res.status(201).json({ success: true, ticket: { id: t.id } });
 }));
 
