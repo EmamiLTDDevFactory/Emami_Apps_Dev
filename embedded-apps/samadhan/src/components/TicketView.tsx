@@ -1,13 +1,13 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import DOMPurify from 'dompurify';
-import { ArrowRightLeft, Clock, Forward, Lock, Mail, MessageCircle, MessageSquare, Pencil, Phone, PhoneIncoming, PhoneOutgoing, Reply, Save, Send, User, Zap } from 'lucide-react';
+import { ArrowRightLeft, Clock, Forward, Lock, Mail, MessageCircle, MessageSquare, Pencil, Phone, PhoneIncoming, PhoneOutgoing, Reply, Save, Send, Sparkles, User, Zap } from 'lucide-react';
 import { addMessage, addTimeLog, classifyTicket, getTicket, updateTicket } from '@/lib/api';
 import { CLASSIFICATION_LABEL, RECORD_CLASS_LABEL, appById, groupsFor, matrixPriority, needsReview, refOf, statusesFor, usesImpactUrgency, workspaceById, wsTone } from '@/lib/workspaces';
 import { appOptions } from './Tickets';
 import { useSamadhan } from '@/lib/context';
 import { ACTION_LABEL, fmtDateTime, fmtMins, fmtSecs, htmlToText, relative } from '@/lib/format';
-import { EDITABLE_FIELDS, type ActivityItem, type CallLog, type Conversation, type Ticket, type TicketDetail } from '@/lib/types';
+import { EDITABLE_FIELDS, type ActivityItem, type AiSuggestion, type CallLog, type Conversation, type Ticket, type TicketDetail } from '@/lib/types';
 import { ActivityLine, PriorityPill, SeverityPill, SlaBadge, StatusPill } from './badges';
 import { CallPanel } from './Calls';
 import { MyCannedButton } from './MyCanned';
@@ -142,6 +142,7 @@ function TicketScreen({ data, reload }: { data: TicketDetail; reload: () => Prom
       {meta.options['presence.enabled'] !== false && <PresenceBar ticketId={t.id} replying={replying} />}
       <MajorIncidentBanner ticket={t} reload={reload} />
       <TicketHeader ticket={t} reload={reload} />
+      {data.aiSuggestion && !data.aiSuggestion.applied && !t.category && <AiSuggestionCard ticket={t} s={data.aiSuggestion} reload={reload} />}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-center gap-2" data-testid="activity-filter">
@@ -211,6 +212,32 @@ function ClassificationHint({ ticket: t, reload }: Props & { reload: () => Promi
         </>
       )}
       {error && <span className="text-bad">{error}</span>}
+    </div>
+  );
+}
+
+/**
+ * 2026-12-06: Claude's second opinion on the category, for a ticket the local classifier was not sure about (it waits in
+ * Needs classification). One click applies it (and teaches the local classifier, as any confirmed category does).
+ */
+function AiSuggestionCard({ ticket: t, s, reload }: Props & { s: AiSuggestion; reload: () => Promise<void> }) {
+  const { can } = useSamadhan();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!can('ticket.edit')) return null;
+  const apply = async () => {
+    setBusy(true);
+    setError('');
+    try { await updateTicket(t.id, { category: s.category, ...(s.subCategory ? { function: s.subCategory } : {}) }); await reload(); } catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2 text-[13px]" data-testid="ai-suggestion">
+      <Sparkles size={14} className="shrink-0 text-accent" />
+      <span><span className="font-semibold">AI suggests:</span> {s.category}{s.subCategory ? ` › ${s.subCategory}` : ''}</span>
+      <Pill tone={s.confidence === 'high' ? 'good' : s.confidence === 'medium' ? 'warn' : 'neutral'}>{s.confidence} confidence</Pill>
+      {s.reason && <span className="text-2xs text-muted">{s.reason}</span>}
+      <Button size="sm" variant="primary" disabled={busy} onClick={apply}>{busy ? <Spinner /> : null} Use this</Button>
+      {error && <span className="text-2xs text-bad">{error}</span>}
     </div>
   );
 }

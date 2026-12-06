@@ -230,6 +230,11 @@ async function createTicket(input) {
     // v7 Phase 7: Urgent + Production outside Secondary Sales becomes a major incident (not for tickets moved from
     // another tool - `quiet` - which were already handled there).
     if (!input.quiet) await require('./problem').autoMajor(id);
+    // 2026-12-06: the local classifier was not sure -> Claude's low-cost second opinion, after the ticket is saved
+    // (never delays the requester; lib/aiIntake.js decides whether a paid call is needed at all).
+    if (!input.quiet && !f.category && intake && intake.meta?.categoryConfidence !== undefined) {
+        setImmediate(() => { require('./aiIntake').secondOpinion(id).catch(() => {}); });
+    }
     // v7 Phase 9: a new Urgent ticket outside Secondary Sales -> Teams card (when the Teams integration is on).
     if (!input.quiet && data.priority === 4 && cls && (await catalog()).wsById.get(cls.workspaceId)?.key !== 'SEC_SALES') {
         const { loadTicket } = require('./notify');

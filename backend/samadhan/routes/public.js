@@ -90,6 +90,8 @@ router.get('/portal/config', wrap(async (req, res) => {
         files: require('../lib/storage').storageInfo().enabled ? { limits: (await require('../lib/attachments').limits()).portal } : null,
         // Security review: a 6-digit code emailed to the requester comes before the ticket (lib/portalCode.js).
         emailCode: await emailCodeRequired(),
+        // 2026-12-06: 'approved' = registered partners only (lib/portalAccess.js); the page says so up front.
+        access: await require('../lib/portalAccess').mode(),
     });
 }));
 
@@ -128,9 +130,21 @@ router.post('/portal/email-code', wrap(async (req, res) => {
     const now = Date.now();
     while (codeMails.length && now - codeMails[0] > 3_600_000) codeMails.shift();
     if (codeMails.length >= 300) throw fail(429, 'The portal is very busy. Please try again shortly, or email the helpdesk.');
-    const r = require('../lib/portalCode').issue(email, now);
+    const r = await require('../lib/portalCode').issueShared(email, now);
     if (r.wait) throw fail(429, `A code was sent a moment ago - check your inbox, or ask for a new one in ${r.wait} seconds.`);
     codeMails.push(now);
+    // 2026-12-06 approved-only portal: an address not on the list gets a fixed "ask for access" mail instead of a code.
+    // The screen answers the same either way, so the portal never tells a stranger which addresses are registered.
+    if (!(await require('../lib/portalAccess').allowed(email))) {
+        await require('../lib/mail').sendMail({
+            to: [email],
+            subject: 'Emami Service Desk portal access',
+            html: '<p>Hello,</p><p>Someone asked for a code to raise a ticket on the Emami Service Desk portal with this email address. '
+                + 'The portal is open to registered partners only, and this address is not registered yet.</p>'
+                + '<p>Please ask your Emami contact to give your email address access. If you did not ask for it, you can ignore this email.</p><p>Emami Service Desk</p>',
+        });
+        return res.json({ success: true, required: true });
+    }
     // Fixed text only: nothing the caller typed (other than their own address) goes into this mail.
     await require('../lib/mail').sendMail({
         to: [email],
@@ -157,6 +171,7 @@ router.post('/portal/tickets', wrap(async (req, res) => {
     const category = String(b.category || '').trim();
     if (!name || !subject || !description) throw fail(400, 'Fill in your name, the subject and a description of the issue.');
     if (!EMAIL_RE.test(email) || email.length > 320) throw fail(400, 'Enter a valid email address - replies are sent there.');
+    await require('../lib/portalAccess').assertAllowed(email);
     if (phone && !PHONE_RE.test(phone)) throw fail(400, 'Enter a valid phone number, or leave it empty.');
     // v7 Phase 5: the application the requester picked (only from the portal's list); its desk decides the categories.
     let app = null;
@@ -184,7 +199,7 @@ router.post('/portal/tickets', wrap(async (req, res) => {
     if (perEmail.rows[0].n >= 10) throw fail(429, 'You have raised 10 tickets today. Please reply on an existing ticket, or email the helpdesk.');
     if (total.rows[0].n >= 300) throw fail(429, 'The portal is very busy. Please try again shortly, or email the helpdesk.');
     // Last check before the ticket (so a mistake elsewhere in the form does not use the code up).
-    if ((await emailCodeRequired()) && !require('../lib/portalCode').verify(email, b.emailCode)) {
+    if ((await emailCodeRequired()) && !(await require('../lib/portalCode').verifyShared(email, b.emailCode))) {
         throw fail(400, 'Enter the 6-digit code we emailed you (it works once, for 10 minutes), or ask for a new one.');
     }
 
@@ -236,6 +251,7 @@ router.post('/portal/status', wrap(async (req, res) => {
     const id = require('../lib/workspaces').parseTicketNumber(req.body?.id);
     const email = String(req.body?.email || '').trim().toLowerCase();
     if (!Number.isInteger(id) || id < 1 || id > 2147483647 || !EMAIL_RE.test(email)) throw fail(400, 'Enter your ticket number and the email you used.');
+    if (!(await require('../lib/portalAccess').allowed(email))) throw fail(404, 'No ticket found with that number and email.');
     const { rows } = await pool.query(
         `SELECT t.id, t.subject, t."createdAt", t."lastActivityAt", t."resolvedAt", s.name AS status, s."isResolved", s."isClosed", t."applicationId"
          FROM samadhan.tickets t JOIN samadhan.contacts c ON c.id = t."requesterId" JOIN samadhan.ticket_statuses s ON s.id = t."statusId"

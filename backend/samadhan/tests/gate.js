@@ -309,6 +309,13 @@ async function e2e() {
         apiSuite('after migrate down 7.17-assets (no asset management tables)', 'samadhan', 'samadhan_test', 'samadhan');
         await stopBackend(); migrate('samadhan_test', 'up', '7.17-assets'); await startBackend('samadhan_test');
         authzSuite('after migrate up 7.17-assets again', 'samadhan_test', 'samadhan');
+        // 7.18-ai-portal rollback: no AI log, no partner list, codes / idempotency back in memory or off, menus on their
+        // old keys - the suite must pass; then up again on the used database.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.18-ai-portal'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.18-ai-portal (no AI log / partner list / shared codes)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.18-ai-portal'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.18-ai-portal again', 'samadhan_test', 'samadhan');
         }
         if (wantDb('attach')) {
         // Attachments: 7.1-attachments down and up again on a new database, then the attachment suite (empty file folder).

@@ -313,6 +313,8 @@ router.get('/tickets/:id', wrap(async (req, res) => {
         links: links.rows, children: children.rows, parent: parent.rows[0] ?? null,
         // 2026-12-06: 'cascade' = resolving this ticket resolves its children; 'block' = children first (lib/family.js).
         childResolution: await require('../lib/family').childMode(t),
+        // 2026-12-06: Claude's second opinion on the category (only stored when the local classifier was not sure).
+        aiSuggestion: await require('../lib/aiIntake').suggestionFor(t.id).catch(() => null),
         csat: csat.rows[0] ?? null, todos: todos.rows,
         // v7: files on the ticket (empty when attachments are not set up on this database).
         attachments: await require('../lib/attachments').listAttachments(id).catch((err) => { if (err.code === '42P01') return []; throw err; }),

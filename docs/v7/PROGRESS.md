@@ -1,5 +1,49 @@
 # Samadhan v7 — Progress
 
+## 2026-12-06 — AI second opinion, public portal access, access control menu, idempotency, nginx edge (migration 7.18-ai-portal)
+User request: Claude as a second opinion on incoming tickets without raising running cost (a user KRA); a visible menu
+for the public portal for non-employees, access by authorisation; every menu and feature by authorisation, with a menu
+for it. Also asked for: nginx proxy, load balancing and rate limits for about 1,000 users, and a decision on Redis,
+idempotency, Kafka and quantum encryption. The user asked for no approval wait; dev deploy only.
+
+**Migration 7.18-ai-portal** (additive; down tested in the gate). It adds four tables and one permission backfill:
+- `ai_intake`: suggestion, applied, tokens.
+- `portal_access`: approved emails and domains.
+- `portal_codes`: shared portal email codes.
+- `idempotency_keys`.
+- Profile and override backfill for the new per-menu keys.
+
+**AI second opinion** (`lib/aiIntake.js`):
+- **When it runs:** only when the free local classifier was unsure, after the ticket is saved.
+- **Model and limits:** Claude Haiku 5.5 with thinking off and low effort, 300 output tokens at most.
+- **Cost controls:** identical text within 24 h reuses the earlier answer, there is a daily cap (default 200), and it is off without a key.
+- **Applying the answer:** it is set automatically only when both opinions agree. Otherwise the ticket shows "AI suggests", which an agent applies with one click.
+- **Admin:** Admin > Settings shows this month's calls and cost. `GET /admin/ai-usage` needs `admin.general`.
+
+**Public portal screen** ("Public portal" in Control, `screen.portal`; changes need `portal.manage`; Supervisor and up by default):
+- the link to share, open or closed, tickets in the last 30 days;
+- access "Anyone with a verified email" or "Registered partners only", with company domains and exact emails that can expire or be paused. Public mail domains and Emami domains are refused.
+- Enforced on the server for email-code, new ticket and status. The email-code step does not reveal whether an address is registered: unregistered addresses get an "ask your Emami contact" mail.
+
+**Access control menu** ("Access control" in Govern, `admin.authorization`): People & roles plus the Authorization cockpit, brought to the front.
+- Every menu now has its own key: `screen.itsm`, `screen.cmdb`, `screen.programme`, `screen.registers`, `screen.portal`.
+- `/itsm/overview`, `/program/overview` and `/registers` use those keys. Nobody gains or loses a menu, which the permissions test proves.
+
+**Idempotency** (`lib/idempotency.js`):
+- **Covered:** new ticket, reply, child tickets, self-service ticket and reply, portal ticket, receive stock.
+- **How:** the pages send an `Idempotency-Key`. A repeat from the same caller gets the first answer back, and a request still running gets 409, which the page retries once.
+- **Scale:** it is shared through Postgres, so it works across backend copies.
+
+**Load-balancer readiness:** portal email codes moved from process memory to Postgres.
+
+**nginx:** `backend/samadhan/deploy/nginx/*` holds the upstream pool, rate-limit zones, gzip, security headers and post-quantum hybrid TLS (OpenSSL 3.5+). Install steps are in `SERVER-HARDENING.md` section 8, for the server admin, since we have no sudo.
+
+**Decisions:**
+- Redis and Kafka are not needed at this size; the triggers for adding them are documented.
+- Post-quantum protection belongs at the TLS layer.
+
+**Shared files:** none changed.
+
 ## 2026-12-06 — IT asset management (migration 7.17-assets; dev migration approved by the user)
 - Menu "Configuration (CMDB)" → **Assets & CMDB** (tabs Register / Who has what / Reports); ITSM overview tile renamed.
 - Unique asset tags: `<prefix>-<class code>-<00001>` (setting `assets.tagPrefix`, default EML; class codes in

@@ -20,7 +20,7 @@ const { RULES, ruleFor } = require('../middleware/permission');
 const { SEED_PROFILES } = require('../lib/authSeed');
 
 // Routers mounted after requireAccess in index.js, with their mount prefix.
-const MOUNTS = [['', 'me'], ['', 'tickets'], ['', 'work'], ['', 'reports'], ['', 'insights'], ['', 'attachments'], ['/admin', 'admin'], ['/admin/authz', 'authz'], ['/admin', 'workspaces'], ['', 'sap'], ['', 'it'], ['', 'change'], ['', 'problem'], ['', 'program'], ['', 'integrations'], ['', 'analyticsDesks'], ['', 'itsm'], ['', 'cmdb']];
+const MOUNTS = [['', 'me'], ['', 'tickets'], ['', 'work'], ['', 'reports'], ['', 'insights'], ['', 'attachments'], ['/admin', 'admin'], ['/admin/authz', 'authz'], ['/admin', 'workspaces'], ['', 'sap'], ['', 'it'], ['', 'change'], ['', 'problem'], ['', 'program'], ['', 'integrations'], ['', 'analyticsDesks'], ['', 'itsm'], ['', 'cmdb'], ['', 'portalAdmin']];
 function registered() {
     const out = [];
     for (const [prefix, file] of MOUNTS) {
@@ -51,6 +51,8 @@ const OLD_MIN = {
     'POST /cmdb': 'Supervisor', 'POST /cmdb/import': 'Supervisor', 'POST /cmdb/:cid/verify': 'Supervisor',
     'POST /cmdb/:cid/relations': 'Supervisor', 'DELETE /cmdb/:cid/relations/:rid': 'Supervisor',
     'POST /cmdb/receive': 'Supervisor', 'POST /cmdb/:cid/assign': 'Supervisor', 'POST /cmdb/:cid/return': 'Supervisor', 'PUT /assets/settings': 'Supervisor',
+    // Public portal screen (2026-12-06): Supervisor and up by default.
+    'GET /portal-admin': 'Supervisor', 'PUT /portal-admin/settings': 'Supervisor', 'POST /portal-admin/access': 'Supervisor', 'PATCH /portal-admin/access/:aid': 'Supervisor', 'DELETE /portal-admin/access/:aid': 'Supervisor',
 };
 const oldMin = (method, p) => (p.startsWith('/admin') ? 'Admin' : OLD_MIN[`${method} ${p}`] || 'Agent');
 const allowedNew = (role, rule, req = { body: {}, query: {} }) => {

@@ -91,6 +91,11 @@ admin.get('/settings', wrap(async (req, res) => {
     res.json({ success: true, settings: Object.fromEntries(rows.map((r) => [r.key, r.value])) });
 }));
 
+// 2026-12-06: Claude second opinion at intake - this month's calls, reuse, auto-applied and cost (lib/aiIntake.js).
+admin.get('/ai-usage', wrap(async (req, res) => {
+    res.json({ success: true, usage: await require('../lib/aiIntake').usage() });
+}));
+
 admin.put('/settings', wrap(async (req, res) => {
     const b = req.body ?? {};
     const updates = [];
@@ -116,6 +121,13 @@ admin.put('/settings', wrap(async (req, res) => {
     }
     if (b['portal.enabled'] !== undefined) updates.push(['portal.enabled', b['portal.enabled'] === true]);
     if (b['csat.enabled'] !== undefined) updates.push(['csat.enabled', b['csat.enabled'] === true]);
+    // 2026-12-06: Claude second opinion at intake (lib/aiIntake.js) - switch and daily call cap (cost control).
+    if (b['classification.aiSecondOpinion'] !== undefined) updates.push(['classification.aiSecondOpinion', b['classification.aiSecondOpinion'] === true]);
+    if (b['classification.aiDailyCap'] !== undefined) {
+        const n = Number(b['classification.aiDailyCap']);
+        if (!Number.isInteger(n) || n < 0 || n > 5000) throw fail(400, 'Daily AI limit must be 0 to 5,000 calls.');
+        updates.push(['classification.aiDailyCap', n]);
+    }
     // Bell: who sees each event (assignee / group / all).
     if (b['bell.audience'] !== undefined) {
         const a = b['bell.audience'] ?? {};

@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, BookOpen, Boxes, Layers, Calendar, CalendarRange, ClipboardCheck, Columns3, Rocket, Table2, FileSpreadsheet, Headset, Inbox, Keyboard, LayoutDashboard, PieChart, PlusCircle, RefreshCw, Settings, ShieldX, Users } from 'lucide-react';
+import { BarChart3, BookOpen, Boxes, Globe, Layers, ShieldCheck, Calendar, CalendarRange, ClipboardCheck, Columns3, Rocket, Table2, FileSpreadsheet, Headset, Inbox, Keyboard, LayoutDashboard, PieChart, PlusCircle, RefreshCw, Settings, ShieldX, Users } from 'lucide-react';
 import { ApiError, getCounts, getMe, getMeta, myApprovals, savePrefs, setAvailability, setUnauthorizedHandler, type TicketQuery } from '@/lib/api';
 import { availableWorkspaces, multiDesk } from '@/lib/workspaces';
 import { BASE_PATH } from '@/lib/config';
@@ -39,6 +39,9 @@ const Programme = dynamic(() => import('./Program'), { loading });
 // ITSM overview and configuration management (CMDB, 7.12)
 const ItsmOverview = dynamic(() => import('./ItsmOverview'), { loading });
 const Cmdb = dynamic(() => import('./Cmdb'), { loading });
+// 2026-12-06: public portal screen and Access control (who sees which menu)
+const PortalAdmin = dynamic(() => import('./PortalAdmin'), { loading });
+const AccessControl = dynamic(() => import('./AccessControl'), { loading });
 // Self-service for end users (Requester role): loaded only for them.
 const SelfService = dynamic(() => import('./SelfService'), { loading });
 
@@ -57,10 +60,14 @@ const NAV: NavItem[] = [
   { id: 'cmdb', label: 'Assets & CMDB', hint: 'Asset tags, who has what, handovers, servers, apps', icon: Boxes, group: 'Control' },
   // v7 Phase 8: only while the S/4HANA Programme desk is on.
   { id: 'programme', label: 'S/4 Programme', hint: 'Defects, burn-down, hypercare', icon: Rocket, desks: true, desk: 'S4_PROGRAM', group: 'Control' },
+  // 2026-12-06: the portal for people outside Emami (link, open / closed, approved partners).
+  { id: 'portal', label: 'Public portal', hint: 'Partners and vendors raise tickets without an Emami login', icon: Globe, group: 'Control' },
   { id: 'solutions', label: 'Solutions', hint: 'Knowledge base articles', icon: BookOpen, group: 'Govern' },
   { id: 'analytics', label: 'Analytics', hint: 'SLA, agents, CSAT, trends', icon: BarChart3, group: 'Govern' },
   { id: 'reports', label: 'Daily report', hint: 'Excel in the template order', icon: FileSpreadsheet, group: 'Govern' },
   { id: 'registers', label: 'Registers', hint: 'Change, access, SAP, IT registers', icon: Table2, desks: true, group: 'Govern' },
+  // 2026-12-06: who can open Samadhan, which menus each person sees, what they may do.
+  { id: 'access', label: 'Access control', hint: 'People, roles, menus and permissions', icon: ShieldCheck, group: 'Govern' },
   { id: 'admin', label: 'Admin', hint: 'Agents, SLA, fields, templates', icon: Settings, group: 'Govern' },
 ];
 
@@ -375,6 +382,8 @@ export default function App() {
             {screen === 'programme' && allowed('programme') && <Programme />}
             {screen === 'itsm' && allowed('itsm') && <ItsmOverview />}
             {screen === 'cmdb' && allowed('cmdb') && <Cmdb />}
+            {screen === 'portal' && allowed('portal') && <PortalAdmin />}
+            {screen === 'access' && allowed('access') && <AccessControl />}
           </div>
           <Shortcuts />
           <MyPreferences

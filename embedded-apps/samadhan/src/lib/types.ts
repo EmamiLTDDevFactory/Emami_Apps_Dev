@@ -365,6 +365,8 @@ export interface TicketDetail {
   parent: RelatedTicket | null;
   /** 2026-12-06: 'cascade' = resolving this ticket resolves its children; 'block' = children first. */
   childResolution?: 'cascade' | 'block';
+  /** 2026-12-06: Claude's second opinion on the category (only when the local classifier was not sure). */
+  aiSuggestion?: AiSuggestion | null;
   csat: { rating: 1 | 2 | 3; comment: string | null; createdAt: string } | null;
   todos: Todo[];
   /** v7 Phase 4 (null / [] before migration 7.4) */
@@ -1095,4 +1097,17 @@ export interface ItsmOverviewData {
   sla: { resolutionPct: number | null; responsePct: number | null } | null;
   supplier: { vendors: number; escalationContacts: number } | null;
   events: { enabled: number } | null;
+}
+
+/** 2026-12-06: Claude's low-cost second opinion at intake (lib/aiIntake.js). */
+export interface AiSuggestion { category: string; subCategory: string; confidence: 'low' | 'medium' | 'high'; reason: string; applied: boolean }
+export interface AiUsage {
+  available: boolean; configured: boolean; on: boolean; cap: number; model: string; price: { input: number; output: number }; today?: number;
+  month?: { calls: number; reused: number; applied: number; errors: number; inputTokens: number; outputTokens: number; usd: number };
+}
+/** 2026-12-06: public portal screen (routes/portalAdmin.js). */
+export interface PortalAccessEntry { id: number; kind: 'email' | 'domain'; value: string; company: string | null; note: string | null; active: boolean; validTo: string | null; createdBy: string | null; createdAt: string }
+export interface PortalAdminData {
+  enabled: boolean; access: 'open' | 'approved'; accessAvailable: boolean; emailCode: boolean;
+  stats: { total: number; open: number; week: number }; list: PortalAccessEntry[];
 }

@@ -51,6 +51,8 @@ const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIO
 router.use((req, res, next) => (METHODS.has(req.method) ? next() : res.status(405).json({ success: false, error: 'Method not allowed.' })));
 
 // Scheduler entry point - authenticates itself (admin session or internal secret), so it sits before requireAccess.
+// 2026-12-06: a POST with an Idempotency-Key runs once; repeats get the first answer (lib/idempotency.js).
+router.use(require('./lib/idempotency').idempotent);
 router.use(require('./routes/jobs'));
 // Requester portal and WhatsApp webhook: no hub sign-in, their own limits (routes/public.js).
 router.use(require('./routes/public'));
@@ -89,6 +91,8 @@ router.use(require('./routes/analyticsDesks'));
 router.use(require('./routes/itsm'));
 // Configuration management (CMDB, 7.12) and the ITSM overview.
 router.use(require('./routes/cmdb'));
+// Public portal screen: open / closed, approved partners (2026-12-06).
+router.use(require('./routes/portalAdmin'));
 
 // ---------- Transport route ----------
 // The dev web server forwards only one older route name to this backend until its own /api/samadhan block is added

@@ -67,6 +67,7 @@ export default function Portal() {
         {!csat && config?.enabled && (
           <>
             {intro && <p className="whitespace-pre-line text-sm text-muted">{intro}</p>}
+            {config.access === 'approved' && <p className="rounded-xl border border-line bg-panel px-3 py-2 text-xs text-muted">For registered Emami partners. Use the email address your company registered with us; if you are not registered, ask your Emami contact. Emami employees: please use Self-service in Emami Apps.</p>}
             <Tabs label="Portal" value={tab} onChange={setTab} tabs={[{ id: 'new', label: 'Raise a ticket' }, { id: 'status', label: 'Check a ticket' }]} />
             {tab === 'new' ? <><ArticleSearch /><NewRequest categories={config.categories ?? []} files={config.files ?? null} applications={config.applications ?? []} categoriesByWorkspace={config.categoriesByWorkspace ?? {}} catalogItems={config.catalogItems ?? []} emailCode={config.emailCode === true} /></> : <StatusCheck />}
           </>

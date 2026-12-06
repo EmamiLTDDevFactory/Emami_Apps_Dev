@@ -56,7 +56,7 @@ const RULES = [
     ['GET', '/tickets/:id/approvals', 'ticket.view'], ['POST', '/tickets/:id/approvals', 'ticket.edit'],
     ['POST', '/tickets/:id/approvals/:aid/decide', 'ticket.view'], ['DELETE', '/tickets/:id/approvals', 'ticket.edit'],
     ['GET', '/approvals/mine', 'screen.approvals'], ['GET', '/change-calendar', 'screen.changeCalendar'], ['GET', '/catalog', 'ticket.view'],
-    ['GET', '/registers', 'screen.reports'], ['GET', '/registers/:kind', 'screen.reports'],
+    ['GET', '/registers', 'screen.registers'], ['GET', '/registers/:kind', 'screen.registers'],
     ['GET', '/admin/approval-chains', 'admin.approvalChains'], ['POST', '/admin/approval-chains', 'admin.approvalChains'], ['DELETE', '/admin/approval-chains/:cid', 'admin.approvalChains'],
     ['GET', '/admin/catalog', 'admin.catalog'], ['POST', '/admin/catalog', 'admin.catalog'], ['DELETE', '/admin/catalog/:iid', 'admin.catalog'],
     ['POST', '/admin/catalog/:iid/image', 'admin.catalog'], ['DELETE', '/admin/catalog/:iid/image', 'admin.catalog'],
@@ -83,11 +83,14 @@ const RULES = [
     // asset management (migration 7.17, 2026-12-06)
     ['POST', '/cmdb/receive', 'cmdb.manage'], ['POST', '/cmdb/:cid/assign', 'cmdb.manage'], ['POST', '/cmdb/:cid/return', 'cmdb.manage'],
     ['GET', '/assets/people', 'ticket.view'], ['GET', '/assets/person', 'ticket.view'], ['GET', '/assets/summary', 'ticket.view'],
+    // portalAdmin.js (2026-12-06): public portal - open / closed, who may use it (approved list).
+    ['GET', '/portal-admin', 'screen.portal'], ['PUT', '/portal-admin/settings', 'portal.manage'], ['POST', '/portal-admin/access', 'portal.manage'],
+    ['PATCH', '/portal-admin/access/:aid', 'portal.manage'], ['DELETE', '/portal-admin/access/:aid', 'portal.manage'],
     ['GET', '/assets/handovers', 'ticket.view'], ['GET', '/assets/settings', 'ticket.view'], ['PUT', '/assets/settings', 'cmdb.manage'],
     ['GET', '/tickets/:id/cis', 'ticket.view'], ['POST', '/tickets/:id/cis', 'ticket.edit'], ['DELETE', '/tickets/:id/cis/:cid', 'ticket.edit'],
-    ['GET', '/itsm/overview', 'screen.dashboard'],
+    ['GET', '/itsm/overview', 'screen.itsm'],
     // program.js (v7 Phase 8)
-    ['GET', '/tickets/:id/program', 'ticket.view'], ['PUT', '/tickets/:id/program', 'ticket.edit'], ['GET', '/program/overview', 'screen.dashboard'],
+    ['GET', '/tickets/:id/program', 'ticket.view'], ['PUT', '/tickets/:id/program', 'ticket.edit'], ['GET', '/program/overview', 'screen.programme'],
     ['GET', '/duplicates', 'ticket.create'], ['GET', '/service-health', 'screen.dashboard'],
     ['GET', '/admin/change-windows', 'admin.approvalChains'], ['POST', '/admin/change-windows', 'admin.approvalChains'], ['DELETE', '/admin/change-windows/:wid', 'admin.approvalChains'],
     // work.js
@@ -108,7 +111,7 @@ const RULES = [
     ['GET', '/insights/dashboard', 'insights.dashboard'], ['GET', '/tickets/:id/insights', 'insights.ticket'],
     // admin.js (Admin base role only - admin.* keys exist nowhere else; admin.js keeps its own Admin check too)
     ['GET', '/admin/agents', 'admin.people'], ['POST', '/admin/agents', 'admin.people'], ['GET', '/admin/groups', 'admin.groups'],
-    ['POST', '/admin/groups', 'admin.groups'], ['GET', '/admin/settings', 'admin.general'], ['PUT', '/admin/settings', 'admin.general'],
+    ['POST', '/admin/groups', 'admin.groups'], ['GET', '/admin/settings', 'admin.general'], ['GET', '/admin/ai-usage', 'admin.general'], ['PUT', '/admin/settings', 'admin.general'],
     ['GET', '/admin/scenarios', 'admin.scenarios'], ['POST', '/admin/scenarios', 'admin.scenarios'], ['DELETE', '/admin/scenarios/:id', 'admin.scenarios'],
     ['GET', '/admin/templates', 'admin.templates'], ['PUT', '/admin/templates/:key', 'admin.templates'],
     ['POST', '/admin/canned', ['admin.canned', 'canned.shared.manage']], ['DELETE', '/admin/canned/:id', ['admin.canned', 'canned.shared.manage']],

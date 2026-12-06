@@ -1518,7 +1518,88 @@ const MIGRATIONS = [
             return 'Asset management removed (handover history, asset fields, tag prefix)';
         },
     },
+    {
+        // 2026-12-06: (1) ai_intake - Claude's second opinion on tickets the local intake classifier was not sure about
+        // (lib/aiIntake.js): one row per ticket with the suggestion, whether it was applied, and the tokens used, so the
+        // monthly AI cost can be shown and capped; text_hash lets identical reports (a mass outage) reuse one answer.
+        // (2) portal_access - who may use the public portal when Admin sets portal.access = 'approved': an exact email
+        // address or a whole email domain (partner company), optional expiry. Down drops both tables and the settings.
+        id: '7.18-ai-portal',
+        describe: 'AI second opinion log (cost tracking), public portal approved-access list, shared portal codes, idempotency keys, per-menu permission keys',
+        async up(client) {
+            const S = ident(activeSchema());
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.ai_intake (
+                "ticketId" int PRIMARY KEY REFERENCES ${S}.tickets(id) ON DELETE CASCADE,
+                "textHash" text NOT NULL,
+                suggestion jsonb,
+                applied boolean NOT NULL DEFAULT false,
+                cached boolean NOT NULL DEFAULT false,
+                model text,
+                "inputTokens" int NOT NULL DEFAULT 0,
+                "outputTokens" int NOT NULL DEFAULT 0,
+                error text,
+                "createdAt" timestamptz NOT NULL DEFAULT now())`);
+            await q(client, `CREATE INDEX IF NOT EXISTS ai_intake_hash_idx ON ${S}.ai_intake ("textHash", "createdAt" DESC)`);
+            await q(client, `CREATE INDEX IF NOT EXISTS ai_intake_created_idx ON ${S}.ai_intake ("createdAt")`);
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.portal_access (
+                id serial PRIMARY KEY,
+                kind text NOT NULL CHECK (kind IN ('email', 'domain')),
+                value text NOT NULL,
+                company text,
+                note text,
+                active boolean NOT NULL DEFAULT true,
+                "validTo" date,
+                "createdBy" text,
+                "createdAt" timestamptz NOT NULL DEFAULT now(),
+                "updatedAt" timestamptz NOT NULL DEFAULT now(),
+                CHECK (value = lower(value)))`);
+            await q(client, `CREATE UNIQUE INDEX IF NOT EXISTS portal_access_value_uq ON ${S}.portal_access (kind, value)`);
+            // (3) portal email codes in the database instead of process memory, so any backend copy behind the load
+            // balancer can check a code another copy sent (lib/portalCode.js). Only a SHA-256 of email|code is kept.
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.portal_codes (
+                email text PRIMARY KEY,
+                hash bytea,
+                expires timestamptz NOT NULL,
+                tries int NOT NULL DEFAULT 0,
+                sent timestamptz[] NOT NULL DEFAULT '{}')`);
+            // (5) Idempotency keys (lib/idempotency.js): a repeated submit (double click, network retry) with the same
+            // Idempotency-Key gets the first answer back instead of a second ticket / reply. Kept 24 h.
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.idempotency_keys (
+                scope text NOT NULL,
+                key text NOT NULL,
+                status int NOT NULL DEFAULT 0,
+                body jsonb,
+                "createdAt" timestamptz NOT NULL DEFAULT now(),
+                PRIMARY KEY (scope, key))`);
+            await q(client, `CREATE INDEX IF NOT EXISTS idempotency_keys_created_idx ON ${S}.idempotency_keys ("createdAt")`);
+            // (4) Every menu now has its own permission key. Profiles and personal overrides that had the key which used to
+            // decide a menu get the new key too, so nobody gains or loses a menu by this step (e.g. Auditor keeps Assets).
+            for (const [from, to] of SCREEN_KEY_SPLIT) {
+                await q(client, `UPDATE ${S}.auth_profiles SET keys = array_append(keys, $2), "updatedAt" = now() WHERE $1 = ANY(keys) AND NOT ($2 = ANY(keys))`, [from, to]);
+                await q(client, `INSERT INTO ${S}.auth_permission_overrides ("agentId", key, effect, "expiresAt", reason, "createdBy")
+                    SELECT "agentId", $2, effect, "expiresAt", reason || ' (copied for the new menu key, 7.18)', "createdBy" FROM ${S}.auth_permission_overrides WHERE key = $1
+                    ON CONFLICT ("agentId", key) DO NOTHING`, [from, to]);
+            }
+            return 'AI second opinion log, portal approved-access list, shared portal email codes, idempotency keys, one permission key per menu';
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            await q(client, `DROP TABLE IF EXISTS ${S}.ai_intake`);
+            await q(client, `DROP TABLE IF EXISTS ${S}.portal_access`);
+            await q(client, `DROP TABLE IF EXISTS ${S}.portal_codes`);
+            await q(client, `DROP TABLE IF EXISTS ${S}.idempotency_keys`);
+            for (const to of [...new Set(SCREEN_KEY_SPLIT.map(([, k]) => k))]) {
+                await q(client, `UPDATE ${S}.auth_profiles SET keys = array_remove(keys, $1) WHERE $1 = ANY(keys)`, [to]);
+                await q(client, `DELETE FROM ${S}.auth_permission_overrides WHERE key = $1`, [to]);
+            }
+            await q(client, `DELETE FROM ${S}.settings WHERE key IN ('classification.aiSecondOpinion', 'classification.aiDailyCap', 'portal.access')`);
+            return 'AI second opinion log and portal access list removed';
+        },
+    },
 ];
+
+// 7.18: menus that had no key of their own, and the key that decided them before.
+const SCREEN_KEY_SPLIT = [['screen.dashboard', 'screen.itsm'], ['screen.dashboard', 'screen.programme'], ['screen.tickets', 'screen.cmdb'], ['screen.reports', 'screen.registers']];
 
 async function applied(client, schema) {
     await ensureTable(client, schema);

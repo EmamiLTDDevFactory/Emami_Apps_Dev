@@ -15,7 +15,9 @@
 
 const CATALOGUE = {
     Screens: ['screen.dashboard', 'screen.helpdesk', 'screen.tickets', 'screen.board', 'screen.newTicket', 'screen.contacts', 'screen.solutions',
-        'screen.analytics', 'screen.reports', 'screen.changeCalendar', 'screen.approvals'],
+        'screen.analytics', 'screen.reports', 'screen.changeCalendar', 'screen.approvals',
+        // 2026-12-06: every menu has its own key, so an Admin can show / hide each one per person or profile.
+        'screen.itsm', 'screen.cmdb', 'screen.programme', 'screen.registers', 'screen.portal'],
     Tickets: ['ticket.view', 'ticket.create', 'ticket.edit', 'ticket.reply', 'ticket.note', 'ticket.forward', 'ticket.assign', 'ticket.bulk',
         'ticket.merge', 'ticket.link', 'ticket.child', 'ticket.spam', 'ticket.trash', 'ticket.purge', 'ticket.export', 'ticket.moveWorkspace',
         'ticket.changeApplication', 'ticket.overridePriority', 'ticket.declareMajor', 'ticket.viewConfidential', 'ticket.setConfidential',
@@ -25,6 +27,8 @@ const CATALOGUE = {
     'Knowledge / content': ['article.edit', 'article.publish', 'canned.personal', 'canned.shared.manage', 'scenario.run', 'views.share', 'report.variants.share'],
     // Configuration management (CMDB, 7.12): add / change configuration items, relationships, verification, import.
     Configuration: ['cmdb.manage'],
+    // Public portal (2026-12-06): open / close it and decide who outside Emami may use it.
+    Portal: ['portal.manage'],
     Insights: ['insights.dashboard', 'insights.ticket', 'insights.ai', 'insights.refresh'],
     Contacts: ['contact.edit', 'company.create', 'contact.anonymize'],
     Admin: ['admin.general', 'admin.people', 'admin.groups', 'admin.sla', 'admin.fields', 'admin.statuses', 'admin.templates', 'admin.canned',
@@ -40,7 +44,7 @@ const isAdminKey = (k) => k.startsWith('admin.');
 // PLAN §7. Agent: everything a pre-v7 Agent could do, plus the new features that are open to Agents by default.
 const AGENT = [
     'screen.dashboard', 'screen.helpdesk', 'screen.tickets', 'screen.board', 'screen.newTicket', 'screen.contacts', 'screen.solutions',
-    'screen.changeCalendar', 'screen.approvals',
+    'screen.changeCalendar', 'screen.approvals', 'screen.itsm', 'screen.cmdb', 'screen.programme',
     'ticket.view', 'ticket.create', 'ticket.edit', 'ticket.reply', 'ticket.note', 'ticket.forward', 'ticket.assign', 'ticket.bulk', 'ticket.merge',
     'ticket.link', 'ticket.child', 'ticket.spam', 'ticket.trash', 'ticket.changeApplication', 'ticket.classify',
     // Agents set priority by hand today (Urgent + Production flags a major incident): kept, now as a real key an Admin
@@ -59,6 +63,7 @@ const SUPERVISOR = [...AGENT,
     'article.edit', 'article.publish', 'views.share', 'report.variants.share',
     'insights.refresh', 'company.create',
     'cmdb.manage',
+    'screen.registers', 'screen.portal', 'portal.manage',
 ];
 const SYSTEM_PROFILES = {
     AGENT: { code: 'AGENT', name: 'Agent (system)', baseRole: 'Agent', keys: AGENT },

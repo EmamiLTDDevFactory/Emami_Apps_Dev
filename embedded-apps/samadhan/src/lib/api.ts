@@ -17,6 +17,7 @@ import type {
   MyApproval, RegisterData, PublicApproval, PortalCatalogItem, Pir, KnownError, ProblemCandidate, DuplicateHint, ServiceHealth, ProgramDetails, ProgramOverview, IntegrationsOverview, SolmanResult, DeskAnalytics,
   SupportModelData, TicketEscalation, VendorScore, MigrationKind, MigrationTemplate, MigrationResult,
   CiRef, CmdbList, CiDetail, ItsmOverviewData, AssetPersonRow, AssetPersonDetail, AssetSummary, AssetSettings, AssetAssignment, SelfAsset,
+  AiUsage, PortalAdminData,
 } from './types';
 
 const API_HOST = 'https://audit-capa-api.emamiapps.in';
@@ -66,12 +67,31 @@ function switchFrom(used: string) {
   try { sessionStorage.setItem(ROUTE_KEY, prefix); } catch { /* private mode: this page only */ }
 }
 
+/*
+   2026-12-06 idempotent submits (backend lib/idempotency.js): new ticket, reply, child tickets, portal / self-service
+   ticket, self-service reply and receive stock carry an Idempotency-Key made from the request itself and a 30-second
+   window. A double click or a resend on a weak network then returns the first answer instead of a second ticket or email.
+*/
+const IDEMPOTENT = [/^\/tickets$/, /^\/tickets\/\d+\/messages$/, /^\/tickets\/\d+\/children$/, /^\/self\/tickets$/, /^\/self\/tickets\/\d+\/reply$/, /^\/portal\/tickets$/, /^\/cmdb\/receive$/];
+async function idempotencyKey(method: string, path: string, body: string | undefined): Promise<string | null> {
+  if (method !== 'POST' || !IDEMPOTENT.some((r) => r.test(path)) || typeof crypto === 'undefined' || !crypto.subtle) return null;
+  try {
+    const data = new TextEncoder().encode(`${path}|${body ?? ''}|${Math.floor(Date.now() / 30_000)}`);
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    return `sk-${Array.from(hash.slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+  } catch {
+    return null;
+  }
+}
+
 async function request<T = Json>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
+  const payload = body !== undefined ? JSON.stringify(body) : undefined;
+  const idem = await idempotencyKey(method, path, payload);
   const send = (route: string) => fetch(`${apiBase()}/${route}${path}`, {
     method,
-    headers: { Authorization: `Bearer ${getHubToken()}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: { Authorization: `Bearer ${getHubToken()}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(idem ? { 'Idempotency-Key': idem } : {}) },
+    body: payload,
     cache: 'no-store',
   });
   try {
@@ -79,6 +99,11 @@ async function request<T = Json>(method: string, path: string, body?: unknown): 
     res = await send(used);
     if (await notSamadhan(res)) {
       switchFrom(used);
+      res = await send(prefix);
+    }
+    // The first copy of this submit is still running: wait a moment and collect its answer (same key).
+    if (idem && res.status === 409) {
+      await new Promise((r) => setTimeout(r, 1500));
       res = await send(prefix);
     }
   } catch {
@@ -109,7 +134,7 @@ const qs = (o: Record<string, string | number | undefined | null>) => {
 
 // ---------- Requester portal (no hub sign-in; the backend ignores the empty token on these routes) ----------
 export interface PortalTicketStatus { id: number; ref?: string; subject: string; status: string; isResolved: boolean; isClosed: boolean; createdAt: string; lastActivityAt: string | null; resolvedAt: string | null }
-export const portalConfig = () => get<{ enabled: boolean; categories?: string[]; applications?: PortalApplication[]; categoriesByWorkspace?: Record<string, string[]>; catalogItems?: PortalCatalogItem[]; helpdeskName?: string; intro?: string; supportEmail?: string; files?: { limits: AttachmentLimits['portal'] } | null; emailCode?: boolean }>('/portal/config');
+export const portalConfig = () => get<{ enabled: boolean; categories?: string[]; applications?: PortalApplication[]; categoriesByWorkspace?: Record<string, string[]>; catalogItems?: PortalCatalogItem[]; helpdeskName?: string; intro?: string; supportEmail?: string; files?: { limits: AttachmentLimits['portal'] } | null; emailCode?: boolean; access?: 'open' | 'approved' }>('/portal/config');
 /** Emails a 6-digit code to the requester (needed before a portal ticket while the server sends mail). */
 export const portalEmailCode = (email: string) => request<{ required: boolean }>('POST', '/portal/email-code', { email });
 export const portalCreate = (body: { name: string; email: string; phone: string; distributorCode: string; category: string; subject: string; description: string; website: string; applicationId?: number; catalogItemId?: number; catalogAnswers?: Record<string, string | boolean>; managerEmail?: string; emailCode?: string }) =>
@@ -277,6 +302,7 @@ export const admin = {
   saveGroup: (b: { id?: number; name: string; description?: string; assignment: string; agentIds: number[] }) => request('POST', '/admin/groups', b),
   settings: () => get<{ settings: Record<string, unknown> }>('/admin/settings').then((r) => r.settings),
   saveSettings: (b: Json) => request('PUT', '/admin/settings', b),
+  aiUsage: () => get<{ usage: AiUsage }>('/admin/ai-usage').then((r) => r.usage),
   templates: () => get<{ templates: EmailTemplate[] }>('/admin/templates').then((r) => r.templates),
   saveTemplate: (key: string, b: { subject: string; body: string; enabled: boolean }) => request('PUT', `/admin/templates/${encodeURIComponent(key)}`, b),
   saveCanned: (b: { id?: number; folder: string; title: string; shortCode: string; body: string }) => request('POST', '/admin/canned', b),
@@ -582,6 +608,14 @@ export const assetsApi = {
   handovers: (q: Record<string, string>) => get<{ from: string; to: string; items: AssetAssignment[] }>(`/assets/handovers${qs(q)}`),
 };
 export const itsmOverview = () => get<ItsmOverviewData>('/itsm/overview');
+/** 2026-12-06 public portal screen: open / closed, approved partners. */
+export const portalAdmin = {
+  get: () => get<PortalAdminData>('/portal-admin'),
+  save: (b: { enabled?: boolean; access?: 'open' | 'approved' }) => request('PUT', '/portal-admin/settings', b),
+  add: (b: { kind: 'email' | 'domain'; value: string; company?: string; note?: string; validTo?: string | null }) => request<{ id: number }>('POST', '/portal-admin/access', b),
+  update: (id: number, b: { active?: boolean; validTo?: string | null; company?: string; note?: string }) => request('PATCH', `/portal-admin/access/${id}`, b),
+  remove: (id: number) => request('DELETE', `/portal-admin/access/${id}`),
+};
 
 export const publicApproval = (token: string) => get<{ approval: PublicApproval }>(`/portal/approval/${encodeURIComponent(token)}`).then((r) => r.approval);
 export const publicDecide = (token: string, decision: string, comment: string) => request('POST', `/portal/approval/${encodeURIComponent(token)}`, { decision, comment });

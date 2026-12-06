@@ -400,6 +400,64 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
             `child #${k.id} resolved with the parent (resolution + notice)`, { resolved: r.body.ticket.isResolved, rca: r.body.ticket.rcaSolution });
     }
 
+    // ---- 2026-12-06: per-menu permission keys, public portal access, AI second opinion (off without a key), idempotency ----
+    r = await call(A1, 'GET', '/me');
+    const keysA1 = r.body.permissions ?? [];
+    check(keysA1.includes('screen.itsm') && keysA1.includes('screen.cmdb') && !keysA1.includes('screen.portal') && !keysA1.includes('screen.registers'), 'Agent: own menu keys (Service overview, Assets) but not Public portal / Registers', keysA1.filter((k) => k.startsWith('screen.')));
+    r = await call(SUP, 'GET', '/me');
+    check((r.body.permissions ?? []).includes('screen.portal') && (r.body.permissions ?? []).includes('portal.manage'), 'Supervisor: Public portal menu and manage key');
+    r = await call(A1, 'GET', '/portal-admin');
+    check(r.status === 403, 'Agent cannot open the Public portal screen', r.status);
+    r = await call(SUP, 'GET', '/portal-admin');
+    check(r.status === 200 && r.body.access === 'open' && r.body.accessAvailable === true && Array.isArray(r.body.list), 'Supervisor: portal screen (open to anyone by default)', r.body);
+    r = await call(SUP, 'POST', '/portal-admin/access', { kind: 'domain', value: '@Partner.co.in', company: 'Partner Pvt Ltd' });
+    check(r.status === 201, 'partner domain added (lower-cased, @ removed)', r.body);
+    const partnerId = r.body.id;
+    r = await call(SUP, 'POST', '/portal-admin/access', { kind: 'domain', value: 'partner.co.in' });
+    check(r.status === 409, 'same domain twice refused', r.status);
+    r = await call(SUP, 'POST', '/portal-admin/access', { kind: 'domain', value: 'gmail.com' });
+    check(r.status === 400, 'a public mail domain cannot be approved as a whole', r.body);
+    r = await call(SUP, 'POST', '/portal-admin/access', { kind: 'domain', value: 'emamigroup.com' });
+    check(r.status === 400, 'Emami domains are refused (employees use self-service)', r.body);
+    r = await call(A1, 'POST', '/portal-admin/access', { kind: 'email', value: 'x@y.co.in' });
+    check(r.status === 403, 'Agent cannot change the approved list', r.status);
+    r = await call(SUP, 'PUT', '/portal-admin/settings', { access: 'approved' });
+    check(r.status === 200, 'portal switched to registered partners only', r.body);
+    r = await call(null, 'GET', '/portal/config');
+    check(r.body.access === 'approved', 'portal page is told it is partners only', r.body.access);
+    const portalTicket = (email) => call(null, 'POST', '/portal/tickets', { name: 'Partner User', email, subject: 'Invoice portal not opening', description: 'The invoice upload page shows an error since morning.' });
+    r = await portalTicket('stranger@unknown.co.in');
+    check(r.status === 403, 'portal: an address not on the list is refused', r.body);
+    r = await portalTicket('buyer@partner.co.in');
+    check(r.status === 201 && r.body.ticket.id > 0, 'portal: an approved partner raises a ticket', r.body);
+    r = await call(SUP, 'PATCH', `/portal-admin/access/${partnerId}`, { active: false });
+    check(r.status === 200, 'partner paused', r.body);
+    r = await portalTicket('buyer@partner.co.in');
+    check(r.status === 403, 'portal: a paused partner is refused', r.status);
+    r = await call(SUP, 'PUT', '/portal-admin/settings', { access: 'open' });
+    r = await call(SUP, 'DELETE', `/portal-admin/access/${partnerId}`);
+    check(r.status === 200, 'partner removed; portal open again', r.body);
+
+    r = await call(ADMIN, 'GET', '/admin/ai-usage');
+    check(r.status === 200 && r.body.usage.configured === false && r.body.usage.on === false && r.body.usage.model === 'claude-haiku-5-5', 'AI second opinion: off without an API key, nothing spent', r.body.usage);
+    r = await call(SUP, 'GET', '/admin/ai-usage');
+    check(r.status === 403, 'AI usage is Admin only', r.status);
+    r = await call(ADMIN, 'PUT', '/admin/settings', { 'classification.aiDailyCap': 9999 });
+    check(r.status === 400, 'AI daily limit is capped at 5,000', r.body);
+
+    const fixed = { Authorization: `Bearer ${jwt.sign({ email: A1 }, SECRET, { expiresIn: '1h' })}` };
+    const idem = { ...fixed, 'Idempotency-Key': 'test-key-0123456789abcdef' };
+    const body1 = { subject: 'Printer jammed on floor 3', applicationId: app('EUC').id, category: 'End-user IT', function: euc?.children?.[0] };
+    const idA = await call(null, 'POST', '/tickets', { requesterName: 'Office User', requesterEmail: 'office.user@example.com', ...body1 }, idem);
+    const idB = await call(null, 'POST', '/tickets', { requesterName: 'Office User', requesterEmail: 'office.user@example.com', ...body1 }, idem);
+    check(idA.status === 201 && idB.status === 201 && idA.body.ticket.id === idB.body.ticket.id, 'idempotency: the same submit twice creates ONE ticket', { a: idA.body.ticket?.id, b: idB.body.ticket?.id });
+    const idC = await call(null, 'POST', '/tickets', { requesterName: 'Office User', requesterEmail: 'office.user@example.com', ...body1 }, { ...fixed, 'Idempotency-Key': 'test-key-fedcba9876543210' });
+    check(idC.status === 201 && idC.body.ticket.id !== idA.body.ticket.id, 'idempotency: a new key is a new ticket', idC.body.ticket?.id);
+    const other = await call(null, 'POST', '/tickets', { requesterName: 'Office User', requesterEmail: 'office.user@example.com', ...body1 }, { Authorization: `Bearer ${jwt.sign({ email: SUP }, SECRET, { expiresIn: '1h' })}`, 'Idempotency-Key': 'test-key-0123456789abcdef' });
+    check(other.status === 201 && other.body.ticket.id !== idA.body.ticket.id, 'idempotency: the same key from another person never replays their answer', other.body.ticket?.id);
+    r = await call(null, 'POST', '/tickets', body1, { ...fixed, 'Idempotency-Key': 'bad key!' });
+    check(r.status === 400, 'idempotency: a malformed key is refused', r.status);
+
     await call(ADMIN, 'PUT', '/admin/workspaces/flag', { enabled: false });
     await db.end();
     console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
