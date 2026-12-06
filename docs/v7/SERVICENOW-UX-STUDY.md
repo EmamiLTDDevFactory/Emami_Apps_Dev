@@ -161,8 +161,10 @@ Added on 2026-12-05 (no new table, no migration):
 
 Not added (and why): the shopping cart / pricing (internal desk), three request numbers per order (one ticket number is
 simpler), a State dropdown that skips steps (Samadhan checks rules on every status), a chatbot, inline list editing.
-Candidates for later: next-step buttons + chevrons per desk status flow, catalogue items in self-service (the portal has
-them), CI chips with an upstream / downstream panel on the ticket, on-call roster, change type chooser cards.
+Candidates for later: next-step buttons + chevrons per desk status flow, CI chips with an upstream / downstream panel on the ticket, on-call roster, change type chooser cards.
+
+2026-12-06 (added on request): the service catalogue with pictures - picture cards in self-service ("Popular requests",
+"See all", "Is it one of these?"), New ticket and the portal; admins upload a picture per item.
 
 ### 5.4 VAPT notes for the 2026-12-05 changes
 Every new self-service route sits behind the self-service sign-in check and per-person rate limit and only touches the
@@ -170,3 +172,9 @@ signed-in person's own tickets (404 otherwise). Uploads use the existing file-ty
 HTML and replies are sanitised in the browser (DOMPurify, no forms / frames / images, safe links). Notice text is plain
 text (React escapes it, 300 characters). Article feedback uses a fixed column choice (no user input in SQL).
 API tests: self-service block in `tests/api.test.js`; browser: `self-service` test in `e2e/samadhan.spec.ts`.
+
+2026-12-06 picture catalogue: pictures are uploaded by admins only (admin.catalog, audited), PNG / JPEG / WebP by content
+(magic bytes) up to 1 MB - SVG (script) and everything else refused whatever the name. They are served without sign-in
+(the portal has none) by numeric id, for active items only, with the stored type, `nosniff`, `default-src 'none'; sandbox`
+and a per-address rate limit; the admin screen says every requester sees them. Self-service catalogue requests reuse the
+portal's checks (portal-visible items of open desks, required answers, manager email rules).

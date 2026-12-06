@@ -59,6 +59,7 @@ const RULES = [
     ['GET', '/registers', 'screen.reports'], ['GET', '/registers/:kind', 'screen.reports'],
     ['GET', '/admin/approval-chains', 'admin.approvalChains'], ['POST', '/admin/approval-chains', 'admin.approvalChains'], ['DELETE', '/admin/approval-chains/:cid', 'admin.approvalChains'],
     ['GET', '/admin/catalog', 'admin.catalog'], ['POST', '/admin/catalog', 'admin.catalog'], ['DELETE', '/admin/catalog/:iid', 'admin.catalog'],
+    ['POST', '/admin/catalog/:iid/image', 'admin.catalog'], ['DELETE', '/admin/catalog/:iid/image', 'admin.catalog'],
     // problem.js (v7 Phase 7)
     ['POST', '/tickets/:id/major', 'ticket.declareMajor'], ['DELETE', '/tickets/:id/major', 'ticket.declareMajor'], ['POST', '/tickets/:id/major/update', 'ticket.note'],
     ['GET', '/tickets/:id/major/notice', 'ticket.view'], ['PUT', '/tickets/:id/major/notice', 'ticket.declareMajor'],

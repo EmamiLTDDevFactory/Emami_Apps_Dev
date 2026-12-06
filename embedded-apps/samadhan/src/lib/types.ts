@@ -449,6 +449,8 @@ export interface CatalogItem {
   id: number; name: string; workspaceId: number; applicationId: number | null; description: string | null; icon: string | null; recordClass: string;
   category: string | null; function: string | null; formSchema: CatalogField[]; approvalChainId: number | null; approvalChainName?: string | null;
   fulfilGroupId: number | null; fulfilGroupName?: string | null; portalVisible: boolean; active: boolean; position: number; needsManager?: boolean;
+  /** 2026-12-06: picture version (null = no picture; the icon is shown). */
+  image?: number | null;
 }
 export interface ChangeLists { trTypes: string[]; trStatuses: string[]; changeTypes: string[]; changeRisks: string[]; decisions: string[]; windowKinds: string[] }
 export interface ChangeWindow { id: number; workspaceId: number | null; workspaceName?: string | null; kind: 'FREEZE' | 'MAINTENANCE'; name: string; startsAt: string; endsAt: string; systems: string[]; note: string | null }
@@ -464,7 +466,7 @@ export interface RegisterData { title: string; columns: [string, string][]; rows
 /** The one-click approval page (portal, no sign-in). */
 export interface PublicApproval { id: number; stepName: string; chainName: string | null; ref: string; subject: string; requesterName: string | null; summary: string; createdAt: string; steps: { stepNo: number; stepName: string; state: string }[] }
 /** Portal catalogue item (portal-visible, in a desk open to the portal). */
-export interface PortalCatalogItem { id: number; name: string; description: string | null; icon: string | null; workspaceId: number; formSchema: CatalogField[]; needsManager: boolean }
+export interface PortalCatalogItem { id: number; name: string; description: string | null; icon: string | null; image?: number | null; category?: string | null; workspaceId: number; formSchema: CatalogField[]; needsManager: boolean }
 
 // ---------- v7 Phase 5: IT details (Digital Apps, Infra & IT) ----------
 export interface ItDetails {

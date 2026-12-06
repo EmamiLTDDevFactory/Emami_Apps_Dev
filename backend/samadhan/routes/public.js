@@ -16,7 +16,7 @@ const router = express.Router();
 // Portal limits per client address (the one nginx saw - clientIp); the per-email and whole-portal caps in the
 // database are the backstop for callers behind one shared address.
 const WINDOW_MS = 10 * 60_000;
-const PORTAL_LIMITS = { submit: 5, status: 30, code: 10 };
+const PORTAL_LIMITS = { submit: 5, status: 30, code: 10, image: 3000 };
 const hits = new Map();
 function portalLimit(req, bucket) {
     const ip = clientIp(req);
@@ -81,8 +81,8 @@ router.get('/portal/config', wrap(async (req, res) => {
             if (!applications.length) return {};
             const desks = [...new Set(applications.map((a) => a.workspaceId))];
             // v7 Phase 6: portal-visible catalogue items of those desks.
-            const catalogItems = (await require('../lib/change').listCatalog({ portal: true })).filter((i) => desks.includes(i.workspaceId))
-                .map((i) => ({ id: i.id, name: i.name, description: i.description, icon: i.icon, workspaceId: i.workspaceId, formSchema: i.formSchema, needsManager: i.needsManager === true }));
+            const catalogItems = (await require('../lib/catalogImages').withImages((await require('../lib/change').listCatalog({ portal: true })).filter((i) => desks.includes(i.workspaceId))))
+                .map((i) => ({ id: i.id, name: i.name, description: i.description, icon: i.icon, image: i.image, category: i.category, workspaceId: i.workspaceId, formSchema: i.formSchema, needsManager: i.needsManager === true }));
             return { applications, categoriesByWorkspace: Object.fromEntries(await Promise.all(desks.map(async (w) => [w, await categories(w)]))), catalogItems };
         })()),
         helpdeskName: await option('general.helpdeskName'), intro: await option('portal.intro'), supportEmail: await option('general.supportEmail'),
@@ -99,6 +99,25 @@ async function emailCodeRequired() {
     return MAIL_ENABLED && (await setting('portal.emailCode')) !== false;
 }
 const codeMails = []; // send times, for a whole-portal cap of 300 code mails an hour
+// 2026-12-06: a catalogue item's picture (lib/catalogImages.js). No sign-in: the portal shows them too. Only PNG / JPEG / WebP
+// checked at upload, served with the stored type, nosniff and no active content; versioned address (?v=) so it may be cached.
+router.get('/catalog/image/:id', wrap(async (req, res) => {
+    await ready;
+    portalLimit(req, 'image');
+    const id = /^[1-9][0-9]{0,9}$/.test(String(req.params.id)) ? Number(req.params.id) : 0;
+    const img = await require('../lib/catalogImages').readImage(id);
+    if (!img) throw fail(404, 'No picture.');
+    res.set({
+        'Content-Type': img.type,
+        'Content-Length': String(img.buffer.length),
+        'Content-Disposition': 'inline; filename="picture"',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Cache-Control': req.query.v ? 'public, max-age=604800, immutable' : 'no-cache',
+    });
+    res.removeHeader('Pragma');
+    res.end(img.buffer);
+}));
+
 router.post('/portal/email-code', wrap(async (req, res) => {
     await ready;
     portalLimit(req, 'code');

@@ -184,6 +184,16 @@ update reminder «30» min; problem detection «3» incidents / 7 days; external
 
 ## Next
 
+**2026-12-06: service catalogue with pictures (user request after the dev check).**
+- Admin > Service catalogue: a picture per item (PNG / JPG / WebP, max 1 MB, checked by content on the server; SVG / GIF refused),
+  thumbnails in the list. Picture cards (category chips, search, icon on a gradient when there is no picture) in New ticket,
+  the portal and self-service. Self-service: "Popular requests" on the help home, "See all", and "Is it one of these?" in the
+  raise form; a picked item asks its questions (and the manager's email when its approval needs one), like the portal.
+- New routes: `GET /catalog/image/:id` (no sign-in, the portal shows pictures; active items only; stored type, nosniff,
+  `default-src 'none'; sandbox`, cacheable by `?v=`), `POST|DELETE /admin/catalog/:iid/image` (admin.catalog, audited),
+  `GET /self/catalog`; `POST /self/tickets` takes `catalogItemId` / `catalogAnswers` / `managerEmail`.
+  No migration, no new table: picture references in `settings` `catalog.images`, bytes in the attachment storage (SFTP). No shared-file change.
+
 **2026-12-05: ease of use (video study of the common ITSM tool + Jira / Freshservice / Zendesk patterns, `SERVICENOW-UX-STUDY.md` §5).**
 - Self-service redesign (search for answers, known issues with "This affects me too", files, labelled tracker, waiting for you / "Yes, it works");
   agent: Assign to me, SLA bars, filter chips, Go to menu, activity filter. Problem-candidate job: no rewrite of unchanged rows.

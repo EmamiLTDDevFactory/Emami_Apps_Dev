@@ -1,12 +1,13 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { Lock, Pencil, Plus, Save, Trash2, Wrench } from 'lucide-react';
+import { ImagePlus, Lock, Pencil, Plus, Save, Trash2, Wrench } from 'lucide-react';
 import { changeAdmin } from '@/lib/api';
 import { useSamadhan } from '@/lib/context';
 import { fmtDateTime } from '@/lib/format';
 import type { ApprovalChain, ApprovalStep, CatalogField, CatalogItem, ChangeWindow } from '@/lib/types';
 import { RECORD_CLASS_LABEL } from '@/lib/workspaces';
 import { Button, Card, Field, Notice, Pill, Skeleton, Table, cx, inputBase, inputCls, textareaCls } from '../ui';
+import { CatalogPicture } from '../Catalog';
 
 /* v7 Phase 6 Admin (§N 10): Service catalog, Approval chains, Change calendar windows. */
 const sel = cx('h-9 w-full', inputBase);
@@ -78,6 +79,32 @@ export function ApprovalChainsTab() {
 }
 
 // ---------- service catalogue ----------
+/** 2026-12-06: upload / replace / remove the item's picture (checked again on the server by content). */
+function PictureField({ item, onChange, onError }: { item: CatalogItem; onChange: (image: number | null) => void; onError: (text: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return onError('Use a PNG, JPG or WebP picture.');
+    if (f.size > 1024 * 1024) return onError('The picture is larger than 1 MB. Please use a smaller one.');
+    setBusy(true);
+    try { onChange(await changeAdmin.uploadItemImage(item.id, f, f.name)); } catch (e) { onError(errText(e)); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    setBusy(true);
+    try { await changeAdmin.removeItemImage(item.id); onChange(null); } catch (e) { onError(errText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-3" data-testid="catalog-picture-field">
+      <CatalogPicture item={item} className="h-20 w-32 rounded-lg border border-line" />
+      <label className={cx('inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold hover:border-accent/50', busy && 'pointer-events-none opacity-60')}>
+        <ImagePlus size={14} /> {item.image ? 'Replace picture' : 'Add picture'}
+        <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+      </label>
+      {item.image ? <Button size="sm" disabled={busy} onClick={remove}><Trash2 size={13} /> Remove</Button> : null}
+    </div>
+  );
+}
+
 export function CatalogTab() {
   const { meta } = useSamadhan();
   const { items, reload, msg, setMsg } = useList(changeAdmin.catalog);
@@ -111,6 +138,10 @@ export function CatalogTab() {
             <Field label="Sub-category"><input className={inputCls} value={edit.function ?? ''} onChange={(e) => setEdit({ ...edit, function: e.target.value })} /></Field>
             <Field label="Fulfilled by group"><select className={sel} value={edit.fulfilGroupId ?? ''} onChange={(e) => setEdit({ ...edit, fulfilGroupId: e.target.value ? Number(e.target.value) : null })}><option value="">Routing rules</option>{meta.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field>
             <Field label="Icon" hint="e.g. Laptop, KeyRound, Server"><input className={inputCls} value={edit.icon ?? ''} onChange={(e) => setEdit({ ...edit, icon: e.target.value })} /></Field>
+            <Field label="Picture" hint="PNG, JPG or WebP, up to 1 MB (about 800 x 500 works best). Every requester sees it: no confidential content." className="sm:col-span-2">
+              {edit.id ? <PictureField item={edit as CatalogItem} onChange={(image) => { setEdit({ ...edit, image }); reload(); }} onError={(t) => setMsg({ tone: 'bad', text: t })} />
+                : <p className="text-2xs text-muted">Save the item first, then add its picture.</p>}
+            </Field>
             <Field label="Questions" hint="One per line: Label; text|textarea|date|select|checkbox; required; option1|option2" className="sm:col-span-2"><textarea rows={5} className={cx(textareaCls, 'font-mono text-xs')} value={edit.formText ?? ''} onChange={(e) => setEdit({ ...edit, formText: e.target.value })} /></Field>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!edit.portalVisible} onChange={(e) => setEdit({ ...edit, portalVisible: e.target.checked })} /> Visible on the portal</label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={edit.active !== false} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Active</label>
@@ -128,7 +159,7 @@ export function CatalogTab() {
           <Table head={['Item', 'Desk', 'Class', 'Approval', 'Portal', '']}>
             {shown.map((i) => (
               <tr key={i.id} className={cx(!i.active && 'opacity-50')}>
-                <td className="px-3 py-2"><div className="font-semibold">{i.name}</div>{i.description && <div className="text-2xs text-muted">{i.description}</div>}</td>
+                <td className="px-3 py-2"><div className="flex items-center gap-2.5"><CatalogPicture item={i} className="h-9 w-14 shrink-0 rounded-md" /><div className="min-w-0"><div className="font-semibold">{i.name}</div>{i.description && <div className="text-2xs text-muted">{i.description}</div>}</div></div></td>
                 <td className="px-3 py-2 text-xs">{meta.workspaces?.find((w) => w.id === i.workspaceId)?.shortCode}</td>
                 <td className="px-3 py-2 text-xs">{RECORD_CLASS_LABEL[i.recordClass as keyof typeof RECORD_CLASS_LABEL] ?? i.recordClass}</td>
                 <td className="px-3 py-2 text-xs">{chains.find((c) => c.id === i.approvalChainId)?.name ?? '—'}</td>

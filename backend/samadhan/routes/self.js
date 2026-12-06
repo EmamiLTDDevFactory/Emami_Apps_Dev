@@ -69,6 +69,22 @@ async function decorate(rows) {
     });
 }
 
+/** Desks a requester may raise to: open to the portal (and Secondary Sales, as on the portal). */
+async function openDeskIds() {
+    const c = await require('../lib/workspaces').catalog();
+    return new Set((c.workspaces ?? []).filter((w) => w.portalEnabled || w.key === 'SEC_SALES').map((w) => w.id));
+}
+
+/** 2026-12-06: the service catalogue with pictures - portal-visible items of the desks requesters can raise to. */
+router.get('/self/catalog', wrap(async (req, res) => {
+    const desks = await openDeskIds();
+    const c = await require('../lib/workspaces').catalog();
+    const items = (await require('../lib/catalogImages').withImages((await require('../lib/change').listCatalog({ portal: true })).filter((i) => desks.has(i.workspaceId))))
+        .map((i) => ({ id: i.id, name: i.name, description: i.description, icon: i.icon, image: i.image, category: i.category, recordClass: i.recordClass,
+            workspaceId: i.workspaceId, deskName: c.wsById?.get(i.workspaceId)?.name ?? null, formSchema: i.formSchema, needsManager: i.needsManager === true }));
+    res.json({ success: true, items });
+}));
+
 /** Who is signed in, the apps they can pick (desks open to the portal) and their ticket counts. */
 router.get('/self/me', wrap(async (req, res) => {
     const c = await require('../lib/workspaces').catalog();
@@ -200,12 +216,23 @@ router.post('/self/tickets', wrap(async (req, res) => {
         const desk = app && c.wsById.get(app.workspaceId);
         if (app?.active && desk && (desk.portalEnabled || desk.key === 'SEC_SALES')) applicationId = app.id;
     }
+    // 2026-12-06: a request picked from the catalogue (portal-visible items of desks open to requesters), as on the portal.
+    let catalogReq = null;
+    if (b.catalogItemId) {
+        const ch = require('../lib/change');
+        catalogReq = await ch.prepareCatalogRequest({ catalogItemId: b.catalogItemId, catalogAnswers: b.catalogAnswers, managerEmail: b.managerEmail,
+            applicationId: applicationId ?? null, requesterEmail: req.self.email, portal: true });
+        if (!(await openDeskIds()).has(catalogReq.item.workspaceId)) throw fail(400, 'Pick a request from the list.');
+        applicationId = catalogReq.applicationId ?? applicationId;
+    }
+    const text = catalogReq ? [description, catalogReq.item.name, ...catalogReq.lines].filter(Boolean).join('\n') : description;
     const t = await createTicket({
-        subject, description: description ? textToHtml(description) : '', source: 'Portal', fields, applicationId,
+        subject, description: text ? textToHtml(text) : '', source: 'Portal', fields: catalogReq ? { ...catalogReq.fields } : fields, applicationId,
         classificationSource: applicationId ? 'manual' : undefined,
         requester: { email: req.self.email, name: req.self.name, phone: phone || null },
         notifyRequester: true, actorName: req.self.name,
     });
+    if (catalogReq) await require('../lib/change').finishCatalogRequest(t.id, catalogReq, b.managerEmail);
     const [s] = await decorate([{ ...t, statusName: t.statusName, isResolved: false, isClosed: false }]);
     res.status(201).json({ success: true, ticket: { id: t.id, ref: s.ref, subject: t.subject, typeLabel: s.typeLabel, priorityLabel: s.priorityLabel, deskName: s.deskName, groupName: t.groupName ?? null, resolutionDueAt: t.resolutionDueAt, firstResponseDueAt: t.firstResponseDueAt } });
 }));

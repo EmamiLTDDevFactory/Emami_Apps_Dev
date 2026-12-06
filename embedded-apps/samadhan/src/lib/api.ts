@@ -93,6 +93,9 @@ async function request<T = Json>(method: string, path: string, body?: unknown): 
   return data as T;
 }
 
+/** 2026-12-06: address of a catalogue item's picture (no sign-in; versioned so the browser may cache it). */
+export const catalogImageUrl = (id: number, v: number) => `${apiBase()}/${prefix}/catalog/image/${id}?v=${v}`;
+
 /** Full URL of a Samadhan API path (shown to admins, e.g. the WhatsApp webhook address to give Meta). */
 export const samadhanApiUrl = (path: string) => `${apiBase()}/samadhan${path}`;
 
@@ -447,6 +450,9 @@ export const changeAdmin = {
   catalog: () => get<{ items: CatalogItem[] }>('/admin/catalog').then((r) => r.items),
   saveItem: (b: Partial<CatalogItem>) => request<{ item: CatalogItem }>('POST', '/admin/catalog', b).then((r) => r.item),
   deleteItem: (id: number) => request('DELETE', `/admin/catalog/${id}`),
+  /** 2026-12-06: the item's picture (PNG / JPG / WebP up to 1 MB). */
+  uploadItemImage: (id: number, file: Blob, name: string) => sendFile<{ image: number }>(`/admin/catalog/${id}/image`, file, name).then((r) => r.image),
+  removeItemImage: (id: number) => request('DELETE', `/admin/catalog/${id}/image`),
   windows: () => get<{ windows: ChangeWindow[] }>('/admin/change-windows').then((r) => r.windows),
   saveWindow: (b: Partial<ChangeWindow>) => request<{ window: ChangeWindow }>('POST', '/admin/change-windows', b).then((r) => r.window),
   deleteWindow: (id: number) => request('DELETE', `/admin/change-windows/${id}`),
@@ -491,7 +497,10 @@ export const selfNotices = () => get<{ items: SelfNotice[] }>('/self/notices').t
 export const selfAffected = (id: number, details = '') => request<{ ticket: { id: number }; already?: boolean }>('POST', `/self/notices/${id}/affected`, { details }).then((r) => r.ticket);
 export const selfArticle = (id: number) => get<{ article: { id: number; title: string; body: string; updatedAt: string } }>(`/self/articles/${id}`).then((r) => r.article);
 export const selfArticleFeedback = (id: number, helpful: boolean) => request('POST', `/self/articles/${id}/feedback`, { helpful });
-export const selfCreate = (b: { subject: string; description: string; recordClass?: string; applicationId?: number | null; phone?: string }) =>
+/** 2026-12-06: the service catalogue with pictures (portal-visible items of the desks open to requesters). */
+export interface SelfCatalogItem extends PortalCatalogItem { recordClass: string; deskName: string | null }
+export const selfCatalog = () => get<{ items: SelfCatalogItem[] }>('/self/catalog').then((r) => r.items);
+export const selfCreate = (b: { subject: string; description: string; recordClass?: string; applicationId?: number | null; phone?: string; catalogItemId?: number; catalogAnswers?: Record<string, string | boolean>; managerEmail?: string }) =>
   request<{ ticket: { id: number; ref: string; subject: string; typeLabel: string; priorityLabel: string; deskName: string | null; groupName: string | null; resolutionDueAt: string | null; firstResponseDueAt: string | null } }>('POST', '/self/tickets', b).then((r) => r.ticket);
 export const selfReply = (id: number, text: string) => request('POST', `/self/tickets/${id}/reply`, { text });
 export const selfSuggest = (subject: string, description = '') =>

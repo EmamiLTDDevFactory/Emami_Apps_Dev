@@ -253,6 +253,46 @@ const crypto = require('crypto');
     const pv = (await db.query('SELECT state, "approverEmail" FROM samadhan.ticket_approvals WHERE "ticketId" = $1 ORDER BY "stepNo"', [r.body.ticket.id])).rows;
     check(pv.length === 3 && pv[0].approverEmail === 'boss@emamigroup.com' && pv[0].state === 'Pending', 'portal request starts its approval');
 
+    // ---- 2026-12-06: catalogue pictures + the catalogue in self-service ----
+    const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+    const pic = (email, id, buf, name = 'p.png') => fetch(`${API}/admin/catalog/${id}/image`, { method: 'POST', body: buf,
+        headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': name, ...(email ? { Authorization: `Bearer ${jwt.sign({ email }, SECRET, { expiresIn: '1h' })}` } : {}) } })
+        .then(async (x) => ({ status: x.status, body: await x.json().catch(() => null) }));
+    r = await pic(A1, vpn.id, PNG); check(r.status === 403, 'picture: an agent cannot upload -> 403');
+    r = await pic(ADMIN, vpn.id, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'x.png'); check(r.status === 400, 'picture: SVG / script renamed .png -> 400');
+    r = await pic(ADMIN, vpn.id, Buffer.from('GIF89a' + 'x'.repeat(40))); check(r.status === 400, 'picture: GIF refused (PNG / JPG / WebP only)');
+    r = await pic(ADMIN, vpn.id, Buffer.concat([PNG, Buffer.alloc(1024 * 1024)])); check(r.status === 413, 'picture: over 1 MB -> 413');
+    r = await pic(ADMIN, 999999, PNG); check(r.status === 404, 'picture: unknown item -> 404');
+    r = await pic(ADMIN, vpn.id, PNG); const picV = r.body?.image;
+    check(r.status === 201 && Number.isInteger(picV), 'picture: admin uploads a PNG', r.body);
+    let img = await fetch(`${API}/catalog/image/${vpn.id}?v=${picV}`);
+    const imgBytes = Buffer.from(await img.arrayBuffer());
+    check(img.status === 200 && img.headers.get('content-type') === 'image/png' && img.headers.get('x-content-type-options') === 'nosniff'
+        && /default-src 'none'/.test(img.headers.get('content-security-policy') || '') && /immutable/.test(img.headers.get('cache-control') || '') && imgBytes.equals(PNG),
+        'picture: served without sign-in, stored type, nosniff, no active content, cacheable by version', Object.fromEntries(img.headers));
+    check((await fetch(`${API}/catalog/image/abc`)).status === 404 && (await fetch(`${API}/catalog/image/${phone.id}`)).status === 404, 'picture: bad id / item without picture -> 404');
+    r = await call(null, 'GET', '/portal/config'); check(r.body.catalogItems.find((i) => i.id === vpn.id)?.image === picV, 'picture: portal list carries the picture version');
+    r = await call(A1, 'GET', `/catalog?workspaceId=${ws.INFRA_IT.id}`); check(r.body.items.find((i) => i.id === vpn.id)?.image === picV, 'picture: agent catalogue carries the picture version');
+    r = await call(ADMIN, 'GET', '/admin/catalog'); check(r.body.items.find((i) => i.id === vpn.id)?.image === picV, 'picture: admin list carries the picture version');
+    const SELF = 'c.requester@emamigroup.com';
+    await db.query("INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ($1, 'samadhan', 'Requester') ON CONFLICT DO NOTHING", [SELF]);
+    r = await call(SELF, 'GET', '/self/catalog');
+    const sv = r.body?.items?.find((i) => i.id === vpn.id);
+    check(r.status === 200 && sv && sv.image === picV && sv.needsManager && sv.deskName && !r.body.items.some((i) => i.name === 'Firewall rule / port opening'), 'self catalogue: portal-visible items with pictures', r.body?.items?.map((i) => i.name));
+    r = await call(SELF, 'POST', '/self/tickets', { subject: 'VPN for travel', catalogItemId: vpn.id, catalogAnswers: {} });
+    check(r.status === 400, 'self catalogue: required answers / manager checked -> 400', r.body);
+    r = await call(SELF, 'POST', '/self/tickets', { subject: 'Firewall', catalogItemId: (await call(ADMIN, 'GET', '/admin/catalog')).body.items.find((i) => i.name === 'Firewall rule / port opening').id });
+    check(r.status === 400, 'self catalogue: an item not visible to requesters -> 400');
+    r = await call(SELF, 'POST', '/self/tickets', { subject: 'VPN for travel', description: 'Travelling next week.', catalogItemId: vpn.id,
+        catalogAnswers: { 'For (name / employee id)': 'E7777' }, managerEmail: 'boss@emamigroup.com' });
+    check(r.status === 201 && /^NET-\d+$/.test(r.body.ticket.ref), 'self catalogue: request raised with the item', r.body);
+    const sd = (await db.query('SELECT description FROM samadhan.tickets WHERE id = $1', [r.body.ticket.id])).rows[0].description;
+    const sa = (await db.query('SELECT "approverEmail" FROM samadhan.ticket_approvals WHERE "ticketId" = $1 ORDER BY "stepNo"', [r.body.ticket.id])).rows;
+    check(/E7777/.test(sd) && sa[0]?.approverEmail === 'boss@emamigroup.com', 'self catalogue: answers in the description, approval started');
+    r = await call(ADMIN, 'DELETE', `/admin/catalog/${vpn.id}/image`); check(r.status === 200, 'picture: removed');
+    check((await fetch(`${API}/catalog/image/${vpn.id}?v=${picV}`)).status === 404, 'picture: gone after removal');
+    r = await call(A1, 'GET', `/catalog?workspaceId=${ws.INFRA_IT.id}`); check(r.body.items.find((i) => i.id === vpn.id)?.image === null, 'picture: list shows no picture after removal');
+
     // ---- reminders ----
     await db.query(`UPDATE samadhan.ticket_approvals SET "dueAt" = now() - interval '1 hour' WHERE state = 'Pending'`);
     r = await call(ADMIN, 'POST', '/jobs/run', {});

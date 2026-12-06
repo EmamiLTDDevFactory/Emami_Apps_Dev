@@ -6,14 +6,15 @@ import {
   LifeBuoy, Mail, Megaphone, Phone, Search, Send, ShoppingBag, Sparkles, ThumbsDown, ThumbsUp, Wrench, type LucideIcon,
 } from 'lucide-react';
 import {
-  ApiError, selfAffected, selfArticle, selfArticleFeedback, selfArticles, selfConfirm, selfCreate, selfMe, selfNotices, selfReply, selfSuggest,
-  selfTicket, selfTickets, selfUpload, type SelfMe, type SelfNotice, type SelfTicket,
+  ApiError, selfAffected, selfArticle, selfArticleFeedback, selfArticles, selfCatalog, selfConfirm, selfCreate, selfMe, selfNotices, selfReply, selfSuggest,
+  selfTicket, selfTickets, selfUpload, type SelfCatalogItem, type SelfMe, type SelfNotice, type SelfTicket,
 } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
 import { blobOf, uploadName } from '@/lib/files';
 import { fmtDateTime, relative } from '@/lib/format';
 import { Button, Modal, Notice, Spinner, cx, inputCls, textareaCls } from './ui';
 import { FileTray, usePendingFiles } from './Attachments';
+import { CatalogPicker, CatalogPicture, CatalogQuestions, catalogReady, type Answers } from './Catalog';
 
 /*
    Self-service (2026-12-01, redesigned 2026-12-05) for employees of all group companies (Samadhan role "Requester").
@@ -103,7 +104,7 @@ function StatusPill({ t }: { t: SelfTicket }) {
 }
 
 // ---------- shell ----------
-type View = { name: 'home' } | { name: 'raise'; kind: string; subject: string } | { name: 'mine'; filter?: Filter } | { name: 'ticket'; id: number };
+type View = { name: 'home' } | { name: 'raise'; kind: string; subject: string; itemId?: number } | { name: 'catalog' } | { name: 'mine'; filter?: Filter } | { name: 'ticket'; id: number };
 
 export default function SelfService() {
   const [me, setMe] = useState<SelfMe | null>(null);
@@ -112,10 +113,12 @@ export default function SelfService() {
   const [tickets, setTickets] = useState<SelfTicket[] | null>(null);
   const [notices, setNotices] = useState<SelfNotice[]>([]);
   const [article, setArticle] = useState<number | null>(null);
+  const [catalog, setCatalog] = useState<SelfCatalogItem[]>([]);
   const loadTickets = useCallback(() => { selfTickets('').then(setTickets).catch(() => setTickets([])); }, []);
   const load = useCallback(() => {
     selfMe().then(setMe).catch((e) => setError(errText(e, 'Could not load.')));
     selfNotices().then(setNotices).catch(() => setNotices([]));
+    selfCatalog().then(setCatalog).catch(() => setCatalog([]));
     loadTickets();
   }, [loadTickets]);
   useEffect(load, [load]);
@@ -125,7 +128,7 @@ export default function SelfService() {
   if (!me) return <div className="grid h-screen place-items-center bg-bg"><div className="h-9 w-9 animate-spin rounded-full border-[3px] border-accent border-t-transparent" /></div>;
   const open = tickets?.filter((t) => !t.isResolved) ?? [];
   const waiting = tickets?.filter((t) => t.waitingOnYou || t.canConfirm) ?? [];
-  const onHome = view.name === 'home' || view.name === 'raise';
+  const onHome = view.name === 'home' || view.name === 'raise' || view.name === 'catalog';
   const nav: [string, string, LucideIcon, () => void, boolean, number][] = [
     ['home', 'Get help', LifeBuoy, () => setView({ name: 'home' }), onHome, 0],
     ['mine', 'My tickets', Inbox, () => setView({ name: 'mine' }), !onHome, open.length],
@@ -157,14 +160,22 @@ export default function SelfService() {
       </header>
 
       {view.name === 'home' && (
-        <Home me={me} notices={notices} open={open} waiting={waiting} onNotices={setNotices}
+        <Home me={me} notices={notices} open={open} waiting={waiting} onNotices={setNotices} catalog={catalog}
+          onItem={(i) => setView({ name: 'raise', kind: i.recordClass, subject: i.name, itemId: i.id })} onCatalog={() => setView({ name: 'catalog' })}
           onRaise={(kind, subject = '') => setView({ name: 'raise', kind, subject })} onOpen={(id) => setView({ name: 'ticket', id })}
           onMine={(filter) => setView({ name: 'mine', filter })} onArticle={setArticle} onRaised={loadTickets} />
       )}
       <main className="mx-auto max-w-5xl px-4 pb-10">
         {view.name === 'raise' && (
-          <Raise me={me} initialKind={view.kind} initialSubject={view.subject} onBack={() => setView({ name: 'home' })} onArticle={setArticle}
+          <Raise me={me} catalog={catalog} initialItemId={view.itemId} initialKind={view.kind} initialSubject={view.subject} onBack={() => setView({ name: 'home' })} onArticle={setArticle}
             onDone={(id) => { loadTickets(); setView({ name: 'ticket', id }); }} onRaised={loadTickets} />
+        )}
+        {view.name === 'catalog' && (
+          <div className="mx-auto mt-5 max-w-4xl space-y-4" data-testid="self-catalog-all">
+            <button type="button" onClick={() => setView({ name: 'home' })} className="flex items-center gap-1 text-xs font-bold text-accent hover:underline"><ArrowLeft size={13} /> Back</button>
+            <div><h2 className="text-xl font-extrabold tracking-tight">Request something</h2><p className="text-sm text-muted">Pick what you need - the form asks only what the team needs to deliver it.</p></div>
+            <CatalogPicker items={catalog} value={null} onChange={(i) => i && setView({ name: 'raise', kind: i.recordClass, subject: i.name, itemId: i.id })} />
+          </div>
         )}
         {view.name === 'mine' && <MyTickets items={tickets} initial={view.filter ?? 'open'} onOpen={(id) => setView({ name: 'ticket', id })} onRaise={() => setView({ name: 'home' })} />}
         {view.name === 'ticket' && <TicketDetail id={view.id} me={me} onBack={() => setView({ name: 'mine' })} onChanged={loadTickets} />}
@@ -175,8 +186,9 @@ export default function SelfService() {
 }
 
 // ---------- home ----------
-function Home({ me, notices, open, waiting, onNotices, onRaise, onOpen, onMine, onArticle, onRaised }: {
+function Home({ me, notices, open, waiting, onNotices, catalog, onItem, onCatalog, onRaise, onOpen, onMine, onArticle, onRaised }: {
   me: SelfMe; notices: SelfNotice[]; open: SelfTicket[]; waiting: SelfTicket[]; onNotices: (n: SelfNotice[]) => void;
+  catalog: SelfCatalogItem[]; onItem: (i: SelfCatalogItem) => void; onCatalog: () => void;
   onRaise: (kind: string, subject?: string) => void; onOpen: (id: number) => void; onMine: (f: Filter) => void; onArticle: (id: number) => void; onRaised: () => void;
 }) {
   const [q, setQ] = useState('');
@@ -256,6 +268,16 @@ function Home({ me, notices, open, waiting, onNotices, onRaise, onOpen, onMine, 
             ))}
           </div>
         </section>
+
+        {catalog.length > 0 && (
+          <section aria-label="Request something" data-testid="self-catalog">
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-muted">Popular requests</h3>
+              {catalog.length > 6 && <button type="button" onClick={onCatalog} className="text-xs font-bold text-accent hover:underline">See all {catalog.length}</button>}
+            </div>
+            <CatalogPicker items={catalog.slice(0, 6)} value={null} onChange={(i) => i && onItem(i)} />
+          </section>
+        )}
 
         <section aria-label="Your open tickets">
           <div className="mb-2 flex items-center justify-between">
@@ -339,10 +361,20 @@ function TicketCard({ t, onOpen }: { t: SelfTicket; onOpen: (id: number) => void
 }
 
 // ---------- raise ----------
-function Raise({ me, initialKind, initialSubject, onBack, onDone, onArticle, onRaised }: {
-  me: SelfMe; initialKind: string; initialSubject: string; onBack: () => void; onDone: (id: number) => void; onArticle: (id: number) => void; onRaised: () => void;
+function Raise({ me, catalog, initialItemId, initialKind, initialSubject, onBack, onDone, onArticle, onRaised }: {
+  me: SelfMe; catalog: SelfCatalogItem[]; initialItemId?: number; initialKind: string; initialSubject: string; onBack: () => void; onDone: (id: number) => void; onArticle: (id: number) => void; onRaised: () => void;
 }) {
   const [kind, setKind] = useState(initialKind);
+  // 2026-12-06: a catalogue item (picture card) and its questions.
+  const [item, setItem] = useState<SelfCatalogItem | null>(() => catalog.find((i) => i.id === initialItemId) ?? null);
+  const [answers, setAnswers] = useState<Answers>({});
+  const [manager, setManager] = useState('');
+  const pickItem = (i: SelfCatalogItem | null) => {
+    setItem(i);
+    setAnswers({});
+    if (i) { setKind(i.recordClass); if (!subject.trim() || catalog.some((c) => c.name === subject)) setSubject(i.name); }
+  };
+  const kindItems = catalog.filter((i) => i.recordClass === kind);
   const [subject, setSubject] = useState(initialSubject);
   const [details, setDetails] = useState('');
   const [appId, setAppId] = useState('');
@@ -354,6 +386,7 @@ function Raise({ me, initialKind, initialSubject, onBack, onDone, onArticle, onR
   const [articles, setArticles] = useState<{ id: number; title: string; excerpt: string }[]>([]);
   const tray = usePendingFiles(me.files?.perFileMb ?? 5, me.files?.filesPerAction ?? 5);
   const choice = CHOICES.find((c) => c.key === kind);
+  const ready = !busy && subject.trim().length >= 4 && catalogReady(item, answers, manager);
   useEffect(() => {
     const s = subject.trim();
     if (s.length < 6) { setHint(null); setArticles([]); return; }
@@ -368,7 +401,8 @@ function Raise({ me, initialKind, initialSubject, onBack, onDone, onArticle, onR
     setBusy(true);
     setMsg('');
     try {
-      const t = await selfCreate({ subject, description: details, recordClass: kind || undefined, applicationId: appId ? Number(appId) : null, phone });
+      const t = await selfCreate({ subject, description: details, recordClass: kind || undefined, applicationId: appId ? Number(appId) : null, phone,
+        ...(item ? { catalogItemId: item.id, catalogAnswers: answers, ...(manager.trim() ? { managerEmail: manager.trim() } : {}) } : {}) });
       // Files go up right after the ticket exists.
       const failed: string[] = [];
       for (const p of tray.ready) {
@@ -413,13 +447,29 @@ function Raise({ me, initialKind, initialSubject, onBack, onDone, onArticle, onR
       </div>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="What do you need">
         {CHOICES.map((c) => (
-          <button key={c.key} type="button" role="radio" aria-checked={kind === c.key} onClick={() => setKind(c.key)} data-testid={`self-kind-${c.key}`}
+          <button key={c.key} type="button" role="radio" aria-checked={kind === c.key} onClick={() => { setKind(c.key); if (item && item.recordClass !== c.key) pickItem(null); }} data-testid={`self-kind-${c.key}`}
             className={cx('flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition', kind === c.key ? 'border-accent bg-accent/10 text-accent ring-2 ring-accent/15' : 'border-line bg-panel text-muted hover:border-accent/50 hover:text-ink')}>
             <c.icon size={13} />{c.label}
           </button>
         ))}
       </div>
-      <form className="space-y-4 rounded-2xl border border-line bg-panel p-4 shadow-card sm:p-5" onSubmit={(e) => { e.preventDefault(); if (!busy && subject.trim().length >= 4) submit(); }}>
+      {!item && kindItems.length > 0 && (
+        <div className="rounded-2xl border border-line bg-panel p-4 shadow-card" data-testid="self-kind-catalog">
+          <div className="mb-2 text-[13px] font-semibold">Is it one of these? <span className="font-normal text-muted">(optional - picking one asks exactly what the team needs)</span></div>
+          <CatalogPicker items={kindItems} value={null} onChange={pickItem} />
+        </div>
+      )}
+      <form className="space-y-4 rounded-2xl border border-line bg-panel p-4 shadow-card sm:p-5" onSubmit={(e) => { e.preventDefault(); if (ready) submit(); }}>
+        {item && (
+          <div className="space-y-3 rounded-2xl border border-accent/30 bg-accent/[0.03] p-3" data-testid="self-item">
+            <div className="flex items-center gap-3">
+              <CatalogPicture item={item} className="h-14 w-20 shrink-0 rounded-lg" />
+              <div className="min-w-0 flex-1"><div className="text-[14px] font-bold">{item.name}</div>{item.description && <div className="line-clamp-2 text-2xs text-muted">{item.description}</div>}</div>
+              <Button size="sm" variant="ghost" onClick={() => pickItem(null)}>Change</Button>
+            </div>
+            {(item.formSchema.length > 0 || item.needsManager) && <CatalogQuestions item={item} answers={answers} onChange={setAnswers} manager={manager} onManager={setManager} />}
+          </div>
+        )}
         <label className="block">
           <span className="text-[13px] font-semibold">In a few words <span className="text-bad">*</span></span>
           <input className={cx(inputCls, 'mt-1 h-11 text-[15px]')} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={choice?.placeholder ?? 'e.g. Outlook keeps asking for my password'} maxLength={300} autoFocus />
@@ -471,7 +521,7 @@ function Raise({ me, initialKind, initialSubject, onBack, onDone, onArticle, onR
         {msg && <Notice tone="bad" onClose={() => setMsg('')}>{msg}</Notice>}
         <div className="flex flex-col-reverse items-stretch gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-center text-2xs text-muted sm:text-left">You will get an e-mail with your ticket number.</span>
-          <Button type="submit" variant="primary" disabled={busy || subject.trim().length < 4} data-testid="self-submit" className="justify-center">{busy ? <Spinner /> : <Send size={14} />} Raise request</Button>
+          <Button type="submit" variant="primary" disabled={!ready} data-testid="self-submit" className="justify-center">{busy ? <Spinner /> : <Send size={14} />} Raise request</Button>
         </div>
       </form>
     </div>

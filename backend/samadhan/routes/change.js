@@ -92,7 +92,7 @@ router.get('/change-calendar', wrap(async (req, res) => {
 }));
 router.get('/catalog', wrap(async (req, res) => {
     const ws = req.query.workspaceId ? Number(req.query.workspaceId) : null;
-    res.json({ success: true, items: await ch.listCatalog({ workspaceId: Number.isInteger(ws) ? ws : null }) });
+    res.json({ success: true, items: await require('../lib/catalogImages').withImages(await ch.listCatalog({ workspaceId: Number.isInteger(ws) ? ws : null })) });
 }));
 
 // ---------- registers (§N 8): flat lists for Excel ----------
@@ -277,7 +277,7 @@ router.delete('/admin/approval-chains/:cid', wrap(async (req, res) => {
 const FORM_TYPES = ['text', 'textarea', 'date', 'select', 'checkbox'];
 router.get('/admin/catalog', wrap(async (req, res) => {
     const { rows } = await pool.query('SELECT * FROM samadhan.service_catalog_items ORDER BY "workspaceId", position, name');
-    res.json({ success: true, items: rows });
+    res.json({ success: true, items: await require('../lib/catalogImages').withImages(rows) });
 }));
 router.post('/admin/catalog', wrap(async (req, res) => {
     const b = req.body ?? {};
@@ -305,6 +305,20 @@ router.post('/admin/catalog', wrap(async (req, res) => {
 router.delete('/admin/catalog/:iid', wrap(async (req, res) => {
     await pool.query('UPDATE samadhan.service_catalog_items SET active = false WHERE id = $1', [Number(req.params.iid)]);
     await audit(req.verifiedEmail, 'catalog_item_deactivated', { id: Number(req.params.iid) });
+    res.json({ success: true });
+}));
+
+// 2026-12-06: the item's picture (PNG / JPEG / WebP up to 1 MB, raw body; lib/catalogImages.js checks the content).
+router.post('/admin/catalog/:iid/image', express.raw({ type: () => true, limit: '2mb' }), wrap(async (req, res) => {
+    const id = Number(req.params.iid);
+    const r = await require('../lib/catalogImages').saveImage(id, req.body);
+    await audit(req.verifiedEmail, 'catalog_item_picture', { id, size: req.body?.length ?? 0 });
+    res.status(201).json({ success: true, ...r });
+}));
+router.delete('/admin/catalog/:iid/image', wrap(async (req, res) => {
+    const id = Number(req.params.iid);
+    await require('../lib/catalogImages').removeImage(id);
+    await audit(req.verifiedEmail, 'catalog_item_picture_removed', { id });
     res.json({ success: true });
 }));
 
