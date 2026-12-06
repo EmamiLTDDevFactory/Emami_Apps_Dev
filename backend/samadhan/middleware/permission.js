@@ -80,6 +80,10 @@ const RULES = [
     ['GET', '/cmdb', 'ticket.view'], ['GET', '/cmdb/search', 'ticket.view'], ['GET', '/cmdb/:cid', 'ticket.view'],
     ['POST', '/cmdb', 'cmdb.manage'], ['POST', '/cmdb/import', 'cmdb.manage'], ['POST', '/cmdb/:cid/verify', 'cmdb.manage'],
     ['POST', '/cmdb/:cid/relations', 'cmdb.manage'], ['DELETE', '/cmdb/:cid/relations/:rid', 'cmdb.manage'],
+    // asset management (migration 7.17, 2026-12-06)
+    ['POST', '/cmdb/receive', 'cmdb.manage'], ['POST', '/cmdb/:cid/assign', 'cmdb.manage'], ['POST', '/cmdb/:cid/return', 'cmdb.manage'],
+    ['GET', '/assets/people', 'ticket.view'], ['GET', '/assets/person', 'ticket.view'], ['GET', '/assets/summary', 'ticket.view'],
+    ['GET', '/assets/handovers', 'ticket.view'], ['GET', '/assets/settings', 'ticket.view'], ['PUT', '/assets/settings', 'cmdb.manage'],
     ['GET', '/tickets/:id/cis', 'ticket.view'], ['POST', '/tickets/:id/cis', 'ticket.edit'], ['DELETE', '/tickets/:id/cis/:cid', 'ticket.edit'],
     ['GET', '/itsm/overview', 'screen.dashboard'],
     // program.js (v7 Phase 8)

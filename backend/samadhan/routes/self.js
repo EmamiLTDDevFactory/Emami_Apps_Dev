@@ -197,6 +197,10 @@ router.post('/self/notices/:id/affected', wrap(async (req, res) => {
     res.status(201).json({ success: true, ticket: { id: t.id } });
 }));
 
+/** 2026-12-06 (7.17): the assets handed over to me, "I received it" and the past ones. */
+router.get('/self/assets', wrap(async (req, res) => res.json({ success: true, ...(await require('../lib/assets').mine(req.self.email)) })));
+router.post('/self/assets/:id/acknowledge', wrap(async (req, res) => res.json({ success: true, ...(await require('../lib/assets').acknowledge(req.self.email, req.params.id)) })));
+
 /** Raise a ticket: same intake as mail (classified, routed, assigned, SLA and an acknowledgement e-mail). */
 router.post('/self/tickets', wrap(async (req, res) => {
     const b = req.body ?? {};
@@ -225,7 +229,11 @@ router.post('/self/tickets', wrap(async (req, res) => {
         if (!(await openDeskIds()).has(catalogReq.item.workspaceId)) throw fail(400, 'Pick a request from the list.');
         applicationId = catalogReq.applicationId ?? applicationId;
     }
-    const text = catalogReq ? [description, catalogReq.item.name, ...catalogReq.lines].filter(Boolean).join('\n') : description;
+    // 2026-12-06: "Report a problem" on one of my assets links the asset to the ticket (my own open handover only).
+    const asset = b.assetId ? await require('../lib/assets').myOpenAsset(req.self.email, b.assetId) : null;
+    if (b.assetId && !asset) throw fail(400, 'This asset is not handed over to you.');
+    const assetLine = asset ? `Asset: ${asset.code} - ${asset.name}${asset.serialNo ? ` (serial ${asset.serialNo})` : ''}` : '';
+    const text = [catalogReq ? [description, catalogReq.item.name, ...catalogReq.lines].filter(Boolean).join('\n') : description, assetLine].filter(Boolean).join('\n');
     const t = await createTicket({
         subject, description: text ? textToHtml(text) : '', source: 'Portal', fields: catalogReq ? { ...catalogReq.fields } : fields, applicationId,
         classificationSource: applicationId ? 'manual' : undefined,
@@ -233,6 +241,7 @@ router.post('/self/tickets', wrap(async (req, res) => {
         notifyRequester: true, actorName: req.self.name,
     });
     if (catalogReq) await require('../lib/change').finishCatalogRequest(t.id, catalogReq, b.managerEmail);
+    if (asset) await require('../lib/cmdb').link(t.id, asset.id, null);
     const [s] = await decorate([{ ...t, statusName: t.statusName, isResolved: false, isClosed: false }]);
     res.status(201).json({ success: true, ticket: { id: t.id, ref: s.ref, subject: t.subject, typeLabel: s.typeLabel, priorityLabel: s.priorityLabel, deskName: s.deskName, groupName: t.groupName ?? null, resolutionDueAt: t.resolutionDueAt, firstResponseDueAt: t.firstResponseDueAt } });
 }));

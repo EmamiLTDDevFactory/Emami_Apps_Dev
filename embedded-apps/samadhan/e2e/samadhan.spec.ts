@@ -33,7 +33,7 @@ async function signIn(page: Page, who: Persona) {
   }, [who.token, who.email]);
 }
 
-// The section menu (2026-12-01 top navigation): everyday screens as buttons, Control and Govern as drop-down menus.
+// The section menu (2026-12-01 top navigation; 2026-12-06 all screens as buttons, Control / Govern are group labels).
 async function nav(page: Page) {
   const n = page.getByRole('navigation', { name: 'Sections' });
   // The menu exists once the app has loaded: wait for it (count() below does not wait).
@@ -628,7 +628,9 @@ test('Service overview, CMDB and the menu groups', async ({ page }) => {
   await signIn(page, data.admin);
   await page.goto('/apps/samadhan/?screen=itsm');
   await expect(page.getByRole('navigation', { name: 'Sections' }).or(page.getByRole('button', { name: 'Open menu' })).first()).toBeVisible({ timeout: 15_000 });
-  for (const g of ['Control', 'Govern']) await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: g, exact: true })).toBeVisible();
+  // 2026-12-06: Control and Govern are group labels; their screens are buttons in the row (no drop-down to open).
+  for (const g of ['Control', 'Govern']) await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('group', { name: g })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Assets & CMDB/ })).toBeVisible();
   // "+ New" offers the record types; picking one opens New ticket with that type chosen.
   await page.getByTestId('new-menu').getByRole('button').click();
   for (const t of [/^Incident/, /^Service request/, /^Problem/, /^Change request/]) await expect(page.getByRole('menuitem', { name: t })).toBeVisible();
@@ -645,6 +647,13 @@ test('Service overview, CMDB and the menu groups', async ({ page }) => {
   await expect(list).toContainText('APP-');
   await list.locator('tbody tr').first().click();
   await expect(page.getByTestId('ci-detail')).toContainText('History');
+  // 2026-12-06 asset management (7.17): custody panel in the drawer, Who has what and Reports tabs.
+  await expect(page.getByTestId('handover')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: /Who has what/ }).click();
+  await expect(page.getByTestId('asset-people')).toBeVisible();
+  await page.getByRole('tab', { name: 'Reports' }).click();
+  await expect(page.getByTestId('asset-reports')).toContainText('Handover register');
   await page.goto(`/apps/samadhan/?ticket=${data.ticketId}`);
   await expect(page.getByTestId('ci-card')).toBeVisible();
   await expect(page.locator('[data-itsm]')).toHaveCount(0); // no ITSM labels on the screens

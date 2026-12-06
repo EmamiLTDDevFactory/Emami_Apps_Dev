@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, BookOpen, Boxes, Layers, Calendar, CalendarRange, ClipboardCheck, Columns3, Rocket, Table2, FileSpreadsheet, Headset, Inbox, Keyboard, LayoutDashboard, PieChart, PlusCircle, RefreshCw, Settings, ShieldX, Users } from 'lucide-react';
-import { ApiError, getMe, getMeta, savePrefs, setAvailability, setUnauthorizedHandler, type TicketQuery } from '@/lib/api';
+import { ApiError, getCounts, getMe, getMeta, myApprovals, savePrefs, setAvailability, setUnauthorizedHandler, type TicketQuery } from '@/lib/api';
 import { availableWorkspaces, multiDesk } from '@/lib/workspaces';
 import { BASE_PATH } from '@/lib/config';
 import { SamadhanContext, type NewTicketPreset, type Screen, type Samadhan } from '@/lib/context';
@@ -54,7 +54,7 @@ const NAV: NavItem[] = [
   // v7 Phase 6: shown while the service desks are on.
   { id: 'approvals', label: 'My approvals', hint: 'Access, changes, transports', icon: ClipboardCheck, desks: true, group: 'Control' },
   { id: 'calendar', label: 'Change calendar', hint: 'Planned changes, freezes', icon: CalendarRange, desks: true, group: 'Control' },
-  { id: 'cmdb', label: 'Configuration (CMDB)', hint: 'Assets, servers, apps, relations', icon: Boxes, group: 'Control' },
+  { id: 'cmdb', label: 'Assets & CMDB', hint: 'Asset tags, who has what, handovers, servers, apps', icon: Boxes, group: 'Control' },
   // v7 Phase 8: only while the S/4HANA Programme desk is on.
   { id: 'programme', label: 'S/4 Programme', hint: 'Defects, burn-down, hypercare', icon: Rocket, desks: true, desk: 'S4_PROGRAM', group: 'Control' },
   { id: 'solutions', label: 'Solutions', hint: 'Knowledge base articles', icon: BookOpen, group: 'Govern' },
@@ -126,6 +126,23 @@ export default function App() {
   // Only once loaded: before that the ?ticket= deep link is still waiting to be read by load().
   const ready = state.kind === 'ready';
   useEffect(() => { if (ready) syncUrl(screen === 'ticket' ? ticketId : null); }, [ready, screen, ticketId]);
+
+  // 2026-12-06: small badges on the menu - my open tickets, approvals waiting for me. Every 2 minutes while the tab is
+  // visible, and when the person moves between screens (at most every 30 s; the counts are cached on the server).
+  const [badges, setBadges] = useState<Partial<Record<Screen, number>>>({});
+  const badgeAt = useRef(0);
+  useEffect(() => {
+    if (!ready) return;
+    const tick = (force = false) => {
+      if (document.visibilityState === 'hidden' || (!force && Date.now() - badgeAt.current < 30_000)) return;
+      badgeAt.current = Date.now();
+      Promise.all([getCounts().catch(() => null), myApprovals().catch(() => null)])
+        .then(([c, a]) => setBadges({ tickets: Number(c?.mine ?? 0) || 0, approvals: a ? a.filter((x) => !x.decision).length : 0 }));
+    };
+    tick();
+    const h = setInterval(() => tick(true), 120_000);
+    return () => clearInterval(h);
+  }, [ready, screen]);
 
   const load = useCallback(async () => {
     setState({ kind: 'checking' });
@@ -336,7 +353,7 @@ export default function App() {
           <PersonMenu statuses={meta.agentStatuses} availBusy={availBusy} onAvailability={changeAvailability} onPreferences={() => setPrefsOpen('list')} />
         </header>
         <DeskBar />
-        <SectionBar items={visibleNav} active={activeNav} onBack={back} onOpen={(n) => (n.id === 'tickets' ? ctx.openList({}) : ctx.go(n.id))}
+        <SectionBar items={visibleNav} active={activeNav} badges={badges} onBack={back} onOpen={(n) => (n.id === 'tickets' ? ctx.openList({}) : ctx.go(n.id))}
           favs={state.prefs.favScreens ?? []} onToggleFav={toggleFavScreen} recent={state.prefs.recentTickets ?? []} onOpenTicket={ctx.openTicket} />
         <main className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
           <div className="mx-auto max-w-7xl">

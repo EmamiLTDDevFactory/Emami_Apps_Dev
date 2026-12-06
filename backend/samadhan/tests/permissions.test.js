@@ -50,6 +50,7 @@ const OLD_MIN = {
     // CMDB (7.12): changing configuration items is Supervisor and up; viewing and linking to tickets stay with Agents.
     'POST /cmdb': 'Supervisor', 'POST /cmdb/import': 'Supervisor', 'POST /cmdb/:cid/verify': 'Supervisor',
     'POST /cmdb/:cid/relations': 'Supervisor', 'DELETE /cmdb/:cid/relations/:rid': 'Supervisor',
+    'POST /cmdb/receive': 'Supervisor', 'POST /cmdb/:cid/assign': 'Supervisor', 'POST /cmdb/:cid/return': 'Supervisor', 'PUT /assets/settings': 'Supervisor',
 };
 const oldMin = (method, p) => (p.startsWith('/admin') ? 'Admin' : OLD_MIN[`${method} ${p}`] || 'Agent');
 const allowedNew = (role, rule, req = { body: {}, query: {} }) => {

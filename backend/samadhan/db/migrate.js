@@ -1449,6 +1449,75 @@ const MIGRATIONS = [
             return 'Intake changes put back';
         },
     },
+    {
+        // IT asset management (2026-12-06, approved by the user): custody of every asset. New columns on config_items
+        // (employee code, company / subsidiary, handover date, cost, vendor, invoice / PO, condition, accessories, cost
+        // centre) and asset_assignments - one row per handover (who, department, company, location, date, condition,
+        // accessories, return date and condition, acknowledgement by the employee); at most one open row per asset.
+        // Existing "User" values become an open handover row so the history starts complete. Setting assets.tagPrefix
+        // (EML) is the prefix of generated asset tags (EML-LAP-00001). Down drops the table, the columns and the setting.
+        id: '7.17-assets',
+        describe: 'IT asset management: handover history, employee / company / cost / invoice fields, generated asset tags',
+        async up(client) {
+            const S = ident(activeSchema());
+            await q(client, `ALTER TABLE ${S}.config_items
+                ADD COLUMN IF NOT EXISTS "employeeCode" text, ADD COLUMN IF NOT EXISTS company text, ADD COLUMN IF NOT EXISTS "assignedAt" date,
+                ADD COLUMN IF NOT EXISTS "costAmount" numeric(14,2), ADD COLUMN IF NOT EXISTS "vendorName" text, ADD COLUMN IF NOT EXISTS "invoiceNo" text,
+                ADD COLUMN IF NOT EXISTS "poNumber" text, ADD COLUMN IF NOT EXISTS condition text, ADD COLUMN IF NOT EXISTS accessories text,
+                ADD COLUMN IF NOT EXISTS "costCentre" text`);
+            await q(client, `CREATE INDEX IF NOT EXISTS config_items_assignee_idx ON ${S}.config_items (lower("assignedEmail")) WHERE "assignedEmail" IS NOT NULL`);
+            await q(client, `CREATE INDEX IF NOT EXISTS config_items_org_idx ON ${S}.config_items (company, department)`);
+            await q(client, `CREATE INDEX IF NOT EXISTS config_items_serial_idx ON ${S}.config_items (lower("serialNo")) WHERE "serialNo" IS NOT NULL`);
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.asset_assignments (
+                id serial PRIMARY KEY,
+                "ciId" int NOT NULL REFERENCES ${S}.config_items(id) ON DELETE CASCADE,
+                "employeeName" text NOT NULL,
+                "employeeEmail" text,
+                "employeeCode" text,
+                department text,
+                company text,
+                location text,
+                "assignedAt" date NOT NULL,
+                "expectedReturn" date,
+                "returnedAt" date,
+                "conditionOut" text,
+                "conditionIn" text,
+                accessories text,
+                notes text,
+                "returnNotes" text,
+                "issuedBy" int REFERENCES ${S}.agents(id) ON DELETE SET NULL,
+                "receivedBy" int REFERENCES ${S}.agents(id) ON DELETE SET NULL,
+                "acknowledgedAt" timestamptz,
+                "createdAt" timestamptz NOT NULL DEFAULT now(),
+                CHECK ("returnedAt" IS NULL OR "returnedAt" >= "assignedAt"))`);
+            await q(client, `CREATE INDEX IF NOT EXISTS asset_assignments_ci_idx ON ${S}.asset_assignments ("ciId", id DESC)`);
+            await q(client, `CREATE INDEX IF NOT EXISTS asset_assignments_email_idx ON ${S}.asset_assignments (lower("employeeEmail"))`);
+            await q(client, `CREATE INDEX IF NOT EXISTS asset_assignments_dates_idx ON ${S}.asset_assignments ("assignedAt", "returnedAt")`);
+            await q(client, `CREATE UNIQUE INDEX IF NOT EXISTS asset_assignments_open_uq ON ${S}.asset_assignments ("ciId") WHERE "returnedAt" IS NULL`);
+            // Existing users of assets become open handovers (date: purchase date, else when the item was recorded).
+            const r = await q(client, `INSERT INTO ${S}.asset_assignments ("ciId", "employeeName", "employeeEmail", department, location, "assignedAt", notes)
+                SELECT c.id, COALESCE(c."assignedName", c."assignedEmail"), c."assignedEmail", c.department, c."siteLocation", COALESCE(c."purchaseDate", c."createdAt"::date),
+                       'Recorded from the existing user of the item (7.17)'
+                FROM ${S}.config_items c
+                WHERE COALESCE(c."assignedName", c."assignedEmail") IS NOT NULL AND c.status NOT IN ('Retired', 'Disposed')
+                  AND NOT EXISTS (SELECT 1 FROM ${S}.asset_assignments a WHERE a."ciId" = c.id AND a."returnedAt" IS NULL)`);
+            await q(client, `UPDATE ${S}.config_items c SET "assignedAt" = a."assignedAt" FROM ${S}.asset_assignments a WHERE a."ciId" = c.id AND a."returnedAt" IS NULL AND c."assignedAt" IS NULL`);
+            await q(client, `INSERT INTO ${S}.settings (key, value) VALUES ('assets.tagPrefix', '"EML"') ON CONFLICT (key) DO NOTHING`);
+            return `Asset management: handover history (${r.rowCount} current users recorded), asset fields, tag prefix EML`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            await q(client, `DROP TABLE IF EXISTS ${S}.asset_assignments`);
+            await q(client, `DROP INDEX IF EXISTS ${S}.config_items_assignee_idx`);
+            await q(client, `DROP INDEX IF EXISTS ${S}.config_items_org_idx`);
+            await q(client, `DROP INDEX IF EXISTS ${S}.config_items_serial_idx`);
+            await q(client, `ALTER TABLE ${S}.config_items DROP COLUMN IF EXISTS "employeeCode", DROP COLUMN IF EXISTS company, DROP COLUMN IF EXISTS "assignedAt",
+                DROP COLUMN IF EXISTS "costAmount", DROP COLUMN IF EXISTS "vendorName", DROP COLUMN IF EXISTS "invoiceNo", DROP COLUMN IF EXISTS "poNumber",
+                DROP COLUMN IF EXISTS condition, DROP COLUMN IF EXISTS accessories, DROP COLUMN IF EXISTS "costCentre"`);
+            await q(client, `DELETE FROM ${S}.settings WHERE key = 'assets.tagPrefix'`);
+            return 'Asset management removed (handover history, asset fields, tag prefix)';
+        },
+    },
 ];
 
 async function applied(client, schema) {

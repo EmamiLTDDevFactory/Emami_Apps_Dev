@@ -72,6 +72,8 @@ export function TicketToolbar({ data, reload }: { data: TicketDetail; reload: Re
           {data.watching ? <EyeOff size={13} /> : <Eye size={13} />} {data.watching ? 'Unwatch' : 'Watch'}
         </Button>
         {data.watchers.length > 0 && <span className="text-2xs text-muted" title={data.watchers.map((w) => w.name).join(', ')}><Users size={12} className="mr-0.5 inline" />{data.watchers.length} watching</span>}
+        {/* 2026-12-06: Add child is visible on the toolbar (also kept under More); a child ticket cannot have children. */}
+        {!t.parentId && !t.deletedAt && <Button size="sm" disabled={busy} onClick={child} title="Raise a child ticket under this one (e.g. one task per team); the parent cannot be resolved while a child is open" data-testid="add-child"><GitBranch size={13} /> Add child</Button>}
         <div className="relative">
           <Button size="sm" disabled={busy || !scenarios.length} onClick={() => setMenu(menu === 'scenarios' ? null : 'scenarios')} title={scenarios.length ? 'Run a set of actions in one click' : 'No scenarios yet (Admin > Scenarios)'}><Wand2 size={13} /> Scenarios</Button>
           {menu === 'scenarios' && (

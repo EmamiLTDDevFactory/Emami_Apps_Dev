@@ -16,7 +16,7 @@ import type {
   AccessUser, Overview, ReportVariantConfig, Role, Variant, Workspace, Application, MatrixCell, PriorityMode, SapDetails, ExternalRef, RefMaster, ItDetails, PortalApplication, Transport, ChangeDetails, Approval, ApprovalChain, CatalogItem, ChangeWindow, CalendarChange,
   MyApproval, RegisterData, PublicApproval, PortalCatalogItem, Pir, KnownError, ProblemCandidate, DuplicateHint, ServiceHealth, ProgramDetails, ProgramOverview, IntegrationsOverview, SolmanResult, DeskAnalytics,
   SupportModelData, TicketEscalation, VendorScore, MigrationKind, MigrationTemplate, MigrationResult,
-  CiRef, CmdbList, CiDetail, ItsmOverviewData,
+  CiRef, CmdbList, CiDetail, ItsmOverviewData, AssetPersonRow, AssetPersonDetail, AssetSummary, AssetSettings, AssetAssignment, SelfAsset,
 } from './types';
 
 const API_HOST = 'https://audit-capa-api.emamiapps.in';
@@ -500,7 +500,10 @@ export const selfArticleFeedback = (id: number, helpful: boolean) => request('PO
 /** 2026-12-06: the service catalogue with pictures (portal-visible items of the desks open to requesters). */
 export interface SelfCatalogItem extends PortalCatalogItem { recordClass: string; deskName: string | null }
 export const selfCatalog = () => get<{ items: SelfCatalogItem[] }>('/self/catalog').then((r) => r.items);
-export const selfCreate = (b: { subject: string; description: string; recordClass?: string; applicationId?: number | null; phone?: string; catalogItemId?: number; catalogAnswers?: Record<string, string | boolean>; managerEmail?: string }) =>
+/** 2026-12-06 (7.17): the assets handed over to me. */
+export const selfAssets = () => get<{ items: SelfAsset[]; past: SelfAsset[]; ready: boolean }>('/self/assets');
+export const selfAcknowledgeAsset = (id: number) => request<{ already: boolean }>('POST', `/self/assets/${id}/acknowledge`);
+export const selfCreate = (b: { subject: string; description: string; recordClass?: string; applicationId?: number | null; phone?: string; catalogItemId?: number; catalogAnswers?: Record<string, string | boolean>; managerEmail?: string; assetId?: number }) =>
   request<{ ticket: { id: number; ref: string; subject: string; typeLabel: string; priorityLabel: string; deskName: string | null; groupName: string | null; resolutionDueAt: string | null; firstResponseDueAt: string | null } }>('POST', '/self/tickets', b).then((r) => r.ticket);
 export const selfReply = (id: number, text: string) => request('POST', `/self/tickets/${id}/reply`, { text });
 export const selfSuggest = (subject: string, description = '') =>
@@ -563,6 +566,18 @@ export const cmdbApi = {
   forTicket: (ticketId: number) => get<{ linked: CiRef[]; suggestions: CiRef[]; ready: boolean }>(`/tickets/${ticketId}/cis`),
   link: (ticketId: number, ciId: number) => request('POST', `/tickets/${ticketId}/cis`, { ciId }),
   unlink: (ticketId: number, ciId: number) => request('DELETE', `/tickets/${ticketId}/cis/${ciId}`),
+};
+/** 2026-12-06 asset management (migration 7.17): receive stock, hand over / transfer / return, who has what, reports. */
+export const assetsApi = {
+  settings: () => get<AssetSettings>('/assets/settings'),
+  saveSettings: (tagPrefix: string) => request<{ tagPrefix: string }>('PUT', '/assets/settings', { tagPrefix }),
+  receive: (b: Record<string, unknown>) => request<{ count: number; items: { id: number; code: string; serialNo: string | null }[] }>('POST', '/cmdb/receive', b),
+  assign: (id: number, b: Record<string, unknown>) => request<{ assignmentId: number; code: string; from: string | null }>('POST', `/cmdb/${id}/assign`, b),
+  giveBack: (id: number, b: Record<string, unknown>) => request<{ code: string; status: string }>('POST', `/cmdb/${id}/return`, b),
+  people: (q: Record<string, string>) => get<{ items: AssetPersonRow[]; departments: string[]; companies: string[] }>(`/assets/people${qs(q)}`),
+  person: (key: string) => get<AssetPersonDetail>(`/assets/person${qs({ key })}`),
+  summary: () => get<AssetSummary>('/assets/summary'),
+  handovers: (q: Record<string, string>) => get<{ from: string; to: string; items: AssetAssignment[] }>(`/assets/handovers${qs(q)}`),
 };
 export const itsmOverview = () => get<ItsmOverviewData>('/itsm/overview');
 

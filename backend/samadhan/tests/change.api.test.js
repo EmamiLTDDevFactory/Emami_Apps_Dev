@@ -261,7 +261,7 @@ const crypto = require('crypto');
     r = await pic(A1, vpn.id, PNG); check(r.status === 403, 'picture: an agent cannot upload -> 403');
     r = await pic(ADMIN, vpn.id, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'x.png'); check(r.status === 400, 'picture: SVG / script renamed .png -> 400');
     r = await pic(ADMIN, vpn.id, Buffer.from('GIF89a' + 'x'.repeat(40))); check(r.status === 400, 'picture: GIF refused (PNG / JPG / WebP only)');
-    r = await pic(ADMIN, vpn.id, Buffer.concat([PNG, Buffer.alloc(1024 * 1024)])); check(r.status === 413, 'picture: over 1 MB -> 413');
+    r = await pic(ADMIN, vpn.id, Buffer.concat([PNG, Buffer.alloc(600 * 1024)])); check(r.status === 413, 'picture: over 500 KB -> 413');
     r = await pic(ADMIN, 999999, PNG); check(r.status === 404, 'picture: unknown item -> 404');
     r = await pic(ADMIN, vpn.id, PNG); const picV = r.body?.image;
     check(r.status === 201 && Number.isInteger(picV), 'picture: admin uploads a PNG', r.body);

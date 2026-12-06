@@ -10,7 +10,8 @@ import { Avatar, cx } from './ui';
    The top navigation (2026-12-01), the way large service desks lay it out (ServiceNow / Freshdesk):
      row 1 - brand, search, bell, "+ New" (by record type) and the person's menu (status, preferences);
      row 2 - the service desks as a horizontal menu (All / Secondary Sales / SAP / Infra & IT / ...);
-     row 3 - the sections for the chosen desk: everyday screens in a row, Control and Govern as drop-down menus.
+     row 3 - the sections for the chosen desk: every screen as a button in one row (2026-12-06: Control and Govern are
+             small group labels, no longer drop-down menus - nothing to hunt for), the row scrolls sideways when narrow.
    Every screen gets the full width (no sidebar); on a phone each row scrolls sideways.
 */
 
@@ -218,30 +219,32 @@ function GoTo({ items, active, favs, onToggleFav, onOpen, recent, onOpenTicket }
   );
 }
 
-/** Row 3: the sections. Operate items in a row; Control and Govern as menus (their screens are used less often). */
-export function SectionBar({ items, active, onOpen, onBack, favs = [], onToggleFav, recent = [], onOpenTicket }: {
-  items: NavItem[]; active: Screen; onOpen: (n: NavItem) => void; onBack: () => void;
+/** Row 3: the sections. All screens in one row, grouped Operate | Control | Govern (2026-12-06: no drop-downs). */
+export function SectionBar({ items, active, onOpen, onBack, favs = [], onToggleFav, recent = [], onOpenTicket, badges = {} }: {
+  items: NavItem[]; active: Screen; onOpen: (n: NavItem) => void; onBack: () => void; badges?: Partial<Record<Screen, number>>;
   favs?: string[]; onToggleFav?: (s: Screen) => void; recent?: { id: number; s: string }[]; onOpenTicket?: (id: number) => void;
 }) {
   const operate = items.filter((n) => n.group === 'Operate');
   const groups = (['Control', 'Govern'] as const).map((g) => ({ g, list: items.filter((n) => n.group === g) })).filter((x) => x.list.length);
-  // Starred Control / Govern screens join the row (Operate ones are there already).
-  const starred = items.filter((n) => n.group !== 'Operate' && favs.includes(n.id));
+  const btn = (n: NavItem) => (
+    <button key={n.id} type="button" title={n.hint} aria-current={active === n.id ? 'page' : undefined} onClick={() => onOpen(n)}
+      className={cx('flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] font-semibold transition', active === n.id ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-sunken hover:text-ink')}>
+      <n.icon size={14} />{n.label}
+      {(badges[n.id] ?? 0) > 0 && <span className={cx('num rounded-full px-1.5 text-[10px] font-bold leading-4 text-white', n.id === 'approvals' ? 'bg-warn' : 'bg-accent')} title={n.id === 'approvals' ? 'Waiting for your decision' : 'Open tickets assigned to you'}>{(badges[n.id] ?? 0) > 99 ? '99+' : badges[n.id]}</span>}
+    </button>
+  );
   return (
     <div className="border-b border-line bg-panel">
       <nav aria-label="Sections" className="scroll-thin mx-auto flex max-w-7xl items-center gap-0.5 overflow-x-auto px-2 py-1.5 lg:px-4">
         <button type="button" onClick={onBack} aria-label="Back" title="Back" className="mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink"><ArrowLeft size={16} /></button>
         <span className="sr-only">Operate</span>
-        {[...operate, ...starred].map((n) => (
-          <button key={n.id} type="button" title={n.hint} aria-current={active === n.id ? 'page' : undefined} onClick={() => onOpen(n)}
-            className={cx('flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-semibold transition', active === n.id ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-sunken hover:text-ink')}>
-            <n.icon size={14} />{n.label}
-          </button>
-        ))}
+        {operate.map(btn)}
         {groups.map(({ g, list }) => (
-          <Menu key={g} label={g} active={list.some((n) => n.id === active)} testId={`menu-${g.toLowerCase()}`}>
-            {(close) => list.map((n) => <MenuItem key={n.id} icon={n.icon} label={n.label} hint={n.hint} current={active === n.id} onClick={() => { close(); onOpen(n); }} />)}
-          </Menu>
+          <div key={g} role="group" aria-label={g} className="flex shrink-0 items-center gap-0.5" data-testid={`menu-${g.toLowerCase()}`}>
+            <span aria-hidden className="ml-1.5 mr-1 h-5 w-px shrink-0 bg-line" />
+            <span className="mr-0.5 shrink-0 text-[10px] font-bold uppercase tracking-wider text-faint">{g}</span>
+            {list.map(btn)}
+          </div>
         ))}
         {onToggleFav && onOpenTicket && <GoTo items={items} active={active} favs={favs} onToggleFav={onToggleFav} onOpen={onOpen} recent={recent} onOpenTicket={onOpenTicket} />}
       </nav>

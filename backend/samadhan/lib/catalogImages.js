@@ -9,7 +9,7 @@ const { fail, setting } = require('./util');
 
    - No new table: the picture's storage reference lives in the settings row 'catalog.images' ({ itemId: { ref, type, size, v } });
      the bytes go to the attachment storage (lib/storage.js - SFTP on the servers), never to Postgres.
-   - Admins only upload PNG, JPEG or WebP, at most 1 MB, checked by content (magic bytes), whatever the name or the browser
+   - Admins only upload PNG, JPEG or WebP, at most 500 KB, checked by content (magic bytes), whatever the name or the browser
      says. SVG, GIF and anything else is refused (an SVG can carry script).
    - Served without sign-in (the portal has none) by item id, only for active items, with the stored type, nosniff and a
      "default-src 'none'" policy. The address carries a version (?v=) so browsers may cache it; a new picture gets a new one.
@@ -17,20 +17,24 @@ const { fail, setting } = require('./util');
 */
 
 const KEY = 'catalog.images';
-const MAX_BYTES = 1024 * 1024;
+// 2026-12-06: 500 KB (was 1 MB) - a catalogue card is about 400 x 200 px; a compressed 800 x 400 JPEG / WebP is 50 - 150 KB.
+const MAX_BYTES = 500 * 1024;
 const TYPES = [
     { type: 'image/png', ext: 'png', is: (b) => b.length > 8 && b[0] === 0x89 && b.subarray(1, 4).toString('latin1') === 'PNG' && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a },
     { type: 'image/jpeg', ext: 'jpg', is: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
     { type: 'image/webp', ext: 'webp', is: (b) => b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' },
 ];
 
-// Small in-memory cache: the storage is SFTP on the servers and a catalogue page shows many pictures. At most 40 pictures (40 MB).
+// Small in-memory cache: the storage is SFTP on the servers and a catalogue page shows many pictures. At most 40 pictures and 8 MB.
 const cache = new Map();
 const CACHE_MAX = 40;
+const CACHE_BYTES = 8 * 1024 * 1024;
 function remember(ref, buf) {
     cache.delete(ref);
     cache.set(ref, buf);
-    while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+    let bytes = 0;
+    for (const b of cache.values()) bytes += b.length;
+    while (cache.size > 1 && (cache.size > CACHE_MAX || bytes > CACHE_BYTES)) { const k = cache.keys().next().value; bytes -= cache.get(k).length; cache.delete(k); }
 }
 
 async function imageMap() {
@@ -67,7 +71,7 @@ async function saveImage(itemId, buffer) {
     const store = storage();
     if (!store) throw fail(503, `Pictures need file storage. ${storageInfo().reason || ''}`.trim());
     if (!Buffer.isBuffer(buffer) || !buffer.length) throw fail(400, 'Send the picture as the request body.');
-    if (buffer.length > MAX_BYTES) throw fail(413, 'The picture is larger than 1 MB. Please use a smaller one (e.g. 800 x 600 pixels).');
+    if (buffer.length > MAX_BYTES) throw fail(413, 'The picture is larger than 500 KB. Please use a smaller one (e.g. 800 x 400 pixels, JPG or WebP).');
     const kind = TYPES.find((t) => t.is(buffer));
     if (!kind) throw fail(400, 'Use a PNG, JPG or WebP picture.');
     const v = Date.now();

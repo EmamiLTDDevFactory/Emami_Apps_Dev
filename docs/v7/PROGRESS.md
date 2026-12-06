@@ -1,5 +1,29 @@
 # Samadhan v7 — Progress
 
+## 2026-12-06 — IT asset management (migration 7.17-assets; dev migration approved by the user)
+- Menu "Configuration (CMDB)" → **Assets & CMDB** (tabs Register / Who has what / Reports); ITSM overview tile renamed.
+- Unique asset tags: `<prefix>-<class code>-<00001>` (setting `assets.tagPrefix`, default EML; class codes in
+  `lib/cmdbSeed.js` CLASS_CODE). Generated for **Receive stock** (`POST /cmdb/receive`, up to 500 items of one purchase
+  with serials, cost, vendor, invoice, PO), for items added without a code and for import rows without a code. Advisory
+  lock + retry on a clash. Labels with a Code 39 barcode (printed from a sandboxed srcdoc frame, every value escaped).
+- Custody: table `asset_assignments` (one open handover per asset, unique partial index). `POST /cmdb/:cid/assign`
+  (handover / transfer), `POST /cmdb/:cid/return` (condition, goes to stock / repair / retired / disposed). Changing the
+  user on the CMDB form or import keeps the history in step (`assets.syncUser`). Existing users backfilled at migration.
+- Visibility: `GET /assets/people` (who has what), `/assets/person` (one employee + leaver clearance), `/assets/summary`
+  (by class / department / company / site / age, value, data-quality checks), `/assets/handovers` (register, ≤ 400 days).
+  Register filters (assigned, department, company, quality flags), Excel export of everything (safeCell), list cap 5,000.
+- Self-service: **My assets** (`GET /self/assets`), "I received it" (`POST /self/assets/:id/acknowledge`), "Report a
+  problem" raises a ticket with `assetId` (own open handover only) and links the asset.
+- New CMDB columns: employeeCode, company, assignedAt, costAmount, vendorName, invoiceNo, poNumber, condition,
+  accessories, costCentre. Classes added: Accessory, Projector / Display, UPS / Power, Biometric / CCTV.
+- Permissions: reads `ticket.view`, writes and tag prefix `cmdb.manage` (Supervisor and up); OLD_MIN updated.
+- Also: visible **Add child** button on the ticket toolbar (still under More); catalogue cards smaller (2:1, up to 4 per
+  row), SVGs minified + `accessory.svg`; uploaded catalogue pictures capped at 500 KB (was 1 MB), image cache ≤ 8 MB.
+- Main menu: every screen is a button in the section row (Control / Govern are small group labels, no drop-downs);
+  badges on Tickets (my open tickets) and My approvals (waiting for me), refreshed every 2 min / on navigation.
+- Gate: down / up of 7.17 added (gate.js). Tests: `itsm.api.test.js` asset section, e2e tabs + custody panel.
+- Shared files: none changed (Samadhan-owned paths only).
+
 ## 2026-12-01 — centralised service desk (migrations 7.15-open-set, 7.16-intake)
 - Scale: open working set (isOpen / isActive by triggers, covering partial indexes, REINDEX CONCURRENTLY after commit
   via the new `afterCommit` hook in db/migrate.js), history counter `tickets_hist_gen`, capped list totals, one-pass

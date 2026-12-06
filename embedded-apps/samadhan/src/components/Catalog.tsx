@@ -26,10 +26,10 @@ const DEFAULT_BY_ICON: Record<string, string> = {
   Laptop: 'laptop', AppWindow: 'laptop', Smartphone: 'phone', Printer: 'printer', KeyRound: 'key',
   Shield: 'shield', ShieldCheck: 'shield', Flame: 'shield', BrickWall: 'shield', UserPlus: 'user', Users: 'user', BadgePlus: 'user',
   Server: 'server', Cloud: 'cloud', Database: 'database', FileSpreadsheet: 'report', History: 'report', Clock: 'report',
-  Rocket: 'rocket', Truck: 'truck', Package: 'truck', Boxes: 'truck', LogIn: 'badge', RefreshCw: 'sync', Eraser: 'sync',
+  Rocket: 'rocket', Truck: 'truck', Package: 'truck', Boxes: 'truck', LogIn: 'badge', RefreshCw: 'sync', Eraser: 'sync', Mouse: 'accessory', Keyboard: 'accessory', Headphones: 'accessory',
 };
 const DEFAULT_BY_WORD: [RegExp, string][] = [
-  [/laptop|desktop|computer|monitor|device/i, 'laptop'], [/mobile|phone|tablet|app user/i, 'phone'], [/print/i, 'printer'],
+  [/mouse|keyboard|headset|headphone|accessor|charger|webcam/i, 'accessory'], [/laptop|desktop|computer|monitor|device|projector|display/i, 'laptop'], [/mobile|phone|tablet|app user/i, 'phone'], [/print/i, 'printer'],
   [/password|unlock|reset|locked/i, 'key'], [/vpn|cloud|internet|wifi|network/i, 'cloud'], [/firewall|security|role|sod|firefighter/i, 'shield'],
   [/new user|joiner|onboard|account/i, 'user'], [/server|vm|hosting|backup/i, 'server'], [/database|db |hana|master data/i, 'database'],
   [/report|extract|excel|dashboard/i, 'report'], [/deploy|environment|release|go-live/i, 'rocket'], [/transport|delivery|courier/i, 'truck'],
@@ -74,14 +74,14 @@ export function CatalogPicker<T extends Item>({ items, value, onChange }: { item
           ))}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {shown.map((i) => {
           const on = value === i.id;
           return (
             <button key={i.id} type="button" aria-pressed={on} onClick={() => onChange(on ? null : i)} data-testid="catalog-item"
               className={cx('group flex min-w-0 flex-col overflow-hidden rounded-xl border bg-panel text-left transition', on ? 'border-accent ring-2 ring-accent/25' : 'border-line hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-card')}>
-              <CatalogPicture item={i} className="aspect-[16/10] w-full" />
-              <span className="min-w-0 p-2.5">
+              <CatalogPicture item={i} className="aspect-[2/1] w-full" />
+              <span className="min-w-0 p-2">
                 <span className="block text-[13px] font-bold leading-snug">{i.name}</span>
                 {i.description && <span className="mt-0.5 line-clamp-2 block text-2xs text-muted">{i.description}</span>}
               </span>

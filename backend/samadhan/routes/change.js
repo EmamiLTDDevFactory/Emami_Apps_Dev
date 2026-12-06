@@ -308,7 +308,7 @@ router.delete('/admin/catalog/:iid', wrap(async (req, res) => {
     res.json({ success: true });
 }));
 
-// 2026-12-06: the item's picture (PNG / JPEG / WebP up to 1 MB, raw body; lib/catalogImages.js checks the content).
+// 2026-12-06: the item's picture (PNG / JPEG / WebP up to 500 KB, raw body; lib/catalogImages.js checks the content).
 router.post('/admin/catalog/:iid/image', express.raw({ type: () => true, limit: '2mb' }), wrap(async (req, res) => {
     const id = Number(req.params.iid);
     const r = await require('../lib/catalogImages').saveImage(id, req.body);

@@ -85,7 +85,7 @@ function PictureField({ item, onChange, onError }: { item: CatalogItem; onChange
   const pick = async (f: File | undefined) => {
     if (!f) return;
     if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return onError('Use a PNG, JPG or WebP picture.');
-    if (f.size > 1024 * 1024) return onError('The picture is larger than 1 MB. Please use a smaller one.');
+    if (f.size > 500 * 1024) return onError('The picture is larger than 500 KB. Please use a smaller one (e.g. 800 x 400, JPG or WebP).');
     setBusy(true);
     try { onChange(await changeAdmin.uploadItemImage(item.id, f, f.name)); } catch (e) { onError(errText(e)); } finally { setBusy(false); }
   };
@@ -138,7 +138,7 @@ export function CatalogTab() {
             <Field label="Sub-category"><input className={inputCls} value={edit.function ?? ''} onChange={(e) => setEdit({ ...edit, function: e.target.value })} /></Field>
             <Field label="Fulfilled by group"><select className={sel} value={edit.fulfilGroupId ?? ''} onChange={(e) => setEdit({ ...edit, fulfilGroupId: e.target.value ? Number(e.target.value) : null })}><option value="">Routing rules</option>{meta.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field>
             <Field label="Icon" hint="e.g. Laptop, KeyRound, Server"><input className={inputCls} value={edit.icon ?? ''} onChange={(e) => setEdit({ ...edit, icon: e.target.value })} /></Field>
-            <Field label="Picture" hint="PNG, JPG or WebP, up to 1 MB (about 800 x 500 works best). Every requester sees it: no confidential content." className="sm:col-span-2">
+            <Field label="Picture" hint="PNG, JPG or WebP, up to 500 KB (about 800 x 400 works best). Every requester sees it: no confidential content." className="sm:col-span-2">
               {edit.id ? <PictureField item={edit as CatalogItem} onChange={(image) => { setEdit({ ...edit, image }); reload(); }} onError={(t) => setMsg({ tone: 'bad', text: t })} />
                 : <p className="text-2xs text-muted">Save the item first, then add its picture.</p>}
             </Field>

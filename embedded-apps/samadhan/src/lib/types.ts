@@ -1039,11 +1039,15 @@ export interface ConfigItem extends CiRef {
   purchaseDate: string | null; warrantyEnd: string | null; notes: string | null;
   lastVerifiedAt: string | null; lastVerifiedBy: string | null; createdAt: string; updatedAt: string;
   openTickets?: number; tickets30d?: number;
+  // 2026-12-06 asset management (migration 7.17); absent on a database before it.
+  employeeCode?: string | null; company?: string | null; assignedAt?: string | null; costAmount?: number | null; vendorName?: string | null;
+  invoiceNo?: string | null; poNumber?: string | null; condition?: string | null; accessories?: string | null; costCentre?: string | null;
 }
 export interface CmdbList {
   items: ConfigItem[];
-  summary: { total: number; inUse: number; inRepair: number; unverified: number; warrantyEnding: number; repeat: number } | null;
+  summary: { total: number; inUse: number; inRepair: number; unverified: number; warrantyEnding: number; repeat: number; inStock?: number; assigned?: number } | null;
   ready: boolean;
+  assets?: boolean;
   lists: { classes: string[]; statuses: string[]; criticality: string[]; relations: string[] };
   importColumns: string[];
   verifyDays: number;
@@ -1053,6 +1057,32 @@ export interface CiDetail {
   relations: { id: number; kind: string; dir: 'in' | 'out'; ciId: number; code: string; name: string; ciClass: string; status: string }[];
   history: { id: number; action: string; details: Record<string, unknown>; createdAt: string; byName: string | null }[];
   tickets: { id: number; subject: string; createdAt: string; recordClass: string | null; statusName: string; isResolved: boolean; applicationCode: string | null }[];
+  assignments?: AssetAssignment[] | null;
+}
+/** 2026-12-06 (7.17): one handover of an asset to an employee (open while returnedAt is null). */
+export interface AssetAssignment {
+  id: number; ciId: number; employeeName: string; employeeEmail: string | null; employeeCode: string | null; department: string | null; company: string | null; location: string | null;
+  assignedAt: string; expectedReturn: string | null; returnedAt: string | null; conditionOut: string | null; conditionIn: string | null; accessories: string | null;
+  notes: string | null; returnNotes: string | null; acknowledgedAt: string | null; issuedByName: string | null; receivedByName: string | null;
+  // with the asset (person view, register, recent)
+  code?: string; name?: string; ciClass?: string; status?: string; manufacturer?: string | null; model?: string | null; serialNo?: string | null; costAmount?: number | null;
+}
+export interface AssetPersonRow { key: string; name: string; email: string | null; employeeCode: string | null; department: string | null; company: string | null; assets: number; since: string; unacknowledged: number; overdue: number; value: number; items: string }
+export interface AssetPersonDetail { name: string; email: string | null; employeeCode: string | null; department: string | null; company: string | null; current: AssetAssignment[]; past: AssetAssignment[]; clearance: 'clear' | 'pending' }
+export interface AssetSummary {
+  totals: { total: number; inStock: number; inUse: number; inRepair: number; retired: number; assigned: number; value: number; people: number };
+  byClass: { ciClass: string; total: number; inStock: number; inUse: number; inRepair: number; retired: number; value: number }[];
+  byDepartment: { department: string; company: string; assets: number; people: number; value: number }[];
+  byCompany: { company: string; total: number; inUse: number; inStock: number; value: number }[];
+  bySite: { site: string; total: number; inUse: number; inStock: number }[];
+  age: { bucket: string; assets: number }[];
+  quality: { inUseNoUser: number; userNotInUse: number; noSerial: number; duplicateSerials: number; warranty90: number; outOfWarranty: number; overdueReturns: number; unacknowledged: number };
+  recent: AssetAssignment[];
+}
+export interface AssetSettings { ready: boolean; tagPrefix: string | null; classCodes: Record<string, string>; conditions: string[]; returnTo: string[] }
+export interface SelfAsset {
+  id: number; ciId: number; assignedAt: string; expectedReturn: string | null; returnedAt: string | null; conditionOut: string | null; accessories: string | null; acknowledgedAt: string | null;
+  code: string; name: string; ciClass: string; manufacturer: string | null; model: string | null; serialNo: string | null; warrantyEnd: string | null;
 }
 export interface ItsmOverviewData {
   tickets: { incidents: number; incidentsOverdue: number; requests: number; major: number; changes: number; escalated: number } | null;

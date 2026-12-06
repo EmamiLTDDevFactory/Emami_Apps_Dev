@@ -3,15 +3,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import DOMPurify from 'dompurify';
 import {
   AlertTriangle, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronRight, Circle, Clock, FileText, HelpCircle, Inbox, KeyRound,
-  LifeBuoy, Mail, Megaphone, Phone, Search, Send, ShoppingBag, Sparkles, ThumbsDown, ThumbsUp, Wrench, type LucideIcon,
+  Laptop, LifeBuoy, Mail, Megaphone, Phone, Search, Send, ShoppingBag, Sparkles, ThumbsDown, ThumbsUp, Wrench, type LucideIcon,
 } from 'lucide-react';
 import {
-  ApiError, selfAffected, selfArticle, selfArticleFeedback, selfArticles, selfCatalog, selfConfirm, selfCreate, selfMe, selfNotices, selfReply, selfSuggest,
+  ApiError, selfAcknowledgeAsset, selfAffected, selfArticle, selfArticleFeedback, selfArticles, selfAssets, selfCatalog, selfConfirm, selfCreate, selfMe, selfNotices, selfReply, selfSuggest,
   selfTicket, selfTickets, selfUpload, type SelfCatalogItem, type SelfMe, type SelfNotice, type SelfTicket,
 } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
 import { blobOf, uploadName } from '@/lib/files';
-import { fmtDateTime, relative } from '@/lib/format';
+import { fmtDate, fmtDateTime, relative } from '@/lib/format';
+import type { SelfAsset } from '@/lib/types';
 import { Button, Modal, Notice, Spinner, cx, inputCls, textareaCls } from './ui';
 import { FileTray, usePendingFiles } from './Attachments';
 import { CatalogPicker, CatalogPicture, CatalogQuestions, catalogReady, type Answers } from './Catalog';
@@ -104,7 +105,8 @@ function StatusPill({ t }: { t: SelfTicket }) {
 }
 
 // ---------- shell ----------
-type View = { name: 'home' } | { name: 'raise'; kind: string; subject: string; itemId?: number } | { name: 'catalog' } | { name: 'mine'; filter?: Filter } | { name: 'ticket'; id: number };
+type AssetRef = { id: number; label: string };
+type View = { name: 'home' } | { name: 'raise'; kind: string; subject: string; itemId?: number; asset?: AssetRef } | { name: 'catalog' } | { name: 'mine'; filter?: Filter } | { name: 'ticket'; id: number } | { name: 'assets' };
 
 export default function SelfService() {
   const [me, setMe] = useState<SelfMe | null>(null);
@@ -114,13 +116,17 @@ export default function SelfService() {
   const [notices, setNotices] = useState<SelfNotice[]>([]);
   const [article, setArticle] = useState<number | null>(null);
   const [catalog, setCatalog] = useState<SelfCatalogItem[]>([]);
+  // 2026-12-06 (7.17): the assets handed over to me (null = asset management not on this server).
+  const [assets, setAssets] = useState<{ items: SelfAsset[]; past: SelfAsset[] } | null>(null);
+  const loadAssets = useCallback(() => { selfAssets().then((r) => setAssets(r.ready ? r : null)).catch(() => setAssets(null)); }, []);
   const loadTickets = useCallback(() => { selfTickets('').then(setTickets).catch(() => setTickets([])); }, []);
   const load = useCallback(() => {
     selfMe().then(setMe).catch((e) => setError(errText(e, 'Could not load.')));
     selfNotices().then(setNotices).catch(() => setNotices([]));
     selfCatalog().then(setCatalog).catch(() => setCatalog([]));
+    loadAssets();
     loadTickets();
-  }, [loadTickets]);
+  }, [loadTickets, loadAssets]);
   useEffect(load, [load]);
   useEffect(() => { window.scrollTo?.({ top: 0 }); }, [view]);
 
@@ -129,9 +135,11 @@ export default function SelfService() {
   const open = tickets?.filter((t) => !t.isResolved) ?? [];
   const waiting = tickets?.filter((t) => t.waitingOnYou || t.canConfirm) ?? [];
   const onHome = view.name === 'home' || view.name === 'raise' || view.name === 'catalog';
+  const unconfirmed = assets?.items.filter((a) => !a.acknowledgedAt).length ?? 0;
   const nav: [string, string, LucideIcon, () => void, boolean, number][] = [
     ['home', 'Get help', LifeBuoy, () => setView({ name: 'home' }), onHome, 0],
-    ['mine', 'My tickets', Inbox, () => setView({ name: 'mine' }), !onHome, open.length],
+    ['mine', 'My tickets', Inbox, () => setView({ name: 'mine' }), view.name === 'mine' || view.name === 'ticket', open.length],
+    ...(assets && (assets.items.length || assets.past.length) ? [['assets', 'My assets', Laptop, () => setView({ name: 'assets' }), view.name === 'assets', unconfirmed] as [string, string, LucideIcon, () => void, boolean, number]] : []),
   ];
 
   return (
@@ -167,7 +175,7 @@ export default function SelfService() {
       )}
       <main className="mx-auto max-w-5xl px-4 pb-10">
         {view.name === 'raise' && (
-          <Raise me={me} catalog={catalog} initialItemId={view.itemId} initialKind={view.kind} initialSubject={view.subject} onBack={() => setView({ name: 'home' })} onArticle={setArticle}
+          <Raise me={me} catalog={catalog} initialItemId={view.itemId} initialKind={view.kind} initialSubject={view.subject} asset={view.asset} onBack={() => setView(view.asset ? { name: 'assets' } : { name: 'home' })} onArticle={setArticle}
             onDone={(id) => { loadTickets(); setView({ name: 'ticket', id }); }} onRaised={loadTickets} />
         )}
         {view.name === 'catalog' && (
@@ -179,6 +187,7 @@ export default function SelfService() {
         )}
         {view.name === 'mine' && <MyTickets items={tickets} initial={view.filter ?? 'open'} onOpen={(id) => setView({ name: 'ticket', id })} onRaise={() => setView({ name: 'home' })} />}
         {view.name === 'ticket' && <TicketDetail id={view.id} me={me} onBack={() => setView({ name: 'mine' })} onChanged={loadTickets} />}
+        {view.name === 'assets' && assets && <MyAssets data={assets} onChanged={loadAssets} onProblem={(a) => setView({ name: 'raise', kind: 'INCIDENT', subject: `${a.name} - `, asset: { id: a.ciId, label: `${a.code} · ${a.name}` } })} />}
       </main>
       <ArticleModal id={article} onClose={() => setArticle(null)} />
     </div>
@@ -361,8 +370,8 @@ function TicketCard({ t, onOpen }: { t: SelfTicket; onOpen: (id: number) => void
 }
 
 // ---------- raise ----------
-function Raise({ me, catalog, initialItemId, initialKind, initialSubject, onBack, onDone, onArticle, onRaised }: {
-  me: SelfMe; catalog: SelfCatalogItem[]; initialItemId?: number; initialKind: string; initialSubject: string; onBack: () => void; onDone: (id: number) => void; onArticle: (id: number) => void; onRaised: () => void;
+function Raise({ me, catalog, initialItemId, initialKind, initialSubject, asset, onBack, onDone, onArticle, onRaised }: {
+  me: SelfMe; catalog: SelfCatalogItem[]; initialItemId?: number; initialKind: string; initialSubject: string; asset?: AssetRef; onBack: () => void; onDone: (id: number) => void; onArticle: (id: number) => void; onRaised: () => void;
 }) {
   const [kind, setKind] = useState(initialKind);
   // 2026-12-06: a catalogue item (picture card) and its questions.
@@ -401,7 +410,7 @@ function Raise({ me, catalog, initialItemId, initialKind, initialSubject, onBack
     setBusy(true);
     setMsg('');
     try {
-      const t = await selfCreate({ subject, description: details, recordClass: kind || undefined, applicationId: appId ? Number(appId) : null, phone,
+      const t = await selfCreate({ subject, description: details, recordClass: kind || undefined, applicationId: appId ? Number(appId) : null, phone, ...(asset ? { assetId: asset.id } : {}),
         ...(item ? { catalogItemId: item.id, catalogAnswers: answers, ...(manager.trim() ? { managerEmail: manager.trim() } : {}) } : {}) });
       // Files go up right after the ticket exists.
       const failed: string[] = [];
@@ -445,6 +454,7 @@ function Raise({ me, catalog, initialItemId, initialKind, initialSubject, onBack
         <h2 className="text-xl font-extrabold tracking-tight">Tell us what you need</h2>
         <p className="text-sm text-muted">A few words are enough - the service desk routes it to the right team.</p>
       </div>
+      {asset && <div className="flex items-center gap-2 rounded-2xl border border-accent/30 bg-accent/5 px-3 py-2 text-[13px]" data-testid="self-raise-asset"><Laptop size={15} className="text-accent" /> About your asset <b className="num">{asset.label}</b></div>}
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="What do you need">
         {CHOICES.map((c) => (
           <button key={c.key} type="button" role="radio" aria-checked={kind === c.key} onClick={() => { setKind(c.key); if (item && item.recordClass !== c.key) pickItem(null); }} data-testid={`self-kind-${c.key}`}
@@ -711,6 +721,56 @@ function Bubble({ mine, author, at, html }: { mine: boolean; author: string; at:
 }
 
 // ---------- article reader ----------
+// ---------- my assets (2026-12-06, migration 7.17) ----------
+function MyAssets({ data, onChanged, onProblem }: { data: { items: SelfAsset[]; past: SelfAsset[] }; onChanged: () => void; onProblem: (a: SelfAsset) => void }) {
+  const [busy, setBusy] = useState<number | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null);
+  const confirm = async (a: SelfAsset) => {
+    setBusy(a.id); setMsg(null);
+    try { await selfAcknowledgeAsset(a.id); setMsg({ tone: 'good', text: `Thank you - you confirmed you received ${a.code}.` }); onChanged(); } catch (e) { setMsg({ tone: 'bad', text: errText(e, 'Could not confirm.') }); } finally { setBusy(null); }
+  };
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  return (
+    <div className="mx-auto mt-5 max-w-4xl space-y-4" data-testid="self-assets">
+      <div><h2 className="text-xl font-extrabold tracking-tight">My assets</h2><p className="text-sm text-muted">The IT assets handed over to you. Please check the asset tag and serial number, and confirm you received them. Something wrong with one? Report it from here.</p></div>
+      {msg && <Notice tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Notice>}
+      {data.items.length === 0 ? <p className="rounded-2xl border border-line bg-panel p-4 text-sm text-muted">Nothing is handed over to you right now.</p> : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {data.items.map((a) => (
+            <div key={a.id} className="overflow-hidden rounded-2xl border border-line bg-panel shadow-sm">
+              <div className="flex gap-3 p-3">
+                <CatalogPicture item={{ id: a.ciId, name: `${a.ciClass} ${a.name}`, icon: null, image: null }} className="h-16 w-24 shrink-0 rounded-xl" />
+                <div className="min-w-0 flex-1">
+                  <div className="num text-2xs font-bold text-accent">{a.code}</div>
+                  <div className="truncate font-bold">{a.name}</div>
+                  <div className="text-2xs text-muted">{[a.ciClass, a.serialNo ? `S/N ${a.serialNo}` : null].filter(Boolean).join(' · ')}</div>
+                </div>
+              </div>
+              <div className="space-y-1 border-t border-line px-3 py-2 text-2xs">
+                <div>Handed over on <b>{fmtDate(a.assignedAt)}</b>{a.accessories ? <> · with {a.accessories}</> : null}</div>
+                {a.expectedReturn && <div className={a.expectedReturn < today ? 'font-bold text-bad' : 'text-muted'}>Please return by {fmtDate(a.expectedReturn)}</div>}
+                {a.warrantyEnd && <div className="text-muted">Warranty until {fmtDate(a.warrantyEnd)}</div>}
+              </div>
+              <div className="flex flex-wrap gap-2 border-t border-line bg-sunken/50 px-3 py-2">
+                {a.acknowledgedAt
+                  ? <span className="flex items-center gap-1 text-2xs font-bold text-good"><CheckCircle2 size={13} /> You confirmed receipt</span>
+                  : <Button size="sm" variant="primary" disabled={busy === a.id} onClick={() => confirm(a)}>{busy === a.id ? <Spinner /> : <CheckCircle2 size={13} />} I received it</Button>}
+                <Button size="sm" onClick={() => onProblem(a)}><Wrench size={13} /> Report a problem</Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {data.past.length > 0 && (
+        <details className="rounded-2xl border border-line bg-panel p-3 text-sm">
+          <summary className="cursor-pointer font-bold">Returned earlier ({data.past.length})</summary>
+          <ul className="mt-2 space-y-1 text-2xs">{data.past.map((a) => <li key={a.id} className="flex flex-wrap gap-2"><span className="num font-semibold">{a.code}</span><span>{a.name}</span><span className="text-muted">{fmtDate(a.assignedAt)} → {a.returnedAt ? fmtDate(a.returnedAt) : ''}</span></li>)}</ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function ArticleModal({ id, onClose }: { id: number | null; onClose: () => void }) {
   const [a, setA] = useState<Awaited<ReturnType<typeof selfArticle>> | null>(null);
   const [error, setError] = useState('');
