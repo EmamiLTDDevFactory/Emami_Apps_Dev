@@ -460,6 +460,30 @@ router.put('/maint/vsorg-dc', handle('maint-vsorg-dc-set', async (req) => {
     await sapPost(req.caller, crsFnPath('SaveVsorgDc', { Vertical: vertical, SalesOrg: salesOrg, Channels: list.join(',') }));
     return { vertical, salesOrg, channels: list };
 }));
+const mapMp = (r) => ({ materialType: r.Mtart, plant: r.Werks, storageLocation: r.Lgort || '', changedBy: r.ChangedBy, changedAt: r.ChangedOn || null });
+router.get('/maint/mt-plant', handle('maint-mt-plant', async (req) => ({ rows: (await sapGet(req.caller, 'MtPlantSet', [], 3000)).map(mapMp) })));
+router.put('/maint/mt-plant', handle('maint-mt-plant-set', async (req) => {
+    maintAdmin(req);
+    const b = req.body || {};
+    const materialType = String(b.materialType || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{1,4}$/.test(materialType)) throw new SapError('The material type is not valid.', 400);
+    const plants = (Array.isArray(b.plants) ? b.plants : []).slice(0, 60);
+    const seen = new Set();
+    const parts = [];
+    for (const p of plants) {
+        const plant = String((p && p.plant) || '').trim().toUpperCase();
+        if (!/^[A-Z0-9]{4}$/.test(plant)) throw new SapError('A plant code is not valid.', 400);
+        if (seen.has(plant)) continue;
+        seen.add(plant);
+        const locs = [...new Set((Array.isArray(p.storageLocations) ? p.storageLocations : []).map((v) => String(v).trim().toUpperCase()))];
+        if (locs.length > 30 || locs.some((v) => !/^[A-Z0-9]{4}$/.test(v))) throw new SapError('A storage location code is not valid.', 400);
+        parts.push(locs.length ? `${plant}:${locs.join(',')}` : plant);
+    }
+    const text = parts.join(';');
+    if (text.length > 255) throw new SapError('Too many plants and storage locations for one material type: split them or remove some.', 400);
+    await sapPost(req.caller, crsFnPath('SaveMtPlant', { Mtart: materialType, Plants: text }));
+    return { materialType, plants: parts.length };
+}));
 router.get('/maint/desc-rules', handle('maint-desc-rules', async (req) => ({ rows: (await sapGet(req.caller, 'DescRuleSet', [], 3000)).map(mapDr) })));
 router.put('/maint/desc-rules', handle('maint-desc-rules-set', async (req) => {
     maintAdmin(req);

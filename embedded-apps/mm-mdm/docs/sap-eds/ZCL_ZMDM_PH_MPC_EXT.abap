@@ -101,6 +101,18 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
         changedon TYPE c LENGTH 8,
         changedat TYPE c LENGTH 6,
       END OF ts_vsorgdc,
+      BEGIN OF ts_mtplant,
+        mtart     TYPE c LENGTH 4,
+        werks     TYPE c LENGTH 4,
+        lgort     TYPE c LENGTH 4,
+        changedby TYPE c LENGTH 12,
+        changedon TYPE c LENGTH 8,
+        changedat TYPE c LENGTH 6,
+      END OF ts_mtplant,
+      BEGIN OF ts_savemtplant,
+        mtart  TYPE c LENGTH 4,
+        plants TYPE c LENGTH 255,
+      END OF ts_savemtplant,
       BEGIN OF ts_savevsorgdc,
         vertical TYPE c LENGTH 6,
         salesorg TYPE c LENGTH 4,
@@ -252,6 +264,19 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
     prop( io_type = lo_t iv_name = 'ChangedBy' iv_len = 12 ).
     prop( io_type = lo_t iv_name = 'ChangedOn' iv_len = 8 ).
     prop( io_type = lo_t iv_name = 'ChangedAt' iv_len = 6 ).
+
+    lo_t = entity( iv_name = 'MtPlant' iv_set = 'MtPlantSet' iv_struct = 'TS_MTPLANT' ).
+    prop( io_type = lo_t iv_name = 'Mtart' iv_len = 4 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'Werks' iv_len = 4 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'Lgort' iv_len = 4 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'ChangedBy' iv_len = 12 ).
+    prop( io_type = lo_t iv_name = 'ChangedOn' iv_len = 8 ).
+    prop( io_type = lo_t iv_name = 'ChangedAt' iv_len = 6 ).
+
+    lo_a = action( iv_name = 'SaveMtPlant' iv_struct = 'TS_SAVEMTPLANT' iv_entity = 'MtPlant' ).
+    param( io_action = lo_a iv_name = 'Mtart' iv_len = 4 ).
+    param( io_action = lo_a iv_name = 'Plants' iv_len = 255 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_SAVEMTPLANT' ).
 
     lo_a = action( iv_name = 'SaveVsorgDc' iv_struct = 'TS_SAVEVSORGDC' iv_entity = 'VsorgDc' ).
     param( io_action = lo_a iv_name = 'Vertical' iv_len = 6 ).

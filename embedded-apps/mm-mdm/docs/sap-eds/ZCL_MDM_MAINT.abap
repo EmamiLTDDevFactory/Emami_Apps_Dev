@@ -37,12 +37,29 @@ CLASS zcl_mdm_maint DEFINITION PUBLIC FINAL CREATE PUBLIC.
         changed_on TYPE d,
         changed_at TYPE t,
       END OF ty_vd,
-      tt_vd TYPE STANDARD TABLE OF ty_vd WITH EMPTY KEY.
+      tt_vd TYPE STANDARD TABLE OF ty_vd WITH EMPTY KEY,
+      BEGIN OF ty_mp,
+        mtart      TYPE c LENGTH 4,
+        werks      TYPE c LENGTH 4,
+        lgort      TYPE c LENGTH 4,
+        changed_by TYPE c LENGTH 12,
+        changed_on TYPE d,
+        changed_at TYPE t,
+      END OF ty_mp,
+      tt_mp TYPE STANDARD TABLE OF ty_mp WITH EMPTY KEY.
 
     CLASS-METHODS get_div_vert RETURNING VALUE(rt_rows) TYPE tt_dv.
     CLASS-METHODS get_desc_rules RETURNING VALUE(rt_rows) TYPE tt_dr.
     CLASS-METHODS get_vert_sorg RETURNING VALUE(rt_rows) TYPE tt_vs.
     CLASS-METHODS get_vsorg_dc RETURNING VALUE(rt_rows) TYPE tt_vd.
+    CLASS-METHODS get_mt_plant RETURNING VALUE(rt_rows) TYPE tt_mp.
+
+    "! Replaces the plants (and their storage locations) a material type is extended to when a material is created.
+    "! iv_plants = plants separated by ;  each plant optionally followed by : and its storage locations separated by comma, e.g. 1000:0001,0002;2000. Empty = remove the mapping
+    CLASS-METHODS save_mt_plant
+      IMPORTING iv_mtart  TYPE clike
+                iv_plants TYPE string
+      RAISING   zcx_mdm_ph.
 
     "! Replaces the distribution channels of a business vertical + sales org; iv_channels = codes separated by comma, empty = remove
     CLASS-METHODS save_vsorg_dc
@@ -105,6 +122,63 @@ CLASS zcl_mdm_maint IMPLEMENTATION.
   METHOD get_vsorg_dc.
     SELECT vertical, vkorg AS salesorg, vtweg AS distchan, changed_by, changed_on, changed_at FROM zmdm_vsorg_dc
       ORDER BY vertical, vkorg, vtweg INTO CORRESPONDING FIELDS OF TABLE @rt_rows.
+  ENDMETHOD.
+
+
+  METHOD get_mt_plant.
+    SELECT mtart, werks, lgort, changed_by, changed_on, changed_at FROM zmdm_mt_plant
+      ORDER BY mtart, werks, lgort INTO CORRESPONDING FIELDS OF TABLE @rt_rows.
+  ENDMETHOD.
+
+
+  METHOD save_mt_plant.
+    DATA(lv_mt) = CONV mtart( to_upper( condense( CONV string( iv_mtart ) ) ) ).
+    IF lv_mt IS INITIAL.
+      fail( 'Material type is required' ).
+    ENDIF.
+    SELECT SINGLE mtart FROM t134 WHERE mtart = @lv_mt INTO @DATA(lv_mtok).
+    IF sy-subrc <> 0.
+      fail( |Material type { lv_mt } does not exist| ).
+    ENDIF.
+    DATA lt_new TYPE STANDARD TABLE OF zmdm_mt_plant WITH EMPTY KEY.
+    DATA(lv_by) = zcl_mdm_ph_core=>acting_user( ).
+    SPLIT iv_plants AT ';' INTO TABLE DATA(lt_p).
+    LOOP AT lt_p INTO DATA(lv_ps).
+      DATA(lv_pl) = lv_ps.
+      DATA(lv_ls) = ``.
+      SPLIT lv_ps AT ':' INTO lv_pl lv_ls.
+      DATA(lv_w) = CONV werks_d( to_upper( condense( lv_pl ) ) ).
+      CHECK lv_w IS NOT INITIAL.
+      SELECT SINGLE werks FROM t001w WHERE werks = @lv_w INTO @DATA(lv_wok).
+      IF sy-subrc <> 0.
+        fail( |Plant { lv_w } does not exist| ).
+      ENDIF.
+      SPLIT lv_ls AT ',' INTO TABLE DATA(lt_l).
+      DATA(lv_any) = abap_false.
+      LOOP AT lt_l INTO DATA(lv_lt).
+        DATA(lv_lg) = CONV lgort_d( to_upper( condense( lv_lt ) ) ).
+        CHECK lv_lg IS NOT INITIAL.
+        SELECT SINGLE lgort FROM t001l WHERE werks = @lv_w AND lgort = @lv_lg INTO @DATA(lv_lok).
+        IF sy-subrc <> 0.
+          fail( |Storage location { lv_lg } does not exist in plant { lv_w }| ).
+        ENDIF.
+        lv_any = abap_true.
+        IF NOT line_exists( lt_new[ werks = lv_w lgort = lv_lg ] ).
+          APPEND VALUE #( mtart = lv_mt werks = lv_w lgort = lv_lg changed_by = lv_by changed_on = sy-datum changed_at = sy-uzeit ) TO lt_new.
+        ENDIF.
+      ENDLOOP.
+      IF lv_any = abap_false AND NOT line_exists( lt_new[ werks = lv_w ] ).
+        APPEND VALUE #( mtart = lv_mt werks = lv_w changed_by = lv_by changed_on = sy-datum changed_at = sy-uzeit ) TO lt_new.
+      ENDIF.
+    ENDLOOP.
+    IF lines( lt_new ) > 200.
+      fail( 'At most 200 plant / storage location rows per material type' ).
+    ENDIF.
+    DELETE FROM zmdm_mt_plant WHERE mtart = @lv_mt.
+    IF lt_new IS NOT INITIAL.
+      INSERT zmdm_mt_plant FROM TABLE @lt_new.
+    ENDIF.
+    COMMIT WORK AND WAIT.
   ENDMETHOD.
 
 

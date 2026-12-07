@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { IconArrowRight, IconCheck, IconGrid, IconLayers, IconTree } from '@/components/icons';
+import { IconArrowRight, IconBuilding, IconCheck, IconGrid, IconLayers, IconTree } from '@/components/icons';
 
 const TILES = [
   { href: '/admin/rules', title: 'Rules maintenance', code: 'MDM_CONFIG', desc: 'Field control and rules of the material workflow.', Icon: IconTree },
   { href: '/admin/ph-masters', title: 'Hierarchy masters', code: 'MDM_PHM', desc: 'Activate or deactivate Product, SKU, Variant and Scheme masters.', Icon: IconCheck },
   { href: '/admin/div-vertical', title: 'Division - Vertical - Sales org - Channel', code: 'MDM_DIVBV', desc: 'Business vertical of a division, sales org of a vertical, distribution channel of a sales org.', Icon: IconGrid },
   { href: '/admin/desc-rules', title: 'Description rule', code: 'MDM_DESCR', desc: 'Fixed start of the material description per business vertical.', Icon: IconTree },
+  { href: '/admin/plant-map', title: 'Plant maintenance', code: 'MDM_PLANT', desc: 'Per material type, the plants and storage locations a new material is extended to automatically.', Icon: IconBuilding },
   { href: '/admin/view-fields', title: 'View field visibility', code: 'MDM_VWFLD', desc: 'Per material type and view, choose the fields that are visible for filling at every level.', Icon: IconLayers },
 ];
 
