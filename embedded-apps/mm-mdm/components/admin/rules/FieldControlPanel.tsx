@@ -179,7 +179,8 @@ export default function FieldControlPanel({ canEdit, grouped = false }: { canEdi
                   const list = g.fields.filter((f) => f.type !== 'ref' || f.tech).map((f) => ({ f, r: byTech.get(f.tech.toUpperCase()) })).filter(({ f }) => !n || f.label.toUpperCase().includes(n) || f.tech.toUpperCase().includes(n));
                   if (!list.length) return null;
                   return (
-                    <table key={g.title} className="table fc-table">
+                    <table key={g.title} className="table fc-table fc-grouped">
+                      <colgroup><col className="fcg-field" /><col className="fcg-desc" /><col className="fcg-flag" /><col className="fcg-flag" /><col className="fcg-flag" /></colgroup>
                       <caption className="fc-group">{g.title}</caption>
                       <thead><tr><th>Field</th><th>Description</th><th className="rl-num">Visible</th><th className="rl-num">Required</th><th className="rl-num">Display only</th></tr></thead>
                       <tbody>

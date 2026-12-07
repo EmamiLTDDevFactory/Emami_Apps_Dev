@@ -1558,6 +1558,14 @@ tr.badge-forward { box-shadow: inset 4px 0 0 var(--violet); }
 .rl-more { padding: 12px; text-align: center; }
 .fc-changed { background: var(--changed, #fff8e6); }
 .fc-table input[type='checkbox'] { width: 18px; height: 18px; }
+.fc-grouped { table-layout: fixed; width: 100%; }
+.fc-grouped .fcg-field { width: 22%; }
+.fc-grouped .fcg-desc { width: 40%; }
+.fc-grouped .fcg-flag { width: 12.67%; }
+.fc-grouped th.rl-num, .fc-grouped td.rl-num { text-align: center; }
+.fc-grouped td { overflow-wrap: anywhere; vertical-align: middle; }
+.fc-grouped td[colspan] { text-align: left; }
+@media (max-width: 760px) { .fc-grouped { table-layout: auto; } .fc-grouped col { width: auto; } }
 .fc-group { caption-side: top; text-align: left; font-weight: 700; padding: 12px 14px 6px; color: var(--ink, inherit); background: var(--bg-soft, transparent); }
 @media (max-width: 760px) {
   .rl-head { display: none; }
