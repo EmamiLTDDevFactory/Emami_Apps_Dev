@@ -74,7 +74,8 @@ async function planningDatasetFetch(): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(buf));
 }
 export interface MirrorStatus { sapConnected: boolean; tables: Record<string, number>; acknowledged: { tbl: string; state: string; n: number; last_sent: string | null }[]; failed: { tbl: string; ekey: string; error: string; attempts: number; next_try: string }[]; last: { sent: number; failed: number; pending: number; total: number; error: string; at: string } | null }
-export interface PoStep { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }
+export interface PoAction { sin: string; vehicleNo: string; type: string; label: string; done: boolean; can: boolean; why: string }
+export interface PoStep { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string; actions?: PoAction[] }
 export interface PoMail { role: string; plant?: string; to?: string; sent: boolean; simulated?: boolean; error?: string; subject?: string; at?: string }
 export interface PlanPo { n: number; key: string; ref: string; from: string; to: string; kind: string; docType?: string; mail?: PoMail[]; items: { matnr: string; desc: string; qty: number; cases: number }[]; status: 'Pending' | 'Created' | 'Failed'; poNumber?: string; existing?: boolean; message?: string; check?: { ok: boolean; message: string; docType?: string; at: string }; createdAt?: string; createdBy?: string }
 export interface DispatchMail { plant: string; to?: string; pos: number; pieces: number; subject: string; text: string; sent: boolean; simulated?: boolean; error?: string; at?: string }

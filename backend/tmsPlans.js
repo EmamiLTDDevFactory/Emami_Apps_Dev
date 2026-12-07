@@ -77,7 +77,15 @@ function trackerOf(po, planId, db, nowMs = Date.now()) {
         { key: 'migo', label: 'Goods receipt (MIGO) at the receiving depot', done: st.some((x) => x.po && x.po.receivedAll), detail: st.some((x) => x.po) ? `Received ${st.map((x) => x.po && x.po.received).filter((x) => x != null).slice(-1)[0] ?? 0} of ${st.map((x) => x.po && x.po.ordered).filter((x) => x != null).slice(-1)[0] ?? 0} pcs` : 'Not read from SAP yet' },
     ];
     let active = false;
-    return steps.map((x) => { const state = x.done ? 'done' : !active ? (active = true, 'active') : 'todo'; return { key: x.key, label: x.label, state, detail: x.detail }; });
+    // the SAP actions the planner can run from this tracker, one row per trip (same rules as the trip's SAP steps card)
+    const hasObd = (s) => !!(s.obd || (s.deliveries || []).length);
+    const act = (s, type, label, done, can, why) => ({ sin: s.sin, vehicleNo: s.vehicleNo, type, label, done, can: !done && can, why: done ? '' : can ? '' : why });
+    const actions = {
+        obd: ships.map((s) => act(s, 'createObd', 'OBD', hasObd(s), s.status === 'Assigned', 'After the truck is allocated')),
+        shipment: ships.map((s) => act(s, 'createSapShipment', 'Shipment', !!((s.sapShipment && s.sapShipment.number) || s.eccShipmentNo), hasObd(s), 'Needs the OBD')),
+        invoice: ships.flatMap((s) => [act(s, 'postPgi', 'Goods issue (PGI)', !!((s.pgi && s.pgi.complete) || (s.sapStatus && s.sapStatus.delivery && s.sapStatus.delivery.goodsIssued)), hasObd(s) && !s.departedAt, 'Needs the OBD, before the truck leaves'), act(s, 'createBilling', 'Invoice', !!(s.billing && s.billing.number), !!s.obd, 'Needs the OBD (after goods issue)')]),
+    };
+    return steps.map((x) => { const state = x.done ? 'done' : !active ? (active = true, 'active') : 'todo'; const o = { key: x.key, label: x.label, state, detail: x.detail }; if (actions[x.key] && actions[x.key].length) o.actions = actions[x.key]; return o; });
 }
 
 const IST_MS = 330 * 60000;

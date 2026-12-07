@@ -37,6 +37,8 @@ CLASS zcl_mm_mdm_poster DEFINITION PUBLIC FINAL CREATE PUBLIC GLOBAL FRIENDS zcl
     DATA mv_transid TYPE zif_mm_mdm_types=>ty_transid.
     DATA mv_matnr   TYPE matnr.
     DATA mv_mode    TYPE c LENGTH 1 VALUE 'C'.     "C create, X change, E extension
+    DATA mv_keep TYPE abap_bool.
+    DATA mv_ext_log TYPE string.
     DATA mv_meta_status TYPE c LENGTH 4 VALUE 'CA'.
     DATA mv_val_type TYPE bwtar_d.      "split valuation: valuation type of the second call
     DATA mv_bwtar_key TYPE bwtar_d.     "key used to find the plant defaults in ZMM_MDM
@@ -92,6 +94,7 @@ CLASS zcl_mm_mdm_poster DEFINITION PUBLIC FINAL CREATE PUBLIC GLOBAL FRIENDS zcl
     METHODS test_run                         RAISING zcx_mm_mdm.
     METHODS step1_number_and_attachments     RAISING zcx_mm_mdm.
     METHODS step2_save_material              RAISING zcx_mm_mdm.
+    METHODS extend_mapped_plants.
     METHODS step3_repl_and_vers              RAISING zcx_mm_mdm.
     METHODS step4_tax_class_texts            RAISING zcx_mm_mdm.
     METHODS step5_inspection_and_trade       RAISING zcx_mm_mdm.
@@ -154,6 +157,7 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
       step1_number_and_attachments( ).
       test_run( ).
       step2_save_material( ).
+      extend_mapped_plants( ).
     ENDIF.
     step3_repl_and_vers( ).
     step4_tax_class_texts( ).
@@ -753,6 +757,7 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
 
 
   METHOD prepare.
+    IF mv_keep = abap_true. RETURN. ENDIF.
     CASE mv_mode.
       WHEN 'X'. change_diff( ).
       WHEN 'E'. ext_build( ).
@@ -984,6 +989,87 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
 
   METHOD test_run.
     call_bapi( abap_true ).
+  ENDMETHOD.
+
+
+  METHOD extend_mapped_plants.
+    "Depots (plants, with storage locations) the admin mapped to the material type and the plant of the request (ZMDM_MT_PLANT): the new material is extended to them with the
+    "plant data of the plant it was created in. A failure here never undoes the material, it only leaves that plant for a manual extension.
+    CHECK ms-marc-werks IS NOT INITIAL AND ms-mara-mtart IS NOT INITIAL.
+    SELECT werks, lgort FROM zmdm_mt_plant WHERE mtart = @ms-mara-mtart AND splant = @ms-marc-werks AND werks <> @ms-marc-werks
+      ORDER BY werks, lgort INTO TABLE @DATA(lt_map).
+    CHECK lt_map IS NOT INITIAL.
+    build_bapi( ).
+    DATA(ls_marc) = ms_marc_b.
+    "what SAP defaulted in the plant the material was created in (the request may have left it blank)
+    SELECT SINGLE mtvfp FROM marc WHERE matnr = @mv_matnr AND werks = @ms-marc-werks INTO @DATA(lv_mtvfp).
+    IF sy-subrc = 0 AND ls_marc-availcheck IS INITIAL.
+      ls_marc-availcheck = lv_mtvfp.
+    ENDIF.
+    DATA(ls_mard) = ms_mard_b.
+    DATA(ls_mbew) = ms_mbew_b.
+    DATA(ls_mpop) = ms_mpop_b.
+    DATA(ls_head) = ms_head.
+    DATA(lt_plants) = VALUE string_table( ).
+    LOOP AT lt_map ASSIGNING FIELD-SYMBOL(<m>).
+      IF NOT line_exists( lt_plants[ table_line = CONV string( <m>-werks ) ] ).
+        APPEND CONV string( <m>-werks ) TO lt_plants.
+      ENDIF.
+    ENDLOOP.
+    mv_keep = abap_true.
+    LOOP AT lt_plants INTO DATA(lv_plant).
+      TRY.
+          DATA(lv_w) = CONV werks_d( lv_plant ).
+          SELECT SINGLE werks FROM marc WHERE matnr = @mv_matnr AND werks = @lv_w INTO @DATA(lv_exist).
+          CHECK sy-subrc <> 0.
+          CLEAR: ms_mara_b, ms_mara_x, mt_desc, mt_marm_b, mt_marm_x, mt_mean_b, mt_mlan_b, ms_mlgn_b, ms_mlgn_x, ms_mlgt_b, ms_mlgt_x,
+                 ms_mvke_b, ms_mvke_x, ms_marc_x, ms_mard_b, ms_mard_x, ms_mbew_x, ms_mpop_x.
+          ms_head = ls_head.
+          CLEAR: ms_head-basic_view, ms_head-sales_view, ms_head-warehouse_view, ms_head-work_sched_view, ms_head-quality_view.
+          ms_head-quality_view = xsdbool( lv_w(2) <> '3P' AND lv_w(2) <> '4P' ).
+          ms_marc_b = ls_marc.  ms_marc_b-plant = lv_w.
+          "the profit center belongs to the plant: the plant's own code when it is a profit center there, else the one most used in that plant
+          SELECT prctr, COUNT(*) AS n FROM marc WHERE werks = @lv_w AND prctr <> @space GROUP BY prctr ORDER BY n DESCENDING INTO TABLE @DATA(lt_pc).
+          IF lt_pc IS NOT INITIAL.
+            ms_marc_b-profit_ctr = COND #( WHEN line_exists( lt_pc[ prctr = |{ lv_w ALPHA = IN }| ] ) THEN |{ lv_w ALPHA = IN }| ELSE lt_pc[ 1 ]-prctr ).
+          ENDIF.
+          set_flags( EXPORTING is_data = ms_marc_b CHANGING cs_x = ms_marc_x ).
+          IF ls_mbew IS NOT INITIAL.
+            ms_mbew_b = ls_mbew.  ms_mbew_b-val_area = lv_w.  CLEAR: ms_mbew_b-val_type, ms_mbew_b-val_cat.
+            set_flags( EXPORTING is_data = ms_mbew_b CHANGING cs_x = ms_mbew_x ).
+          ELSE.
+            CLEAR ms_mbew_b.
+          ENDIF.
+          IF ls_mpop IS NOT INITIAL.
+            ms_mpop_b = ls_mpop.  ms_mpop_b-plant = lv_w.
+            set_flags( EXPORTING is_data = ms_mpop_b CHANGING cs_x = ms_mpop_x ).
+          ELSE.
+            CLEAR ms_mpop_b.
+          ENDIF.
+          "the first storage location goes with the plant, the others are added one by one
+          DATA(lt_loc) = VALUE string_table( FOR m IN lt_map WHERE ( werks = lv_w AND lgort IS NOT INITIAL ) ( CONV string( m-lgort ) ) ).
+          IF lt_loc IS NOT INITIAL.
+            ms_mard_b = ls_mard.  ms_mard_b-plant = lv_w.  ms_mard_b-stge_loc = lt_loc[ 1 ].
+            set_flags( EXPORTING is_data = ms_mard_b CHANGING cs_x = ms_mard_x ).
+          ENDIF.
+          call_bapi( abap_false ).
+          LOOP AT lt_loc INTO DATA(lv_loc) FROM 2.
+            CLEAR: ms_marc_b, ms_marc_x, ms_mbew_b, ms_mbew_x, ms_mpop_b, ms_mpop_x, ms_mard_x.
+            CLEAR: ms_head-mrp_view, ms_head-cost_view, ms_head-purchase_view, ms_head-forecast_view, ms_head-account_view, ms_head-quality_view.
+            ms_head-storage_view = abap_true.
+            ms_mard_b = ls_mard.  ms_mard_b-plant = lv_w.  ms_mard_b-stge_loc = lv_loc.
+            set_flags( EXPORTING is_data = ms_mard_b CHANGING cs_x = ms_mard_x ).
+            call_bapi( abap_false ).
+          ENDLOOP.
+        CATCH zcx_mm_mdm INTO DATA(lx_ext).
+          "left for a manual extension of that plant; the reason is kept in mv_ext_log
+          mv_ext_log = |{ mv_ext_log } { lv_plant }: { REDUCE string( INIT t = `` FOR lm IN lx_ext->mt_msg NEXT t = |{ t }{ lm-message } | ) }|.
+          CONTINUE.
+      ENDTRY.
+    ENDLOOP.
+    mv_keep = abap_false.
+    "give the rest of the posting the data of the plant the request was made for
+    build_bapi( ).
   ENDMETHOD.
 
 

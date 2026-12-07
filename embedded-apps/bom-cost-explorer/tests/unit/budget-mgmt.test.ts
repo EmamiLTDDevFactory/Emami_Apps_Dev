@@ -236,6 +236,15 @@ describe('Avg base price breakup (BasePrcDetSet)', () => {
     expect(b.byVendor).toEqual([{ vendor: '7036', qty: 120, value: 219720, avg: 1831, qtyShare: 1 }]);
     expect(b.byMonth[0].month).toBe('2025-07');
   });
+  it('groups the lines by PO with each PO\'s quantity, value and weighted rate', async () => {
+    const { basePrcBreakup, basePrcByPo } = await import('@/lib/budgetMgmt/rules');
+    const rows = [r(1, '65A', '20250703', '7036', 60, 6000), { ...r(2, '65A', '20250705', '7036', 40, 5000), Ebelp: '00020' }, r(3, '65B', '20250710', '7040', 100, 9000)];
+    const g = basePrcByPo(basePrcBreakup(rows).lines);
+    expect(g.map((x) => x.po)).toEqual(['65B', '65A']);
+    const a = g[1];
+    expect(a.lines).toHaveLength(2); expect(a.qty).toBe(100); expect(a.value).toBe(11000); expect(a.rate).toBe(110); expect(a.qtyShare).toBe(0.5);
+    expect(g.reduce((t, x) => t + x.qty, 0)).toBe(200);
+  });
   it('a credit line lowers the average; no lines gives no average', async () => {
     const { basePrcBreakup } = await import('@/lib/budgetMgmt/rules');
     const b = basePrcBreakup([r(1, 'A', '20260101', 'V1', 10, 1000), r(2, 'B', '20260102', 'V2', 10, -100)]);
