@@ -366,8 +366,8 @@ function Inner() {
                 <Field label={i === 0 ? 'Item Title' : <span className="sm:sr-only">Item Title</span>} hint={`${it.title.length}/${ITEM_TITLE_MAX}`}>
                   <Input value={it.title} onChange={(e) => setItem(it.id, { title: e.target.value })} placeholder="Item title" maxLength={ITEM_TITLE_MAX} />
                 </Field>
-                <Field label={i === 0 ? 'Amount (₹)' : <span className="sm:sr-only">Amount</span>}><Input type="number" inputMode="decimal" min={0} step="any" className="text-right" value={it.amount} onChange={(e) => setItem(it.id, { amount: e.target.value })} placeholder="Amount" /></Field>
-                <Field label={i === 0 ? 'Remarks' : <span className="sm:sr-only">Remarks</span>}><Input value={it.remarks} onChange={(e) => setItem(it.id, { remarks: e.target.value })} placeholder="Remarks" /></Field>
+                <Field label={i === 0 ? 'Amount (₹)' : <span className="sm:sr-only">Amount</span>} hint={<>&nbsp;</>}><Input type="number" inputMode="decimal" min={0} step="any" className="text-right" value={it.amount} onChange={(e) => setItem(it.id, { amount: e.target.value })} placeholder="Amount" /></Field>
+                <Field label={i === 0 ? 'Remarks' : <span className="sm:sr-only">Remarks</span>} hint={<>&nbsp;</>}><Input value={it.remarks} onChange={(e) => setItem(it.id, { remarks: e.target.value })} placeholder="Remarks" /></Field>
                 <Button variant="danger" aria-label={`Delete item ${i + 1}`} title="Delete" onClick={() => removeItem(it.id)}>{'✕'}</Button>
               </div>
             ))}
