@@ -125,6 +125,10 @@ export default function RequestPage({ transId }: { transId: string }) {
   }
   const keyEditable = (k: FieldKey): boolean => {
     if (!allowed?.edit || !EDITABLE_KEYS.includes(k)) return false;
+    // the key data belongs to views of the level (Workflow maintenance): the description to MAKT_DESC, the rest to MAIN_VIEW (initiator first page);
+    // a view that is not Active or is Read-only for this level locks them
+    const kg = idx.ofViews([k === 'description' || k === 'longText' ? 'MAKT_DESC' : 'MAIN_VIEW']);
+    if (kg && (!kg.shown || kg.displayOnly)) return false;
     const b = bindings.byKey[k];
     if (!b) return false;
     const rule = idx.general(b.field) ?? (b.kind === 'scalar' ? idx.of(b.entity, b.field) : null);
