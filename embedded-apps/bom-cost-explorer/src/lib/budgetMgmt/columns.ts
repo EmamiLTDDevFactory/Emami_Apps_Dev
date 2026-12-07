@@ -1,7 +1,7 @@
 /** Columns of the History table that can be hidden (the tick box, the arrow and the Material column always stay). `idx` = 1-based position of the column in the table. */
 export const HIST_COLS = [
   { key: 'description', label: 'Description' }, { key: 'uom', label: 'UOM' }, { key: 'netQty', label: 'Net Qty' }, { key: 'netValue', label: 'Net Value (Lakhs)' }, { key: 'curr', label: 'Curr' },
-  { key: 'avgRate', label: 'Avg Rate' }, { key: 'ctryValue', label: 'Country Total' }, { key: 'avgBase', label: 'Avg Base Price' }, { key: 'lastPrice', label: 'Last Price' }, { key: 'basis', label: 'Rate basis' },
+  { key: 'avgRate', label: 'Avg Rate' }, { key: 'ctryValue', label: 'Country Total' }, { key: 'avgBase', label: 'Avg Base Price (MIGO)' }, { key: 'avgBaseMiro', label: 'Avg Base Price (MIRO)' }, { key: 'lastPrice', label: 'Last Price' }, { key: 'basis', label: 'Rate basis' },
   { key: 'projRate', label: 'Proj Rate' }, { key: 'projValue', label: 'Proj Value (Lakhs)' }, { key: 'cat', label: 'Cat' }, { key: 'segment', label: 'Segment' }, { key: 'derived', label: 'Derived Rate' },
   { key: 'freight', label: 'Freight' }, { key: 'landed', label: 'Landed Rate' }, { key: 'frtTotal', label: 'Delivery Charges' }, { key: 'rule', label: 'Rule & breakup' },
 ].map((c, i) => ({ ...c, idx: i + 4 }));
