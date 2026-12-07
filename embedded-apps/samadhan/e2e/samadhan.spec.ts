@@ -636,6 +636,17 @@ test('Service overview, CMDB and the menu groups', async ({ page }) => {
   for (const t of [/^Incident/, /^Service request/, /^Problem/, /^Change request/]) await expect(page.getByRole('menuitem', { name: t })).toBeVisible();
   await page.getByRole('menuitem', { name: /^Problem/ }).click();
   await expect(page.getByTestId('need-PROBLEM')).toHaveAttribute('aria-checked', 'true');
+  // 2026-12-07: "What would you like to log?" -> "Which app or area?" -> "Pick a request" opens by itself.
+  await page.getByTestId('need-SERVICE_REQUEST').click();
+  await expect(page.getByTestId('catalog-hint')).toBeVisible();
+  const appCard = page.getByTestId('application-picker');
+  const issueCard = page.getByText('Requester and issue', { exact: true });
+  expect((await appCard.boundingBox())!.y).toBeLessThan((await issueCard.boundingBox())!.y);
+  await appCard.getByLabel('Search applications').fill('MSFA');
+  await appCard.getByRole('radio', { name: /MSFA/ }).first().click();
+  await expect(page.getByText('Pick a request', { exact: true })).toBeVisible();
+  await expect(page.getByText('New app user / device mapping').first()).toBeVisible();
+  await expect(page.getByTestId('catalog-hint')).toHaveCount(0);
   await page.goto('/apps/samadhan/?screen=itsm');
   const ov = page.getByTestId('itsm-overview');
   await expect(ov).toContainText('Incident Management');

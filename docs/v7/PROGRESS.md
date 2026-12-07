@@ -1,5 +1,14 @@
 # Samadhan v7 — Progress
 
+## 2026-12-07 — New ticket: catalogue follows "What would you like to log?" (frontend only)
+
+User: after "What would you like to log?" the next step should be "Which app or area?", and "Pick a request" should
+open by itself from those two choices. `NewTicket.tsx`: the app card moved up (before Requester and issue); for
+"I need something" / "Access" / "A change" the desk's catalogue requests of that kind open automatically on every desk
+(Secondary sales included; its "Request something from the catalogue" link stays for the other needs); with no app
+chosen yet a one-line hint says to pick it. e2e: order + MSFA requests open after "I need something". Nothing removed.
+Also fixed: dev deploy script now always writes the full Samadhan role list (Requester was missing on dev).
+
 ## 2026-12-07 — distributor MRs on the public portal (migration 7.19-portal-partners)
 
 User: ~3,000 marketing representatives (MRs) on distributors' payroll, own Gmail / Outlook addresses, need portal
