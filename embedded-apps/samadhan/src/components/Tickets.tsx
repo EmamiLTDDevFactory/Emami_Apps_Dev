@@ -40,6 +40,16 @@ const CREATED = [
   { value: '12h', label: 'Last 12 hours' }, { value: '24h', label: 'Last 24 hours' }, { value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' },
   { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }, { value: '2months', label: 'Last 2 months' }, { value: '6months', label: 'Last 6 months' },
 ];
+// 2026-12-05: names for the active-filter chips above the list.
+const FILTER_LABEL: Partial<Record<keyof TicketQuery, string>> = {
+  statusId: 'Status', priority: 'Priority', severity: 'Severity', groupId: 'Group', agentId: 'Agent', source: 'Source', type: 'Type', category: 'Category',
+  region: 'Region', state: 'State', depot: 'Depot', salesOrg: 'Sales Org', l2Agent: 'L2 Agent', asmName: 'ASM', activity: 'Last activity', due: 'Due',
+  resDue: 'Resolution due', frDue: 'First response due', tag: 'Tag', created: 'Created', from: 'From', to: 'To', requesterId: 'Requester', companyId: 'Company',
+  hasAttachments: 'Attachments', applicationId: 'Application', recordClass: 'Record class', sapSystem: 'SAP system', tcode: 'T-code', environment: 'Environment',
+  externalSystem: 'External case', confidential: 'Confidential', layer: 'Layer', platform: 'Platform', hosting: 'Hosting', majorIncident: 'Major incidents',
+  problemId: 'Problem', hasOpenApproval: 'Approvals', transportStatus: 'Transport', changeType: 'Change type', testCycle: 'Test cycle', phase: 'Phase',
+  defectSeverity: 'Defect severity', retestStatus: 'Retest',
+};
 const DUE = [{ value: 'overdue', label: 'Overdue' }, { value: 'today', label: 'Today' }, { value: 'tomorrow', label: 'Tomorrow' }, { value: 'next8h', label: 'Next 8 hours' }];
 const SORTS = [
   { value: 'created', label: 'Newest first' }, { value: 'created_asc', label: 'Oldest first' }, { value: 'activity', label: 'Latest activity' },
@@ -287,6 +297,34 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
             </button>
           )}
         </Card>
+      )}
+
+      {activeFilters.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="filter-chips">
+          {activeFilters.map((k) => {
+            const raw = String(query[k]);
+            const names = raw.split(',').map((v) => {
+              if (k === 'statusId') return meta.statuses.find((x) => String(x.id) === v)?.name ?? v;
+              if (k === 'groupId') return v === 'none' ? 'No group' : meta.groups.find((x) => String(x.id) === v)?.name ?? v;
+              if (k === 'agentId') return v === 'me' ? 'Me' : v === 'none' ? 'Unassigned' : meta.agents.find((x) => String(x.id) === v)?.name ?? v;
+              if (k === 'priority') return meta.priorities[v as unknown as keyof typeof meta.priorities] ?? v;
+              if (k === 'applicationId') return appOptions(meta, true).find((o) => o.value === v)?.label ?? v;
+              if (k === 'recordClass') return (RECORD_CLASS_LABEL as Record<string, string>)[v] ?? v;
+              if (k === 'resDue' || k === 'frDue') return DUE.find((d) => d.value === v)?.label ?? v;
+              if (k === 'created') return CREATED.find((d) => d.value === v)?.label ?? v;
+              if (k === 'activity') return ACTIVITY_LABEL[v as keyof typeof ACTIVITY_LABEL] ?? v;
+              return v === '1' ? 'Yes' : v;
+            });
+            const text = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
+            return (
+              <span key={k} className="inline-flex max-w-full items-center gap-1 rounded-full border border-accent/30 bg-accent/5 py-0.5 pl-2.5 pr-1 text-2xs" title={names.join(', ')}>
+                <span className="font-bold text-muted">{FILTER_LABEL[k] ?? k}:</span><span className="truncate font-semibold">{text}</span>
+                <button type="button" onClick={() => set({ [k]: undefined } as TicketQuery)} aria-label={`Remove filter ${FILTER_LABEL[k] ?? k}`} className="rounded-full p-0.5 text-muted hover:bg-accent/15 hover:text-ink"><X size={11} /></button>
+              </span>
+            );
+          })}
+          {activeFilters.length > 1 && <button type="button" onClick={() => set(Object.fromEntries(FILTER_KEYS.map((k) => [k, undefined])))} className="text-2xs font-bold text-accent hover:underline">Clear all</button>}
+        </div>
       )}
 
       {error && <Notice onClose={() => setError('')}>{error}</Notice>}

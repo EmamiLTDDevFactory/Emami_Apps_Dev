@@ -9,6 +9,7 @@ const KEYS: { key: string; label: string }[] = [
   { key: 'D', label: 'Dashboard' },
   { key: 'T', label: 'Tickets' },
   { key: 'B', label: 'Board' },
+  { key: 'G', label: 'Go to a screen or a recent ticket' },
   { key: '?', label: 'Show these shortcuts' },
   { key: 'Esc', label: 'Close this panel' },
 ];
@@ -37,6 +38,7 @@ export default function Shortcuts() {
       else if (k === 'd') go('dashboard');
       else if (k === 't') go('tickets');
       else if (k === 'b') go('board');
+      else if (k === 'g') { e.preventDefault(); window.dispatchEvent(new Event('samadhan:goto')); }
       else if (e.key === '?') setOpen((o) => !o);
     };
     const onOpen = () => setOpen(true);

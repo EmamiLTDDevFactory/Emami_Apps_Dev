@@ -19,6 +19,10 @@ define view ZI_SHP_ITM
     left outer join tvro        as r  on r.route = i.route
     left outer join t001w       as wf on wf.werks = i.from_plant
     left outer join t001w       as wt on wt.werks = i.to_plant
+    left outer join ZI_SHP_ITMVOL as iv on iv.shipment = i.shipment and iv.delivery = i.delivery and iv.item = i.item
+    left outer join ZI_SHP_SHPVOL as sv on sv.shipment = i.shipment
+    left outer join zbus_grp    as bg on bg.zbusiness = m.zbusiness
+    left outer join lfa1        as lv on lv.lifnr = v.tdlnr
 {
   key i.shipment                                                         as shipment,
   key i.delivery                                                         as delivery,
@@ -30,11 +34,12 @@ define view ZI_SHP_ITM
       i.truck_type                                                       as truck_type,
       i.from_plant                                                       as from_plant,
       i.to_plant                                                         as to_plant,
-      case when mf.mother_plant is not null and dd.depot_plant is not null then cast( 'MG2DEP' as abap.char( 7 ) )
+      case when mf.mother_plant is not null and mt.mother_plant is null and ( dd.depot_plant is not null or i.to_plant like 'DP%' ) then cast( 'MG2DEP' as abap.char( 7 ) )
            when mt.mother_plant is not null and ( i.from_plant like 'UN%' or i.from_plant like '3P%' ) then cast( 'MFG2MG' as abap.char( 7 ) )
-           /* (04.12.2026) movements between two plants of the same kind: unit -> unit (UN.. / 3P.. both) and depot -> depot (both in ZMGD_DEPOT-WERKS) */
+           /* (04.12.2026) movements between two plants of the same kind: unit -> unit (UN.. / 3P.. both) and depot -> depot (selling depots: ZMGD_DEPOT-WERKS or any DP.. that is not a mother godown) */
            when ( i.from_plant like 'UN%' or i.from_plant like '3P%' ) and ( i.to_plant like 'UN%' or i.to_plant like '3P%' ) then cast( 'MFG2MFG' as abap.char( 7 ) )
-           when df.depot_plant is not null and dd.depot_plant is not null then cast( 'DEP2DEP' as abap.char( 7 ) )
+           when mf.mother_plant is null and mt.mother_plant is null and ( df.depot_plant is not null or i.from_plant like 'DP%' )
+            and ( dd.depot_plant is not null or i.to_plant like 'DP%' ) then cast( 'DEP2DEP' as abap.char( 7 ) )
            else cast( 'OTHER' as abap.char( 7 ) ) end                    as lane_type,
       /* (04.12.2026) transit: standard = route master TVRO-TRAZTD (raw, hhmmss text of the transit duration); actual days = VTTK end date - start date.
          Read only: ZVTTKJOIN and the freight / carton columns are not touched. Weighted by cartons so the lane rows can be averaged. */
@@ -45,6 +50,18 @@ define view ZI_SHP_ITM
            else i.cartons end                                            as act_days_base,
       wf.ort01                                                           as from_city,
       wt.ort01                                                           as to_city,
+      /* (07.12.2026) business line (MARA-ZBUSINESS, text ZBUS_GRP), on-time cartons (actual transit <= standard) and the load: fill % = vol_fill / truck_vol */
+      /* (07.12.2026) transporter of the shipment (VTTK-TDLNR) and its name (LFA1-NAME1) */
+      v.tdlnr                                                            as vendor,
+      lv.name1                                                           as vendor_text,
+      m.zbusiness                                                        as business,
+      bg.zdesc                                                           as business_text,
+      case when iv.act_days >= 0 and iv.std_days > 0 and iv.act_days <= iv.std_days then i.cartons else cast( 0 as abap.dec( 17, 3 ) ) end as ontime_ctn,
+      case when iv.act_days >= 0 and iv.std_days > 0 then i.cartons else cast( 0 as abap.dec( 17, 3 ) ) end                                   as ontime_base,
+      iv.wt_kg                                                           as wt_kg,
+      case when sv.truck_vol_m3 > 0 and sv.shp_vol_m3 > 0 then iv.vol_m3 else cast( 0 as abap.dec( 20, 6 ) ) end as vol_fill_m3,
+      case when sv.truck_vol_m3 > 0 and sv.shp_vol_m3 > 0 then cast( division( cast( sv.truck_vol_m3 as abap.dec( 15, 6 ) ) * cast( iv.vol_m3 as abap.dec( 15, 6 ) ), sv.shp_vol_m3, 6 ) as abap.dec( 20, 6 ) )
+           else cast( 0 as abap.dec( 20, 6 ) ) end                       as truck_vol_m3,
       m.zskugrcodecrs                                                    as crs,
       m.zskugroupcrs                                                     as crs_text,
       d.currency                                                         as currency,

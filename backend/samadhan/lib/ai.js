@@ -23,6 +23,8 @@ function sdk() {
     return Anthropic;
 }
 const MODEL = 'claude-opus-5-5';
+// Cost-first model for high-volume, short tasks (intake second opinion, lib/aiIntake.js): $0.10 / $0.50 per million tokens.
+const CHEAP_MODEL = 'claude-haiku-5-5';
 const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY) && String(require('../constants').env('AI_ENABLED', 'true') || 'true').toLowerCase() !== 'false';
 
 let client = null;
@@ -73,7 +75,7 @@ function spend(bucket) {
  * One structured request. `system` is the stable prefix (cached); `user` carries the case data.
  * Returns the parsed JSON object that matches `schema`.
  */
-async function structured({ system, user, schema, effort = 'medium', bucket = 'general', maxTokens = 16000 }) {
+async function structured({ system, user, schema, effort = 'medium', bucket = 'general', maxTokens = 16000, model = MODEL, withUsage = false }) {
     if (!aiEnabled()) throw new AiUnavailable('AI is not configured on the server.');
     spend(bucket);
     let Sdk;
@@ -84,16 +86,27 @@ async function structured({ system, user, schema, effort = 'medium', bucket = 'g
     }
     let response;
     try {
-        response = await getClient().beta.messages.create({
-            model: MODEL,
-            max_tokens: maxTokens,
-            betas: ['server-side-fallback-2026-07-01'],
-            fallbacks: 'default',
-            cache_control: { type: 'ephemeral' },
-            output_config: { effort, format: { type: 'json_schema', schema } },
-            system,
-            messages: [{ role: 'user', content: user }],
-        });
+        response = model === CHEAP_MODEL
+            // Low-cost path (intake second opinion): Haiku, thinking off, low effort, no server-side fallback (Haiku has none).
+            ? await getClient().messages.create({
+                model,
+                max_tokens: maxTokens,
+                thinking: { type: 'disabled' },
+                cache_control: { type: 'ephemeral' },
+                output_config: { effort, format: { type: 'json_schema', schema } },
+                system,
+                messages: [{ role: 'user', content: user }],
+            })
+            : await getClient().beta.messages.create({
+                model,
+                max_tokens: maxTokens,
+                betas: ['server-side-fallback-2026-07-01'],
+                fallbacks: 'default',
+                cache_control: { type: 'ephemeral' },
+                output_config: { effort, format: { type: 'json_schema', schema } },
+                system,
+                messages: [{ role: 'user', content: user }],
+            });
     } catch (err) {
         if (err instanceof Sdk.AuthenticationError || err instanceof Sdk.PermissionDeniedError) {
             throw new AiUnavailable('The AI service rejected the server\'s API key.');
@@ -106,11 +119,19 @@ async function structured({ system, user, schema, effort = 'medium', bucket = 'g
     if (response.stop_reason === 'refusal') throw new AiUnavailable('The AI declined to analyse this content.');
     if (response.stop_reason === 'max_tokens') throw new AiUnavailable('The AI answer was cut short.');
     const text = response.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    let parsed;
     try {
-        return JSON.parse(text);
+        parsed = JSON.parse(text);
     } catch {
         throw new AiUnavailable('The AI answer could not be read.');
     }
+    if (!withUsage) return parsed;
+    const u = response.usage ?? {};
+    return {
+        data: parsed,
+        model: response.model ?? model,
+        usage: { input: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0), output: u.output_tokens ?? 0 },
+    };
 }
 
-module.exports = { AiUnavailable, MODEL, aiEnabled, redact, structured };
+module.exports = { AiUnavailable, CHEAP_MODEL, MODEL, aiEnabled, redact, structured };

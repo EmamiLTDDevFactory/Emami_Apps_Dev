@@ -90,6 +90,7 @@ export const ACTION_LABEL: Record<string, string> = {
   merged_from: 'Merged in',
   child_of: 'Child ticket of',
   child_added: 'Child ticket added',
+  ai_suggested: 'AI suggested a category', ai_classified: 'AI set the category (both checks agreed)',
   scenario: 'Scenario',
   spam: 'Marked as spam',
   unspam: 'Not spam',

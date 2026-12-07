@@ -88,7 +88,7 @@ function combine(parts, keyOf, latest) {
 }
 
 const summaryKey = (r) => `${r.CompanyCode}|${r.ReportingKey}|${r.GLAccount}|${r.Site}`;
-const lineKey = (r) => `${r.CompanyCode}|${r.ReportingKey}|${r.GLAccount}|${r.Site}|${r.CostCenter}|${r.ProfitCenter}|${r.CostCenterType}|${r.MappingRule}`;
+const lineKey = (r) => `${r.CompanyCode}|${r.ReportingKey}|${r.GLAccount}|${r.Site}|${r.CostCenter}|${r.ProfitCenter}|${r.CostCenterProfitCenter ?? ''}|${r.CostCenterType}|${r.MappingRule}`;
 
 /** Human description of the reads, e.g. "YTD P06 - YTD P03" (shown in the drill-down as the basis). */
 const describe = (terms) => terms.map((t, i) => `${i ? (t.sign < 0 ? ' - ' : ' + ') : ''}${t.field === 'ytd' ? 'YTD ' : ''}P${String(t.period).padStart(2, '0')}`).join('');

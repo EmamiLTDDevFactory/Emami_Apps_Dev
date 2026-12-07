@@ -160,3 +160,57 @@ Run on **dev / UAT**, never on production data. Findings go to the Samadhan owne
    patches current; `npm audit` for the backend and the Samadhan app (xlsx is pinned to the patched 0.20.3).
 10. **Logging / audit:** Admin changes (support model, escalation matrix, migrations, access) are in Admin > Audit log;
     keep server logs 90 days; alert on many 401 / 403 / 429 from one address.
+
+## 8. Ready-to-install nginx files for ~1,000 users (2026-12-06)
+
+The files are in `deploy/nginx/`. They replace sections 1 and 2 above with a complete setup. They touch only Samadhan's
+paths, so other apps are not affected.
+
+| File | Goes to | What it does |
+|---|---|---|
+| `conf.d-samadhan-edge.conf` | `/etc/nginx/conf.d/samadhan-edge.conf` | Upstream pool `samadhan_dev` (least connections, keepalive, health: 3 failures, 30 s out). Rate-limit zones: signed-in 20 r/s per address, public 30 a minute, portal email code 6 a minute. Connection cap per address. |
+| `snippets-samadhan-proxy.conf` | `/etc/nginx/snippets/samadhan-proxy.conf` | Proxy settings (HTTP/1.1 keepalive, client address, timeouts, retry on a dead copy). gzip for JSON. Security headers (HSTS, nosniff, DENY framing, referrer, permissions). Hides `X-Powered-By`. |
+| `snippets-samadhan-locations.conf` | `/etc/nginx/snippets/samadhan-locations.conf` | One block per traffic type: portal email code (tightest), public routes, uploads (30 MB, streamed, 180 s), everything else (6 MB, 120 s). |
+
+Install (root):
+
+```bash
+sudo cp conf.d-samadhan-edge.conf /etc/nginx/conf.d/samadhan-edge.conf
+sudo cp snippets-samadhan-proxy.conf /etc/nginx/snippets/samadhan-proxy.conf
+sudo cp snippets-samadhan-locations.conf /etc/nginx/snippets/samadhan-locations.conf
+# In /etc/nginx/sites-available/audit-capa-api.emamiapps.in.conf, inside server { listen 443 ... }:
+#   remove the old "location /dev-api/api/samadhan/ { ... }" block (and the section-2 regex block if it was added),
+#   add:   include snippets/samadhan-locations.conf;
+sudo nginx -t && sudo systemctl reload nginx      # graceful: open connections finish normally
+```
+
+**TLS lines for the API `server { }` block** (only if they are not already set in `nginx.conf`):
+
+```nginx
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_session_cache shared:SSL:20m;
+ssl_session_tickets off;
+server_tokens off;
+# Post-quantum hybrid key exchange (ML-KEM, FIPS 203): only with OpenSSL 3.5 or later (`openssl version`).
+# Browsers without it fall back to X25519 automatically.
+ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;
+```
+
+**Scaling out (more copies):** start a second backend copy on another port (or a second VM), then add a
+`server 127.0.0.1:<port>` line to the upstream and reload. Samadhan needs nothing else, because all shared state is in
+Postgres:
+- the cache generation and the scheduled-job locks;
+- portal email codes and idempotency keys (moved there in migration 7.18).
+
+Size Postgres `max_connections` to at least (copies × pool size) + 20.
+
+**Architecture decisions (2026-12-06):**
+- **Idempotency: done.** New ticket, reply, child tickets, portal and self-service tickets, self-service reply and
+  receive stock carry an `Idempotency-Key`. A double click or a resend returns the first answer, so nothing is created
+  twice.
+- **Redis: not needed at this size.** Postgres already shares state between copies. Add Redis only if the per-copy
+  app rate limits must become exact across many copies; until then nginx is the shared limit.
+- **Kafka or a message queue: not needed.** Volume is around 1,000 users. The Postgres job table and advisory locks
+  handle mail, SLA and escalation work. Reconsider only for event streaming to many other systems.
+- **Post-quantum encryption:** in transit, use the hybrid TLS above. Data at rest uses AES-256 / SHA-256 grade
+  primitives, which are already quantum-adequate. No custom cryptography.

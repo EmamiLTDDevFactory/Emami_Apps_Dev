@@ -2,6 +2,20 @@
 
 Not generated: kept so the app's budget logic and SAP stay readable side by side. Transport **EDSK9B0ERF** (with the CSTB / CSTO exclusion views).
 
+## 07.12.2026: second weighted average, on the invoices (MIRO) (transport EDSK9B0EX4)
+
+`ZI_BASPRC_IR_DOC` (EKBE VGABE = 2 with a quantity; SHKZG H = credit memo = negative quantity and amounts), `ZI_BASPRC_IR_ITEM` (PO data, same exclusions as the MIGO version: held / deleted POs, orgs outside the 13, CSTB / CSTO, subcontracting PSTYP 3, 3P -> 3P) and
+`ZI_BASPRC_IR_GRP` (group currency at the invoice posting date). Quantity = invoiced quantity in base unit, value = invoiced amount (EKBE-DMBTR local, WRBTR document currency; delivery-cost lines have no quantity so they stay out).
+`BasePrcDetSet` takes the filter `Basis eq 'MIRO'` (new filterable property Basis, structure field BASIS appended to ZBOM_S_BASPRC_DTL): rows are then invoice lines, field Podate = invoice posting date, Qtybase / Valuelocal = invoiced quantity / amount. Default (no Basis) = goods receipts, unchanged.
+The History grid shows `Avg Base Price (MIGO)` and `Avg Base Price (MIRO)`, the breakup popup switches between the two.
+
+## 04.12.2026 (2): weighted average from GR quantity and GR value (transport EDSK9B0EWO)
+
+`ZI_BASPRC_GR_DOC` (new, signed GR 101 / reversal 102 lines of EKBE) feeds `ZI_BASPRC_ITEM`, which is now **one row per goods-receipt document line** (keys add GrYear / GrDocument / GrDocItem; _C2 and _GRP carry them).
+GR qty = received quantity in base unit; GR value = PO base price (base conditions only, no freight / duty) x received quantity, in local currency at the rate posted with the receipt (EKBE-DMBTR / WRBTR, PO rate when absent); group value converted at the GR posting date.
+Excluded: purchasing orgs CSTO / CSTB (and anything outside the 13 orgs), subcontracting items (EKPO-PSTYP 3), POs with supplying plant 3P.. and receiving plant 3P.. (EKKO-RESWK / EKPO-WERKS).
+`ZI_BASPRC_MATL_AGG` = sum over the GR lines posted in the range; `BasePrcDetSet` returns one row per GR line (field Podate = GR posting date, Qtybase / Valuelocal = GR qty / value). No gateway model change.
+
 ## 04.12.2026: average base price by goods-receipt posting date (transport EDSK9B0EW4)
 
 A PO line now counts in the average base price when its goods receipt (latest movement 101 posting date, EKBE-BUDAT) falls in the From / To range; PO creation date (EKKO-BEDAT) no longer matters, and a PO with no GR yet is left out.

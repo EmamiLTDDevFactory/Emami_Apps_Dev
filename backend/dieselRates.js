@@ -7,7 +7,7 @@
 
    Mounted at /api/me/diesel-rates (rides the existing nginx /api/me rule):
      GET /monthly?month=YYYY-MM   -> { month, cities: [{ city, average, days, min, max, from, to, partial }], source: { url, posted, fetchedAt }, warning? }
-   Costing Cockpit grant with the Freight analysis screen.
+   Costing Cockpit grant with the Freight analysis screen or the Budget > Lane wise shipments dashboard.
 */
 const express = require('express');
 const jwt = require('jsonwebtoken');
@@ -46,7 +46,7 @@ async function requireUser(req, res, next) {
             pool.query('SELECT role, tiles FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = $2', [email, APP_ID]),
             pool.query('SELECT is_active FROM emami_apps.authorized_users WHERE email = $1', [email]),
         ]);
-        if (!grant.rows.length || user.rows[0]?.is_active === false || !tileAllowed(grant.rows[0].tiles, SCREEN)) return res.status(403).json({ success: false, error: 'You do not have access to the Freight analysis.' });
+        if (!grant.rows.length || user.rows[0]?.is_active === false || !(tileAllowed(grant.rows[0].tiles, SCREEN) || tileAllowed(grant.rows[0].tiles, 'lane-shipments'))) return res.status(403).json({ success: false, error: 'You do not have access to the Freight analysis.' });
         next();
     } catch (e) {
         console.error('[diesel-rates]', e.message);

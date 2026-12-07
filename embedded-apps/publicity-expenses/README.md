@@ -73,7 +73,8 @@ Fiscal year and unit (₹ lakh default, crore, rupees) pick one value; every oth
 
 `POST /detail` with the report rows under the figure (one key, or all keys of a sub-total), the header group(s), site and
 G/L of the column and the filters in force. One line per G/L x cost centre x segment (ZC_ATLBTL_EXP_DETAIL):
-G/L and name, cost centre and description, **company code**, segment, site, report row, mapping rule / lookup
+G/L and name, cost centre and description, **company code**, **profit centre** (the posting's FAGLFLEXT-PRCTR, which the mapping rules test)
+and **segment** (the posting's FAGLFLEXT-SEGMENT: UN* = CY Actual Units, else HO), site, report row, mapping rule / lookup
 field, **one column per picked period** (that period alone) and the CY / PY total of the selection. The drawer checks
 that the lines add up to the figure clicked (and flags a difference between the period columns and the SAP YTD, e.g.
 special periods 13-16); views: posting lines, by G/L, by cost centre, by report row; search; Excel with the selection,
@@ -144,6 +145,13 @@ All inside this app's router; the shared `server.js` is not changed. Limits are 
   `UN*` = **CY Actual Units**, anything else = **CY Actual HO**. No CDS change: the segment comes in the existing
   `ProfitCenter` field, which the app labels "Segment" (drill-down, Excel, Cost centres dashboard, exclusion dimension;
   the stored dimension key stays `PROFIT_CENTER`). The mock data uses the same rule codes and segments.
+  Change K (2026-12-05, sheet "Brand Cost center derivation logic"): the rules test only the posting company code
+  (FAGLFLEXT-RBUKRS), the segment (UN* / EH* / EMUM* / DP*), the cost-centre type (CSKS-KOSAR) and text (CSKT-KTEXT);
+  no profit centre in the logic. The brand number follows the cost-centre code format (BD1521 -> 21 under every
+  segment). `CostCenterProfitCenter` (FAGLFLEXT-PRCTR) is a CDS key of the drill-down.
+  Change L (2026-12-05, revised sheet): the rules test the posting profit centre FAGLFLEXT-PRCTR (UN* / EH* / EMUM* /
+  DP*) instead of the segment; the segment decides only CY Actual HO / Units. Company code EM01 + EH* + type H stays
+  "Misc - HO non Brand"; IBD = 1000 / EM01 + EH* + type H + CORP04 / PCORP04 / LA* / CA*.
 
 ## Configuration (server `.env`, see `backend/.env.example`)
 

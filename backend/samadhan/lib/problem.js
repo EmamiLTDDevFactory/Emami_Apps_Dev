@@ -249,6 +249,8 @@ async function detectCandidates() {
                 `INSERT INTO samadhan.problem_candidates (key, "applicationId", category, "function", "ticketIds") VALUES ($1, $2, $3, $4, $5)
                  ON CONFLICT (key) DO UPDATE SET "ticketIds" = EXCLUDED."ticketIds", "updatedAt" = now()
                    WHERE samadhan.problem_candidates."dismissedAt" IS NULL AND samadhan.problem_candidates."problemTicketId" IS NULL
+                     -- 2026-12-05: only when the tickets changed (dev: ~10,800 rewrites of 19 rows by unchanged runs)
+                     AND samadhan.problem_candidates."ticketIds" IS DISTINCT FROM EXCLUDED."ticketIds"
                  RETURNING (xmax = 0) AS inserted`, [key, r.applicationId, r.category, r.function, r.ids]);
             if (res.rows[0]?.inserted) n++;
         }
@@ -327,7 +329,46 @@ async function health(req) {
     return { major, problems, knownErrors, approvals, external, changesWeek, candidates, majorList };
 }
 
+// ---------- 2026-12-05 known-issue notice for requesters (self-service banner) ----------
+// A major incident's team may post one plain sentence for end users ("SAP is slow since 10:00 - we are on it").
+// Kept in settings (no new table); shown only while the ticket is still an unresolved major incident.
+const NOTICE_KEY = 'selfService.notices';
+async function requesterNoticeOf(ticketId) {
+    const all = (await setting(NOTICE_KEY).catch(() => null)) || {};
+    return all[String(ticketId)] ?? null;
+}
+async function setRequesterNotice(ticketId, text, agent) {
+    const t = (await pool.query('SELECT "isMajorIncident" FROM samadhan.tickets WHERE id = $1', [ticketId])).rows[0];
+    if (!t?.isMajorIncident) throw fail(409, 'Only a major incident can carry a notice for requesters.');
+    const body = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (body && body.length < 10) throw fail(400, 'Write one clear sentence for requesters (at least 10 characters), or leave it empty to remove the notice.');
+    const all = (await setting(NOTICE_KEY).catch(() => null)) || {};
+    if (body) all[String(ticketId)] = { text: body, at: new Date().toISOString(), by: agent?.name ?? null };
+    else delete all[String(ticketId)];
+    // Drop notices of tickets that are no longer open major incidents.
+    const ids = Object.keys(all).map(Number).filter(Number.isInteger);
+    if (ids.length) {
+        const live = new Set((await pool.query(`SELECT t.id FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"
+            WHERE t.id = ANY($1::int[]) AND t."isMajorIncident" AND NOT s."isResolved" AND t."deletedAt" IS NULL`, [ids])).rows.map((r) => r.id));
+        for (const id of ids) if (!live.has(id)) delete all[String(id)];
+    }
+    await pool.query('INSERT INTO samadhan.settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [NOTICE_KEY, JSON.stringify(all)]);
+    await logActivity(ticketId, body ? 'requester_notice' : 'requester_notice_removed', body ? { text: body } : {}, agent?.id ?? null);
+    return body ? all[String(ticketId)] : null;
+}
+/** The live notices, newest first: [{ id (major ticket), text, at, applicationId }]. */
+async function requesterNotices() {
+    const all = (await setting(NOTICE_KEY).catch(() => null)) || {};
+    const ids = Object.keys(all).map(Number).filter(Number.isInteger);
+    if (!ids.length) return [];
+    const { rows } = await pool.query(`SELECT t.id, t."applicationId" FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"
+        WHERE t.id = ANY($1::int[]) AND t."isMajorIncident" AND NOT s."isResolved" AND t."deletedAt" IS NULL`, [ids]);
+    return rows.map((r) => ({ id: r.id, text: all[String(r.id)].text, at: all[String(r.id)].at, applicationId: r.applicationId ?? null }))
+        .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
 module.exports = {
+    requesterNoticeOf, requesterNotices, setRequesterNotice,
     PROBLEM_STATUSES, afterProblemResolved, assertPir, autoMajor, candidateToProblem, createProblem, declareMajor, detectCandidates, dismissCandidate, duplicates,
     getKnownError, getPir, health, linkToProblem, linkedIncidents, listCandidates, majorReminders, majorUpdate, problemOf, saveKnownError, savePir, standDown,
 };

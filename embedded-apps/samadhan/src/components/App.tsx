@@ -1,7 +1,7 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BarChart3, BookOpen, Boxes, Layers, Calendar, CalendarRange, ClipboardCheck, Columns3, Rocket, Table2, FileSpreadsheet, Headset, Inbox, Keyboard, LayoutDashboard, PieChart, PlusCircle, RefreshCw, Settings, ShieldX, Users } from 'lucide-react';
-import { ApiError, getMe, getMeta, savePrefs, setAvailability, setUnauthorizedHandler, type TicketQuery } from '@/lib/api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BarChart3, BookOpen, Boxes, Globe, Layers, ShieldCheck, Calendar, CalendarRange, ClipboardCheck, Columns3, Rocket, Table2, FileSpreadsheet, Headset, Inbox, Keyboard, LayoutDashboard, PieChart, PlusCircle, RefreshCw, Settings, ShieldX, Users } from 'lucide-react';
+import { ApiError, getCounts, getMe, getMeta, myApprovals, savePrefs, setAvailability, setUnauthorizedHandler, type TicketQuery } from '@/lib/api';
 import { availableWorkspaces, multiDesk } from '@/lib/workspaces';
 import { BASE_PATH } from '@/lib/config';
 import { SamadhanContext, type NewTicketPreset, type Screen, type Samadhan } from '@/lib/context';
@@ -39,6 +39,9 @@ const Programme = dynamic(() => import('./Program'), { loading });
 // ITSM overview and configuration management (CMDB, 7.12)
 const ItsmOverview = dynamic(() => import('./ItsmOverview'), { loading });
 const Cmdb = dynamic(() => import('./Cmdb'), { loading });
+// 2026-12-06: public portal screen and Access control (who sees which menu)
+const PortalAdmin = dynamic(() => import('./PortalAdmin'), { loading });
+const AccessControl = dynamic(() => import('./AccessControl'), { loading });
 // Self-service for end users (Requester role): loaded only for them.
 const SelfService = dynamic(() => import('./SelfService'), { loading });
 
@@ -54,13 +57,17 @@ const NAV: NavItem[] = [
   // v7 Phase 6: shown while the service desks are on.
   { id: 'approvals', label: 'My approvals', hint: 'Access, changes, transports', icon: ClipboardCheck, desks: true, group: 'Control' },
   { id: 'calendar', label: 'Change calendar', hint: 'Planned changes, freezes', icon: CalendarRange, desks: true, group: 'Control' },
-  { id: 'cmdb', label: 'Configuration (CMDB)', hint: 'Assets, servers, apps, relations', icon: Boxes, group: 'Control' },
+  { id: 'cmdb', label: 'Assets & CMDB', hint: 'Asset tags, who has what, handovers, servers, apps', icon: Boxes, group: 'Control' },
   // v7 Phase 8: only while the S/4HANA Programme desk is on.
   { id: 'programme', label: 'S/4 Programme', hint: 'Defects, burn-down, hypercare', icon: Rocket, desks: true, desk: 'S4_PROGRAM', group: 'Control' },
+  // 2026-12-06: the portal for people outside Emami (link, open / closed, approved partners).
+  { id: 'portal', label: 'Public portal', hint: 'Partners and vendors raise tickets without an Emami login', icon: Globe, group: 'Control' },
   { id: 'solutions', label: 'Solutions', hint: 'Knowledge base articles', icon: BookOpen, group: 'Govern' },
   { id: 'analytics', label: 'Analytics', hint: 'SLA, agents, CSAT, trends', icon: BarChart3, group: 'Govern' },
   { id: 'reports', label: 'Daily report', hint: 'Excel in the template order', icon: FileSpreadsheet, group: 'Govern' },
   { id: 'registers', label: 'Registers', hint: 'Change, access, SAP, IT registers', icon: Table2, desks: true, group: 'Govern' },
+  // 2026-12-06: who can open Samadhan, which menus each person sees, what they may do.
+  { id: 'access', label: 'Access control', hint: 'People, roles, menus and permissions', icon: ShieldCheck, group: 'Govern' },
   { id: 'admin', label: 'Admin', hint: 'Agents, SLA, fields, templates', icon: Settings, group: 'Govern' },
 ];
 
@@ -127,6 +134,23 @@ export default function App() {
   const ready = state.kind === 'ready';
   useEffect(() => { if (ready) syncUrl(screen === 'ticket' ? ticketId : null); }, [ready, screen, ticketId]);
 
+  // 2026-12-06: small badges on the menu - my open tickets, approvals waiting for me. Every 2 minutes while the tab is
+  // visible, and when the person moves between screens (at most every 30 s; the counts are cached on the server).
+  const [badges, setBadges] = useState<Partial<Record<Screen, number>>>({});
+  const badgeAt = useRef(0);
+  useEffect(() => {
+    if (!ready) return;
+    const tick = (force = false) => {
+      if (document.visibilityState === 'hidden' || (!force && Date.now() - badgeAt.current < 30_000)) return;
+      badgeAt.current = Date.now();
+      Promise.all([getCounts().catch(() => null), myApprovals().catch(() => null)])
+        .then(([c, a]) => setBadges({ tickets: Number(c?.mine ?? 0) || 0, approvals: a ? a.filter((x) => !x.decision).length : 0 }));
+    };
+    tick();
+    const h = setInterval(() => tick(true), 120_000);
+    return () => clearInterval(h);
+  }, [ready, screen]);
+
   const load = useCallback(async () => {
     setState({ kind: 'checking' });
     try {
@@ -174,6 +198,43 @@ export default function App() {
     });
   }, []);
 
+  // 2026-12-03 navigation: recently viewed tickets and favourite screens, kept in My preferences.
+  // Recent tickets are saved at most once per 30 s (opening tickets must not use up the per-person write limit);
+  // they stay on the server, not in browser storage (no ticket subjects left on a shared PC).
+  const recentSave = useRef<{ timer: ReturnType<typeof setTimeout> | null; list: { id: number; s: string }[] | null }>({ timer: null, list: null });
+  useEffect(() => () => {
+    const r = recentSave.current;
+    if (r.timer) { clearTimeout(r.timer); if (r.list) savePrefs({ recentTickets: r.list }).catch(() => {}); }
+  }, []);
+  const rememberTicket = useCallback((id: number, subject: string) => {
+    setState((s) => {
+      if (s.kind !== 'ready') return s;
+      const old = s.prefs.recentTickets ?? [];
+      if (old[0]?.id === id && old[0]?.s === subject.slice(0, 100)) return s;
+      const recentTickets = [{ id, s: subject.slice(0, 100) }, ...old.filter((r) => r.id !== id)].slice(0, 10);
+      const r = recentSave.current;
+      r.list = recentTickets;
+      if (!r.timer) {
+        r.timer = setTimeout(() => {
+          const list = r.list;
+          r.timer = null;
+          r.list = null;
+          if (list) savePrefs({ recentTickets: list }).catch(() => {});
+        }, 30_000);
+      }
+      return { ...s, prefs: { ...s.prefs, recentTickets } };
+    });
+  }, []);
+  const toggleFavScreen = useCallback((screen: Screen) => {
+    setState((s) => {
+      if (s.kind !== 'ready') return s;
+      const old = s.prefs.favScreens ?? [];
+      const favScreens = old.includes(screen) ? old.filter((x) => x !== screen) : [...old, screen].slice(0, 12);
+      savePrefs({ favScreens }).catch(() => {});
+      return { ...s, prefs: { ...s.prefs, favScreens } };
+    });
+  }, []);
+
   const reloadMeta = useCallback(async () => {
     const meta = await getMeta();
     setState((s) => (s.kind === 'ready' ? { ...s, meta } : s));
@@ -206,8 +267,10 @@ export default function App() {
       workspace,
       setWorkspace,
       rememberApp,
+      rememberTicket,
+      toggleFavScreen,
     };
-  }, [state, reloadMeta, listIds, setWorkspace, rememberApp]);
+  }, [state, reloadMeta, listIds, setWorkspace, rememberApp, rememberTicket, toggleFavScreen]);
 
   // Screen guard (v7 §K 9.1): a screen the person may not use - from the menu, a deep link or a typed ?screen= - goes to
   // their first allowed screen with a notice. The API refuses the data anyway (403); this only keeps the page honest.
@@ -297,7 +360,8 @@ export default function App() {
           <PersonMenu statuses={meta.agentStatuses} availBusy={availBusy} onAvailability={changeAvailability} onPreferences={() => setPrefsOpen('list')} />
         </header>
         <DeskBar />
-        <SectionBar items={visibleNav} active={activeNav} onBack={back} onOpen={(n) => (n.id === 'tickets' ? ctx.openList({}) : ctx.go(n.id))} />
+        <SectionBar items={visibleNav} active={activeNav} badges={badges} onBack={back} onOpen={(n) => (n.id === 'tickets' ? ctx.openList({}) : ctx.go(n.id))}
+          favs={state.prefs.favScreens ?? []} onToggleFav={toggleFavScreen} recent={state.prefs.recentTickets ?? []} onOpenTicket={ctx.openTicket} />
         <main className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
           <div className="mx-auto max-w-7xl">
             {denied && <div className="mb-3"><Notice tone="warn" onClose={() => setDenied(false)}>You don&apos;t have access to that screen. Ask a Samadhan admin if you need it.</Notice></div>}
@@ -318,6 +382,8 @@ export default function App() {
             {screen === 'programme' && allowed('programme') && <Programme />}
             {screen === 'itsm' && allowed('itsm') && <ItsmOverview />}
             {screen === 'cmdb' && allowed('cmdb') && <Cmdb />}
+            {screen === 'portal' && allowed('portal') && <PortalAdmin />}
+            {screen === 'access' && allowed('access') && <AccessControl />}
           </div>
           <Shortcuts />
           <MyPreferences

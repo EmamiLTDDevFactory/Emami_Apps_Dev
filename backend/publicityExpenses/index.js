@@ -232,7 +232,7 @@ function rawSummary({ fy, period, companies, refresh }) {
    always every field).
 */
 const DETAIL_SELECT = ['CompanyCode', 'ReportingKey', 'GLAccount', 'GLAccountName', 'Site', 'ReportHeader', 'ReportHeaderSequence', 'FSVItem', 'CostCenter',
-    'CostCenterName', 'CostCenterType', 'ProfitCenter', 'MappingRule', 'LookupField', 'DerivedCostCenterNo', 'ProductHierarchy', 'SalesBrand', 'SkuGroupKey',
+    'CostCenterName', 'CostCenterType', 'ProfitCenter', 'CostCenterProfitCenter', 'MappingRule', 'LookupField', 'DerivedCostCenterNo', 'ProductHierarchy', 'SalesBrand', 'SkuGroupKey',
     'ProductGroup', 'SerialNo', 'ItemCategory', 'T1', 'ProductRange', 'T2', 'ProductType', 'T3', 'Product', 'MISHeading', 'VisibleInMIS', 'Currency', ...sap.AMOUNTS];
 const HOUR = 60 * 60 * 1000;
 let selectFailedAt = 0;
@@ -495,7 +495,7 @@ const summaryRow = (r) => { const o = {}; for (const f of SUMMARY_FIELDS) if (r[
 
 /** What a drill-down line sends to the browser: the posting-line fields, the selection totals, one amount per selected period. */
 const DRILL_FIELDS = ['CompanyCode', 'ReportingKey', 'GLAccount', 'GLAccountName', 'Site', 'HeaderGroup', 'HeaderLabel', 'CostCenter', 'CostCenterName', 'CostCenterType',
-    'ProfitCenter', 'MappingRule', 'LookupField', 'DerivedCostCenterNo', 'ProductHierarchy', 'SalesBrand', 'SkuGroupKey', 'ProductGroup', 'ItemCategory', 'ProductRange', 'ProductType',
+    'ProfitCenter', 'CostCenterProfitCenter', 'MappingRule', 'LookupField', 'DerivedCostCenterNo', 'ProductHierarchy', 'SalesBrand', 'SkuGroupKey', 'ProductGroup', 'ItemCategory', 'ProductRange', 'ProductType',
     'MISHeading', 'Product', 'CYYTDAmount', 'PYYTDAmount', 'CYPeriodAmount', 'PYPeriodAmount', 'cy', 'py', 'to_NetSaleMaster', 'ExcludedBy'];
 const drillRow = (r) => { const o = {}; for (const f of DRILL_FIELDS) if (r[f] !== undefined && r[f] !== '') o[f] = r[f]; return o; };
 

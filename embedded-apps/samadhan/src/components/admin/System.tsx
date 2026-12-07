@@ -23,6 +23,7 @@ export function SettingsTab() {
   if (error) return <Notice>{error}</Notice>;
   if (!data) return <Card><Skeleton /></Card>;
   return (
+    <div className="space-y-4">
     <Card title="Routing and SLA settings" className="max-w-2xl">
       <div className="space-y-4">
         <Field label="Escalation group" hint="Open tickets more than 2 hours past their resolution due time move here (once). Not set = the rule logs and skips.">
@@ -39,6 +40,44 @@ export function SettingsTab() {
         </Field>
         {act.msg && <Notice tone={act.msg.tone} onClose={() => act.setMsg(null)}>{act.msg.text}</Notice>}
         <Button variant="primary" disabled={act.busy} onClick={async () => { if (await act.run(() => admin.saveSettings({ 'escalation.groupId': Number(groupId), 'escalation.notifyEmails': emails, 'sla.reminderMinutes': Number(mins) }), 'Routing and SLA settings saved.')) reload(); }}>Save settings</Button>
+      </div>
+    </Card>
+    <AiIntakeCard settings={data} />
+    </div>
+  );
+}
+
+/**
+ * 2026-12-06: Claude as a second opinion on the category of incoming tickets (lib/aiIntake.js), cost-first: only for
+ * tickets the free local classifier is unsure about, the cheapest model, identical reports answered once, a daily cap.
+ */
+function AiIntakeCard({ settings }: { settings: Record<string, unknown> }) {
+  const { data: u, reload } = useLoad(admin.aiUsage);
+  const [on, setOn] = useState(settings['classification.aiSecondOpinion'] !== false);
+  const [cap, setCap] = useState(String(typeof settings['classification.aiDailyCap'] === 'number' ? settings['classification.aiDailyCap'] : 200));
+  const act = useAction();
+  const inr = (usd: number) => `about Rs ${(usd * 88).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  return (
+    <Card title="AI second opinion on new tickets" sub="Classifies only the tickets the built-in classifier is not sure about, at the lowest cost." className="max-w-2xl">
+      <div className="space-y-4">
+        {u && !u.configured && <Notice tone="warn">AI is not configured on this server (no API key), so nothing is sent and nothing is spent. Tickets the classifier is unsure about wait in Needs classification as before.</Notice>}
+        {u?.month && (
+          <div className="grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-4">
+            <div className="rounded-xl border border-line p-2"><div className="text-2xs text-muted">AI calls this month</div><div className="text-lg font-extrabold">{u.month.calls}</div><div className="text-2xs text-faint">today {u.today ?? 0} of {u.cap}</div></div>
+            <div className="rounded-xl border border-line p-2"><div className="text-2xs text-muted">Answered from memory</div><div className="text-lg font-extrabold">{u.month.reused}</div><div className="text-2xs text-faint">same text, no cost</div></div>
+            <div className="rounded-xl border border-line p-2"><div className="text-2xs text-muted">Set automatically</div><div className="text-lg font-extrabold">{u.month.applied}</div><div className="text-2xs text-faint">both checks agreed</div></div>
+            <div className="rounded-xl border border-line p-2"><div className="text-2xs text-muted">Cost this month</div><div className="text-lg font-extrabold">${u.month.usd.toFixed(2)}</div><div className="text-2xs text-faint">{inr(u.month.usd)}</div></div>
+          </div>
+        )}
+        <label className="flex items-center gap-2 text-[13px] font-medium">
+          <input type="checkbox" className={checkboxCls} checked={on} onChange={(e) => setOn(e.target.checked)} /> Ask AI when the classifier is not sure
+        </label>
+        <Field label="Daily limit (AI calls)" hint="Over the limit, tickets simply wait for a person. 200 calls cost about $0.03 (Rs 3) a day at most.">
+          <input type="number" min={0} max={5000} className={cx(inputCls, 'w-32')} value={cap} onChange={(e) => setCap(e.target.value)} />
+        </Field>
+        <p className="text-2xs text-muted">How it works: the built-in classifier (free, trained on your confirmed tickets) decides first. Only when it is unsure, {u?.model ?? 'the smallest Claude model'} reads the subject and description (email addresses, phone numbers and ID numbers removed) and picks a category from that desk&apos;s list. When both agree it is set automatically; otherwise agents see &quot;AI suggests&quot; on the ticket and apply it with one click.</p>
+        {act.msg && <Notice tone={act.msg.tone} onClose={() => act.setMsg(null)}>{act.msg.text}</Notice>}
+        <Button variant="primary" disabled={act.busy} onClick={async () => { if (await act.run(() => admin.saveSettings({ 'classification.aiSecondOpinion': on, 'classification.aiDailyCap': Number(cap) }), 'AI settings saved.')) reload(); }}>Save AI settings</Button>
       </div>
     </Card>
   );

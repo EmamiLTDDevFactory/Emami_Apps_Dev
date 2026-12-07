@@ -84,6 +84,8 @@ export interface DrillLine {
   CostCenterType?: string;
   /** FAGLFLEXT-SEGMENT of the posting (AMDP Change F, 2026-12-03; was the profit centre). UN% = Units, else HO. */
   ProfitCenter?: string;
+  /** Posting profit centre FAGLFLEXT-PRCTR - the mapping rules test it (UN* / EH* / EMUM* / DP*); ProfitCenter carries the segment. */
+  CostCenterProfitCenter?: string;
   MappingRule?: string;
   LookupField?: string;
   DerivedCostCenterNo?: string;
