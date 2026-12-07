@@ -70,7 +70,10 @@ const re = /(const VALID_ROLES_BY_APP = \{)([^\n]*?)(\s*\};)/;
 if (!re.test(s)) throw new Error('VALID_ROLES_BY_APP line not found - stopping');
 s = s.replace(re, (all, a, inner, b) => {
   inner = inner.replace(/,\s*'setu':\s*\[[^\]]*\]/, '');
-  if (!/'samadhan':/.test(inner)) inner += ", 'samadhan': ['Agent', 'Supervisor', 'Admin']";
+  // Always the full list (as in backend/server.js in git): an older entry without 'Requester' is brought up to date,
+  // otherwise the hub's Request access / Manage Access refuse "Samadhan / Requester" (found 2026-12-07).
+  const ROLES = "'samadhan': ['Agent', 'Supervisor', 'Admin', 'Requester']";
+  inner = /'samadhan':\s*\[[^\]]*\]/.test(inner) ? inner.replace(/'samadhan':\s*\[[^\]]*\]/, ROLES) : `${inner}, ${ROLES}`;
   return `${a}${inner}${b}`;
 });
 fs.writeFileSync('server.js', s);
