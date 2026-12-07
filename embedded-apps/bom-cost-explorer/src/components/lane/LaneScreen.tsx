@@ -10,10 +10,11 @@ import PlanFrame from '../plan/PlanFrame';
 import { Button, Card, Empty, Field, Segmented, Stat, cx, inputCls } from '../ui';
 import { exportTable, type XCol } from '@/lib/client/export';
 import {
-  DEFAULT_DRIVERS, LANE_TYPES, MAX_SHIPMENT_ROWS, crsRows, ALL_LANE_IDS, SELECTABLE_LANES, clearLaneCache, fetchLaneCrs, fetchShipments, fyLabel, fyMonths, fyStartYear, laneTotals, monthEnd, monthStart, monthsWithData,
+  DEFAULT_DRIVERS, LANE_TYPES, MAX_SHIPMENT_ROWS, crsRows, ALL_LANE_IDS, BUSINESS_LINES, SELECTABLE_LANES, clearLaneCache, fetchLaneCrs, fetchShipments, fyLabel, fyMonths, fyStartYear, laneTotals, monthEnd, monthStart, monthsWithData,
   ALL_LANES, EXTRA_LANES, freightPerKm, laneTotal, routeRows, simulate, type CrsRow, type Drivers, type LaneCrs, type LaneKey, type LaneSel, type LaneType, type Overrides, type ShipmentRow, type SimLane, type Totals,
 } from '@/lib/lane/lane';
 import { toDay } from '@/lib/wac/dates';
+import LaneDashboard from './LaneDashboard';
 import { kmOf, useDistances } from '@/lib/lane/useDistances';
 import type { Dist } from '@/lib/freight/distance';
 
@@ -33,8 +34,8 @@ const monthInput = (ym: string) => `${ym.slice(0, 4)}-${ym.slice(4, 6)}`;
 const fromInput = (v: string) => v.replace('-', '');
 const laneLabel = (id: string) => ALL_LANES.find((l) => l.id === id)?.label ?? id;
 
-type Tab = 'analysis' | 'between' | 'breakup' | 'budget';
-interface Run { rows: LaneCrs[]; ms: number; range: string; from: string; to: string; lanes: LaneSel[]; cached: number }
+type Tab = 'dashboard' | 'analysis' | 'between' | 'breakup' | 'budget';
+interface Run { rows: LaneCrs[]; ms: number; range: string; from: string; to: string; lanes: LaneSel[]; business: string[]; cached: number }
 
 function More({ shown, total, onMore }: { shown: number; total: number; onMore: (n: number) => void }) {
   if (total <= shown) return null;
@@ -55,10 +56,11 @@ export default function LaneScreen() {
   const [fy, setFy] = useState(fyStartYear(today));
   const [fromM, setFromM] = useState(fyMonths(fyStartYear(today))[0]);
   const [toM, setToM] = useState(`${today.slice(0, 4)}${today.slice(5, 7)}`);
-  const [tab, setTab] = useState<Tab>('analysis');
+  const [tab, setTab] = useState<Tab>('dashboard');
   const [run, setRun] = useState<Run | null>(null);
   const [state, setState] = useState<{ busy: boolean; error: string; progress?: string }>({ busy: false, error: '' });
   const [lanesSel, setLanesSel] = useState<LaneSel[]>(ALL_LANE_IDS);
+  const [bizSel, setBizSel] = useState<string[]>([]);
   const ctl = useRef<AbortController | null>(null);
   // breakup tab
   const [bLane, setBLane] = useState<LaneKey | ''>('');
@@ -80,22 +82,22 @@ export default function LaneScreen() {
     const ac = new AbortController(); ctl.current = ac;
     setState({ busy: true, error: '', progress: '' });
     try {
-      const r = await fetchLaneCrs(fromM, toM, lanesSel, ac.signal, (d, n) => !ac.signal.aborted && setState({ busy: true, error: '', progress: `${d} of ${n} months` }));
+      const r = await fetchLaneCrs(fromM, toM, lanesSel, ac.signal, (d, n) => !ac.signal.aborted && setState({ busy: true, error: '', progress: `${d} of ${n} months` }), bizSel);
       if (ac.signal.aborted) return;
       const range = `${monthInput(fromM)} to ${monthInput(toM)}`;
-      setRun({ rows: r.rows, ms: r.ms, range, from: fromM, to: toM, lanes: lanesSel, cached: r.cached });
+      setRun({ rows: r.rows, ms: r.ms, range, from: fromM, to: toM, lanes: lanesSel, business: bizSel, cached: r.cached });
       setBFrom(monthStart(fromM)); setBTo(monthEnd(toM));
       setShip(null);
       setState({ busy: false, error: '' });
     } catch (e) { if (!ac.signal.aborted) setState({ busy: false, error: e instanceof Error ? e.message : String(e) }); }
   };
 
-  const runShip = async (lane: LaneKey | '' = bLane, route = bRoute, from = bFrom, to = bTo, fp = bFromP, tp = bToP) => {
+  const runShip = async (lane: LaneKey | '' = bLane, route = bRoute, from = bFrom, to = bTo, fp = bFromP, tp = bToP, biz: string[] = run?.business ?? []) => {
     shipCtl.current?.abort();
     const ac = new AbortController(); shipCtl.current = ac;
     setShip((s) => ({ rows: s?.rows ?? [], ms: 0, cut: false, busy: true, error: '', asked: '' }));
     try {
-      const r = await fetchShipments(from, to, lane, route, fp, tp, ac.signal);
+      const r = await fetchShipments(from, to, lane, route, fp, tp, ac.signal, biz);
       if (!ac.signal.aborted) setShip({ rows: r.rows, ms: r.ms, cut: r.cut, busy: false, error: '', asked: `${from} to ${to}${lane ? ` · ${laneLabel(lane)}` : ''}${route ? ` · route ${route.toUpperCase()}` : ''}${fp ? ` · from ${fp.toUpperCase()}` : ''}${tp ? ` · to ${tp.toUpperCase()}` : ''}` });
     } catch (e) { if (!ac.signal.aborted) setShip({ rows: [], ms: 0, cut: false, busy: false, error: e instanceof Error ? e.message : String(e), asked: '' }); }
   };
@@ -134,6 +136,18 @@ export default function LaneScreen() {
             <button type="button" className="text-xs text-accent underline" onClick={() => setLanesSel(lanesSel.length === ALL_LANE_IDS.length ? [] : ALL_LANE_IDS)}>{lanesSel.length === ALL_LANE_IDS.length ? 'Clear' : 'All lanes'}</button>
           </div>
         </fieldset>
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 text-xs font-medium text-muted">Business line (MARA-ZBUSINESS)</legend>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {BUSINESS_LINES.map((b) => (
+              <label key={b.id} className="flex items-center gap-1.5 text-xs">
+                <input type="checkbox" checked={bizSel.includes(b.id)} onChange={(e) => setBizSel((cur) => (e.target.checked ? [...cur, b.id] : cur.filter((x) => x !== b.id)))} /> {b.label}
+              </label>
+            ))}
+            <button type="button" className="text-xs text-accent underline" onClick={() => setBizSel(bizSel.length ? [] : BUSINESS_LINES.map((b) => b.id))}>{bizSel.length ? 'All business lines' : 'Choose all'}</button>
+            <span className="text-xs text-faint">{bizSel.length ? `${bizSel.length} chosen` : 'none ticked = every business line'}</span>
+          </div>
+        </fieldset>
         <Button onClick={execute} disabled={state.busy || fromM > toM || !lanesSel.length}><Play size={14} /> {state.busy ? `Reading from SAP… ${state.progress ?? ''}` : 'Execute'}</Button>
         <span className="pb-2 text-xs text-faint">One small read per month, a few at a time (finished months are kept for 30 minutes); only the lanes ticked are read. The shipments are read when you open the breakup.</span>
       </Card>
@@ -141,7 +155,8 @@ export default function LaneScreen() {
       {!run && !state.busy && !state.error && <Empty title="No report yet">Choose the base period and select Execute.</Empty>}
       {run && (
         <>
-          <div className="w-[48rem] max-w-full"><Segmented<Tab> size="sm" label="Report" value={tab} onChange={setTab} options={[{ value: 'analysis', label: 'Lane and CRS analysis' }, { value: 'between', label: 'Unit ↔ unit, depot ↔ depot' }, { value: 'breakup', label: 'Shipment breakup' }, { value: 'budget', label: 'Budget simulation' }]} /></div>
+          <div className="w-[56rem] max-w-full"><Segmented<Tab> size="sm" label="Report" value={tab} onChange={setTab} options={[{ value: 'dashboard', label: 'Dashboard' }, { value: 'analysis', label: 'Lane and CRS analysis' }, { value: 'between', label: 'Unit ↔ unit, depot ↔ depot' }, { value: 'breakup', label: 'Shipment breakup' }, { value: 'budget', label: 'Budget simulation' }]} /></div>
+          {run.business.length > 0 && <p role="status" className="rounded-xl border border-accent/30 bg-accent/5 px-3 py-2 text-xs text-accent">Business line: {run.business.map((b) => BUSINESS_LINES.find((x) => x.id === b)?.label ?? b).join(', ')}. Every figure below is for these business lines only.</p>}
           {(run.lanes.length < ALL_LANE_IDS.length) && <p role="status" className="rounded-xl border border-warn/30 bg-warn/5 px-3 py-2 text-xs text-warn">Only these lanes were read: {run.lanes.map((l) => SELECTABLE_LANES.find((x) => x.id === l)?.label).join(', ')}. "Overall" means these lanes{run.lanes.includes('MFG2MG') && run.lanes.includes('MG2DEP') ? '' : '; the budget simulation needs both budget lanes (MFG unit → Mother godown and Mother godown → Selling depot)'}.</p>}
           {tab === 'analysis' && (
             <>
@@ -158,6 +173,7 @@ export default function LaneScreen() {
               <Analysis run={run} tot={vTot} crs={vCrs} all={view} onBreakup={openBreakup} />
             </>
           )}
+          {tab === 'dashboard' && <LaneDashboard rows={all} run={{ from: run.from, to: run.to, lanes: run.lanes, business: run.business }} />}
           {tab === 'between' && <Between all={view} onBreakup={openBreakup} />}
           {tab === 'breakup' && (
             <Breakup fromP={bFromP} setFromP={setBFromP} toP={bToP} setToP={setBToP} lane={bLane} setLane={setBLane} route={bRoute} setRoute={setBRoute} from={bFrom} setFrom={setBFrom} to={bTo} setTo={setBTo} ship={ship} onRun={() => void runShip()} />

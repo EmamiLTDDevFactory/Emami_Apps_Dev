@@ -13,9 +13,11 @@ define view ZC_SHP_BRK
   key t.route                            as route,
   key t.from_plant                       as from_plant,
   key t.to_plant                         as to_plant,
+  key t.business                         as business,
       t.truck_type                       as truck_type,
       t.currency                         as currency,
       min( t.route_text )                as route_text,
+      min( t.business_text )             as business_text,
       min( t.std_transit )               as std_transit,
       sum( t.act_days_ctn )              as act_days_ctn,
       sum( t.act_days_base )             as act_days_base,
@@ -26,4 +28,4 @@ define view ZC_SHP_BRK
       @Semantics.amount.currencyCode: 'currency'
       sum( t.freight )                   as freight
 }
-group by t.shipment, t.delivery, t.shipment_date, t.lane_type, t.route, t.from_plant, t.to_plant, t.truck_type, t.currency
+group by t.shipment, t.delivery, t.shipment_date, t.lane_type, t.route, t.from_plant, t.to_plant, t.business, t.truck_type, t.currency

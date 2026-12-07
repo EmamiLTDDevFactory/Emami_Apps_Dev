@@ -13,9 +13,14 @@ define view ZC_SHP_LNCRS
   key t.from_plant                       as from_plant,
   key t.to_plant                         as to_plant,
   key t.crs                              as crs,
+  key t.business                         as business,
       t.currency                         as currency,
       min( t.route_text )                as route_text,
       min( t.crs_text )                  as crs_text,
+      min( t.business_text )             as business_text,
+      sum( t.ontime_ctn )                as ontime_ctn,
+      sum( t.ontime_base )               as ontime_base,
+      sum( t.wt_kg )                     as wt_kg,
       count( distinct t.shipment )       as shipments,
       count( distinct t.delivery )       as deliveries,
       min( t.std_transit )               as std_transit,
@@ -27,4 +32,4 @@ define view ZC_SHP_LNCRS
       @Semantics.amount.currencyCode: 'currency'
       sum( t.freight )                   as freight
 }
-group by t.ship_month, t.shipment_date, t.lane_type, t.route, t.from_plant, t.to_plant, t.crs, t.currency
+group by t.ship_month, t.shipment_date, t.lane_type, t.route, t.from_plant, t.to_plant, t.crs, t.business, t.currency

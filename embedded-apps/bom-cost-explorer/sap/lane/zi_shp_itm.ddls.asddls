@@ -19,6 +19,9 @@ define view ZI_SHP_ITM
     left outer join tvro        as r  on r.route = i.route
     left outer join t001w       as wf on wf.werks = i.from_plant
     left outer join t001w       as wt on wt.werks = i.to_plant
+    left outer join ZI_SHP_ITMVOL as iv on iv.shipment = i.shipment and iv.delivery = i.delivery and iv.item = i.item
+    left outer join ZI_SHP_SHPVOL as sv on sv.shipment = i.shipment
+    left outer join zbus_grp    as bg on bg.zbusiness = m.zbusiness
 {
   key i.shipment                                                         as shipment,
   key i.delivery                                                         as delivery,
@@ -46,6 +49,15 @@ define view ZI_SHP_ITM
            else i.cartons end                                            as act_days_base,
       wf.ort01                                                           as from_city,
       wt.ort01                                                           as to_city,
+      /* (07.12.2026) business line (MARA-ZBUSINESS, text ZBUS_GRP), on-time cartons (actual transit <= standard) and the load: fill % = vol_fill / truck_vol */
+      m.zbusiness                                                        as business,
+      bg.zdesc                                                           as business_text,
+      case when iv.act_days >= 0 and iv.std_days > 0 and iv.act_days <= iv.std_days then i.cartons else cast( 0 as abap.dec( 17, 3 ) ) end as ontime_ctn,
+      case when iv.act_days >= 0 and iv.std_days > 0 then i.cartons else cast( 0 as abap.dec( 17, 3 ) ) end                                   as ontime_base,
+      iv.wt_kg                                                           as wt_kg,
+      case when sv.truck_vol_m3 > 0 and sv.shp_vol_m3 > 0 then iv.vol_m3 else cast( 0 as abap.dec( 20, 6 ) ) end as vol_fill_m3,
+      case when sv.truck_vol_m3 > 0 and sv.shp_vol_m3 > 0 then cast( division( cast( sv.truck_vol_m3 as abap.dec( 15, 6 ) ) * cast( iv.vol_m3 as abap.dec( 15, 6 ) ), sv.shp_vol_m3, 6 ) as abap.dec( 20, 6 ) )
+           else cast( 0 as abap.dec( 20, 6 ) ) end                       as truck_vol_m3,
       m.zskugrcodecrs                                                    as crs,
       m.zskugroupcrs                                                     as crs_text,
       d.currency                                                         as currency,
