@@ -9,9 +9,11 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { History, Plus, RefreshCw, Search, Send, Trash2 } from 'lucide-react';
+import { History, Plus, RefreshCw, Save, Search, Send, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { fmtDate, fmtMoney, todayIso } from '../lib/format';
+import { clearDraft, loadDraft, saveDraft, type Draft } from '../lib/draft';
+import { DELETE_SAVED_NOMINEES } from '../lib/features';
 import { addNominees, fetchEmployee, listSumInsured, listTopUps, quote as quoteCall, submitPolicy } from '../lib/mediclaim';
 import {
   CTC_OPTIONS, MAX_FAMILY_ROWS, RELATION_OPTIONS, ageAt, checkNonSapForSumInsured, checkQuoteInputs, checkSubmit, genderForRelation, genderLabel,
@@ -77,6 +79,10 @@ export default function EnrolmentForm({ mode, policy, onDone, onCancel, onOpenPo
   const [bad, setBad] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const top = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  useEffect(() => {
+    if (mode === 'new') setDraft(loadDraft());
+  }, [mode]);
 
   const year = ctx?.Year ?? '';
   const ageDate = ctx?.AgeCalcDate ?? '';
@@ -169,6 +175,51 @@ export default function EnrolmentForm({ mode, policy, onDone, onCancel, onOpenPo
     autoFetched.current = true;
     if (ownEmpId) void doFetch(ownEmpId);
   }, [change, ctx, ownEmpId, doFetch]);
+
+  /* ---------------------------------- draft ---------------------------------- */
+
+  const resumeDraft = async () => {
+    if (!draft) return;
+    setBanner(null);
+    setBad('');
+    setFetching(true);
+    try {
+      const e = await fetchEmployee(draft.empId);
+      setEmpIdInput(draft.empId);
+      resetFromEmployee(e);
+      if (!e.Eligible) {
+        setBanner({ type: 'error', message: e.Reason || 'This employee cannot apply.' });
+        return;
+      }
+      setNs({ ...EMPTY_NON_SAP, ...draft.ns });
+      setPersonalEmail(draft.personalEmail);
+      setContact(draft.contact);
+      setSumInsured(draft.sumInsured);
+      setTopUpYes(draft.topUpYes);
+      setTopUpAmount(draft.topUpAmount);
+      setRows(draft.rows.length ? draft.rows.map((r) => newRow({ name: r.name, dob: r.dob, relation: r.relation as UiRelation })) : [newRow()]);
+      setDraft(null);
+      setBanner({ type: 'success', message: 'Draft restored. Check the details and submit when ready.' });
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Could not restore the draft.');
+    } finally {
+      setFetching(false);
+    }
+  };
+
+  const discardDraft = () => {
+    clearDraft();
+    setDraft(null);
+  };
+
+  const keepDraft = () => {
+    saveDraft({
+      empId: empIdInput.trim(), ns: { ...ns }, personalEmail, contact, sumInsured, topUpYes, topUpAmount,
+      rows: rows.map((r) => ({ name: r.name, dob: r.dob, relation: r.relation })),
+    });
+    setBanner({ type: 'success', message: 'Draft saved on this device. It is not submitted: open New Mediclaim Request later to continue.' });
+    top.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   /* --------------------------------- derived --------------------------------- */
 
@@ -303,13 +354,15 @@ export default function EnrolmentForm({ mode, policy, onDone, onCancel, onOpenPo
     });
     if (problem) return fail(problem);
     if (quoteError) return fail(quoteError);
-    if (change && !rows.some((r) => !r.locked && r.dob)) return fail({ message: 'Add at least one new nominee row with a date of birth, then Save changes.', field: 'rows' });
+    const removed = change ? policy!.Members.filter((m) => m.Relation !== '1' && !rows.some((r) => r.locked && r.slNo === m.SlNo)).length : 0;
+    if (change && removed === 0 && !rows.some((r) => !r.locked && r.dob)) return fail({ message: 'Add at least one new nominee row with a date of birth, then Save changes.', field: 'rows' });
 
     setSubmitting(true);
     try {
       if (change) {
         const added = memberInputs(rows.filter((r) => !r.locked));
-        const changed = await addNominees(policy!, policy!.Members, added);
+        const kept = policy!.Members.filter((m) => m.Relation === '1' || rows.some((r) => r.locked && r.slNo === m.SlNo));
+        const changed = await addNominees(policy!, kept, added);
         onDone(changed, 'changed');
       } else {
         const created = await submitPolicy({
@@ -323,6 +376,7 @@ export default function EnrolmentForm({ mode, policy, onDone, onCancel, onOpenPo
           Members: memberInputs(rows),
           nonSap: nonSapSelf,
         });
+        clearDraft();
         onDone(created, 'submitted');
       }
     } catch (e) {
@@ -351,6 +405,14 @@ export default function EnrolmentForm({ mode, policy, onDone, onCancel, onOpenPo
   return (
     <div ref={top}>
       {banner && <Banner banner={banner} onClose={() => setBanner(null)} />}
+      {draft && !change && (
+        <div className="glass-card mb-3 flex flex-wrap items-center gap-2 p-3 text-[12.5px]">
+          <span className="font-bold text-ink">Draft request for employee {draft.empId}</span>
+          <span className="text-inkSoft">saved {new Date(draft.savedAt).toLocaleString('en-IN')}</span>
+          <button type="button" onClick={() => void resumeDraft()} disabled={fetching} className="btn-primary ml-auto !px-3 !py-1.5 text-[12px]">Resume draft</button>
+          <button type="button" onClick={discardDraft} className="btn-ghost !px-3 !py-1.5 text-[12px]">Discard</button>
+        </div>
+      )}
       {optionsError && <Banner banner={{ type: 'error', message: optionsError }} onClose={() => setOptionsError('')} />}
 
       <Section title="Request Details">
@@ -564,8 +626,8 @@ export default function EnrolmentForm({ mode, policy, onDone, onCancel, onOpenPo
                         <td className={tdNum}>{q ? fmtMoney(q.ActPre) : ''}</td>
                         <td className={tdNum}>{q ? fmtMoney(q.PreAmt) : ''}</td>
                         <td className={td}>
-                          {!r.locked && (
-                            <button type="button" aria-label={`Delete nominee ${idx + 1}`} onClick={() => delRow(r.key)} disabled={!sumInsured} className="rounded-md p-1 text-inkSoft hover:bg-redBg hover:text-red disabled:opacity-40">
+                          {(!r.locked || DELETE_SAVED_NOMINEES) && (
+                            <button type="button" aria-label={`Delete nominee ${idx + 1}`} onClick={() => delRow(r.key)} disabled={!sumInsured && !r.locked} className="rounded-md p-1 text-inkSoft hover:bg-redBg hover:text-red disabled:opacity-40">
                               <Trash2 size={14} />
                             </button>
                           )}
@@ -596,6 +658,12 @@ export default function EnrolmentForm({ mode, policy, onDone, onCancel, onOpenPo
               <RefreshCw size={13} />
               Calculate Premium
             </button>
+            {!change && ready && (
+              <button type="button" onClick={keepDraft} disabled={submitting} className="btn-ghost !px-3 !py-2 text-[12.5px]">
+                <Save size={13} />
+                Save draft
+              </button>
+            )}
             {onCancel && (
               <button type="button" onClick={onCancel} disabled={submitting} className="btn-ghost !px-3 !py-2 text-[12.5px]">Cancel</button>
             )}

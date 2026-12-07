@@ -43,3 +43,10 @@ A user who is Admin for the app in the hub (Manage Access) may do every maintena
 ZMEDI_AUTH_USERS. The app sends such a user's email as `<email>~HUB` on MaintRowSet / MaintCmdSet; `maint_admin` in the DPC
 strips the suffix and skips the ZMEDI_AUTH_USERS check (policy delete passes `iv_hub_admin` to `ZCL_MEDI_BL=>DELETE_POLICY`).
 SAP does not look the role up, it trusts the caller, as it already does for the Email on every call.
+
+## Delete saved nominees (prepared, NOT yet on EDS)
+`zcl_medi_bl.abap`, `save_policy`, change mode: if the PolicySet deep POST carries the employee's own row (relation `1`, which the app always sends),
+the Members are taken as the full list and a saved nominee whose SlNo is missing is deleted (premium is recalculated on the remaining members, SlNo of the
+others is kept). A caller that sends no relation-1 row keeps the old add-only behaviour. No model change, so no MPC/DPC edit and no re-registration; it needs
+only the class re-activated in a transport (a new one, or EDSK9B0EKB). After the import set `DELETE_SAVED_NOMINEES = true` in `src/lib/features.ts`.
+Untested on SAP: add an ABAP Unit case (policy with 3 nominees, post 2 -> 2 left; post without relation 1 -> 3 stay).

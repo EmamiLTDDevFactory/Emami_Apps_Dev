@@ -1371,7 +1371,19 @@ CLASS zcl_medi_bl IMPLEMENTATION.
       SELECT * FROM zmedi_family INTO TABLE @lt_fold WHERE reqno = @ls_old-reqno.
       DATA lt_all TYPE tt_member.
       DATA lv_ns TYPE string.
+      " Full-list mode: the caller sent the employee's own row (relation 1) together with the members it wants to keep, so a saved
+      " member that is missing from the payload was deleted on the screen. Callers that send no relation-1 row only add (old behaviour).
+      DATA(lv_full) = xsdbool( line_exists( it_members[ relation = '1' ] ) ).
+      DATA lt_keep TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+      LOOP AT lt_in INTO DATA(ls_k) WHERE slno IS NOT INITIAL.
+        IF condense( CONV string( ls_k-slno ) ) CO '0123456789'.
+          APPEND CONV i( condense( CONV string( ls_k-slno ) ) ) TO lt_keep.
+        ENDIF.
+      ENDLOOP.
       LOOP AT lt_fold INTO DATA(ls_fo) WHERE relation <> '1'.
+        IF lv_full = abap_true AND NOT line_exists( lt_keep[ table_line = CONV i( ls_fo-sl_no ) ] ).
+          CONTINUE.                                   " member removed by the employee
+        ENDIF.
         lv_nn = condense( CONV string( ls_fo-sl_no ) ).
         APPEND VALUE #( slno = |{ lv_nn WIDTH = 2 ALIGN = RIGHT PAD = '0' }| name = ls_fo-name dob = ls_fo-dob relation = ls_fo-relation
                         gender = ls_fo-gender crtdate = ls_fo-crt_date ) TO lt_all.
