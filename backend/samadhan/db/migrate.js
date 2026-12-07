@@ -1596,7 +1596,33 @@ const MIGRATIONS = [
             return 'AI second opinion log and portal access list removed';
         },
     },
+    {
+        // 2026-12-07: partners on the public portal list get a type (Distributor MR / Distributor / Vendor / Partner), a
+        // person's name and mobile, and their distributor code - ~3,000 distributor MRs (not Emami employees, own Gmail /
+        // Outlook addresses) are registered in bulk from Excel, and their portal tickets carry the registered distributor.
+        // Down drops the columns (the list itself, from 7.18, stays).
+        id: '7.19-portal-partners',
+        describe: 'Public portal partner details: type, name, mobile, distributor code (bulk-registered distributor MRs)',
+        async up(client) {
+            const S = ident(activeSchema());
+            await q(client, `ALTER TABLE ${S}.portal_access ADD COLUMN IF NOT EXISTS "partnerType" text, ADD COLUMN IF NOT EXISTS "personName" text,
+                ADD COLUMN IF NOT EXISTS mobile text, ADD COLUMN IF NOT EXISTS "distributorCode" text, ADD COLUMN IF NOT EXISTS "updatedBy" text`);
+            await q(client, `CREATE INDEX IF NOT EXISTS portal_access_type_idx ON ${S}.portal_access ("partnerType")`);
+            await q(client, `CREATE INDEX IF NOT EXISTS portal_access_db_idx ON ${S}.portal_access (upper("distributorCode")) WHERE "distributorCode" IS NOT NULL`);
+            const r = await q(client, `UPDATE ${S}.portal_access SET "partnerType" = 'Partner' WHERE "partnerType" IS NULL`);
+            return `Portal partner details added (${r.rowCount} existing entries typed Partner)`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            await q(client, `DROP INDEX IF EXISTS ${S}.portal_access_type_idx`);
+            await q(client, `DROP INDEX IF EXISTS ${S}.portal_access_db_idx`);
+            await q(client, `ALTER TABLE ${S}.portal_access DROP COLUMN IF EXISTS "partnerType", DROP COLUMN IF EXISTS "personName", DROP COLUMN IF EXISTS mobile,
+                DROP COLUMN IF EXISTS "distributorCode", DROP COLUMN IF EXISTS "updatedBy"`);
+            return 'Portal partner details removed';
+        },
+    },
 ];
+
 
 // 7.18: menus that had no key of their own, and the key that decided them before.
 const SCREEN_KEY_SPLIT = [['screen.dashboard', 'screen.itsm'], ['screen.dashboard', 'screen.programme'], ['screen.tickets', 'screen.cmdb'], ['screen.reports', 'screen.registers']];

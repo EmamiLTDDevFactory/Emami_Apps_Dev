@@ -85,7 +85,7 @@ const RULES = [
     ['GET', '/assets/people', 'ticket.view'], ['GET', '/assets/person', 'ticket.view'], ['GET', '/assets/summary', 'ticket.view'],
     // portalAdmin.js (2026-12-06): public portal - open / closed, who may use it (approved list).
     ['GET', '/portal-admin', 'screen.portal'], ['PUT', '/portal-admin/settings', 'portal.manage'], ['POST', '/portal-admin/access', 'portal.manage'],
-    ['PATCH', '/portal-admin/access/:aid', 'portal.manage'], ['DELETE', '/portal-admin/access/:aid', 'portal.manage'],
+    ['PATCH', '/portal-admin/access/:aid', 'portal.manage'], ['DELETE', '/portal-admin/access/:aid', 'portal.manage'], ['POST', '/portal-admin/import', 'portal.manage'],
     ['GET', '/assets/handovers', 'ticket.view'], ['GET', '/assets/settings', 'ticket.view'], ['PUT', '/assets/settings', 'cmdb.manage'],
     ['GET', '/tickets/:id/cis', 'ticket.view'], ['POST', '/tickets/:id/cis', 'ticket.edit'], ['DELETE', '/tickets/:id/cis/:cid', 'ticket.edit'],
     ['GET', '/itsm/overview', 'screen.itsm'],

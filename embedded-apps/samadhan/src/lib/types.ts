@@ -1106,8 +1106,17 @@ export interface AiUsage {
   month?: { calls: number; reused: number; applied: number; errors: number; inputTokens: number; outputTokens: number; usd: number };
 }
 /** 2026-12-06: public portal screen (routes/portalAdmin.js). */
-export interface PortalAccessEntry { id: number; kind: 'email' | 'domain'; value: string; company: string | null; note: string | null; active: boolean; validTo: string | null; createdBy: string | null; createdAt: string }
+export interface PortalAccessEntry {
+  id: number; kind: 'email' | 'domain'; value: string; company: string | null; note: string | null; active: boolean; validTo: string | null; createdBy: string | null; createdAt: string;
+  partnerType?: string | null; personName?: string | null; mobile?: string | null; distributorCode?: string | null; // 7.19
+}
 export interface PortalAdminData {
   enabled: boolean; access: 'open' | 'approved'; accessAvailable: boolean; emailCode: boolean;
   stats: { total: number; open: number; week: number }; list: PortalAccessEntry[];
+  details?: boolean; types?: string[]; partners?: { total: number; active: number; byType: Record<string, number> };
+  matches?: number; page?: number; pageSize?: number;
+}
+export interface PortalImportResult {
+  dryRun: boolean; total: number; added: number; updated: number; errorCount: number;
+  errors: { line: number; value: string; error: string }[]; unknownDistributorCodes: string[]; unknownDistributorCount: number;
 }

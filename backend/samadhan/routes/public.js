@@ -141,7 +141,8 @@ router.post('/portal/email-code', wrap(async (req, res) => {
             subject: 'Emami Service Desk portal access',
             html: '<p>Hello,</p><p>Someone asked for a code to raise a ticket on the Emami Service Desk portal with this email address. '
                 + 'The portal is open to registered partners only, and this address is not registered yet.</p>'
-                + '<p>Please ask your Emami contact to give your email address access. If you did not ask for it, you can ignore this email.</p><p>Emami Service Desk</p>',
+                + `<p>To get access, use <a href="${require('../../ccbTeams').APP_URL}/request-access/">Request access</a> on the Emami Apps sign-in page and choose Samadhan, role Requester, `
+                + 'or ask your Emami contact (distributor staff: your ASM) to register your email address. If you did not ask for it, you can ignore this email.</p><p>Emami Service Desk</p>',
         });
         return res.json({ success: true, required: true });
     }
@@ -167,11 +168,14 @@ router.post('/portal/tickets', wrap(async (req, res) => {
     const phone = String(b.phone || '').trim();
     const subject = String(b.subject || '').trim().slice(0, 300);
     const description = String(b.description || '').trim().slice(0, 10000);
-    const distributorCode = String(b.distributorCode || '').trim().slice(0, 50);
+    let distributorCode = String(b.distributorCode || '').trim().slice(0, 50);
     const category = String(b.category || '').trim();
     if (!name || !subject || !description) throw fail(400, 'Fill in your name, the subject and a description of the issue.');
     if (!EMAIL_RE.test(email) || email.length > 320) throw fail(400, 'Enter a valid email address - replies are sent there.');
     await require('../lib/portalAccess').assertAllowed(email);
+    // A registered distributor MR's own distributor code wins over what was typed (region, depot and ASM come from it).
+    const reg = await require('../lib/portalAccess').registeredFor(email);
+    if (reg?.distributorCode) distributorCode = reg.distributorCode;
     if (phone && !PHONE_RE.test(phone)) throw fail(400, 'Enter a valid phone number, or leave it empty.');
     // v7 Phase 5: the application the requester picked (only from the portal's list); its desk decides the categories.
     let app = null;

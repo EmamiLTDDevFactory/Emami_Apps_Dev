@@ -52,7 +52,7 @@ const OLD_MIN = {
     'POST /cmdb/:cid/relations': 'Supervisor', 'DELETE /cmdb/:cid/relations/:rid': 'Supervisor',
     'POST /cmdb/receive': 'Supervisor', 'POST /cmdb/:cid/assign': 'Supervisor', 'POST /cmdb/:cid/return': 'Supervisor', 'PUT /assets/settings': 'Supervisor',
     // Public portal screen (2026-12-06): Supervisor and up by default.
-    'GET /portal-admin': 'Supervisor', 'PUT /portal-admin/settings': 'Supervisor', 'POST /portal-admin/access': 'Supervisor', 'PATCH /portal-admin/access/:aid': 'Supervisor', 'DELETE /portal-admin/access/:aid': 'Supervisor',
+    'GET /portal-admin': 'Supervisor', 'PUT /portal-admin/settings': 'Supervisor', 'POST /portal-admin/access': 'Supervisor', 'PATCH /portal-admin/access/:aid': 'Supervisor', 'DELETE /portal-admin/access/:aid': 'Supervisor', 'POST /portal-admin/import': 'Supervisor',
 };
 const oldMin = (method, p) => (p.startsWith('/admin') ? 'Admin' : OLD_MIN[`${method} ${p}`] || 'Agent');
 const allowedNew = (role, rule, req = { body: {}, query: {} }) => {
