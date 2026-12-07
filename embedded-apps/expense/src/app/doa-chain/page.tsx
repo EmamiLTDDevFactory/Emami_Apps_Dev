@@ -304,8 +304,12 @@ export default function DoaChainPage() {
         } : r)));
       } catch (err: any) {
         // Shown verbatim - the DOA handover's business-error table (e.g. "Slab overlaps existing
-        // slab ...", "No employee found for e-mail ...") should reach the admin unmodified.
-        setRows((prev) => prev.map((r) => (r._cid === row._cid ? { ...r, _rowError: err?.message || 'Failed to save row', _saving: false } : r)));
+        // slab ...", "No employee found for e-mail ...") should reach the admin unmodified. One
+        // addition, not a replacement: "already exists" gets a short row-identifying suffix
+        // appended so the admin can tell which entry it means, without changing SAP's own wording.
+        const raw = err?.message || 'Failed to save row';
+        const message = /already exists/i.test(raw) ? `${raw} (${row.Kostl} / ${row.DoaCtype} / ₹${row.AmtFrom}+)` : raw;
+        setRows((prev) => prev.map((r) => (r._cid === row._cid ? { ...r, _rowError: message, _saving: false } : r)));
       }
     }
     setSavingAll(false);
@@ -482,7 +486,7 @@ export default function DoaChainPage() {
         <div className="mt-3 flex flex-wrap items-center gap-4">
           <Checkbox checked={showInactive} onChange={setShowInactive} label="Show inactive rows" />
           <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImportFile(f); }} />
-          <Button variant="secondary" size="sm" icon={Download} onClick={handleDownloadTemplate}>
+          <Button variant="secondary" size="sm" icon={Download} onClick={handleDownloadTemplate} title="Blank template — load existing rows first to avoid duplicates.">
             Download Template
           </Button>
           <Button variant="secondary" size="sm" icon={Upload} onClick={() => fileInputRef.current?.click()}>
