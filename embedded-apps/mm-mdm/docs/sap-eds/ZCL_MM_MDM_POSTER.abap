@@ -993,10 +993,10 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
 
 
   METHOD extend_mapped_plants.
-    "Plants (and storage locations) the admin mapped to the material type (ZMDM_MT_PLANT): the new material is extended to them with the
+    "Depots (plants, with storage locations) the admin mapped to the material type and the plant of the request (ZMDM_MT_PLANT): the new material is extended to them with the
     "plant data of the plant it was created in. A failure here never undoes the material, it only leaves that plant for a manual extension.
     CHECK ms-marc-werks IS NOT INITIAL AND ms-mara-mtart IS NOT INITIAL.
-    SELECT werks, lgort FROM zmdm_mt_plant WHERE mtart = @ms-mara-mtart AND werks <> @ms-marc-werks
+    SELECT werks, lgort FROM zmdm_mt_plant WHERE mtart = @ms-mara-mtart AND splant = @ms-marc-werks AND werks <> @ms-marc-werks
       ORDER BY werks, lgort INTO TABLE @DATA(lt_map).
     CHECK lt_map IS NOT INITIAL.
     build_bapi( ).

@@ -66,8 +66,9 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
             zcl_mdm_maint=>save_div_vert( iv_division = ls_dvo-division iv_verticals = param( it_params = it_parameter iv_name = 'Verticals' ) ).
             copy_data_to_ref( EXPORTING is_data = ls_dvo CHANGING cr_data = er_data ).
           ELSEIF iv_action_name = 'SaveMtPlant'.
-            DATA(ls_mpo) = VALUE zcl_zmdm_ph_mpc_ext=>ts_mtplant( mtart = param( it_params = it_parameter iv_name = 'Mtart' ) ).
-            zcl_mdm_maint=>save_mt_plant( iv_mtart = ls_mpo-mtart iv_plants = param( it_params = it_parameter iv_name = 'Plants' ) ).
+            DATA(ls_mpo) = VALUE zcl_zmdm_ph_mpc_ext=>ts_mtplant( mtart = param( it_params = it_parameter iv_name = 'Mtart' )
+                                                                   splant = param( it_params = it_parameter iv_name = 'Splant' ) ).
+            zcl_mdm_maint=>save_mt_plant( iv_mtart = ls_mpo-mtart iv_splant = ls_mpo-splant iv_plants = param( it_params = it_parameter iv_name = 'Plants' ) ).
             copy_data_to_ref( EXPORTING is_data = ls_mpo CHANGING cr_data = er_data ).
           ELSEIF iv_action_name = 'SaveVsorgDc'.
             DATA(ls_vdo) = VALUE zcl_zmdm_ph_mpc_ext=>ts_vsorgdc( vertical = param( it_params = it_parameter iv_name = 'Vertical' )
@@ -371,7 +372,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       WHEN 'MtPlantSet'.
         DATA lt_mpr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_mtplant WITH EMPTY KEY.
         LOOP AT zcl_mdm_maint=>get_mt_plant( ) ASSIGNING FIELD-SYMBOL(<mp>).
-          APPEND VALUE #( mtart = <mp>-mtart werks = <mp>-werks lgort = <mp>-lgort changedby = <mp>-changed_by
+          APPEND VALUE #( mtart = <mp>-mtart splant = <mp>-splant werks = <mp>-werks lgort = <mp>-lgort changedby = <mp>-changed_by
                           changedon = |{ <mp>-changed_on }| changedat = |{ <mp>-changed_at }| ) TO lt_mpr.
         ENDLOOP.
         copy_data_to_ref( EXPORTING is_data = lt_mpr CHANGING cr_data = er_entityset ).

@@ -40,6 +40,7 @@ CLASS zcl_mdm_maint DEFINITION PUBLIC FINAL CREATE PUBLIC.
       tt_vd TYPE STANDARD TABLE OF ty_vd WITH EMPTY KEY,
       BEGIN OF ty_mp,
         mtart      TYPE c LENGTH 4,
+        splant     TYPE c LENGTH 4,
         werks      TYPE c LENGTH 4,
         lgort      TYPE c LENGTH 4,
         changed_by TYPE c LENGTH 12,
@@ -54,10 +55,11 @@ CLASS zcl_mdm_maint DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS get_vsorg_dc RETURNING VALUE(rt_rows) TYPE tt_vd.
     CLASS-METHODS get_mt_plant RETURNING VALUE(rt_rows) TYPE tt_mp.
 
-    "! Replaces the plants (and their storage locations) a material type is extended to when a material is created.
+    "! Replaces the depots (plants) and their storage locations a material of iv_mtart created in plant iv_splant is extended to.
     "! iv_plants = plants separated by ;  each plant optionally followed by : and its storage locations separated by comma, e.g. 1000:0001,0002;2000. Empty = remove the mapping
     CLASS-METHODS save_mt_plant
       IMPORTING iv_mtart  TYPE clike
+                iv_splant TYPE clike
                 iv_plants TYPE string
       RAISING   zcx_mdm_ph.
 
@@ -126,8 +128,8 @@ CLASS zcl_mdm_maint IMPLEMENTATION.
 
 
   METHOD get_mt_plant.
-    SELECT mtart, werks, lgort, changed_by, changed_on, changed_at FROM zmdm_mt_plant
-      ORDER BY mtart, werks, lgort INTO CORRESPONDING FIELDS OF TABLE @rt_rows.
+    SELECT mtart, splant, werks, lgort, changed_by, changed_on, changed_at FROM zmdm_mt_plant
+      ORDER BY mtart, splant, werks, lgort INTO CORRESPONDING FIELDS OF TABLE @rt_rows.
   ENDMETHOD.
 
 
@@ -140,6 +142,14 @@ CLASS zcl_mdm_maint IMPLEMENTATION.
     IF sy-subrc <> 0.
       fail( |Material type { lv_mt } does not exist| ).
     ENDIF.
+    DATA(lv_sp) = CONV werks_d( to_upper( condense( CONV string( iv_splant ) ) ) ).
+    IF lv_sp IS INITIAL.
+      fail( 'Plant is required' ).
+    ENDIF.
+    SELECT SINGLE werks FROM t001w WHERE werks = @lv_sp INTO @DATA(lv_spok).
+    IF sy-subrc <> 0.
+      fail( |Plant { lv_sp } does not exist| ).
+    ENDIF.
     DATA lt_new TYPE STANDARD TABLE OF zmdm_mt_plant WITH EMPTY KEY.
     DATA(lv_by) = zcl_mdm_ph_core=>acting_user( ).
     SPLIT iv_plants AT ';' INTO TABLE DATA(lt_p).
@@ -148,7 +158,7 @@ CLASS zcl_mdm_maint IMPLEMENTATION.
       DATA(lv_ls) = ``.
       SPLIT lv_ps AT ':' INTO lv_pl lv_ls.
       DATA(lv_w) = CONV werks_d( to_upper( condense( lv_pl ) ) ).
-      CHECK lv_w IS NOT INITIAL.
+      CHECK lv_w IS NOT INITIAL AND lv_w <> lv_sp.
       SELECT SINGLE werks FROM t001w WHERE werks = @lv_w INTO @DATA(lv_wok).
       IF sy-subrc <> 0.
         fail( |Plant { lv_w } does not exist| ).
@@ -164,17 +174,17 @@ CLASS zcl_mdm_maint IMPLEMENTATION.
         ENDIF.
         lv_any = abap_true.
         IF NOT line_exists( lt_new[ werks = lv_w lgort = lv_lg ] ).
-          APPEND VALUE #( mtart = lv_mt werks = lv_w lgort = lv_lg changed_by = lv_by changed_on = sy-datum changed_at = sy-uzeit ) TO lt_new.
+          APPEND VALUE #( mtart = lv_mt splant = lv_sp werks = lv_w lgort = lv_lg changed_by = lv_by changed_on = sy-datum changed_at = sy-uzeit ) TO lt_new.
         ENDIF.
       ENDLOOP.
       IF lv_any = abap_false AND NOT line_exists( lt_new[ werks = lv_w ] ).
-        APPEND VALUE #( mtart = lv_mt werks = lv_w changed_by = lv_by changed_on = sy-datum changed_at = sy-uzeit ) TO lt_new.
+        APPEND VALUE #( mtart = lv_mt splant = lv_sp werks = lv_w changed_by = lv_by changed_on = sy-datum changed_at = sy-uzeit ) TO lt_new.
       ENDIF.
     ENDLOOP.
     IF lines( lt_new ) > 200.
       fail( 'At most 200 plant / storage location rows per material type' ).
     ENDIF.
-    DELETE FROM zmdm_mt_plant WHERE mtart = @lv_mt.
+    DELETE FROM zmdm_mt_plant WHERE mtart = @lv_mt AND splant = @lv_sp.
     IF lt_new IS NOT INITIAL.
       INSERT zmdm_mt_plant FROM TABLE @lt_new.
     ENDIF.
