@@ -14,7 +14,7 @@ import DocActions from '@/components/documents/DocActions';
 import Combo from './Combo';
 import { useBudgetOptions } from './useOptions';
 import {
-  HURDLE_RATE, DEFAULT_JUSTIF_MIN_CHARS, buildBudgetPayload, buildTemplateSheets, draftFromParsed, effectiveAmount, emptyCashFlows, itemsTotal,
+  HURDLE_RATE, DEFAULT_JUSTIF_MIN_CHARS, ITEM_TITLE_MAX, buildBudgetPayload, buildTemplateSheets, draftFromParsed, effectiveAmount, emptyCashFlows, itemsTotal,
   newDraft, parseBudgetSheet, validateDraft, type BudgetDraft, type DraftItem, type MetricValues, type ParsedBudget,
 } from './logic';
 
@@ -266,6 +266,8 @@ function Inner() {
       for (const p of budgets) {
         const d = draftFromParsed(p);
         if (!d.title || !(effectiveAmount(d) > 0)) { out.push({ title: p.title || '(untitled)', ok: false, warnings: [], error: `Budget "${p.title || '(untitled)'}" has no title or no line items with an amount and was skipped.` }); continue; }
+        const longItem = d.items.find((it) => it.title.trim().length > ITEM_TITLE_MAX);
+        if (longItem) { out.push({ title: p.title, ok: false, warnings: p.warnings, error: `Item Description exceeds ${ITEM_TITLE_MAX} characters (${longItem.title.trim().length}): "${longItem.title}"` }); continue; }
         try {
           const r = await create<{ Budgetid?: string }>('BudgetSet', payload(d));
           const id = r.Budgetid || '';
@@ -304,7 +306,7 @@ function Inner() {
       )}
 
       <div className="space-y-4">
-        <Card title="Fill from Excel" hint="Download the template, fill it in Excel (one row per line item - repeat for multiple line items under the same budget, or just one row for a single line item, repeat the whole block again for another budget with a different Budget Title), then upload it. Every budget found in the file is created and submitted for approval automatically - no form filling, Save Draft, or Submit click needed.">
+        <Card title="Fill from Excel" hint={`Download the template, fill it in Excel (one row per line item - repeat for multiple line items under the same budget, or just one row for a single line item, repeat the whole block again for another budget with a different Budget Title), then upload it. Every budget found in the file is created and submitted for approval automatically - no form filling, Save Draft, or Submit click needed. Item Description is limited to ${ITEM_TITLE_MAX} characters.`}>
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => { void downloadTemplate(); }} disabled={optsLoading}>Download Template</Button>
             <Button variant="secondary" disabled={busy || optsLoading} onClick={() => fileRef.current?.click()}>Upload Filled Template</Button>
@@ -361,7 +363,9 @@ function Inner() {
           <div className="space-y-2">
             {draft.items.map((it, i) => (
               <div key={it.id} className="grid items-end gap-2 sm:grid-cols-[2fr_1fr_2fr_auto]">
-                <Field label={i === 0 ? 'Item Title' : <span className="sm:sr-only">Item Title</span>}><Input value={it.title} onChange={(e) => setItem(it.id, { title: e.target.value })} placeholder="Item title" /></Field>
+                <Field label={i === 0 ? 'Item Title' : <span className="sm:sr-only">Item Title</span>} hint={`${it.title.length}/${ITEM_TITLE_MAX}`}>
+                  <Input value={it.title} onChange={(e) => setItem(it.id, { title: e.target.value })} placeholder="Item title" maxLength={ITEM_TITLE_MAX} />
+                </Field>
                 <Field label={i === 0 ? 'Amount (₹)' : <span className="sm:sr-only">Amount</span>}><Input type="number" inputMode="decimal" min={0} step="any" className="text-right" value={it.amount} onChange={(e) => setItem(it.id, { amount: e.target.value })} placeholder="Amount" /></Field>
                 <Field label={i === 0 ? 'Remarks' : <span className="sm:sr-only">Remarks</span>}><Input value={it.remarks} onChange={(e) => setItem(it.id, { remarks: e.target.value })} placeholder="Remarks" /></Field>
                 <Button variant="danger" aria-label={`Delete item ${i + 1}`} title="Delete" onClick={() => removeItem(it.id)}>{'✕'}</Button>

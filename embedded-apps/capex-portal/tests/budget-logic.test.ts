@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  TEMPLATE_COLUMNS, parseBudgetSheet, buildBudgetPayload, buildCashFlowPayload, validateDraft, guardCell, buildTemplateSheets,
+  TEMPLATE_COLUMNS, ITEM_TITLE_MAX, parseBudgetSheet, buildBudgetPayload, buildCashFlowPayload, validateDraft, guardCell, buildTemplateSheets,
   newDraft, effectiveAmount, draftFromParsed, resolveKey, textOf, type ParseContext,
 } from '../components/budget/logic';
 
@@ -114,10 +114,16 @@ describe('validateDraft', () => {
     const e = validateDraft(newDraft(''), 20);
     expect(e).toEqual(['Budget title is required.', 'Plant / unit is required.', 'Budget amount must be greater than zero.', 'Business justification must be at least 20 characters.']);
   });
-  it('item rules, no per-line cap', () => {
+  it('item rules', () => {
     const d = { ...newDraft('UN13'), title: 'T', justification: 'y'.repeat(30), items: [{ id: '1', title: '', amount: '', remarks: '' }, { id: '2', title: 'big', amount: '99999999', remarks: '' }] };
     expect(validateDraft(d)).toEqual(['Item 1: title is required.', 'Item 1: amount must be greater than zero.']);
     expect(effectiveAmount(d)).toBe(99999999);
+  });
+  it('item title over SAP\'s ItemTitle MaxLength=100 is rejected before submit, not left to fail the whole budget at SAP', () => {
+    const over = 'x'.repeat(ITEM_TITLE_MAX + 1);
+    const d = { ...newDraft('UN13'), title: 'T', justification: 'y'.repeat(30), items: [{ id: '1', title: over, amount: '100', remarks: '' }] };
+    expect(validateDraft(d)).toEqual([`Item 1: title must be ${ITEM_TITLE_MAX} characters or fewer (currently ${over.length}).`]);
+    expect(validateDraft({ ...d, items: [{ ...d.items[0], title: 'x'.repeat(ITEM_TITLE_MAX) }] })).toEqual([]);
   });
   it('Classification/Department are required on Submit only once that domain actually has values configured (EDSK9B0EQW)', () => {
     const d = { ...newDraft('UN13'), title: 'T', amount: '1000', justification: 'z'.repeat(25) };

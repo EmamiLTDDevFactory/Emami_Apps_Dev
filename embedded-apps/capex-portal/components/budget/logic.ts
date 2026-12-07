@@ -7,6 +7,10 @@
 /** Discount / hurdle rate is a fixed company figure (log #45), not the ConfigSet DEFAULT_HURDLE_RATE row. */
 export const HURDLE_RATE = 8;
 export const DEFAULT_JUSTIF_MIN_CHARS = 20;
+/** SAP's BudgetItem.ItemTitle is MaxLength=100 (metadata.live.xml) - enforced here too so an
+ * over-length title is caught before submit instead of failing the whole budget's deep-insert
+ * with a raw Gateway error (same bug class previously fixed for InstallCert.TechSignoff, log #26). */
+export const ITEM_TITLE_MAX = 100;
 export const CASHFLOW_YEARS = 10;
 
 export const TEMPLATE_COLUMNS = [
@@ -86,6 +90,7 @@ export function validateDraft(
   d.items.forEach((it, i) => {
     const label = `Item ${i + 1}${it.title ? ` (${it.title})` : ''}`;
     if (!it.title.trim()) errors.push(`Item ${i + 1}: title is required.`);
+    else if (it.title.trim().length > ITEM_TITLE_MAX) errors.push(`Item ${i + 1}: title must be ${ITEM_TITLE_MAX} characters or fewer (currently ${it.title.trim().length}).`);
     if (!(n0(it.amount) > 0)) errors.push(`${label}: amount must be greater than zero.`);
   });
   return errors;
@@ -167,6 +172,7 @@ export function buildTemplateSheets(o: TemplateOptions): { template: unknown[][]
     ['One row per budget line item.'],
     ['Repeat the budget-level columns (Budget Title through Cash Flow Year 10) identically on every row for the same budget - only Item Description / Item Amount / Item Remarks should differ row to row.'],
     ['For a single line item, fill in just one data row.'],
+    [`Item Description is limited to ${ITEM_TITLE_MAX} characters.`],
     [],
     ['Allowed Plant values'], ...o.plants.map((p) => [p.text]),
     [], ['Allowed Capex Type values'], ...o.capexTypes.map((p) => [p.text]),
