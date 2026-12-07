@@ -1,5 +1,26 @@
 # Samadhan v7 — Progress
 
+## 2026-12-07 — distributor MRs on the public portal (migration 7.19-portal-partners)
+
+User: ~3,000 marketing representatives (MRs) on distributors' payroll, own Gmail / Outlook addresses, need portal
+access. They hold no Samadhan role (Agent / Supervisor / Admin are service-desk roles). Two doors, one rule:
+
+- **Bulk (recommended for MRs):** Public portal → Registered partners → Import from Excel (Email, Name, Mobile,
+  Distributor code, Type, Company, Valid to, Active; headings matched loosely). Preview first (duplicates, bad
+  mobiles, distributor codes missing from the master), then one transaction; re-import updates, blank cells keep the
+  stored value, Active = No pauses a leaver. Export (up to 50,000) for the monthly round trip. Server-side search
+  (email, name, mobile, DB code, company; LIKE wildcards escaped), type / status filters, 100 per page.
+- **One-off:** the hub's existing Request access (login page) → Super Admin approves "Samadhan / Requester". New:
+  `portalAccess.hubGranted` - an active hub user with any Samadhan grant also passes the approved-only portal check;
+  deactivating them in Manage Access closes the portal too. The "not registered" mail / message points to Request access.
+- A registered MR's portal ticket takes the registered distributor code (region / depot / ASM from the master).
+- Portal page prefill from a link: `?email=&name=&mobile=&db=` (for the sales-force app).
+- Migration 7.19 (additive): portal_access "partnerType", "personName", mobile, "distributorCode", "updatedBy" + 2
+  indexes; down drops them (gate runs 7.19 down/up and 7.18 down/up with 7.19 rolled first). Code works without 7.19.
+- New route `POST /portal-admin/import` (portal.manage; audited). Tests: ITSM suite (import preview/real, re-import,
+  search, % literal, MR ticket distributor, hub Requester accepted / deactivated refused), permissions OLD_MIN.
+- Shared files: none.
+
 ## 2026-12-06 — AI second opinion, public portal access, access control menu, idempotency, nginx edge (migration 7.18-ai-portal)
 User request: Claude as a second opinion on incoming tickets without raising running cost (a user KRA); a visible menu
 for the public portal for non-employees, access by authorisation; every menu and feature by authorisation, with a menu

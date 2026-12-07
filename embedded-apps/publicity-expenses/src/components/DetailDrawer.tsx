@@ -158,7 +158,7 @@ export default function DetailDrawer({ cell, onClose }: { cell: Cell; onClose: (
     const v = (x: number) => Math.round((x / div) * 100) / 100;
     const per = periods.map((p) => `${P(p)} ${periodLabel(filters.fy, p)}`);
     const info: XCell[][] = [
-      ['Publicity Expenses - drill-down (the posting lines behind a report figure)'],
+      ['Marketing Spend Analysis - drill-down (the posting lines behind a report figure)'],
       ['Figure', cell.label],
       ['Report rows', multiRow ? `${cell.keys.length} report rows` : cell.keys[0]],
       ['Header group', groupNames.join(', ') || 'All'],

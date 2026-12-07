@@ -21,7 +21,7 @@ export function Summary({ s }: SProps) {
         <Kpi label="Part loads" value={`${f0(sm.trucks.part)} + ${f0(sm.trucks.ptl)} PTL`} sub={f1(sm.trucks.partT) + ' t' + (P.opt.holdPartLoads ? '' : ' · dispatched as calculated')} tone="amber" />
         <Kpi label="Held (wait for a full truck)" value={f1(sm.held.t) + ' t'} sub={`${f0(sm.held.lines)} lines`} tone="teal" />
         <Kpi label="Trucks built" value={f0(sm.trucks.total)} sub={`planned in ${P.ms} ms`} />
-        {sm.belowMin.lines > 0 && <Kpi label="Below minimum (dropped)" value={f0(sm.belowMin.lines) + ' lines'} sub={`${f0(sm.belowMin.cases)} cases · see Plan lines › Removed`} tone="amber" />}
+        {sm.belowMin.lines > 0 && <Kpi label="Below minimum (dropped)" value={f0(sm.belowMin.lines) + ' lines'} sub={`${f0(sm.belowMin.cases)} cases · see Dispatch lines › Removed`} tone="amber" />}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="By leg" pad={false}><div className="overflow-auto"><table className="w-full border-collapse"><thead><tr><Th>Leg</Th><Th n>Lines</Th><Th n>Cases</Th><Th n>Tonnes</Th><Th n>₹ L</Th><Th n>Critical</Th><Th n>Held t</Th></tr></thead><tbody>

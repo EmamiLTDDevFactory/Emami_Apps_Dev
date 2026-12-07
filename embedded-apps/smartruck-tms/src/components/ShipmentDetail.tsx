@@ -7,6 +7,7 @@ import type { Shipment } from '../lib/types';
 import TripPanel from './TripPanel';
 
 import { carrierLabel } from '../lib/labels';
+import { askText } from '../lib/dialog';
 const STEPS = ['Requested', 'Accepted', 'Assigned', 'Towards Pickup', 'At Pickup', 'In Transit', 'At Delivery', 'Completed'];
 const TABS = ['Shipment Details', 'Activity Timeline', 'Pickup & Delivery', 'Carrier Invoice', 'Lorry Receipt', 'Outward Trip'] as const;
 
@@ -51,9 +52,9 @@ export default function ShipmentDetail({ sin, onClose }: { sin: string; onClose:
         <div className="flex flex-wrap gap-2 border-t border-border pt-3">
           <button className="btn-ghost" onClick={() => set({ consent: 'Pending' }, 'SIM consent SMS (re)sent to driver')}>Resubscribe SIM</button>
           <button className="btn-ghost" onClick={() => set({ consent: 'Granted', consentSince: new Date(t.now).toISOString(), tracking: 'Active' }, 'SIM consent granted by driver')}>Simulate consent granted</button>
-          <button className="btn-ghost" onClick={() => { const r = prompt('Delay reason'); if (r) set({ delayReason: r }, `Delay reason updated: ${r}`); }}>Update delay reason</button>
+          <button className="btn-ghost" onClick={async () => { const r = await askText('Delay reason', { title: 'Update delay reason', required: true }); if (r) set({ delayReason: r }, `Delay reason updated: ${r}`); }}>Update delay reason</button>
           <button className="btn-ghost" onClick={async () => { const r = await t.ewayCheck(s.sin); setEway(`${r.status ?? 'Unknown'}${r.validUpto ? ` · valid until ${fmtDT(r.validUpto)}` : ''}${r.simulated ? ' (simulated - e-way bill API not connected)' : ''}`); }}>Check e-way bill</button>
-          <button className="btn-ghost" onClick={() => { const r = prompt('GPS disconnection reason'); if (r) set({ gpsReason: r }, `GPS disconnection reason: ${r}`); }}>GPS disconnection reason</button>
+          <button className="btn-ghost" onClick={async () => { const r = await askText('GPS disconnection reason', { title: 'GPS disconnection', required: true }); if (r) set({ gpsReason: r }, `GPS disconnection reason: ${r}`); }}>GPS disconnection reason</button>
         </div>{eway && <div className="rounded-xl bg-cream px-3 py-2 text-xs font-bold text-ink">E-way bill: {eway}</div>}</div>)}
       {tab === 'Activity Timeline' && <Timeline items={s.log} />}
       {tab === 'Pickup & Delivery' && (<div className="grid gap-4 md:grid-cols-2">

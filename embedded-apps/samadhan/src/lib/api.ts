@@ -17,7 +17,7 @@ import type {
   MyApproval, RegisterData, PublicApproval, PortalCatalogItem, Pir, KnownError, ProblemCandidate, DuplicateHint, ServiceHealth, ProgramDetails, ProgramOverview, IntegrationsOverview, SolmanResult, DeskAnalytics,
   SupportModelData, TicketEscalation, VendorScore, MigrationKind, MigrationTemplate, MigrationResult,
   CiRef, CmdbList, CiDetail, ItsmOverviewData, AssetPersonRow, AssetPersonDetail, AssetSummary, AssetSettings, AssetAssignment, SelfAsset,
-  AiUsage, PortalAdminData,
+  AiUsage, PortalAdminData, PortalImportResult,
 } from './types';
 
 const API_HOST = 'https://audit-capa-api.emamiapps.in';
@@ -610,9 +610,19 @@ export const assetsApi = {
 export const itsmOverview = () => get<ItsmOverviewData>('/itsm/overview');
 /** 2026-12-06 public portal screen: open / closed, approved partners. */
 export const portalAdmin = {
-  get: () => get<PortalAdminData>('/portal-admin'),
+  get: (p: { q?: string; type?: string; status?: string; page?: number; all?: boolean } = {}) => {
+    const qs = new URLSearchParams();
+    if (p.q) qs.set('q', p.q);
+    if (p.type) qs.set('type', p.type);
+    if (p.status) qs.set('status', p.status);
+    if (p.page && p.page > 1) qs.set('page', String(p.page));
+    if (p.all) qs.set('all', '1');
+    const s = qs.toString();
+    return get<PortalAdminData>(`/portal-admin${s ? `?${s}` : ''}`);
+  },
+  importRows: (rows: Record<string, unknown>[], dryRun: boolean) => request<PortalImportResult>('POST', '/portal-admin/import', { rows, dryRun }),
   save: (b: { enabled?: boolean; access?: 'open' | 'approved' }) => request('PUT', '/portal-admin/settings', b),
-  add: (b: { kind: 'email' | 'domain'; value: string; company?: string; note?: string; validTo?: string | null }) => request<{ id: number }>('POST', '/portal-admin/access', b),
+  add: (b: { kind: 'email' | 'domain'; value: string; company?: string; note?: string; validTo?: string | null; partnerType?: string; personName?: string; mobile?: string; distributorCode?: string }) => request<{ id: number }>('POST', '/portal-admin/access', b),
   update: (id: number, b: { active?: boolean; validTo?: string | null; company?: string; note?: string }) => request('PATCH', `/portal-admin/access/${id}`, b),
   remove: (id: number) => request('DELETE', `/portal-admin/access/${id}`),
 };

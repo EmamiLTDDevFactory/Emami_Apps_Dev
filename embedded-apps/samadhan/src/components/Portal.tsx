@@ -130,7 +130,15 @@ function NewRequest({ categories: salesCategories, files, applications, categori
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ id: number; ref?: string; email: string } | null>(null);
   const set = (p: Partial<typeof EMPTY>) => setF((x) => ({ ...x, ...p }));
-  const ready = f.name.trim() && EMAIL_RE.test(f.email.trim()) && f.subject.trim() && f.description.trim() && catalogReady(chosen, answers, manager)
+  // 2026-12-07: a link from the sales-force app can fill the requester in (?email=&name=&mobile=&db=); plain text only,
+  // trimmed and length-capped, and the person can still change it. The server checks the email as usual.
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const v = (k: string, max: number) => (p.get(k) ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
+    const pre = { name: v('name', 200), email: v('email', 320), phone: v('mobile', 20), distributorCode: v('db', 50) };
+    if (Object.values(pre).some(Boolean)) setF((x) => ({ ...x, ...Object.fromEntries(Object.entries(pre).filter(([, val]) => val)) }));
+  }, []);
+  const ready =f.name.trim() && EMAIL_RE.test(f.email.trim()) && f.subject.trim() && f.description.trim() && catalogReady(chosen, answers, manager)
     && (!emailCode || /^\d{6}$/.test(code.trim()));
   const sendCode = async () => {
     setSending(true);

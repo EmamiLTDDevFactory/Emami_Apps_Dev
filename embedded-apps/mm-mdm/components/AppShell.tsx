@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { FormEvent, ReactNode, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { CRS_PATH, CRS_TCODE, DOMAINS, SETUP_PATH, SETUP_TCODE, resolveTcode } from '@/lib/tcodes';
-import { DOMAIN_ICONS, IconChart, IconCheck, IconClock, IconGrid, IconHome, IconLayers, IconMenu, IconTree } from './icons';
+import { DOMAIN_ICONS, IconBuilding, IconChart, IconCheck, IconClock, IconGrid, IconHome, IconLayers, IconMenu, IconTree } from './icons';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
@@ -21,6 +21,7 @@ const ADMIN_LINKS = [
   { href: '/admin/vert-sorg', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid, maint: true },
   { href: '/admin/vsorg-dc', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid, maint: true },
   { href: '/admin/desc-rules', label: 'Description rule', tcode: 'MDM_DESCR', Icon: IconTree, maint: true },
+  { href: '/admin/plant-map', label: 'Plant maintenance', tcode: 'MDM_PLANT', Icon: IconBuilding, maint: true },
   { href: '/admin/view-fields', label: 'View field visibility', tcode: 'MDM_VWFLD', Icon: IconLayers, maint: true },
 ] as { href: string; label: string; tcode: string; Icon: typeof IconGrid; maint?: boolean }[];
 const isMaintPath = (p: string) => ADMIN_LINKS.some((a) => a.maint && p.startsWith(a.href));

@@ -5,6 +5,7 @@ import { DeptOverride, FieldChange, FieldRow, FieldType, FieldView, UserDept, ru
 import { ErrorState, LoadingState } from '../../ui';
 import { IconRefresh, IconSave, IconTrash } from '../../icons';
 import { ConfirmDialog, ErrorBox, OkBox } from './parts';
+import { VIEWS } from '@/lib/materialViews';
 
 type Flags = { visible: boolean; required: boolean; displayOnly: boolean };
 const PAGE = 120;
@@ -13,7 +14,8 @@ const PAGE = 120;
  * Field control of a material type (SAP table /INOWITS/MDM_MCN). The highest version is the live one, so a change is published as a
  * new version (a copy of the live version with your changes). Older versions stay readable; the newest one can be removed again.
  */
-export default function FieldControlPanel({ canEdit }: { canEdit: boolean }) {
+export default function FieldControlPanel({ canEdit, grouped = false }: { canEdit: boolean; grouped?: boolean }) {
+  const [gView, setGView] = useState(VIEWS[0]?.id ?? '');
   const [types, setTypes] = useState<FieldType[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
@@ -72,6 +74,12 @@ export default function FieldControlPanel({ canEdit }: { canEdit: boolean }) {
   useEffect(() => {
     rulesApi.overrides().then(setOv).catch((e: Error) => setOvError(e.message));
   }, []);
+
+  // grouped mode (View field visibility): the fields of the screens live in the general rows of the field control; they are shown by the
+  // groups of the screen (like MM03), so the general rows are loaded as soon as a material type and version are chosen
+  useEffect(() => {
+    if (grouped && mtart && vrsn) { setView(''); loadRows(mtart, vrsn, ''); }
+  }, [grouped, mtart, vrsn, loadRows]);
 
   const flags = (r: FieldRow): Flags => pending[r.cnt] ?? { visible: r.visible, required: r.required, displayOnly: r.displayOnly };
   const setFlag = (r: FieldRow, k: keyof Flags, val: boolean) => {
@@ -132,13 +140,21 @@ export default function FieldControlPanel({ canEdit }: { canEdit: boolean }) {
             </select>
             <small className="muted">The highest version is the one requests use.</small>
           </div>
-          <div className="field">
+          {grouped && (
+            <div className="field">
+              <label className="field-label" htmlFor="fc-gview">View</label>
+              <select id="fc-gview" value={gView} onChange={(e) => setGView(e.target.value)}>
+                {VIEWS.map((v) => <option key={v.id} value={v.id}>{v.category} › {v.label}</option>)}
+              </select>
+            </div>
+          )}
+          {!grouped && <div className="field">
             <label className="field-label" htmlFor="fc-view">Screen</label>
             <select id="fc-view" value={view ?? '__none'} disabled={!views.length} onChange={(e) => pickView(e.target.value === '__none' ? '' : e.target.value)}>
               <option value={'__none'} disabled>{views.length ? 'Select a screen…' : '—'}</option>
               {views.map((v) => <option key={v.view || '(general)'} value={v.view}>{v.label} ({v.fields} fields{v.headings ? `, ${v.headings} headings` : ''})</option>)}
             </select>
-          </div>
+          </div>}
         </div>
         {type && !isActive && <div className="alert alert-info rl-msg" role="status"><div><p>Version {vrsn} is an older version and is shown read only. Requests use version {active}.</p></div></div>}
       </section>
@@ -152,7 +168,46 @@ export default function FieldControlPanel({ canEdit }: { canEdit: boolean }) {
           {rowsState === 'loading' && <LoadingState />}
           {rowsState === 'error' && <ErrorState message={rowsError} onRetry={() => loadRows(mtart, vrsn, view)} />}
           {rowsState === 'idle' && filtered.length === 0 && <div className="empty"><p>{rows.length ? 'No field matches the filter.' : 'This screen has no field control rows in this version.'}</p></div>}
-          {rowsState === 'idle' && filtered.length > 0 && (
+          {grouped && rowsState === 'idle' && rows.length > 0 && (() => {
+            const vd = VIEWS.find((v) => v.id === gView);
+            if (!vd) return null;
+            const byTech = new Map(rows.filter((r) => !r.heading).flatMap((r) => [[r.field.toUpperCase(), r] as const, ...(r.dname ? [[r.dname.toUpperCase(), r] as const] : [])]));
+            const n = q.trim().toUpperCase();
+            return (
+              <div className="table-wrap">
+                {vd.groups.map((g) => {
+                  const list = g.fields.filter((f) => f.type !== 'ref' || f.tech).map((f) => ({ f, r: byTech.get(f.tech.toUpperCase()) })).filter(({ f }) => !n || f.label.toUpperCase().includes(n) || f.tech.toUpperCase().includes(n));
+                  if (!list.length) return null;
+                  return (
+                    <table key={g.title} className="table fc-table fc-grouped">
+                      <colgroup><col className="fcg-field" /><col className="fcg-desc" /><col className="fcg-flag" /><col className="fcg-flag" /><col className="fcg-flag" /></colgroup>
+                      <caption className="fc-group">{g.title}</caption>
+                      <thead><tr><th>Field</th><th>Description</th><th className="rl-num">Visible</th><th className="rl-num">Required</th><th className="rl-num">Display only</th></tr></thead>
+                      <tbody>
+                        {list.map(({ f, r }) => {
+                          if (!r) return <tr key={f.key}><td data-label="Field"><span className="matno">{f.tech}</span></td><td className="muted" data-label="Description">{f.label}</td><td colSpan={3} className="muted">No row in the field control: always shown</td></tr>;
+                          const fl = flags(r);
+                          const edit = canEdit && isActive;
+                          return (
+                            <tr key={f.key} className={pending[r.cnt] ? 'fc-changed' : ''}>
+                              <td data-label="Field"><span className="matno">{f.tech}</span></td>
+                              <td data-label="Description">{f.label}</td>
+                              {(['visible', 'required', 'displayOnly'] as const).map((k) => (
+                                <td key={k} className="rl-num" data-label={k === 'displayOnly' ? 'Display only' : k === 'visible' ? 'Visible' : 'Required'}>
+                                  <input type="checkbox" checked={fl[k]} disabled={!edit} aria-label={`${f.tech} ${k}`} onChange={(e) => setFlag(r, k, e.target.checked)} />
+                                </td>
+                              ))}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  );
+                })}
+              </div>
+            );
+          })()}
+          {!grouped && rowsState === 'idle' && filtered.length > 0 && (
             <div className="table-wrap">
               <table className="table fc-table">
                 <thead><tr><th>Field</th><th>Description</th><th className="rl-num">Visible</th><th className="rl-num">Required</th><th className="rl-num">Display only</th><th>Column</th></tr></thead>
@@ -178,7 +233,7 @@ export default function FieldControlPanel({ canEdit }: { canEdit: boolean }) {
               </table>
             </div>
           )}
-          {filtered.length > shown && <div className="rl-more"><button type="button" className="btn btn-sm" onClick={() => setShown((s) => s + PAGE)}>Show {Math.min(PAGE, filtered.length - shown)} more</button></div>}
+          {!grouped && filtered.length > shown && <div className="rl-more"><button type="button" className="btn btn-sm" onClick={() => setShown((s) => s + PAGE)}>Show {Math.min(PAGE, filtered.length - shown)} more</button></div>}
         </section>
       )}
 

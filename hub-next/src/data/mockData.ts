@@ -89,7 +89,7 @@ const RAW_APPS: AppItem[] = [
   { id: 'mm-mdm', name: 'MDM', desc: 'Request, review and approve material master records — key data, tabs, validation by SAP, workflow with send back and approval.', cat: 'Supply Chain', icon: PackageSearch, uses: 0, stage: 'WIP' },
   { id: 'smartruck-tms', name: 'Trip Trail', desc: 'Outward transport and freight — indents, transporter allocation and bidding, live trip tracking, ePOD and freight invoicing, connected to SAP.', cat: 'Supply Chain', icon: Route, uses: 0, stage: 'WIP' },
   { id: 'auditee-response', name: 'Auditee Response', desc: 'Answer the internal audit and MIS observations assigned to you and submit your response to the reviewer, with attachments.', cat: 'MSD', icon: MessageSquareReply, uses: 0, stage: 'WIP' },
-  { id: 'publicity-expenses', name: 'Publicity Expenses', desc: 'ATL / BTL advertisement expenses MIS from SAP — brand-wise report with G/L drill-down to cost centre and SKU, A&P dashboards, media mix, budget vs actual and reconciliation.', cat: 'Finance', icon: Megaphone, uses: 0, stage: 'WIP' },
+  { id: 'publicity-expenses', name: 'Marketing Spend Analysis', desc: 'ATL / BTL marketing (A&P) spend analysis from SAP — brand-wise report with G/L drill-down to cost centre and SKU, A&P dashboards, media mix, budget vs actual and reconciliation.', cat: 'Finance', icon: Megaphone, uses: 0, stage: 'WIP' },
   { id: 'order-to-cash', name: 'Order to Cash', desc: 'Customer POs from PDF, Excel, image or email read by AI, validated in SAP with auto amendment, sales orders created, then back orders, appointments, ASN, GRN, invoices, cash application, deductions and disputes.', cat: 'SD', icon: ShoppingCart, uses: 0, stage: 'WIP' },
 ];
 

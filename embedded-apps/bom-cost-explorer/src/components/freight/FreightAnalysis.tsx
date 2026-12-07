@@ -11,6 +11,7 @@ import Decimal from 'decimal.js';
 import { AlertTriangle, BellRing, FileSpreadsheet, Play, Square } from 'lucide-react';
 import PlanFrame from '../plan/PlanFrame';
 import FreightMis from './FreightMis';
+import FreightDocs from './FreightDocs';
 import AiNarrateSlot from '../ai/AiNarrateSlot';
 import { freightSpec } from '@/lib/ai/builders/screens';
 import { MaterialPicker, PlantPicker } from '../Pickers';
@@ -46,7 +47,7 @@ const inr = (v: Parameters<typeof fmtNum>[0]) => fmtNum(v, 4, 'INR');
 const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return toDay(d); };
 
 type Show = 'all' | 'alerts';
-type View = 'component' | 'po' | 'lr' | 'posting' | 'material' | 'plant' | 'mis';
+type View = 'component' | 'po' | 'lr' | 'posting' | 'material' | 'plant' | 'mis' | 'docs';
 /** rows drawn at a time in the big tables: thousands of rows at once freeze the page; "Show more" adds the next batch (exports always hold every row) */
 const PAGE_ROWS = 200;
 
@@ -449,9 +450,9 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         <Stat label="No actual freight" value={totals.noActual} sub="no actual PO delivery in the range" />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-<div className={FREIGHT_ALL_ITEMS && enhanced ? 'w-[68rem]' : 'w-[42rem]'}><Segmented<View> size="sm" label="View" value={view} onChange={setView} options={[{ value: 'component', label: 'By component' }, { value: 'po', label: `By purchase order (${allPo.length})` }, { value: 'material' as View, label: `Material wise (${allMat.length})` }, { value: 'plant' as View, label: `Plant wise (${plantRows.length})` }, ...(FREIGHT_ALL_ITEMS && enhanced ? [{ value: 'lr' as View, label: 'By LR date' }, { value: 'posting' as View, label: `By posting (${allPostings.length})` }, { value: 'mis' as View, label: 'MIS' }] : [])]} /></div>
-        {FREIGHT_ALL_ITEMS && enhanced && basisOk && view !== 'mis' && <div className="w-80"><Segmented<Basis> size="sm" label="Basis" value={basis} onChange={setBasis} options={[{ value: 'all', label: 'All line items' }, { value: 'maxdate', label: 'Max date per PO line' }]} /></div>}
-        {view !== 'posting' && view !== 'plant' && view !== 'mis' && <div className="w-56"><Segmented<Show> size="sm" label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, { value: 'alerts', label: 'Alerts only' }]} /></div>}
+<div className={FREIGHT_ALL_ITEMS && enhanced ? 'w-[76rem]' : 'w-[42rem]'}><Segmented<View> size="sm" label="View" value={view} onChange={setView} options={[{ value: 'component', label: 'By component' }, { value: 'po', label: `By purchase order (${allPo.length})` }, { value: 'material' as View, label: `Material wise (${allMat.length})` }, { value: 'plant' as View, label: `Plant wise (${plantRows.length})` }, ...(FREIGHT_ALL_ITEMS && enhanced ? [{ value: 'lr' as View, label: 'By LR date' }, { value: 'posting' as View, label: `By posting (${allPostings.length})` }, { value: 'mis' as View, label: 'MIS' }, { value: 'docs' as View, label: 'MIGO / MIRO' }] : [])]} /></div>
+        {FREIGHT_ALL_ITEMS && enhanced && basisOk && view !== 'mis' && view !== 'docs' && <div className="w-80"><Segmented<Basis> size="sm" label="Basis" value={basis} onChange={setBasis} options={[{ value: 'all', label: 'All line items' }, { value: 'maxdate', label: 'Max date per PO line' }]} /></div>}
+        {view !== 'posting' && view !== 'plant' && view !== 'mis' && view !== 'docs' && <div className="w-56"><Segmented<Show> size="sm" label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, { value: 'alerts', label: 'Alerts only' }]} /></div>}
         <select aria-label="Plant" className={cx(inputCls, 'w-44')} value={plant} onChange={(e) => setPlant(e.target.value)}>
           <option value="">All plants ({plantList.length})</option>
           {plantList.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -463,7 +464,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
             <label className="flex items-center gap-1.5 text-xs" title="Also list PO lines whose goods receipt has no LR date"><input type="checkbox" checked={lrBlank} onChange={(e) => setLrBlank(e.target.checked)} /> Lines without LR date</label>
           </div>
         )}
-        {view !== 'mis' && <>
+        {view !== 'mis' && view !== 'docs' && <>
         <input aria-label="Search components" className={cx(inputCls, 'w-64')} placeholder={poView ? 'Search component, description or PO number…' : view === 'material' ? 'Search material code or description…' : 'Search component code or description…'} value={q} onChange={(e) => setQ(e.target.value)} />
         <Button size="sm" onClick={() => doExport('xlsx')} disabled={view === 'plant' ? !plantRows.length : view === 'material' ? !matRows.length : view === 'posting' ? !postingRows.length : poView ? !poList.length : !rows.length}><FileSpreadsheet size={14} /> Excel</Button>
         <Button size="sm" variant="ghost" onClick={() => doExport('csv')} disabled={view === 'plant' ? !plantRows.length : view === 'material' ? !matRows.length : view === 'posting' ? !postingRows.length : poView ? !poList.length : !rows.length}>CSV</Button>
@@ -471,7 +472,9 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         </>}
       </div>
       <AiNarrateSlot label="Explain the freight with AI" build={() => freightSpec({ totals, materials: allMat, plants: plantRows, rule: ruleText(rule), period: allDates ? `all dates (${hidden.earliest} to ${hidden.latest})` : `${ran.range.from} to ${ran.range.to}` })} />
-      {view === 'mis' && enhanced ? (
+      {view === 'docs' && enhanced ? (
+      <FreightDocs rows={scoped} components={data.components} plant={plant} loaded={ran.range} />
+      ) : view === 'mis' && enhanced ? (
       <FreightMis rows={scoped} components={data.components} plant={plant} loaded={ran.range} />
       ) : view === 'plant' ? (
       <div className="max-h-[70vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
@@ -580,7 +583,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         <table className="w-full text-xs leading-tight">
           <caption className="sr-only">Purchase order wise freight lines: standard and actual freight per unit, INR</caption>
           <thead>
-            <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Vendor</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && <><th className={th} title="Supplier of the goods: vendor of the purchase order (EKKO-LIFNR)">Goods supplier</th><th className={th} title="Inbound delivery of the PO line (ME23N > Confirmations, EKES)">Inb. delivery</th><th className={th} title="Inbound delivery created on (EKES)">Dlv. created</th><th className={th} title="Delivery date of the confirmation (EKES)">Dlv. date</th><th className={thN} title="Gate entry date (MIGO) - delivery created on, days">In transit (days)</th></>}{enhanced && migoCols.map((c) => <Fragment key={c.key}><th className={c.num ? thN : th}>{c.label}</th>{c.key === distAnchor && <><th className={thN} title={DIST_TITLE}>Distance (km)</th><th className={thN} title={PERKM_TITLE}>Freight / km (INR)</th></>}</Fragment>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
+            <tr><th className={th}>Plant</th><th className={th}>Component</th><th className={th}>Purchase order</th><th className={th}>Line</th><th className={th}>PO date</th><th className={th}>Condition</th><th className={th}>Acc. document</th><th className={th}>Reference</th><th className={th}>Co. code</th><th className={th}>Purch. org</th>{enhanced && <th className={th} title="Goods-receipt material document(s) of the PO line (MIGO)">GR document</th>}{enhanced && <><th className={th} title="Supplier of the goods: vendor of the purchase order (EKKO-LIFNR)">Goods supplier</th><th className={th} title="Inbound delivery of the PO line (ME23N > Confirmations, EKES)">Inb. delivery</th><th className={th} title="Inbound delivery created on (EKES)">Dlv. created</th><th className={th} title="Delivery date of the confirmation (EKES)">Dlv. date</th><th className={thN} title="Gate entry date (MIGO) - delivery created on, days">In transit (days)</th></>}{enhanced && migoCols.map((c) => <Fragment key={c.key}><th className={c.num ? thN : th}>{c.label}</th>{c.key === distAnchor && <><th className={thN} title={DIST_TITLE}>Distance (km)</th><th className={thN} title={PERKM_TITLE}>Freight / km (INR)</th></>}</Fragment>)}<th className={thN}>Std qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net std value (INR)</th><th className={thN}>Actual qty</th><th className={thN} title="Net condition value, INR: Standard Dr (S) minus, Actual Cr (H) minus (quantity too)">Net actual value (INR)</th><th className={thN} title="Actual - Standard, INR. The alert rule is tested on this.">Variance (INR)</th><th className={thN}>Var %</th><th className={thN}>Std / unit</th><th className={thN}>Actual / unit</th><th className={thN}>Var / unit</th><th className={th}>SAP used</th><th className={th}>Status</th>{FREIGHT_ALL_ITEMS && enhanced && <th className={th}>Breakup</th>}</tr>
           </thead>
           <tbody>
             {shownRows.map((r, ri) => {
@@ -599,7 +602,6 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
                   <td className={cx(td, 'font-mono')}>{r.line || '—'}</td>
                   <td className={cx(td, 'whitespace-nowrap')}>{r.poDate}</td>
                   <td className={cx(td, 'font-mono')}>{r.cond || '—'}</td>
-                  <td className={cx(td, 'max-w-[14rem] truncate')} title={`${r.vendor} ${r.vendorName}`.trim()}>{r.vendor || r.vendorName ? <><span className="font-mono font-semibold">{r.vendor}</span> <span className="text-muted">{r.vendorName}</span></> : '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.accDoc || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.reference || '—'}</td>
                   <td className={cx(td, 'font-mono')}>{r.companyCode || '—'}</td>

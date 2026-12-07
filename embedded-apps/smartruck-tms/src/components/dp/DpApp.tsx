@@ -16,7 +16,7 @@ import { Settings } from './Settings';
 import { Lines, Summary, Trucks } from './Views';
 
 const BASE = '/apps/smartruck-tms';
-const TABS = ['Summary', 'Depot view', 'Material view', 'Plan lines', 'Trucks', 'Raam Baan sheet', 'Saved plans', 'Arrivals', 'Settings', 'Forecast', 'Diff', 'Data'] as const;
+const TABS = ['Summary', 'Depot view', 'Material view', 'Dispatch lines', 'Trucks', 'Raam Baan sheet', 'Saved plans', 'Arrivals', 'Settings', 'Forecast', 'Diff', 'Data'] as const;
 type Tab = (typeof TABS)[number];
 const SOURCES: [string, string][] = [['stock', 'Stock'], ['batches', 'Batches'], ['pendingsto', 'Pending STO'], ['openorders', 'Open orders'], ['sale', 'Sales'], ['transit', 'Transit'], ['material', 'Material master'], ['depotmap', 'Depot map']];
 
@@ -150,11 +150,11 @@ export default function DpApp() {
         </div>
       </>}
 
-      <Tabs tabs={sess ? TABS : (['Forecast', 'Data'] as unknown as readonly Tab[])} value={sess || tab === 'Forecast' || tab === 'Data' ? tab : 'Data'} onChange={setTab} counts={sess ? { 'Plan lines': sess.liveLines().length, Trucks: sess.ST.P.trucks.filter((x: { status: string }) => x.status !== 'held').length, Arrivals: sess.ST.arrived.size ? sess.ticked() : undefined } : undefined} />
+      <Tabs tabs={sess ? TABS : (['Forecast', 'Data'] as unknown as readonly Tab[])} value={sess || tab === 'Forecast' || tab === 'Data' ? tab : 'Data'} onChange={setTab} counts={sess ? { 'Dispatch lines': sess.liveLines().length, Trucks: sess.ST.P.trucks.filter((x: { status: string }) => x.status !== 'held').length, Arrivals: sess.ST.arrived.size ? sess.ticked() : undefined } : undefined} />
       {sess && tab === 'Summary' && <Summary {...props} />}
       {sess && tab === 'Depot view' && <Depot {...props} />}
       {sess && tab === 'Material view' && <Material {...props} />}
-      {sess && tab === 'Plan lines' && <Lines {...props} />}
+      {sess && tab === 'Dispatch lines' && <Lines {...props} />}
       {sess && tab === 'Trucks' && <Trucks {...props} createIndent={(tr) => <button disabled title="Not wired yet: the Indents command needs a Trip Trail lane and a customer, and a planned depot transfer has neither (TODO: map plan lane → Trip Trail lane)" className="rounded-lg border border-border px-2 py-0.5 text-[11px] font-bold text-inkSoft opacity-50" onClick={(e) => e.stopPropagation()} data-truck={tr.no}>Create indent</button>} />}
       {sess && tab === 'Raam Baan sheet' && <Sheet {...props} />}
       {sess && tab === 'Saved plans' && (live ? <SavedPlans canPo={canPo} canSave={canSavePlan} canRelease={t.can('plan.release')} toast={t.toast} refreshKey={savedKey} /> : <div className="hint">Saved plans and SAP POs work in live mode only.</div>)}

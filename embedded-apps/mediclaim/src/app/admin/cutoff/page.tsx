@@ -6,6 +6,7 @@ import { useApp } from '../../../context/AppContext';
 import AdminGuard from '../../../components/AdminGuard';
 import Banner, { type BannerState } from '../../../components/Banner';
 import { Field, Info, Section, grid, inputCls } from '../../../components/ui';
+import MailTemplateEditor from '../../../components/MailTemplateEditor';
 import { fmtDate } from '../../../lib/format';
 import { setCutOff } from '../../../lib/mediclaim';
 import { MAIL_REGEX } from '../../../lib/rules';
@@ -58,6 +59,7 @@ function CutOff() {
           {busy ? 'Saving...' : 'Save'}
         </button>
       </Section>
+      <MailTemplateEditor />
     </div>
   );
 }

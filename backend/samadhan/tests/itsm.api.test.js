@@ -434,6 +434,57 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
     check(r.status === 200, 'partner paused', r.body);
     r = await portalTicket('buyer@partner.co.in');
     check(r.status === 403, 'portal: a paused partner is refused', r.status);
+
+    // ---- 2026-12-07: distributor MRs (own Gmail / Outlook) registered in bulk from Excel; hub Requester grant counts ----
+    await db.query(`INSERT INTO samadhan.distributors (code, name, region, state, depot) VALUES ('DBT9001', 'Test Distributor MR', 'East TEST', 'West Bengal', 'Kolkata')
+                    ON CONFLICT (code) DO NOTHING`);
+    const mrRows = [
+        { Email: 'Mr.Ravi.Test@Gmail.com', Name: 'Ravi Test', Mobile: '98300 12345', 'Distributor code': 'dbt9001', Type: 'Distributor MR' },
+        { Email: 'mr.sita.test@outlook.com', Name: 'Sita Test', Mobile: '9830012346', 'Distributor code': 'DBT9999' },
+        { Email: 'mr.ravi.test@gmail.com', Name: 'Ravi again' },
+        { Email: 'bad.mobile@gmail.com', Name: 'Bad Mobile', Mobile: '12345' },
+    ];
+    r = await call(A1, 'POST', '/portal-admin/import', { rows: mrRows, dryRun: true });
+    check(r.status === 403, 'Agent cannot import partners', r.status);
+    r = await call(SUP, 'POST', '/portal-admin/import', { rows: mrRows, dryRun: true });
+    check(r.status === 200 && r.body.dryRun === true && r.body.added === 2 && r.body.errorCount === 2 && r.body.unknownDistributorCodes.includes('DBT9999'),
+        'MR import preview: 2 to add, duplicate + bad mobile flagged, unknown distributor code warned', r.body);
+    r = await call(SUP, 'GET', '/portal-admin?q=ravi.test');
+    check(r.body.matches === 0, 'preview wrote nothing', r.body.matches);
+    r = await call(SUP, 'POST', '/portal-admin/import', { rows: mrRows.slice(0, 2), dryRun: false });
+    check(r.status === 200 && r.body.added === 2 && r.body.errorCount === 0, 'MR import: 2 distributor MRs registered in one go', r.body);
+    r = await call(SUP, 'POST', '/portal-admin/import', { rows: [{ Email: 'mr.sita.test@outlook.com', Name: 'Sita T', Active: 'No' }], dryRun: false });
+    check(r.status === 200 && r.body.updated === 1 && r.body.added === 0, 're-import updates an existing MR (leaver set Active = No)', r.body);
+    r = await call(SUP, 'GET', '/portal-admin?q=DBT9001&type=Distributor%20MR');
+    const ravi = r.body.list?.[0];
+    check(r.body.matches === 1 && ravi?.value === 'mr.ravi.test@gmail.com' && ravi.mobile === '9830012345' && ravi.distributorCode === 'DBT9001' && r.body.partners.byType['Distributor MR'] >= 2,
+        'search by distributor code finds the MR (email lower-cased, mobile cleaned, code upper-cased)', r.body);
+    r = await call(SUP, 'GET', '/portal-admin?q=100%25');
+    check(r.status === 200 && r.body.matches === 0, 'a % typed in search is literal, not a wildcard', r.body.matches);
+    // Each MR / hub check comes from its own client address (separate phones), under the 5-per-10-minutes portal limit.
+    const fromIp = (ip, email) => call(null, 'POST', '/portal/tickets', { name: 'Partner User', email, subject: 'Order not syncing', description: 'Secondary orders stuck in the outbox since morning.' }, { 'X-Forwarded-For': ip });
+    r = await call(null, 'POST', '/portal/tickets', { name: 'Ravi', email: 'MR.RAVI.TEST@gmail.com', subject: 'Order not syncing', description: 'Secondary orders stuck in the outbox since morning.', distributorCode: 'OTHER1' }, { 'X-Forwarded-For': '10.91.0.1' });
+    check(r.status === 201, 'portal: a registered MR raises a ticket', r.body);
+    const mrTicket = (await db.query('SELECT "distributorCode", region FROM samadhan.tickets WHERE id = $1', [r.body.ticket?.id ?? 0])).rows[0];
+    check(mrTicket?.distributorCode === 'DBT9001' && mrTicket.region === 'East TEST', 'MR ticket carries the registered distributor (region from the master)', mrTicket);
+    r = await fromIp('10.91.0.2', 'mr.sita.test@outlook.com');
+    check(r.status === 403, 'portal: an MR set Active = No is refused', r.status);
+    // The hub's Request access flow: a Super Admin approves "Samadhan / Requester" -> the portal accepts that person too.
+    await db.query('CREATE TABLE IF NOT EXISTS emami_apps.authorized_users (email text PRIMARY KEY, first_name text, last_name text)');
+    await db.query('ALTER TABLE emami_apps.authorized_users ADD COLUMN IF NOT EXISTS is_active boolean DEFAULT true');
+    r = await fromIp('10.91.0.3', 'hub.requester.test@gmail.com');
+    check(r.status === 403, 'portal: not registered anywhere is refused', r.status);
+    await db.query("INSERT INTO emami_apps.authorized_users (email, first_name, last_name, is_active) VALUES ('hub.requester.test@gmail.com', 'Hub', 'Requester', true) ON CONFLICT (email) DO UPDATE SET is_active = true");
+    await db.query("INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ('hub.requester.test@gmail.com', 'samadhan', 'Requester') ON CONFLICT DO NOTHING");
+    r = await fromIp('10.91.0.4', 'hub.requester.test@gmail.com');
+    check(r.status === 201, 'portal: approved through hub Request access (Samadhan / Requester) is accepted', r.body);
+    await db.query("UPDATE emami_apps.authorized_users SET is_active = false WHERE email = 'hub.requester.test@gmail.com'");
+    r = await fromIp('10.91.0.5', 'hub.requester.test@gmail.com');
+    check(r.status === 403, 'portal: deactivated in Manage Access is refused again', r.status);
+    await db.query("DELETE FROM emami_apps.authorized_user_apps WHERE email = 'hub.requester.test@gmail.com'");
+    await db.query("DELETE FROM emami_apps.authorized_users WHERE email = 'hub.requester.test@gmail.com'");
+    await db.query("DELETE FROM samadhan.portal_access WHERE value IN ('mr.ravi.test@gmail.com', 'mr.sita.test@outlook.com')");
+
     r = await call(SUP, 'PUT', '/portal-admin/settings', { access: 'open' });
     r = await call(SUP, 'DELETE', `/portal-admin/access/${partnerId}`);
     check(r.status === 200, 'partner removed; portal open again', r.body);

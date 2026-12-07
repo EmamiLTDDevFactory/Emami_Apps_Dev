@@ -15,7 +15,7 @@ const BASE_PATH = '/apps/mediclaim';
 
 const NAV_ITEMS = [
   { href: '/', label: 'My Mediclaim', icon: HeartPulse },
-  { href: '/last-year/', label: 'Last year application', icon: History },
+  { href: '/last-year/', label: 'Application History', icon: History },
 ];
 // Admin menu: roles come from SAP (ContextSet.IsAuthUser / IsHrAdmin), not from the hub's Admin role.
 const AUTH_NAV_ITEMS = [{ href: '/admin/', label: 'Policies', icon: ClipboardList }];

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { liveApi, type DashDate, type DashLane, type Dashboard as Dash, type WatchItem } from '../../lib/liveApi';
 import { useTms } from '../../lib/store';
 import { PageHead } from '../ui';
+import { askText } from '../../lib/dialog';
 
 /* Dispatch dashboard: the day's released plan, seen from each dispatch plant and lane. Six steps from the PO to "truck left". Colours: green = every truck passed the step, amber = some did,
    grey = none yet, red = after the 9 pm cutoff and not complete. The SAP side (picking, goods issue) is read with "Refresh from SAP" and kept on the trip. */
@@ -37,8 +38,8 @@ export default function Dashboard() {
   useEffect(() => { load(); const i = setInterval(load, 30000); return () => clearInterval(i); }, [load]);
   const refresh = async () => { setBusy(true); try { const r = await liveApi.planDashboardRefresh(date); t.toast(`SAP status read for ${r.refreshed} trip(s)${r.failed ? `, ${r.failed} failed` : ''}`, r.failed ? 'err' : 'ok'); load(); } catch (e) { t.toast((e as Error).message, 'err'); } finally { setBusy(false); } };
 
-  const detain = async (sin: string) => { const reason = window.prompt(`Why must truck ${sin} stay at the dispatch point? (HO has to approve)`); if (!reason) return; const r = await t.cmd({ type: 'requestDetention', sin, reason }); if (r) { t.toast('Detention requested from HO'); load(); } };
-  const decide = async (sin: string, approve: boolean) => { const remark = approve ? (window.prompt('Remark (optional)') ?? '') : window.prompt('Reason for rejecting (required)'); if (!approve && !remark) return; const r = await t.cmd({ type: 'decideDetention', sin, approve, remark }); if (r) { t.toast(approve ? 'Detention approved' : 'Detention rejected: dispatch the truck'); load(); } };
+  const detain = async (sin: string) => { const reason = await askText(`Why must truck ${sin} stay at the dispatch point? (HO has to approve)`, { title: 'Request detention', required: true, okLabel: 'Send to HO' }); if (!reason) return; const r = await t.cmd({ type: 'requestDetention', sin, reason }); if (r) { t.toast('Detention requested from HO'); load(); } };
+  const decide = async (sin: string, approve: boolean) => { const remark = approve ? ((await askText('Remark (optional)', { title: 'Approve detention', okLabel: 'Approve' })) ?? '') : await askText('Reason for rejecting (required)', { title: 'Reject detention', required: true, okLabel: 'Reject' }); if (!approve && !remark) return; const r = await t.cmd({ type: 'decideDetention', sin, approve, remark }); if (r) { t.toast(approve ? 'Detention approved' : 'Detention rejected: dispatch the truck'); load(); } };
   const plants = (d?.plants ?? []).filter((p) => !plantFilter || p.plant === plantFilter);
   const lateAll = d?.late ?? 0;
   return (

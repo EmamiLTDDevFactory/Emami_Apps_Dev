@@ -9,6 +9,7 @@ import { Download } from 'lucide-react';
 import { downloadCsv } from '../../lib/csv';
 
 import { carrierCols, carrierLabelOf } from '../../lib/labels';
+import { askText } from '../../lib/dialog';
 const TABS = ['Outbound', 'Inbound', 'Others', 'All'] as const;
 
 export default function Shipments() {
@@ -42,7 +43,7 @@ export default function Shipments() {
             { label: 'View', onClick: () => setOpen(s.sin) }, { label: 'SIM Tracking', onClick: () => { t.patchShipment(s.sin, { consent: 'Pending' }, 'SIM tracking consent requested'); t.toast('Consent SMS sent'); } },
             { label: 'Share tracking link', onClick: () => { navigator.clipboard?.writeText(`https://tms.example/track/${s.sin}`); t.toast('Tracking link copied'); } },
             { label: 'Create Advance Payment', onClick: () => t.toast(`Advance request raised for ${s.sin} (demo)`) },
-            { label: 'Update Delay Reason', onClick: () => { const r = prompt('Delay reason'); if (r) { t.patchShipment(s.sin, { delayReason: r }, `Delay reason: ${r}`); t.toast('Updated'); } } },
+            { label: 'Update Delay Reason', onClick: async () => { const r = await askText('Delay reason', { title: 'Update delay reason', required: true }); if (r) { t.patchShipment(s.sin, { delayReason: r }, `Delay reason: ${r}`); t.toast('Updated'); } } },
             { label: 'Cancel', danger: true, disabled: ['Completed', 'Cancelled'].includes(s.status), onClick: () => { t.cancelShipment(s.sin); t.toast('Cancelled'); } }]} /> },
         ]} /></Card>)}
       {open && <ShipmentDetail sin={open} onClose={() => setOpen(undefined)} />}

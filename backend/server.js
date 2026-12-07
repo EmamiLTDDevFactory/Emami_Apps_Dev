@@ -126,7 +126,7 @@ try {
     apiRouter.use('/me/publicity-expenses', require('./publicityExpenses'));
 } catch (err) {
     console.error('[publicity-expenses] failed to load:', err.message);
-    apiRouter.use('/me/publicity-expenses', (req, res) => res.status(503).json({ success: false, error: 'Publicity Expenses is temporarily unavailable.' }));
+    apiRouter.use('/me/publicity-expenses', (req, res) => res.status(503).json({ success: false, error: 'Marketing Spend Analysis is temporarily unavailable.' }));
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

@@ -22,6 +22,7 @@ const { JWT_SECRET } = require('./sessionAuth');
 const sap = require('./mmMdmSap');
 const phRoutes = require('./mmMdmPh');
 const FORM = require('./mmMdmFields.json');
+const NUMERIC = require('./mmMdmNumeric.json');   // numeric properties per entity (from the service metadata)
 
 const APP_ID = 'mm-mdm';
 const router = express.Router();
@@ -84,6 +85,9 @@ function toOData(entity, row) {
     const o = {};
     for (const [name, v] of Object.entries(row)) {
         if (name === 'TRANSID') continue;
+        const nk = (NUMERIC[entity] || {})[toProp(name)];
+        // a cleared number is 0 for SAP ('' is an invalid value for a decimal / integer property: "Property 'Vrvez' ... has invalid value ''")
+        if (nk && (v === '' || v === null || v === undefined)) { o[toProp(name)] = nk === 'dec' ? '0' : 0; continue; }
         o[toProp(name)] = isDate(entity, name) ? (typeof v === 'string' && v ? toSapDate(v) : null) : unitToSap(name, v);   // an empty date is null: SAP rejects ''
     }
     return o;
