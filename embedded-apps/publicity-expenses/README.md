@@ -1,4 +1,6 @@
-# Publicity Expenses
+# Marketing Spend Analytics (formerly Publicity Expenses)
+
+> Display name changed on 2026-12-07 from "Publicity Expenses" to **Marketing Spend Analytics**. Technical names are unchanged: folder `embedded-apps/publicity-expenses`, route `/apps/publicity-expenses`, API `/api/me/publicity-expenses`, the Manage Access grant key and the SAP objects `ZC_ATLBTL_*`.
 
 ATL / BTL advertisement expenses MIS for Emami on the SAP CDS views from
 `Publicity MIS Automation/AMDP and ABAP CDS Views` (`ZC_ATLBTL_EXP_SUMMARY`, `ZC_ATLBTL_EXP_DETAIL`), with A&P dashboards.
