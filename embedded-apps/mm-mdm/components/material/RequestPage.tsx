@@ -404,7 +404,8 @@ export default function RequestPage({ transId }: { transId: string }) {
                   </ol>
                 ) : data.prodHierarchy ? <span className="matno">{data.prodHierarchy}</span> : <span className="muted">Not assigned</span>}
             </div>
-            {keyEditable('description') && <div className="grid-form key-grid">{keyInput('description')}</div>}
+            {keyEditable('description') ? <div className="grid-form key-grid">{keyInput('description')}</div>
+              : data.description && <dl className="kv kv-tiles"><div className="kv-wide"><dt>Material description</dt><dd>{data.description}</dd></div></dl>}
             {keyEditable('longText') ? <div className="grid-form key-grid">{keyInput('longText')}</div>
               : data.longText && <div className="longtext-block"><span className="ph-block-label">Long text</span><p>{data.longText}</p></div>}
 
