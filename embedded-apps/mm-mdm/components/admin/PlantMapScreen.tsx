@@ -8,6 +8,7 @@ import { IconPlus, IconTrash } from '../icons';
 import { ErrorState, LoadingState } from '../ui';
 
 interface Opt { code: string; text: string }
+const ALL = '*';
 interface PlantDraft { plant: string; locs: string[] }
 
 /**
@@ -61,7 +62,7 @@ export default function PlantMapScreen() {
 
   function load2(mt: string, sp: string) {
     setDone(''); setPick('');
-    const d = mt && sp ? savedOf(mt, sp) : [];
+    const d = mt && sp && sp !== ALL ? savedOf(mt, sp) : [];
     setDraft(d); d.forEach((x) => void ensureLocs(x.plant));
   }
   const chooseType = (mt: string) => { setMtype(mt); load2(mt, splant); };
@@ -69,7 +70,8 @@ export default function PlantMapScreen() {
 
   const plantText = (c: string) => depots.find((p) => p.code === c)?.text ?? plants.find((p) => p.code === c)?.text ?? '';
   const sig = (d: PlantDraft[]) => JSON.stringify(d.map((x) => [x.plant, [...x.locs].sort()]).sort());
-  const dirty = useMemo(() => !!mtype && !!splant && sig(draft) !== sig(savedOf(mtype, splant)), [draft, mtype, splant, savedOf]);
+  const overview = splant === ALL;
+  const dirty = useMemo(() => !!mtype && !!splant && !overview && sig(draft) !== sig(savedOf(mtype, splant)), [draft, mtype, splant, savedOf]);
   const free = depots.filter((p) => p.code !== splant && !draft.some((d) => d.plant === p.code));
 
   function addPlant() {
@@ -107,6 +109,7 @@ export default function PlantMapScreen() {
           <label className="wf-frow"><span className="field-label">Plant</span>
             <select value={splant} onChange={(e) => choosePlant(e.target.value)} aria-label="Plant" disabled={!mtype}>
               <option value="">Choose…</option>
+              <option value={ALL}>All plants (overview)</option>
               {plants.map((p) => { const n = plantN(p.code); return <option key={p.code} value={p.code}>{p.code} · {p.text}{n ? ` (${n} depot${n > 1 ? 's' : ''})` : ''}</option>; })}
             </select></label>
         </div></div>
@@ -125,7 +128,32 @@ export default function PlantMapScreen() {
             {mapped.some((t) => t.n) && <p className="muted">Already mapped: {[...new Set(rows.map((r) => `${r.materialType}/${r.sourcePlant}`))].join(', ')}</p>}
           </div>
         )}
-        {state === 'ready' && mtype && splant && (
+        {state === 'ready' && mtype && overview && (() => {
+          const mine = rows.filter((x) => x.materialType === mtype && x.sourcePlant);
+          const srcs = [...new Set(mine.map((x) => x.sourcePlant))].sort();
+          if (srcs.length === 0) return <div className="empty"><p>No plant has depots mapped for material type {mtype} yet. Choose a plant to add them.</p></div>;
+          return (
+            <div className="wf-list-scroll" style={{ maxHeight: 'calc(100vh - 300px)' }}>
+              <table className="wf-grid wf-list-grid">
+                <thead><tr><th>Plant (material created in)</th><th>Depot</th><th>Storage locations</th><th /></tr></thead>
+                <tbody>
+                  {srcs.map((sp) => {
+                    const deps = [...new Set(mine.filter((x) => x.sourcePlant === sp).map((x) => x.plant))].sort();
+                    return deps.map((dp, i) => (
+                      <tr key={`${sp}|${dp}`}>
+                        {i === 0 && <td rowSpan={deps.length}><span className="mono">{sp}</span> {plantText(sp)}<br /><span className="muted">{deps.length} depot{deps.length > 1 ? 's' : ''}</span></td>}
+                        <td><span className="mono">{dp}</span> {plantText(dp)}</td>
+                        <td>{mine.filter((x) => x.sourcePlant === sp && x.plant === dp && x.storageLocation).map((x) => x.storageLocation).join(', ') || <span className="muted">No storage location</span>}</td>
+                        {i === 0 && <td rowSpan={deps.length} className="wf-c-end"><button type="button" className="btn btn-sm" onClick={() => choosePlant(sp)}>Edit</button></td>}
+                      </tr>
+                    ));
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
+        {state === 'ready' && mtype && splant && !overview && (
           <>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
               <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Depot to add" style={{ minWidth: 260 }}>
