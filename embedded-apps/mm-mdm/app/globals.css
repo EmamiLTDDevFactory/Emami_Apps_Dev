@@ -1558,7 +1558,7 @@ tr.badge-forward { box-shadow: inset 4px 0 0 var(--violet); }
 .rl-more { padding: 12px; text-align: center; }
 .fc-changed { background: var(--changed, #fff8e6); }
 .fc-table input[type='checkbox'] { width: 18px; height: 18px; }
-@media (max-width: 760px) {
+.fc-group { caption-side: top; text-align: left; font-weight: 700; padding: 12px 14px 6px; color: var(--ink, inherit); background: var(--bg-soft, transparent); }@media (max-width: 760px) {
   .rl-head { display: none; }
   .rl-row { grid-template-columns: 1fr 1fr; padding: 10px 6px; border-bottom: 1px solid var(--line-soft); }
   .rl-row .rl-cell:first-child { grid-column: 1 / -1; }

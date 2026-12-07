@@ -23,7 +23,7 @@ export default function ViewFieldsScreen() {
         </p>
         {!isAdmin && <div className="alert alert-warn rl-msg" role="status"><div><p>Your access to this area is read only. Saving needs the Admin role of Material master.</p></div></div>}
       </section>
-      <FieldControlPanel canEdit={isAdmin} />
+      <FieldControlPanel canEdit={isAdmin} grouped />
     </>
   );
 }
