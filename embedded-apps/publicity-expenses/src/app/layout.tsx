@@ -9,7 +9,7 @@ import '@fontsource/inter/800.css';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Marketing Spend Analytics',
+  title: 'Marketing Spend Analysis',
   description: 'ATL / BTL advertisement expenses MIS with A&P dashboards',
 };
 
