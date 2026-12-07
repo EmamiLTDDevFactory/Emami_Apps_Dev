@@ -4,7 +4,7 @@
  */
 import { metricsForDisplay } from '@/lib/finance';
 import { currentFiscalYear, fyDigits, inLakhs, isStatus, num } from '@/lib/format';
-import { compareToL1, isNonL1Selection, rankVendors, validateCpe, type CpeValidationConfig } from '@/lib/rules';
+import { compareToL1, isNonL1Selection, rankVendors, validateCpe, CPE_TECH_REMARK_MAX, CPE_NONL1_MAX, type CpeValidationConfig } from '@/lib/rules';
 import type { CPE, CpeCashFlow, Vendor } from '@/lib/entities';
 
 // ---------------------------------------------------------------- draft shapes
@@ -219,7 +219,7 @@ export interface DraftRules extends CpeValidationConfig { budgetSufficient: bool
 /** CPECreate._validate: shared rules + the attachment check (skipped while document upload is disabled). */
 export function validateDraft(d: CpeDraft, r: DraftRules): string[] {
   const errs = validateCpe({
-    budgetId: d.budgetId, title: d.title, amount: num(d.amount), specs: d.specs, budgetSufficient: r.budgetSufficient,
+    budgetId: d.budgetId, title: d.title, amount: num(d.amount), specs: d.specs, terms: d.terms, budgetSufficient: r.budgetSufficient,
     vendors: d.vendors.map(toQuote), nonL1Justification: d.nonL1Justification, singleCpe: d.singleCpe,
     singleVendorJustification: d.singleVendorJustification,
   }, r);
@@ -465,10 +465,13 @@ export function validateEvaluation(
   const limit = cfg.threeQuoteLimit || 1000000;
   const errs: string[] = [];
   if (e.technicalRemark.trim().length < specsMin) errs.push('Technical remarks are required (at least ' + specsMin + ' characters).');
+  else if (e.technicalRemark.trim().length > CPE_TECH_REMARK_MAX) errs.push(`Technical remarks must be ${CPE_TECH_REMARK_MAX} characters or fewer (currently ${e.technicalRemark.trim().length}).`);
   if (!e.vendors.some((v) => v.selected)) errs.push('Select the recommended vendor.');
   if (e.amount > limit && e.vendors.length < 3) errs.push('Capex above ₹10 L requires three quotes (L1, L2 and L3).');
   if (nonL1Selected(e.vendors) && e.nonL1Justification.trim().length < nonL1Min) {
     errs.push('A non-L1 selection requires a written justification of at least ' + nonL1Min + ' characters.');
+  } else if (e.nonL1Justification.trim().length > CPE_NONL1_MAX) {
+    errs.push(`Non-L1 selection justification must be ${CPE_NONL1_MAX} characters or fewer (currently ${e.nonL1Justification.trim().length}).`);
   }
   return errs;
 }

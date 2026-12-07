@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  TEMPLATE_COLUMNS, ITEM_TITLE_MAX, parseBudgetSheet, buildBudgetPayload, buildCashFlowPayload, validateDraft, guardCell, buildTemplateSheets,
+  TEMPLATE_COLUMNS, ITEM_TITLE_MAX, ITEM_REMARKS_MAX, BUDGET_TITLE_MAX, JUSTIFICATION_MAX,
+  parseBudgetSheet, buildBudgetPayload, buildCashFlowPayload, validateDraft, guardCell, buildTemplateSheets,
   newDraft, effectiveAmount, draftFromParsed, resolveKey, textOf, type ParseContext,
 } from '../components/budget/logic';
 
@@ -124,6 +125,24 @@ describe('validateDraft', () => {
     const d = { ...newDraft('UN13'), title: 'T', justification: 'y'.repeat(30), items: [{ id: '1', title: over, amount: '100', remarks: '' }] };
     expect(validateDraft(d)).toEqual([`Item 1: title must be ${ITEM_TITLE_MAX} characters or fewer (currently ${over.length}).`]);
     expect(validateDraft({ ...d, items: [{ ...d.items[0], title: 'x'.repeat(ITEM_TITLE_MAX) }] })).toEqual([]);
+  });
+  it('item remarks over SAP\'s BudgetItem.Remarks MaxLength=255', () => {
+    const over = 'x'.repeat(ITEM_REMARKS_MAX + 1);
+    const d = { ...newDraft('UN13'), title: 'T', justification: 'y'.repeat(30), items: [{ id: '1', title: 'ok', amount: '100', remarks: over }] };
+    expect(validateDraft(d)).toEqual([`Item 1 (ok): remarks must be ${ITEM_REMARKS_MAX} characters or fewer (currently ${over.length}).`]);
+    expect(validateDraft({ ...d, items: [{ ...d.items[0], remarks: 'x'.repeat(ITEM_REMARKS_MAX) }] })).toEqual([]);
+  });
+  it('Budget Title over SAP\'s Budget.Title MaxLength=100 (previously the client allowed 120, looser than SAP)', () => {
+    const over = 'x'.repeat(BUDGET_TITLE_MAX + 1);
+    const d = { ...newDraft('UN13'), title: over, amount: '100', justification: 'y'.repeat(30) };
+    expect(validateDraft(d)).toEqual([`Budget title must be ${BUDGET_TITLE_MAX} characters or fewer (currently ${over.length}).`]);
+    expect(validateDraft({ ...d, title: 'x'.repeat(BUDGET_TITLE_MAX) })).toEqual([]);
+  });
+  it('Justification over SAP\'s Budget.Justification MaxLength=255 (previously the client allowed 1000, looser than SAP)', () => {
+    const over = 'x'.repeat(JUSTIFICATION_MAX + 1);
+    const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: over };
+    expect(validateDraft(d)).toEqual([`Business justification must be ${JUSTIFICATION_MAX} characters or fewer (currently ${over.length}).`]);
+    expect(validateDraft({ ...d, justification: 'x'.repeat(JUSTIFICATION_MAX) })).toEqual([]);
   });
   it('Classification/Department are required on Submit only once that domain actually has values configured (EDSK9B0EQW)', () => {
     const d = { ...newDraft('UN13'), title: 'T', amount: '1000', justification: 'z'.repeat(25) };

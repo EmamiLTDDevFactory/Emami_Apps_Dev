@@ -29,6 +29,11 @@ export interface AssetClassOption { key: string; text: string }
 
 /** Asset class code AssetClass param is MaxLength 8 on CreateCWIP (log #50): typed codes are cut to it. */
 export const ASSET_CLASS_MAX = 8;
+/** CreateCWIP.PaymentTerms is MaxLength=100, Remarks is MaxLength=255 (metadata.live.xml) - the
+ * client previously allowed 800/600, both looser than SAP, so an over-length value could fail CWIP
+ * creation at SAP with a raw Gateway error (same bug class as Budget.ItemTitle). */
+export const PAYMENT_TERMS_MAX = 100;
+export const CWIP_REMARKS_MAX = 255;
 
 /** Select-or-type: filter by code OR text (log #92/#54). */
 export function filterAssetClasses(opts: AssetClassOption[], query: string): AssetClassOption[] {
@@ -58,6 +63,8 @@ export function validateCwip(d: CwipDraft): { errors: string[]; fields: Partial<
   if (!d.costCenter.trim()) { errors.push('Cost center is required.'); fields.costCenter = 'Required'; }
   if (!d.timeframeWeeks || Number(d.timeframeWeeks) <= 0) { errors.push('Execution timeframe is required.'); fields.timeframeWeeks = 'Required'; }
   if (!d.paymentTerms || d.paymentTerms.trim().length < 15) { errors.push('Payment terms are required (at least 15 characters).'); fields.paymentTerms = 'At least 15 characters'; }
+  else if (d.paymentTerms.trim().length > PAYMENT_TERMS_MAX) { errors.push(`Payment terms must be ${PAYMENT_TERMS_MAX} characters or fewer (currently ${d.paymentTerms.trim().length}).`); fields.paymentTerms = `Max ${PAYMENT_TERMS_MAX} characters`; }
+  if (d.remarks.trim().length > CWIP_REMARKS_MAX) { errors.push(`Remarks must be ${CWIP_REMARKS_MAX} characters or fewer (currently ${d.remarks.trim().length}).`); fields.remarks = `Max ${CWIP_REMARKS_MAX} characters`; }
   return { errors, fields };
 }
 
