@@ -5,13 +5,13 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts';
-import { X } from 'lucide-react';
+import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { Button, Segmented, Spinner, cx } from '../ui';
 import { useChartTheme } from '../charts';
 import { ErrorBox, NO_RECORDS, errorText, td, th } from './shared';
 import { fetchBasePrcDet } from '@/lib/budgetMgmt/api';
 import type { BasePrcRow } from '@/lib/budgetMgmt/types';
-import { basePrcBreakup, basePrcInWindow, basePrcMonthly, basePrcPoints, showDate, stripZeros } from '@/lib/budgetMgmt/rules';
+import { basePrcBreakup, basePrcByPo, basePrcInWindow, basePrcMonthly, basePrcPoints, showDate, stripZeros } from '@/lib/budgetMgmt/rules';
 import { fmtNum } from '@/lib/format';
 import AiNarrateSlot from '../ai/AiNarrateSlot';
 import { rateOutlook } from '@/lib/ai/forecast';
@@ -44,6 +44,10 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to,
   const monthly = useMemo(() => (b ? basePrcMonthly(b) : []), [b]);
   const points = useMemo(() => (b ? basePrcPoints(b) : []), [b]);
   const [rateView, setRateView] = useState<'month' | 'line'>('month');
+  // PO details grouped by purchase order: one header row per PO (collapsed or open), its item lines beneath.
+  const poGroups = useMemo(() => (b ? basePrcByPo(b.lines) : []), [b]);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const toggle = (po: string) => setClosed((s) => { const n = new Set(s); if (n.has(po)) n.delete(po); else n.add(po); return n; });
   const outlook = useMemo(() => (b ? rateOutlook(b.byMonth) : null), [b]);
   const vendors = useMemo(() => (b ? b.byVendor.map((v) => ({ name: v.vendorName ? `${v.vendor} · ${v.vendorName}` : v.vendor, value: v.value, qty: v.qty, avg: v.avg ?? 0 })) : []), [b]);
   const tip = { contentStyle: { background: t.surface, border: `1px solid ${t.grid}`, borderRadius: 6, fontSize: 12, color: t.text } };
@@ -144,20 +148,36 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to,
               </section>
 
               <section aria-label="Purchase-order lines">
-                <p className="mb-1 text-xs font-semibold">Purchase-order lines behind the average</p>
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold">Purchase-order lines behind the average, grouped by PO ({poGroups.length} POs · {b.lines.length} lines)</p>
+                  <div className="flex gap-1.5"><Button size="sm" onClick={() => setClosed(new Set())}>Expand all</Button><Button size="sm" onClick={() => setClosed(new Set(poGroups.map((g) => g.po)))}>Collapse all</Button></div>
+                </div>
                 <div className="max-h-[40vh] overflow-auto rounded-xl border border-line">
                   <table className="w-full border-collapse">
-                    <thead className="sticky top-0 bg-sunken"><tr><th className={th}>{miro ? 'Invoice posting date' : 'GR posting date'}</th><th className={th}>PO</th><th className={th}>Item</th><th className={th}>Vendor</th><th className={th}>Plant</th><th className={cx(th, 'text-right')}>{miro ? 'Invoiced quantity' : 'GR quantity'}</th><th className={th}>UoM</th><th className={cx(th, 'text-right')}>{miro ? 'Invoice value' : 'GR value'} ({cur})</th><th className={cx(th, 'text-right')}>Rate</th><th className={cx(th, 'text-right')}>Qty share</th></tr></thead>
-                    <tbody>
-                      {b.lines.map((l) => (
-                        <tr key={l.Rowid} className="border-b border-line/60">
-                          <td className={td}>{showDate(l.Podate)}</td><td className={cx(td, 'num')}>{l.Ebeln}</td><td className={cx(td, 'num')}>{l.Ebelp}</td><td className={td}><span className="num">{l.Vendor}</span>{l.Vendname && <span className="ml-1.5 text-muted">{l.Vendname}</span>}</td><td className={td}>{l.Plant}</td>
-                          <td className={cx(td, 'num text-right')}>{fmtNum(l.Qtybase, 3)}</td><td className={td}>{l.Baseunit}</td>
-                          <td className={cx(td, 'num text-right', l.Valuelocal < 0 && 'text-bad')}>{fmtNum(l.Valuelocal, 2)}</td><td className={cx(td, 'num text-right')}>{l.rate === null ? '—' : fmtNum(l.rate, 3)}</td><td className={cx(td, 'num text-right')}>{fmtNum(l.qtyShare * 100, 2)}%</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot className="sticky bottom-0 bg-sunken font-semibold"><tr><td className={td} colSpan={5}>Total</td><td className={cx(td, 'num text-right')}>{fmtNum(b.totalQty, 3)}</td><td className={td}>{b.uom}</td><td className={cx(td, 'num text-right')}>{fmtNum(b.totalValue, 2)}</td><td className={cx(td, 'num text-right text-accent')}>{b.avg === null ? '—' : fmtNum(b.avg, 3)}</td><td className={cx(td, 'num text-right')}>100%</td></tr></tfoot>
+                    <thead className="sticky top-0 bg-sunken"><tr><th className={th}>PO / {miro ? 'Invoice posting date' : 'GR posting date'}</th><th className={th}>Item</th><th className={th}>Vendor</th><th className={th}>Plant</th><th className={cx(th, 'text-right')}>{miro ? 'Invoiced quantity' : 'GR quantity'}</th><th className={th}>UoM</th><th className={cx(th, 'text-right')}>{miro ? 'Invoice value' : 'GR value'} ({cur})</th><th className={cx(th, 'text-right')}>Rate</th><th className={cx(th, 'text-right')}>Qty share</th></tr></thead>
+                    {poGroups.map((g) => {
+                      const open = !closed.has(g.po);
+                      return (
+                        <tbody key={g.po}>
+                          <tr className="cursor-pointer border-b border-line bg-sunken/50 font-semibold hover:bg-sunken" onClick={() => toggle(g.po)}>
+                            <td className={td}><button type="button" className="flex items-center gap-1" aria-expanded={open} aria-label={`PO ${g.po}, ${g.lines.length} lines`} onClick={(ev) => { ev.stopPropagation(); toggle(g.po); }}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<span className="num">PO {g.po}</span></button></td>
+                            <td className={cx(td, 'font-normal text-muted')}>{g.lines.length} item{g.lines.length === 1 ? '' : 's'}</td>
+                            <td className={td}><span className="num">{g.vendor}</span>{g.vendorName && <span className="ml-1.5 font-normal text-muted">{g.vendorName}</span>}</td>
+                            <td className={td}>{g.plants.join(', ')}</td>
+                            <td className={cx(td, 'num text-right')}>{fmtNum(g.qty, 3)}</td><td className={td}>{g.uom}</td>
+                            <td className={cx(td, 'num text-right', g.value < 0 && 'text-bad')}>{fmtNum(g.value, 2)}</td><td className={cx(td, 'num text-right')}>{g.rate === null ? '—' : fmtNum(g.rate, 3)}</td><td className={cx(td, 'num text-right')}>{fmtNum(g.qtyShare * 100, 2)}%</td>
+                          </tr>
+                          {open && g.lines.map((l) => (
+                            <tr key={l.Rowid} className="border-b border-line/60">
+                              <td className={cx(td, 'pl-7')}>{showDate(l.Podate)}</td><td className={cx(td, 'num')}>{l.Ebelp}</td><td className={td}><span className="num">{l.Vendor}</span>{l.Vendname && <span className="ml-1.5 text-muted">{l.Vendname}</span>}</td><td className={td}>{l.Plant}</td>
+                              <td className={cx(td, 'num text-right')}>{fmtNum(l.Qtybase, 3)}</td><td className={td}>{l.Baseunit}</td>
+                              <td className={cx(td, 'num text-right', l.Valuelocal < 0 && 'text-bad')}>{fmtNum(l.Valuelocal, 2)}</td><td className={cx(td, 'num text-right')}>{l.rate === null ? '—' : fmtNum(l.rate, 3)}</td><td className={cx(td, 'num text-right')}>{fmtNum(l.qtyShare * 100, 2)}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      );
+                    })}
+                    <tfoot className="sticky bottom-0 bg-sunken font-semibold"><tr><td className={td} colSpan={4}>Total</td><td className={cx(td, 'num text-right')}>{fmtNum(b.totalQty, 3)}</td><td className={td}>{b.uom}</td><td className={cx(td, 'num text-right')}>{fmtNum(b.totalValue, 2)}</td><td className={cx(td, 'num text-right text-accent')}>{b.avg === null ? '—' : fmtNum(b.avg, 3)}</td><td className={cx(td, 'num text-right')}>100%</td></tr></tfoot>
                   </table>
                 </div>
               </section>

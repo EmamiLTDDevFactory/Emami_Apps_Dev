@@ -356,6 +356,26 @@ export function basePrcBreakup(rows: BasePrcRow[]): BasePrcBreakup {
 }
 
 
+/** The PO lines of the breakup grouped by purchase order (07.12.2026): one group per PO with its quantity, value and weighted rate, the lines inside it
+ *  (dates newest first, then item). Groups are ordered by their latest posting date, newest first. */
+export interface BasePrcPoGroup { po: string; vendor: string; vendorName: string; plants: string[]; lastDate: string; qty: number; value: number; rate: number | null; qtyShare: number; uom: string; lines: BasePrcBreakup['lines'] }
+export function basePrcByPo(lines: BasePrcBreakup['lines']): BasePrcPoGroup[] {
+  const m = new Map<string, BasePrcBreakup['lines']>();
+  for (const l of lines) { const k = l.Ebeln || '—'; const a = m.get(k); if (a) a.push(l); else m.set(k, [l]); }
+  const total = lines.reduce((a, l) => a.plus(String(l.Qtybase)), new Decimal(0));
+  return Array.from(m, ([po, ls]) => {
+    const q = ls.reduce((a, l) => a.plus(String(l.Qtybase)), new Decimal(0));
+    const v = ls.reduce((a, l) => a.plus(String(l.Valuelocal)), new Decimal(0));
+    const sorted = [...ls].sort((a, b) => b.Podate.localeCompare(a.Podate) || a.Ebelp.localeCompare(b.Ebelp));
+    return {
+      po, vendor: ls[0].Vendor, vendorName: ls.find((l) => l.Vendname)?.Vendname ?? '', plants: Array.from(new Set(ls.map((l) => l.Plant).filter(Boolean))),
+      lastDate: sorted[0].Podate, qty: q.toNumber(), value: v.toNumber(), rate: q.isZero() ? null : v.div(q).toNumber(), qtyShare: total.isZero() ? 0 : q.div(total).toNumber(),
+      uom: ls.find((l) => l.Baseunit)?.Baseunit ?? '', lines: sorted,
+    };
+  }).sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.po.localeCompare(b.po));
+}
+
+
 /** Freight of a material in a country over the history window: the condition types (each total amount ÷ total quantity = rate per unit) and the freight total per unit,
  *  which is the sum of the per-unit rates of ALL condition types (SAP also sends it as the 'TOTA' row; the app's own sum is the check). Landed rate = final basic rate + freight total. */
 export interface FrtBreakup { lines: (FrtDtlRow & { share: number })[]; total: number; sapTotal: number | null; agrees: boolean; currency: string; landed: number | null }
