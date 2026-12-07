@@ -22,6 +22,7 @@ define view ZI_SHP_ITM
     left outer join ZI_SHP_ITMVOL as iv on iv.shipment = i.shipment and iv.delivery = i.delivery and iv.item = i.item
     left outer join ZI_SHP_SHPVOL as sv on sv.shipment = i.shipment
     left outer join zbus_grp    as bg on bg.zbusiness = m.zbusiness
+    left outer join lfa1        as lv on lv.lifnr = v.tdlnr
 {
   key i.shipment                                                         as shipment,
   key i.delivery                                                         as delivery,
@@ -50,6 +51,9 @@ define view ZI_SHP_ITM
       wf.ort01                                                           as from_city,
       wt.ort01                                                           as to_city,
       /* (07.12.2026) business line (MARA-ZBUSINESS, text ZBUS_GRP), on-time cartons (actual transit <= standard) and the load: fill % = vol_fill / truck_vol */
+      /* (07.12.2026) transporter of the shipment (VTTK-TDLNR) and its name (LFA1-NAME1) */
+      v.tdlnr                                                            as vendor,
+      lv.name1                                                           as vendor_text,
       m.zbusiness                                                        as business,
       bg.zdesc                                                           as business_text,
       case when iv.act_days >= 0 and iv.std_days > 0 and iv.act_days <= iv.std_days then i.cartons else cast( 0 as abap.dec( 17, 3 ) ) end as ontime_ctn,

@@ -45,3 +45,5 @@ MFG2MG = from UN.. / 3P.. to a mother godown; MFG2MFG; DEP2DEP = depot (ZMGD_DEP
 - `ZC_SHP_LNCRS` / `ZC_SHP_BRK` carry business (`Business` filter works in LaneCrsSet and LaneShpSet); `ZC_SHP_LNCRS` also ontime and weight sums.
 - OData: new entity set `LaneTruckSet` (structure ZSHP_DSHT_S_ROW); LaneCrs adds Business, BusinessText, OntimeCtn, OntimeBase, WtKg; LaneShp adds Business, BusinessText.
 - Old CDS restrictions met: no arithmetic or `$session` in conditions, no case as an arithmetic operand, decimal results under 37 digits.
+
+Vendor wise (07.12.2026): `ZI_SHP_ITM` adds `vendor` (VTTK-TDLNR, transporter) and `vendor_text` (LFA1-NAME1); `ZC_SHP_VND` (month x lane x business x vendor) feeds the new entity set `LaneVendorSet` (structure ZSHP_VNDS_S_ROW). Gotcha met: the DPC class only activated once the class AND its changed method were both listed in the activation request, and `get_entityset` has a guard list of the sets it answers (add every new set there).

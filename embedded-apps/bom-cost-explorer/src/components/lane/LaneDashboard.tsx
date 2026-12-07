@@ -6,8 +6,8 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, cx } from '../ui';
-import { ALL_LANES, fetchLaneTruck, monthsBetween, routeRows, type LaneCrs, type LaneSel, type TruckRow } from '@/lib/lane/lane';
-import { byBusiness, byCrs, byLaneType, byMonth, byTruck, costliestRoutes, kpis, type GroupRow, type KmOf } from '@/lib/lane/dashboard';
+import { ALL_LANES, fetchLaneTruck, fetchLaneVendor, monthsBetween, routeRows, type LaneCrs, type LaneSel, type TruckRow, type VendorRow } from '@/lib/lane/lane';
+import { byBusiness, byCrs, byLaneType, byMonth, byTruck, byVendor, costliestRoutes, kpis, topShare, type GroupRow, type KmOf } from '@/lib/lane/dashboard';
 import { kmOf, useDistances } from '@/lib/lane/useDistances';
 import { dieselAverage, dieselRowsOf, fetchDieselMonthly } from '@/lib/freight/misReport';
 
@@ -129,6 +129,16 @@ export default function LaneDashboard({ rows, run }: { rows: LaneCrs[]; run: Das
     return () => ac.abort();
   }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // vendor (transporter) wise
+  const [vnd, setVnd] = useState<{ rows: VendorRow[]; busy: boolean; error: string }>({ rows: [], busy: true, error: '' });
+  const [vAll, setVAll] = useState(false);
+  useEffect(() => {
+    const ac = new AbortController();
+    setVnd({ rows: [], busy: true, error: '' });
+    fetchLaneVendor(run.from, run.to, run.lanes, ac.signal, run.business).then((r) => { if (!ac.signal.aborted) setVnd({ rows: r, busy: false, error: '' }); }, (e) => { if (!ac.signal.aborted) setVnd({ rows: [], busy: false, error: e instanceof Error ? e.message : String(e) }); });
+    return () => ac.abort();
+  }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // road km of the routes
   const cityPairs = useMemo(() => ALL_LANES.flatMap((l) => routeRows(rows, l.id)).concat(routeRows(rows, 'OTHER' as never)).map((r) => ({ from: r.fromCity, to: r.toCity })), [rows]);
   const { dist, busy: distBusy } = useDistances(cityPairs);
@@ -165,6 +175,7 @@ export default function LaneDashboard({ rows, run }: { rows: LaneCrs[]; run: Das
   const crs = useMemo(() => byCrs(rows, km).slice(0, 8), [rows, km]);
   const trucks = useMemo(() => byTruck(trk.rows).slice(0, 8), [trk.rows]);
   const top = useMemo(() => costliestRoutes(rows, km, 10, 5), [rows, km]);
+  const vendors = useMemo(() => byVendor(vnd.rows), [vnd.rows]);
   const dv = diesel.size ? [...diesel.values()].filter((v): v is number => v !== null) : [];
   const dieselAvg = dv.length ? dv.reduce((a, b) => a + b, 0) / dv.length : null;
 
@@ -244,6 +255,41 @@ export default function LaneDashboard({ rows, run }: { rows: LaneCrs[]; run: Das
           {dieselErr && <p className="mt-1 text-xs text-warn">Diesel prices: {dieselErr}</p>}
         </Panel>
       </div>
+
+      <Panel title="Vendor wise analysis" sub="Transporter of the shipment (VTTK): freight, share, cost, transit, on-time and fill">
+        {vnd.busy ? <p className="py-4 text-sm text-muted">Reading the transporter data…</p> : vnd.error ? <p role="alert" className="py-4 text-sm text-bad">{vnd.error}</p> : !vendors.length ? <p className="py-4 text-sm text-muted">No transporter data.</p> : (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <span className="rounded-full px-3 py-1 font-bold text-white" style={{ background: '#4F46E5' }}>{inr(vendors.length)} transporters</span>
+              <span className="rounded-full px-3 py-1 font-bold text-white" style={{ background: '#EC4899' }}>Top 5 hold {pc(topShare(vendors, 5))} of the freight</span>
+              <span className="rounded-full px-3 py-1 font-bold text-white" style={{ background: '#14B8A6' }}>Top 10 hold {pc(topShare(vendors, 10))}</span>
+            </div>
+            <HBars rows={vendors.slice(0, 8).map((v) => ({ key: v.vendor, label: v.name, freight: v.freight, cartons: v.cartons, rate: v.ratePerCarton, share: v.share, perKm: null, actDays: v.actDays, stdDays: null, onTime: v.onTime }))} valueOf={(r) => r.freight} text={(r) => `${crore(r.freight)} · ${pc(r.share)}`} />
+            <div className="max-h-[420px] overflow-auto">
+              <table className="w-full border-collapse text-xs">
+                <thead><tr className="sticky top-0 bg-panel text-left text-[10px] uppercase tracking-wide text-muted"><th className="px-2 py-1.5">Transporter</th><th className="px-2 py-1.5 text-right">Trips</th><th className="px-2 py-1.5 text-right">Cartons</th><th className="px-2 py-1.5 text-right">Freight (₹)</th><th className="px-2 py-1.5 text-right">Share</th><th className="px-2 py-1.5 text-right">₹ / carton</th><th className="px-2 py-1.5 text-right">₹ / tonne</th><th className="px-2 py-1.5 text-right">Transit (d)</th><th className="px-2 py-1.5 text-right">On-time</th><th className="px-2 py-1.5 text-right">Fill</th></tr></thead>
+                <tbody>
+                  {vendors.slice(0, vAll ? 300 : 15).map((v) => (
+                    <tr key={v.vendor} className="border-t border-line/60">
+                      <td className="px-2 py-2"><span className="font-semibold">{v.name}</span> <span className="font-mono text-muted">{v.vendor}</span></td>
+                      <td className="px-2 py-2 text-right tabular-nums">{inr(v.trips)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{inr(v.cartons)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{inr(v.freight)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{pc(v.share)}</td>
+                      <td className="px-2 py-2 text-right font-bold tabular-nums">{d2(v.ratePerCarton)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{v.costPerTonne === null ? '—' : inr(v.costPerTonne)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{d1(v.actDays)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{pc(v.onTime)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{pc(v.fill)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {vendors.length > 15 && <button type="button" className="self-start text-xs text-accent underline" onClick={() => setVAll((x) => !x)}>{vAll ? 'Show the top 15' : `Show all ${Math.min(vendors.length, 300)}`}</button>}
+          </div>
+        )}
+      </Panel>
 
       <Panel title="Top 10 costliest routes" sub="Highest freight per carton, routes with at least 5 shipments">
         <div className="overflow-x-auto">

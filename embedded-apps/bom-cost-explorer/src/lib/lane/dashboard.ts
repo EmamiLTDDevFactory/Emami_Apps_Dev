@@ -7,7 +7,7 @@
  *  - on-time %                 = cartons whose actual transit <= standard transit / cartons that have both
  *  - truck fill %              = loaded volume / truck capacity volume (carton volume MARM-KAR, truck ZMM_TRUCK_DIMEN)
  */
-import { businessLabel, routeKey, traztdDays, type LaneCrs, type TruckRow } from './lane';
+import { businessLabel, routeKey, traztdDays, type LaneCrs, type TruckRow, type VendorRow } from './lane';
 
 export type KmOf = (from: string, to: string) => number | null;
 
@@ -88,3 +88,17 @@ export function costliestRoutes(rows: LaneCrs[], km: KmOf, top = 10, minShipment
     return { route: f.route, text: g.find((r) => r.routeText)?.routeText ?? '', from: f.from, to: f.to, fromCity: g.find((r) => r.fromCity)?.fromCity ?? '', toCity: g.find((r) => r.toCity)?.toCity ?? '', shipments: x.shipments, cartons: x.cartons, freight: x.freight, rate: x.ratePerCarton, km: kmv, perKm: x.perKm, actDays: x.actDays, stdDays: x.stdDays };
   }).filter((r) => r.shipments >= minShipments && r.rate !== null).sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0)).slice(0, top);
 }
+
+export interface VendorGroup { vendor: string; name: string; trips: number; cartons: number; freight: number; share: number; ratePerCarton: number | null; costPerTonne: number | null; actDays: number | null; onTime: number | null; fill: number | null }
+/** vendor (transporter) wise: freight and its share, cost per carton / tonne, transit, on-time and fill; biggest freight first */
+export function byVendor(rows: VendorRow[]): VendorGroup[] {
+  const m = new Map<string, VendorRow[]>();
+  for (const r of rows) { const k = r.vendor || '(none)'; (m.get(k) ?? m.set(k, []).get(k)!).push(r); }
+  const total = rows.reduce((a, r) => a + r.freight, 0);
+  return [...m.entries()].map(([vendor, g]) => {
+    const s = g.reduce((a, r) => ({ trips: a.trips + r.trips, c: a.c + r.cartons, f: a.f + r.freight, ac: a.ac + r.actCtn, ab: a.ab + r.actBase, oc: a.oc + r.ontimeCtn, ob: a.ob + r.ontimeBase, w: a.w + r.wtKg, vf: a.vf + r.volFill, tv: a.tv + r.truckVol }), { trips: 0, c: 0, f: 0, ac: 0, ab: 0, oc: 0, ob: 0, w: 0, vf: 0, tv: 0 });
+    return { vendor, name: g.find((r) => r.vendorText)?.vendorText || vendor, trips: s.trips, cartons: s.c, freight: s.f, share: total > 0 ? s.f / total : 0, ratePerCarton: safe(s.f, s.c), costPerTonne: s.w > 0 && s.f > 0 ? s.f / (s.w / 1000) : null, actDays: safe(s.ac, s.ab), onTime: safe(s.oc, s.ob), fill: safe(s.vf, s.tv) };
+  }).sort((a, b) => b.freight - a.freight || b.cartons - a.cartons);
+}
+/** share of the freight held by the n biggest vendors */
+export const topShare = (g: VendorGroup[], n: number): number => g.slice(0, n).reduce((a, v) => a + v.share, 0);

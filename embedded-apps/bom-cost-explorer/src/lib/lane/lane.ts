@@ -295,3 +295,15 @@ export async function fetchLaneTruck(fromMonth: string, toMonth: string, lanes: 
   const r = await readSet<RawTrk>(LANE_TRUCK_SET, TRK_FIELDS, new Set(), laneCrsFilter(fromMonth, toMonth, lanes, business), signal);
   return r.rows.map((x) => ({ month: t(x.ShipMonth), lane: t(x.LaneType), business: t(x.Business), truck: t(x.TruckType), trips: num(x.Shipments), cartons: num(x.Cartons), freight: num(x.Freight), actCtn: num(x.ActDaysCtn), actBase: num(x.ActDaysBase), ontimeCtn: num(x.OntimeCtn), ontimeBase: num(x.OntimeBase), wtKg: num(x.WtKg), volFill: num(x.VolFill), truckVol: num(x.TruckVol) }));
 }
+
+/* ------------------------------------------------ dashboard: vendor (transporter) wise ------------------------------------------------ */
+export const LANE_VENDOR_SET = 'LaneVendorSet';
+const VND_FIELDS = { ...TRK_FIELDS, Vendor: ['Vendor', 's'], VendorText: ['VendorText', 's'] } as const satisfies FieldMap;
+interface RawVnd extends RawTrk { Vendor: string; VendorText: string }
+/** one SAP row: a month of one lane and business line for one transporter (VTTK-TDLNR, name LFA1-NAME1) */
+export interface VendorRow { month: string; lane: string; business: string; vendor: string; vendorText: string; trips: number; cartons: number; freight: number; actCtn: number; actBase: number; ontimeCtn: number; ontimeBase: number; wtKg: number; volFill: number; truckVol: number }
+
+export async function fetchLaneVendor(fromMonth: string, toMonth: string, lanes: readonly LaneSel[] = ALL_LANE_IDS, signal?: AbortSignal, business: readonly string[] = []): Promise<VendorRow[]> {
+  const r = await readSet<RawVnd>(LANE_VENDOR_SET, VND_FIELDS, new Set(), laneCrsFilter(fromMonth, toMonth, lanes, business), signal);
+  return r.rows.map((x) => ({ month: t(x.ShipMonth), lane: t(x.LaneType), business: t(x.Business), vendor: noZeros(t(x.Vendor)), vendorText: t(x.VendorText), trips: num(x.Shipments), cartons: num(x.Cartons), freight: num(x.Freight), actCtn: num(x.ActDaysCtn), actBase: num(x.ActDaysBase), ontimeCtn: num(x.OntimeCtn), ontimeBase: num(x.OntimeBase), wtKg: num(x.WtKg), volFill: num(x.VolFill), truckVol: num(x.TruckVol) }));
+}

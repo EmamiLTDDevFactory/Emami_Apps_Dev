@@ -135,3 +135,15 @@ describe('dashboard KPIs', () => {
     expect(costliestRoutes([a, b], () => null).map((x) => x.route)).toEqual(['R1']);
   });
 });
+
+describe('vendor wise', () => {
+  const v = (vendor: string, freight: number, cartons: number, o: Partial<import('@/lib/lane/lane').VendorRow> = {}): import('@/lib/lane/lane').VendorRow => ({ month: '202604', lane: 'MG2DEP', business: '02', vendor, vendorText: `V ${vendor}`, trips: 2, cartons, freight, actCtn: cartons * 3, actBase: cartons, ontimeCtn: cartons / 2, ontimeBase: cartons, wtKg: cartons * 10, volFill: 5, truckVol: 10, ...o });
+  it('sums a vendor over months and lanes, shares and ranks by freight', async () => {
+    const { byVendor, topShare } = await import('@/lib/lane/dashboard');
+    const g = byVendor([v('A', 100, 10), v('A', 300, 30, { month: '202605' }), v('B', 600, 50)]);
+    expect(g.map((x) => x.vendor)).toEqual(['B', 'A']);
+    expect(g[1].freight).toBe(400); expect(g[1].share).toBeCloseTo(0.4); expect(g[1].ratePerCarton).toBeCloseTo(10);
+    expect(g[1].actDays).toBeCloseTo(3); expect(g[1].onTime).toBeCloseTo(0.5); expect(g[1].fill).toBeCloseTo(0.5); expect(g[1].costPerTonne).toBeCloseTo(400 / 0.4);
+    expect(topShare(g, 1)).toBeCloseTo(0.6);
+  });
+});
