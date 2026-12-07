@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { CheckSquare, ChevronLeft, ChevronRight, Eye, EyeOff, GitBranch, Link2, ListTodo, Merge, MoreHorizontal, Plus, Printer, RotateCcw, ShieldAlert, Smile, Square, Trash2, Users, Wand2, X } from 'lucide-react';
-import { addTodo, bulkTickets, deleteTodo, linkTickets, mergeTickets, reportPresence, runScenario, updateTodo, watchTicket } from '@/lib/api';
+import { addChildren, addTodo, bulkTickets, deleteTodo, linkTickets, mergeTickets, reportPresence, runScenario, updateTodo, watchTicket } from '@/lib/api';
 import { refOf } from '@/lib/workspaces';
 import { useSamadhan } from '@/lib/context';
 import { fmtDateTime, relative } from '@/lib/format';
@@ -28,7 +28,7 @@ export function TicketToolbar({ data, reload }: { data: TicketDetail; reload: Re
   const scenarios = m0.scenarios.filter((s) => s.workspaceId == null || s.workspaceId === t.workspaceId);
   const { meta, openTicket, listIds, newTicket, go } = useSamadhan();
   const [menu, setMenu] = useState<'scenarios' | 'more' | null>(null);
-  const [dialog, setDialog] = useState<'merge' | 'link' | null>(null);
+  const [dialog, setDialog] = useState<'merge' | 'link' | 'children' | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null);
   const i = listIds.indexOf(t.id);
@@ -72,6 +72,9 @@ export function TicketToolbar({ data, reload }: { data: TicketDetail; reload: Re
           {data.watching ? <EyeOff size={13} /> : <Eye size={13} />} {data.watching ? 'Unwatch' : 'Watch'}
         </Button>
         {data.watchers.length > 0 && <span className="text-2xs text-muted" title={data.watchers.map((w) => w.name).join(', ')}><Users size={12} className="mr-0.5 inline" />{data.watchers.length} watching</span>}
+        {/* 2026-12-06: Add child is visible on the toolbar (also kept under More); a child ticket cannot have children. */}
+        {!t.parentId && !t.deletedAt && <Button size="sm" disabled={busy} onClick={child} title="Raise a new child ticket under this one (e.g. one more report of the same outage)" data-testid="add-child"><GitBranch size={13} /> Add child</Button>}
+        {!t.parentId && !t.deletedAt && <Button size="sm" disabled={busy} onClick={() => setDialog('children')} title="Put tickets that already exist under this one (the same issue reported by several people)" data-testid="adopt-children"><Plus size={13} /> Existing as children</Button>}
         <div className="relative">
           <Button size="sm" disabled={busy || !scenarios.length} onClick={() => setMenu(menu === 'scenarios' ? null : 'scenarios')} title={scenarios.length ? 'Run a set of actions in one click' : 'No scenarios yet (Admin > Scenarios)'}><Wand2 size={13} /> Scenarios</Button>
           {menu === 'scenarios' && (
@@ -91,6 +94,7 @@ export function TicketToolbar({ data, reload }: { data: TicketDetail; reload: Re
               <button type="button" className={item} disabled={Boolean(t.mergedIntoId)} onClick={() => { setMenu(null); setDialog('merge'); }}><Merge size={13} /> Merge tickets into this one</button>
               <button type="button" className={item} onClick={() => { setMenu(null); setDialog('link'); }}><Link2 size={13} /> Link tickets</button>
               <button type="button" className={item} disabled={Boolean(t.parentId)} onClick={child} title={t.parentId ? 'A child ticket cannot have children' : ''}><GitBranch size={13} /> Add child ticket</button>
+              <button type="button" className={item} disabled={Boolean(t.parentId)} onClick={() => { setMenu(null); setDialog('children'); }}><Plus size={13} /> Add existing tickets as children</button>
               <button type="button" className={item} onClick={() => { setMenu(null); window.print(); }}><Printer size={13} /> Print</button>
               <div className="my-1 border-t border-line" />
               {t.spam
@@ -114,6 +118,11 @@ export function TicketToolbar({ data, reload }: { data: TicketDetail; reload: Re
         open={dialog === 'merge'} onClose={() => setDialog(null)} title={`Merge into #${t.id}`}
         hint="The tickets you list are closed, and their conversations, calls, time logs and watchers move here. Later email replies to them land on this ticket."
         action="Merge" onSubmit={(ids) => act(() => mergeTickets(t.id, ids), `Merged ${ids.map((x) => `#${x}`).join(', ')} into this ticket.`)}
+      />
+      <NumbersDialog
+        open={dialog === 'children'} onClose={() => setDialog(null)} title={`Children of #${t.id}`}
+        hint="For an outage reported by many people: the tickets you list become children of this one. Resolving this ticket resolves them with the same resolution, and one reply here can reach every requester."
+        action="Add as children" onSubmit={(ids) => act(async () => { const r = await addChildren(t.id, ids); if (r.skipped.length && !r.added.length) throw new Error(r.skipped.map((x) => `#${x.id}: ${x.why}`).join(' · ')); }, 'Added as children.')}
       />
       <NumbersDialog
         open={dialog === 'link'} onClose={() => setDialog(null)} title={`Link to #${t.id}`}
@@ -219,7 +228,7 @@ export function RelatedTickets({ data, reload }: { data: TicketDetail; reload: R
   };
   const open = data.children.filter((c) => !c.isResolved).length;
   return (
-    <Card title="Related tickets" sub={data.children.length ? `${data.children.length} child ticket${data.children.length > 1 ? 's' : ''}${open ? `, ${open} open - resolve them before this one` : ''}` : undefined}>
+    <Card title="Related tickets" sub={data.children.length ? `${data.children.length} child ticket${data.children.length > 1 ? 's' : ''}${open ? (data.childResolution === 'block' ? `, ${open} open - resolve them before this one` : `, ${open} open - resolving this ticket resolves them too`) : ''}` : undefined}>
       <ul className="divide-y divide-line">
         {data.parent && <RelatedRow r={data.parent} rel="parent" />}
         {data.children.map((c) => <RelatedRow key={`c${c.id}`} r={c} rel="child" />)}

@@ -14,7 +14,8 @@ import DocActions from '@/components/documents/DocActions';
 import Combo from './Combo';
 import { useBudgetOptions } from './useOptions';
 import {
-  HURDLE_RATE, DEFAULT_JUSTIF_MIN_CHARS, buildBudgetPayload, buildTemplateSheets, draftFromParsed, effectiveAmount, emptyCashFlows, itemsTotal,
+  HURDLE_RATE, DEFAULT_JUSTIF_MIN_CHARS, ITEM_TITLE_MAX, ITEM_REMARKS_MAX, BUDGET_TITLE_MAX, JUSTIFICATION_MAX,
+  buildBudgetPayload, buildTemplateSheets, draftFromParsed, effectiveAmount, emptyCashFlows, itemsTotal,
   newDraft, parseBudgetSheet, validateDraft, type BudgetDraft, type DraftItem, type MetricValues, type ParsedBudget,
 } from './logic';
 
@@ -266,6 +267,12 @@ function Inner() {
       for (const p of budgets) {
         const d = draftFromParsed(p);
         if (!d.title || !(effectiveAmount(d) > 0)) { out.push({ title: p.title || '(untitled)', ok: false, warnings: [], error: `Budget "${p.title || '(untitled)'}" has no title or no line items with an amount and was skipped.` }); continue; }
+        if (d.title.trim().length > BUDGET_TITLE_MAX) { out.push({ title: p.title, ok: false, warnings: p.warnings, error: `Budget Title exceeds ${BUDGET_TITLE_MAX} characters (${d.title.trim().length}).` }); continue; }
+        if (d.justification.trim().length > JUSTIFICATION_MAX) { out.push({ title: p.title, ok: false, warnings: p.warnings, error: `Justification exceeds ${JUSTIFICATION_MAX} characters (${d.justification.trim().length}).` }); continue; }
+        const longItem = d.items.find((it) => it.title.trim().length > ITEM_TITLE_MAX);
+        if (longItem) { out.push({ title: p.title, ok: false, warnings: p.warnings, error: `Item Description exceeds ${ITEM_TITLE_MAX} characters (${longItem.title.trim().length}): "${longItem.title}"` }); continue; }
+        const longRemark = d.items.find((it) => it.remarks.trim().length > ITEM_REMARKS_MAX);
+        if (longRemark) { out.push({ title: p.title, ok: false, warnings: p.warnings, error: `Item Remarks exceeds ${ITEM_REMARKS_MAX} characters (${longRemark.remarks.trim().length}): "${longRemark.remarks}"` }); continue; }
         try {
           const r = await create<{ Budgetid?: string }>('BudgetSet', payload(d));
           const id = r.Budgetid || '';
@@ -304,7 +311,7 @@ function Inner() {
       )}
 
       <div className="space-y-4">
-        <Card title="Fill from Excel" hint="Download the template, fill it in Excel (one row per line item - repeat for multiple line items under the same budget, or just one row for a single line item, repeat the whole block again for another budget with a different Budget Title), then upload it. Every budget found in the file is created and submitted for approval automatically - no form filling, Save Draft, or Submit click needed.">
+        <Card title="Fill from Excel" hint={`Download the template, fill it in Excel (one row per line item - repeat for multiple line items under the same budget, or just one row for a single line item, repeat the whole block again for another budget with a different Budget Title), then upload it. Every budget found in the file is created and submitted for approval automatically - no form filling, Save Draft, or Submit click needed. Item Description is limited to ${ITEM_TITLE_MAX} characters.`}>
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => { void downloadTemplate(); }} disabled={optsLoading}>Download Template</Button>
             <Button variant="secondary" disabled={busy || optsLoading} onClick={() => fileRef.current?.click()}>Upload Filled Template</Button>
@@ -315,8 +322,8 @@ function Inner() {
 
         <Card title="Budget Details">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Budget Title *" error={showErr && !draft.title.trim() ? 'Required' : undefined}>
-              <Input value={draft.title} onChange={(e) => set('title', e.target.value)} placeholder="e.g. Manufacturing Capacity Expansion" maxLength={120} />
+            <Field label="Budget Title *" error={showErr && !draft.title.trim() ? 'Required' : undefined} hint={`${draft.title.length}/${BUDGET_TITLE_MAX}`}>
+              <Input value={draft.title} onChange={(e) => set('title', e.target.value)} placeholder="e.g. Manufacturing Capacity Expansion" maxLength={BUDGET_TITLE_MAX} />
             </Field>
             <Field label="Plant / Unit *" error={showErr && !draft.plant ? 'Required' : undefined}>
               <Combo options={plants} value={draft.plant} onChange={(k) => set('plant', k)} placeholder="Search by plant code or name" invalid={showErr && !draft.plant} />
@@ -361,9 +368,11 @@ function Inner() {
           <div className="space-y-2">
             {draft.items.map((it, i) => (
               <div key={it.id} className="grid items-end gap-2 sm:grid-cols-[2fr_1fr_2fr_auto]">
-                <Field label={i === 0 ? 'Item Title' : <span className="sm:sr-only">Item Title</span>}><Input value={it.title} onChange={(e) => setItem(it.id, { title: e.target.value })} placeholder="Item title" /></Field>
-                <Field label={i === 0 ? 'Amount (₹)' : <span className="sm:sr-only">Amount</span>}><Input type="number" inputMode="decimal" min={0} step="any" className="text-right" value={it.amount} onChange={(e) => setItem(it.id, { amount: e.target.value })} placeholder="Amount" /></Field>
-                <Field label={i === 0 ? 'Remarks' : <span className="sm:sr-only">Remarks</span>}><Input value={it.remarks} onChange={(e) => setItem(it.id, { remarks: e.target.value })} placeholder="Remarks" /></Field>
+                <Field label={i === 0 ? 'Item Title' : <span className="sm:sr-only">Item Title</span>} hint={`${it.title.length}/${ITEM_TITLE_MAX}`}>
+                  <Input value={it.title} onChange={(e) => setItem(it.id, { title: e.target.value })} placeholder="Item title" maxLength={ITEM_TITLE_MAX} />
+                </Field>
+                <Field label={i === 0 ? 'Amount (₹)' : <span className="sm:sr-only">Amount</span>} hint={<>&nbsp;</>}><Input type="number" inputMode="decimal" min={0} step="any" className="text-right" value={it.amount} onChange={(e) => setItem(it.id, { amount: e.target.value })} placeholder="Amount" /></Field>
+                <Field label={i === 0 ? 'Remarks' : <span className="sm:sr-only">Remarks</span>} hint={`${it.remarks.length}/${ITEM_REMARKS_MAX}`}><Input value={it.remarks} onChange={(e) => setItem(it.id, { remarks: e.target.value })} placeholder="Remarks" maxLength={ITEM_REMARKS_MAX} /></Field>
                 <Button variant="danger" aria-label={`Delete item ${i + 1}`} title="Delete" onClick={() => removeItem(it.id)}>{'✕'}</Button>
               </div>
             ))}
@@ -377,8 +386,8 @@ function Inner() {
         <Card title="Justification & Benefits">
           <div className="space-y-4">
             <Field label="Business Justification *" error={showErr && justLen < justifMin ? `At least ${justifMin} characters (${justLen} so far)` : undefined}
-              hint={`${draft.justification.length}/1000`}>
-              <TextArea rows={4} maxLength={1000} value={draft.justification} onChange={(e) => set('justification', e.target.value)}
+              hint={`${draft.justification.length}/${JUSTIFICATION_MAX}`}>
+              <TextArea rows={4} maxLength={JUSTIFICATION_MAX} value={draft.justification} onChange={(e) => set('justification', e.target.value)}
                 placeholder="Why is this investment needed? Reference capacity, compliance, obsolescence or cost data." />
             </Field>
             <Field label="Expected Benefit" hint={`${draft.expectedBenefit.length}/600`}>

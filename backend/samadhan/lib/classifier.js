@@ -61,7 +61,7 @@ async function build() {
          WHERE t."deletedAt" IS NULL AND NOT t.spam AND NOT t.confidential AND t.category IS NOT NULL AND t.category <> ''
            AND COALESCE(t."classificationSource", 'manual') NOT IN ('default', 'ai')
            -- a suggestion counts once a person kept it to the end (resolved without changing it)
-           AND NOT (COALESCE(t."categorySource", 'manual') = 'suggested' AND t."resolvedAt" IS NULL)
+           AND NOT (COALESCE(t."categorySource", 'manual') IN ('suggested', 'ai') AND t."resolvedAt" IS NULL)
          ORDER BY t.id DESC LIMIT ${CORPUS_MAX}`,
     ).catch(async (err) => {
         // Before migration 7.16 there is no "categorySource": same query without that condition.

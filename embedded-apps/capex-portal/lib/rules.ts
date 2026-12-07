@@ -225,6 +225,13 @@ export const DEFAULT_THREE_QUOTE_LIMIT = 1000000;
 export const DEFAULT_NONL1_MIN_CHARS = 25;
 export const DEFAULT_SPECS_MIN_CHARS = 15;
 export const DEFAULT_JUSTIF_MIN_CHARS = 20;
+/** CPE.Specs / CPE.Terms / CPE.Nonl1Justif / CPE.TechRemark are all MaxLength=255 in metadata.live.xml
+ * - enforced here too so an over-length value doesn't fail CPE create/evaluate at SAP with a raw
+ * Gateway error (same bug class as Budget.ItemTitle, see components/budget/logic.ts). */
+export const CPE_SPECS_MAX = 255;
+export const CPE_TERMS_MAX = 255;
+export const CPE_NONL1_MAX = 255;
+export const CPE_TECH_REMARK_MAX = 255;
 
 /** CPECreate._validate: capex ABOVE the limit (strictly >; exactly 10 lakh does not) needs three quotes. Limit falls back to 10,00,000. */
 export function requiresThreeQuotes(amount: number, limit?: number): boolean {
@@ -272,6 +279,7 @@ export interface CpeValidationInput {
   title: string;
   amount: number | string;
   specs: string;
+  terms?: string;
   budgetSufficient: boolean;
   vendors: VendorQuoteLike[];
   nonL1Justification?: string;
@@ -293,6 +301,8 @@ export function validateCpe(d: CpeValidationInput, cfg: CpeValidationConfig = {}
   if (!d.title || !d.title.trim()) errs.push('CPE title is required.');
   if (!d.amount || Number(d.amount) <= 0) errs.push('CPE amount must be greater than zero.');
   if (!d.specs || d.specs.trim().length < specsMin) errs.push('Technical specifications are required (at least ' + specsMin + ' characters).');
+  else if (d.specs.trim().length > CPE_SPECS_MAX) errs.push(`Technical specifications must be ${CPE_SPECS_MAX} characters or fewer (currently ${d.specs.trim().length}).`);
+  if (d.terms && d.terms.trim().length > CPE_TERMS_MAX) errs.push(`Terms & conditions must be ${CPE_TERMS_MAX} characters or fewer (currently ${d.terms.trim().length}).`);
   if (!d.budgetSufficient) errs.push('Budget is insufficient. Draw from the common pool or route for a budget increase.');
   const valid = (d.vendors || []).filter((v) => v.name && Number(v.quote) > 0);
   if (!valid.length) errs.push('At least one vendor quote is required.');
@@ -303,6 +313,8 @@ export function validateCpe(d: CpeValidationInput, cfg: CpeValidationConfig = {}
   // Fiori reads showNonL1 from the draft; it is derived from the ranked vendor list.
   if (isNonL1Selection(d.vendors || []) && !nonL1JustificationOk(d.nonL1Justification, nonL1Min)) {
     errs.push('A non-L1 selection requires a written justification of at least ' + nonL1Min + ' characters.');
+  } else if ((d.nonL1Justification || '').trim().length > CPE_NONL1_MAX) {
+    errs.push(`Non-L1 selection justification must be ${CPE_NONL1_MAX} characters or fewer (currently ${d.nonL1Justification!.trim().length}).`);
   }
   if (d.singleCpe && (!d.singleVendorJustification || !d.singleVendorJustification.trim())) {
     errs.push('A justification is required when Single Vendor is checked.');

@@ -21,16 +21,19 @@ const Stat = ({ k, v, sub, strong }: { k: string; v: string; sub?: string; stron
   <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">{k}</p><p className={cx('num text-lg', strong && 'font-semibold text-accent')}>{v}</p>{sub && <p className="text-2xs text-muted">{sub}</p>}</div>
 );
 
-export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to, onClose }: { matnr: string; bukrs: string; land1: string; title: string; from?: string; to?: string; onClose: () => void }) {
+export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to, onClose, initialBasis = 'MIGO' }: { matnr: string; bukrs: string; land1: string; title: string; from?: string; to?: string; onClose: () => void; initialBasis?: 'MIGO' | 'MIRO' }) {
+  // MIGO = goods receipts (GR quantity and value), MIRO = invoices (invoiced quantity and amount, credit memos negative)
+  const [basis, setBasis] = useState<'MIGO' | 'MIRO'>(initialBasis);
+  const miro = basis === 'MIRO';
   const [rows, setRows] = useState<BasePrcRow[] | null>(null);
   const [error, setError] = useState('');
   const t = useChartTheme();
   useEffect(() => {
     let live = true;
     setRows(null); setError('');
-    fetchBasePrcDet(matnr, bukrs, land1).then((r) => live && setRows(r), (x) => live && setError(errorText(x)));
+    fetchBasePrcDet(matnr, bukrs, land1, {}, basis).then((r) => live && setRows(r), (x) => live && setError(errorText(x)));
     return () => { live = false; };
-  }, [matnr, bukrs, land1]);
+  }, [matnr, bukrs, land1, basis]);
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
 
   // Only the POs dated inside the selection screen's From / To window count; SAP's own summary row covers every PO, so it is dropped when a window applies.
@@ -50,8 +53,11 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to,
       <div className="absolute inset-0 bg-ink/50" onClick={onClose} />
       <div className="relative flex max-h-[92vh] w-full max-w-6xl flex-col rounded-2xl border border-line bg-panel shadow-pop">
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <div><p className="text-sm font-semibold">Avg base price breakup — {stripZeros(matnr)}</p><p className="text-xs text-muted">{title} · company code {bukrs || '1000'} · country {land1}{from && to ? ` · GR posting date ${from} to ${to}` : ''}</p></div>
-          <Button size="sm" onClick={onClose}><X size={13} /> Close</Button>
+          <div><p className="text-sm font-semibold">Avg base price breakup ({miro ? 'MIRO: invoices' : 'MIGO: goods receipts'}) — {stripZeros(matnr)}</p><p className="text-xs text-muted">{title} · company code {bukrs || '1000'} · country {land1}{from && to ? ` · ${miro ? 'invoice' : 'GR'} posting date ${from} to ${to}` : ''}</p></div>
+          <div className="flex items-center gap-2">
+            <Segmented size="sm" label="Average based on" value={basis} onChange={setBasis} options={[{ value: 'MIGO', label: 'MIGO (goods receipts)' }, { value: 'MIRO', label: 'MIRO (invoices)' }]} />
+            <Button size="sm" onClick={onClose}><X size={13} /> Close</Button>
+          </div>
         </div>
         <div className="overflow-auto p-4">
           {!rows && !error && <div className="flex items-center gap-2 py-10 text-sm text-muted"><Spinner /> Reading the calculation…</div>}
@@ -75,7 +81,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to,
                     <AiNarrateSlot className="mt-2" label="Explain the outlook with AI" build={() => rateOutlookSpec({ material: stripZeros(matnr), title, unit: b.uom, currency: cur, out: outlook })} />
                   </div>
                 )}
-                <p className="mt-2 text-xs text-muted">Avg base price = Σ GR value ÷ Σ GR quantity of the goods receipts posted in the range (value = PO base price × received quantity at the exchange rate posted with the receipt; freight and duty left out; subcontracting, CSTO / CSTB and 3P → 3P transfers excluded). A reversal (102) is a negative line.</p>
+                <p className="mt-2 text-xs text-muted">{miro ? 'Avg base price = Σ invoiced amount ÷ Σ invoiced quantity of the invoices (MIRO) posted in the range, in local currency; a credit memo is a negative line. Subcontracting, CSTO / CSTB and 3P → 3P transfers excluded.' : 'Avg base price = Σ GR value ÷ Σ GR quantity of the goods receipts posted in the range (value = PO base price × received quantity at the exchange rate posted with the receipt; freight and duty left out; subcontracting, CSTO / CSTB and 3P → 3P transfers excluded). A reversal (102) is a negative line.'}</p>
               </section>
 
               <section aria-label="Charts" className="grid gap-4 lg:grid-cols-2">
@@ -141,7 +147,7 @@ export default function BasePriceBreakup({ matnr, bukrs, land1, title, from, to,
                 <p className="mb-1 text-xs font-semibold">Purchase-order lines behind the average</p>
                 <div className="max-h-[40vh] overflow-auto rounded-xl border border-line">
                   <table className="w-full border-collapse">
-                    <thead className="sticky top-0 bg-sunken"><tr><th className={th}>GR posting date</th><th className={th}>PO</th><th className={th}>Item</th><th className={th}>Vendor</th><th className={th}>Plant</th><th className={cx(th, 'text-right')}>GR quantity</th><th className={th}>UoM</th><th className={cx(th, 'text-right')}>GR value ({cur})</th><th className={cx(th, 'text-right')}>Rate</th><th className={cx(th, 'text-right')}>Qty share</th></tr></thead>
+                    <thead className="sticky top-0 bg-sunken"><tr><th className={th}>{miro ? 'Invoice posting date' : 'GR posting date'}</th><th className={th}>PO</th><th className={th}>Item</th><th className={th}>Vendor</th><th className={th}>Plant</th><th className={cx(th, 'text-right')}>{miro ? 'Invoiced quantity' : 'GR quantity'}</th><th className={th}>UoM</th><th className={cx(th, 'text-right')}>{miro ? 'Invoice value' : 'GR value'} ({cur})</th><th className={cx(th, 'text-right')}>Rate</th><th className={cx(th, 'text-right')}>Qty share</th></tr></thead>
                     <tbody>
                       {b.lines.map((l) => (
                         <tr key={l.Rowid} className="border-b border-line/60">

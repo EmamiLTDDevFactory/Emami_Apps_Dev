@@ -1,5 +1,79 @@
 # Samadhan v7 — Progress
 
+## 2026-12-06 — AI second opinion, public portal access, access control menu, idempotency, nginx edge (migration 7.18-ai-portal)
+User request: Claude as a second opinion on incoming tickets without raising running cost (a user KRA); a visible menu
+for the public portal for non-employees, access by authorisation; every menu and feature by authorisation, with a menu
+for it. Also asked for: nginx proxy, load balancing and rate limits for about 1,000 users, and a decision on Redis,
+idempotency, Kafka and quantum encryption. The user asked for no approval wait; dev deploy only.
+
+**Migration 7.18-ai-portal** (additive; down tested in the gate). It adds four tables and one permission backfill:
+- `ai_intake`: suggestion, applied, tokens.
+- `portal_access`: approved emails and domains.
+- `portal_codes`: shared portal email codes.
+- `idempotency_keys`.
+- Profile and override backfill for the new per-menu keys.
+
+**AI second opinion** (`lib/aiIntake.js`):
+- **When it runs:** only when the free local classifier was unsure, after the ticket is saved.
+- **Model and limits:** Claude Haiku 5.5 with thinking off and low effort, 300 output tokens at most.
+- **Cost controls:** identical text within 24 h reuses the earlier answer, there is a daily cap (default 200), and it is off without a key.
+- **Applying the answer:** it is set automatically only when both opinions agree. Otherwise the ticket shows "AI suggests", which an agent applies with one click.
+- **Admin:** Admin > Settings shows this month's calls and cost. `GET /admin/ai-usage` needs `admin.general`.
+
+**Public portal screen** ("Public portal" in Control, `screen.portal`; changes need `portal.manage`; Supervisor and up by default):
+- the link to share, open or closed, tickets in the last 30 days;
+- access "Anyone with a verified email" or "Registered partners only", with company domains and exact emails that can expire or be paused. Public mail domains and Emami domains are refused.
+- Enforced on the server for email-code, new ticket and status. The email-code step does not reveal whether an address is registered: unregistered addresses get an "ask your Emami contact" mail.
+
+**Access control menu** ("Access control" in Govern, `admin.authorization`): People & roles plus the Authorization cockpit, brought to the front.
+- Every menu now has its own key: `screen.itsm`, `screen.cmdb`, `screen.programme`, `screen.registers`, `screen.portal`.
+- `/itsm/overview`, `/program/overview` and `/registers` use those keys. Nobody gains or loses a menu, which the permissions test proves.
+
+**Idempotency** (`lib/idempotency.js`):
+- **Covered:** new ticket, reply, child tickets, self-service ticket and reply, portal ticket, receive stock.
+- **How:** the pages send an `Idempotency-Key`. A repeat from the same caller gets the first answer back, and a request still running gets 409, which the page retries once.
+- **Scale:** it is shared through Postgres, so it works across backend copies.
+
+**Load-balancer readiness:** portal email codes moved from process memory to Postgres.
+
+**nginx:** `backend/samadhan/deploy/nginx/*` holds the upstream pool, rate-limit zones, gzip, security headers and post-quantum hybrid TLS (OpenSSL 3.5+). Install steps are in `SERVER-HARDENING.md` section 8, for the server admin, since we have no sudo.
+
+**Decisions:**
+- Redis and Kafka are not needed at this size; the triggers for adding them are documented.
+- Post-quantum protection belongs at the TLS layer.
+
+**Shared files:** none changed.
+
+## 2026-12-06 — IT asset management (migration 7.17-assets; dev migration approved by the user)
+- Menu "Configuration (CMDB)" → **Assets & CMDB** (tabs Register / Who has what / Reports); ITSM overview tile renamed.
+- Unique asset tags: `<prefix>-<class code>-<00001>` (setting `assets.tagPrefix`, default EML; class codes in
+  `lib/cmdbSeed.js` CLASS_CODE). Generated for **Receive stock** (`POST /cmdb/receive`, up to 500 items of one purchase
+  with serials, cost, vendor, invoice, PO), for items added without a code and for import rows without a code. Advisory
+  lock + retry on a clash. Labels with a Code 39 barcode (printed from a sandboxed srcdoc frame, every value escaped).
+- Custody: table `asset_assignments` (one open handover per asset, unique partial index). `POST /cmdb/:cid/assign`
+  (handover / transfer), `POST /cmdb/:cid/return` (condition, goes to stock / repair / retired / disposed). Changing the
+  user on the CMDB form or import keeps the history in step (`assets.syncUser`). Existing users backfilled at migration.
+- Visibility: `GET /assets/people` (who has what), `/assets/person` (one employee + leaver clearance), `/assets/summary`
+  (by class / department / company / site / age, value, data-quality checks), `/assets/handovers` (register, ≤ 400 days).
+  Register filters (assigned, department, company, quality flags), Excel export of everything (safeCell), list cap 5,000.
+- Self-service: **My assets** (`GET /self/assets`), "I received it" (`POST /self/assets/:id/acknowledge`), "Report a
+  problem" raises a ticket with `assetId` (own open handover only) and links the asset.
+- New CMDB columns: employeeCode, company, assignedAt, costAmount, vendorName, invoiceNo, poNumber, condition,
+  accessories, costCentre. Classes added: Accessory, Projector / Display, UPS / Power, Biometric / CCTV.
+- Permissions: reads `ticket.view`, writes and tag prefix `cmdb.manage` (Supervisor and up); OLD_MIN updated.
+- Also: visible **Add child** button on the ticket toolbar (still under More); catalogue cards smaller (2:1, up to 4 per
+  row), SVGs minified + `accessory.svg`; uploaded catalogue pictures capped at 500 KB (was 1 MB), image cache ≤ 8 MB.
+- Main menu: every screen is a button in the section row (Control / Govern are small group labels, no drop-downs);
+  badges on Tickets (my open tickets) and My approvals (waiting for me), refreshed every 2 min / on navigation.
+- Parent / child (mass outage, the common ITSM pattern): resolving a parent resolves its open children with the
+  parent's root cause / resolution code / RCA (`lib/family.js`, called from updateTicket); one reply on the parent can
+  go to every child's requester (`toChildren` on POST /tickets/:id/messages); existing tickets can be made children
+  (`POST /tickets/:id/children`, permission ticket.child); "This affects me too" in self-service makes the requester's
+  ticket a child of the known issue. Change requests keep "children first" (tasks); setting
+  `tickets.parentResolvesChildren` = false restores the old rule everywhere. No migration.
+- Gate: down / up of 7.17 added (gate.js). Tests: `itsm.api.test.js` asset section, e2e tabs + custody panel.
+- Shared files: none changed (Samadhan-owned paths only).
+
 ## 2026-12-01 — centralised service desk (migrations 7.15-open-set, 7.16-intake)
 - Scale: open working set (isOpen / isActive by triggers, covering partial indexes, REINDEX CONCURRENTLY after commit
   via the new `afterCommit` hook in db/migrate.js), history counter `tickets_hist_gen`, capped list totals, one-pass
@@ -183,6 +257,25 @@ Manager / Portal / B2B, backfill classification source).
 update reminder «30» min; problem detection «3» incidents / 7 days; external-ref nudge «2» business days; `/api/setu` alias «6 months».
 
 ## Next
+
+**2026-12-06: service catalogue with pictures (user request after the dev check).**
+- Admin > Service catalogue: a picture per item (PNG / JPG / WebP, max 1 MB, checked by content on the server; SVG / GIF refused),
+  thumbnails in the list. Picture cards (category chips, search, icon on a gradient when there is no picture) in New ticket,
+  the portal and self-service. Self-service: "Popular requests" on the help home, "See all", and "Is it one of these?" in the
+  raise form; a picked item asks its questions (and the manager's email when its approval needs one), like the portal.
+- New routes: `GET /catalog/image/:id` (no sign-in, the portal shows pictures; active items only; stored type, nosniff,
+  `default-src 'none'; sandbox`, cacheable by `?v=`), `POST|DELETE /admin/catalog/:iid/image` (admin.catalog, audited),
+  `GET /self/catalog`; `POST /self/tickets` takes `catalogItemId` / `catalogAnswers` / `managerEmail`.
+  No migration, no new table: picture references in `settings` `catalog.images`, bytes in the attachment storage (SFTP). No shared-file change.
+
+**2026-12-05: ease of use (video study of the common ITSM tool + Jira / Freshservice / Zendesk patterns, `SERVICENOW-UX-STUDY.md` §5).**
+- Self-service redesign (search for answers, known issues with "This affects me too", files, labelled tracker, waiting for you / "Yes, it works");
+  agent: Assign to me, SLA bars, filter chips, Go to menu, activity filter. Problem-candidate job: no rewrite of unchanged rows.
+- New routes: `/self/tickets/:id/attachments|confirm`, `/self/notices[/:id/affected]`, `/self/articles/:id[/feedback]`, `GET|PUT /tickets/:id/major/notice`.
+  No migration, no new table (notices in `settings`), no shared-file change.
+- Gate on the merge with main f740a082: all Samadhan stages green (55 E2E, VAPT 44/44, repo `vapt-gate` passed). Shared backend
+  tests 197/200: the 3 failures are MM-MDM tests in `backend/test/mmMdmPhCrs.test.js` (expect `CrsValidate?Mode=...`, the code sends
+  it %-encoded since 6cbe4152). They fail on main as it is, independent of Samadhan; pushed with the user's OK (2026-12-05) - for the MM-MDM owner.
 
 **2026-11-06:** merged latest `origin/main` twice (7 commits, no conflicts), gate GREEN 23/23 on the merged code (shared
 backend tests 51/51), pushed `Feature/Animesh` (fast-forward `d3d2d72..9cda884`) and `main` (`--no-ff`, `4b5a1f3..51e246e`).

@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Mail, Pencil, Plus, Send, Trash2 } from 'lucide-react';
 import { Button, Drawer, Field, Segmented, Spinner, cx, inputCls } from '../ui';
+import { PlantPicker } from '../Pickers';
+import type { PlantsState } from '../FilterPanel';
 import { mailApi, type MailRule, type RuleInput, type RunRow } from '@/lib/povar/mailApi';
 import { DEFAULT_VAR_PCT } from '@/lib/povar/flag';
 
@@ -13,13 +15,13 @@ const EMPTY: RuleInput = { name: '', plants: [], to: [], cc: [], threshold: DEFA
 const list = (s: string) => Array.from(new Set(s.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean)));
 const when = (iso: string) => { try { return new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch { return iso; } };
 
-export default function DailyMailPane({ open, onClose, defaultPlants }: { open: boolean; onClose: () => void; defaultPlants: string[] }) {
+export default function DailyMailPane({ open, onClose, defaultPlants, plantsState }: { open: boolean; onClose: () => void; defaultPlants: string[]; plantsState: PlantsState }) {
   const [rules, setRules] = useState<MailRule[] | null>(null);
   const [meta, setMeta] = useState<{ system: string; sendAt: string; scheduler: boolean } | null>(null);
   const [runs, setRuns] = useState<RunRow[]>([]);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const [edit, setEdit] = useState<{ id: string | null; f: { name: string; plants: string; to: string; cc: string; threshold: string; direction: RuleInput['direction']; basis: RuleInput['basis']; active: boolean } } | null>(null);
+  const [edit, setEdit] = useState<{ id: string | null; f: { name: string; plants: string[]; to: string; cc: string; threshold: string; direction: RuleInput['direction']; basis: RuleInput['basis']; active: boolean } } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -31,12 +33,12 @@ export default function DailyMailPane({ open, onClose, defaultPlants }: { open: 
   }, []);
   useEffect(() => { if (open) { setNote(''); void load(); } }, [open, load]);
 
-  const startNew = () => setEdit({ id: null, f: { name: defaultPlants.length ? `Plants ${defaultPlants.join(', ')}` : '', plants: defaultPlants.join(', '), to: '', cc: '', threshold: String(DEFAULT_VAR_PCT), direction: 'both', basis: 'either', active: true } });
-  const startEdit = (r: MailRule) => setEdit({ id: r.id, f: { name: r.name, plants: r.plants.join(', '), to: r.to_list.join('; '), cc: r.cc_list.join('; '), threshold: String(r.threshold), direction: r.direction, basis: r.basis, active: r.active } });
+  const startNew = () => setEdit({ id: null, f: { name: defaultPlants.length ? `Plants ${defaultPlants.join(', ')}` : '', plants: [...defaultPlants], to: '', cc: '', threshold: String(DEFAULT_VAR_PCT), direction: 'both', basis: 'either', active: true } });
+  const startEdit = (r: MailRule) => setEdit({ id: r.id, f: { name: r.name, plants: [...r.plants], to: r.to_list.join('; '), cc: r.cc_list.join('; '), threshold: String(r.threshold), direction: r.direction, basis: r.basis, active: r.active } });
   const save = async () => {
     if (!edit) return;
     const f = edit.f;
-    const body: RuleInput = { name: f.name.trim(), plants: list(f.plants.toUpperCase()), to: list(f.to), cc: list(f.cc), threshold: Number(f.threshold), direction: f.direction, basis: f.basis, active: f.active };
+    const body: RuleInput = { name: f.name.trim(), plants: [...new Set(f.plants.map((x) => x.toUpperCase()))], to: list(f.to), cc: list(f.cc), threshold: Number(f.threshold), direction: f.direction, basis: f.basis, active: f.active };
     setBusy(true); setError('');
     try {
       if (edit.id) await mailApi.update(edit.id, body); else await mailApi.create(body);
@@ -69,7 +71,7 @@ export default function DailyMailPane({ open, onClose, defaultPlants }: { open: 
           <div className="space-y-2 rounded-xl border border-line p-3">
             <div className="text-sm font-semibold">{edit.id ? 'Change the mail rule' : 'New mail rule'}</div>
             <Field label="Name">{(id) => <input id={id} className={cx(inputCls, 'w-full')} value={edit.f.name} onChange={(e) => setEdit({ ...edit, f: { ...edit.f, name: e.target.value } })} placeholder="e.g. Pantnagar plants" />}</Field>
-            <Field label="Plants" hint="4-character plant codes, separated by , or space">{(id) => <input id={id} className={cx(inputCls, 'w-full font-mono')} value={edit.f.plants} onChange={(e) => setEdit({ ...edit, f: { ...edit.f, plants: e.target.value } })} placeholder="UN13, UN15" />}</Field>
+            <Field label="Plants" hint="Pick plants, or type a range such as UN01-UN15 or a pattern such as UN* and press Enter">{(id) => <PlantPicker id={id} values={edit.f.plants} onChange={(plants) => setEdit({ ...edit, f: { ...edit.f, plants } })} state={plantsState} />}</Field>
             <Field label="To" hint="Separate addresses with ; or ,">{(id) => <textarea id={id} rows={2} className={cx(inputCls, 'h-auto w-full py-1.5')} value={edit.f.to} onChange={(e) => setEdit({ ...edit, f: { ...edit.f, to: e.target.value } })} placeholder="name@emamigroup.com; ..." />}</Field>
             <Field label="Cc">{(id) => <textarea id={id} rows={2} className={cx(inputCls, 'h-auto w-full py-1.5')} value={edit.f.cc} onChange={(e) => setEdit({ ...edit, f: { ...edit.f, cc: e.target.value } })} />}</Field>
             <div className="flex flex-wrap items-end gap-3">

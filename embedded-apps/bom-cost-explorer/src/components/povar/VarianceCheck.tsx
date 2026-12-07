@@ -193,7 +193,7 @@ function Screen() {
           <div className="num text-right text-2xs text-muted">SAP system <span className="font-mono font-semibold text-ink">{system || '—'}</span>{run?.status === 'done' && <div>Run {run.at.toLocaleTimeString('en-IN')} · {fmtMs(run.ms)} in SAP</div>}</div>
         </div>
       </div>
-      <DailyMailPane open={mailPane} onClose={() => setMailPane(false)} defaultPlants={form.plants} />
+      <DailyMailPane open={mailPane} onClose={() => setMailPane(false)} defaultPlants={form.plants} plantsState={plantsState} />
 
       <div className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
         <div className="grid gap-3 lg:grid-cols-2">

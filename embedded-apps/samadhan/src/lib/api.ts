@@ -16,7 +16,8 @@ import type {
   AccessUser, Overview, ReportVariantConfig, Role, Variant, Workspace, Application, MatrixCell, PriorityMode, SapDetails, ExternalRef, RefMaster, ItDetails, PortalApplication, Transport, ChangeDetails, Approval, ApprovalChain, CatalogItem, ChangeWindow, CalendarChange,
   MyApproval, RegisterData, PublicApproval, PortalCatalogItem, Pir, KnownError, ProblemCandidate, DuplicateHint, ServiceHealth, ProgramDetails, ProgramOverview, IntegrationsOverview, SolmanResult, DeskAnalytics,
   SupportModelData, TicketEscalation, VendorScore, MigrationKind, MigrationTemplate, MigrationResult,
-  CiRef, CmdbList, CiDetail, ItsmOverviewData,
+  CiRef, CmdbList, CiDetail, ItsmOverviewData, AssetPersonRow, AssetPersonDetail, AssetSummary, AssetSettings, AssetAssignment, SelfAsset,
+  AiUsage, PortalAdminData,
 } from './types';
 
 const API_HOST = 'https://audit-capa-api.emamiapps.in';
@@ -66,12 +67,31 @@ function switchFrom(used: string) {
   try { sessionStorage.setItem(ROUTE_KEY, prefix); } catch { /* private mode: this page only */ }
 }
 
+/*
+   2026-12-06 idempotent submits (backend lib/idempotency.js): new ticket, reply, child tickets, portal / self-service
+   ticket, self-service reply and receive stock carry an Idempotency-Key made from the request itself and a 30-second
+   window. A double click or a resend on a weak network then returns the first answer instead of a second ticket or email.
+*/
+const IDEMPOTENT = [/^\/tickets$/, /^\/tickets\/\d+\/messages$/, /^\/tickets\/\d+\/children$/, /^\/self\/tickets$/, /^\/self\/tickets\/\d+\/reply$/, /^\/portal\/tickets$/, /^\/cmdb\/receive$/];
+async function idempotencyKey(method: string, path: string, body: string | undefined): Promise<string | null> {
+  if (method !== 'POST' || !IDEMPOTENT.some((r) => r.test(path)) || typeof crypto === 'undefined' || !crypto.subtle) return null;
+  try {
+    const data = new TextEncoder().encode(`${path}|${body ?? ''}|${Math.floor(Date.now() / 30_000)}`);
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    return `sk-${Array.from(hash.slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+  } catch {
+    return null;
+  }
+}
+
 async function request<T = Json>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
+  const payload = body !== undefined ? JSON.stringify(body) : undefined;
+  const idem = await idempotencyKey(method, path, payload);
   const send = (route: string) => fetch(`${apiBase()}/${route}${path}`, {
     method,
-    headers: { Authorization: `Bearer ${getHubToken()}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: { Authorization: `Bearer ${getHubToken()}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(idem ? { 'Idempotency-Key': idem } : {}) },
+    body: payload,
     cache: 'no-store',
   });
   try {
@@ -79,6 +99,11 @@ async function request<T = Json>(method: string, path: string, body?: unknown): 
     res = await send(used);
     if (await notSamadhan(res)) {
       switchFrom(used);
+      res = await send(prefix);
+    }
+    // The first copy of this submit is still running: wait a moment and collect its answer (same key).
+    if (idem && res.status === 409) {
+      await new Promise((r) => setTimeout(r, 1500));
       res = await send(prefix);
     }
   } catch {
@@ -93,6 +118,9 @@ async function request<T = Json>(method: string, path: string, body?: unknown): 
   return data as T;
 }
 
+/** 2026-12-06: address of a catalogue item's picture (no sign-in; versioned so the browser may cache it). */
+export const catalogImageUrl = (id: number, v: number) => `${apiBase()}/${prefix}/catalog/image/${id}?v=${v}`;
+
 /** Full URL of a Samadhan API path (shown to admins, e.g. the WhatsApp webhook address to give Meta). */
 export const samadhanApiUrl = (path: string) => `${apiBase()}/samadhan${path}`;
 
@@ -106,7 +134,7 @@ const qs = (o: Record<string, string | number | undefined | null>) => {
 
 // ---------- Requester portal (no hub sign-in; the backend ignores the empty token on these routes) ----------
 export interface PortalTicketStatus { id: number; ref?: string; subject: string; status: string; isResolved: boolean; isClosed: boolean; createdAt: string; lastActivityAt: string | null; resolvedAt: string | null }
-export const portalConfig = () => get<{ enabled: boolean; categories?: string[]; applications?: PortalApplication[]; categoriesByWorkspace?: Record<string, string[]>; catalogItems?: PortalCatalogItem[]; helpdeskName?: string; intro?: string; supportEmail?: string; files?: { limits: AttachmentLimits['portal'] } | null; emailCode?: boolean }>('/portal/config');
+export const portalConfig = () => get<{ enabled: boolean; categories?: string[]; applications?: PortalApplication[]; categoriesByWorkspace?: Record<string, string[]>; catalogItems?: PortalCatalogItem[]; helpdeskName?: string; intro?: string; supportEmail?: string; files?: { limits: AttachmentLimits['portal'] } | null; emailCode?: boolean; access?: 'open' | 'approved' }>('/portal/config');
 /** Emails a 6-digit code to the requester (needed before a portal ticket while the server sends mail). */
 export const portalEmailCode = (email: string) => request<{ required: boolean }>('POST', '/portal/email-code', { email });
 export const portalCreate = (body: { name: string; email: string; phone: string; distributorCode: string; category: string; subject: string; description: string; website: string; applicationId?: number; catalogItemId?: number; catalogAnswers?: Record<string, string | boolean>; managerEmail?: string; emailCode?: string }) =>
@@ -207,8 +235,10 @@ export const updateTicket = (id: number, patch: Json) => request<{ ticket: Ticke
 /** v7 Phase 3: confirm the automatic classification (no applicationId) or change the application. */
 export const classifyTicket = (id: number, applicationId?: number) =>
   request<{ ticket: Ticket }>('POST', `/tickets/${id}/classify`, applicationId ? { applicationId } : {}).then((r) => r.ticket);
-export const addMessage = (id: number, body: { kind: 'REPLY' | 'NOTE' | 'FORWARD'; text: string; to?: string; cc?: string; statusAfter?: number; attachmentIds?: number[] }) =>
+export const addMessage = (id: number, body: { kind: 'REPLY' | 'NOTE' | 'FORWARD'; text: string; to?: string; cc?: string; statusAfter?: number; attachmentIds?: number[]; toChildren?: boolean }) =>
   request<{ delivery: { sent: boolean; reason?: string } | null }>('POST', `/tickets/${id}/messages`, body).then((r) => r.delivery);
+/** 2026-12-06: make existing tickets children of this one (mass outage). */
+export const addChildren = (id: number, ids: number[]) => request<{ added: number[]; skipped: { id: number; why: string }[] }>('POST', `/tickets/${id}/children`, { ids });
 export const logCall = (id: number, body: { phone: string; direction: 'OUTBOUND' | 'INBOUND'; outcome: string; durationMins: number; notes: string }) =>
   request('POST', `/tickets/${id}/calls`, body);
 export const addTimeLog = (id: number, minutes: number, note: string) => request('POST', `/tickets/${id}/time-logs`, { minutes, note });
@@ -272,6 +302,7 @@ export const admin = {
   saveGroup: (b: { id?: number; name: string; description?: string; assignment: string; agentIds: number[] }) => request('POST', '/admin/groups', b),
   settings: () => get<{ settings: Record<string, unknown> }>('/admin/settings').then((r) => r.settings),
   saveSettings: (b: Json) => request('PUT', '/admin/settings', b),
+  aiUsage: () => get<{ usage: AiUsage }>('/admin/ai-usage').then((r) => r.usage),
   templates: () => get<{ templates: EmailTemplate[] }>('/admin/templates').then((r) => r.templates),
   saveTemplate: (key: string, b: { subject: string; body: string; enabled: boolean }) => request('PUT', `/admin/templates/${encodeURIComponent(key)}`, b),
   saveCanned: (b: { id?: number; folder: string; title: string; shortCode: string; body: string }) => request('POST', '/admin/canned', b),
@@ -447,6 +478,9 @@ export const changeAdmin = {
   catalog: () => get<{ items: CatalogItem[] }>('/admin/catalog').then((r) => r.items),
   saveItem: (b: Partial<CatalogItem>) => request<{ item: CatalogItem }>('POST', '/admin/catalog', b).then((r) => r.item),
   deleteItem: (id: number) => request('DELETE', `/admin/catalog/${id}`),
+  /** 2026-12-06: the item's picture (PNG / JPG / WebP up to 1 MB). */
+  uploadItemImage: (id: number, file: Blob, name: string) => sendFile<{ image: number }>(`/admin/catalog/${id}/image`, file, name).then((r) => r.image),
+  removeItemImage: (id: number) => request('DELETE', `/admin/catalog/${id}/image`),
   windows: () => get<{ windows: ChangeWindow[] }>('/admin/change-windows').then((r) => r.windows),
   saveWindow: (b: Partial<ChangeWindow>) => request<{ window: ChangeWindow }>('POST', '/admin/change-windows', b).then((r) => r.window),
   deleteWindow: (id: number) => request('DELETE', `/admin/change-windows/${id}`),
@@ -455,6 +489,9 @@ export const changeAdmin = {
 export const declareMajor = (ticketId: number, b: { bridgeUrl?: string; note?: string }) => request<{ ticket: Ticket }>('POST', `/tickets/${ticketId}/major`, b);
 export const standDownMajor = (ticketId: number, note?: string) => request('DELETE', `/tickets/${ticketId}/major`, { note });
 export const majorUpdate = (ticketId: number, text: string) => request('POST', `/tickets/${ticketId}/major/update`, { text });
+type MajorNotice = { text: string; at: string; by: string | null } | null;
+export const majorNotice = (ticketId: number) => get<{ notice: MajorNotice }>(`/tickets/${ticketId}/major/notice`).then((r) => r.notice);
+export const saveMajorNotice = (ticketId: number, text: string) => request<{ notice: MajorNotice }>('PUT', `/tickets/${ticketId}/major/notice`, { text }).then((r) => r.notice);
 export const savePir = (ticketId: number, b: Partial<Omit<Pir, 'timeline' | 'correctiveActions' | 'preventiveActions'>> & { timeline?: string; correctiveActions?: string; preventiveActions?: string; reviewed?: boolean }) =>
   request<{ pir: Pir }>('PUT', `/tickets/${ticketId}/pir`, b).then((r) => r.pir);
 export const linkProblem = (ticketId: number, problemId: number | null) => request('POST', `/tickets/${ticketId}/problem`, { problemId });
@@ -473,12 +510,28 @@ export interface SelfTicket {
   category: string | null; function: string | null; deskName: string | null; applicationName: string | null; groupName: string | null; agentName: string | null;
   createdAt: string; updatedAt: string; firstResponseDueAt: string | null; resolutionDueAt: string | null; firstRespondedAt: string | null; resolvedAt: string | null;
   description?: string;
+  /** 2026-12-05: the team waits for the requester; the requester may confirm the fix. */
+  waitingOnYou?: boolean; canConfirm?: boolean; closedAt?: string | null;
 }
-export interface SelfMe { me: { name: string; email: string; role: string; isAgent: boolean }; apps: { id: number; code: string; name: string; workspaceName: string | null }[]; counts: { open: number; all: number }; helpdesk: { name: string; email?: string; phone?: string } }
+export interface SelfMe { me: { name: string; email: string; role: string; isAgent: boolean }; apps: { id: number; code: string; name: string; workspaceName: string | null }[]; counts: { open: number; all: number }; helpdesk: { name: string; email?: string; phone?: string }; files?: { perFileMb: number; filesPerAction: number } | null }
+export interface SelfNotice { id: number; text: string; at: string; affected: boolean }
+export interface SelfFile { id: number; name: string; size: number; at: string }
 export const selfMe = () => get<SelfMe>('/self/me');
 export const selfTickets = (status: 'open' | 'closed' | '' = '') => get<{ items: SelfTicket[] }>(`/self/tickets${qs({ status: status || undefined })}`).then((r) => r.items);
-export const selfTicket = (id: number) => get<{ ticket: SelfTicket; conversation: { id: number; mine: boolean; author: string; html: string; at: string }[] }>(`/self/tickets/${id}`);
-export const selfCreate = (b: { subject: string; description: string; recordClass?: string; applicationId?: number | null; phone?: string }) =>
+export const selfTicket = (id: number) => get<{ ticket: SelfTicket; conversation: { id: number; mine: boolean; author: string; html: string; at: string }[]; files?: SelfFile[] }>(`/self/tickets/${id}`);
+export const selfUpload = (id: number, file: Blob, name: string) => sendFile<{ attachment: { id: number; name: string; size: number } }>(`/self/tickets/${id}/attachments`, file, name).then((r) => r.attachment);
+export const selfConfirm = (id: number) => request<{ closed: boolean }>('POST', `/self/tickets/${id}/confirm`);
+export const selfNotices = () => get<{ items: SelfNotice[] }>('/self/notices').then((r) => r.items);
+export const selfAffected = (id: number, details = '') => request<{ ticket: { id: number }; already?: boolean }>('POST', `/self/notices/${id}/affected`, { details }).then((r) => r.ticket);
+export const selfArticle = (id: number) => get<{ article: { id: number; title: string; body: string; updatedAt: string } }>(`/self/articles/${id}`).then((r) => r.article);
+export const selfArticleFeedback = (id: number, helpful: boolean) => request('POST', `/self/articles/${id}/feedback`, { helpful });
+/** 2026-12-06: the service catalogue with pictures (portal-visible items of the desks open to requesters). */
+export interface SelfCatalogItem extends PortalCatalogItem { recordClass: string; deskName: string | null }
+export const selfCatalog = () => get<{ items: SelfCatalogItem[] }>('/self/catalog').then((r) => r.items);
+/** 2026-12-06 (7.17): the assets handed over to me. */
+export const selfAssets = () => get<{ items: SelfAsset[]; past: SelfAsset[]; ready: boolean }>('/self/assets');
+export const selfAcknowledgeAsset = (id: number) => request<{ already: boolean }>('POST', `/self/assets/${id}/acknowledge`);
+export const selfCreate = (b: { subject: string; description: string; recordClass?: string; applicationId?: number | null; phone?: string; catalogItemId?: number; catalogAnswers?: Record<string, string | boolean>; managerEmail?: string; assetId?: number }) =>
   request<{ ticket: { id: number; ref: string; subject: string; typeLabel: string; priorityLabel: string; deskName: string | null; groupName: string | null; resolutionDueAt: string | null; firstResponseDueAt: string | null } }>('POST', '/self/tickets', b).then((r) => r.ticket);
 export const selfReply = (id: number, text: string) => request('POST', `/self/tickets/${id}/reply`, { text });
 export const selfSuggest = (subject: string, description = '') =>
@@ -542,7 +595,27 @@ export const cmdbApi = {
   link: (ticketId: number, ciId: number) => request('POST', `/tickets/${ticketId}/cis`, { ciId }),
   unlink: (ticketId: number, ciId: number) => request('DELETE', `/tickets/${ticketId}/cis/${ciId}`),
 };
+/** 2026-12-06 asset management (migration 7.17): receive stock, hand over / transfer / return, who has what, reports. */
+export const assetsApi = {
+  settings: () => get<AssetSettings>('/assets/settings'),
+  saveSettings: (tagPrefix: string) => request<{ tagPrefix: string }>('PUT', '/assets/settings', { tagPrefix }),
+  receive: (b: Record<string, unknown>) => request<{ count: number; items: { id: number; code: string; serialNo: string | null }[] }>('POST', '/cmdb/receive', b),
+  assign: (id: number, b: Record<string, unknown>) => request<{ assignmentId: number; code: string; from: string | null }>('POST', `/cmdb/${id}/assign`, b),
+  giveBack: (id: number, b: Record<string, unknown>) => request<{ code: string; status: string }>('POST', `/cmdb/${id}/return`, b),
+  people: (q: Record<string, string>) => get<{ items: AssetPersonRow[]; departments: string[]; companies: string[] }>(`/assets/people${qs(q)}`),
+  person: (key: string) => get<AssetPersonDetail>(`/assets/person${qs({ key })}`),
+  summary: () => get<AssetSummary>('/assets/summary'),
+  handovers: (q: Record<string, string>) => get<{ from: string; to: string; items: AssetAssignment[] }>(`/assets/handovers${qs(q)}`),
+};
 export const itsmOverview = () => get<ItsmOverviewData>('/itsm/overview');
+/** 2026-12-06 public portal screen: open / closed, approved partners. */
+export const portalAdmin = {
+  get: () => get<PortalAdminData>('/portal-admin'),
+  save: (b: { enabled?: boolean; access?: 'open' | 'approved' }) => request('PUT', '/portal-admin/settings', b),
+  add: (b: { kind: 'email' | 'domain'; value: string; company?: string; note?: string; validTo?: string | null }) => request<{ id: number }>('POST', '/portal-admin/access', b),
+  update: (id: number, b: { active?: boolean; validTo?: string | null; company?: string; note?: string }) => request('PATCH', `/portal-admin/access/${id}`, b),
+  remove: (id: number) => request('DELETE', `/portal-admin/access/${id}`),
+};
 
 export const publicApproval = (token: string) => get<{ approval: PublicApproval }>(`/portal/approval/${encodeURIComponent(token)}`).then((r) => r.approval);
 export const publicDecide = (token: string, decision: string, comment: string) => request('POST', `/portal/approval/${encodeURIComponent(token)}`, { decision, comment });

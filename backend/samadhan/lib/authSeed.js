@@ -32,7 +32,7 @@ const SEED_PROFILES = [
         scopePreset: {}, description: 'Decides approvals and change requests (CAB). Check the SoD warnings before giving it to someone who also raises changes.' },
     { code: 'AUDITOR', name: 'Auditor (read-only)', mode: 'restrict',
         keys: ['screen.dashboard', 'screen.helpdesk', 'screen.tickets', 'screen.board', 'screen.contacts', 'screen.solutions', 'screen.analytics',
-            'screen.reports', 'screen.changeCalendar', 'screen.approvals', 'ticket.view', 'ticket.export', 'attachment.download', 'insights.dashboard', 'insights.ticket'],
+            'screen.reports', 'screen.changeCalendar', 'screen.approvals', 'screen.itsm', 'screen.cmdb', 'screen.registers', 'ticket.view', 'ticket.export', 'attachment.download', 'insights.dashboard', 'insights.ticket'],
         scopePreset: {}, description: 'Read-only: sees screens, tickets, reports and analytics; cannot create, edit, reply or change anything.' },
 ];
 

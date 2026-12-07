@@ -62,6 +62,17 @@ router.put('/me/preferences', wrap(async (req, res) => {
         patch.workspace = b.workspace || null;
     }
     if (b.recentApps !== undefined) patch.recentApps = (Array.isArray(b.recentApps) ? b.recentApps : []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 8);
+    // 2026-12-03 navigation: favourite screens (shown in the top row) and the last tickets opened ("Go to" menu).
+    if (b.favScreens !== undefined) {
+        patch.favScreens = [...new Set((Array.isArray(b.favScreens) ? b.favScreens : []).map(String).filter((s) => /^[a-z]{2,20}$/.test(s)))].slice(0, 12);
+    }
+    if (b.recentTickets !== undefined) {
+        const seen = new Set();
+        patch.recentTickets = (Array.isArray(b.recentTickets) ? b.recentTickets : [])
+            .map((r) => ({ id: Number(r?.id), s: String(r?.s ?? '').slice(0, 100) }))
+            .filter((r) => Number.isInteger(r.id) && r.id > 0 && r.id <= 2147483647 && !seen.has(r.id) && seen.add(r.id))
+            .slice(0, 10);
+    }
     const { rows } = await pool.query('UPDATE samadhan.agents SET prefs = prefs || $2::jsonb WHERE id = $1 RETURNING prefs', [req.agent.id, JSON.stringify(patch)]);
     res.json({ success: true, prefs: rows[0].prefs });
 }));

@@ -34,6 +34,42 @@ router.post('/cmdb/:cid/verify', wrap(async (req, res) => { await cmdb.verify(re
 router.post('/cmdb/:cid/relations', wrap(async (req, res) => { await cmdb.relate(req.params.cid, req.body ?? {}, req.agent); res.json({ success: true }); }));
 router.delete('/cmdb/:cid/relations/:rid', wrap(async (req, res) => { await cmdb.unrelate(req.params.cid, req.params.rid, req.agent); res.json({ success: true }); }));
 
+// 2026-12-06 asset management (migration 7.17): receive stock with generated tags, hand over / transfer / take back,
+// who-has-what, a person's clearance, summary pivots and the handover register. Reads ticket.view, writes cmdb.manage.
+const assets = require('../lib/assets');
+router.post('/cmdb/receive', wrap(async (req, res) => {
+    await assets.needAssets();
+    const r = await assets.receive(req.body ?? {}, req.agent);
+    await audit(req.verifiedEmail, 'assets_received', { count: r.count, ciClass: req.body?.ciClass, first: r.items[0]?.code, last: r.items[r.items.length - 1]?.code });
+    res.json({ success: true, ...r });
+}));
+router.post('/cmdb/:cid/assign', wrap(async (req, res) => {
+    await assets.needAssets();
+    const r = await assets.assign(req.params.cid, req.body ?? {}, req.agent);
+    await audit(req.verifiedEmail, req.body?.transfer ? 'asset_transferred' : 'asset_assigned', { id: Number(req.params.cid), to: req.body?.employeeEmail || req.body?.employeeName });
+    res.json({ success: true, ...r });
+}));
+router.post('/cmdb/:cid/return', wrap(async (req, res) => {
+    await assets.needAssets();
+    const r = await assets.giveBack(req.params.cid, req.body ?? {}, req.agent);
+    await audit(req.verifiedEmail, 'asset_returned', { id: Number(req.params.cid), status: r.status });
+    res.json({ success: true, ...r });
+}));
+router.get('/assets/people', wrap(async (req, res) => { await assets.needAssets(); res.json({ success: true, ...(await assets.people(req.query)) }); }));
+router.get('/assets/person', wrap(async (req, res) => { await assets.needAssets(); res.json({ success: true, ...(await assets.personAssets(req.query.key)) }); }));
+router.get('/assets/summary', wrap(async (req, res) => { await assets.needAssets(); res.json({ success: true, ...(await assets.summary()) }); }));
+router.get('/assets/handovers', wrap(async (req, res) => { await assets.needAssets(); res.json({ success: true, ...(await assets.handovers(req.query)) }); }));
+router.get('/assets/settings', wrap(async (req, res) => {
+    const ready = await assets.hasAssets().catch(() => false);
+    res.json({ success: true, ready, tagPrefix: ready ? await assets.tagPrefix() : null, classCodes: seed.CLASS_CODE, conditions: seed.CI_CONDITIONS, returnTo: assets.RETURN_TO });
+}));
+router.put('/assets/settings', wrap(async (req, res) => {
+    await assets.needAssets();
+    const tagPrefix = await assets.setTagPrefix(req.body?.tagPrefix);
+    await audit(req.verifiedEmail, 'asset_settings_saved', { tagPrefix });
+    res.json({ success: true, tagPrefix });
+}));
+
 router.get('/tickets/:id/cis', wrap(async (req, res) => res.json({ success: true, ...(await cmdb.forTicket(Number(req.params.id))) })));
 router.post('/tickets/:id/cis', wrap(async (req, res) => {
     if (!req.body?.ciId) throw fail(400, 'Pick a configuration item.');

@@ -1449,7 +1449,157 @@ const MIGRATIONS = [
             return 'Intake changes put back';
         },
     },
+    {
+        // IT asset management (2026-12-06, approved by the user): custody of every asset. New columns on config_items
+        // (employee code, company / subsidiary, handover date, cost, vendor, invoice / PO, condition, accessories, cost
+        // centre) and asset_assignments - one row per handover (who, department, company, location, date, condition,
+        // accessories, return date and condition, acknowledgement by the employee); at most one open row per asset.
+        // Existing "User" values become an open handover row so the history starts complete. Setting assets.tagPrefix
+        // (EML) is the prefix of generated asset tags (EML-LAP-00001). Down drops the table, the columns and the setting.
+        id: '7.17-assets',
+        describe: 'IT asset management: handover history, employee / company / cost / invoice fields, generated asset tags',
+        async up(client) {
+            const S = ident(activeSchema());
+            await q(client, `ALTER TABLE ${S}.config_items
+                ADD COLUMN IF NOT EXISTS "employeeCode" text, ADD COLUMN IF NOT EXISTS company text, ADD COLUMN IF NOT EXISTS "assignedAt" date,
+                ADD COLUMN IF NOT EXISTS "costAmount" numeric(14,2), ADD COLUMN IF NOT EXISTS "vendorName" text, ADD COLUMN IF NOT EXISTS "invoiceNo" text,
+                ADD COLUMN IF NOT EXISTS "poNumber" text, ADD COLUMN IF NOT EXISTS condition text, ADD COLUMN IF NOT EXISTS accessories text,
+                ADD COLUMN IF NOT EXISTS "costCentre" text`);
+            await q(client, `CREATE INDEX IF NOT EXISTS config_items_assignee_idx ON ${S}.config_items (lower("assignedEmail")) WHERE "assignedEmail" IS NOT NULL`);
+            await q(client, `CREATE INDEX IF NOT EXISTS config_items_org_idx ON ${S}.config_items (company, department)`);
+            await q(client, `CREATE INDEX IF NOT EXISTS config_items_serial_idx ON ${S}.config_items (lower("serialNo")) WHERE "serialNo" IS NOT NULL`);
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.asset_assignments (
+                id serial PRIMARY KEY,
+                "ciId" int NOT NULL REFERENCES ${S}.config_items(id) ON DELETE CASCADE,
+                "employeeName" text NOT NULL,
+                "employeeEmail" text,
+                "employeeCode" text,
+                department text,
+                company text,
+                location text,
+                "assignedAt" date NOT NULL,
+                "expectedReturn" date,
+                "returnedAt" date,
+                "conditionOut" text,
+                "conditionIn" text,
+                accessories text,
+                notes text,
+                "returnNotes" text,
+                "issuedBy" int REFERENCES ${S}.agents(id) ON DELETE SET NULL,
+                "receivedBy" int REFERENCES ${S}.agents(id) ON DELETE SET NULL,
+                "acknowledgedAt" timestamptz,
+                "createdAt" timestamptz NOT NULL DEFAULT now(),
+                CHECK ("returnedAt" IS NULL OR "returnedAt" >= "assignedAt"))`);
+            await q(client, `CREATE INDEX IF NOT EXISTS asset_assignments_ci_idx ON ${S}.asset_assignments ("ciId", id DESC)`);
+            await q(client, `CREATE INDEX IF NOT EXISTS asset_assignments_email_idx ON ${S}.asset_assignments (lower("employeeEmail"))`);
+            await q(client, `CREATE INDEX IF NOT EXISTS asset_assignments_dates_idx ON ${S}.asset_assignments ("assignedAt", "returnedAt")`);
+            await q(client, `CREATE UNIQUE INDEX IF NOT EXISTS asset_assignments_open_uq ON ${S}.asset_assignments ("ciId") WHERE "returnedAt" IS NULL`);
+            // Existing users of assets become open handovers (date: purchase date, else when the item was recorded).
+            const r = await q(client, `INSERT INTO ${S}.asset_assignments ("ciId", "employeeName", "employeeEmail", department, location, "assignedAt", notes)
+                SELECT c.id, COALESCE(c."assignedName", c."assignedEmail"), c."assignedEmail", c.department, c."siteLocation", COALESCE(c."purchaseDate", c."createdAt"::date),
+                       'Recorded from the existing user of the item (7.17)'
+                FROM ${S}.config_items c
+                WHERE COALESCE(c."assignedName", c."assignedEmail") IS NOT NULL AND c.status NOT IN ('Retired', 'Disposed')
+                  AND NOT EXISTS (SELECT 1 FROM ${S}.asset_assignments a WHERE a."ciId" = c.id AND a."returnedAt" IS NULL)`);
+            await q(client, `UPDATE ${S}.config_items c SET "assignedAt" = a."assignedAt" FROM ${S}.asset_assignments a WHERE a."ciId" = c.id AND a."returnedAt" IS NULL AND c."assignedAt" IS NULL`);
+            await q(client, `INSERT INTO ${S}.settings (key, value) VALUES ('assets.tagPrefix', '"EML"') ON CONFLICT (key) DO NOTHING`);
+            return `Asset management: handover history (${r.rowCount} current users recorded), asset fields, tag prefix EML`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            await q(client, `DROP TABLE IF EXISTS ${S}.asset_assignments`);
+            await q(client, `DROP INDEX IF EXISTS ${S}.config_items_assignee_idx`);
+            await q(client, `DROP INDEX IF EXISTS ${S}.config_items_org_idx`);
+            await q(client, `DROP INDEX IF EXISTS ${S}.config_items_serial_idx`);
+            await q(client, `ALTER TABLE ${S}.config_items DROP COLUMN IF EXISTS "employeeCode", DROP COLUMN IF EXISTS company, DROP COLUMN IF EXISTS "assignedAt",
+                DROP COLUMN IF EXISTS "costAmount", DROP COLUMN IF EXISTS "vendorName", DROP COLUMN IF EXISTS "invoiceNo", DROP COLUMN IF EXISTS "poNumber",
+                DROP COLUMN IF EXISTS condition, DROP COLUMN IF EXISTS accessories, DROP COLUMN IF EXISTS "costCentre"`);
+            await q(client, `DELETE FROM ${S}.settings WHERE key = 'assets.tagPrefix'`);
+            return 'Asset management removed (handover history, asset fields, tag prefix)';
+        },
+    },
+    {
+        // 2026-12-06: (1) ai_intake - Claude's second opinion on tickets the local intake classifier was not sure about
+        // (lib/aiIntake.js): one row per ticket with the suggestion, whether it was applied, and the tokens used, so the
+        // monthly AI cost can be shown and capped; text_hash lets identical reports (a mass outage) reuse one answer.
+        // (2) portal_access - who may use the public portal when Admin sets portal.access = 'approved': an exact email
+        // address or a whole email domain (partner company), optional expiry. Down drops both tables and the settings.
+        id: '7.18-ai-portal',
+        describe: 'AI second opinion log (cost tracking), public portal approved-access list, shared portal codes, idempotency keys, per-menu permission keys',
+        async up(client) {
+            const S = ident(activeSchema());
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.ai_intake (
+                "ticketId" int PRIMARY KEY REFERENCES ${S}.tickets(id) ON DELETE CASCADE,
+                "textHash" text NOT NULL,
+                suggestion jsonb,
+                applied boolean NOT NULL DEFAULT false,
+                cached boolean NOT NULL DEFAULT false,
+                model text,
+                "inputTokens" int NOT NULL DEFAULT 0,
+                "outputTokens" int NOT NULL DEFAULT 0,
+                error text,
+                "createdAt" timestamptz NOT NULL DEFAULT now())`);
+            await q(client, `CREATE INDEX IF NOT EXISTS ai_intake_hash_idx ON ${S}.ai_intake ("textHash", "createdAt" DESC)`);
+            await q(client, `CREATE INDEX IF NOT EXISTS ai_intake_created_idx ON ${S}.ai_intake ("createdAt")`);
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.portal_access (
+                id serial PRIMARY KEY,
+                kind text NOT NULL CHECK (kind IN ('email', 'domain')),
+                value text NOT NULL,
+                company text,
+                note text,
+                active boolean NOT NULL DEFAULT true,
+                "validTo" date,
+                "createdBy" text,
+                "createdAt" timestamptz NOT NULL DEFAULT now(),
+                "updatedAt" timestamptz NOT NULL DEFAULT now(),
+                CHECK (value = lower(value)))`);
+            await q(client, `CREATE UNIQUE INDEX IF NOT EXISTS portal_access_value_uq ON ${S}.portal_access (kind, value)`);
+            // (3) portal email codes in the database instead of process memory, so any backend copy behind the load
+            // balancer can check a code another copy sent (lib/portalCode.js). Only a SHA-256 of email|code is kept.
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.portal_codes (
+                email text PRIMARY KEY,
+                hash bytea,
+                expires timestamptz NOT NULL,
+                tries int NOT NULL DEFAULT 0,
+                sent timestamptz[] NOT NULL DEFAULT '{}')`);
+            // (5) Idempotency keys (lib/idempotency.js): a repeated submit (double click, network retry) with the same
+            // Idempotency-Key gets the first answer back instead of a second ticket / reply. Kept 24 h.
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.idempotency_keys (
+                scope text NOT NULL,
+                key text NOT NULL,
+                status int NOT NULL DEFAULT 0,
+                body jsonb,
+                "createdAt" timestamptz NOT NULL DEFAULT now(),
+                PRIMARY KEY (scope, key))`);
+            await q(client, `CREATE INDEX IF NOT EXISTS idempotency_keys_created_idx ON ${S}.idempotency_keys ("createdAt")`);
+            // (4) Every menu now has its own permission key. Profiles and personal overrides that had the key which used to
+            // decide a menu get the new key too, so nobody gains or loses a menu by this step (e.g. Auditor keeps Assets).
+            for (const [from, to] of SCREEN_KEY_SPLIT) {
+                await q(client, `UPDATE ${S}.auth_profiles SET keys = array_append(keys, $2), "updatedAt" = now() WHERE $1 = ANY(keys) AND NOT ($2 = ANY(keys))`, [from, to]);
+                await q(client, `INSERT INTO ${S}.auth_permission_overrides ("agentId", key, effect, "expiresAt", reason, "createdBy")
+                    SELECT "agentId", $2, effect, "expiresAt", reason || ' (copied for the new menu key, 7.18)', "createdBy" FROM ${S}.auth_permission_overrides WHERE key = $1
+                    ON CONFLICT ("agentId", key) DO NOTHING`, [from, to]);
+            }
+            return 'AI second opinion log, portal approved-access list, shared portal email codes, idempotency keys, one permission key per menu';
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            await q(client, `DROP TABLE IF EXISTS ${S}.ai_intake`);
+            await q(client, `DROP TABLE IF EXISTS ${S}.portal_access`);
+            await q(client, `DROP TABLE IF EXISTS ${S}.portal_codes`);
+            await q(client, `DROP TABLE IF EXISTS ${S}.idempotency_keys`);
+            for (const to of [...new Set(SCREEN_KEY_SPLIT.map(([, k]) => k))]) {
+                await q(client, `UPDATE ${S}.auth_profiles SET keys = array_remove(keys, $1) WHERE $1 = ANY(keys)`, [to]);
+                await q(client, `DELETE FROM ${S}.auth_permission_overrides WHERE key = $1`, [to]);
+            }
+            await q(client, `DELETE FROM ${S}.settings WHERE key IN ('classification.aiSecondOpinion', 'classification.aiDailyCap', 'portal.access')`);
+            return 'AI second opinion log and portal access list removed';
+        },
+    },
 ];
+
+// 7.18: menus that had no key of their own, and the key that decided them before.
+const SCREEN_KEY_SPLIT = [['screen.dashboard', 'screen.itsm'], ['screen.dashboard', 'screen.programme'], ['screen.tickets', 'screen.cmdb'], ['screen.reports', 'screen.registers']];
 
 async function applied(client, schema) {
     await ensureTable(client, schema);

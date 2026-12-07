@@ -258,6 +258,104 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
     r = await call(A1, 'DELETE', `/tickets/${t1.id}/cis/${laptop}`);
     check(r.status === 200, 'unlink a CI');
 
+    // ---- asset management (7.17, 2026-12-06): tags, receive, handover / transfer / return, who has what, reports ----
+    r = await call(A1, 'GET', `/cmdb/${laptop}`);
+    check(Array.isArray(r.body.assignments) && r.body.assignments.some((a) => a.employeeName === 'Ravi Kumar' && !a.returnedAt), 'user set on the CMDB form opens a handover record', r.body.assignments);
+    r = await call(A1, 'GET', '/assets/settings');
+    check(r.status === 200 && r.body.ready && r.body.tagPrefix === 'EML' && r.body.classCodes.Laptop === 'LAP', 'asset settings: tag prefix EML, class codes', r.body);
+    r = await call(A1, 'POST', '/cmdb/receive', { ciClass: 'Laptop', quantity: 2 });
+    check(r.status === 403, 'agents cannot receive stock');
+    r = await call(SUP, 'POST', '/cmdb/receive', { ciClass: 'Laptop', quantity: 3, manufacturer: 'Lenovo', model: 'ThinkPad E14', serials: 'PF-001\nPF-002\npf-001', costAmount: 65000 });
+    check(r.status === 400 && /twice/.test(r.body.error), 'receive: a serial twice in the list -> 400', r.body);
+    r = await call(SUP, 'POST', '/cmdb/receive', { ciClass: 'Laptop', quantity: 1, serials: 'SN-9001' });
+    check(r.status === 400 && /Already/.test(r.body.error), 'receive: a serial already in the register -> 400', r.body);
+    r = await call(SUP, 'POST', '/cmdb/receive', { ciClass: 'Laptop', quantity: 1, serials: 'A1\nA2' });
+    check(r.status === 400, 'receive: more serials than the quantity -> 400');
+    r = await call(SUP, 'POST', '/cmdb/receive', { ciClass: 'Laptop', quantity: 3, manufacturer: 'Lenovo', model: 'ThinkPad E14', serials: 'PF-001\nPF-002\nPF-003', costAmount: 65000,
+        vendorName: 'Allied Digital', invoiceNo: 'INV-77', poNumber: 'PO-4500001', company: 'Emami Limited', siteLocation: 'Kolkata HO', purchaseDate: '2026-11-01', warrantyEnd: '2029-10-31' });
+    check(r.status === 200 && r.body.count === 3 && r.body.items.map((i) => i.code).join() === 'EML-LAP-00001,EML-LAP-00002,EML-LAP-00003', 'receive 3 laptops: unique tags EML-LAP-00001..3', r.body);
+    const [lapA, lapB, lapC] = (r.body.items ?? []).map((i) => i.id);
+    r = await call(SUP, 'POST', '/cmdb/receive', { ciClass: 'Accessory (mouse, keyboard, headset)', quantity: 2, name: 'Logitech mouse' });
+    check(r.status === 200 && r.body.items[0].code === 'EML-ACC-00001' && r.body.items[1].code === 'EML-ACC-00002', 'accessories without serials get their own tags', r.body);
+    const mouse = r.body.items?.[0]?.id;
+    r = await call(SUP, 'POST', '/cmdb', { name: 'HP LaserJet M404', ciClass: 'Printer / Scanner', siteLocation: 'Pune' });
+    check(r.status === 200, 'a CI added without a code gets a generated tag', r.body);
+    r = await call(A1, 'GET', `/cmdb/${r.body.id}`);
+    check(r.body.ci?.code === 'EML-PRN-00001', 'generated tag EML-PRN-00001', r.body.ci?.code);
+    r = await call(A1, 'POST', `/cmdb/${lapA}/assign`, { employeeName: 'Priya Sharma' });
+    check(r.status === 403, 'agents cannot hand over assets');
+    r = await call(SUP, 'POST', `/cmdb/${lapA}/assign`, { employeeName: 'Priya Sharma', employeeEmail: 'priya.sharma@emamigroup.com', employeeCode: 'E1001', department: 'Finance', company: 'Emami Limited', assignedAt: '2026-11-10', accessories: 'Charger, bag', condition: 'New' });
+    check(r.status === 200 && r.body.code === 'EML-LAP-00001', 'hand over a laptop (date, department, accessories)', r.body);
+    r = await call(SUP, 'POST', `/cmdb/${mouse}/assign`, { employeeEmail: 'priya.sharma@emamigroup.com', department: 'Finance', company: 'Emami Limited', expectedReturn: '2026-11-20', assignedAt: '2026-11-10' });
+    check(r.status === 200, 'hand over a mouse (name from the email)', r.body);
+    r = await call(SUP, 'POST', `/cmdb/${lapA}/assign`, { employeeName: 'Someone Else' });
+    check(r.status === 409 && /Priya Sharma/.test(r.body.error), 'an asset already with someone: 409 (use Transfer)', r.body);
+    r = await call(SUP, 'POST', `/cmdb/${lapB}/assign`, { employeeName: 'Amit Das', assignedAt: '2099-01-01' });
+    check(r.status === 400, 'handover date in the future -> 400');
+    await call(SUP, 'POST', `/cmdb/${lapB}/assign`, { employeeName: 'Amit Das', employeeEmail: 'amit.das@emamigroup.com', department: 'Sales', assignedAt: '2026-11-12' });
+    r = await call(SUP, 'POST', `/cmdb/${lapB}/assign`, { employeeName: 'Neha Roy', employeeEmail: 'neha.roy@emamigroup.com', department: 'Sales', transfer: true, assignedAt: '2026-11-20' });
+    check(r.status === 200 && r.body.from === 'Amit Das', 'transfer from Amit to Neha', r.body);
+    r = await call(A1, 'GET', `/cmdb/${lapB}`);
+    check(r.body.ci.assignedName === 'Neha Roy' && r.body.ci.status === 'In use' && r.body.assignments.length === 2 && r.body.assignments[1].returnedAt === '2026-11-20' && r.body.history.some((h) => h.action === 'transferred'), 'asset detail: current user and full handover history', r.body.assignments);
+    r = await call(A1, 'GET', '/assets/people?department=Finance');
+    const priya = r.body.items?.find((p) => p.email === 'priya.sharma@emamigroup.com');
+    check(r.status === 200 && priya?.assets === 2 && priya.overdue === 1 && priya.value === 65000 && r.body.departments.includes('Sales'), 'who has what: Priya has 2 assets (1 overdue return)', r.body);
+    r = await call(A1, 'GET', '/assets/person?key=priya.sharma@emamigroup.com');
+    check(r.status === 200 && r.body.current.length === 2 && r.body.clearance === 'pending' && r.body.employeeCode === 'E1001', 'person view: current assets, clearance pending', r.body);
+    r = await call(A1, 'GET', '/assets/person?key=amit.das@emamigroup.com');
+    check(r.status === 200 && r.body.current.length === 0 && r.body.past.length === 1 && r.body.clearance === 'clear', 'person view: Amit returned everything (clear)', r.body);
+    // Self-service: my assets, "I received it", report a problem on my asset.
+    const PRIYA = 'priya.sharma@emamigroup.com';
+    await db.query("INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ($1, 'samadhan', 'Requester') ON CONFLICT DO NOTHING", [PRIYA]);
+    r = await call(PRIYA, 'GET', '/self/assets');
+    const myLaptop = r.body.items?.find((a) => a.code === 'EML-LAP-00001');
+    check(r.status === 200 && r.body.items.length === 2 && myLaptop && !myLaptop.acknowledgedAt, 'self: my assets listed', r.body);
+    r = await call(PRIYA, 'POST', `/self/assets/${myLaptop?.id}/acknowledge`, {});
+    check(r.status === 200 && r.body.already === false, 'self: confirm I received it', r.body);
+    r = await call(PRIYA, 'POST', `/self/assets/${myLaptop?.id}/acknowledge`, {});
+    check(r.status === 200 && r.body.already === true, 'self: confirming twice is harmless');
+    await db.query("INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ('neha.roy@emamigroup.com', 'samadhan', 'Requester') ON CONFLICT DO NOTHING");
+    r = await call('neha.roy@emamigroup.com', 'POST', `/self/assets/${myLaptop?.id}/acknowledge`, {});
+    check(r.status === 404, 'self: cannot confirm someone else\'s asset', r.status);
+    r = await call(PRIYA, 'POST', '/self/tickets', { subject: 'Laptop keyboard not working', assetId: lapB });
+    check(r.status === 400, 'self: report a problem on an asset that is not mine -> 400');
+    r = await call(PRIYA, 'POST', '/self/tickets', { subject: 'Laptop keyboard not working', description: 'Some keys do not type.', assetId: lapA });
+    check(r.status === 201, 'self: report a problem on my laptop', r.body);
+    r = await call(A1, 'GET', `/tickets/${r.body.ticket?.id}/cis`);
+    check(r.body.linked?.some((c) => c.id === lapA), 'the ticket is linked to the asset', r.body);
+    // Return: damaged goes to repair by default; the history is kept.
+    r = await call(SUP, 'POST', `/cmdb/${lapA}/return`, { returnedAt: '2026-11-01' });
+    check(r.status === 400, 'return before the handover date -> 400');
+    r = await call(SUP, 'POST', `/cmdb/${lapA}/return`, { condition: 'Damaged', notes: 'Keyboard broken' });
+    check(r.status === 200 && r.body.status === 'In repair', 'return a damaged laptop -> In repair', r.body);
+    r = await call(SUP, 'POST', `/cmdb/${lapA}/return`, {});
+    check(r.status === 400, 'returning an asset nobody has -> 400');
+    r = await call(A1, 'GET', `/cmdb/${lapA}`);
+    check(!r.body.ci.assignedName && r.body.ci.condition === 'Damaged' && r.body.assignments[0].conditionIn === 'Damaged' && r.body.assignments[0].acknowledgedAt, 'returned: user cleared, return condition and receipt kept', r.body.assignments);
+    r = await call(A1, 'GET', '/assets/summary');
+    const lap = r.body.byClass?.find((c) => c.ciClass === 'Laptop');
+    check(r.status === 200 && r.body.totals.inStock >= 2 && lap?.total >= 4 && r.body.totals.value >= 195000 && r.body.quality.overdueReturns === 1 && r.body.byDepartment.some((d) => d.department === 'Sales'), 'summary: totals, value, by class / department, quality checks', r.body.totals);
+    r = await call(A1, 'GET', '/assets/handovers?from=2026-11-01&to=2026-11-30');
+    check(r.status === 200 && r.body.items.length >= 4 && r.body.items.some((h) => h.employeeName === 'Amit Das' && h.returnedAt === '2026-11-20'), 'handover register for a month', r.body.items?.length);
+    r = await call(A1, 'GET', '/assets/handovers?from=2024-01-01&to=2026-11-30');
+    check(r.status === 400, 'handover register: range over 400 days -> 400');
+    r = await call(A1, 'GET', '/cmdb?assigned=no&ciClass=Laptop');
+    check(r.body.items.some((c) => c.id === lapC) && !r.body.items.some((c) => c.id === lapB) && r.body.assets === true, 'register filter: not assigned');
+    r = await call(A1, 'GET', '/cmdb?flag=overdue');
+    check(r.body.items.length === 1 && r.body.items[0].id === mouse, 'register flag: overdue returns', r.body.items?.map((c) => c.code));
+    r = await call(SUP, 'PUT', '/assets/settings', { tagPrefix: 'em-l' });
+    check(r.status === 400, 'tag prefix: letters and digits only');
+    r = await call(A1, 'PUT', '/assets/settings', { tagPrefix: 'EMAMI' });
+    check(r.status === 403, 'agents cannot change the tag prefix');
+    await call(SUP, 'PUT', '/assets/settings', { tagPrefix: 'emami' });
+    r = await call(SUP, 'POST', '/cmdb/receive', { ciClass: 'Desktop', quantity: 1 });
+    check(r.body.items?.[0]?.code === 'EMAMI-DSK-00001', 'new prefix used for new tags', r.body);
+    await call(SUP, 'PUT', '/assets/settings', { tagPrefix: 'EML' });
+    r = await call(SUP, 'POST', '/cmdb/import', { dryRun: false, rows: [{ name: 'Epson projector', ciClass: 'Projector / Display', serialNo: 'EP-1', costAmount: '45,000', vendorName: 'Epson India' }] });
+    check(r.status === 200 && r.body.added === 1, 'import: a row without a code is added with a generated tag', r.body);
+    r = await call(A1, 'GET', '/cmdb?q=EP-1');
+    check(r.body.items?.[0]?.code === 'EML-PRJ-00001' && r.body.items[0].costAmount === 45000, 'imported asset: tag + cost', r.body.items?.[0]);
+
     // ---- Emami One apps (7.13) in the New ticket / portal search ----
     meta = (await call(A1, 'GET', '/meta')).body;
     const eo = ['DMS', 'SCB2B', 'SCSUP', 'MR', 'SCB2C', 'EOMER', 'EORUR', 'EOD2R'].map((c) => meta.applications.find((a) => a.code === c));
@@ -273,6 +371,92 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
     // ---- ITSM overview ----
     r = await call(A1, 'GET', '/itsm/overview');
     check(r.status === 200 && r.body.tickets.incidents >= 1 && r.body.cis.total >= 3 && r.body.supplier.vendors >= 22 && typeof r.body.kb.published === 'number', 'ITSM overview: live numbers per practice', r.body);
+
+    // ---- parent / child (2026-12-06): a mass outage - resolve the parent, the children follow with one notice ----
+    meta = (await call(A1, 'GET', '/meta')).body;
+    const euc = meta.byWorkspace?.INFRA_IT?.tree?.find((n) => n.value === 'End-user IT');
+    const mk = (subject, extra = {}) => ticket(A1, { subject, applicationId: app('EUC').id, category: 'End-user IT', function: euc?.children?.[0], ...extra });
+    r = await mk('Mobile sync failing - Kolkata');
+    const par = r.body.ticket;
+    r = await mk('Mobile sync failing - Pune', { parentId: par.id });
+    const kid1 = r.body.ticket;
+    r = await mk('Mobile sync failing - Delhi', { requesterEmail: 'delhi.user@example.com', requesterName: 'Delhi User' });
+    const kid2 = r.body.ticket;
+    r = await call(A1, 'POST', `/tickets/${par.id}/children`, { ids: [kid2.id, par.id, 99999999] });
+    check(r.status === 200 && r.body.added.includes(kid2.id) && r.body.skipped.some((s) => s.id === 99999999), 'existing ticket added as a child (unknown ids skipped)', r.body);
+    r = await call(A1, 'POST', `/tickets/${kid1.id}/children`, { ids: [kid2.id] });
+    check(r.status === 400, 'a child ticket cannot become a parent');
+    r = await call(A1, 'POST', `/tickets/${par.id}/children`, { ids: [kid1.id] });
+    check(r.status === 200 && r.body.skipped[0]?.why === 'already a child', 'adding a child twice is harmless', r.body);
+    r = await call(A1, 'GET', `/tickets/${par.id}`);
+    check(r.body.childResolution === 'cascade' && r.body.children.length === 2, 'parent: 2 children, resolving it resolves them', { mode: r.body.childResolution, n: r.body.children?.length });
+    r = await call(A1, 'PATCH', `/tickets/${par.id}`, { rootCauseCategory: 'Configuration', resolutionCode: 'Fixed – configuration', rcaSolution: 'Sync server certificate renewed.' });
+    check(r.status === 200, 'parent: resolution filled', r.body);
+    r = await call(A1, 'POST', `/tickets/${par.id}/messages`, { kind: 'REPLY', text: 'Mobile sync is working again. Please check and confirm.', toChildren: true, statusAfter: 4 });
+    check(r.status === 201 && r.body.children === 2, 'one notice on the parent goes to both children', r.body);
+    for (const k of [kid1, kid2]) {
+        r = await call(A1, 'GET', `/tickets/${k.id}`);
+        check(r.body.ticket.isResolved && r.body.ticket.rcaSolution === 'Sync server certificate renewed.' && r.body.conversations.some((c) => /working again/.test(c.bodyText ?? '')) && r.body.activities.some((a) => a.action === 'resolved_with_parent'),
+            `child #${k.id} resolved with the parent (resolution + notice)`, { resolved: r.body.ticket.isResolved, rca: r.body.ticket.rcaSolution });
+    }
+
+    // ---- 2026-12-06: per-menu permission keys, public portal access, AI second opinion (off without a key), idempotency ----
+    r = await call(A1, 'GET', '/me');
+    const keysA1 = r.body.permissions ?? [];
+    check(keysA1.includes('screen.itsm') && keysA1.includes('screen.cmdb') && !keysA1.includes('screen.portal') && !keysA1.includes('screen.registers'), 'Agent: own menu keys (Service overview, Assets) but not Public portal / Registers', keysA1.filter((k) => k.startsWith('screen.')));
+    r = await call(SUP, 'GET', '/me');
+    check((r.body.permissions ?? []).includes('screen.portal') && (r.body.permissions ?? []).includes('portal.manage'), 'Supervisor: Public portal menu and manage key');
+    r = await call(A1, 'GET', '/portal-admin');
+    check(r.status === 403, 'Agent cannot open the Public portal screen', r.status);
+    r = await call(SUP, 'GET', '/portal-admin');
+    check(r.status === 200 && r.body.access === 'open' && r.body.accessAvailable === true && Array.isArray(r.body.list), 'Supervisor: portal screen (open to anyone by default)', r.body);
+    r = await call(SUP, 'POST', '/portal-admin/access', { kind: 'domain', value: '@Partner.co.in', company: 'Partner Pvt Ltd' });
+    check(r.status === 201, 'partner domain added (lower-cased, @ removed)', r.body);
+    const partnerId = r.body.id;
+    r = await call(SUP, 'POST', '/portal-admin/access', { kind: 'domain', value: 'partner.co.in' });
+    check(r.status === 409, 'same domain twice refused', r.status);
+    r = await call(SUP, 'POST', '/portal-admin/access', { kind: 'domain', value: 'gmail.com' });
+    check(r.status === 400, 'a public mail domain cannot be approved as a whole', r.body);
+    r = await call(SUP, 'POST', '/portal-admin/access', { kind: 'domain', value: 'emamigroup.com' });
+    check(r.status === 400, 'Emami domains are refused (employees use self-service)', r.body);
+    r = await call(A1, 'POST', '/portal-admin/access', { kind: 'email', value: 'x@y.co.in' });
+    check(r.status === 403, 'Agent cannot change the approved list', r.status);
+    r = await call(SUP, 'PUT', '/portal-admin/settings', { access: 'approved' });
+    check(r.status === 200, 'portal switched to registered partners only', r.body);
+    r = await call(null, 'GET', '/portal/config');
+    check(r.body.access === 'approved', 'portal page is told it is partners only', r.body.access);
+    const portalTicket = (email) => call(null, 'POST', '/portal/tickets', { name: 'Partner User', email, subject: 'Invoice portal not opening', description: 'The invoice upload page shows an error since morning.' });
+    r = await portalTicket('stranger@unknown.co.in');
+    check(r.status === 403, 'portal: an address not on the list is refused', r.body);
+    r = await portalTicket('buyer@partner.co.in');
+    check(r.status === 201 && r.body.ticket.id > 0, 'portal: an approved partner raises a ticket', r.body);
+    r = await call(SUP, 'PATCH', `/portal-admin/access/${partnerId}`, { active: false });
+    check(r.status === 200, 'partner paused', r.body);
+    r = await portalTicket('buyer@partner.co.in');
+    check(r.status === 403, 'portal: a paused partner is refused', r.status);
+    r = await call(SUP, 'PUT', '/portal-admin/settings', { access: 'open' });
+    r = await call(SUP, 'DELETE', `/portal-admin/access/${partnerId}`);
+    check(r.status === 200, 'partner removed; portal open again', r.body);
+
+    r = await call(ADMIN, 'GET', '/admin/ai-usage');
+    check(r.status === 200 && r.body.usage.configured === false && r.body.usage.on === false && r.body.usage.model === 'claude-haiku-5-5', 'AI second opinion: off without an API key, nothing spent', r.body.usage);
+    r = await call(SUP, 'GET', '/admin/ai-usage');
+    check(r.status === 403, 'AI usage is Admin only', r.status);
+    r = await call(ADMIN, 'PUT', '/admin/settings', { 'classification.aiDailyCap': 9999 });
+    check(r.status === 400, 'AI daily limit is capped at 5,000', r.body);
+
+    const fixed = { Authorization: `Bearer ${jwt.sign({ email: A1 }, SECRET, { expiresIn: '1h' })}` };
+    const idem = { ...fixed, 'Idempotency-Key': 'test-key-0123456789abcdef' };
+    const body1 = { subject: 'Printer jammed on floor 3', applicationId: app('EUC').id, category: 'End-user IT', function: euc?.children?.[0] };
+    const idA = await call(null, 'POST', '/tickets', { requesterName: 'Office User', requesterEmail: 'office.user@example.com', ...body1 }, idem);
+    const idB = await call(null, 'POST', '/tickets', { requesterName: 'Office User', requesterEmail: 'office.user@example.com', ...body1 }, idem);
+    check(idA.status === 201 && idB.status === 201 && idA.body.ticket.id === idB.body.ticket.id, 'idempotency: the same submit twice creates ONE ticket', { a: idA.body.ticket?.id, b: idB.body.ticket?.id });
+    const idC = await call(null, 'POST', '/tickets', { requesterName: 'Office User', requesterEmail: 'office.user@example.com', ...body1 }, { ...fixed, 'Idempotency-Key': 'test-key-fedcba9876543210' });
+    check(idC.status === 201 && idC.body.ticket.id !== idA.body.ticket.id, 'idempotency: a new key is a new ticket', idC.body.ticket?.id);
+    const other = await call(null, 'POST', '/tickets', { requesterName: 'Office User', requesterEmail: 'office.user@example.com', ...body1 }, { Authorization: `Bearer ${jwt.sign({ email: SUP }, SECRET, { expiresIn: '1h' })}`, 'Idempotency-Key': 'test-key-0123456789abcdef' });
+    check(other.status === 201 && other.body.ticket.id !== idA.body.ticket.id, 'idempotency: the same key from another person never replays their answer', other.body.ticket?.id);
+    r = await call(null, 'POST', '/tickets', body1, { ...fixed, 'Idempotency-Key': 'bad key!' });
+    check(r.status === 400, 'idempotency: a malformed key is refused', r.status);
 
     await call(ADMIN, 'PUT', '/admin/workspaces/flag', { enabled: false });
     await db.end();

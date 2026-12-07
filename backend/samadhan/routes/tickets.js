@@ -311,6 +311,10 @@ router.get('/tickets/:id', wrap(async (req, res) => {
         requesterTickets: others.rows, calls: calls.rows,
         watchers: watchers.rows, watching: watchers.rows.some((w) => w.id === req.agent.id),
         links: links.rows, children: children.rows, parent: parent.rows[0] ?? null,
+        // 2026-12-06: 'cascade' = resolving this ticket resolves its children; 'block' = children first (lib/family.js).
+        childResolution: await require('../lib/family').childMode(t),
+        // 2026-12-06: Claude's second opinion on the category (only stored when the local classifier was not sure).
+        aiSuggestion: await require('../lib/aiIntake').suggestionFor(t.id).catch(() => null),
         csat: csat.rows[0] ?? null, todos: todos.rows,
         // v7: files on the ticket (empty when attachments are not set up on this database).
         attachments: await require('../lib/attachments').listAttachments(id).catch((err) => { if (err.code === '42P01') return []; throw err; }),
@@ -466,6 +470,12 @@ router.post('/tickets/:id/links', wrap(async (req, res) => {
     res.json({ success: true, linked });
 }));
 
+/** 2026-12-06: make existing tickets children of this one (mass outage: the reports that came in before the parent). */
+router.post('/tickets/:id/children', wrap(async (req, res) => {
+    const ids = (Array.isArray(req.body?.ids) ? req.body.ids : String(req.body?.ids || '').split(/[\s,#]+/)).map(Number).filter(Number.isInteger);
+    res.json({ success: true, ...(await require('../lib/family').adopt(Number(req.params.id), ids, req.agent)) });
+}));
+
 router.post('/tickets/:id/watch', wrap(async (req, res) => {
     await setWatching(Number(req.params.id), req.agent.id, req.body?.watch !== false);
     res.json({ success: true });
@@ -504,8 +514,12 @@ router.post('/tickets/:id/messages', wrap(async (req, res) => {
     const attachmentIds = Array.isArray(b.attachmentIds) ? b.attachmentIds : [];
     if (attachmentIds.length && kind !== 'NOTE' && !req.can('attachment.download')) throw fail(403, 'You cannot send files.');
     const { delivery } = await addAgentMessage(id, { kind, html: textToHtml(text.slice(0, 50000)), to, cc, attachmentIds }, req.agent);
+    // 2026-12-06: "also send to the child tickets' requesters" (mass outage notice on the parent), before the status
+    // change so each requester reads the message, then sees their ticket resolved with the parent.
+    let children = 0;
+    if (kind === 'REPLY' && b.toChildren === true) children = await require('../lib/family').replyToChildren(id, textToHtml(text.slice(0, 50000)), req.agent);
     if (statusAfter) await updateTicket(id, { statusId: statusAfter }, req.agent.id);
-    res.status(201).json({ success: true, delivery });
+    res.status(201).json({ success: true, delivery, children });
 }));
 
 router.post('/tickets/:id/time-logs', wrap(async (req, res) => {

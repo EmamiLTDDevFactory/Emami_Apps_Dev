@@ -9,6 +9,8 @@ import { TmsProvider, useTms } from '../lib/store';
 import { goBack } from '../lib/goBack';
 import { hasHubSession } from '../lib/hubEmailLogin';
 import { fmtDT } from './ui';
+import DialogHost from './DialogHost';
+import { askConfirm } from '../lib/dialog';
 
 const BASE = '/apps/smartruck-tms';
 const NAV: { href: string; label: string; icon: LucideIcon; perm?: string; group: string }[] = [
@@ -99,7 +101,7 @@ function Chrome({ children }: { children: React.ReactNode }) {
                 {t.db.users.map((u) => <option key={u.id} value={u.id}>{u.name} — {u.roles[0]}</option>)}
               </select>
             </label>}
-            {!live && <button onClick={() => { if (confirm('Reset all demo data to the original seed?')) { t.resetDemo(); t.toast('Demo data reset'); } }} className="rounded-xl border border-border p-2 text-inkSoft hover:text-ink" title="Reset demo data"><RotateCcw size={15} /></button>}
+            {!live && <button onClick={async () => { if (await askConfirm('Reset all demo data to the original seed?', { danger: true, okLabel: 'Reset' })) { t.resetDemo(); t.toast('Demo data reset'); } }} className="rounded-xl border border-border p-2 text-inkSoft hover:text-ink" title="Reset demo data"><RotateCcw size={15} /></button>}
           </div>
         </header>
         <main className="min-w-0 flex-1 p-4 md:p-6">{children}</main>
@@ -128,5 +130,5 @@ function Gate({ children }: { children: React.ReactNode }) {
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname() || '/';
   if (path.startsWith('/track')) return <>{children}</>; // public recipient page: no hub session, no app chrome
-  return <TmsProvider><Gate>{children}</Gate></TmsProvider>;
+  return <TmsProvider><Gate>{children}</Gate><DialogHost /></TmsProvider>;
 }
