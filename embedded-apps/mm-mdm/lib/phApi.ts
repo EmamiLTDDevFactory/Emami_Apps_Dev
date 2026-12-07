@@ -252,6 +252,9 @@ export const saveDivVertical = (division: string, verticals: string[]) => reques
 export interface VsorgDcRow { vertical: string; salesOrg: string; distChan: string; changedBy: string; changedAt: string | null }
 export const fetchVsorgDc = () => get<{ rows: VsorgDcRow[] }>('/maint/vsorg-dc');
 export const saveVsorgDc = (vertical: string, salesOrg: string, channels: string[]) => request<{ vertical: string; salesOrg: string; channels: string[] }>('PUT', '/maint/vsorg-dc', { vertical, salesOrg, channels });
+export interface MtPlantRow { materialType: string; sourcePlant: string; plant: string; storageLocation: string; changedBy: string; changedAt: string | null }
+export const fetchMtPlant = () => get<{ rows: MtPlantRow[] }>('/maint/mt-plant');
+export const saveMtPlant = (materialType: string, sourcePlant: string, plants: { plant: string; storageLocations: string[] }[]) => request<{ materialType: string; plants: number }>('PUT', '/maint/mt-plant', { materialType, sourcePlant, plants });
 export interface VertSorgRow { vertical: string; salesOrg: string; changedBy: string; changedAt: string | null }
 export const fetchVertSorg = () => get<{ rows: VertSorgRow[] }>('/maint/vert-sorg');
 export const saveVertSorg = (vertical: string, salesOrgs: string[]) => request<{ vertical: string; salesOrgs: string[] }>('PUT', '/maint/vert-sorg', { vertical, salesOrgs });

@@ -11,6 +11,7 @@ import { ewbState } from '../../lib/eway';
 
 import Combobox from '../../components/Combobox';
 import { carrierLabel, carrierLabelOf, carrierOptions, filterOptions } from '../../lib/labels';
+import { askConfirm } from '../../lib/dialog';
 export default function Orders() {
   const t = useTms();
   const [q, setQ] = useState(''); const [basis, setBasis] = useState('All'); const [status, setStatus] = useState('All'); const [mine, setMine] = useState(false); const [adv, setAdv] = useState(false);
@@ -60,7 +61,7 @@ export default function Orders() {
           { label: 'Re Book', onClick: guard('order.create', () => { t.orderAction(o.id, 'rebook'); t.toast('Order re-booked'); }) },
           { label: 'Convert To Bid', disabled: o.status !== 'Open' || o.mode === 'BID', onClick: guard('order.allocate', () => { t.orderAction(o.id, 'toBid'); t.toast('Converted to bid order'); }) },
           { label: 'Cancel', danger: true, disabled: ['Cancelled', 'Fulfilled'].includes(o.status), onClick: guard('order.cancel', () => { t.orderAction(o.id, 'cancel'); t.toast('Order cancelled'); }) },
-          { label: 'Delete Order', danger: true, disabled: o.status === 'Active', onClick: guard('order.cancel', () => { if (confirm(`Delete ${o.id}?`)) { t.orderAction(o.id, 'delete'); t.toast('Order deleted'); } }) },
+          { label: 'Delete Order', danger: true, disabled: o.status === 'Active', onClick: guard('order.cancel', async () => { if (await askConfirm(`Delete ${o.id}?`, { danger: true, okLabel: 'Delete' })) { t.orderAction(o.id, 'delete'); t.toast('Order deleted'); } }) },
         ]} /> },
       ]} /></Card>
 

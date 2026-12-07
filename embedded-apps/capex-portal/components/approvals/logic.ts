@@ -7,6 +7,10 @@ import type { ApprovalInbox, ApprovalStep, DoaChain } from '@/lib/entities';
 
 export type DocType = 'CPE' | 'BUD';
 export const DEFAULT_COMMENT_MIN = 10;
+/** ApprovalStep.Comments is MaxLength=255 in metadata.live.xml - the client previously allowed
+ * 1000, looser than SAP, so an over-length approval comment could fail the decision at SAP with a
+ * raw Gateway error (same bug class as Budget.ItemTitle, see components/budget/logic.ts). */
+export const COMMENT_MAX = 255;
 
 // ------------------------------------------------------------------ inbox rows
 

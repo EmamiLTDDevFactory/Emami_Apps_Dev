@@ -8,6 +8,7 @@ import { PendingRequests, RequestHistory } from '../../components/indent/VendorR
 import { vendorView } from '../../lib/indentModel';
 import { carrierLabel } from '../../lib/labels';
 import type { Indent, IndentItem } from '../../lib/types';
+import { askText } from '../../lib/dialog';
 
 const TABS = ['Indent inbox', 'My trips', 'Invoices'] as const;
 
@@ -30,7 +31,7 @@ export default function VendorPortal() {
 
   const respond = async (id: string, response: 'accept' | 'reject') => {
     let reason: string | undefined;
-    if (response === 'reject') { reason = prompt('Reason for rejecting (required)') ?? ''; if (!reason.trim()) return; }
+    if (response === 'reject') { reason = (await askText('Reason for rejecting (required)', { title: 'Reject indent', required: true, okLabel: 'Reject' })) ?? ''; if (!reason.trim()) return; }
     const r = await t.cmd({ type: 'vendorRespond', id, response, reason });
     if (r) t.toast(response === 'accept' ? 'Indent accepted — assign a vehicle under My trips' : 'Indent rejected');
   };

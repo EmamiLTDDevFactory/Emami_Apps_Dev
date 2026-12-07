@@ -85,7 +85,7 @@ async function requireUser(req, res, next) {
             pool.query('SELECT is_active FROM emami_apps.authorized_users WHERE email = $1', [email]),
         ]);
         if (!grant.rows.length || user.rows[0]?.is_active === false) {
-            return res.status(403).json({ success: false, error: 'You do not have access to Publicity Expenses. Ask an Emami Apps admin for it in Admin Center.' });
+            return res.status(403).json({ success: false, error: 'You do not have access to Marketing Spend Analysis. Ask an Emami Apps admin for it in Admin Center.' });
         }
         req.email = email;
         req.role = grant.rows[0].role === 'Admin' ? 'Admin' : 'User';
@@ -97,7 +97,7 @@ async function requireUser(req, res, next) {
 }
 
 function requireAdmin(req, res, next) {
-    if (req.role !== 'Admin') return res.status(403).json({ success: false, error: 'Only a Publicity Expenses admin can change settings (Manage Access role Admin).' });
+    if (req.role !== 'Admin') return res.status(403).json({ success: false, error: 'Only a Marketing Spend Analysis admin can change settings (Manage Access role Admin).' });
     next();
 }
 

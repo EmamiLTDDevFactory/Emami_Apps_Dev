@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { History, UserPlus, Users } from 'lucide-react';
+import { History, UserPlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import Banner, { type BannerState } from '../components/Banner';
 import EnrolmentForm from '../components/EnrolmentForm';
@@ -14,7 +14,7 @@ import type { Policy } from '../lib/types';
 
 type Mode = 'new' | 'view' | 'change';
 
-/** My Mediclaim: the enrolment form until the employee has a policy, then that policy read-only with "Add Nominees". */
+/** My Mediclaim: the enrolment form until the employee has a policy, then that policy, editable nominee by nominee for the current year. */
 export default function MyMediclaimPage() {
   const { ctx, isAuthUser, refresh } = useApp();
   const [mode, setMode] = useState<Mode>(ctx?.MyReqNo ? 'view' : 'new');
@@ -73,30 +73,23 @@ export default function MyMediclaimPage() {
       {!loading && mode === 'view' && policy && (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            {policy.CanChange && !policy.DelFlag && (
-              <button type="button" onClick={() => setMode('change')} className="btn-primary !px-3 !py-2 text-[12.5px]">
-                <Users size={14} />
-                Add Nominees
-              </button>
-            )}
+            <button type="button" onClick={() => { setPolicy(null); setMode('new'); setBanner(null); }} className="btn-primary !px-3 !py-2 text-[12.5px]">
+              <UserPlus size={14} />
+              New Mediclaim Request
+            </button>
             <Link href={{ pathname: '/last-year/', query: { empId: policy.EmpId } }} className="btn-ghost !px-3 !py-2 text-[12.5px]">
               <History size={14} />
-              Last year application
+              Application History
             </Link>
-            {isAuthUser && (
-              <button type="button" onClick={() => { setPolicy(null); setMode('new'); setBanner(null); }} className="btn-ghost !px-3 !py-2 text-[12.5px]">
-                <UserPlus size={14} />
-                Enrol another employee
-              </button>
-            )}
             {!isOwn && <span className="text-[11.5px] text-inkSoft">Policy of employee {policy.EmpId}</span>}
           </div>
-          <PolicyView policy={policy} />
+          {/* A current-year policy is edited line by line in place (add / delete nominee rows, then Save changes). */}
+          {policy.CanChange && !policy.DelFlag ? (
+            <EnrolmentForm key={policy.ReqNo + policy.Members.length} mode="change" policy={policy} onDone={done} />
+          ) : (
+            <PolicyView policy={policy} />
+          )}
         </>
-      )}
-
-      {!loading && mode === 'change' && policy && (
-        <EnrolmentForm mode="change" policy={policy} onDone={done} onCancel={() => setMode('view')} />
       )}
 
       {!loading && mode === 'new' && (

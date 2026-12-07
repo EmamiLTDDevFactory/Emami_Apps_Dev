@@ -37,3 +37,13 @@ MFG2MG = from UN.. / 3P.. to a mother godown; MFG2MFG; DEP2DEP = depot (ZMGD_DEP
 ## 04.12.2026 (4): faster LaneCrsSet (transport EDSK9B0EWQ)
 
 `ZC_SHP_LNCRS` has the shipment date as a grouping column and the DPC turns the ShipMonth range into a date range, so SAP applies the dates before grouping (a filter on the derived month alone cannot be used). The app reads one month per request, four at a time, and filters LaneType in SAP when not every lane is ticked.
+
+## 07.12.2026: business line, load, on-time and the dashboard (transports EDSK9B0EX2, EX4, EWY, EX0, and the earlier EX transports of the same day: all hold lane objects)
+
+- `ZI_SHP_ITM` adds business (MARA-ZBUSINESS) and its text (ZBUS_GRP-ZDESC), `ontime_ctn` / `ontime_base` (cartons whose actual transit <= the route's standard transit / cartons that have both), `wt_kg`, `vol_fill_m3` and `truck_vol_m3` (truck capacity shared over the items by volume, so loaded volume / capacity adds up over any group).
+- New views: `ZI_SHP_ITMVOL` (carton volume m3 and weight kg from MARM unit KAR, actual / standard transit days), `ZI_SHP_SHPVOL` (shipment volume and truck capacity), `ZI_SHP_TRUCK` (ZMM_TRUCK_DIMEN per truck type), `ZC_SHP_TRK` (month x lane x business line x truck type).
+- `ZC_SHP_LNCRS` / `ZC_SHP_BRK` carry business (`Business` filter works in LaneCrsSet and LaneShpSet); `ZC_SHP_LNCRS` also ontime and weight sums.
+- OData: new entity set `LaneTruckSet` (structure ZSHP_DSHT_S_ROW); LaneCrs adds Business, BusinessText, OntimeCtn, OntimeBase, WtKg; LaneShp adds Business, BusinessText.
+- Old CDS restrictions met: no arithmetic or `$session` in conditions, no case as an arithmetic operand, decimal results under 37 digits.
+
+Vendor wise (07.12.2026): `ZI_SHP_ITM` adds `vendor` (VTTK-TDLNR, transporter) and `vendor_text` (LFA1-NAME1); `ZC_SHP_VND` (month x lane x business x vendor) feeds the new entity set `LaneVendorSet` (structure ZSHP_VNDS_S_ROW). Gotcha met: the DPC class only activated once the class AND its changed method were both listed in the activation request, and `get_entityset` has a guard list of the sets it answers (add every new set there).

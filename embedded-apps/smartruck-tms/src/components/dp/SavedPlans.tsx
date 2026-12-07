@@ -1,10 +1,11 @@
 'use client';
 import React, { useCallback, useEffect, useState } from 'react';
-import { liveApi, type PlanDetail, type PlanPo, type PlanSummary, type PoStep } from '../../lib/liveApi';
+import { liveApi, type PlanDetail, type PlanPo, type PlanSummary, type PoAction, type PoStep } from '../../lib/liveApi';
 import CreateIndent, { type IndentForPo } from '../indent/CreateIndent';
 import { useTms } from '../../lib/store';
 import { Card, Pill } from '../ui';
 import { Bar, TableWrap, Td, Th, f0, small } from './common';
+import { askConfirm, showInfo } from '../../lib/dialog';
 
 /* Plans the planner saved from the Raam Baan / Pinaka sheets, and the SAP stock transport orders that follow from them: ONE PO per supplying plant -> receiving plant pair, every
    planned material of the pair as an item. "Check in SAP" runs SAP's own validation and creates nothing; "Create" posts the PO and shows the PO number. */
@@ -26,10 +27,16 @@ export function SavedPlans({ canPo, canSave, canRelease, toast, refreshKey }: { 
   const openPlan = async (id: number) => { try { setOpen(await liveApi.planGet(id)); setShow({}); setTrack({}); loadTrack(id); } catch (e) { toast((e as Error).message, 'err'); } };
   // the tracker follows the indents, trucks, invoices and PODs, so it is read again every 20 seconds while a plan is open
   useEffect(() => { if (!open) return; const i = setInterval(() => loadTrack(open.id), 20000); return () => clearInterval(i); }, [open?.id, loadTrack]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Check in SAP / Create for one trip's SAP step (OBD, shipment, goods issue, invoice) straight from the tracker
+  const stepRun = async (ac: PoAction, test: boolean) => {
+    if (!test && !(await askConfirm(`${ac.label} for ${ac.vehicleNo} in SAP now? This posts a real document.`, { title: `${ac.label} in SAP`, okLabel: 'Create in SAP' }))) return;
+    setBusy('step');
+    try { const r = await t.cmd<{ message?: string }>({ type: ac.type, sin: ac.sin, ...(test ? { test: true } : {}) }); if (r !== undefined) toast(test ? (r?.message || 'Check passed') : `${ac.label}: done`); if (open) loadTrack(open.id); } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
+  };
   const run = async (keys: string[] | undefined, test: boolean) => {
     if (!open) return;
     const todo = (keys ?? open.pos.filter((p) => p.status !== 'Created').map((p) => p.key)).length;
-    if (!test && !window.confirm(`Create ${todo} stock transport order${todo === 1 ? '' : 's'} in SAP now?\n\nThis posts real documents. Use "Check in SAP" first to validate.`)) return;
+    if (!test && !(await askConfirm(`Create ${todo} stock transport order${todo === 1 ? '' : 's'} in SAP now?\n\nThis posts real documents. Use "Check in SAP" first to validate.`, { title: 'Create stock transport orders', okLabel: 'Create in SAP' }))) return;
     setBusy(test ? 'check' : 'create');
     try {
       const r = await liveApi.planSto(open.id, { keys, test });
@@ -41,11 +48,11 @@ export function SavedPlans({ canPo, canSave, canRelease, toast, refreshKey }: { 
   };
   const release = async () => {
     if (!open) return;
-    if (!window.confirm(`Release plan #${open.id} as the FINAL plan for ${open.planDate}?\n\nA plan released earlier for the same day is superseded, and each dispatch plant gets its summary mail with PO numbers and line items.`)) return;
+    if (!(await askConfirm(`Release plan #${open.id} as the FINAL plan for ${open.planDate}?\n\nA plan released earlier for the same day is superseded, and each dispatch plant gets its summary mail with PO numbers and line items.`, { title: 'Release final plan', okLabel: 'Release' }))) return;
     setBusy('release');
     try { const r = await liveApi.planRelease(open.id); setOpen({ ...open, ...r, lines: open.lines }); toast(`Plan #${open.id} released: ${r.dispatchMail?.length ?? 0} dispatch plant summary mail(s) prepared`); load(); } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
   };
-  const del = async () => { if (!open || !window.confirm('Delete this saved plan?')) return; try { await liveApi.planDelete(open.id); setOpen(null); toast('Plan deleted'); load(); } catch (e) { toast((e as Error).message, 'err'); } };
+  const del = async () => { if (!open || !(await askConfirm('Delete this saved plan?', { danger: true, okLabel: 'Delete' }))) return; try { await liveApi.planDelete(open.id); setOpen(null); toast('Plan deleted'); load(); } catch (e) { toast((e as Error).message, 'err'); } };
 
   if (open) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean), pos = open.pos.filter((p) => !words.length || words.every((w) => `${p.from} ${p.to} ${p.ref} ${p.poNumber ?? ''} ${p.items.map((i) => `${i.matnr} ${i.desc}`).join(' ')}`.toLowerCase().includes(w)));
@@ -73,7 +80,7 @@ export function SavedPlans({ canPo, canSave, canRelease, toast, refreshKey }: { 
           <p className="hint mb-2">One mail per dispatch plant with its POs and line item numbers. Prepared only: it is sent when mail is switched on.</p>
           <TableWrap max="30vh"><thead><tr><Th>Dispatch plant</Th><Th>To</Th><Th n>POs</Th><Th n>Pieces</Th><Th>Status</Th><Th /></tr></thead><tbody>
             {open.dispatchMail!.map((m) => <tr key={m.plant}><Td><b>{m.plant}</b></Td><Td>{m.to || '—'}</Td><Td n>{m.pos}</Td><Td n>{f0(m.pieces)}</Td><Td>{m.sent ? <Pill tone="green">Sent</Pill> : m.error ? <Pill tone="amber">{m.error}</Pill> : <Pill tone="blue">Prepared (not sent)</Pill>}</Td>
-              <Td><button className="rounded-lg border border-border px-2 py-0.5 text-[11px] font-bold" onClick={() => window.alert(`${m.subject}\n\n${m.text}`)}>Preview</button></Td></tr>)}
+              <Td><button className="rounded-lg border border-border px-2 py-0.5 text-[11px] font-bold" onClick={() => void showInfo(`${m.subject}\n\n${m.text}`, 'Mail preview')}>Preview</button></Td></tr>)}
           </tbody></TableWrap></Card>}
         <TableWrap max="68vh"><thead><tr><Th>#</Th><Th>From</Th><Th>To</Th><Th>Type</Th><Th>PO type</Th><Th n>Materials</Th><Th n>Pieces</Th><Th>Status</Th><Th>Progress</Th><Th>SAP message</Th><Th>{canPo ? 'Action' : ''}</Th></tr></thead><tbody>
           {pos.map((p) => { const qty = p.items.reduce((a, i) => a + i.qty, 0), msg = p.status === 'Created' ? p.message : p.status === 'Failed' ? p.message : p.check?.message; return (
@@ -87,7 +94,7 @@ export function SavedPlans({ canPo, canSave, canRelease, toast, refreshKey }: { 
               </tr>
               {show[p.key] && <tr><td colSpan={11} className="bg-appBg/50 p-3">
                 {track[p.key] && <div className="mb-3"><div className="mb-1 text-xs font-extrabold uppercase tracking-wide text-inkSoft">Where this PO is in the process</div>
-                  <ol className="grid gap-1.5 md:grid-cols-2">{track[p.key].map((st, k) => <li key={st.key} className={`rounded-lg px-2.5 py-1.5 text-xs ${STEP_TONE[st.state]}`}><b>{STEP_MARK[st.state]} {k + 1}. {st.label}</b><div className="font-normal opacity-90">{st.detail}</div></li>)}</ol></div>}
+                  <ol className="grid gap-1.5 md:grid-cols-2">{track[p.key].map((st, k) => <li key={st.key} className={`rounded-lg px-2.5 py-1.5 text-xs ${STEP_TONE[st.state]}`}><b>{STEP_MARK[st.state]} {k + 1}. {st.label}</b><div className="font-normal opacity-90">{st.detail}</div>{st.actions?.map((ac) => <div key={ac.sin + ac.type} className="mt-1 flex flex-wrap items-center gap-2 rounded-md bg-white/70 px-2 py-1 text-ink"><span className="min-w-[9rem] font-bold">{ac.label} · {ac.vehicleNo}</span>{ac.done ? <Pill tone="green">Done</Pill> : <><button className="btn-ghost !px-2 !py-0.5 text-xs" disabled={!!busy || !ac.can} title={ac.can ? '' : ac.why} onClick={() => void stepRun(ac, true)}>Check in SAP</button><button className="btn-primary !px-2 !py-0.5 text-xs" disabled={!!busy || !ac.can} title={ac.can ? '' : ac.why} onClick={() => void stepRun(ac, false)}>Create</button>{!ac.can && <span className="hint">{ac.why}</span>}</>}</div>)}</li>)}</ol></div>}
                 {p.status === 'Created' && (() => { const live = (t.db.indents ?? []).some((x) => x.poRef && x.poRef.poKey === p.key && x.poRef.planId === open.id && x.status !== 'Cancelled');
                   return canPo && t.can('indent.create') ? <div className="mb-3 flex items-center gap-2"><button className="btn-primary !py-1 !text-xs" disabled={live} onClick={() => setInd({ planId: open.id, key: p.key, poNumber: p.poNumber ?? '', from: p.from, to: p.to, docType: p.docType, cases: p.items.reduce((a, i) => a + i.cases, 0), pieces: p.items.reduce((a, i) => a + i.qty, 0), materials: p.items.length })}>Create indent for this PO</button>{live && <span className="hint">An indent is already raised for this PO.</span>}</div> : null; })()}
                 <div className="mb-1 text-xs text-inkSoft">Reference in SAP: <b>{p.ref}</b>{p.createdAt ? ` · created ${new Date(p.createdAt).toLocaleString('en-IN')} by ${p.createdBy}` : ''}{p.existing ? ' · already existed' : ''}</div>

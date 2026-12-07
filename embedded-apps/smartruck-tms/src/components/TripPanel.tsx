@@ -9,6 +9,7 @@ import { Card, KV, Pill, StatusPill, fmtDT, inr } from './ui';
 import type { Shipment, TripInvoice } from '../lib/types';
 
 import Combobox from './Combobox';
+import { askText, askConfirm } from '../lib/dialog';
 /** One trip's outward-tracking work, shown to the roles that may do each part (the server enforces it again on every command). */
 export default function TripPanel({ s }: { s: Shipment }) {
   const t = useTms();
@@ -95,9 +96,9 @@ export default function TripPanel({ s }: { s: Shipment }) {
           {s.watch && <p className="mb-2 text-sm text-red">On the HO watch list since {fmtDT(s.watch.at)}: {s.watch.reason}.</p>}
           {s.detention && <p className="mb-2 text-sm">{s.detention.reason} <span className="hint">· requested by {s.detention.by} {fmtDT(s.detention.requestedAt)}{s.detention.until ? ` · expected departure ${fmtDT(s.detention.until)}` : ''}{s.detention.decidedBy ? ` · ${s.detention.status.toLowerCase()} by ${s.detention.decidedBy}${s.detention.remark ? `: ${s.detention.remark}` : ''}` : ''}</span></p>}
           <div className="flex gap-2">
-            {s.detention?.status !== 'Requested' && <Btn onClick={() => { const reason = window.prompt('Why must this truck stay at the dispatch point? (HO has to approve)'); if (reason) void go({ type: 'requestDetention', sin: s.sin, reason }, 'Detention requested from HO'); }}>Request detention</Btn>}
+            {s.detention?.status !== 'Requested' && <Btn onClick={async () => { const reason = await askText('Why must this truck stay at the dispatch point? (HO has to approve)', { title: 'Request detention', required: true, okLabel: 'Send to HO' }); if (reason) void go({ type: 'requestDetention', sin: s.sin, reason }, 'Detention requested from HO'); }}>Request detention</Btn>}
             {s.detention?.status === 'Requested' && t.can('detention.approve') && <><Btn onClick={() => void go({ type: 'decideDetention', sin: s.sin, approve: true }, 'Detention approved')}>Approve</Btn>
-              <Btn kind="btn-ghost" onClick={() => { const remark = window.prompt('Reason for rejecting (required)'); if (remark) void go({ type: 'decideDetention', sin: s.sin, approve: false, remark }, 'Detention rejected'); }}>Reject</Btn></>}
+              <Btn kind="btn-ghost" onClick={async () => { const remark = await askText('Reason for rejecting (required)', { title: 'Reject detention', required: true, okLabel: 'Reject' }); if (remark) void go({ type: 'decideDetention', sin: s.sin, approve: false, remark }, 'Detention rejected'); }}>Reject</Btn></>}
           </div>
         </Card>)}
 
@@ -115,16 +116,16 @@ export default function TripPanel({ s }: { s: Shipment }) {
         const sh = s.sapShipment?.number || s.eccShipmentNo, ss = s.sapStatus;
         const step = (label: string, done: string | undefined, type: string, can: boolean, why: string) => (
           <tr className="border-t border-border/60">
-            <td className="py-1.5 font-bold">{label}</td>
-            <td>{done ? <Pill tone="green">{done}</Pill> : <span className="hint">{can ? 'Ready' : why}</span>}</td>
-            <td className="text-right">{!done && <span className="inline-flex gap-1">
+            <td className="py-1.5 pr-2 font-bold">{label}</td>
+            <td className="pr-2">{done ? <Pill tone="green">{done}</Pill> : <span className="hint">{can ? 'Ready' : why}</span>}</td>
+            <td className="whitespace-nowrap text-right">{!done && <span className="inline-flex justify-end gap-2">
               <Btn kind="btn-ghost" disabled={!can} onClick={async () => { setBusy(true); try { const r = await t.cmd<{ message?: string }>({ type, sin: s.sin, test: true }); if (r) t.toast(r.message || 'Check passed'); } finally { setBusy(false); } }}>Check in SAP</Btn>
-              <Btn disabled={!can} onClick={() => { if (confirm(`${label} in SAP now? This posts a real document.`)) void go({ type, sin: s.sin }, `${label}: done`); }}>Create</Btn></span>}</td>
+              <Btn disabled={!can} onClick={async () => { if (await askConfirm(`${label} in SAP now? This posts a real document.`, { title: `${label} in SAP`, okLabel: 'Create in SAP' })) void go({ type, sin: s.sin }, `${label}: done`); }}>Create</Btn></span>}</td>
           </tr>);
         return (
           <Card title={`SAP steps for PO ${ind.poRef.poNumber}`} right={<Btn kind="btn-ghost" onClick={() => void go({ type: 'refreshPoStatus', sin: s.sin }, 'Status read from SAP')}>Refresh status</Btn>}>
             <p className="hint mb-2">Step by step in SAP, linked to this trip. &quot;Check in SAP&quot; runs SAP&apos;s own checks and keeps nothing. The goods issue (PGI) is posted here too, after loading; the invoice follows it. Costing and the SES are made by SAP itself; refresh to see them.</p>
-            <table className="w-full text-sm"><tbody>
+            <table className="w-full table-fixed text-sm"><colgroup><col className="w-[30%]" /><col /><col className="w-[17rem]" /></colgroup><tbody>
               {step('OBD (outbound delivery)', s.obd?.number ? `OBD ${s.obd.number}` : (s.deliveries?.[0]?.no ? `Delivery ${s.deliveries[0].no}` : undefined), 'createObd', s.status === 'Assigned', 'After the truck is allocated')}
               {step('Shipment', sh ? `Shipment ${sh}` : undefined, 'createSapShipment', !!(s.obd || s.deliveries?.length), 'Needs the OBD')}
               {step('Goods issue (PGI)', (s.pgi?.complete || s.sapStatus?.delivery?.goodsIssued) ? `Issued${s.pgi?.deliveries?.[0]?.date ? ` ${s.pgi.deliveries[0].date}` : s.sapStatus?.delivery?.goodsIssueDate ? ` ${s.sapStatus.delivery.goodsIssueDate}` : ''}` : undefined, 'postPgi', !!(s.obd || s.deliveries?.length) && !s.departedAt, 'Needs the OBD, before the truck leaves')}
@@ -139,6 +140,7 @@ export default function TripPanel({ s }: { s: Shipment }) {
                 <Btn kind="btn-ghost" disabled={!!s.sapShipment || s.status === 'In Transit'} onClick={async () => { setBusy(true); try { const r = await t.cmd<{ rows: NonNullable<typeof openObd> }>({ type: 'findOpenObd', sin: s.sin }); if (r) { setOpenObd(r.rows); setChosen([]); } } finally { setBusy(false); } }}>Assign more / earlier OBDs…</Btn>
                 <a className="btn-ghost" href={`/apps/smartruck-tms/loading-optimizer/?sin=${encodeURIComponent(s.sin)}`}>Load Optimizer for this truck</a>
                 <a className="btn-ghost" href={`/apps/smartruck-tms/loading-sheet/?sin=${encodeURIComponent(s.sin)}`} target="_blank" rel="noreferrer">Print loading sheet</a>
+                {!!s.invoices?.length && <a className="btn-ghost" href={`/apps/smartruck-tms/invoice-print/?sin=${encodeURIComponent(s.sin)}`} target="_blank" rel="noreferrer">Print invoices</a>}
               </div>
               {openObd && <div className="mt-2 rounded-lg bg-appBg p-2 text-sm">
                 {openObd.length === 0 ? <p className="hint">No open OBD at the dispatch plant (not on a shipment, goods not issued).</p> : <>
@@ -166,7 +168,7 @@ export default function TripPanel({ s }: { s: Shipment }) {
             {s.invoices.map((i) => <tr key={i.no} className="border-t border-border/60"><td className="py-1 font-bold">{i.no}</td><td>{i.date}</td><td>{i.customer}</td><td>{i.cases}</td><td>{inr(i.value)}</td><td>{i.grossKg} / {i.netKg}</td>
               <td>{(() => { const e = ewbState(i, t.now); return <div><b>{i.ewbNo || '—'}</b> <Pill tone={e.tone}>{e.text}</Pill>{i.ewbVehicle && !same(i.ewbVehicle, s.vehicleNo) ? <div className="text-[11px] text-amber">Bill is on vehicle {i.ewbVehicle}</div> : null}</div>; })()}</td>
               <td>{i.instavans ? <span>{i.instavans.vehicle} <Pill tone={same(i.instavans.vehicle, s.vehicleNo) ? 'green' : 'amber'}>{same(i.instavans.vehicle, s.vehicleNo) ? 'same' : 'different'}</Pill></span> : <span className="hint">—</span>}</td>
-              <td>{!closed && <button className="btn-ghost !py-0.5 text-xs" disabled={busy} onClick={() => { if (confirm(`Remove ${i.no} from this vehicle?`)) void saveInv(invNos.filter((n) => n !== i.no), `${i.no} removed`); }}>Remove</button>}</td></tr>)}
+              <td className="whitespace-nowrap"><a className="btn-ghost !py-0.5 text-xs" href={`/apps/smartruck-tms/invoice-print/?sin=${encodeURIComponent(s.sin)}&no=${encodeURIComponent(i.no)}`} target="_blank" rel="noreferrer">Print</a> {!closed && <button className="btn-ghost !py-0.5 text-xs" disabled={busy} onClick={async () => { if (await askConfirm(`Remove ${i.no} from this vehicle?`, { danger: true, okLabel: 'Remove' })) void saveInv(invNos.filter((n) => n !== i.no), `${i.no} removed`); }}>Remove</button>}</td></tr>)}
             <tr className="border-t border-border font-bold"><td className="py-1">Total</td><td /><td /><td>{Math.round(s.invoices.reduce((a, i) => a + i.cases, 0) * 100) / 100}</td><td>{inr(s.invoices.reduce((a, i) => a + i.value, 0))}</td><td>{Math.round(s.invoices.reduce((a, i) => a + i.grossKg, 0) * 10) / 10} / {Math.round(s.invoices.reduce((a, i) => a + i.netKg, 0) * 10) / 10}</td><td /><td /><td /></tr>
           </tbody></table></div> : <p className="mb-3 text-sm text-inkSoft">No invoices on this vehicle yet.</p>}
           {!closed && <div className="grid gap-2 md:grid-cols-4">
@@ -192,7 +194,7 @@ export default function TripPanel({ s }: { s: Shipment }) {
             <div className="flex items-center gap-2"><b className="text-lg">{s.loading.effectivePct}%</b><Pill tone={s.loading.approval === 'Pending' || s.loading.approval === 'Rejected' ? 'amber' : 'green'}>{s.loading.approval === 'NotNeeded' ? 'OK' : s.loading.approval}</Pill>{s.loading.reason && <span className="hint">{s.loading.reason}</span>}</div>
           </div>}
           {staff && s.status === 'Assigned' && <div className="flex flex-wrap items-center gap-2"><input className="input max-w-md" placeholder={`Reason (needed if under ${st.capacityMinPct}% or over 100%)`} value={reason} onChange={(e) => setReason(e.target.value)} /><Btn kind="btn-ghost" onClick={() => void go({ type: 'loadingCheck', sin: s.sin, reason }, 'Loading checked')}>{s.loading ? 'Re-check' : 'Run check'}</Btn>
-            {s.loading?.approval === 'Pending' && t.can('loading.approve') && <><Btn kind="btn-success" onClick={() => void go({ type: 'approveLoading', sin: s.sin, approve: true }, 'Approved')}>Approve</Btn><Btn kind="btn-danger" onClick={() => { const remark = prompt('Reason for rejecting'); if (remark) void go({ type: 'approveLoading', sin: s.sin, approve: false, remark }, 'Rejected'); }}>Reject</Btn></>}</div>}
+            {s.loading?.approval === 'Pending' && t.can('loading.approve') && <><Btn kind="btn-success" onClick={() => void go({ type: 'approveLoading', sin: s.sin, approve: true }, 'Approved')}>Approve</Btn><Btn kind="btn-danger" onClick={async () => { const remark = await askText('Reason for rejecting', { title: 'Reject loading', required: true, okLabel: 'Reject' }); if (remark) void go({ type: 'approveLoading', sin: s.sin, approve: false, remark }, 'Rejected'); }}>Reject</Btn></>}</div>}
           {vendor && s.loading?.approval === 'Pending' && <p className="hint">Waiting for the depot head to approve the load.</p>}
           {vendor && !s.loading && s.status === 'Assigned' && <p className="hint">Waiting for the depot to run the loading check.</p>}
         </Card>
@@ -253,7 +255,7 @@ export default function TripPanel({ s }: { s: Shipment }) {
         <Card title="Freight invoice">
           {inv ? <div className="space-y-2 text-sm">
             <div className="flex flex-wrap items-center gap-2"><b>{inv.invoiceNo}</b><StatusPill s={inv.status} /><Pill tone={inv.review === 'Under Review' ? 'amber' : inv.review === 'Rejected' ? 'red' : 'green'}>{inv.review}</Pill><span>{inr(inv.amount)}</span><span className="hint">expected {inr(inv.expected ?? 0)} ({inv.basis}{inv.extras ? ` + ${inr(inv.extras)} charges` : ''}) · variance {inv.variancePct}%</span>{inv.fileId && <button className="underline" onClick={() => view(inv.fileId!, `invoice-${inv.invoiceNo}.pdf`)}>Open file</button>}{inv.mailedAt && <Pill tone="green">Mailed</Pill>}</div>
-            {inv.review === 'Under Review' && t.can('invoice.review') && !vendor && <div className="flex gap-2"><Btn kind="btn-success" onClick={() => void go({ type: 'reviewFreightInvoice', id: inv.id, decision: 'approve' }, 'Variance accepted')}>Accept variance</Btn><Btn kind="btn-danger" onClick={() => { const remark = prompt('Reason for rejecting'); if (remark) void go({ type: 'reviewFreightInvoice', id: inv.id, decision: 'reject', remark }, 'Rejected'); }}>Reject</Btn></div>}
+            {inv.review === 'Under Review' && t.can('invoice.review') && !vendor && <div className="flex gap-2"><Btn kind="btn-success" onClick={() => void go({ type: 'reviewFreightInvoice', id: inv.id, decision: 'approve' }, 'Variance accepted')}>Accept variance</Btn><Btn kind="btn-danger" onClick={async () => { const remark = await askText('Reason for rejecting', { title: 'Reject invoice', required: true, okLabel: 'Reject' }); if (remark) void go({ type: 'reviewFreightInvoice', id: inv.id, decision: 'reject', remark }, 'Rejected'); }}>Reject</Btn></div>}
           </div> : (vendor || t.can('invoice.review')) ? <div className="space-y-2">
             <div className="grid gap-2 md:grid-cols-4"><input className="input" placeholder="Invoice no." value={iv.no} onChange={(e) => setIv({ ...iv, no: e.target.value })} /><input className="input" type="date" value={iv.date} onChange={(e) => setIv({ ...iv, date: e.target.value })} /><input className="input" placeholder="Amount ₹" value={iv.amount} onChange={(e) => setIv({ ...iv, amount: e.target.value })} /><input className="input" placeholder={`LR no. (${s.lr})`} value={iv.lr} onChange={(e) => setIv({ ...iv, lr: e.target.value })} /></div>
             <div className="flex flex-wrap items-center gap-2"><input className="input max-w-md" type="file" accept="application/pdf,image/png,image/jpeg" onChange={async (e) => setIv({ ...iv, file: await pick(e) })} /><Btn disabled={!iv.file} onClick={async () => { const r = await go({ type: 'vendorInvoice', sin: s.sin, invoiceNo: iv.no, invoiceDate: iv.date, amount: Number(iv.amount), lrNo: iv.lr, file: iv.file }, 'Invoice submitted'); if (r && (r as { within?: boolean }).within === false) t.toast('Outside tolerance — sent for HO review', 'err'); }}>Submit invoice</Btn></div>

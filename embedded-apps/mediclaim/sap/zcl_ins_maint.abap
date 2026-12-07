@@ -55,7 +55,18 @@ CLASS zcl_ins_maint DEFINITION PUBLIC FINAL CREATE PUBLIC.
       RETURNING VALUE(rv_count) TYPE i
       RAISING   zcx_medi_error.
 
+    "! Mail template text kept by HR (MAILTPL): iv_name SUBJECT or BODY. Empty = nothing saved, the built-in mail text is used.
+    CLASS-METHODS get_mail_tpl
+      IMPORTING iv_name TYPE csequence
+      RETURNING VALUE(rv_text) TYPE string.
+
   PRIVATE SECTION.
+    CLASS-METHODS tpl_read IMPORTING iv_name TYPE csequence RETURNING VALUE(rv_b64) TYPE string.
+    CLASS-METHODS tpl_save IMPORTING iv_name TYPE csequence iv_b64 TYPE string RAISING zcx_medi_error.
+    CLASS-METHODS tpl_delete IMPORTING iv_name TYPE csequence.
+    CLASS-METHODS tpl_decode IMPORTING iv_b64 TYPE string RETURNING VALUE(rv_text) TYPE string RAISING zcx_medi_error.
+    CLASS-METHODS tpl_rows IMPORTING iv_name TYPE csequence iv_tab TYPE csequence CHANGING ct_rows TYPE tt_row.
+    CLASS-METHODS ap_mailtpl IMPORTING is_cmd TYPE ts_cmd it_rows TYPE tt_row RETURNING VALUE(rv_count) TYPE i RAISING zcx_medi_error.
     CLASS-METHODS err IMPORTING iv_text TYPE string RAISING zcx_medi_error.
     CLASS-METHODS year_of IMPORTING iv_row TYPE csequence iv_cmd TYPE csequence RETURNING VALUE(rv_year) TYPE gjahr RAISING zcx_medi_error.
     CLASS-METHODS whole IMPORTING iv_text TYPE csequence iv_what TYPE string iv_max TYPE i RETURNING VALUE(rv_num) TYPE string RAISING zcx_medi_error.
@@ -181,6 +192,9 @@ CLASS zcl_ins_maint IMPLEMENTATION.
         LOOP AT lt_d INTO DATA(ls_d).
           APPEND VALUE #( tab = lv_tab key1 = ls_d-slno val1 = |{ ls_d-co_date }| val2 = to_lower( CONV string( ls_d-email_id ) ) ) TO rt_rows.
         ENDLOOP.
+      WHEN 'MAILTPL'.
+        tpl_rows( EXPORTING iv_name = 'SUBJECT' iv_tab = lv_tab CHANGING ct_rows = rt_rows ).
+        tpl_rows( EXPORTING iv_name = 'BODY' iv_tab = lv_tab CHANGING ct_rows = rt_rows ).
       WHEN OTHERS.
         err( |Unknown table { iv_tab }.| ).
     ENDCASE.
@@ -206,6 +220,7 @@ CLASS zcl_ins_maint IMPLEMENTATION.
       WHEN 'LIMIT'.   rv_count = ap_limit( is_cmd = is_cmd it_rows = it_rows ).
       WHEN 'EXCL'.    rv_count = ap_excl( is_cmd = is_cmd it_rows = it_rows ).
       WHEN 'DATE'.    rv_count = ap_date( is_cmd = is_cmd it_rows = it_rows ).
+      WHEN 'MAILTPL'. rv_count = ap_mailtpl( is_cmd = is_cmd it_rows = it_rows ).
       WHEN OTHERS.    err( |Unknown table { is_cmd-tab }.| ).
     ENDCASE.
   ENDMETHOD.
@@ -575,6 +590,145 @@ CLASS zcl_ins_maint IMPLEMENTATION.
       MODIFY zmedi_date FROM @ls_dat.
       rv_count = rv_count + 1.
     ENDLOOP.
+  ENDMETHOD.
+
+  METHOD tpl_read.
+    " The template is kept as a standard text (object TEXT, id ST, name ZMEDI_MAIL_<NAME>) holding the UTF-8 text in base64,
+    " 130 characters per line, so no DDIC object is needed and HTML, blanks and line breaks survive.
+    DATA: lt_lines TYPE STANDARD TABLE OF tline WITH DEFAULT KEY,
+          lv_tname TYPE thead-tdname.
+    lv_tname = |ZMEDI_MAIL_{ to_upper( CONV string( iv_name ) ) }|.
+    CALL FUNCTION 'READ_TEXT'
+      EXPORTING id = 'ST' language = 'E' name = lv_tname object = 'TEXT'
+      TABLES lines = lt_lines
+      EXCEPTIONS OTHERS = 1.
+    IF sy-subrc = 0.
+      LOOP AT lt_lines INTO DATA(ls_l).
+        rv_b64 = rv_b64 && condense( CONV string( ls_l-tdline ) ).
+      ENDLOOP.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD tpl_save.
+    DATA: ls_h     TYPE thead,
+          lt_lines TYPE STANDARD TABLE OF tline WITH DEFAULT KEY,
+          lv_off   TYPE i,
+          lv_len   TYPE i.
+    ls_h-tdobject = 'TEXT'.
+    ls_h-tdid = 'ST'.
+    ls_h-tdspras = 'E'.
+    ls_h-tdname = |ZMEDI_MAIL_{ to_upper( CONV string( iv_name ) ) }|.
+    WHILE lv_off < strlen( iv_b64 ).
+      lv_len = nmin( val1 = 130 val2 = strlen( iv_b64 ) - lv_off ).
+      APPEND VALUE tline( tdformat = '' tdline = substring( val = iv_b64 off = lv_off len = lv_len ) ) TO lt_lines.
+      lv_off = lv_off + lv_len.
+    ENDWHILE.
+    CALL FUNCTION 'SAVE_TEXT'
+      EXPORTING header = ls_h savemode_direct = 'X'
+      TABLES lines = lt_lines
+      EXCEPTIONS OTHERS = 1.
+    IF sy-subrc <> 0.
+      err( `The mail template could not be saved.` ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD tpl_delete.
+    DATA lv_tname TYPE thead-tdname.
+    lv_tname = |ZMEDI_MAIL_{ to_upper( CONV string( iv_name ) ) }|.
+    CALL FUNCTION 'DELETE_TEXT'
+      EXPORTING id = 'ST' language = 'E' name = lv_tname object = 'TEXT' savemode_direct = 'X'
+      EXCEPTIONS OTHERS = 1.
+  ENDMETHOD.
+
+  METHOD tpl_decode.
+    IF iv_b64 IS INITIAL.
+      RETURN.
+    ENDIF.
+    TRY.
+        rv_text = cl_abap_codepage=>convert_from( source = cl_http_utility=>decode_x_base64( iv_b64 ) codepage = 'UTF-8' ).
+      CATCH cx_root.
+        err( `The mail template text is not valid.` ).
+    ENDTRY.
+  ENDMETHOD.
+
+  METHOD get_mail_tpl.
+    TRY.
+        rv_text = tpl_decode( tpl_read( iv_name ) ).
+      CATCH zcx_medi_error.
+        CLEAR rv_text.
+    ENDTRY.
+  ENDMETHOD.
+
+  METHOD tpl_rows.
+    " the saved template as rows: key1 = SUBJECT / BODY, key2 = running number, val1..val5 = 60 characters of the base64 text each
+    DATA(lv_b64) = tpl_read( iv_name ).
+    DATA(lv_off) = 0.
+    DATA(lv_seq) = 0.
+    WHILE lv_off < strlen( lv_b64 ).
+      DATA(ls_row) = VALUE ts_row( tab = iv_tab key1 = iv_name key2 = |{ lv_seq WIDTH = 4 ALIGN = RIGHT PAD = '0' }| ).
+      DATA(lv_k) = 0.
+      WHILE lv_k < 5 AND lv_off < strlen( lv_b64 ).
+        DATA(lv_len) = nmin( val1 = 60 val2 = strlen( lv_b64 ) - lv_off ).
+        DATA(lv_part) = substring( val = lv_b64 off = lv_off len = lv_len ).
+        CASE lv_k.
+          WHEN 0. ls_row-val1 = lv_part.
+          WHEN 1. ls_row-val2 = lv_part.
+          WHEN 2. ls_row-val3 = lv_part.
+          WHEN 3. ls_row-val4 = lv_part.
+          WHEN 4. ls_row-val5 = lv_part.
+        ENDCASE.
+        lv_off = lv_off + lv_len.
+        lv_k = lv_k + 1.
+      ENDWHILE.
+      APPEND ls_row TO ct_rows.
+      lv_seq = lv_seq + 1.
+    ENDWHILE.
+  ENDMETHOD.
+
+  METHOD ap_mailtpl.
+    " REPLACE: the rows hold the whole template (SUBJECT and BODY as base64 pieces, in key2 order); a part with no rows is removed
+    " and the built-in text is used again. DELETE: remove both. Nothing else in the mail flow changes.
+    check_action( iv_action = is_cmd-action iv_allowed = 'REPLACE DELETE' ).
+    IF to_upper( condense( is_cmd-action ) ) = 'DELETE'.
+      tpl_delete( 'SUBJECT' ).
+      tpl_delete( 'BODY' ).
+      RETURN.
+    ENDIF.
+    DATA(lt_rows) = it_rows.
+    SORT lt_rows BY key1 key2.
+    DATA: lv_sub TYPE string,
+          lv_bod TYPE string.
+    LOOP AT lt_rows INTO DATA(ls_r).
+      DATA(lv_piece) = condense( CONV string( ls_r-val1 ) ) && condense( CONV string( ls_r-val2 ) ) && condense( CONV string( ls_r-val3 ) )
+                    && condense( CONV string( ls_r-val4 ) ) && condense( CONV string( ls_r-val5 ) ).
+      CASE to_upper( condense( ls_r-key1 ) ).
+        WHEN 'SUBJECT'. lv_sub = lv_sub && lv_piece.
+        WHEN 'BODY'.    lv_bod = lv_bod && lv_piece.
+        WHEN OTHERS.    err( `Unknown template part.` ).
+      ENDCASE.
+      rv_count = rv_count + 1.
+    ENDLOOP.
+    DATA(lv_sub_t) = tpl_decode( lv_sub ).
+    DATA(lv_bod_t) = tpl_decode( lv_bod ).
+    IF strlen( lv_sub_t ) > 100 OR lv_sub_t CA cl_abap_char_utilities=>cr_lf.
+      err( `The subject must be one line of up to 100 characters.` ).
+    ENDIF.
+    IF strlen( lv_bod_t ) > 20000.
+      err( `The mail body is too long (20000 characters at most).` ).
+    ENDIF.
+    IF lv_bod_t IS NOT INITIAL AND contains( val = lv_bod_t regex = '<\s*(script|iframe|object|embed|form)|javascript:|\son[a-z]+\s*=' case = abap_false ).
+      err( `Scripts, forms, frames and event handlers are not allowed in the mail body.` ).
+    ENDIF.
+    IF lv_sub IS INITIAL.
+      tpl_delete( 'SUBJECT' ).
+    ELSE.
+      tpl_save( iv_name = 'SUBJECT' iv_b64 = lv_sub ).
+    ENDIF.
+    IF lv_bod IS INITIAL.
+      tpl_delete( 'BODY' ).
+    ELSE.
+      tpl_save( iv_name = 'BODY' iv_b64 = lv_bod ).
+    ENDIF.
   ENDMETHOD.
 
   METHOD copy_year.

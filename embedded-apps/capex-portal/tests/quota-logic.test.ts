@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { QuotaItem, QuotaSummary } from '@/lib/entities';
-import { capsFromConfig, quotaCheck, rollupUnits, usedTone, validateQuota } from '@/components/quota/quotaLogic';
+import { capsFromConfig, quotaCheck, rollupUnits, usedTone, validateQuota, QUOTA_TITLE_MAX, QUOTA_JUSTIFICATION_MAX } from '@/components/quota/quotaLogic';
 
 const sum = (o: Partial<QuotaSummary>) => ({ Werks: 'UN13', PlantName: 'Unit 13', Fiscalyear: '2026', Used: '150000', Reserved: '0', Itemcount: 3, Yearcap: '200000', Singlecap: '50000', Remaining: '50000', ...o }) as QuotaSummary;
 
@@ -36,6 +36,16 @@ describe('quota', () => {
     const units = rollupUnits([sum({})], [], caps, '2026');
     expect(validateQuota({ plant: '', title: '', amount: '', justification: '' }, units, caps).slice(0, 4)).toEqual(['Select the unit.', 'Description is required.', 'Amount must be greater than zero.', 'Justification is required.']);
     expect(validateQuota({ plant: 'UN13', title: 'x', amount: '1000', justification: 'y' }, units, caps)).toEqual([]);
+  });
+  it('rejects Description/Justification over SAP\'s QuotaItem MaxLength (Title=100, Justification=255) - previously the client allowed Justification up to 500, looser than SAP', () => {
+    const units = rollupUnits([sum({})], [], caps, '2026');
+    const overTitle = 'x'.repeat(QUOTA_TITLE_MAX + 1);
+    expect(validateQuota({ plant: 'UN13', title: overTitle, amount: '1000', justification: 'y' }, units, caps))
+      .toEqual([`Description must be ${QUOTA_TITLE_MAX} characters or fewer (currently ${overTitle.length}).`]);
+    const overJust = 'x'.repeat(QUOTA_JUSTIFICATION_MAX + 1);
+    expect(validateQuota({ plant: 'UN13', title: 'x', amount: '1000', justification: overJust }, units, caps))
+      .toEqual([`Justification must be ${QUOTA_JUSTIFICATION_MAX} characters or fewer (currently ${overJust.length}).`]);
+    expect(validateQuota({ plant: 'UN13', title: 'x'.repeat(QUOTA_TITLE_MAX), amount: '1000', justification: 'x'.repeat(QUOTA_JUSTIFICATION_MAX) }, units, caps)).toEqual([]);
   });
   it('tones by consumption', () => {
     expect(usedTone({ used: 90, cap: 100 })).toBe('error');

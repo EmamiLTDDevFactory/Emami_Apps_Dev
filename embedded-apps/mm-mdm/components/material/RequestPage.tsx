@@ -125,6 +125,10 @@ export default function RequestPage({ transId }: { transId: string }) {
   }
   const keyEditable = (k: FieldKey): boolean => {
     if (!allowed?.edit || !EDITABLE_KEYS.includes(k)) return false;
+    // the key data belongs to views of the level (Workflow maintenance): the description to MAKT_DESC, the rest to MAIN_VIEW (initiator first page);
+    // a view that is not Active or is Read-only for this level locks them
+    const kg = idx.ofViews([k === 'description' || k === 'longText' ? 'MAKT_DESC' : 'MAIN_VIEW']);
+    if (kg && (!kg.shown || kg.displayOnly)) return false;
     const b = bindings.byKey[k];
     if (!b) return false;
     const rule = idx.general(b.field) ?? (b.kind === 'scalar' ? idx.of(b.entity, b.field) : null);
@@ -400,9 +404,10 @@ export default function RequestPage({ transId }: { transId: string }) {
                   </ol>
                 ) : data.prodHierarchy ? <span className="matno">{data.prodHierarchy}</span> : <span className="muted">Not assigned</span>}
             </div>
-            {keyEditable('description') && <div className="grid-form key-grid">{keyInput('description')}</div>}
+            {keyEditable('description') ? <div className="grid-form key-grid">{keyInput('description')}</div>
+              : <dl className="kv kv-tiles"><div className="kv-wide"><dt>Material description</dt><dd>{data.description || <span className="muted">Not entered</span>}</dd></div></dl>}
             {keyEditable('longText') ? <div className="grid-form key-grid">{keyInput('longText')}</div>
-              : data.longText && <div className="longtext-block"><span className="ph-block-label">Long text</span><p>{data.longText}</p></div>}
+              : <div className="longtext-block"><span className="ph-block-label">Long text</span><p>{data.longText || <span className="muted">No long text</span>}</p></div>}
 
             <div className="block-head block-head-sep"><span className="block-icon"><IconBuilding size={16} /></span><h3>Organizational data</h3></div>
             <dl className="kv kv-tiles">

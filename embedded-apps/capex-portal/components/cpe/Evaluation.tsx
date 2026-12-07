@@ -7,7 +7,7 @@ import { fn, get, isOk, odataKey, type FnResult } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import type { CPE } from '@/lib/entities';
 import { inLakhs } from '@/lib/format';
-import { isUnitTechnicalRole, resolveDOA, skipUnitTechnical } from '@/lib/rules';
+import { isUnitTechnicalRole, resolveDOA, skipUnitTechnical, CPE_TECH_REMARK_MAX, CPE_NONL1_MAX } from '@/lib/rules';
 import { Strip, VendorScorecard, useDoaRules } from './Bits';
 import { canEvaluate, isUnderEvaluation, nonL1Narrative, nonL1Selected, selectVendor as pickOne, sortedVendors, validateEvaluation, type VendorView } from './logic';
 
@@ -128,8 +128,8 @@ export default function Evaluation() {
             <input type="checkbox" checked={compliant} onChange={(e) => setCompliant(e.target.checked)} />
             Equipment meets required specifications
           </label>
-          <Field className="mt-3" label="Technical remarks *" error={showErrors && remark.trim().length < cfg.specsMinChars ? `Technical remarks are required (at least ${cfg.specsMinChars} characters).` : undefined}>
-            <TextArea rows={3} maxLength={1000} placeholder="State which specification points were verified and how." value={remark} onChange={(e) => setRemark(e.target.value)} />
+          <Field className="mt-3" label="Technical remarks *" error={showErrors && remark.trim().length < cfg.specsMinChars ? `Technical remarks are required (at least ${cfg.specsMinChars} characters).` : undefined} hint={`${remark.length}/${CPE_TECH_REMARK_MAX}`}>
+            <TextArea rows={3} maxLength={CPE_TECH_REMARK_MAX} placeholder="State which specification points were verified and how." value={remark} onChange={(e) => setRemark(e.target.value)} />
           </Field>
           {!compliant && <Strip tone="warning" className="mt-3">Marking the equipment non-compliant returns the CPE to the initiator with your remarks.</Strip>}
         </Card>
@@ -140,8 +140,8 @@ export default function Evaluation() {
           {showNonL1 && (
             <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
               <div className="text-[12px] font-extrabold text-amber-900">Selected vendor is not L1. A written justification is mandatory.</div>
-              <Field className="mt-2" label="Non-L1 selection justification *" error={showErrors && justification.trim().length < cfg.nonL1MinChars ? `A non-L1 selection requires a written justification of at least ${cfg.nonL1MinChars} characters.` : undefined}>
-                <TextArea rows={3} maxLength={1000} placeholder="State the reason: quality, delivery, total cost of ownership, or strategic considerations." value={justification} onChange={(e) => setJustification(e.target.value)} />
+              <Field className="mt-2" label="Non-L1 selection justification *" error={showErrors && justification.trim().length < cfg.nonL1MinChars ? `A non-L1 selection requires a written justification of at least ${cfg.nonL1MinChars} characters.` : undefined} hint={`${justification.length}/${CPE_NONL1_MAX}`}>
+                <TextArea rows={3} maxLength={CPE_NONL1_MAX} placeholder="State the reason: quality, delivery, total cost of ownership, or strategic considerations." value={justification} onChange={(e) => setJustification(e.target.value)} />
               </Field>
               {narrative && <p className="mt-1.5 text-[11px] text-sap-muted">{narrative}</p>}
             </div>

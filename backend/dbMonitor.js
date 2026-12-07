@@ -51,7 +51,7 @@ const SCHEMA_APPS = {
     rate_auction: { app: 'Rate Auction' },
     rc_portal: { app: 'RC Portal' },
     expense: { app: 'Expense' },
-    publicity_expenses: { app: 'Publicity Expenses' },
+    publicity_expenses: { app: 'Marketing Spend Analysis' },
     change_control: { app: 'IT Change Control' },
     order_to_cash: { app: 'Order to Cash' },
     public: { app: 'Shared / public schema' },

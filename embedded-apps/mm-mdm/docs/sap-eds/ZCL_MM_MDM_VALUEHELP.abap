@@ -86,6 +86,9 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
       WHEN 'MBRSH'.
         SELECT mbrsh AS item_key, mbbez AS item_text FROM t137t WHERE spras = @sy-langu INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
+      WHEN 'PLANTALL'.   "every plant of SAP (depots DP01-DP99 and the others), for the Plant maintenance depots
+        SELECT werks AS item_key, name1 AS item_text FROM t001w ORDER BY werks INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+
       WHEN 'WERKS'.
         "only the plants of the material master process: 3P*, UN*, HD*, UL*, UB*
         SELECT werks AS item_key, name1 AS item_text FROM t001w

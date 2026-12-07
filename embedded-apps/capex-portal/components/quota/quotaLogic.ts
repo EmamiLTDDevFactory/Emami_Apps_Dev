@@ -46,6 +46,12 @@ export function usedTone(r: Pick<UnitRow, 'used' | 'cap'>): 'error' | 'warning' 
 
 export interface QuotaDraft { plant: string; title: string; amount: string; justification: string }
 
+/** QuotaItem.Title MaxLength=100, QuotaItem.Justification MaxLength=255 (metadata.live.xml) -
+ * enforced here too so an over-length value doesn't fail at SAP's SubmitQuotaCapex with a raw
+ * Gateway error (same bug class as Budget.ItemTitle, see components/budget/logic.ts). */
+export const QUOTA_TITLE_MAX = 100;
+export const QUOTA_JUSTIFICATION_MAX = 255;
+
 /** UnitQuota.onQuotaCheck/onQuotaSubmit: live check message (null while no amount) through lib/rules.checkQuota. */
 export function quotaCheck(draft: QuotaDraft, units: UnitRow[], caps: QuotaCaps): { ok: boolean; reason: string; remainingAfter: number } | null {
   const amt = num(draft.amount);
@@ -62,8 +68,10 @@ export function validateQuota(d: QuotaDraft, units: UnitRow[], caps: QuotaCaps):
   const e: string[] = [];
   if (!d.plant) e.push('Select the unit.');
   if (!d.title.trim()) e.push('Description is required.');
+  else if (d.title.trim().length > QUOTA_TITLE_MAX) e.push(`Description must be ${QUOTA_TITLE_MAX} characters or fewer (currently ${d.title.trim().length}).`);
   if (!(num(d.amount) > 0)) e.push('Amount must be greater than zero.');
   if (!d.justification.trim()) e.push('Justification is required.');
+  else if (d.justification.trim().length > QUOTA_JUSTIFICATION_MAX) e.push(`Justification must be ${QUOTA_JUSTIFICATION_MAX} characters or fewer (currently ${d.justification.trim().length}).`);
   const unit = units.find((u) => u.werks === d.plant);
   const c = checkQuota(unit?.used ?? 0, num(d.amount), caps, d.plant);
   if (!c.ok) e.push(c.reason);

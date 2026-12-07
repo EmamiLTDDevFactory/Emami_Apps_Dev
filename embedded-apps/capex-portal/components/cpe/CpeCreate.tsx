@@ -10,7 +10,7 @@ import { useSession } from '@/lib/session';
 import { documentsEnabled, listDocuments, type CapexDocument } from '@/lib/documents';
 import type { Budget, CPE } from '@/lib/entities';
 import { fmtDays, inLakhs, isStatus, num } from '@/lib/format';
-import { budgetAvailable, checkBudget, resolveDOA, skipUnitTechnical } from '@/lib/rules';
+import { budgetAvailable, checkBudget, resolveDOA, skipUnitTechnical, CPE_SPECS_MAX, CPE_TERMS_MAX, CPE_NONL1_MAX } from '@/lib/rules';
 import { MetricTiles, Strip, useDoaRules } from './Bits';
 import AttachmentMatrix from './AttachmentMatrix';
 import VendorTable from './VendorTable';
@@ -267,11 +267,11 @@ export default function CpeCreate() {
                 <Field label="Category"><Input readOnly className="bg-[#F6F7FD]" value={draft.category} /></Field>
                 <Field label="Delivery (weeks)"><Input className="w-32" type="number" inputMode="numeric" min="0" placeholder="0" value={draft.deliveryWeeks} onChange={(e) => set('deliveryWeeks', e.target.value)} /></Field>
               </div>
-              <Field className="mt-3" label="Technical specifications *" error={bad.specs ? `Technical specifications are required (at least ${rules.specsMinChars} characters).` : undefined}>
-                <TextArea className={bad.specs ? 'border-red-400' : ''} rows={3} maxLength={1500} placeholder="Capacity, make, model, certification, utilities, interfaces." value={draft.specs} onChange={(e) => set('specs', e.target.value)} />
+              <Field className="mt-3" label="Technical specifications *" error={bad.specs ? `Technical specifications are required (at least ${rules.specsMinChars} characters).` : undefined} hint={`${draft.specs.length}/${CPE_SPECS_MAX}`}>
+                <TextArea className={bad.specs ? 'border-red-400' : ''} rows={3} maxLength={CPE_SPECS_MAX} placeholder="Capacity, make, model, certification, utilities, interfaces." value={draft.specs} onChange={(e) => set('specs', e.target.value)} />
               </Field>
-              <Field className="mt-3" label="Terms & conditions">
-                <TextArea rows={3} maxLength={1000} placeholder="Payment milestones, warranty, delivery, penalty clauses." value={draft.terms} onChange={(e) => set('terms', e.target.value)} />
+              <Field className="mt-3" label="Terms & conditions" hint={`${draft.terms.length}/${CPE_TERMS_MAX}`}>
+                <TextArea rows={3} maxLength={CPE_TERMS_MAX} placeholder="Payment milestones, warranty, delivery, penalty clauses." value={draft.terms} onChange={(e) => set('terms', e.target.value)} />
               </Field>
             </Card>
 
@@ -282,8 +282,8 @@ export default function CpeCreate() {
               {showNonL1 && (
                 <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
                   <div className="text-[12px] font-extrabold text-amber-900">Selected vendor is not L1. A written justification is mandatory.</div>
-                  <Field className="mt-2" label="Non-L1 selection justification *" error={bad.nonL1 ? `A non-L1 selection requires a written justification of at least ${rules.nonL1MinChars} characters.` : undefined}>
-                    <TextArea className={bad.nonL1 ? 'border-red-400' : ''} rows={3} maxLength={1000}
+                  <Field className="mt-2" label="Non-L1 selection justification *" error={bad.nonL1 ? `A non-L1 selection requires a written justification of at least ${rules.nonL1MinChars} characters.` : undefined} hint={`${draft.nonL1Justification.length}/${CPE_NONL1_MAX}`}>
+                    <TextArea className={bad.nonL1 ? 'border-red-400' : ''} rows={3} maxLength={CPE_NONL1_MAX}
                       placeholder="State the reason: quality, delivery, total cost of ownership, or strategic considerations."
                       value={draft.nonL1Justification} onChange={(e) => set('nonL1Justification', e.target.value)} />
                   </Field>

@@ -9,7 +9,7 @@ import type { QuotaItem, QuotaSummary } from '@/lib/entities';
 import { currentFiscalYear, fmtDate, fmtInrFull, statusLabel, statusTone } from '@/lib/format';
 import { LoadMore, PlantSelect, useGrowing } from '@/components/procure/Bits';
 import { plantOptions } from '@/components/procure/procureLogic';
-import { capsFromConfig, quotaCheck, rollupUnits, usedPct, usedTone, validateQuota, type QuotaDraft } from './quotaLogic';
+import { capsFromConfig, quotaCheck, rollupUnits, usedPct, usedTone, validateQuota, QUOTA_TITLE_MAX, QUOTA_JUSTIFICATION_MAX, type QuotaDraft } from './quotaLogic';
 
 const BAR = { error: 'bg-red-500', warning: 'bg-amber-500', success: 'bg-emerald-500' };
 
@@ -88,10 +88,10 @@ export default function UnitQuota() {
       <Card title="New Quota Capex" className="mt-4">
         <div className="grid gap-3 md:grid-cols-3">
           <Field label="Plant *"><PlantSelect value={draft.plant} onChange={(v) => set({ plant: v })} plants={opts} allLabel="" /></Field>
-          <Field label="Description *"><Input value={draft.title} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. Pallet Trolleys (4 nos)" /></Field>
+          <Field label="Description *" hint={`${draft.title.length}/${QUOTA_TITLE_MAX}`}><Input value={draft.title} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. Pallet Trolleys (4 nos)" maxLength={QUOTA_TITLE_MAX} /></Field>
           <Field label="Amount (INR) *"><Input inputMode="numeric" value={draft.amount} onChange={(e) => set({ amount: e.target.value.replace(/[^\d.]/g, '') })} /></Field>
         </div>
-        <Field label="Justification *" className="mt-3"><TextArea rows={2} maxLength={500} value={draft.justification} onChange={(e) => set({ justification: e.target.value })} placeholder="Brief reason for the purchase." /></Field>
+        <Field label="Justification *" className="mt-3" hint={`${draft.justification.length}/${QUOTA_JUSTIFICATION_MAX}`}><TextArea rows={2} maxLength={QUOTA_JUSTIFICATION_MAX} value={draft.justification} onChange={(e) => set({ justification: e.target.value })} placeholder="Brief reason for the purchase." /></Field>
         {check && (
           <div role="status" className={`mt-3 rounded-lg border px-4 py-2 text-[12px] ${check.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-700'}`}>
             {check.ok ? `Within unit quota limits. Remaining after this item: ${fmtInrFull(check.remainingAfter)}.` : check.reason}

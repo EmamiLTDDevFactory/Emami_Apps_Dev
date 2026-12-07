@@ -7,6 +7,17 @@
 /** Discount / hurdle rate is a fixed company figure (log #45), not the ConfigSet DEFAULT_HURDLE_RATE row. */
 export const HURDLE_RATE = 8;
 export const DEFAULT_JUSTIF_MIN_CHARS = 20;
+/** SAP's BudgetItem.ItemTitle is MaxLength=100 (metadata.live.xml) - enforced here too so an
+ * over-length title is caught before submit instead of failing the whole budget's deep-insert
+ * with a raw Gateway error (same bug class previously fixed for InstallCert.TechSignoff, log #26). */
+export const ITEM_TITLE_MAX = 100;
+/** Budget.Title MaxLength=100 and Budget.Justification MaxLength=255 in metadata.live.xml - the
+ * client previously allowed 120/1000, both looser than SAP, so the same whole-budget-submission
+ * failure as ITEM_TITLE_MAX could happen on these two fields too. */
+export const BUDGET_TITLE_MAX = 100;
+export const JUSTIFICATION_MAX = 255;
+/** BudgetItem.Remarks MaxLength=255. */
+export const ITEM_REMARKS_MAX = 255;
 export const CASHFLOW_YEARS = 10;
 
 export const TEMPLATE_COLUMNS = [
@@ -76,6 +87,7 @@ export function validateDraft(
 ): string[] {
   const errors: string[] = [];
   if (!d.title.trim()) errors.push('Budget title is required.');
+  else if (d.title.trim().length > BUDGET_TITLE_MAX) errors.push(`Budget title must be ${BUDGET_TITLE_MAX} characters or fewer (currently ${d.title.trim().length}).`);
   if (!d.plant) errors.push('Plant / unit is required.');
   if (!d.capexType) errors.push('Capex type is required.');
   if (!d.category) errors.push('Category is required.');
@@ -83,9 +95,12 @@ export function validateDraft(
   if ((lists?.departments?.length ?? 0) > 0 && !d.department) errors.push('Department is required.');
   if (!(effectiveAmount(d) > 0)) errors.push('Budget amount must be greater than zero.');
   if (d.justification.trim().length < justifMinChars) errors.push(`Business justification must be at least ${justifMinChars} characters.`);
+  else if (d.justification.trim().length > JUSTIFICATION_MAX) errors.push(`Business justification must be ${JUSTIFICATION_MAX} characters or fewer (currently ${d.justification.trim().length}).`);
   d.items.forEach((it, i) => {
     const label = `Item ${i + 1}${it.title ? ` (${it.title})` : ''}`;
     if (!it.title.trim()) errors.push(`Item ${i + 1}: title is required.`);
+    else if (it.title.trim().length > ITEM_TITLE_MAX) errors.push(`Item ${i + 1}: title must be ${ITEM_TITLE_MAX} characters or fewer (currently ${it.title.trim().length}).`);
+    if (it.remarks.trim().length > ITEM_REMARKS_MAX) errors.push(`${label}: remarks must be ${ITEM_REMARKS_MAX} characters or fewer (currently ${it.remarks.trim().length}).`);
     if (!(n0(it.amount) > 0)) errors.push(`${label}: amount must be greater than zero.`);
   });
   return errors;
@@ -167,6 +182,7 @@ export function buildTemplateSheets(o: TemplateOptions): { template: unknown[][]
     ['One row per budget line item.'],
     ['Repeat the budget-level columns (Budget Title through Cash Flow Year 10) identically on every row for the same budget - only Item Description / Item Amount / Item Remarks should differ row to row.'],
     ['For a single line item, fill in just one data row.'],
+    [`Item Description is limited to ${ITEM_TITLE_MAX} characters.`],
     [],
     ['Allowed Plant values'], ...o.plants.map((p) => [p.text]),
     [], ['Allowed Capex Type values'], ...o.capexTypes.map((p) => [p.text]),

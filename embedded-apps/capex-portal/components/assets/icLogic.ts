@@ -5,6 +5,10 @@ import { isStatus, num, toSapDate } from '@/lib/format';
 export const PHOTO_LABELS = ['Installed equipment', 'Nameplate / serial number', 'Equipment in operation'] as const;
 /** InstallCert.TechSignoff is MaxLength 12 on the live service (log #26). */
 export const TECH_SIGNOFF_MAX = 12;
+/** InstallCert.Remarks is MaxLength=255 (metadata.live.xml) - the client previously allowed 800,
+ * looser than SAP, so an over-length remark could fail the save at SAP with a raw Gateway error
+ * (same bug class as TechSignoff above / Budget.ItemTitle). */
+export const IC_REMARKS_MAX = 255;
 export const PHOTO_RULE_NOTE = 'Commissioning photos: JPG, JPEG or PNG only, up to 10 MB each; three are mandatory.';
 export const DEFAULT_CWIP_OVERDUE_DAYS = 45;
 
@@ -23,6 +27,7 @@ export function validateIc(d: IcDraft, photoCount: number, enforcePhotos: boolea
   if (!d.commissionDt) { errors.push('Commissioning date is required.'); fields.commissionDt = 'Required'; }
   if (!d.techSignoff.trim()) { errors.push('Technical sign-off name is required.'); fields.techSignoff = 'Required'; }
   if (!(num(d.equipCost) > 0)) { errors.push('Equipment cost must be greater than zero.'); fields.equipCost = 'Must be greater than zero'; }
+  if (d.remarks.trim().length > IC_REMARKS_MAX) { errors.push(`Remarks must be ${IC_REMARKS_MAX} characters or fewer (currently ${d.remarks.trim().length}).`); fields.remarks = `Max ${IC_REMARKS_MAX} characters`; }
   if (enforcePhotos && photoCount < 3) errors.push('All three commissioning photographs are mandatory.');
   return { errors, fields };
 }

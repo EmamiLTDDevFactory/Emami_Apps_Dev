@@ -2,7 +2,7 @@
   "name": "publicity-expenses",
   "version": "1.0.0",
   "private": true,
-  "description": "Publicity Expenses: ATL / BTL advertisement expenses MIS (SAP CDS ZC_ATLBTL_EXP_SUMMARY / _DETAIL) with A&P dashboards, on the shared Emami Apps backend",
+  "description": "Marketing Spend Analysis (formerly Publicity Expenses): ATL / BTL advertisement expenses MIS (SAP CDS ZC_ATLBTL_EXP_SUMMARY / _DETAIL) with A&P dashboards, on the shared Emami Apps backend",
   "scripts": {
     "dev": "next dev -p 3260",
     "build": "next build && node scripts/rename-export.js",

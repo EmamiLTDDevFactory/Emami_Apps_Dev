@@ -89,7 +89,8 @@ export const fetchRates = (f: RateFilter, opts: SapGetOptions = {}) => read(BUD_
 
 export const fetchRateSrcDtl = (matnr: string, bukrs: string, land1: string, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.SRCDTL, srcDtlFilter(matnr, bukrs, land1), srcDtl, opts);
 
-export const fetchBasePrcDet = (matnr: string, bukrs: string, land1: string, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.BASEDET, srcDtlFilter(matnr, bukrs, land1), basePrc, opts);
+/** `basis` 'MIRO' = the average built on the invoice (MIRO) lines (invoiced quantity and amount, credit memos negative); default = goods receipts (MIGO). */
+export const fetchBasePrcDet = (matnr: string, bukrs: string, land1: string, opts: SapGetOptions = {}, basis: 'MIGO' | 'MIRO' = 'MIGO') => read(BUD_MGMT_SET.BASEDET, basis === 'MIRO' ? `${srcDtlFilter(matnr, bukrs, land1)} and Basis eq 'MIRO'` : srcDtlFilter(matnr, bukrs, land1), basePrc, opts);
 
 /** FrtDtlSet: every freight condition type of a material in a country for the history window (no company code: SAP does not need it). HistFrom / HistTo are Edm.DateTime. */
 export const FRT_TOTAL_COND = 'TOTA';

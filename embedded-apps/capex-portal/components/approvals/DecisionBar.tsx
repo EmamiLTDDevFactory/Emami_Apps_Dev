@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, Card, Field, TextArea, useAction, useToast } from '@/components/ui';
-import { commentError } from './logic';
+import { commentError, COMMENT_MAX } from './logic';
 import ConfirmModal from './ConfirmModal';
 
 export interface DecisionAction {
@@ -52,8 +52,8 @@ export default function DecisionBar({ actions, commentMin, placeholder, reload }
   return (
     <>
       <Card title="Your Decision">
-        <Field label="Comment" error={err} hint="Optional for approval. Mandatory when rejecting or holding.">
-          <TextArea value={comment} maxLength={1000} rows={3} placeholder={placeholder} onChange={(e) => { setComment(e.target.value); if (err) setErr(''); }} />
+        <Field label="Comment" error={err} hint={`Optional for approval. Mandatory when rejecting or holding. ${comment.length}/${COMMENT_MAX}`}>
+          <TextArea value={comment} maxLength={COMMENT_MAX} rows={3} placeholder={placeholder} onChange={(e) => { setComment(e.target.value); if (err) setErr(''); }} />
         </Field>
         <div className="mt-3 flex flex-wrap justify-end gap-2">
           {actions.map((a) => <Button key={a.key} variant={a.variant} disabled={busy} onClick={() => start(a)}>{a.label}</Button>)}

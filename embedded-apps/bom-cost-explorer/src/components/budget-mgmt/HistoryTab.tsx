@@ -12,7 +12,7 @@ import { Button, Field, Spinner, cx, inputCls } from '../ui';
 import { CatBadge, ErrorBox, Panel, StatTile, bandClass, FilterRow, SegmentBadge, SegmentChips, type SegmentFilter, NO_RECORDS, OkBox, SkeletonRows, SourceChip, errorText, td, th } from './shared';
 import { fetchBasePrcDet, fetchFrtDtl, fetchHistory, fetchRateSrcDtl, fetchRates, postGenerate } from '@/lib/budgetMgmt/api';
 import { COUNTRIES, MATERIAL_TYPES, type BudHistRow, type BudRateRow, type BudRateSrcDtlRow, LAST_PRICE_MODES, type LastPriceMode, type HistoryFilter } from '@/lib/budgetMgmt/types';
-import { withWindowBase, frtBreakup, csvList, CATBASIS_KEY, BASIS_KEY, LASTP_KEY, landedRate, rowMatches, type ColFilters, freightText, RATE_BASES, avgBasePrice, lastPrice, type RateBasis, defaultHistWindow, filterHistory, groupHistory, historyBreakup, projectedValue, readBPriority, showDate, sortByCountryTotal, stripZeros, validateHistory, type Errors } from '@/lib/budgetMgmt/rules';
+import { basePrcBreakup, basePrcInWindow, withWindowBase, frtBreakup, csvList, CATBASIS_KEY, BASIS_KEY, LASTP_KEY, landedRate, rowMatches, type ColFilters, freightText, RATE_BASES, avgBasePrice, lastPrice, type RateBasis, defaultHistWindow, filterHistory, groupHistory, historyBreakup, projectedValue, readBPriority, showDate, sortByCountryTotal, stripZeros, validateHistory, type Errors } from '@/lib/budgetMgmt/rules';
 import { fmtNum } from '@/lib/format';
 
 /** Rupees as lakhs (1 lakh = 100,000). */
@@ -95,13 +95,16 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
   const groups = useMemo(() => sortByCountryTotal(groupHistory(rows ?? [])), [rows]);
   const dKey = (g: (typeof groups)[number]) => `${g.Matnr}|${g.plants[0]?.Bukrs || '1000'}|${g.Land1 || f.land1}`;
   const [retry, setRetry] = useState(0);
+  /** weighted average base price on the INVOICE (MIRO) lines inside the window, per material (the MIGO one is in dtl) */
+  const [miro, setMiro] = useState<Record<string, number | null | { error: string }>>({});
   useEffect(() => {
-    setDtl({}); setFrt({}); setRowSel({});
+    setDtl({}); setFrt({}); setRowSel({}); setMiro({});
     if (!groups.length) return;
     let live = true; let next = 0;
     const worker = async () => { while (live && next < groups.length) { const g = groups[next++];
       if (g.MapOnly) { if (live) { setDtl((x) => ({ ...x, [dKey(g)]: [] })); setFrt((x) => ({ ...x, [dKey(g)]: { total: 0, n: 0 } })); } continue; }
       try { const bk = g.plants[0]?.Bukrs ?? '', ld = g.Land1 || f.land1; let list = await fetchRateSrcDtl(g.Matnr, bk, ld); if (list.some((r) => r.RateSrc.trim().toUpperCase() === 'BASE')) list = withWindowBase(list, await fetchBasePrcDet(g.Matnr, bk, ld), win.from, win.to); if (live) setDtl((x) => ({ ...x, [dKey(g)]: list })); } catch (x) { if (live) setDtl((y) => ({ ...y, [dKey(g)]: { error: errorText(x) } })); }
+      try { const bk2 = g.plants[0]?.Bukrs ?? '', ld2 = g.Land1 || f.land1; const mv = basePrcBreakup(basePrcInWindow(await fetchBasePrcDet(g.Matnr, bk2, ld2, {}, 'MIRO'), win.from, win.to)).avg; if (live) setMiro((x) => ({ ...x, [dKey(g)]: mv })); } catch (x) { if (live) setMiro((y) => ({ ...y, [dKey(g)]: { error: errorText(x) } })); }
       try { const b = frtBreakup(await fetchFrtDtl(g.Matnr, g.Land1 || f.land1, win.from, win.to)); if (live) setFrt((x) => ({ ...x, [dKey(g)]: { total: b.total, n: b.lines.length } })); } catch (x) { if (live) setFrt((y) => ({ ...y, [dKey(g)]: { error: errorText(x) } })); } } };
     for (let i = 0; i < 3; i++) void worker();
     return () => { live = false; };
@@ -128,7 +131,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
     const spread = (f: (r: BudRateRow) => number) => (sv.length ? Math.max(...sv.map(f)) : null);
     return {
       material: stripZeros(g.Matnr), description: g.Maktx, uom: g.BaseUom, netQty: g.NetQty, netValue: lakh(g.NetValue), curr: g.Currency, avgRate: g.AvgRate, ctryValue: g.CtryValue,
-      avgBase: ab ? ab.RatePc : null, lastPrice: lp ? lp.row.RatePc : null, lastSrc: lp ? lp.row.RateSrc : '', basis: mp ? 'Moving average price' : sel ? (sel.basis === 'AVG' ? 'Avg base price' : `Last ${sel.mode}`) : 'Global',
+      avgBaseMiro: (() => { const m = miro[dKey(g)]; return typeof m === 'number' ? m : null; })(), avgBase: ab ? ab.RatePc : null, lastPrice: lp ? lp.row.RatePc : null, lastSrc: lp ? lp.row.RateSrc : '', basis: mp ? 'Moving average price' : sel ? (sel.basis === 'AVG' ? 'Avg base price' : `Last ${sel.mode}`) : 'Global',
       projRate: rate, projValue: rate == null ? null : lakh(projectedValue(g.NetQty, rate)), cat: g.Matcat, segment: g.Segment, derived: mp ? g.AvgRate : bu ? bu.derived : null, freight: sv.length ? spread((r) => r.FrtTotal) : mp ? null : bu?.pick ? bu.pick.FrtTotal : null, landed: sv.length ? spread((r) => r.LandedRate) : mp ? g.AvgRate : bu?.pick ? landedRate(bu.pick.RatePc, bu.pick.FrtTotal, true) : null,
       frtTotal: mp ? null : ((x) => (x && 'total' in x ? x.total : null))(frt[dKey(g)]),
       rule: mp ? MAP_RULE : bu ? `${bu.rule} ${bu.steps.map((x) => x.k).join(' ')}` : '',
@@ -149,7 +152,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
     const X = (header: string, key: string, dp?: number, width?: number): XCol => ({ header, width, dp, get: (i) => { const v = list[i][key]; return v === undefined || v === null ? null : dp !== undefined ? Number(v) : String(v); } });
     const all: Record<string, XCol> = {
       description: X('Description', 'description', undefined, 32), uom: X('UOM', 'uom'), netQty: X('Net Qty', 'netQty', 3), netValue: X('Net Value (Lakhs)', 'netValue', 3), curr: X('Curr', 'curr'),
-      avgRate: X('Avg Rate', 'avgRate', 3), ctryValue: X('Country Total', 'ctryValue', 2), avgBase: X('Avg Base Price', 'avgBase', 3), lastPrice: X('Last Price', 'lastPrice', 3), basis: X('Rate basis', 'basis'),
+      avgRate: X('Avg Rate', 'avgRate', 3), ctryValue: X('Country Total', 'ctryValue', 2), avgBase: X('Avg Base Price (MIGO)', 'avgBase', 3), avgBaseMiro: X('Avg Base Price (MIRO)', 'avgBaseMiro', 3), lastPrice: X('Last Price', 'lastPrice', 3), basis: X('Rate basis', 'basis'),
       projRate: X('Proj Rate', 'projRate', 3), projValue: X('Proj Value (Lakhs)', 'projValue', 3), cat: X('Cat', 'cat'), segment: X('Segment', 'segment'), derived: X('Derived Rate', 'derived', 3),
       freight: X('Freight', 'freight', 3), landed: X('Landed Rate', 'landed', 3), frtTotal: X('Delivery Charges', 'frtTotal', 3), rule: X('Rule & breakup', 'rule', undefined, 50),
     };
@@ -272,8 +275,8 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
             <table id="bm-hist-table" className="w-full border-collapse">
               <thead className="bm-thead sticky top-0 z-10">
                 <tr><th className={th}><input type="checkbox" aria-label="Select all shown materials" checked={shown.length > 0 && shown.every((g) => picked.includes(g.Matnr))} onChange={(e) => setPicked(e.target.checked ? Array.from(new Set([...picked, ...shown.map((g) => g.Matnr)])) : picked.filter((m) => !shown.some((g) => g.Matnr === m)))} /></th><th className={th} /><th className={th}>Material</th><th className={th}>Description</th><th className={th}>UOM</th>
-                  <th className={cx(th, 'text-right')}>Net Qty</th><th className={cx(th, 'text-right')}>Net Value (Lakhs)</th><th className={th}>Curr</th><th className={cx(th, 'text-right')}>Avg Rate</th><th className={cx(th, 'text-right')}>Country Total</th><th className={cx(th, 'text-right')}>Avg Base Price</th><th className={th}>Last Price</th><th className={th}>Rate basis</th><th className={cx(th, 'text-right')}>Proj Rate</th><th className={cx(th, 'text-right')}>Proj Value (Lakhs)</th><th className={th}>Cat</th><th className={th}>Segment</th><th className={cx(th, 'text-right')}>Derived Rate</th><th className={cx(th, 'text-right')}>Freight</th><th className={cx(th, 'text-right')}>Landed Rate</th><th className={cx(th, 'text-right')} title="Freight total of the material in the country over the history window (FrtDtlSet), the same figure as the Freight breakup dialog">Delivery Charges</th><th className={th}>Rule &amp; breakup</th></tr>
-                <FilterRow filters={colF} setFilters={setColF} cols={[{ key: 'x00', off: true }, { key: 'x0', off: true }, ...['material', 'description', 'uom', 'netQty', 'netValue', 'curr', 'avgRate', 'ctryValue', 'avgBase', 'lastPrice'].map((key) => ({ key })), { key: 'basis' }, ...['projRate', 'projValue', 'cat', 'segment', 'derived', 'freight', 'landed', 'frtTotal', 'rule'].map((key) => ({ key }))]} />
+                  <th className={cx(th, 'text-right')}>Net Qty</th><th className={cx(th, 'text-right')}>Net Value (Lakhs)</th><th className={th}>Curr</th><th className={cx(th, 'text-right')}>Avg Rate</th><th className={cx(th, 'text-right')}>Country Total</th><th className={cx(th, 'text-right')} title="Weighted average on the goods receipts (MIGO) posted in the range: GR value / GR quantity">Avg Base Price (MIGO)</th><th className={cx(th, 'text-right')} title="Weighted average on the invoices (MIRO) posted in the range: invoiced amount / invoiced quantity, credit memos negative">Avg Base Price (MIRO)</th><th className={th}>Last Price</th><th className={th}>Rate basis</th><th className={cx(th, 'text-right')}>Proj Rate</th><th className={cx(th, 'text-right')}>Proj Value (Lakhs)</th><th className={th}>Cat</th><th className={th}>Segment</th><th className={cx(th, 'text-right')}>Derived Rate</th><th className={cx(th, 'text-right')}>Freight</th><th className={cx(th, 'text-right')}>Landed Rate</th><th className={cx(th, 'text-right')} title="Freight total of the material in the country over the history window (FrtDtlSet), the same figure as the Freight breakup dialog">Delivery Charges</th><th className={th}>Rule &amp; breakup</th></tr>
+                <FilterRow filters={colF} setFilters={setColF} cols={[{ key: 'x00', off: true }, { key: 'x0', off: true }, ...['material', 'description', 'uom', 'netQty', 'netValue', 'curr', 'avgRate', 'ctryValue', 'avgBase', 'avgBaseMiro', 'lastPrice'].map((key) => ({ key })), { key: 'basis' }, ...['projRate', 'projValue', 'cat', 'segment', 'derived', 'freight', 'landed', 'frtTotal', 'rule'].map((key) => ({ key }))]} />
               </thead>
               {loading ? <SkeletonRows cols={22} /> : (
                 <tbody>
@@ -296,6 +299,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
                             const val = effBasis === 'AVG' ? 'AVG' : `L|${effMode}`;
                             return <>
                               <td className={cx(td, 'num text-right')} title={!rows2 && dd ? (dd as { error: string }).error : ab ? `Weighted average base price, valid from ${showDate(ab.ValidFrom)}` : undefined}>{dash ?? (ab ? fmtNum(ab.RatePc, 3) : '—')}</td>
+                              {(() => { const m = miro[dKey(g)]; return <td className={cx(td, 'num text-right')} title={m !== undefined && typeof m === 'object' && m ? m.error : 'Weighted average on the invoices (MIRO) posted in the history window'}>{mp ? '—' : m === undefined ? '…' : m === null ? '—' : typeof m === 'object' ? 'n/a' : fmtNum(m, 3)}</td>; })()}
                               <td className={td}>{dash ?? (lp ? <span className="inline-flex items-center gap-1.5" title={`${lp.row.Vendor ? `${lp.row.Vendor} ${lp.row.Vendname} — ` : ''}valid from ${showDate(lp.row.ValidFrom)}`}><span className="num font-semibold">{fmtNum(lp.row.RatePc, 3)}</span><SourceChip src={lp.row.RateSrc} /></span> : '—')}</td>
                               {mp ? <td className={td}><span className="text-2xs font-semibold text-sim" title={MAP_RULE}>Moving avg</span></td> : <td className={td} onClick={(e) => e.stopPropagation()}>
                                 <select aria-label="Rate basis of this material" className="rounded border border-line bg-panel px-1 py-0.5 text-2xs" value={sel ? val : ''}
@@ -329,7 +333,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
                         </tr>
                         {isOpen && (
                           <tr className="border-b border-line bg-bg">
-                            <td colSpan={22} className="px-4 py-3">
+                            <td colSpan={23} className="px-4 py-3">
                               <p className="mb-2 text-xs font-semibold">{stripZeros(g.Matnr)} — {g.Maktx} — by plant</p>
                               <table className="w-full max-w-4xl border-collapse">
                                 <thead><tr><th className={th}>Plant</th><th className={th}>UOM</th><th className={cx(th, 'text-right')}>Net Qty</th><th className={cx(th, 'text-right')}>Net Value (Lakhs)</th><th className={th}>Curr</th><th className={cx(th, 'text-right')}>Avg Rate</th></tr></thead>
@@ -373,7 +377,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
                       </Fragment>
                     );
                   })}
-                  {!shown.length && <tr><td colSpan={22} className="px-3 py-8 text-center text-sm text-muted">No materials match the filter</td></tr>}
+                  {!shown.length && <tr><td colSpan={23} className="px-3 py-8 text-center text-sm text-muted">No materials match the filter</td></tr>}
                 </tbody>
               )}
             </table>

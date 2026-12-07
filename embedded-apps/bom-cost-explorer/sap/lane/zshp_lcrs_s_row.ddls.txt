@@ -19,4 +19,9 @@ define type zshp_lcrs_s_row {
   act_days_base : abap.dec(17,3);
   from_city     : abap.char(35);
   to_city       : abap.char(35);
+  business      : abap.char(6);
+  business_text : abap.char(10);
+  ontime_ctn    : abap.dec(17,3);
+  ontime_base   : abap.dec(17,3);
+  wt_kg         : abap.dec(17,3);
 }

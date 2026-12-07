@@ -139,8 +139,8 @@ export default function App() {
       <div className="grid min-h-screen place-items-center bg-bg p-6">
         <div className="max-w-md rounded-2xl border border-line bg-panel p-8 text-center shadow-card">
           <Megaphone className="mx-auto mb-3 text-accent" size={30} />
-          <h1 className="text-lg font-extrabold">Publicity Expenses</h1>
-          <p className="mt-2 text-sm text-muted">Please sign in to Emami Apps first, then open Publicity Expenses from the hub.</p>
+          <h1 className="text-lg font-extrabold">Marketing Spend Analysis</h1>
+          <p className="mt-2 text-sm text-muted">Please sign in to Emami Apps first, then open Marketing Spend Analysis from the hub.</p>
           <a href="/" className="mt-5 inline-flex h-9 items-center rounded-xl bg-gradient-to-br from-accent to-accent-deep px-4 text-sm font-semibold text-white">Go to Emami Apps</a>
         </div>
       </div>
@@ -200,7 +200,7 @@ export default function App() {
           {busy && load.kind === 'ready' && <span aria-hidden data-testid="loading-bar" className="absolute inset-x-0 bottom-0 h-0.5 animate-pulse bg-accent" />}
           <button type="button" className="p-1 lg:hidden" onClick={() => setMenu(true)} aria-label="Open menu"><Menu size={22} /></button>
           <Megaphone size={18} className="text-accent" />
-          <h1 className="text-[15px] font-extrabold">Publicity Expenses</h1>
+          <h1 className="text-[15px] font-extrabold">Marketing Spend Analysis</h1>
           <span className="hidden text-2xs text-muted sm:inline">ATL / BTL advertisement expenses · {active.label}</span>
           <div className="flex-1" />
           {load.kind === 'ready' && load.meta.source === 'mock' && (
@@ -243,7 +243,7 @@ export default function App() {
                   </Notice></div>
                 )}
                 <div className="mt-3">
-                  {view === 'settings' && (me?.admin ? <Settings /> : <Notice tone="warn">Settings are for Publicity Expenses admins.</Notice>)}
+                  {view === 'settings' && (me?.admin ? <Settings /> : <Notice tone="warn">Settings are for Marketing Spend Analysis admins.</Notice>)}
                   {view === 'overview' && <Overview />}
                   {view === 'report' && <Report />}
                   {view === 'brands' && <Brands />}

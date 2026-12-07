@@ -5,7 +5,7 @@ import { Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinne
 import { ApiError, fn, get, isOk, list, odataKey, q } from '@/lib/api';
 import type { CPE, PurchaseOrder, ValueHelp, Vendor } from '@/lib/entities';
 import { fmtInr, fmtInrFull, num } from '@/lib/format';
-import { ASSET_CLASS_MAX, CREATE_CWIP_HAS_ASSET_DESC, EXEC_PROCESSES, assetClassDesc, buildCreateCwipParams, suggestAssetClass, validateCwip, type AssetClassOption, type CwipDraft } from './procureLogic';
+import { ASSET_CLASS_MAX, PAYMENT_TERMS_MAX, CWIP_REMARKS_MAX, CREATE_CWIP_HAS_ASSET_DESC, EXEC_PROCESSES, assetClassDesc, buildCreateCwipParams, suggestAssetClass, validateCwip, type AssetClassOption, type CwipDraft } from './procureLogic';
 import { AssetClassCombo } from './Bits';
 
 type CpeWithVendors = CPE & { CPEToVendors?: { results?: Vendor[] } | Vendor[] };
@@ -192,12 +192,12 @@ export default function CwipCreate() {
 
       <Card className="mt-4">
         <div className="grid gap-3">
-          <Field label="Payment Terms *" error={err('paymentTerms')}>
-            <TextArea rows={3} maxLength={800} value={draft.paymentTerms} onChange={(e) => set({ paymentTerms: e.target.value })}
+          <Field label="Payment Terms *" error={err('paymentTerms')} hint={err('paymentTerms') ? undefined : `${draft.paymentTerms.length}/${PAYMENT_TERMS_MAX}`}>
+            <TextArea rows={3} maxLength={PAYMENT_TERMS_MAX} value={draft.paymentTerms} onChange={(e) => set({ paymentTerms: e.target.value })}
               placeholder="e.g. 30% advance against PI, 60% against dispatch documents, 10% after successful commissioning." />
           </Field>
-          <Field label="Remarks">
-            <TextArea rows={2} maxLength={600} value={draft.remarks} onChange={(e) => set({ remarks: e.target.value })} placeholder="Site readiness, liquidated damages, inspection requirements." />
+          <Field label="Remarks" hint={`${draft.remarks.length}/${CWIP_REMARKS_MAX}`}>
+            <TextArea rows={2} maxLength={CWIP_REMARKS_MAX} value={draft.remarks} onChange={(e) => set({ remarks: e.target.value })} placeholder="Site readiness, liquidated damages, inspection requirements." />
           </Field>
         </div>
       </Card>

@@ -9,7 +9,7 @@ import { PHOTO_EXTENSIONS, listDocuments, openDocument, uploadDocument, validate
 import type { CPE, CWIP, GRN, InstallCert, PurchaseOrder } from '@/lib/entities';
 import { fmtDate, fmtInr, fmtInrFull, num, orDash, statusLabel, statusTone, toIsoDate } from '@/lib/format';
 import { KV } from '@/components/procure/Bits';
-import { PHOTO_LABELS, PHOTO_RULE_NOTE, TECH_SIGNOFF_MAX, buildIcPayload, icPermissions, isCapitalized, photoSlots, totalCost, validateIc, type IcDraft } from './icLogic';
+import { PHOTO_LABELS, PHOTO_RULE_NOTE, TECH_SIGNOFF_MAX, IC_REMARKS_MAX, buildIcPayload, icPermissions, isCapitalized, photoSlots, totalCost, validateIc, type IcDraft } from './icLogic';
 
 const costStr = (v: string | number | undefined) => { const n = num(v); return n ? String(n) : ''; };
 
@@ -190,8 +190,8 @@ export default function ICDetail() {
             <Field label="Technical Sign-off *" error={err('techSignoff')} hint={`Name of the certifying engineer (max ${TECH_SIGNOFF_MAX} characters, as SAP stores it).`}>
               <Input value={draft.techSignoff} maxLength={TECH_SIGNOFF_MAX} disabled={ro} onChange={(e) => set({ techSignoff: e.target.value })} placeholder="Name of the certifying engineer" />
             </Field>
-            <Field label="Remarks">
-              <TextArea rows={3} maxLength={800} value={draft.remarks} disabled={ro} onChange={(e) => set({ remarks: e.target.value })} placeholder="Trial run results, output verified, handover confirmation." />
+            <Field label="Remarks" error={err('remarks')} hint={err('remarks') ? undefined : `${draft.remarks.length}/${IC_REMARKS_MAX}`}>
+              <TextArea rows={3} maxLength={IC_REMARKS_MAX} value={draft.remarks} disabled={ro} onChange={(e) => set({ remarks: e.target.value })} placeholder="Trial run results, output verified, handover confirmation." />
             </Field>
           </div>
         </Card>

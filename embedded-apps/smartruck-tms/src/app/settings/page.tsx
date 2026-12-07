@@ -9,6 +9,7 @@ import SapMirror from '../../components/SapMirror';
 import { carrierLabel } from '../../lib/labels';
 import { Card, Field, Modal, PageHead, Pill, Table, Tabs, fmtDT } from '../../components/ui';
 import { buildDemoDb } from '../../lib/demo';
+import { askConfirm } from '../../lib/dialog';
 
 const TABS = ['User Management', 'Roles & Permissions', 'Units & Divisions', 'Locations & Lanes', 'Alerts', 'Outward Rules', 'Integrations'] as const;
 
@@ -55,7 +56,7 @@ export default function Settings() {
           <Card title="Data migration (admin)"><p className="hint mb-2">Paste an export from the old system as JSON ({'{'} units, locs, carriers, customers, orders, shipments, invoices, geofences {'}'}). Run a dry run first: it checks every reference before anything is written.</p>
             <textarea className="input font-mono text-xs" rows={6} value={imp} onChange={(e) => setImp(e.target.value)} placeholder='{"carriers": [...], "orders": [...]}' />
             <div className="mt-2 flex flex-wrap gap-2"><button className="btn-ghost" onClick={() => { try { void runImport(JSON.parse(imp), true); } catch { setImpOut(['That is not valid JSON.']); } }}>Dry run</button><button className="btn-primary" onClick={() => { try { void runImport(JSON.parse(imp), false); } catch { setImpOut(['That is not valid JSON.']); } }}>Import</button>
-              <button className="btn-ghost" onClick={() => { if (!confirm('Load the demo orders, shipments and invoices into the LIVE database? Use on DEV only.')) return; const d = buildDemoDb(); void runImport({ units: d.units, locs: d.locs, carriers: d.carriers, customers: d.customers, orders: d.orders, shipments: d.shipments, invoices: d.invoices, geofences: d.geofences }, false); }}>Load demo data into live (DEV only)</button></div>
+              <button className="btn-ghost" onClick={async () => { if (!(await askConfirm('Load the demo orders, shipments and invoices into the LIVE database? Use on DEV only.', { danger: true, okLabel: 'Load' }))) return; const d = buildDemoDb(); void runImport({ units: d.units, locs: d.locs, carriers: d.carriers, customers: d.customers, orders: d.orders, shipments: d.shipments, invoices: d.invoices, geofences: d.geofences }, false); }}>Load demo data into live (DEV only)</button></div>
             {impOut.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-xs font-semibold text-ink">{impOut.map((m, i) => <li key={i}>{m}</li>)}</ul>}</Card></>)
           : <Card><p className="hint">Sync and migration tools are available in live mode. Open this app with <code>?mode=live</code> once the backend is deployed.</p></Card>}
       </div>)}
