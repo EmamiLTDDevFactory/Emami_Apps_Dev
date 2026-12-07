@@ -303,7 +303,7 @@ export default function EnrolmentForm({ mode, policy, onDone, onCancel, onOpenPo
     });
     if (problem) return fail(problem);
     if (quoteError) return fail(quoteError);
-    if (change && !rows.some((r) => !r.locked && r.dob)) return fail({ message: 'Add at least one new nominee with a date of birth.', field: 'rows' });
+    if (change && !rows.some((r) => !r.locked && r.dob)) return fail({ message: 'Add at least one new nominee row with a date of birth, then Save changes.', field: 'rows' });
 
     setSubmitting(true);
     try {
@@ -590,7 +590,7 @@ export default function EnrolmentForm({ mode, policy, onDone, onCancel, onOpenPo
           <div className="mb-6 flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => void submit()} disabled={submitting || quoting} className="btn-primary !px-4 !py-2 text-[13px]">
               <Send size={14} />
-              {submitting ? 'Submitting...' : change ? 'Submit nominees' : 'Submit'}
+              {submitting ? 'Submitting...' : change ? 'Save changes' : 'Submit'}
             </button>
             <button type="button" onClick={recalc} disabled={quoting} className="btn-ghost !px-3 !py-2 text-[12.5px]">
               <RefreshCw size={13} />
@@ -601,7 +601,7 @@ export default function EnrolmentForm({ mode, policy, onDone, onCancel, onOpenPo
             )}
             <Link href={lastYearHref} className="ml-auto inline-flex items-center gap-1 text-[12px] font-bold text-rust hover:underline">
               <History size={13} />
-              Last Year&apos;s Application
+              Application History
             </Link>
           </div>
         </>
