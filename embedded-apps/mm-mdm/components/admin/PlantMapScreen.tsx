@@ -18,6 +18,7 @@ export default function PlantMapScreen() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [types, setTypes] = useState<Opt[]>([]);
   const [plants, setPlants] = useState<Opt[]>([]);
+  const [depots, setDepots] = useState<Opt[]>([]);
   const [locs, setLocs] = useState<Record<string, Opt[]>>({});
   const [rows, setRows] = useState<MtPlantRow[]>([]);
   const [mtype, setMtype] = useState('');
@@ -34,9 +35,10 @@ export default function PlantMapScreen() {
   const load = useCallback(async () => {
     setState('loading'); setError('');
     try {
-      const [t, p, r] = await Promise.all([getValueHelp('MTART'), getValueHelp('WERKS'), fetchMtPlant()]);
+      const [t, p, d, r] = await Promise.all([getValueHelp('MTART'), getValueHelp('WERKS'), getValueHelp('PLANTALL'), fetchMtPlant()]);
       setTypes(t.map((x) => ({ code: x.key, text: x.text })));
       setPlants(p.map((x) => ({ code: x.key, text: x.text })));
+      setDepots(d.map((x) => ({ code: x.key, text: x.text })));
       setRows(r.rows); setState('ready');
     } catch (e) { setError((e as Error).message); setState('error'); }
   }, []);
@@ -65,10 +67,10 @@ export default function PlantMapScreen() {
   const chooseType = (mt: string) => { setMtype(mt); load2(mt, splant); };
   const choosePlant = (sp: string) => { setSplant(sp); load2(mtype, sp); };
 
-  const plantText = (c: string) => plants.find((p) => p.code === c)?.text ?? '';
+  const plantText = (c: string) => depots.find((p) => p.code === c)?.text ?? plants.find((p) => p.code === c)?.text ?? '';
   const sig = (d: PlantDraft[]) => JSON.stringify(d.map((x) => [x.plant, [...x.locs].sort()]).sort());
   const dirty = useMemo(() => !!mtype && !!splant && sig(draft) !== sig(savedOf(mtype, splant)), [draft, mtype, splant, savedOf]);
-  const free = plants.filter((p) => p.code !== splant && !draft.some((d) => d.plant === p.code));
+  const free = depots.filter((p) => p.code !== splant && !draft.some((d) => d.plant === p.code));
 
   function addPlant() {
     if (!pick) return;
