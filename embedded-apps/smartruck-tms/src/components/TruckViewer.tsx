@@ -12,7 +12,7 @@ type View = 'iso' | 'side' | 'top' | 'door' | 'front';
 /** Interactive 3D truck: cartons run in one by one (door end -> their place), unused space can be shown in red. Orbit with the mouse. */
 export default function TruckViewer({ result, colorOf, autoPlay, plate, tag }: { result: PackResult; colorOf: (typeId: string) => string; autoPlay: number; /** number plate of the truck (from the trip / indent) */ plate?: string; /** label on the body: indent, PO, transporter */ tag?: string[] }) {
   const host = useRef<HTMLDivElement>(null);
-  const api = useRef<{ setPos: (n: number) => void; view: (v: View) => void; free: (on: boolean) => void } | null>(null);
+  const api = useRef<{ setPos: (n: number) => void; view: (v: View) => void; free: (on: boolean) => void; zoom: (f: number) => void } | null>(null);
   const [pos, setPos] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(60);        // cartons per second
@@ -133,6 +133,7 @@ export default function TruckViewer({ result, colorOf, autoPlay, plate, tag }: {
     setView('iso');
     api.current = {
       setPos: (n) => { posRef.current = n; applyPos(n); for (let s = 0; s < total; s++) place(s); for (const m of meshes.values()) m.instanceMatrix.needsUpdate = true; freeGroup.visible = freeOn && n >= total; },
+      zoom: (f) => { const off = camera.position.clone().sub(controls.target); const d = Math.min(120, Math.max(2.5, off.length() * f)); camera.position.copy(controls.target).add(off.setLength(d)); controls.update(); },
       view: setView, free: (on) => { freeOn = on; freeGroup.visible = on && Math.floor(posRef.current) >= total; },
     };
     posRef.current = autoPlay ? 0 : total; applyPos(posRef.current); setPos(posRef.current);
@@ -179,7 +180,9 @@ export default function TruckViewer({ result, colorOf, autoPlay, plate, tag }: {
         <span className="text-xs font-bold text-inkSoft">View</span>
         <Btn onClick={() => api.current?.view('iso')}>3D</Btn><Btn onClick={() => api.current?.view('side')}>Side</Btn><Btn onClick={() => api.current?.view('top')}>Top</Btn><Btn onClick={() => api.current?.view('door')}>Door end</Btn><Btn onClick={() => api.current?.view('front')}>Front</Btn>
         <label className="ml-2 flex items-center gap-1 text-xs"><input type="checkbox" checked={showFree} onChange={(e) => { setShowFree(e.target.checked); api.current?.free(e.target.checked); }} /> Highlight unused space (red) when loading is complete</label>
-        <span className="hint ml-auto">Drag to rotate, scroll to zoom. Cab is on the left, the door on the right.</span>
+        <span className="ml-2 text-xs font-bold text-inkSoft">Zoom</span>
+        <Btn onClick={() => api.current?.zoom(0.8)}>＋ In</Btn><Btn onClick={() => api.current?.zoom(1.25)}>－ Out</Btn><Btn onClick={() => api.current?.view('iso')}>Reset</Btn>
+        <span className="hint ml-auto">Drag to rotate, scroll or use the zoom buttons. Cab is on the left, the door on the right.</span>
       </div>
     </div>
   );

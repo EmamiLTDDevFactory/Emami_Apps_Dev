@@ -7,6 +7,7 @@ import { Download, RotateCcw, Search, AlertTriangle, MapPin } from 'lucide-react
 import { useTms } from '../../lib/store';
 import { Card, Pill } from '../ui';
 import { OVERRIDE_KEY, TYPES, typeColor, mergeOverrides, needsReview, filterPlants, states as stateList, countBy, toCsv, hasPoint, esc, sourceLabel, inIndia } from '../../lib/plantMap.js';
+import { askConfirm } from '../../lib/dialog';
 
 const BASE = '/apps/smartruck-tms';
 
@@ -129,7 +130,7 @@ export default function PlantMap() {
     const m = markers.current[p.code], map = mapRef.current;
     if (m && map) { map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 11), { duration: 0.6 }); setTimeout(() => m.openPopup(), 650); }
   };
-  const resetEdits = () => { if (!edited || !window.confirm(`Reset ${edited} edited location(s) to the data file?`)) return; writeOverrides({}); setOverrides({}); };
+  const resetEdits = async () => { if (!edited || !(await askConfirm(`Reset ${edited} edited location(s) to the data file?`, { danger: true, okLabel: 'Reset' }))) return; writeOverrides({}); setOverrides({}); };
   const exportCsv = () => {
     const blob = new Blob([`﻿${toCsv(plants)}`], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `plant-locations-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);

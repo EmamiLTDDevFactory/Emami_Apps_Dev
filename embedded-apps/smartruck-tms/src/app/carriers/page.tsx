@@ -5,6 +5,7 @@ import { useTms } from '../../lib/store';
 import { Card, Field, KV, Modal, PageHead, Pill, RowMenu, Table, Tabs, inr } from '../../components/ui';
 import { Gauge } from '../../components/charts';
 import { carrierLabel, carrierOptions, filterOptions } from '../../lib/labels';
+import { askText } from '../../lib/dialog';
 
 const TABS = ['Carriers', 'Carrier Weightage', 'Allocation By Percentage', 'Support Details'] as const;
 
@@ -28,10 +29,10 @@ export default function Carriers() {
         { h: 'Fulfilled', r: (x) => `${x.fulfilledPct}%` }, { h: 'Rating', r: (x) => `★ ${x.rating}` }, { h: 'Status', r: (x) => x.blocked ? <Pill tone="red">Blocked</Pill> : <Pill tone="green">Active</Pill> },
         { h: '', r: (x) => <RowMenu items={[
           { label: 'View Lane', onClick: () => setView({ id: x.id, what: 'lane' }) }, { label: 'View Rate Card', onClick: () => setView({ id: x.id, what: 'rate' }) },
-          { label: 'Add Carrier Lanes', onClick: guard('carrier.add', () => { const l = prompt('Lane (e.g. GAU-CCU)'); if (l) { t.patchCarrier(x.id, { lanes: [...x.lanes, l.toUpperCase()] }); t.toast('Lane added'); } }) },
-          { label: 'Add Short Name', onClick: guard('carrier.add', () => { const n = prompt('Short name', x.shortName); if (n) { t.patchCarrier(x.id, { shortName: n }); t.toast('Updated'); } }) },
-          { label: 'Edit E-mail', onClick: guard('carrier.add', () => { const n = prompt('Transporter e-mail for indent mails (several: separate with , or ;)', x.email ?? ''); if (n === null) return; if (n.trim() && !validMail(n)) return t.toast('Enter a valid e-mail address', 'err'); t.patchCarrier(x.id, { email: n.trim().toLowerCase() }); t.toast('E-mail updated'); }) },
-          { label: 'Edit Payment Terms', onClick: guard('carrier.add', () => { const n = prompt('Payment terms', x.paymentTerms); if (n) { t.patchCarrier(x.id, { paymentTerms: n }); t.toast('Updated'); } }) },
+          { label: 'Add Carrier Lanes', onClick: guard('carrier.add', async () => { const l = await askText('Lane (e.g. GAU-CCU)', { title: 'Add carrier lane' }); if (l) { t.patchCarrier(x.id, { lanes: [...x.lanes, l.toUpperCase()] }); t.toast('Lane added'); } }) },
+          { label: 'Add Short Name', onClick: guard('carrier.add', async () => { const n = await askText('Short name', { initial: x.shortName, title: 'Short name' }); if (n) { t.patchCarrier(x.id, { shortName: n }); t.toast('Updated'); } }) },
+          { label: 'Edit E-mail', onClick: guard('carrier.add', async () => { const n = await askText('Transporter e-mail for indent mails (several: separate with , or ;)', { initial: x.email ?? '', title: 'Transporter e-mail' }); if (n === null) return; if (n.trim() && !validMail(n)) return t.toast('Enter a valid e-mail address', 'err'); t.patchCarrier(x.id, { email: n.trim().toLowerCase() }); t.toast('E-mail updated'); }) },
+          { label: 'Edit Payment Terms', onClick: guard('carrier.add', async () => { const n = await askText('Payment terms', { initial: x.paymentTerms, title: 'Payment terms' }); if (n) { t.patchCarrier(x.id, { paymentTerms: n }); t.toast('Updated'); } }) },
           { label: x.blocked ? 'Unblock Carrier' : 'Block Carrier', danger: !x.blocked, onClick: guard('carrier.block', () => { t.patchCarrier(x.id, { blocked: !x.blocked }); t.toast(x.blocked ? 'Carrier unblocked' : 'Carrier blocked — excluded from allocation and bids'); }) }]} /> }]} /></Card>}
       {tab === 'Carrier Weightage' && <Card title="Allocation weighting between carriers" right={<Pill tone={total === 100 ? 'green' : 'amber'}>Total {total}%</Pill>}><p className="hint mb-3">Weightage drives the auto-ranking in Allocate Carrier. Keep the total at 100%.</p>
         <div className="grid gap-3 md:grid-cols-2">{t.db.carriers.map((x) => <div key={x.id} className="flex items-center gap-3 rounded-xl border border-border p-3"><span className="min-w-0 flex-1 truncate text-sm font-bold">{carrierLabel(x)}</span><input type="range" min={0} max={40} value={x.weightage} onChange={(e) => { const v = +e.target.value; if (!t.can('carrier.weightage')) return t.toast('Your role does not have permission for this action', 'err'); t.patchCarrier(x.id, { weightage: v }); }} className="w-28" /><span className="w-10 text-right text-sm font-extrabold">{x.weightage}%</span></div>)}</div></Card>}
