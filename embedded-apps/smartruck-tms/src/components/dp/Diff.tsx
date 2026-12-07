@@ -37,7 +37,7 @@ export function Diff({ s, toast }: SProps) {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="diff-kpis">
           <Kpi label="Plan date" value={inp.sameToday ? inp.todayA : `${inp.todayA} vs ${inp.todayB}`} sub={inp.sameToday ? 'same day' : 'different days: expect differences'} tone={inp.sameToday ? 'green' : 'amber'} />
           <Kpi label="Trucks" value={`${f0(out.trucks.a.total)} vs ${f0(out.trucks.b.total)}`} sub={`${f1(out.trucks.a.tonnes)} t vs ${f1(out.trucks.b.tonnes)} t`} tone="blue" />
-          <Kpi label="Plan lines" value={`${f0(out.counts.linesA)} vs ${f0(out.counts.linesB)}`} sub={`${f0(out.counts.same)} identical · ${f0(out.counts.differ)} differ · ${f0(out.counts.onlyA)} only A · ${f0(out.counts.onlyB)} only B`} />
+          <Kpi label="Dispatch lines" value={`${f0(out.counts.linesA)} vs ${f0(out.counts.linesB)}`} sub={`${f0(out.counts.same)} identical · ${f0(out.counts.differ)} differ · ${f0(out.counts.onlyA)} only A · ${f0(out.counts.onlyB)} only B`} />
           <Kpi label="Input tables with differences" value={`${inp.tables.filter((t) => t.diffRows > 0).length} of ${inp.tables.length}`} tone="amber" />
         </div>
         <div className="flex gap-2"><button className="btn-primary" data-testid="diff-xlsx" onClick={() => downloadExport({ name: `Plan diff ${inp.todayA} vs ${inp.todayB}.xlsx`, sheets: diffSheets(inp, out, labels) as never })}>Download diff (xlsx)</button></div>
@@ -62,7 +62,7 @@ export function Diff({ s, toast }: SProps) {
             {out.depots.length === 0 && <tr><Td colSpan={4} className="text-inkSoft">No depot differs.</Td></tr>}
           </tbody></table></div></Card>
         </div>
-        <Card title={`Plan lines that differ (top ${out.lines.length} of ${f0(out.counts.diffLines)}, by kg)`} pad={false}><div className="max-h-[50vh] overflow-auto"><table className="w-full border-collapse"><thead><tr><Th>Leg</Th><Th>Material</Th><Th>Description</Th><Th>From</Th><Th>To</Th><Th n>Pcs A</Th><Th n>Pcs B</Th><Th n>B − A</Th><Th n>Kg</Th><Th>Side</Th></tr></thead><tbody>
+        <Card title={`Dispatch lines that differ (top ${out.lines.length} of ${f0(out.counts.diffLines)}, by kg)`} pad={false}><div className="max-h-[50vh] overflow-auto"><table className="w-full border-collapse"><thead><tr><Th>Leg</Th><Th>Material</Th><Th>Description</Th><Th>From</Th><Th>To</Th><Th n>Pcs A</Th><Th n>Pcs B</Th><Th n>B − A</Th><Th n>Kg</Th><Th>Side</Th></tr></thead><tbody>
           {out.lines.map((l) => <tr key={l.key}><Td>{l.leg}</Td><Td>{l.mat}</Td><Td>{l.desc}</Td><Td>{l.from}</Td><Td>{l.to}</Td><Td n>{f0(l.aPcs)}</Td><Td n>{f0(l.bPcs)}</Td><Td n>{f0(l.delta)}</Td><Td n>{f0(l.kg)}</Td><Td>{l.side}</Td></tr>)}
           {out.lines.length === 0 && <tr><Td colSpan={10} className="text-inkSoft">The two plans are identical.</Td></tr>}
         </tbody></table></div></Card>
