@@ -730,9 +730,12 @@ CLASS zcl_tms_proc IMPLEMENTATION.
         ls_head-status_shpmnt_start = 'X'. ls_act-status_shpmnt_start = 'C'.
       ENDIF.
     ENDIF.
-    CALL FUNCTION 'BAPI_SHIPMENT_CHANGE'
-      EXPORTING headerdata = ls_head headerdataaction = ls_act
-      TABLES return = lt_ret.
+    " nothing to change (SAP already set these statuses, e.g. from the goods issue): not an error, go on to read the cost back
+    IF ls_act IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_SHIPMENT_CHANGE'
+        EXPORTING headerdata = ls_head headerdataaction = ls_act
+        TABLES return = lt_ret.
+    ENDIF.
     DATA(lv_err) = errors_of( lt_ret ).
     IF lv_err IS NOT INITIAL.
       CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
