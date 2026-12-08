@@ -5,6 +5,8 @@ import { liveApi, type MyTask } from '../../lib/liveApi';
 import { useTms } from '../../lib/store';
 import { Card, PageHead, Pill } from '../../components/ui';
 import { TableWrap, Td, Th } from '../../components/dp/common';
+import InvoiceCheck from '../../components/InvoiceCheck';
+import { inr } from '../../components/ui';
 
 /* My Tasks: the step of every created PO that is waiting for this user's role (role-wise flow). Depot roles see only their plants. */
 const WHERE: Record<string, { href: string; text: string }> = {
@@ -31,6 +33,8 @@ export default function Page() {
       {plants.length > 0 && <div className="text-xs text-inkSoft">Your plants: <b>{plants.join(', ')}</b></div>}
       {steps.length > 1 && <div className="flex flex-wrap gap-1.5"><button onClick={() => setBy('')} className={`rounded-full border px-3 py-1 text-xs font-bold ${!by ? 'border-rust bg-rust/10 text-rust' : 'border-border text-inkSoft'}`}>All ({rows?.length})</button>
         {steps.map(([k, l]) => <button key={k} onClick={() => setBy(k)} className={`rounded-full border px-3 py-1 text-xs font-bold ${by === k ? 'border-rust bg-rust/10 text-rust' : 'border-border text-inkSoft'}`}>{l} ({rows?.filter((r) => r.step === k).length})</button>)}</div>}
+      {t.can('invoice.review') && !t.me.roles.includes('Carrier Vendor') && (() => { const inv = t.db.invoices.filter((i) => i.invoiceNo && i.status === 'Pending (Logistics)' && !i.check); return inv.length > 0 && (
+        <Card title={`Invoices to check (${inv.length})`}><div className="space-y-3">{inv.map((i) => <div key={i.id}><div className="mb-1 text-xs font-bold text-inkSoft">{i.invoiceNo} · trip {i.sin} · {i.vehicleNo} · {inr(i.amount)}</div><InvoiceCheck inv={i} /></div>)}</div></Card>); })()}
       <Card pad={false}>
         <TableWrap max="70vh"><thead><tr><Th>Plan</Th><Th>Date</Th><Th>PO</Th><Th>From</Th><Th>To</Th><Th>Waiting step</Th><Th>Status</Th><Th>Owner</Th><Th /></tr></thead><tbody>
           {shown.map((r) => <tr key={`${r.planId}-${r.poKey}`}>

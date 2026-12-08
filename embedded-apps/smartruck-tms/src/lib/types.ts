@@ -95,11 +95,13 @@ export interface Indent {
   /** The STO PO this indent serves (Distribution Planning: saved plan -> PO). */
   poRef?: { planId: number; poKey: string; poNumber: string };
 }
-export interface TmsSettings { offerTimeoutH: number; capacityMinPct: number; invoiceTolerancePct: number; delayMarginH: number; unlinkedAlertH: number; invoiceMailbox: string; consentVersion: string; consentText: string }
+export interface TmsSettings { offerTimeoutH: number; capacityMinPct: number; invoiceTolerancePct: number; delayMarginH: number; unlinkedAlertH: number; invoiceMailbox: string; p2pMailbox?: string; consentVersion: string; consentText: string }
 export interface Invoice {
   id: string; sin: string; carrierId: string; unitId: string; status: InvStatus; amount: number; sapDoc?: string; miro: string;
   date: string; vehicleNo: string; history: Activity[]; simulated?: boolean;
   invoiceNo?: string; lrNo?: string; expected?: number; basis?: string; extras?: number; variancePct?: number; review?: 'OK' | 'Under Review' | 'Cleared' | 'Rejected'; fileId?: string; mailedAt?: string;
+  /** HO Invoice Approver's check against the costing, with the comment */ check?: { decision: 'Approved' | 'Rejected'; comment: string; by: string; at: string; expected: number; basis: string; variancePct: number; tolerancePct: number; withinTolerance: boolean };
+  /** Mail to P2P with the invoice attached: prepared, sent only when mail is on */ p2p?: { to: string; subject: string; text: string; sent: boolean; simulated?: boolean; preparedAt: string; by: string };
 }
 export interface Voucher { id: string; carrierId: string; amount: number; status: 'Draft' | 'Posted'; date: string; invoices: string[] }
 export interface Note { id: string; kind: 'Debit' | 'Credit'; carrierId: string; amount: number; reason: string; date: string; sin: string }

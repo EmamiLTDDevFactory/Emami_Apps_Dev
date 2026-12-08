@@ -51,7 +51,7 @@ function buildPos(lines, planId) {
 const { ewbOk, senderSteps, receiverSteps, left: tripLeftFlow } = require('./tmsSenderFlow');
 
 /** Who does each step of the PO chain (the role-wise flow): planner = HO dispatch planner, sender / receiver = the supplying / receiving depot, transporter = the carrier. */
-const STEP_OWNER = { po: 'planner', mail: 'planner', indent: 'sender', truck: 'transporter', obd: 'sender', shipment: 'sender', invoice: 'sender', transit: 'transporter', delivered: 'receiver', tinv: 'transporter', cost: 'receiver', migo: 'receiver' };
+const STEP_OWNER = { po: 'planner', mail: 'planner', indent: 'sender', truck: 'transporter', obd: 'sender', shipment: 'sender', invoice: 'sender', transit: 'transporter', delivered: 'receiver', tinv: 'transporter', cost: 'receiver', migo: 'receiver', approve: 'approver' };
 const OWNER_LABEL = { planner: 'HO Dispatch Planner', sender: 'Sender depot', receiver: 'Receiver depot', transporter: 'Transporter', approver: 'HO Invoice Approver' };
 /** Roles that may act for an owner. Depot User / Depot Head are the older depot roles and keep working for both depot sides. */
 const OWNER_ROLES = { planner: ['Distribution Planner', 'HO Logistics'], sender: ['Sender Depot', 'Depot User', 'Depot Head', 'HO Logistics'], receiver: ['Receiver Depot', 'Depot User', 'Depot Head', 'HO Logistics'], transporter: ['Carrier Vendor'], approver: ['HO Invoice Approver', 'HO Logistics'] };
@@ -95,7 +95,8 @@ function tasksOf(plans, db, user, nowMs = Date.now()) {
     for (const plan of plans) for (const po of plan.pos) {
         if (po.status !== 'Created') continue;
         const step = trackerOf(po, plan.id, db, nowMs).find((x) => x.state === 'active'); if (!step) continue;
-        const owner = STEP_OWNER[step.key], plant = owner === 'receiver' ? po.to : owner === 'sender' ? po.from : '';
+        const owner = STEP_OWNER[step.key]; if (owner === 'approver') continue;      // invoice checks are listed from the invoices themselves
+        const plant = owner === 'receiver' ? po.to : owner === 'sender' ? po.from : '';
         if (!admin && !visible(roles, plants, owner, plant)) continue;
         const trips = owner === 'sender' || owner === 'receiver' ? tripsOf(po, plan.id, db).map((s) => { const st = (owner === 'sender' ? senderSteps : receiverSteps)(s, nowMs), a = st.find((x) => x.state === 'active'); return { sin: s.sin, vehicleNo: s.vehicleNo || '', done: st.filter((x) => x.state === 'done').length, total: st.length, next: a ? a.label : 'Complete' }; }) : [];
         out.push({ trips, planId: plan.id, planName: plan.name || '', planDate: plan.planDate, poKey: po.key, poNumber: po.poNumber || '', from: po.from, to: po.to, plant, step: step.key, label: step.label, detail: step.detail, owner, ownerLabel: OWNER_LABEL[owner], savedAt: plan.savedAt });
@@ -127,6 +128,7 @@ function trackerOf(po, planId, db, nowMs = Date.now()) {
         { key: 'delivered', label: 'Delivered: LR receipt, POD, expenses', done: ships.length > 0 && ships.every((s) => s.receipt && s.pod), detail: ships.length ? `${ships.filter((s) => s.receipt).length}/${ships.length} received, ${ships.filter((s) => s.pod).length}/${ships.length} POD` : '—' },
         { key: 'tinv', label: 'Transporter invoice against the POD', done: ships.length > 0 && ships.every((s) => tinv.some((v) => v.sin === s.sin && v.invoiceNo)), detail: tinv.length ? tinv.map((v) => `${v.invoiceNo || '—'} ${v.status}`).join(', ') : '—' },
         { key: 'cost', label: 'Shipment costing and SES (POD attached)', done: st.length > 0 && ships.every((s) => s.sapStatus && s.sapStatus.cost && s.sapStatus.cost.entrySheet) || (ships.length > 0 && ships.every((s) => s.eccCost && s.eccCost.status)), detail: st.some((x) => x.cost) ? st.filter((x) => x.cost).map((x) => `cost ${x.cost.no}${x.cost.entrySheet ? `, SES ${x.cost.entrySheet}` : ', no SES yet'}`).join(' · ') : ships.some((s) => s.eccCost) ? ships.filter((s) => s.eccCost).map((s) => `${s.sin} ${s.eccCost.status}`).join(', ') : 'Not done yet (SAP makes the cost and the SES; press Refresh status)' },
+        { key: 'approve', label: 'Invoice checked and mail to P2P prepared', done: tinv.length > 0 && tinv.every((v) => v.check && v.check.decision === 'Approved' && v.p2p), detail: tinv.length ? tinv.map((v) => `${v.invoiceNo || '—'} ${v.check ? `checked (${v.check.decision.toLowerCase()})` : 'not checked'}${v.p2p ? ', mail to P2P prepared' : ''}`).join(', ') : '—' },
         { key: 'migo', label: 'Goods receipt (MIGO) at the receiving depot', done: st.some((x) => x.po && x.po.receivedAll), detail: st.some((x) => x.po) ? `Received ${st.map((x) => x.po && x.po.received).filter((x) => x != null).slice(-1)[0] ?? 0} of ${st.map((x) => x.po && x.po.ordered).filter((x) => x != null).slice(-1)[0] ?? 0} pcs` : 'Not read from SAP yet' },
     ];
     let active = false;
