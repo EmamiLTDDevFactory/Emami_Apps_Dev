@@ -231,15 +231,15 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
           <Button size="md" onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
             <Filter size={14} /> Filters{activeFilters.length > 0 && <span className="num rounded-md bg-accent/15 px-1.5 text-2xs text-accent">{activeFilters.length}</span>}
           </Button>
-          <Button size="md" onClick={() => setDialog('save')} title="Save these filters as a view"><Bookmark size={14} /> <span className="hidden xl:inline">Save view</span></Button>
-          {canExport && <Button size="md" onClick={() => setDialog('export')} title="Export the tickets in this list"><Download size={14} /> <span className="hidden xl:inline">Export</span></Button>}
+          <Button size="md" onClick={() => setDialog('save')} title="Save these filters as a view"><Bookmark size={14} /> <span className="hidden sm:inline">Save view</span></Button>
+          {canExport && <Button size="md" onClick={() => setDialog('export')} title="Export the tickets in this list"><Download size={14} /> <span className="hidden sm:inline">Export</span></Button>}
           <Button size="md" onClick={load} disabled={busy} aria-label="Refresh"><RefreshCw size={14} className={busy ? 'animate-spin' : ''} /></Button>
         </div>
       </div>
 
       {showFilters && (
         <Card bodyClass="p-3">
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-6">
             <MultiSelect label="Status" values={many('statusId')} onChange={setMany('statusId')} options={statusesFor(meta, ws?.id).map((s) => ({ value: String(s.id), label: s.name }))} />
             <MultiSelect label="Priority" values={many('priority')} onChange={setMany('priority')} options={Object.entries(meta.priorities).reverse().map(([k, l]) => ({ value: k, label: l }))} />
             <MultiSelect label="Severity" values={many('severity')} onChange={setMany('severity')} options={[{ value: 'FATAL', label: 'Fatal' }, { value: 'SERIOUS', label: 'Serious' }, { value: 'NORMAL', label: 'Normal' }]} />
@@ -336,7 +336,12 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
         {!rows ? (
           <div className="p-4"><Skeleton /></div>
         ) : rows.length === 0 ? (
-          <Empty title="No tickets here" icon={Inbox}>{view === 'trash' ? 'The trash is empty.' : view === 'spam' ? 'No spam.' : 'Try another view, or clear the filters.'}</Empty>
+          <Empty title="No tickets here" icon={Inbox}>
+            {view === 'trash' ? 'The trash is empty.' : view === 'spam' ? 'No spam.' : activeFilters.length ? 'No ticket matches these filters.' : 'Try another view.'}
+            {view !== 'trash' && view !== 'spam' && activeFilters.length > 0 && (
+              <div className="mt-3"><Button size="sm" onClick={() => set(Object.fromEntries(FILTER_KEYS.map((k) => [k, undefined])))}><X size={13} /> Clear filters</Button></div>
+            )}
+          </Empty>
         ) : (
           <>
             <div className="flex items-center gap-2 border-b border-line px-4 py-1.5 text-2xs text-muted">
@@ -410,7 +415,7 @@ function BulkBar({ count, view, busy, onAction, onMerge, isAdmin }: {
   const n = `${count} ticket${count === 1 ? '' : 's'}`;
   if (view === 'trash') {
     return (
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2">
+      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-panel px-3 py-2 shadow-card ring-1 ring-accent/20">
         <span className="text-xs font-bold text-accent">{n} selected</span>
         <Button size="sm" disabled={busy} onClick={() => onAction('restore')}><RotateCcw size={13} /> Restore</Button>
         {isAdmin && <Button size="sm" variant="danger" disabled={busy} onClick={() => onAction('purge', undefined, `Delete ${n} for good? This cannot be undone.`)}><Trash2 size={13} /> Delete forever</Button>}
@@ -424,7 +429,7 @@ function BulkBar({ count, view, busy, onAction, onMerge, isAdmin }: {
     </select>
   );
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2">
+    <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-panel px-3 py-2 shadow-card ring-1 ring-accent/20">
       <span className="text-xs font-bold text-accent">{n} selected</span>
       {pick('Assign', [{ value: 'me', label: 'Me' }, { value: '', label: '' }, ...meta.agents.filter((a) => a.active).map((a) => ({ value: String(a.id), label: a.name }))].filter((o) => o.value !== ''), (v) => onAction('update', { agentId: v }))}
       {pick('Group', meta.groups.map((g) => ({ value: String(g.id), label: g.name })), (v) => onAction('update', { groupId: Number(v) }))}
@@ -464,7 +469,7 @@ function SaveViewDialog({ open, onClose, query, canShare, onSaved }: { open: boo
   };
   return (
     <Modal open={open} onClose={onClose} title="Save view">
-      <div className="space-y-3 p-4">
+      <div className="space-y-3">
         <p className="text-xs text-muted">Saves the current view, filters, search and sort under a name.</p>
         <Field label="Name" required><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={inputCls} placeholder="e.g. Kolkata depot - sync issues" /></Field>
         {canShare && (
@@ -512,7 +517,7 @@ function ExportDialog({ open, onClose, query, total, title }: { open: boolean; o
   };
   return (
     <Modal open={open} onClose={onClose} title="Export tickets" width={620}>
-      <div className="space-y-3 p-4">
+      <div className="space-y-3">
         <p className="text-xs text-muted">Exports the <b>{fmtNum(total)}</b> tickets in &quot;{title}&quot; with the current filters (up to 5,000) as an Excel file.</p>
         <div className="flex gap-3 text-2xs font-bold"><button type="button" className="text-accent hover:underline" onClick={() => setCols(all)}>Select all</button><button type="button" className="text-accent hover:underline" onClick={() => setCols([])}>Clear</button></div>
         <div className="grid max-h-80 grid-cols-2 gap-1 overflow-y-auto sm:grid-cols-3">
@@ -536,7 +541,7 @@ function MergeDialog({ open, onClose, ids, rows, onMerge }: { open: boolean; onC
   const list = rows.filter((r) => ids.includes(r.id));
   return (
     <Modal open={open} onClose={onClose} title="Merge tickets">
-      <div className="space-y-3 p-4">
+      <div className="space-y-3">
         <p className="text-xs text-muted">Pick the primary ticket. The others are closed, and their conversations, calls, time logs and watchers move to it. Later email replies to them land on the primary ticket.</p>
         <div className="space-y-1">
           {list.map((r) => (

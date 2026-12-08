@@ -123,6 +123,7 @@ export default function App() {
   const [prefsOpen, setPrefsOpen] = useState<'notifications' | 'list' | null>(null);
   const [today, setToday] = useState('');
   const [availBusy, setAvailBusy] = useState(false);
+  const [availError, setAvailError] = useState('');
   const [denied, setDenied] = useState(false);
 
   const { back } = useScreenHistory(state.kind === 'ready' ? { screen, ticketId } : null, (s) => {
@@ -328,7 +329,7 @@ export default function App() {
       await setAvailability(v);
       setState((s) => (s.kind === 'ready' ? { ...s, me: { ...s.me, availability: v } } : s));
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Could not change your status.');
+      setAvailError(e instanceof Error ? e.message : 'Could not change your status.');
     } finally {
       setAvailBusy(false);
     }
@@ -364,6 +365,7 @@ export default function App() {
           favs={state.prefs.favScreens ?? []} onToggleFav={toggleFavScreen} recent={state.prefs.recentTickets ?? []} onOpenTicket={ctx.openTicket} />
         <main className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
           <div className="mx-auto max-w-7xl">
+            {availError && <div className="mb-3"><Notice tone="bad" onClose={() => setAvailError('')}>{availError}</Notice></div>}
             {denied && <div className="mb-3"><Notice tone="warn" onClose={() => setDenied(false)}>You don&apos;t have access to that screen. Ask a Samadhan admin if you need it.</Notice></div>}
             {screen === 'dashboard' && allowed('dashboard') && <Dashboard />}
             {screen === 'tickets' && allowed('tickets') && <Tickets key={preset.n} preset={preset.q} />}

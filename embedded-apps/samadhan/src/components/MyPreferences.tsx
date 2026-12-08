@@ -58,7 +58,7 @@ export default function MyPreferences({ open, onClose, prefs, events, onSaved, s
   );
   return (
     <Modal open={open} onClose={onClose} title="My preferences" width={560}>
-      <div className="space-y-3 p-4">
+      <div className="space-y-3">
         <Tabs label="Preferences" value={tab} onChange={setTab} tabs={[{ id: 'notifications', label: 'Notifications' }, { id: 'list', label: 'Ticket list' }]} />
         {tab === 'notifications' ? (
           <div className="grid gap-4 sm:grid-cols-2">

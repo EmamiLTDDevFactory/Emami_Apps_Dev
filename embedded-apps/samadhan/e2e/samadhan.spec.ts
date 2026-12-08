@@ -319,6 +319,8 @@ test('new ticket: the application comes first and decides the reference', async 
   await page.goto('/apps/samadhan/?screen=new');
   const picker = page.getByTestId('application-picker');
   await expect(picker).toBeVisible();
+  // The last-used app is preselected (the chooser opens folded): Change reopens it.
+  if (await page.getByTestId('app-change').isVisible()) await page.getByTestId('app-change').click();
   await picker.getByRole('textbox', { name: 'Search applications' }).fill('msfa');
   await picker.getByRole('radio', { name: /mSFA App/ }).first().click();
   await page.getByLabel(/Requester name/).fill('E2E Caller');
@@ -432,7 +434,7 @@ test('IT desks: app details on the ticket, portal application picker', async ({ 
     const picker = page.getByTestId('portal-app-picker');
     await expect(picker).toBeVisible();
     await picker.getByLabel('Search applications').fill('network');
-    await picker.getByRole('button', { name: /Network/ }).first().click();
+    await picker.getByRole('radio', { name: /Network/ }).first().click();
     await expect(page.getByLabel('What is it about?')).toContainText('Cyber Security');
     await expect(page.getByLabel('Distributor (DB) code')).toHaveCount(0);
   } finally {
@@ -644,6 +646,8 @@ test('Service overview, CMDB and the menu groups', async ({ page }) => {
   expect((await appCard.boundingBox())!.y).toBeLessThan((await issueCard.boundingBox())!.y);
   await appCard.getByLabel('Search applications').fill('MSFA');
   await appCard.getByRole('radio', { name: /MSFA/ }).first().click();
+  // 2026-12-08: the chooser folds to one line "Area > App" with Change.
+  await expect(page.getByTestId('app-change')).toBeVisible();
   await expect(page.getByText('Pick a request', { exact: true })).toBeVisible();
   await expect(page.getByText('New app user / device mapping').first()).toBeVisible();
   await expect(page.getByTestId('catalog-hint')).toHaveCount(0);

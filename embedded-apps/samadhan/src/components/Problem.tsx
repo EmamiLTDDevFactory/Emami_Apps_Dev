@@ -114,7 +114,7 @@ export function DeclareMajorButton({ ticket: t, reload }: { ticket: Ticket; relo
     <>
       <button type="button" className="text-2xs font-bold text-faint hover:text-bad" onClick={() => setOpen(true)} data-testid="declare-major"><AlertOctagon size={11} className="mr-0.5 inline" />Declare major incident</button>
       <Modal open={open} onClose={() => setOpen(false)} title="Declare a major incident">
-        <div className="space-y-3 p-4">
+        <div className="space-y-3">
           <p className="text-sm text-muted">The desk leads and the team are alerted, a stakeholder update is due every 30 minutes, and a post-incident review is needed before it is resolved.</p>
           <Field label="Bridge link" hint="Teams / Meet link for the war room"><input className={inputCls} value={bridge} onChange={(e) => setBridge(e.target.value)} placeholder="https://" /></Field>
           <Field label="What is happening"><textarea rows={3} className={textareaCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field>

@@ -13,7 +13,7 @@ import { BASE_PATH } from '@/lib/config';
 import { blobOf, uploadName } from '@/lib/files';
 import { fmtDate, fmtDateTime, relative } from '@/lib/format';
 import type { SelfAsset } from '@/lib/types';
-import { Button, Modal, Notice, Spinner, cx, inputCls, textareaCls } from './ui';
+import { Button, Modal, Notice, Skeleton, Spinner, cx, inputCls, textareaCls } from './ui';
 import { FileTray, usePendingFiles } from './Attachments';
 import { CatalogPicker, CatalogPicture, CatalogQuestions, catalogReady, type Answers } from './Catalog';
 
@@ -131,7 +131,7 @@ export default function SelfService() {
   useEffect(() => { window.scrollTo?.({ top: 0 }); }, [view]);
 
   if (error) return <div className="grid min-h-screen place-items-center bg-bg p-4"><div className="max-w-md"><Notice tone="bad">{error}</Notice></div></div>;
-  if (!me) return <div className="grid h-screen place-items-center bg-bg"><div className="h-9 w-9 animate-spin rounded-full border-[3px] border-accent border-t-transparent" /></div>;
+  if (!me) return <div className="min-h-screen bg-bg p-4"><div className="mx-auto mt-10 max-w-3xl rounded-2xl border border-line bg-panel p-4"><Skeleton rows={4} /></div></div>;
   const open = tickets?.filter((t) => !t.isResolved) ?? [];
   const waiting = tickets?.filter((t) => t.waitingOnYou || t.canConfirm) ?? [];
   const onHome = view.name === 'home' || view.name === 'raise' || view.name === 'catalog';
@@ -151,14 +151,14 @@ export default function SelfService() {
             <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={44} height={36} className="h-8 w-auto" />
           </a>
           <div className="min-w-0 leading-tight">
-            <h1 className="text-[15px] font-extrabold">Samadhan <span className="font-semibold text-muted">· Help &amp; support</span></h1>
+            <h1 className="text-[15px] font-extrabold">Samadhan <span className="hidden font-semibold text-muted sm:inline">· Help &amp; support</span></h1>
             <div className="truncate text-2xs text-muted">{me.helpdesk.name}</div>
           </div>
           <nav className="ml-auto flex gap-1" aria-label="Self-service">
             {nav.map(([k, label, Icon, go, on, badge]) => (
-              <button key={k} type="button" onClick={go} aria-current={on ? 'page' : undefined}
-                className={cx('flex items-center gap-1.5 rounded-xl px-3 py-2 text-[13px] font-semibold transition', on ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-sunken hover:text-ink')}>
-                <Icon size={15} /><span className="hidden sm:inline">{label}</span>
+              <button key={k} type="button" onClick={go} aria-current={on ? 'page' : undefined} aria-label={label}
+                className={cx('relative flex flex-col items-center gap-0.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2 sm:text-[13px]', on ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-sunken hover:text-ink')}>
+                <Icon size={15} /><span>{label}</span>
                 {badge > 0 && <span className="num rounded-full bg-accent px-1.5 text-[10px] font-bold text-white">{badge}</span>}
               </button>
             ))}
@@ -180,7 +180,7 @@ export default function SelfService() {
         )}
         {view.name === 'catalog' && (
           <div className="mx-auto mt-5 max-w-4xl space-y-4" data-testid="self-catalog-all">
-            <button type="button" onClick={() => setView({ name: 'home' })} className="flex items-center gap-1 text-xs font-bold text-accent hover:underline"><ArrowLeft size={13} /> Back</button>
+            <button type="button" onClick={() => setView({ name: 'home' })} className="-ml-2 inline-flex h-9 items-center gap-1 rounded-lg px-2 text-[13px] font-bold text-accent hover:bg-sunken"><ArrowLeft size={14} /> Back</button>
             <div><h2 className="text-xl font-extrabold tracking-tight">Request something</h2><p className="text-sm text-muted">Pick what you need - the form asks only what the team needs to deliver it.</p></div>
             <CatalogPicker items={catalog} value={null} onChange={(i) => i && setView({ name: 'raise', kind: i.recordClass, subject: i.name, itemId: i.id })} />
           </div>
@@ -189,7 +189,7 @@ export default function SelfService() {
         {view.name === 'ticket' && <TicketDetail id={view.id} me={me} onBack={() => setView({ name: 'mine' })} onChanged={loadTickets} />}
         {view.name === 'assets' && assets && <MyAssets data={assets} onChanged={loadAssets} onProblem={(a) => setView({ name: 'raise', kind: 'INCIDENT', subject: `${a.name} - `, asset: { id: a.ciId, label: `${a.code} · ${a.name}` } })} />}
       </main>
-      <ArticleModal id={article} onClose={() => setArticle(null)} />
+      <ArticleModal id={article} onClose={() => setArticle(null)} onRaise={() => { setArticle(null); setView({ name: 'raise', kind: '', subject: '' }); }} />
     </div>
   );
 }
@@ -438,7 +438,7 @@ function Raise({ me, catalog, initialItemId, initialKind, initialSubject, asset,
           <div className="rounded-2xl bg-sunken p-3"><div className="flex items-center gap-1.5 text-2xs font-bold text-muted"><Clock size={12} /> We will respond by</div><div className="num mt-0.5 font-bold">{done.firstResponseDueAt ? fmtDateTime(done.firstResponseDueAt) : 'Shortly'}</div></div>
           <div className="rounded-2xl bg-sunken p-3"><div className="flex items-center gap-1.5 text-2xs font-bold text-muted"><CheckCircle2 size={12} /> Target resolution by</div><div className="num mt-0.5 font-bold">{done.resolutionDueAt ? fmtDateTime(done.resolutionDueAt) : 'As soon as possible'}</div></div>
         </div>
-        <p className="mt-4 text-xs text-muted">A confirmation e-mail is on its way to {me.me.email}. Reply to it - or here - to add anything.</p>
+        <p className="mt-4 text-xs text-muted">A confirmation email is on its way to {me.me.email}. Reply to it - or here - to add anything.</p>
         <div className="mt-5 flex flex-col-reverse justify-center gap-2 sm:flex-row">
           <Button onClick={() => { setDone(null); setSubject(''); setDetails(''); onBack(); }}>Back to help</Button>
           <Button variant="primary" onClick={() => onDone(done.id)}>Follow this request <ArrowRight size={14} /></Button>
@@ -449,7 +449,7 @@ function Raise({ me, catalog, initialItemId, initialKind, initialSubject, asset,
 
   return (
     <div className="mx-auto mt-5 max-w-3xl space-y-4">
-      <button type="button" onClick={onBack} className="flex items-center gap-1 text-xs font-bold text-accent hover:underline"><ArrowLeft size={13} /> Back</button>
+      <button type="button" onClick={onBack} className="-ml-2 inline-flex h-9 items-center gap-1 rounded-lg px-2 text-[13px] font-bold text-accent hover:bg-sunken"><ArrowLeft size={14} /> Back</button>
       <div>
         <h2 className="text-xl font-extrabold tracking-tight">Tell us what you need</h2>
         <p className="text-sm text-muted">A few words are enough - the service desk routes it to the right team.</p>
@@ -529,9 +529,10 @@ function Raise({ me, catalog, initialItemId, initialKind, initialSubject, asset,
           </label>
         </div>
         {msg && <Notice tone="bad" onClose={() => setMsg('')}>{msg}</Notice>}
-        <div className="flex flex-col-reverse items-stretch gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-center text-2xs text-muted sm:text-left">You will get an e-mail with your ticket number.</span>
-          <Button type="submit" variant="primary" disabled={!ready} data-testid="self-submit" className="justify-center">{busy ? <Spinner /> : <Send size={14} />} Raise request</Button>
+        {/* 2026-12-08: the action stays in view on long catalogue forms, and says why it is not ready yet. */}
+        <div className="sticky bottom-0 z-10 -mx-1 flex flex-col-reverse items-stretch gap-2 border-t border-line bg-panel px-1 pb-1 pt-3 sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-center text-2xs text-muted sm:text-left">{!ready && !busy ? (subject.trim().length < 4 ? 'Type what you need in a few words (at least 4 characters) to continue.' : 'Answer the questions marked * to continue.') : 'You will get an email with your ticket number.'}</span>
+          <Button type="submit" variant="primary" disabled={!ready} data-testid="self-submit" className="justify-center">{busy ? <Spinner /> : <Send size={14} />} Raise a request</Button>
         </div>
       </form>
     </div>
@@ -560,7 +561,7 @@ function MyTickets({ items, initial, onOpen, onRaise }: { items: SelfTicket[] | 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-extrabold tracking-tight">My tickets</h2>
-          <p className="text-sm text-muted">Everything you raised - by e-mail, phone or here.</p>
+          <p className="text-sm text-muted">Everything you raised - by email, phone or here.</p>
         </div>
         <Button variant="primary" onClick={onRaise}><LifeBuoy size={14} /> Get help</Button>
       </div>
@@ -638,7 +639,7 @@ function TicketDetail({ id, me, onBack, onChanged }: { id: number; me: SelfMe; o
   const canSend = (reply.trim().length > 0 || tray.ready.length > 0) && !busy;
   return (
     <div className="mx-auto mt-5 max-w-3xl space-y-4" data-testid="self-ticket">
-      <button type="button" onClick={onBack} className="flex items-center gap-1 text-xs font-bold text-accent hover:underline"><ArrowLeft size={13} /> My tickets</button>
+      <button type="button" onClick={onBack} className="-ml-2 inline-flex h-9 items-center gap-1 rounded-lg px-2 text-[13px] font-bold text-accent hover:bg-sunken"><ArrowLeft size={14} /> My tickets</button>
       <div className="rounded-2xl border border-line bg-panel p-4 shadow-card sm:p-5">
         <div className="flex flex-wrap items-center gap-2"><span className="num text-sm font-bold text-accent">{t.ref}</span><StatusPill t={t} /><span className="text-xs text-muted">{t.typeLabel} · priority {t.priorityLabel}</span></div>
         <h2 className="mt-1 text-lg font-extrabold leading-snug">{t.subject}</h2>
@@ -673,7 +674,7 @@ function TicketDetail({ id, me, onBack, onChanged }: { id: number; me: SelfMe; o
       <section className="space-y-3" aria-label="Conversation">
         {t.description && <Bubble mine author="You" at={t.createdAt} html={t.description} />}
         {data.conversation.map((c) => <Bubble key={c.id} mine={c.mine} author={c.author} at={c.at} html={c.html} />)}
-        {!data.conversation.length && <p className="text-center text-xs text-muted">No replies yet - the team will reply here and by e-mail.</p>}
+        {!data.conversation.length && <p className="text-center text-xs text-muted">No replies yet - the team will reply here and by email.</p>}
       </section>
 
       {data.files && data.files.length > 0 && (
@@ -771,7 +772,7 @@ function MyAssets({ data, onChanged, onProblem }: { data: { items: SelfAsset[]; 
   );
 }
 
-function ArticleModal({ id, onClose }: { id: number | null; onClose: () => void }) {
+function ArticleModal({ id, onClose, onRaise }: { id: number | null; onClose: () => void; onRaise?: () => void }) {
   const [a, setA] = useState<Awaited<ReturnType<typeof selfArticle>> | null>(null);
   const [error, setError] = useState('');
   const [voted, setVoted] = useState<boolean | null>(null);
@@ -793,7 +794,10 @@ function ArticleModal({ id, onClose }: { id: number | null; onClose: () => void 
         ) : voted ? (
           <span className="flex items-center gap-1.5 font-semibold text-good"><CheckCircle2 size={15} /> Great - glad it helped. No ticket needed.</span>
         ) : (
-          <span className="text-muted">Sorry about that. Close this and raise a request - we will help.</span>
+          <>
+            <span className="text-muted">Sorry about that - raise a request and we will help.</span>
+            {onRaise && <Button size="sm" variant="primary" onClick={onRaise}>Raise a request</Button>}
+          </>
         )}
       </div>
     </div>

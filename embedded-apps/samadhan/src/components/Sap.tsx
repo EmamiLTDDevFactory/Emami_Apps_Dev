@@ -88,7 +88,7 @@ export function PasteParser({ onApply }: { onApply: (fields: SapForm, extra: { t
     <>
       <Button size="sm" type="button" onClick={() => setOpen(true)}><ClipboardPaste size={13} /> Paste error / dump text</Button>
       <Modal open={open} onClose={() => setOpen(false)} title="Paste an SAP error or ST22 dump" width={720}>
-        <div className="space-y-3 p-4">
+        <div className="space-y-3">
           <textarea autoFocus rows={8} className={textareaCls} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the error message, the ST22 header or any text with T-codes, transports, IDocs or SAP Notes" aria-label="Error or dump text" />
           {text.trim() && (
             <div className="rounded-xl border border-line bg-sunken p-3 text-xs" data-testid="paste-result">

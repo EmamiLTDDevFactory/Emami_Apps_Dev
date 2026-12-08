@@ -204,7 +204,7 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
     <div className="space-y-4">
       <div>
         <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">{parentId ? `New child ticket of #${parentId}` : 'New ticket'}</h2>
-        <p className="text-sm text-muted">Log a call, walk-in or message for a requester. Only the requester, a subject and a way to reach them are needed - Samadhan picks the desk, category, team and agent, and emails the requester the ticket number with the SLA. Email, portal and WhatsApp tickets arrive on their own.</p>
+        <p className="text-sm text-muted">Log a call, walk-in or message. Only the requester, a subject and an email or phone are needed - Samadhan routes the rest and emails the ticket number. Email, portal and WhatsApp tickets arrive on their own.</p>
       </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
@@ -342,7 +342,7 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
           </Card>
           </div>
         </div>
-        <div className="space-y-4">
+        <div className="space-y-4 lg:sticky lg:top-0 lg:self-start">
           <Card title="Routing">
             <div className="space-y-3">
               <Field label="Source">
@@ -411,6 +411,9 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
           <Button variant="primary" className="w-full" onClick={submit} disabled={busy || !top.subject.trim() || !top.requesterName.trim() || !reachable || !catalogReady(catItem && deskItems.some((i) => i.id === catItem.id) ? catItem : null, answers, manager)}>
             {busy ? <Spinner /> : <PlusCircle size={14} />} Create ticket
           </Button>
+          {!busy && (!top.subject.trim() || !top.requesterName.trim() || !reachable) && (
+            <p className="text-center text-2xs text-muted" data-testid="create-hint">Needs {[!top.requesterName.trim() && 'a requester name', !top.subject.trim() && 'a subject', !reachable && 'an email or phone'].filter(Boolean).join(', ')}.</p>
+          )}
         </div>
       </div>
     </div>

@@ -148,7 +148,7 @@ function NumbersDialog({ open, onClose, title, hint, action, onSubmit }: { open:
   const ids = [...new Set(value.split(/[\s,#]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
   return (
     <Modal open={open} onClose={onClose} title={title}>
-      <div className="space-y-3 p-4">
+      <div className="space-y-3">
         <p className="text-xs text-muted">{hint}</p>
         <Field label="Ticket numbers" hint="Separate with commas or spaces"><input autoFocus className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} placeholder="e.g. 100123, 100124" /></Field>
         <div className="flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ids.length} onClick={() => { onClose(); onSubmit(ids); }}>{action} {ids.length ? `(${ids.length})` : ''}</Button></div>

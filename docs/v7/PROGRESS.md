@@ -1,5 +1,20 @@
 # Samadhan v7 — Progress
 
+## 2026-12-08 — "Which app or area?" redesign + UI review fixes (frontend only)
+
+User idea: drop-down of desks, then drop-down of apps, then the catalogue. Evaluated against service-portal practice:
+kept "area first, then app" (progressive disclosure); replaced drop-downs with visible one-click tiles (5 desks) and
+the desk's apps as chips, plus search over all apps, recent apps, and a folded one-line "Area > App · Change" summary.
+One shared `DeskAppChooser` (ApplicationPicker.tsx) for New ticket and the public portal. Nothing removed.
+
+Whole-UI review (low-risk items applied): Modal focus in/out + accessible name; no double padding in 7 dialogs; ticket
+filters 1 column at 360 px; sticky bulk-action bar; "Clear filters" in the empty list; Save view / Export labels from
+sm; self-service: labelled phone menu, 36 px Back targets, sticky submit with the reason it is not ready, "Raise a
+request" wording, article "No" -> Raise a request, skeleton loading, "email" spelling; portal: skeleton loading,
+full-width submit on phones + reason; New ticket: shorter intro, sticky action column, "Needs ..." hint; ticket view:
+private-note warning line + theme colours, subject edit wraps at 360 px, larger edit pencil; agent status error as a
+notice instead of alert(). Deferred: mobile ticket search (medium risk), font-size token consolidation, confirm() -> Modal.
+
 ## 2026-12-07 — New ticket: catalogue follows "What would you like to log?" (frontend only)
 
 User: after "What would you like to log?" the next step should be "Which app or area?", and "Pick a request" should
