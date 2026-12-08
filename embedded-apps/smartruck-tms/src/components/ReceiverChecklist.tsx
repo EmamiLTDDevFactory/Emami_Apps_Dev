@@ -61,13 +61,14 @@ export default function ReceiverChecklist({ s, busy }: { s: Shipment; busy: bool
       {rcOpen && needRc && <div className="mt-3 space-y-2 rounded-xl border border-border p-3">
         <div className="text-xs font-extrabold uppercase tracking-wide text-inkSoft">Receipt at the depot · dispatched {dispatched || '—'} cartons</div>
         {dispatched === 0 && <div className="hint">No cartons are linked to this trip yet. Link the deliveries first (Deliveries card).</div>}
+        {(s.deliveries ?? []).length > 0 && <div className="text-xs text-inkSoft">Delivery: {(s.deliveries ?? []).map((d) => `${d.no} · ${d.cartons || 0} cartons · ${d.weightKg ?? '—'} kg`).join('  |  ')}</div>}
         <div className="grid gap-2 md:grid-cols-6">
-          <input className="input" placeholder="Cartons received" value={rc.rec} onChange={(e) => setRc({ ...rc, rec: e.target.value })} />
-          <input className="input" placeholder="Damaged" value={rc.dmg} onChange={(e) => setRc({ ...rc, dmg: e.target.value })} />
-          <input className="input" placeholder="Unloading ₹" value={rc.unl} onChange={(e) => setRc({ ...rc, unl: e.target.value })} />
-          <input className="input" placeholder="Detention ₹" value={rc.det} onChange={(e) => setRc({ ...rc, det: e.target.value })} />
-          <input className="input" placeholder="Other charges ₹" value={rc.misc} onChange={(e) => setRc({ ...rc, misc: e.target.value })} />
-          <input className="input" placeholder="Remarks (needed with charges)" value={rc.remarks} onChange={(e) => setRc({ ...rc, remarks: e.target.value })} />
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Cartons received</span><input className="input w-full" inputMode="decimal" value={rc.rec} onChange={(e) => setRc({ ...rc, rec: e.target.value })} /></label>
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Damaged / short cartons</span><input className="input w-full" inputMode="decimal" value={rc.dmg} onChange={(e) => setRc({ ...rc, dmg: e.target.value })} /></label>
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Unloading charge (₹)</span><input className="input w-full" inputMode="decimal" value={rc.unl} onChange={(e) => setRc({ ...rc, unl: e.target.value })} /></label>
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Detention charge (₹)</span><input className="input w-full" inputMode="decimal" value={rc.det} onChange={(e) => setRc({ ...rc, det: e.target.value })} /></label>
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Other charges (₹)</span><input className="input w-full" inputMode="decimal" value={rc.misc} onChange={(e) => setRc({ ...rc, misc: e.target.value })} /></label>
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Remarks (needed with charges)</span><input className="input w-full" inputMode="decimal" value={rc.remarks} onChange={(e) => setRc({ ...rc, remarks: e.target.value })} /></label>
         </div>
         <div className="flex gap-2"><button className="btn-primary !px-2 !py-1 text-xs" disabled={busy || wait} onClick={async () => { setWait(true); try { const r = await t.cmd({ type: 'recordReceipt', sin: s.sin, cartonsReceived: Number(rc.rec), damagedQty: Number(rc.dmg), unloadingCharge: Number(rc.unl), detentionCharge: Number(rc.det), miscCharge: Number(rc.misc), remarks: rc.remarks }); if (r !== undefined) { t.toast('Receipt recorded'); setRcOpen(false); } load(); } finally { setWait(false); } }}>Record receipt</button><button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => setRcOpen(false)}>Cancel</button></div>
       </div>}
