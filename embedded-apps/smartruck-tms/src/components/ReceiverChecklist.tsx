@@ -17,6 +17,7 @@ export default function ReceiverChecklist({ s, busy }: { s: Shipment; busy: bool
   const t = useTms();
   const [steps, setSteps] = useState<{ key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }[] | null>(null);
   const [wait, setWait] = useState(false);
+  const [form, setForm] = useState<{ rows: GrRow[]; locs: { code: string; name: string }[]; plant: string } | null>(null);
   const stamp = `${s.status}|${s.log?.length ?? 0}|${s.receipt?.chargesApproval ?? ''}|${s.migo?.materialDocument ?? ''}|${s.costClosed?.at ?? ''}|${s.pod?.fileId ?? ''}`;
   const load = useCallback(() => { liveApi.tripSteps(s.sin).then((r) => setSteps(r.receiver)).catch(() => setSteps(null)); }, [s.sin]);
   useEffect(() => { if (!busy) load(); }, [load, busy, stamp]);
@@ -24,7 +25,6 @@ export default function ReceiverChecklist({ s, busy }: { s: Shipment; busy: bool
   const done = steps.filter((x) => x.state === 'done').length;
   const ready = !!s.receipt && !['Pending', 'Rejected'].includes(s.receipt.chargesApproval);
   const run = async (c: Record<string, unknown>, ok: string) => { setWait(true); try { const r = await t.cmd(c) as { message?: string } | undefined; if (r !== undefined) t.toast(r?.message || ok); load(); } finally { setWait(false); } };
-  const [form, setForm] = useState<{ rows: GrRow[]; locs: { code: string; name: string }[]; plant: string } | null>(null);
   /* goods receipt follows the invoice and refers to the OBD: both quantities start at the PGI quantity and can be changed, the storage location starts at the PO item's */
   const openGr = async () => {
     setWait(true);
