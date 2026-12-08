@@ -30,6 +30,7 @@ export default function ShipmentDetail({ sin, onClose }: { sin: string; onClose:
   return (
     <Modal wide title={`Shipment ${s.sin}`} onClose={onClose} footer={<>
       {s.status === 'Accepted' && <button className="btn-primary" onClick={guard(() => { if (!assign.v || !assign.d) return t.toast('Enter vehicle no. and driver', 'err'); t.assign(s.sin, assign.v.toUpperCase(), assign.d, assign.p || '9800000000'); t.toast('Assigned — SIM consent SMS sent'); })}>Assign vehicle</button>}
+      {idx >= 2 && idx <= 4 && !s.departedAt && s.status !== 'Cancelled' && t.can('trip.manage') && <button className="btn-ghost" onClick={async () => { const r = await askText(`Move this trip back to ${STEPS[idx - 1]}?`, { title: 'Move back', required: true, okLabel: 'Move back' }); if (r) { const x = await t.cmd({ type: 'moveBack', sin: s.sin, reason: r }); if (x !== undefined) t.toast(`Moved back to ${STEPS[idx - 1]}`); } }}>Move back to {STEPS[idx - 1]}</button>}
       {idx >= 2 && idx < 7 && s.status !== 'Cancelled' && <button className="btn-primary" onClick={guard(() => { t.advance(s.sin); t.toast('Status advanced'); })}>Advance to {STEPS[idx + 1]}</button>}
       {s.status === 'Completed' && s.ePod === 'Pending' && <button className="btn-ghost" onClick={() => set({ ePod: 'Uploaded' }, 'ePOD uploaded')}>Upload ePOD</button>}
       {s.status === 'Completed' && s.ePod === 'Uploaded' && <button className="btn-success" onClick={() => set({ ePod: 'Verified' }, 'ePOD verified')}>Verify ePOD</button>}

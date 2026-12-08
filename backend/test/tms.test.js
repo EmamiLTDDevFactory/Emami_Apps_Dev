@@ -975,3 +975,18 @@ test('trip: every log line carries the e-mail of the user and goes to the SAP ac
     const r = rows.find((x) => /Deliveries linked/.test(x.row.action_text));
     assert.equal(r.row.by_email, w.u.depot.email.toLowerCase()); assert.equal(r.row.cmd_type, 'linkDeliveries'); assert.equal(r.row.ref_type, 'SHIPMENT'); assert.ok(r.row.entry_id);
 });
+
+test('trip: move the trip back a stage before departure (reason; vehicle freed only when nothing is posted in SAP)', async () => {
+    const w = outwardWorld(), d = depsOf(w);
+    const sin = await assigned(w, d), s = ship(w, sin);
+    await rejects(run(w, w.u.depot, { type: 'moveBack', sin, reason: 'no' }, d), 400, /reason/);
+    s.status = 'Towards Pickup';
+    await run(w, w.u.depot, { type: 'moveBack', sin, reason: 'Wrong plant, redo OBD' }, d);
+    assert.equal(s.status, 'Assigned'); assert.equal(s.reversals[0].what, 'Trip status');
+    s.obd = { number: '80001234' };
+    await rejects(run(w, w.u.depot, { type: 'moveBack', sin, reason: 'Truck changed' }, d), 409, /Reverse these first: OBD/);
+    s.obd = undefined;
+    await run(w, w.u.depot, { type: 'moveBack', sin, reason: 'Truck changed' }, d);
+    assert.equal(s.status, 'Accepted'); assert.equal(s.vehicleNo, '—');
+    await rejects(run(w, w.u.depot, { type: 'moveBack', sin, reason: 'Again' }, d), 409, /only from Assigned/);
+});

@@ -791,6 +791,27 @@ function build(k, outward) {
             return { migo: s.migo, message: r.message };
         },
 
+        /** Move the trip one stage back (At Pickup -> Towards Pickup -> Assigned -> Accepted), before the truck leaves. Going back to Accepted frees the vehicle, so the OBD, shipment, goods issue and invoice must be reversed first.
+            Everything else (SAP documents) stays as it is: reverse those from the checklist. */
+        async moveBack(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'move the trip back');
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            const FLOW = ['Requested', 'Accepted', 'Assigned', 'Towards Pickup', 'At Pickup'];
+            const i = FLOW.indexOf(s.status);
+            if (i < 2 || s.departedAt) fail('A trip can be moved back only from Assigned, Towards Pickup or At Pickup, before the truck leaves.', 409);
+            const to = FLOW[i - 1];
+            if (to === 'Accepted') {
+                const open = [s.obd && 'OBD', s.sapShipment && 'shipment', s.pgi && s.pgi.complete && 'goods issue', s.billing && s.billing.number && 'invoice', (s.invoices || []).length && 'invoices on the vehicle'].filter(Boolean);
+                if (open.length) fail(`Reverse these first: ${open.join(', ')}.`, 409);
+            }
+            const before = s.status; s.status = to;
+            if (to === 'Accepted') { s.vehicleNo = '—'; s.driver = ''; s.phone = ''; s.loading = undefined; s.loadPlan = undefined; }
+            (s.reversals = s.reversals || []).push({ what: 'Trip status', ref: `${before} -> ${to}`, reason, at: iso(now), by: u.name });
+            log(s, now, u.name, `Trip moved back from ${before} to ${to}: ${reason}`);
+            return { status: to };
+        },
+
         /* ---------------- reversals of the SAP postings (reason required, kept on the trip as history) ---------------- */
         /** Reverse the goods issue of every OBD on the truck (VL09). SAP refuses while a live invoice exists: cancel the invoice first. test = SAP checks and rolls back. */
         async reversePgi(db, c, u, now, deps) {
