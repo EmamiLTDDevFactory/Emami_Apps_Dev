@@ -2,7 +2,7 @@ import {
   Landmark, Truck, Activity, Receipt, Home, LayoutGrid, Star,
   HelpCircle, CircleUserRound, ShieldCheck, ClipboardCheck, TrendingUp, Code2, PackageSearch, Wallet,
   CalendarClock, FileCheck2, HeartPulse, LineChart, ScanSearch, ShieldAlert, FileSpreadsheet, FileSearch, Gavel, Calculator, Hourglass,
-  Database, Bot, DoorOpen, UserCog, LifeBuoy, Layers, Contact, MessageSquareReply, Route, Megaphone, KeyRound, ShoppingCart,
+  Database, Bot, DoorOpen, UserCog, LifeBuoy, Layers, Contact, MessageSquareReply, Route, Megaphone, KeyRound, ShoppingCart, Eye,
 } from 'lucide-react';
 import type { AppItem, NavItem, CategoryFilter } from '../types';
 
@@ -56,6 +56,13 @@ export const EMBEDDED_APP_URLS: Record<string, string> = {
   'auditee-response': '/apps/auditee-response', // Auditee Response (replaces WDs ZAUDIT_TOOL + ZMSD_MIS_OBSERVATION; open to all, see OPEN_TO_ALL_APPS in backend/server.js)
   'publicity-expenses': '/apps/publicity-expenses', // Publicity Expenses (ATL / BTL advertisement expenses MIS, SAP CDS ZC_ATLBTL_EXP_*)
   'order-to-cash': '/apps/order-to-cash', // Order to Cash (JAVIS-style PO -> SO -> fulfilment -> cash; SAP RFC Z_SD_O2C_ACTION)
+  // Trinetra (see embedded-apps/trinetra) is a Next.js static export, same pattern as PO
+  // Approval above — but unlike that one, it DOES need its own backend (LLM API calls
+  // can't run client-side without exposing the key), so it follows the RC Portal / Non CTC
+  // Expense model instead: a separate embedded-apps/trinetra/backend/ Express service, run as
+  // a PM2 process on 172.17.2.21 behind nginx (/api/trinetra/) — see backend/DEPLOY.md. The
+  // frontend's API base is hardcoded in embedded-apps/trinetra/lib/apiBase.ts.
+  trinetra: '/apps/trinetra', // Trinetra
 };
 
 const RAW_APPS: AppItem[] = [
@@ -91,6 +98,7 @@ const RAW_APPS: AppItem[] = [
   { id: 'auditee-response', name: 'Auditee Response', desc: 'Answer the internal audit and MIS observations assigned to you and submit your response to the reviewer, with attachments.', cat: 'MSD', icon: MessageSquareReply, uses: 0, stage: 'WIP' },
   { id: 'publicity-expenses', name: 'Marketing Spend Analysis', desc: 'ATL / BTL marketing (A&P) spend analysis from SAP — brand-wise report with G/L drill-down to cost centre and SKU, A&P dashboards, media mix, budget vs actual and reconciliation.', cat: 'Finance', icon: Megaphone, uses: 0, stage: 'WIP' },
   { id: 'order-to-cash', name: 'Order to Cash', desc: 'Customer POs from PDF, Excel, image or email read by AI, validated in SAP with auto amendment, sales orders created, then back orders, appointments, ASN, GRN, invoices, cash application, deductions and disputes.', cat: 'SD', icon: ShoppingCart, uses: 0, stage: 'WIP' },
+  { id: 'trinetra', name: 'Trinetra', desc: 'External Impact Dashboard — monitors regulatory, competitor, market, and currency signals affecting Emami brands.', cat: 'Cross-Function', icon: Eye, uses: 0 },
 ];
 
 export const APPS: AppItem[] = RAW_APPS.map((app) => ({
