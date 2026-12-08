@@ -15,7 +15,7 @@ import type {
   Attachment, AttachmentLimits, AttachmentsInfo, SavedView, Scenario, ScenarioAction, SearchResults, SeverityRule, SlaPolicy, Ticket, TicketDetail, TicketInsights, TicketRow, Todo,
   AccessUser, Overview, ReportVariantConfig, Role, Variant, Workspace, Application, MatrixCell, PriorityMode, SapDetails, ExternalRef, RefMaster, ItDetails, PortalApplication, Transport, ChangeDetails, Approval, ApprovalChain, CatalogItem, ChangeWindow, CalendarChange,
   MyApproval, RegisterData, PublicApproval, PortalCatalogItem, Pir, KnownError, ProblemCandidate, DuplicateHint, ServiceHealth, ProgramDetails, ProgramOverview, IntegrationsOverview, SolmanResult, DeskAnalytics,
-  SupportModelData, TicketEscalation, VendorScore, MigrationKind, MigrationTemplate, MigrationResult,
+  SupportModelData, TicketEscalation, VendorScore, MigrationKind, MigrationTemplate, MigrationResult, MigrationBatch,
   CiRef, CmdbList, CiDetail, ItsmOverviewData, AssetPersonRow, AssetPersonDetail, AssetSummary, AssetSettings, AssetAssignment, SelfAsset,
   AiUsage, PortalAdminData, PortalImportResult,
 } from './types';
@@ -578,8 +578,10 @@ export const setSupportVendor = (ticketId: number, supportPartnerId: number | nu
 export const vendorScorecard = (days: number) => get<{ items: VendorScore[] }>(`/analytics/vendors${qs({ days: String(days) })}`).then((r) => r.items);
 // Admin > Ticket migration.
 export const migrationTemplate = (kind: MigrationKind) => get<{ template: MigrationTemplate }>(`/admin/migration/${kind}/template`).then((r) => r.template);
-export const migrationImport = (kind: MigrationKind, rows: string[][], dryRun: boolean, slaFrom: 'import' | 'logged') =>
-  request<MigrationResult>('POST', `/admin/migration/${kind}/import`, { rows, dryRun, slaFrom });
+export const migrationImport = (kind: MigrationKind, rows: string[][], dryRun: boolean, slaFrom: 'import' | 'logged', cut: { cutoff?: string; prefix?: string } = {}) =>
+  request<MigrationResult>('POST', `/admin/migration/${kind}/import`, { rows, dryRun, slaFrom, cutoff: cut.cutoff || null, prefix: cut.prefix ?? '' });
+export const migrationBatches = () => get<{ batches: MigrationBatch[] }>('/admin/migration/batches').then((r) => r.batches);
+export const migrationUndo = (batch: string) => request<{ trashed: number }>('POST', `/admin/migration/batches/${encodeURIComponent(batch)}/undo`, {});
 
 // Configuration management (CMDB, 7.12) and the ITSM overview.
 export const cmdbApi = {

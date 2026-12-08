@@ -1026,7 +1026,18 @@ export interface MigrationResult {
   skipped: number;
   errors: { line: number; legacyRef: string | null; error: string }[];
   created: { line: number; legacyRef: string; id: number; ref: string }[];
+  // 2026-12-08 cut-over: closed / after-cut-off rows left out, warnings (kept, but an old value had no match), reconciliation.
+  skippedClosed?: number;
+  skippedAfterCutoff?: number;
+  warnings?: { line: number; legacyRef: string | null; warning: string }[];
+  warningCount?: number;
+  byDesk?: Record<string, number>;
+  byStatus?: Record<string, number>;
+  batch?: string;
+  cutoff?: string | null;
+  prefix?: string;
 }
+export interface MigrationBatch { batch: string; template: MigrationKind | null; at: string; by: string | null; created: number; live: number }
 
 // ---------- Configuration management / CMDB (migration 7.12) ----------
 export interface CiRef { id: number; code: string; name: string; ciClass: string; status: string; criticality?: string; assignedName?: string | null; siteLocation?: string | null }

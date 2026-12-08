@@ -94,6 +94,36 @@ const SALES_FIELDS = ['region', 'salesOrg', 'state', 'depot', 'distributorCode',
     'alternateMobileNo', 'callerName', 'callerContactNumber', 'callSubject', 'l2Agent', 'helpdeskAnalysis', 'rcaSolution'];
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/\*/g, '').replace(/[^a-z0-9]+/g, '');
+
+/**
+ * 2026-12-08 go-live cut-over: the old tools' own export files are read as they are - no retyping into the template.
+ * Column names of a Freshdesk ticket export and of usual ITSM tool exports (incident number, short description,
+ * state, opened, caller, assignment group ...) count as the template column. The template header always wins.
+ */
+const HEADER_ALIASES = {
+    legacyRef: ['Ticket ID', 'Ticket no', 'Ticket number', 'Number', 'Incident number', 'Incident ID', 'Incident no', 'Request ID', 'Request number', 'Call ID', 'Case number', 'ID'],
+    subject: ['Short description', 'Title', 'Summary', 'Issue'],
+    description: ['Detailed description', 'Problem description', 'Details'],
+    status: ['State', 'Ticket status', 'Incident state', 'Current status'],
+    priority: ['Ticket priority', 'Incident priority', 'Severity'],
+    loggedOn: ['Created time', 'Created', 'Created on', 'Created date', 'Created at', 'Opened', 'Opened at', 'Opened on', 'Logged date', 'Logged at', 'Reported date', 'Reported on', 'Raised on', 'Date created'],
+    requesterName: ['Full name', 'Contact name', 'Contact', 'Requester', 'Caller', 'Caller name', 'Requested by', 'Requested for', 'Reported by', 'End user', 'User name', 'Customer name'],
+    requesterEmail: ['Email', 'Contact email', 'Caller email', 'Requester email id', 'User email', 'Email id', 'Email address'],
+    requesterPhone: ['Mobile phone', 'Work phone', 'Phone', 'Contact number', 'Caller phone', 'Phone number', 'Mobile', 'Mobile number'],
+    groupName: ['Group', 'Assignment group', 'Support group', 'Resolver group', 'Assigned group name', 'Team', 'Queue'],
+    agentEmail: ['Agent', 'Assigned to', 'Assignee', 'Technician', 'Engineer', 'Assigned agent', 'Resolver', 'Owner'],
+    workNotes: ['Work notes', 'Last comment', 'Latest update', 'Comments', 'Last update', 'Notes', 'Additional comments'],
+    applicationCode: ['Application', 'Application name', 'Service', 'Business service', 'Product', 'App'],
+    type: ['Ticket type', 'Incident type', 'Request type'],
+    category: ['Ticket category', 'Incident category'],
+    subCategory: ['Sub category', 'Subcategory', 'Sub-category', 'Item'],
+    site: ['Location', 'Site', 'Office', 'Branch'],
+    assetTag: ['Asset', 'Asset ID', 'Asset number'],
+    resolutionDue: ['Due by time', 'Due by', 'Resolution due by', 'Due date', 'SLA due'],
+    source: ['Channel', 'Contact type', 'Ticket source'],
+};
+/** Old-tool statuses that mean the ticket is finished: such rows are skipped (only open tickets move). */
+const DONE_STATUS = /^(resolved|closed|completed|complete|cancel+ed|rejected|done|solved|fulfilled)\b/i;
 const ci = (list, v) => list.find((x) => String(x).toLowerCase() === String(v).trim().toLowerCase()) ?? null;
 const PRIORITY_WORDS = { low: 1, medium: 2, moderate: 2, normal: 2, high: 3, urgent: 4, critical: 4, p1: 4, p2: 3, p3: 2, p4: 1, 'very high': 4 };
 const STATUS_ALIASES = [
@@ -215,21 +245,42 @@ async function importTickets(args, agent) {
     }
 }
 
-async function runImport({ kind, rows, dryRun = true, slaFrom = 'import' }, agent) {
+async function runImport({ kind, rows, dryRun = true, slaFrom = 'import', cutoff = null, prefix = '' }, agent) {
     const tpl = TEMPLATES[kind];
     if (!tpl) throw fail(400, 'Unknown template.');
     if (!Array.isArray(rows) || rows.length < 2) throw fail(400, 'The sheet needs the header row and at least one ticket.');
     if (rows.length > 5001) throw fail(400, 'At most 5,000 tickets per upload - split the file.');
+    // Cut-over options: the go-live cut-off (tickets logged after it are raised in Samadhan, not moved) and a prefix
+    // for the old tool's numbers (Freshdesk 1045 and the ITSM tool's 1045 must not look like the same ticket).
+    const pre = String(prefix ?? '').trim().toUpperCase();
+    if (pre && !/^[A-Z0-9][A-Z0-9_-]{0,9}$/.test(pre)) throw fail(400, 'Number prefix: up to 10 letters, digits, - or _ (e.g. FD- or AD-).');
+    let cut = null;
+    if (cutoff) { cut = parseWhen(cutoff); if (!cut) throw fail(400, 'Cut-off must be a date and time (DD-MM-YYYY HH:MM).'); }
     const head = (rows[0] || []).map(norm);
     const col = {};
-    for (const c of tpl.columns) col[c.key] = head.findIndex((h) => h === norm(c.header) || h === norm(c.key));
+    for (const c of tpl.columns) {
+        col[c.key] = head.findIndex((h) => h === norm(c.header) || h === norm(c.key));
+        if (col[c.key] < 0) col[c.key] = head.findIndex((h) => (HEADER_ALIASES[c.key] ?? []).some((a) => h === norm(a)));
+    }
+    // A column two keys point at through aliases is used once: the exact template header, else the first key.
+    const used = new Map();
+    for (const c of tpl.columns) {
+        const i = col[c.key];
+        if (i < 0) continue;
+        if (used.has(i) && head[i] !== norm(c.header)) col[c.key] = -1; else used.set(i, c.key);
+    }
     const missingCols = tpl.columns.filter((c) => c.required && col[c.key] < 0).map((c) => c.header);
-    if (missingCols.length) throw fail(400, `Columns missing: ${missingCols.join(', ')}. Use the downloaded template and keep its header row.`);
+    if (missingCols.length) throw fail(400, `Columns missing: ${missingCols.join(', ')}. Use the downloaded template, or the old tool's export with these columns.`);
+    const batch = require('crypto').randomBytes(6).toString('hex');
     const L = await lists(kind);
     const salesWs = L.c.wsByKey.get('SEC_SALES');
     const appByCode = (code) => {
         const k = String(code).trim().split(/[\s–-]/)[0].toUpperCase();
-        return L.apps.find((a) => a.code === k) ?? null;
+        const byCode = L.apps.find((a) => a.code === k);
+        if (byCode) return byCode;
+        // An old-tool export names the application instead ("Emami One - DMS", "mSFA App"): name or alias.
+        const n = norm(code);
+        return L.apps.find((a) => norm(a.name) === n || (Array.isArray(a.aliases) && a.aliases.some((x) => norm(x) === n))) ?? null;
     };
     const statusFor = (v) => {
         const s = String(v ?? '').trim();
@@ -244,7 +295,9 @@ async function runImport({ kind, rows, dryRun = true, slaFrom = 'import' }, agen
     };
     const already = new Set((await pool.query(
         `SELECT lower("legacyRef") AS r FROM samadhan.tickets WHERE "legacyRef" IS NOT NULL AND "deletedAt" IS NULL`).catch(() => ({ rows: [] }))).rows.map((r) => r.r));
-    const out = { total: rows.length - 1, ok: 0, skipped: 0, errors: [], created: [] };
+    // skippedClosed: finished in the old tool; skippedAfterCutoff: logged after the go-live cut-off; warnings: moved,
+    // but an old-tool value had no Samadhan match (kept in the ticket's history note); byDesk / byStatus: to reconcile.
+    const out = { total: rows.length - 1, ok: 0, skipped: 0, skippedClosed: 0, skippedAfterCutoff: 0, errors: [], warnings: [], created: [], byDesk: {}, byStatus: {}, batch, cutoff: cut ? cut.toISOString() : null, prefix: pre };
     const seenInFile = new Set();
     const { createTicket } = require('./tickets');
     const { computeDueDates } = require('./sla');
@@ -253,29 +306,42 @@ async function runImport({ kind, rows, dryRun = true, slaFrom = 'import' }, agen
         const line = i + 2;
         if (!Array.isArray(r) || r.every((x) => String(x ?? '').trim() === '')) { out.total--; continue; }
         const errs = [];
-        const legacy = String(v(r, 'legacyRef')).slice(0, 80);
+        const raw = String(v(r, 'legacyRef')).slice(0, 70);
+        const legacy = raw && pre && !raw.toUpperCase().startsWith(pre) ? `${pre}${raw}` : raw;
+        const warn = [];
+        const oldValues = [];
         const subject = String(v(r, 'subject'));
         if (!legacy) errs.push('Legacy ticket no is empty.');
         if (!subject) errs.push('Subject is empty.');
-        if (legacy && already.has(legacy.toLowerCase())) { out.skipped++; continue; }
+        if (legacy && (already.has(legacy.toLowerCase()) || already.has(raw.toLowerCase()))) { out.skipped++; continue; }
+        // Only open tickets move: finished ones and ones logged after the cut-off are counted, not errors.
+        if (DONE_STATUS.test(String(v(r, 'status')))) { out.skippedClosed++; continue; }
+        const loggedEarly = parseWhen(v(r, 'loggedOn'));
+        if (cut && loggedEarly && loggedEarly > cut) { out.skippedAfterCutoff++; continue; }
         if (legacy && seenInFile.has(legacy.toLowerCase())) errs.push(`Legacy ticket no ${legacy} appears twice in the file.`);
         // Application (desk)
         const appCell = v(r, 'applicationCode') || (tpl.desks === 'sales' ? 'SS' : '');
-        const app = appCell ? appByCode(appCell) : null;
+        let app = appCell ? appByCode(appCell) : null;
+        if (!app && appCell && tpl.desks === 'sales') {
+            // Secondary Sales: an app the old tool named differently goes to Secondary Sales - General.
+            app = appByCode('SS');
+            if (app) { warn.push(`Application "${appCell}" not matched - put under SS.`); oldValues.push(`Application: ${appCell}`); }
+        }
         if (!appCell) errs.push('Application code is empty.');
         else if (!app) errs.push(`Application code "${appCell}" is not in the list (sheet Lists).`);
         const deskKey = app ? L.c.wsById.get(app.workspaceId)?.key : null;
         const desk = deskKey ? L.perDesk[deskKey] : null;
         // Type / category / sub-category (the desk's lists)
         const type = v(r, 'type') ? (desk?.types.length ? ci(desk.types, v(r, 'type')) : String(v(r, 'type'))) : null;
-        if (v(r, 'type') && desk?.types.length && !type) errs.push(`Type "${v(r, 'type')}" is not in the ${L.c.wsByKey.get(deskKey)?.name ?? 'desk'} list.`);
+        if (v(r, 'type') && desk?.types.length && !type) { warn.push(`Type "${v(r, 'type')}" not in the desk list.`); oldValues.push(`Type: ${v(r, 'type')}`); }
         const catNode = v(r, 'category') && desk?.tree.length ? desk.tree.find((t) => t.value.toLowerCase() === String(v(r, 'category')).toLowerCase()) : null;
         const category = v(r, 'category') ? (desk?.tree.length ? catNode?.value ?? null : String(v(r, 'category'))) : null;
-        if (v(r, 'category') && desk?.tree.length && !category) errs.push(`Category "${v(r, 'category')}" is not in the desk's list.`);
+        if (v(r, 'category') && desk?.tree.length && !category) { warn.push(`Category "${v(r, 'category')}" not in the desk list - the service desk classifies it.`); oldValues.push(`Category: ${v(r, 'category')}${v(r, 'subCategory') ? ` > ${v(r, 'subCategory')}` : ''}`); }
         let fn = v(r, 'subCategory') ? String(v(r, 'subCategory')) : null;
+        if (fn && !category) fn = null;
         if (fn && catNode?.children.length) {
             const hit = ci(catNode.children, fn);
-            if (!hit) errs.push(`Sub-category "${fn}" is not under ${catNode.value}.`);
+            if (!hit) { warn.push(`Sub-category "${fn}" not under ${catNode.value}.`); oldValues.push(`Sub-category: ${fn}`); }
             fn = hit;
         }
         // Priority, impact, urgency
@@ -295,8 +361,11 @@ async function runImport({ kind, rows, dryRun = true, slaFrom = 'import' }, agen
         const impact = col.impact >= 0 ? level('impact') : null;
         const urgency = col.urgency >= 0 ? level('urgency') : null;
         // Status
-        const status = statusFor(v(r, 'status'));
-        if (!status) errs.push(`Status "${v(r, 'status')}" is not an open status in Samadhan (resolved / closed tickets are not migrated).`);
+        let status = statusFor(v(r, 'status'));
+        if (!status) {
+            status = L.statuses.find((x) => x.name === 'Open') ?? L.statuses[0];
+            warn.push(`Status "${v(r, 'status')}" not matched - set to ${status.name}.`);
+        }
         // Dates
         const logged = parseWhen(v(r, 'loggedOn'));
         if (!v(r, 'loggedOn')) errs.push('Logged on is empty.');
@@ -315,10 +384,12 @@ async function runImport({ kind, rows, dryRun = true, slaFrom = 'import' }, agen
         // Group, agent, vendor
         const gName = String(v(r, 'groupName'));
         const group = gName ? L.groups.find((g) => g.name.toLowerCase() === gName.toLowerCase()) : null;
-        if (gName && !group) errs.push(`Group "${gName}" is not in Samadhan.`);
-        const aCell = String(v(r, 'agentEmail')).toLowerCase().split(/\s/)[0];
-        const agentRow = aCell ? L.agents.find((a) => a.email.toLowerCase() === aCell) : null;
-        if (aCell && !agentRow) errs.push(`Agent "${aCell}" is not an active Samadhan agent.`);
+        if (gName && !group) { warn.push(`Group "${gName}" not in Samadhan - routed like a new ticket.`); oldValues.push(`Group: ${gName}`); }
+        // Agent: email, or the name an old-tool export shows.
+        const aFull = String(v(r, 'agentEmail')).trim();
+        const aCell = aFull.toLowerCase().split(/\s/)[0];
+        const agentRow = aFull ? (L.agents.find((a) => a.email.toLowerCase() === aCell) ?? L.agents.find((a) => a.name.toLowerCase() === aFull.toLowerCase())) : null;
+        if (aFull && !agentRow) { warn.push(`Agent "${aFull}" not an active Samadhan agent - round robin.`); oldValues.push(`Agent: ${aFull}`); }
         const vName = String(v(r, 'vendor'));
         const vendor = vName ? L.vendors.find((x) => x.name.toLowerCase() === vName.toLowerCase() || (x.shortName ?? '').toLowerCase() === vName.toLowerCase()) : null;
         if (vName && !vendor) errs.push(`Support vendor "${vName}" is not in the list (Admin > Support model).`);
@@ -328,11 +399,15 @@ async function runImport({ kind, rows, dryRun = true, slaFrom = 'import' }, agen
         const environment = v(r, 'environment') ? ci(L.environments, v(r, 'environment')) : null;
         if (v(r, 'environment') && !environment) errs.push(`Environment "${v(r, 'environment')}" is not in the list.`);
         const source = v(r, 'source') ? ci(L.sources, v(r, 'source')) : null;
-        if (v(r, 'source') && !source) errs.push(`Source "${v(r, 'source')}" is not in the list.`);
+        if (v(r, 'source') && !source) { warn.push(`Source "${v(r, 'source')}" not in the list.`); oldValues.push(`Source: ${v(r, 'source')}`); }
 
         if (errs.length) { out.errors.push({ line, legacyRef: legacy || null, error: errs.join(' ') }); continue; }
         seenInFile.add(legacy.toLowerCase());
         out.ok++;
+        if (warn.length) out.warnings.push({ line, legacyRef: legacy, warning: warn.join(' ') });
+        const deskName = L.c.wsById.get(app.workspaceId)?.name ?? '-';
+        out.byDesk[deskName] = (out.byDesk[deskName] ?? 0) + 1;
+        out.byStatus[status.name] = (out.byStatus[status.name] ?? 0) + 1;
         if (dryRun) continue;
 
         const fields = {
@@ -369,14 +444,41 @@ async function runImport({ kind, rows, dryRun = true, slaFrom = 'import' }, agen
             [t.id, status.id, now, status.pausesSla ? now : null, resolutionDueAt, Boolean(late)]);
         const notes = String(v(r, 'workNotes'));
         const history = `Moved from the old tool by ${agent?.name ?? 'an Admin'}: legacy ticket ${legacy}, logged ${logged ? logged.toISOString() : '-'}, status there "${v(r, 'status') || 'Open'}".`;
-        const html = textToHtml(notes ? `${history}\n\nLast update in the old tool:\n${notes}` : history);
+        const kept = oldValues.length ? `\n\nIn the old tool (no match in Samadhan):\n${oldValues.join('\n')}` : '';
+        const html = textToHtml(notes ? `${history}${kept}\n\nLast update in the old tool:\n${notes}` : `${history}${kept}`);
         await pool.query(`INSERT INTO samadhan.conversations ("ticketId", kind, "bodyHtml", "bodyText", "agentId") VALUES ($1, 'NOTE', $2, $3, $4)`, [t.id, html, stripTags(html), agent?.id ?? null]);
-        await logActivity(t.id, 'migrated', { template: kind, legacyRef: legacy, slaFrom }, agent?.id ?? null);
+        await logActivity(t.id, 'migrated', { template: kind, legacyRef: legacy, slaFrom, batch }, agent?.id ?? null);
         already.add(legacy.toLowerCase());
         out.created.push({ line, legacyRef: legacy, id: t.id, ref: t.displayRef ?? `#${t.id}` });
     }
     out.errors = out.errors.slice(0, 1000);
+    out.warningCount = out.warnings.length;
+    out.warnings = out.warnings.slice(0, 1000);
     return { ...out, dryRun };
 }
 
-module.exports = { KINDS, TEMPLATES, importTickets, parseWhen, templateInfo };
+/** The last imports (one per batch) with how many of their tickets are still live - for reconciliation and undo. */
+async function listBatches() {
+    const { rows } = await pool.query(
+        `SELECT a.details->>'batch' AS batch, max(a.details->>'template') AS template, min(a."createdAt") AS at, max(g.name) AS "by",
+                count(*)::int AS created, count(*) FILTER (WHERE t."deletedAt" IS NULL)::int AS live
+         FROM samadhan.activities a JOIN samadhan.tickets t ON t.id = a."ticketId" LEFT JOIN samadhan.agents g ON g.id = a."actorAgentId"
+         WHERE a.action = 'migrated' AND a.details ? 'batch'
+         GROUP BY 1 ORDER BY min(a."createdAt") DESC LIMIT 20`);
+    return rows;
+}
+
+/**
+ * Undo one import (cut-over rehearsal, or a wrong file): its tickets go to the Trash - restorable from there, nothing
+ * is deleted for good. Tickets of the batch already in the Trash are left alone.
+ */
+async function undoBatch(batch) {
+    if (!/^[0-9a-f]{12}$/.test(String(batch ?? ''))) throw fail(400, 'Unknown import.');
+    const { rows } = await pool.query(
+        `UPDATE samadhan.tickets SET "deletedAt" = now(), "updatedAt" = now()
+         WHERE "deletedAt" IS NULL AND id IN (SELECT "ticketId" FROM samadhan.activities WHERE action = 'migrated' AND details->>'batch' = $1)
+         RETURNING id`, [batch]);
+    return rows.length;
+}
+
+module.exports = { KINDS, TEMPLATES, importTickets, listBatches, parseWhen, templateInfo, undoBatch };

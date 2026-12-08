@@ -602,6 +602,10 @@ test('ITSM: support model, ticket migration templates, support & escalation card
     await page.getByRole('tab', { name: 'Ticket migration' }).click();
     await expect(page.getByTestId('migration-itsm')).toContainText('Download template');
     await expect(page.getByTestId('migration-sales')).toContainText('Upload');
+    await expect(page.getByTestId('migration-sales-prefix')).toHaveValue('FD-');
+    await expect(page.getByTestId('migration-itsm-cutoff')).toBeVisible();
+    await expect(page.getByTestId('migration-plan')).toContainText('Show the 7 steps');
+    await expect(page.getByTestId('migration-batches')).toBeVisible();
     await write('PUT', `/admin/workspaces/${infra.id}`, { enabled: true });
     await write('PUT', '/admin/workspaces/flag', { enabled: true });
     const body = {

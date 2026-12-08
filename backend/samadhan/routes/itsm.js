@@ -92,9 +92,28 @@ router.get('/admin/migration/:kind/template', wrap(async (req, res) => {
 router.post('/admin/migration/:kind/import', wrap(async (req, res) => {
     if (!imp.KINDS.includes(req.params.kind)) throw fail(404, 'Unknown template.');
     const b = req.body ?? {};
-    const r = await imp.importTickets({ kind: req.params.kind, rows: b.rows, dryRun: b.dryRun !== false, slaFrom: b.slaFrom === 'logged' ? 'logged' : 'import' }, req.agent);
-    if (!r.dryRun) await audit(req.verifiedEmail, 'tickets_migrated', { template: req.params.kind, created: r.created.length, skipped: r.skipped, errors: r.errors.length });
+    const r = await imp.importTickets({
+        kind: req.params.kind, rows: b.rows, dryRun: b.dryRun !== false, slaFrom: b.slaFrom === 'logged' ? 'logged' : 'import',
+        cutoff: b.cutoff ? String(b.cutoff).slice(0, 40) : null, prefix: b.prefix ? String(b.prefix).slice(0, 20) : '',
+    }, req.agent);
+    if (!r.dryRun) {
+        await audit(req.verifiedEmail, 'tickets_migrated', {
+            template: req.params.kind, batch: r.batch, created: r.created.length, skipped: r.skipped, skippedClosed: r.skippedClosed,
+            skippedAfterCutoff: r.skippedAfterCutoff, errors: r.errors.length, warnings: r.warningCount, cutoff: r.cutoff, prefix: r.prefix,
+        });
+    }
     res.json({ success: true, ...r });
+}));
+
+// 2026-12-08 cut-over: the last imports (reconcile) and undo one (its tickets go to the Trash, restorable).
+router.get('/admin/migration/batches', wrap(async (req, res) => {
+    res.json({ success: true, batches: await imp.listBatches() });
+}));
+
+router.post('/admin/migration/batches/:batch/undo', wrap(async (req, res) => {
+    const n = await imp.undoBatch(req.params.batch);
+    await audit(req.verifiedEmail, 'tickets_migration_undone', { batch: req.params.batch, trashed: n });
+    res.json({ success: true, trashed: n });
 }));
 
 module.exports = router;

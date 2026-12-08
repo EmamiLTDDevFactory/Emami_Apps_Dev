@@ -1,5 +1,26 @@
 # Samadhan v7 — Progress
 
+## 2026-12-08 — go-live cut-over: open tickets from Freshdesk / the ITSM vendor tool (no migration)
+
+User ask: before go-live, upload only the open incidents as at a cut-off, for Secondary Sales (Freshdesk) and IT &
+Infra (Allied Digital's tool). Admin > Ticket migration already had both templates, dry run, import, re-import skip,
+old-number search and the old -> new mapping. Added (backend `lib/ticketImport.js`, `routes/itsm.js`, frontend
+`admin/Migration.tsx`), following help-desk cut-over practice (freeze, final export, rehearsal, reconcile):
+- **Cut-off** (go-live date-time, IST): rows logged after it are counted, not moved. **Resolved / closed / cancelled**
+  rows are counted, not moved (before: an error each), so the old tool's full export can be uploaded as it is.
+- **Old tools' column names** recognised (Ticket ID, Created time, Full name, Group, Agent, Assignment group, ...).
+- **Old-number prefix** (FD- / AD- by default): Freshdesk 1045 and the ITSM tool's 1045 never clash; re-import skip
+  checks the prefixed and the raw number.
+- **Warnings instead of errors** for an old group / agent / type / category / sub-category / source / status with no
+  Samadhan match (and an unknown sales app -> SS): the ticket moves, the old value is kept in its history note.
+- **Reconciliation**: counts per desk and per status before importing; warnings list + Excel.
+- **Batches**: every import has a batch id; Admin sees "Previous imports" (GET /admin/migration/batches, created vs
+  still live) and can **Undo** one (POST /admin/migration/batches/:batch/undo -> tickets to the Trash, restorable,
+  audited `tickets_migration_undone`) - for the rehearsal. Both routes `admin.migration`.
+- Import confirm is now a Modal; a 7-step go-live cut-over plan card on the screen.
+Tests: itsm.api.test.js (Freshdesk-style export, cut-off, prefix, warnings, batches, undo, re-import after undo; a
+second test Admin because upload checks are limited to 10 / min per person); e2e checks the new fields.
+
 ## 2026-12-08 — "Which app or area?" redesign + UI review fixes (frontend only)
 
 User idea: drop-down of desks, then drop-down of apps, then the catalogue. Evaluated against service-portal practice:

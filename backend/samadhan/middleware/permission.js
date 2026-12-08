@@ -76,6 +76,7 @@ const RULES = [
     ['GET', '/tickets/:id/escalations', 'ticket.view'], ['POST', '/tickets/:id/escalate', 'ticket.edit'], ['PUT', '/tickets/:id/support-vendor', 'ticket.edit'],
     ['GET', '/analytics/vendors', 'screen.analytics'],
     ['GET', '/admin/migration/:kind/template', 'admin.migration'], ['POST', '/admin/migration/:kind/import', 'admin.migration'],
+    ['GET', '/admin/migration/batches', 'admin.migration'], ['POST', '/admin/migration/batches/:batch/undo', 'admin.migration'],
     // cmdb.js (configuration management, migration 7.12) and the ITSM overview
     ['GET', '/cmdb', 'ticket.view'], ['GET', '/cmdb/search', 'ticket.view'], ['GET', '/cmdb/:cid', 'ticket.view'],
     ['POST', '/cmdb', 'cmdb.manage'], ['POST', '/cmdb/import', 'cmdb.manage'], ['POST', '/cmdb/:cid/verify', 'cmdb.manage'],

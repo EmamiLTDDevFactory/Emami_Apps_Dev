@@ -34,15 +34,17 @@ async function call(email, method, url, body, headers = {}) {
 const ADMIN = 'm.admin@emamigroup.com';
 const SUP = 'm.sup@emamigroup.com';
 const A1 = 'm.agent1@emamigroup.com';
+// A second Admin for the cut-over checks: upload checks share a 10 / min per-person limit (middleware/rateLimit.js).
+const ADMIN2 = 'm.admin2@emamigroup.com';
 const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Office User', requesterEmail: 'office.user@example.com', ...body });
 
 (async () => {
     const db = new Client({ connectionString: PG });
     await db.connect();
-    for (const [email, role] of [[ADMIN, 'Admin'], [SUP, 'Supervisor'], [A1, 'Agent']]) {
+    for (const [email, role] of [[ADMIN, 'Admin'], [ADMIN2, 'Admin'], [SUP, 'Supervisor'], [A1, 'Agent']]) {
         await db.query("INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ($1, 'samadhan', $2) ON CONFLICT DO NOTHING", [email, role]);
     }
-    for (const who of [ADMIN, SUP, A1]) await call(who, 'GET', '/me');
+    for (const who of [ADMIN, ADMIN2, SUP, A1]) await call(who, 'GET', '/me');
     let r = await call(ADMIN, 'GET', '/admin/workspaces');
     const ws = Object.fromEntries(r.body.workspaces.map((w) => [w.key, w]));
     await call(ADMIN, 'PUT', '/admin/workspaces/flag', { enabled: true });
@@ -160,8 +162,9 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
         rowOf({ ...good, legacyRef: 'AD-INC-900005', subject: 'Second ticket', loggedOn: '2026-11-21T04:00:00.000Z', vendor: 'TestV', priority: 'Urgent', agentEmail: A1 }),
         tpl.columns.map(() => '')];
     r = await call(ADMIN, 'POST', '/admin/migration/itsm/import', { rows, dryRun: true });
-    check(r.status === 200 && r.body.dryRun && r.body.ok === 2 && r.body.errors.length === 3 && r.body.total === 5, 'dry run: 2 ready, 3 with errors, blank row ignored', { ok: r.body.ok, total: r.body.total, e: r.body.errors });
-    check(r.body.errors.some((e) => /Application code "NOPE"/.test(e.error)) && r.body.errors.some((e) => /not a date/.test(e.error) && /Priority/.test(e.error)) && r.body.errors.some((e) => /not an open status/.test(e.error)), 'errors say what to fix');
+    check(r.status === 200 && r.body.dryRun && r.body.ok === 2 && r.body.errors.length === 2 && r.body.skippedClosed === 1 && r.body.total === 5, 'dry run: 2 ready, 2 with errors, closed row left out, blank row ignored', { ok: r.body.ok, total: r.body.total, closed: r.body.skippedClosed, e: r.body.errors });
+    check(r.body.errors.some((e) => /Application code "NOPE"/.test(e.error)) && r.body.errors.some((e) => /not a date/.test(e.error) && /Priority/.test(e.error)), 'errors say what to fix');
+    check(r.body.byStatus && Object.values(r.body.byStatus).reduce((a, b) => a + b, 0) === 2 && Object.keys(r.body.byDesk ?? {}).length >= 1, 'reconciliation counts per desk and status');
     const n = Number((await db.query(`SELECT count(*) AS n FROM samadhan.tickets WHERE "legacyRef" LIKE 'AD-INC-9%'`)).rows[0].n);
     check(n === 0, 'dry run saves nothing');
     r = await call(ADMIN, 'POST', '/admin/migration/itsm/import', { rows, dryRun: false });
@@ -196,6 +199,48 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
     check(r.status === 200 && r.body.created.length === 1 && r.body.errors.length === 1, 'Sales import: one created, bad email refused', r.body);
     const ss = (await db.query(`SELECT t.*, a.code FROM samadhan.tickets t JOIN samadhan.applications a ON a.id = t."applicationId" WHERE "legacyRef" = 'SS-OLD-1001'`)).rows[0];
     check(ss?.code === 'SS' && ss.distributorCode === '100200' && ss.source === 'Phone' && !ss.supportPartnerId && ss.resViolated === true, 'Sales row: default SS, fields kept, no vendor, SLA from the logged date (overdue, no mails)', ss && { code: ss.code, src: ss.source, v: ss.supportPartnerId, rv: ss.resViolated });
+
+    // ---- go-live cut-over (2026-12-08): the old tool's own export, cut-off, prefix, warnings, batches, undo ----
+    const fdHead = ['Ticket ID', 'Subject', 'Status', 'Priority', 'Created time', 'Full name', 'Email', 'Group', 'Agent'];
+    const fdRows = [fdHead,
+        ['5001', 'Claim not visible in DMS', 'Open', 'Medium', '20-11-2026 10:00', 'Distributor Howrah', 'howrah.db@example.com', 'Old FD Group', 'Someone Gone'],
+        ['5002', 'Scheme query', 'Pending', 'High', '21-11-2026 12:30', 'MR Two', '', '', ''],
+        ['5003', 'Already sorted', 'Resolved', 'Low', '19-11-2026 09:00', 'MR Three', '', '', ''],
+        ['5004', 'Logged after go-live', 'Open', 'Low', '26-11-2026 11:00', 'MR Four', '', '', '']];
+    const cut = { cutoff: '2026-11-25T09:00', prefix: 'fd-' };
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: true, ...cut });
+    check(r.status === 200 && r.body.ok === 2 && r.body.skippedClosed === 1 && r.body.skippedAfterCutoff === 1 && r.body.errors.length === 0 && r.body.prefix === 'FD-', 'Freshdesk export as it is: 2 ready, resolved + after cut-off left out', r.body);
+    check((r.body.warnings ?? []).some((w) => w.legacyRef === 'FD-5001' && /Old FD Group/.test(w.warning) && /Someone Gone/.test(w.warning)), 'unknown old group / agent: a warning, not an error', r.body.warnings);
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: true, cutoff: 'soon', prefix: 'FD-' });
+    check(r.status === 400 && /Cut-off/.test(r.body.error), 'a bad cut-off is refused');
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: true, prefix: 'F D;' });
+    check(r.status === 400 && /prefix/i.test(r.body.error), 'a bad prefix is refused');
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: false, ...cut });
+    const fdBatch = r.body.batch;
+    check(r.status === 200 && r.body.created.length === 2 && /^[0-9a-f]{12}$/.test(fdBatch ?? ''), 'cut-over import creates the 2 open tickets as one batch', r.body);
+    const fd = (await db.query(`SELECT t.*, a.code FROM samadhan.tickets t JOIN samadhan.applications a ON a.id = t."applicationId" WHERE "legacyRef" = 'FD-5001'`)).rows[0];
+    check(fd?.code === 'SS' && fd.tags.includes('migrated'), 'old number carries the prefix (FD-5001), sales default app');
+    const fdNote = fd ? (await db.query(`SELECT "bodyText" FROM samadhan.conversations WHERE "ticketId" = $1 AND kind = 'NOTE'`, [fd.id])).rows : [];
+    check(fdNote.some((x) => /Old FD Group/.test(x.bodyText)), 'unmatched old values kept in the history note');
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: true, ...cut });
+    check(r.body.skipped === 2 && r.body.ok === 0, 're-upload of the export skips the moved tickets', r.body);
+    r = await call(SUP, 'GET', '/admin/migration/batches');
+    check(r.status === 403, 'only Admins see the imports');
+    r = await call(ADMIN2, 'GET', '/admin/migration/batches');
+    const b1 = (r.body.batches ?? []).find((b) => b.batch === fdBatch);
+    check(r.status === 200 && b1?.template === 'sales' && b1.created === 2 && b1.live === 2, 'previous imports list the batch', r.body.batches);
+    r = await call(SUP, 'POST', `/admin/migration/batches/${fdBatch}/undo`);
+    check(r.status === 403, 'only Admins undo an import');
+    r = await call(ADMIN2, 'POST', '/admin/migration/batches/../undo');
+    check([400, 403, 404].includes(r.status), 'a bad batch id is refused', r.status);
+    r = await call(ADMIN2, 'POST', `/admin/migration/batches/${fdBatch}/undo`);
+    check(r.status === 200 && r.body.trashed === 2, 'undo moves the batch to the Trash', r.body);
+    const gone = Number((await db.query(`SELECT count(*) AS n FROM samadhan.tickets WHERE "legacyRef" IN ('FD-5001', 'FD-5002') AND "deletedAt" IS NOT NULL`)).rows[0].n);
+    check(gone === 2, 'undone tickets are in the Trash (not deleted)');
+    r = await call(ADMIN2, 'GET', '/admin/migration/batches');
+    check((r.body.batches ?? []).find((b) => b.batch === fdBatch)?.live === 0, 'batch shows 0 live after undo');
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: true, ...cut });
+    check(r.body.ok === 2 && r.body.skipped === 0, 'after undo the same export can be imported again');
 
     // ---- vendor change moves open tickets ----
     r = await call(ADMIN, 'PUT', '/admin/support-model', { vendorId: testVendor, moveOpenTickets: true });
