@@ -54,6 +54,7 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
              billing  TYPE string,
              mat_doc  TYPE string,
              year     TYPE string,
+             shipment TYPE string,
            END OF ty_rev_in,
            BEGIN OF ty_stat_in,
              po       TYPE string,
@@ -72,6 +73,8 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS revpgi IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS canbill IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS revmigo IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS revship IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS revobd IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS js IMPORTING iv TYPE csequence RETURNING VALUE(rv) TYPE string.
     CLASS-METHODS ebeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE ebeln.
     CLASS-METHODS vbeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE vbeln.
@@ -125,8 +128,12 @@ CLASS zcl_tms_proc IMPLEMENTATION.
             canbill( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN 'REVMIGO'.
             revmigo( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'REVSHIP'.
+            revship( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'REVOBD'.
+            revobd( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN OTHERS.
-            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD, LOADLIST, MIGOPREP, MIGO, REVPGI, CANBILL or REVMIGO.|.
+            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD, LOADLIST, MIGOPREP, MIGO, REVPGI, CANBILL, REVMIGO, REVSHIP or REVOBD.|.
         ENDCASE.
       CATCH cx_root INTO DATA(lx).
         CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
@@ -481,6 +488,140 @@ CLASS zcl_tms_proc IMPLEMENTATION.
     cs_out-ok = 'X'.
     cs_out-result = |\{"reversalDocument":"{ js( CONV string( ls_head-mat_doc ) ) }","year":"{ js( CONV string( ls_head-doc_year ) ) }"\}|.
     cs_out-message = |Goods receipt { ls_in-mat_doc }/{ ls_in-year } reversed with document { ls_head-mat_doc }/{ ls_head-doc_year }.|.
+  ENDMETHOD.
+
+  METHOD revship.
+    "! Take the deliveries off a shipment (VT02N, BAPI_SHIPMENT_CHANGE). The shipment is left empty: SAP has no standard BAPI to delete one.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_tk) = CONV tknum( |{ condense( ls_in-shipment ) ALPHA = IN }| ).
+    SELECT SINGLE tknum FROM vttk WHERE tknum = @lv_tk INTO @DATA(lv_ex).
+    IF sy-subrc <> 0.
+      cs_out-message = |Shipment { ls_in-shipment } was not found.|.
+      RETURN.
+    ENDIF.
+    SELECT vbeln FROM vttp WHERE tknum = @lv_tk INTO TABLE @DATA(lt_d).
+    IF lt_d IS INITIAL.
+      cs_out-ok = 'X'.
+      cs_out-message = |Shipment { ls_in-shipment } has no deliveries (nothing to take off).|.
+      RETURN.
+    ENDIF.
+    SELECT vbeln FROM likp FOR ALL ENTRIES IN @lt_d WHERE vbeln = @lt_d-vbeln AND wadat_ist <> '00000000' INTO TABLE @DATA(lt_gi).
+    IF lt_gi IS NOT INITIAL.
+      cs_out-message = |Delivery { lt_gi[ 1 ]-vbeln ALPHA = OUT } has its goods issue posted: reverse the goods issue first.|.
+      RETURN.
+    ENDIF.
+    DATA: lt_item TYPE STANDARD TABLE OF bapishipmentitem WITH DEFAULT KEY,
+          lt_act  TYPE STANDARD TABLE OF bapishipmentitemaction WITH DEFAULT KEY,
+          lt_ret  TYPE STANDARD TABLE OF bapiret2 WITH DEFAULT KEY.
+    LOOP AT lt_d INTO DATA(ls_d).
+      APPEND VALUE #( delivery = ls_d-vbeln ) TO lt_item.
+      APPEND VALUE #( delivery = 'D' ) TO lt_act.
+    ENDLOOP.
+    CALL FUNCTION 'BAPI_SHIPMENT_CHANGE'
+      EXPORTING headerdata = VALUE bapishipmentheader( shipment_num = lv_tk ) headerdataaction = VALUE bapishipmentheaderaction( )
+      TABLES itemdata = lt_item itemdataaction = lt_act return = lt_ret.
+    DATA(lv_err) = errors_of( lt_ret ).
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: { lines( lt_d ) } delivery(ies) can be taken off shipment { ls_in-shipment }. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    SELECT COUNT(*) FROM vttp WHERE tknum = @lv_tk INTO @DATA(lv_left).
+    IF lv_left > 0.
+      cs_out-message = |The deliveries are still on shipment { ls_in-shipment }; check it in VT02N.|.
+      RETURN.
+    ENDIF.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"shipment":"{ js( |{ lv_tk ALPHA = OUT }| ) }","emptied":true\}|.
+    cs_out-message = |Deliveries taken off shipment { ls_in-shipment }. The empty shipment stays in SAP (delete it in VT02N if you want it gone).|.
+  ENDMETHOD.
+
+  METHOD revobd.
+    "! Delete an outbound delivery (VL02N, delivery deletion through WS_DELIVERY_UPDATE). Not allowed once it is on a shipment, issued or invoiced.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_dl) = vbeln_of( ls_in-delivery ).
+    SELECT SINGLE wadat_ist FROM likp WHERE vbeln = @lv_dl INTO @DATA(lv_wa).
+    IF sy-subrc <> 0.
+      cs_out-ok = 'X'.
+      cs_out-message = |Delivery { ls_in-delivery } does not exist (already deleted).|.
+      RETURN.
+    ENDIF.
+    IF lv_wa IS NOT INITIAL AND lv_wa <> '00000000'.
+      cs_out-message = |Delivery { ls_in-delivery } has its goods issue posted: reverse the goods issue first.|.
+      RETURN.
+    ENDIF.
+    SELECT SINGLE tknum FROM vttp WHERE vbeln = @lv_dl INTO @DATA(lv_tk).
+    IF sy-subrc = 0.
+      cs_out-message = |Delivery { ls_in-delivery } is on shipment { lv_tk ALPHA = OUT }: take it off the shipment first.|.
+      RETURN.
+    ENDIF.
+    SELECT f~vbeln FROM vbfa AS f INNER JOIN vbrk AS k ON k~vbeln = f~vbeln
+      WHERE f~vbelv = @lv_dl AND f~vbtyp_n = 'M' AND k~fksto = @space
+      INTO TABLE @DATA(lt_live).
+    IF lt_live IS NOT INITIAL.
+      cs_out-message = |Invoice { lt_live[ 1 ]-vbeln ALPHA = OUT } exists for delivery { ls_in-delivery }: cancel the invoice first.|.
+      RETURN.
+    ENDIF.
+    DATA: lt_pk   TYPE STANDARD TABLE OF vbpok WITH DEFAULT KEY,
+          lt_prot TYPE STANDARD TABLE OF prott WITH DEFAULT KEY,
+          lv_e0   TYPE xfeld.
+    CALL FUNCTION 'WS_DELIVERY_UPDATE'
+      EXPORTING vbkok_wa = VALUE vbkok( vbeln_vl = lv_dl vbtyp_vl = 'J' likp_del = 'X' ) delivery = lv_dl synchron = 'X' nicht_sperren = 'X' commit = space
+      IMPORTING ef_error_any_0 = lv_e0
+      TABLES vbpok_tab = lt_pk prot = lt_prot
+      EXCEPTIONS error_message = 1 OTHERS = 2.
+    DATA(lv_rc) = sy-subrc.
+    DATA(lv_err) = ``.
+    IF lv_rc = 1.
+      MESSAGE ID sy-msgid TYPE 'S' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO DATA(lv_m0).
+      lv_err = lv_m0.
+    ENDIF.
+    LOOP AT lt_prot INTO DATA(ls_p) WHERE msgty = 'E' OR msgty = 'A'.
+      MESSAGE ID ls_p-msgid TYPE 'S' NUMBER ls_p-msgno WITH ls_p-msgv1 ls_p-msgv2 ls_p-msgv3 ls_p-msgv4 INTO DATA(lv_m1).
+      lv_err = |{ lv_err }{ COND string( WHEN lv_err IS NOT INITIAL THEN ' | ' ) }{ lv_m1 }|.
+    ENDLOOP.
+    IF lv_err IS INITIAL AND ( lv_rc <> 0 OR lv_e0 = 'X' ).
+      lv_err = `SAP could not delete the delivery (see the delivery log in VL02N).`.
+    ENDIF.
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: delivery { ls_in-delivery } can be deleted. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    SELECT SINGLE vbeln FROM likp WHERE vbeln = @lv_dl INTO @DATA(lv_still).
+    IF sy-subrc = 0.
+      cs_out-message = |The delete was sent but delivery { ls_in-delivery } still exists; check it in VL02N.|.
+      RETURN.
+    ENDIF.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"delivery":"{ js( |{ lv_dl ALPHA = OUT }| ) }","deleted":true\}|.
+    cs_out-message = |Delivery { ls_in-delivery } deleted.|.
   ENDMETHOD.
 
   METHOD pgi.

@@ -592,6 +592,15 @@ test('trip: full flow indent -> POD -> invoice inside tolerance, with mail reque
     assert.equal(sh.migo, undefined); assert.deepEqual(rc.filter((x) => !x.test)[0].params, { mat_doc: '5000123', year: rc[0].params.year });
     await run(w, w.u.depot, { type: 'cancelBilling', sin, reason: 'Wrong rate' }, dr, NOW + 34 * H);
     assert.equal(sh.billing, undefined); assert.deepEqual(sh.reversals.map((x) => x.what), ['Goods receipt (MIGO)', 'Invoice']);
+    sh.sapShipment = { number: '600013' }; sh.eccShipmentNo = '600013';
+    await rejects(run(w, w.u.depot, { type: 'reverseObd', sin, reason: 'Wrong plant' }, dr, NOW + 34 * H), 409, /take the deliveries off/);
+    await run(w, w.u.depot, { type: 'reverseShipment', sin, reason: 'Wrong vehicle' }, dr, NOW + 34 * H);
+    assert.equal(sh.sapShipment, undefined); assert.equal(sh.eccShipmentNo, undefined);
+    await rejects(run(w, w.u.depot, { type: 'reverseShipment', sin, reason: 'Wrong vehicle' }, dr, NOW + 34 * H), 409, /no shipment/);
+    sh.obd = { number: '80001234' }; const keep = { status: sh.status, departedAt: sh.departedAt }; sh.status = 'Assigned'; delete sh.departedAt;
+    await run(w, w.u.depot, { type: 'reverseObd', sin, reason: 'Wrong plant', test: true }, dr, NOW + 34 * H); assert.ok(sh.obd);
+    await run(w, w.u.depot, { type: 'reverseObd', sin, reason: 'Wrong plant' }, dr, NOW + 34 * H);
+    assert.equal(sh.obd, undefined); assert.ok(rc.some((x) => x.step === 'REVSHIP') && rc.some((x) => x.step === 'REVOBD' && !x.test)); Object.assign(sh, keep);
     sh.billing = { number: '90046199' };
     // HO check against the costing: needs a comment, vendors cannot, P2P mail only after an approved check and only prepared (never sent)
     const id = inv.result.invoiceId;

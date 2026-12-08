@@ -838,6 +838,46 @@ function build(k, outward) {
             return { message: r.message };
         },
 
+        /** Take the deliveries off the SAP shipment of this trip (VT02N). The empty shipment stays in SAP. Goods issue and invoice must be reversed first. test = SAP checks and rolls back. */
+        async reverseShipment(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'take the deliveries off the shipment');
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            const no = s.sapShipment && s.sapShipment.number; if (!no) fail('There is no shipment made from Trip Trail to reverse.', 409);
+            if (s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
+            if (s.pgi && s.pgi.complete) fail('The goods issue is posted: reverse it first.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'REVSHIP', ref: `${s.sin}-RSH`.slice(0, 30), params: { shipment: no }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            (s.reversals = s.reversals || []).push({ what: 'Shipment', ref: no, reason, at: iso(now), by: u.name });
+            if (s.eccShipmentNo === no) delete s.eccShipmentNo;
+            s.sapShipment = undefined; s.loading = undefined;
+            log(s, now, u.name, `Deliveries taken off SAP shipment ${no}: ${reason}`);
+            return { message: r.message };
+        },
+
+        /** Delete the outbound delivery (OBD) of this trip in SAP (VL02N). The shipment, goods issue and invoice must be reversed first. test = SAP checks and rolls back. */
+        async reverseObd(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'delete the OBD');
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('This trip has no OBD.', 409);
+            if (s.sapShipment) fail(`Shipment ${s.sapShipment.number} exists: take the deliveries off it first.`, 409);
+            if (s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
+            if (s.pgi && s.pgi.complete) fail('The goods issue is posted: reverse it first.', 409);
+            if (s.departedAt || ['In Transit', 'At Delivery', 'Completed'].includes(s.status)) fail('The truck has already left.', 409);
+            const msgs = [];
+            for (const d of dels) {
+                let r; try { r = await deps.sap.poStep({ step: 'REVOBD', ref: `${s.sin}-${d}`.slice(0, 30), params: { delivery: d }, test: !!c.test }); } catch (e) { fail(`Delivery ${d}: ${e.message}`, 409); }
+                msgs.push(r.message);
+            }
+            if (c.test) return { test: true, message: msgs.join(' | ') };
+            (s.reversals = s.reversals || []).push({ what: 'Outbound delivery (OBD)', ref: dels.join(', '), reason, at: iso(now), by: u.name });
+            s.obd = undefined; s.deliveries = (s.deliveries || []).filter((d) => !dels.includes(d.no)); s.loading = undefined; delete s.pgi;
+            log(s, now, u.name, `OBD ${dels.join(', ')} deleted in SAP: ${reason}`);
+            return { message: msgs.join(' | ') };
+        },
+
         /** The depot closes the shipment costing once the charges are settled; SAP makes the cost and the SES itself. */
         closeCosting(db, c, u, now) {
             ensure(db);
