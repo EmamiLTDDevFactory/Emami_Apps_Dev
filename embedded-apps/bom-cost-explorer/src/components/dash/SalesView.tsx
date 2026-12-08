@@ -8,7 +8,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Empty, Spinner, Stat, cx, inputBase, inputCls } from '../ui';
 import { ErrorBox, errorText } from '../budget-mgmt/shared';
-import { fetchPvm, fetchSales, fetchThresholds } from '@/lib/dash/service';
+import { fetchPvm, fetchSalesByYear, fetchThresholds } from '@/lib/dash/service';
+import type { FySegment } from '@/lib/dash/yearly';
+import SalesByYear from './SalesByYear';
 import { brandSales, gmBands, productSales, pvmSteps, salesTotals, salesViews, skuSales, type GmBands, type PvmStep, type SalesView as Row } from '@/lib/dash/logic';
 import type { PvmRow, SalesRow, ThreshRow } from '@/lib/dash/types';
 import { ls } from '@/lib/client/storage';
@@ -35,6 +37,7 @@ export default function SalesView() {
   const [from, setFrom] = useState(fyStart(today()));
   const [to, setTo] = useState(today());
   const [rows, setRows] = useState<SalesRow[] | null>(null);
+  const [years, setYears] = useState<{ seg: FySegment; rows: SalesRow[] }[]>([]);
   const [pvm, setPvm] = useState<PvmRow[] | null>(null);
   const [pvmErr, setPvmErr] = useState('');
   const [thr, setThr] = useState<ThreshRow[]>([]);
@@ -53,12 +56,12 @@ export default function SalesView() {
     try {
       const list = plants.split(/[\s,;]+/).filter(Boolean);
       const [r, pv, th] = await Promise.all([
-        fetchSales(list, from, to, c.signal, { matnr: mats, vkorg: vkorg.split(/[\s,;]+/).filter(Boolean), vtweg: vtweg.split(/[\s,;]+/).filter(Boolean), vbeln: vbeln.split(/[\s,;]+/).filter(Boolean) }),
+        fetchSalesByYear(list, from, to, c.signal, { matnr: mats, vkorg: vkorg.split(/[\s,;]+/).filter(Boolean), vtweg: vtweg.split(/[\s,;]+/).filter(Boolean), vbeln: vbeln.split(/[\s,;]+/).filter(Boolean) }),
         (list.length ? fetchPvm(list, from, to, c.signal) : Promise.reject(new Error('The price-volume-mix bridge needs plants: enter plants to see it.'))).then((x) => ({ rows: x.rows, err: '' })).catch((e) => ({ rows: null as PvmRow[] | null, err: c.signal.aborted ? '' : errorText(e) })),
         fetchThresholds(c.signal).then((x) => x.rows).catch(() => [] as ThreshRow[]),   // no bands: the defaults apply
       ]);
       setPvm(pv.rows); setPvmErr(pv.err); setThr(th);
-      setRows(r.rows); setRan({ plants: list.join(', ').toUpperCase(), from, to }); setBrand(''); setChannel(''); setProduct('');
+      setYears(r.years); setRows(r.rows); setRan({ plants: list.join(', ').toUpperCase(), from, to }); setBrand(''); setChannel(''); setProduct('');
       ls.set('bce:dash-plants', plants);
     } catch (e) { if (!c.signal.aborted) { setRows(null); setError(errorText(e)); } }
     if (!c.signal.aborted) setBusy(false);
@@ -122,6 +125,7 @@ export default function SalesView() {
             Plants {ran?.plants || 'all'} · {ran?.from} to {ran?.to} · finished goods (FERT), INR invoices; invoices and debit memos add, cancellations and credit memos subtract.
             COGM = SAP's actual cost per piece of the same period x sold quantity. GM % bands per SKU category come from SAP ({thr.length ? `${thr.length} band rows` : 'none set: red below 18 %, amber below 22 %'}).
           </p>
+          {years.length > 1 && <SalesByYear years={years} bn={hn.brand} />}
           <AiNarrateSlot label="Explain the sales view with AI" build={() => (ran ? salesSpec({ brands, tot, plants: ran.plants, period: `${ran.from} to ${ran.to}`, bn: hn.brand }) : null)} />
           <BrandTable rows={brands} products={products} tot={tot} bn={hn.brand} pn={hn.product} onProduct={(b, p) => { setBrand(b); setProduct(p); }} />
           <Card className="p-3">
