@@ -41,6 +41,14 @@ function ewbProblem(x, nowMs) {
     if (until && until < nowMs) return `e-way bill ${x.ewbNo} expired on ${x.ewbValid}`;
     return '';
 }
+/** E-way bill given by hand when SAP has none (fallback): 12 digits and a valid-till date that is not in the past. */
+function manualEwb(fail, m, s, u, now) {
+    const no = String((m && m.ewbNo) || '').replace(/\s/g, ''), till = String((m && m.ewbValid) || '').slice(0, 10);
+    if (!/^\d{12}$/.test(no)) fail('The e-way bill number is 12 digits.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(till) || Number.isNaN(Date.parse(till))) fail('Enter the date the e-way bill is valid till.');
+    if (Date.parse(`${till}T23:59:59+05:30`) < now) fail('That e-way bill has already expired.');
+    return { ewbNo: no, ewbDate: new Date(now).toISOString().slice(0, 10), ewbValid: till, ewbValidTime: '235959', ewbStatus: 'A', ewbVehicle: s.vehicleNo || '', ewbManual: true, ewbManualBy: u.name };
+}
 const ewbFields = (x) => ({ ewbNo: x.ewbNo || '', ewbDate: x.ewbDate || '', ewbValid: x.ewbValid || '', ewbValidTime: x.ewbValidTime || '', ewbStatus: x.ewbStatus || '', ewbVehicle: x.ewbVehicle || '' });
 /** The trip carries the e-way bill of its invoices: first number, earliest expiry (the existing expiry sweep warns before it runs out). */
 function syncTripEway(s) {
@@ -279,12 +287,16 @@ function build(k, outward) {
                     const x = r.rows.find((y) => y.no.replace(/^0+/, '') === no) || fail(`Billing document ${no} was not found in SAP.`, 404);
                     if (x.message) fail(x.message, 409);
                     if (x.ttSin && x.ttSin !== sapSinOf(s)) fail(`Billing document ${no} is already on Trip Trail vehicle ${x.ttVehicle} (${x.ttSin}).`, 409);
-                    const pr = ewbProblem(x, now); if (pr) noEwb.push(`${no} ${pr}`);
-                    rows.push({ no, plant: x.plant, date: x.date, customer: x.customerName || x.customer, cases: x.cases, value: x.value, currency: x.currency, grossKg: x.grossKg, netKg: x.netKg, ...ewbFields(x),
+                    const kept = (s.invoices || []).find((i) => i.no === no && i.ewbManual && !ewbProblem(i, now));
+                    const man = c.manualEway && c.manualEway[no];
+                    let pr = ewbProblem(x, now), ef = ewbFields(x);
+                    if (pr && man) { ef = manualEwb(fail, man, s, u, now); pr = ''; } else if (pr && kept) { ef = { ...ewbFields(kept), ewbManual: true, ewbManualBy: kept.ewbManualBy }; pr = ''; }
+                    if (pr) noEwb.push(`${no} ${pr}`);
+                    rows.push({ no, plant: x.plant, date: x.date, customer: x.customerName || x.customer, cases: x.cases, value: x.value, currency: x.currency, grossKg: x.grossKg, netKg: x.netKg, ...ef,
                         ...(x.instaSin ? { instavans: { sin: x.instaSin, vehicle: x.instaVehicle } } : {}) });
                 }
                 // the e-way bill number is mandatory: the invoice goes on the vehicle (and against its order) only with an active, unexpired e-way bill from ZEWAY_BILL_LOG
-                if (noEwb.length) fail(`The e-way bill is mandatory. ${noEwb.join('; ')}.`, 409);
+                if (noEwb.length) fail(`The e-way bill is mandatory. ${noEwb.join('; ')}. If SAP cannot give it, enter the e-way bill number and valid-till date by hand.`, 409);
             }
             const before = (s.invoices || []).map((i) => i.no);
             s.invoices = rows;
@@ -293,6 +305,19 @@ function build(k, outward) {
             log(s, now, u.name, `Invoices on vehicle: ${nos.length ? rows.map((i) => `${i.no} (E-way ${i.ewbNo})`).join(', ') : 'none'}${before.length ? ` (was ${before.join(', ')})` : ''}`);
             const sap = await pushVehicle(s, deps, now);
             return { count: rows.length, sap };
+        },
+
+        /** Fallback: the depot gives the e-way bill of an invoice by hand when SAP (ZEWAY_BILL_LOG) has none. A later refresh from SAP replaces it when SAP has an active bill. */
+        async setManualEway(db, c, u, now) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin);
+            if (isVendor(u)) fail('Only the depot or HO can do this.', 403);
+            const no = String(c.invoiceNo || '').replace(/^0+/, '');
+            const i = (s.invoices || []).find((x) => x.no === no) || fail('That invoice is not on this vehicle.', 404);
+            Object.assign(i, manualEwb(fail, c, s, u, now));
+            syncTripEway(s);
+            log(s, now, u.name, `E-way bill ${i.ewbNo} for invoice ${i.no} entered by hand`);
+            return { invoice: i.no };
         },
 
         /** Re-read the e-way bills of the invoices on the vehicle from SAP (ZEWAY_BILL_LOG): picks up a bill generated later, a vehicle update, an extension or a cancellation. */
@@ -306,7 +331,8 @@ function build(k, outward) {
             if (r.simulated) fail('SAP is not connected, so the e-way bills cannot be read.', 503);
             const problems = [];
             for (const i of inv) {
-                const x = r.rows.find((y) => y.no.replace(/^0+/, '') === i.no); if (x) Object.assign(i, ewbFields(x));
+                const x = r.rows.find((y) => y.no.replace(/^0+/, '') === i.no);
+                if (x && !(i.ewbManual && ewbProblem(x, now))) { Object.assign(i, ewbFields(x)); delete i.ewbManual; delete i.ewbManualBy; }
                 const pr = ewbProblem(i, now); if (pr) problems.push({ no: i.no, problem: pr });
             }
             syncTripEway(s);

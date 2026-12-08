@@ -62,7 +62,7 @@ export interface Shipment {
 }
 export interface TripInvoice { no: string; plant: string; date: string; customer: string; cases: number; value: number; currency: string; grossKg: number; netKg: number; instavans?: { sin: string; vehicle: string };
   /** E-way bill from SAP table ZEWAY_BILL_LOG (mandatory): number, date, valid until, status (A active / C cancelled), vehicle on the bill. */
-  ewbNo?: string; ewbDate?: string; ewbValid?: string; ewbValidTime?: string; ewbStatus?: string; ewbVehicle?: string; ewbMsg?: string }
+  ewbNo?: string; ewbDate?: string; ewbValid?: string; ewbValidTime?: string; ewbStatus?: string; ewbVehicle?: string; ewbMsg?: string; ewbManual?: boolean; ewbManualBy?: string }
 export interface Delivery { no: string; plant?: string; shipTo: string; cartons: number; weightKg: number; volumeM3: number; source: 'sap' | 'manual'; irn?: string; ewbNo?: string; ewbValid?: string }
 export interface Loading { weightKg: number; volumeM3: number; weightPct: number; volumePct: number; effectivePct: number; belowMin?: boolean; minPct: number; reason: string; approval: 'NotNeeded' | 'Pending' | 'Approved' | 'Rejected'; approvedBy?: string; at: string; by: string }
 export interface TrackEvent { at: string; source: 'ULIP' | 'Manual' | 'System'; place: string; lat: number; lon: number; note?: string; by?: string }

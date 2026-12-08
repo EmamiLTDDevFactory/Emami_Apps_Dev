@@ -839,6 +839,13 @@ test('e-way bill (ZEWAY_BILL_LOG) is mandatory: invoices go on the vehicle only 
     await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111668'] }, d), 409, /not active \(cancelled\)/);
     await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111664', '4280111669'] }, d), 409, /expired on 2020-01-01/);
     assert.equal((s().invoices || []).length, 0);                                                                    // nothing was attached by the refused attempts
+    // fallback: the depot gives the e-way bill by hand when SAP has none
+    await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111665'], manualEway: { 4280111665: { ewbNo: '123', ewbValid: '2099-01-01' } } }, d), 400, /12 digits/);
+    await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111665'], manualEway: { 4280111665: { ewbNo: '331009999999', ewbValid: '2020-01-01' } } }, d), 400, /expired/);
+    await run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111665'], manualEway: { 4280111665: { ewbNo: '331009999999', ewbValid: '2099-01-01' } } }, d);
+    assert.equal(s().invoices[0].ewbNo, '331009999999'); assert.equal(s().invoices[0].ewbManual, true);
+    await run(w, w.u.depot, { type: 'refreshTripEway', sin }, d); assert.equal(s().invoices[0].ewbNo, '331009999999');   // SAP still has none: the hand-entered one stays
+    await run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: [] }, d);
     await run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111664'] }, d);
     assert.equal(s().invoices[0].ewbNo, '331001500001'); assert.equal(s().invoices[0].ewbValid, '2099-12-31');
     assert.equal(s().ewayNo, '331001500001'); assert.ok(Date.parse(s().ewayExpiry) > Date.parse('2099-12-30'));    // the trip carries it, the expiry sweep can warn

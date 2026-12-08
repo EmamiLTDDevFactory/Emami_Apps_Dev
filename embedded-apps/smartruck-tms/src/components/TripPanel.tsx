@@ -38,7 +38,8 @@ export default function TripPanel({ s }: { s: Shipment }) {
   const [bill, setBill] = useState('');
   const [found, setFound] = useState<(TripInvoice & { delivery?: string; message?: string; ttSin?: string; ttVehicle?: string; instaVehicle?: string })[] | null>(null);
   const invNos = (s.invoices ?? []).map((i) => i.no);
-  const saveInv = (nos: string[], ok: string) => go({ type: 'setTripInvoices', sin: s.sin, invoices: nos }, ok);
+  const [byHand, setByHand] = useState({ ewb: '', valid: '' });
+  const saveInv = (nos: string[], ok: string, hand?: { ewb: string; valid: string }) => go({ type: 'setTripInvoices', sin: s.sin, invoices: nos, ...(hand && hand.ewb.trim() ? { manualEway: Object.fromEntries(nos.map((n) => [n, { ewbNo: hand.ewb, ewbValid: hand.valid }])) } : {}) }, ok);
   const same = (a?: string, b?: string) => (a ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase() === (b ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
   const [dep, setDep] = useState<{ lr: string; seal: string; photo?: Upload }>({ lr: '', seal: '' });
   const [cp, setCp] = useState({ locId: '' });
@@ -180,7 +181,9 @@ export default function TripPanel({ s }: { s: Shipment }) {
           </tbody></table></div> : <p className="mb-3 text-sm text-inkSoft">No invoices on this vehicle yet.</p>}
           {!closed && <div className="grid gap-2 md:grid-cols-4">
             <input className="input md:col-span-2" placeholder="Billing document numbers, comma separated" value={bill} onChange={(e) => setBill(e.target.value)} />
-            <Btn onClick={() => { const add = bill.split(/[\s,]+/).filter(Boolean); void saveInv([...invNos, ...add], 'Invoices saved').then((r) => { if (r) setBill(''); }); }} disabled={!bill.trim()}>Add invoices</Btn>
+            <Btn onClick={() => { const add = bill.split(/[\s,]+/).filter(Boolean); void saveInv([...invNos, ...add], 'Invoices saved', byHand).then((r) => { if (r) { setBill(''); setByHand({ ewb: '', valid: '' }); } }); }} disabled={!bill.trim()}>Add invoices</Btn>
+            <input className="input md:col-span-2" inputMode="numeric" placeholder="E-way bill no. by hand (only if SAP has none)" value={byHand.ewb} onChange={(e) => setByHand({ ...byHand, ewb: e.target.value })} />
+            <label className="block md:col-span-2"><span className="mr-2 text-[11px] font-bold text-inkSoft">Valid till</span><input className="input" type="date" value={byHand.valid} onChange={(e) => setByHand({ ...byHand, valid: e.target.value })} /></label>
             <Btn kind="btn-ghost" disabled={!s.invoices?.length || busy} onClick={() => void go({ type: 'refreshTripEway', sin: s.sin }, 'E-way bills refreshed from SAP')}>Refresh e-way bills</Btn>
             <Btn kind="btn-ghost" disabled={!s.deliveries?.length} onClick={async () => { setBusy(true); try { const r = await t.cmd<{ rows: NonNullable<typeof found> }>({ type: 'findTripInvoices', sin: s.sin }); if (r) setFound(r.rows); } finally { setBusy(false); } }}>Find from deliveries</Btn>
           </div>}
