@@ -216,7 +216,7 @@ function Screen() {
             onLoadFilters={loadFilters} canLoadFilters={!!filterKey} neverCounted={never} />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {rep.running ? <Button type="button" variant="ghost" onClick={rep.stop}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button> : <Button type="button" variant="primary" onClick={run}><Play size={14} /> Run</Button>}
+          {rep.running ? <Button type="button" variant="ghost" onClick={rep.stop}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button> : <Button type="button" variant="run" onClick={run}><Play size={14} /> Run</Button>}
           <Button type="button" onClick={rep.refresh} disabled={!rep.q || rep.running}><RefreshCw size={14} /> Refresh</Button>
           {stopped && !rep.running && <Button type="button" onClick={rep.resume}>Continue</Button>}
           <span className="text-xs text-faint">Nothing loads until you press Run. There is no time limit; Stop ends a run.</span>

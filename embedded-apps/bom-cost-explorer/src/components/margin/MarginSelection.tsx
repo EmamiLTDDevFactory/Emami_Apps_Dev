@@ -71,7 +71,7 @@ export default function MarginSelection({ sel, onChange, plantsState, email, err
           {extra}
           {errors.other && <p role="alert" className="text-xs text-bad">{errors.other}</p>}
           <div className="flex flex-wrap items-center gap-2">
-            {running ? <Button type="button" variant="ghost" onClick={onStop}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button> : <Button type="button" variant="primary" onClick={onRun}><Play size={14} /> {runLabel}</Button>}
+            {running ? <Button type="button" variant="ghost" onClick={onStop}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button> : <Button type="button" variant="run" onClick={onRun}><Play size={14} /> {runLabel}</Button>}
             {onRefresh && <Button type="button" onClick={onRefresh} disabled={!canRefresh || running} title="Read the same selection again from SAP (a result is kept until you refresh)"><RefreshCw size={14} /> Refresh</Button>}
             <span className="text-xs text-faint">Nothing loads until you press a button, also not from the URL. There is no time limit; Stop ends a run.</span>
           </div>

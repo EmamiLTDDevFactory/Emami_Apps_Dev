@@ -14,6 +14,11 @@ const nextConfig = {
     unoptimized: true,
   },
   reactStrictMode: true,
+  webpack(config) {
+    // unzipper >= 0.12 can read from S3 through an optional @aws-sdk/client-s3; exceljs here only writes workbooks, so that source is never used
+    config.resolve.alias = { ...(config.resolve.alias || {}), '@aws-sdk/client-s3': false };
+    return config;
+  },
 };
 
 module.exports = nextConfig;

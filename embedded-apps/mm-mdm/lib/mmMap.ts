@@ -186,6 +186,8 @@ export function buildBindings(known: Known = knownFields()): Bindings {
         const m = ALIAS_SUFFIX.exec(f.tech);
         if (m) for (const c of cands) if (has(c.entity, m[1])) { hit = { ...c, field: m[1], alias: true }; break; }
       }
+      // a field of the general data (MARA) shown in a plant / sales view, e.g. TRAGR: it lives in the Material entity
+      if (!hit && has('Material', f.tech)) hit = { entity: 'Material', row0: false, field: f.tech, alias: false };
       if (!hit) { lost(); continue; }
       const own = `${hit.entity}.${hit.field}`;
       const alias = hit.alias || taken.has(own);

@@ -152,6 +152,50 @@ CLASS ZCL_MM_MDM_VALUEHELP IMPLEMENTATION.
       WHEN 'UNITISO'.   "internal unit (key) and its ISO code (text): the Gateway shows units as ISO codes, the hub converts back
         SELECT msehi AS item_key, isocode AS item_text FROM t006 WHERE isocode <> @space INTO CORRESPONDING FIELDS OF TABLE @rt_item.
 
+      WHEN 'TRAGR'.     "transportation groups (TTGR) with their texts
+        SELECT g~tragr AS item_key, t~vtext AS item_text FROM ttgr AS g
+          LEFT OUTER JOIN ttgrt AS t ON t~tragr = g~tragr AND t~spras = @sy-langu
+          ORDER BY g~tragr INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+
+      WHEN 'VERSG'.     "material statistics groups (TVSM)
+        SELECT g~stgma AS item_key, t~bezei20 AS item_text FROM tvsm AS g
+          LEFT OUTER JOIN tvsmt AS t ON t~stgma = g~stgma AND t~spras = @sy-langu
+          ORDER BY g~stgma INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+
+      WHEN 'DISGR'.     "MRP groups (T438X), of the plant when given
+        DATA(lv_gw) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).
+        IF lv_gw IS NOT INITIAL.
+          SELECT disgr AS item_key, text40 AS item_text FROM t438x WHERE werks = @lv_gw AND spras = @sy-langu ORDER BY disgr INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ELSE.
+          SELECT DISTINCT disgr AS item_key, text40 AS item_text FROM t438x WHERE spras = @sy-langu ORDER BY disgr INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ENDIF.
+        DELETE ADJACENT DUPLICATES FROM rt_item COMPARING item_key.
+
+      WHEN 'LFRHY'.     "planning cycles (T439G, texts T439H), of the plant when given
+        DATA(lv_cw) = CONV werks_d( to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ) ).
+        SELECT g~mrppp AS item_key, t~pptxt AS item_text FROM t439g AS g
+          LEFT OUTER JOIN t439h AS t ON t~werks = g~werks AND t~mrppp = g~mrppp AND t~spras = @sy-langu
+          WHERE ( @lv_cw = '' OR g~werks = @lv_cw )
+          ORDER BY g~mrppp INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        DELETE ADJACENT DUPLICATES FROM rt_item COMPARING item_key.
+
+      WHEN 'LGPRO' OR 'LGFSB'.     "production / external procurement storage location: the storage locations of the plant (T001L)
+        DATA(lv_sw) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).
+        IF lv_sw IS NOT INITIAL.
+          SELECT lgort AS item_key, lgobe AS item_text FROM t001l WHERE werks = @lv_sw ORDER BY lgort INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        ELSE.
+          SELECT DISTINCT lgort AS item_key, lgobe AS item_text FROM t001l ORDER BY lgort INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+          DELETE ADJACENT DUPLICATES FROM rt_item COMPARING item_key.
+        ENDIF.
+
+      WHEN 'ZMVGR5'.    "S. Code (ZEM_SEASON)
+        SELECT zmvgr5 AS item_key, bezei AS item_text FROM zem_season WHERE spras = @sy-langu ORDER BY zmvgr5 INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        DELETE ADJACENT DUPLICATES FROM rt_item COMPARING item_key.
+
+      WHEN 'ZZMATCAT'.  "Material category (ZMAT_CATEGORY)
+        SELECT matcat AS item_key, bezei AS item_text FROM zmat_category ORDER BY matcat INTO CORRESPONDING FIELDS OF TABLE @rt_item.
+        DELETE ADJACENT DUPLICATES FROM rt_item COMPARING item_key.
+
       WHEN 'DISPO'.     "MRP controllers (T024D), of the plant when given; the code is 3 characters
         DATA(lv_dw) = to_upper( filter_value( it_filter = it_filter iv_name = 'WERKS' ) ).
         IF lv_dw IS NOT INITIAL.

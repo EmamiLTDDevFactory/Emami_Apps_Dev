@@ -356,7 +356,7 @@ function Screen() {
               neverCounted={never} email={email} materials={form.materials} onApplyPreset={applyPreset}
             />
             <div className="flex flex-wrap items-center gap-2">
-              {loading ? <Button type="button" variant="ghost" onClick={stopAll}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button> : <Button type="button" variant="primary" onClick={show}><Play size={14} /> Show</Button>}
+              {loading ? <Button type="button" variant="ghost" onClick={stopAll}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button> : <Button type="button" variant="run" onClick={show}><Play size={14} /> Show</Button>}
               <Button type="button" onClick={refresh} disabled={!ran || loading} title="Read the same selection again from SAP (a result is kept until you refresh)"><RefreshCw size={14} /> Refresh</Button>
               <span className="text-xs text-faint">Nothing loads until you press a button. There is no time limit; Stop ends a run.</span>
             </div>

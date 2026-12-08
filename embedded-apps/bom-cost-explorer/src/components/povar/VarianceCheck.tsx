@@ -221,7 +221,7 @@ function Screen() {
           </Field>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {loading || busyAll ? <Button type="button" variant="ghost" onClick={stop}><Square size={14} /> Stop ({fmtMs(now - (run?.at.getTime() ?? now))})</Button> : <Button type="button" variant="primary" onClick={start}><Play size={14} /> Run</Button>}
+          {loading || busyAll ? <Button type="button" variant="ghost" onClick={stop}><Square size={14} /> Stop ({fmtMs(now - (run?.at.getTime() ?? now))})</Button> : <Button type="button" variant="run" onClick={start}><Play size={14} /> Run</Button>}
           <span className="text-xs text-faint">Nothing loads until you press Run. Only plants you are authorised for in SAP are read.</span>
         </div>
         {error && <p role="alert" className="mt-2 text-sm text-bad">{error}</p>}

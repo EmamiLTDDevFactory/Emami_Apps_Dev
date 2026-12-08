@@ -66,6 +66,8 @@ const sapEnv = isBuild
 const nextConfig = {
   // The built-in mock SAP only exists in local mock builds (npm run dev:mock / tests).
   webpack(config, { webpack }) {
+    // unzipper >= 0.12 can read from S3 through an optional @aws-sdk/client-s3; exceljs here only writes workbooks, so that source is never used
+    config.resolve.alias = { ...(config.resolve.alias || {}), '@aws-sdk/client-s3': false };
     if (process.env.NEXT_PUBLIC_MOCK_SAP !== 'true') {
       config.plugins.push(new webpack.NormalModuleReplacementPlugin(/[\\/]mock[\\/]sap$/, (r) => { r.request = r.request.replace(/sap$/, 'stub'); }));
     }
