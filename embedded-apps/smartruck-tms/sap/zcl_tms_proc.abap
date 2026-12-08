@@ -49,6 +49,12 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
              deliveries TYPE tt_str,
              items      TYPE tt_mitem,
            END OF ty_migo_in,
+           BEGIN OF ty_rev_in,
+             delivery TYPE string,
+             billing  TYPE string,
+             mat_doc  TYPE string,
+             year     TYPE string,
+           END OF ty_rev_in,
            BEGIN OF ty_stat_in,
              po       TYPE string,
              delivery TYPE string,
@@ -63,6 +69,9 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS loadlist IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS migoprep IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS migo IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS revpgi IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS canbill IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS revmigo IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS js IMPORTING iv TYPE csequence RETURNING VALUE(rv) TYPE string.
     CLASS-METHODS ebeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE ebeln.
     CLASS-METHODS vbeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE vbeln.
@@ -110,8 +119,14 @@ CLASS zcl_tms_proc IMPLEMENTATION.
             migoprep( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN 'MIGO'.
             migo( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'REVPGI'.
+            revpgi( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'CANBILL'.
+            canbill( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'REVMIGO'.
+            revmigo( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN OTHERS.
-            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD, LOADLIST, MIGOPREP or MIGO.|.
+            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD, LOADLIST, MIGOPREP, MIGO, REVPGI, CANBILL or REVMIGO.|.
         ENDCASE.
       CATCH cx_root INTO DATA(lx).
         CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
@@ -283,6 +298,189 @@ CLASS zcl_tms_proc IMPLEMENTATION.
 
   METHOD js.
     rv = escape( val = condense( CONV string( iv ) ) format = cl_abap_format=>e_json_string ).
+  ENDMETHOD.
+
+  METHOD revpgi.
+    "! Reverse the goods issue of a delivery (VL09). Refused by SAP while a live invoice exists, so cancel the invoice first.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_dl) = vbeln_of( ls_in-delivery ).
+    SELECT SINGLE wadat_ist FROM likp WHERE vbeln = @lv_dl INTO @DATA(lv_wa).
+    IF sy-subrc <> 0.
+      cs_out-message = |Delivery { ls_in-delivery } was not found.|.
+      RETURN.
+    ENDIF.
+    IF lv_wa IS INITIAL OR lv_wa = '00000000'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Goods issue of delivery { ls_in-delivery } is not posted (nothing to reverse).|.
+      RETURN.
+    ENDIF.
+    SELECT f~vbeln FROM vbfa AS f INNER JOIN vbrk AS k ON k~vbeln = f~vbeln
+      WHERE f~vbelv = @lv_dl AND f~vbtyp_n = 'M' AND k~fksto = @space
+      INTO TABLE @DATA(lt_live).
+    IF lt_live IS NOT INITIAL.
+      cs_out-message = |Invoice { lt_live[ 1 ]-vbeln ALPHA = OUT } exists for delivery { ls_in-delivery }: cancel the invoice first.|.
+      RETURN.
+    ENDIF.
+    SELECT vbeln, mjahr FROM vbfa WHERE vbelv = @lv_dl AND vbtyp_n = 'R' AND plmin = '+' ORDER BY erdat DESCENDING, erzet DESCENDING INTO TABLE @DATA(lt_gi) UP TO 1 ROWS.
+    IF lt_gi IS INITIAL.
+      cs_out-message = |The goods issue material document of delivery { ls_in-delivery } was not found.|.
+      RETURN.
+    ENDIF.
+    DATA lt_mesg TYPE STANDARD TABLE OF mesg WITH DEFAULT KEY.
+    CALL FUNCTION 'WS_REVERSE_GOODS_ISSUE'
+      EXPORTING i_vbeln = lv_dl i_budat = sy-datum i_count = 1 i_mblnr = CONV mblnr( lt_gi[ 1 ]-vbeln ) i_mjahr = CONV mjahr( lt_gi[ 1 ]-mjahr ) i_tcode = 'VL09' i_vbtyp = 'J'
+      TABLES t_mesg = lt_mesg
+      EXCEPTIONS error_reverse_goods_issue = 1 error_message = 2 OTHERS = 3.
+    DATA(lv_rc) = sy-subrc.
+    DATA(lv_err) = ``.
+    LOOP AT lt_mesg INTO DATA(ls_m) WHERE msgty = 'E' OR msgty = 'A'.
+      MESSAGE ID ls_m-arbgb TYPE 'S' NUMBER ls_m-txtnr WITH ls_m-msgv1 ls_m-msgv2 ls_m-msgv3 ls_m-msgv4 INTO DATA(lv_t).
+      lv_err = |{ lv_err }{ COND string( WHEN lv_err IS NOT INITIAL THEN ' | ' ) }{ lv_t }|.
+    ENDLOOP.
+    IF lv_err IS INITIAL AND lv_rc <> 0.
+      MESSAGE ID sy-msgid TYPE 'S' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO lv_t.
+      lv_err = COND #( WHEN lv_t IS NOT INITIAL THEN lv_t ELSE `SAP could not reverse the goods issue (see VL09 / the delivery log).` ).
+    ENDIF.
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: the goods issue of delivery { ls_in-delivery } can be reversed. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    SELECT SINGLE wadat_ist FROM likp WHERE vbeln = @lv_dl INTO @lv_wa.
+    IF lv_wa IS NOT INITIAL AND lv_wa <> '00000000'.
+      cs_out-message = `The reversal was sent but the goods issue still shows as posted; check the delivery in VL02N.`.
+      RETURN.
+    ENDIF.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"delivery":"{ js( |{ lv_dl ALPHA = OUT }| ) }","reversed":true\}|.
+    cs_out-message = |Goods issue of delivery { ls_in-delivery } reversed.|.
+  ENDMETHOD.
+
+  METHOD canbill.
+    "! Cancel the live invoice(s) of a delivery (VF11, BAPI_BILLINGDOC_CANCEL1). Give the billing document, or the delivery to find it.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA lt_bill TYPE STANDARD TABLE OF vbrk-vbeln WITH DEFAULT KEY.
+    IF ls_in-billing IS NOT INITIAL.
+      APPEND vbeln_of( ls_in-billing ) TO lt_bill.
+    ELSE.
+      DATA(lv_dl) = vbeln_of( ls_in-delivery ).
+      SELECT f~vbeln FROM vbfa AS f INNER JOIN vbrk AS k ON k~vbeln = f~vbeln
+        WHERE f~vbelv = @lv_dl AND f~vbtyp_n = 'M' AND k~fksto = @space
+        INTO TABLE @DATA(lt_f).
+      LOOP AT lt_f INTO DATA(ls_f).
+        APPEND ls_f-vbeln TO lt_bill.
+      ENDLOOP.
+    ENDIF.
+    IF lt_bill IS INITIAL.
+      cs_out-ok = 'X'.
+      cs_out-message = `There is no live invoice to cancel.`.
+      RETURN.
+    ENDIF.
+    DATA lv_done TYPE string.
+    LOOP AT lt_bill INTO DATA(lv_b).
+      SELECT SINGLE fksto FROM vbrk WHERE vbeln = @lv_b INTO @DATA(lv_st).
+      IF sy-subrc <> 0.
+        cs_out-message = |Billing document { lv_b ALPHA = OUT } was not found.|.
+        RETURN.
+      ENDIF.
+      IF lv_st = 'X'.
+        CONTINUE.
+      ENDIF.
+      DATA: lt_ret TYPE STANDARD TABLE OF bapireturn1 WITH DEFAULT KEY,
+            lt_suc TYPE STANDARD TABLE OF bapivbrksuccess WITH DEFAULT KEY.
+      CLEAR: lt_ret, lt_suc.
+      CALL FUNCTION 'BAPI_BILLINGDOC_CANCEL1'
+        EXPORTING billingdocument = lv_b billingdate = sy-datum testrun = COND #( WHEN is_in-testrun = 'X' THEN 'X' ELSE space )
+        TABLES return = lt_ret success = lt_suc.
+      DATA(lv_err) = ``.
+      LOOP AT lt_ret INTO DATA(ls_r) WHERE type = 'E' OR type = 'A'.
+        lv_err = |{ lv_err }{ COND string( WHEN lv_err IS NOT INITIAL THEN ' | ' ) }{ ls_r-message }|.
+      ENDLOOP.
+      IF lv_err IS INITIAL AND lt_suc IS INITIAL AND is_in-testrun <> 'X'.
+        lv_err = `SAP did not cancel the invoice.`.
+      ENDIF.
+      IF lv_err IS NOT INITIAL.
+        CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+        cs_out-message = |Invoice { lv_b ALPHA = OUT }: { lv_err }|.
+        RETURN.
+      ENDIF.
+      IF is_in-testrun = 'X'.
+        CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      ELSE.
+        CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+        lv_done = |{ lv_done }{ COND string( WHEN lv_done IS NOT INITIAL THEN ',' ) }{ lv_b ALPHA = OUT }|.
+      ENDIF.
+    ENDLOOP.
+    cs_out-ok = 'X'.
+    IF is_in-testrun = 'X'.
+      cs_out-message = `Check passed: the invoice can be cancelled. Nothing was kept.`.
+    ELSE.
+      cs_out-result = |\{"cancelled":"{ js( lv_done ) }"\}|.
+      cs_out-message = |Invoice { lv_done } cancelled.|.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD revmigo.
+    "! Reverse a goods receipt (MIGO, BAPI_GOODSMVT_CANCEL) by its material document.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_mb) = CONV mblnr( |{ condense( ls_in-mat_doc ) ALPHA = IN }| ).
+    DATA(lv_yr) = CONV mjahr( condense( ls_in-year ) ).
+    IF lv_mb IS INITIAL OR lv_yr IS INITIAL.
+      cs_out-message = `Give the material document and its year.`.
+      RETURN.
+    ENDIF.
+    DATA: lt_ret TYPE STANDARD TABLE OF bapiret2 WITH DEFAULT KEY,
+          ls_head TYPE bapi2017_gm_head_ret.
+    CALL FUNCTION 'BAPI_GOODSMVT_CANCEL'
+      EXPORTING materialdocument = lv_mb matdocumentyear = lv_yr goodsmvt_pstng_date = sy-datum
+      IMPORTING goodsmvt_headret = ls_head
+      TABLES return = lt_ret.
+    DATA(lv_err) = errors_of( lt_ret ).
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: goods receipt { ls_in-mat_doc }/{ ls_in-year } can be reversed. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    IF ls_head-mat_doc IS INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = `SAP did not return a reversal document.`.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"reversalDocument":"{ js( CONV string( ls_head-mat_doc ) ) }","year":"{ js( CONV string( ls_head-doc_year ) ) }"\}|.
+    cs_out-message = |Goods receipt { ls_in-mat_doc }/{ ls_in-year } reversed with document { ls_head-mat_doc }/{ ls_head-doc_year }.|.
   ENDMETHOD.
 
   METHOD pgi.

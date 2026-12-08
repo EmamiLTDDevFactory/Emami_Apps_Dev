@@ -56,6 +56,7 @@ export interface Shipment {
   loading?: Loading; sealNo?: string; departedAt?: string; arrivedAt?: string; plannedArrival?: string; etaAt?: string; delayFlag?: boolean; events?: TrackEvent[];
   receipt?: Receipt; pod?: { fileId: string; name: string; at: string; by: string }; driverConsent?: { at: string; by: string; version: string }; ulipCheck?: { ok: boolean; simulated: boolean; at: string };
   /** Dispatch notice to the transporter, prepared after the goods issue (sent only when mail is on) */ transporterNotice?: { to: string; carrier: string; subject: string; text: string; sent: boolean; simulated?: boolean; preparedAt: string; by: string };
+  /** Reversals done in SAP from Trip Trail (history) */ reversals?: { what: string; ref: string; reversal?: string; reason: string; at: string; by: string }[];
   /** Goods receipt (MIGO) the app posted in SAP for this trip's PO */ migo?: { materialDocument: string; year: string; existing?: boolean; at: string; by: string };
   /** The receiving depot closed the shipment costing */ costClosed?: { at: string; by: string };
   trackToken?: string; departPhoto?: string; pos?: { lat: number; lon: number; at: string; speed: number; source: string }; material: string; qty: number; customerId: string; log: Activity[]; gpsReason?: string; delayReason?: string;

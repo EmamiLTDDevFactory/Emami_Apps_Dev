@@ -5,6 +5,7 @@ import { useTms } from '../lib/store';
 import { Card, Pill } from './ui';
 import { askConfirm } from '../lib/dialog';
 import Link from 'next/link';
+import ReverseButton from './ReverseButton';
 import type { Shipment } from '../lib/types';
 
 /* Sender depot checklist of one trip, in working order: truck, OBD, shipment + costing, load plan and check, invoice, e-way bill, goods issue, dispatch notice to the transporter.
@@ -36,6 +37,9 @@ export default function SenderChecklist({ s, busy }: { s: Shipment; busy: boolea
       <ol className="grid gap-1.5 md:grid-cols-2">
         {steps.map((x, k) => <li key={x.key} className={`rounded-lg px-2.5 py-1.5 text-xs ${TONE[x.state]}`}>
           <b>{MARK[x.state]} {k + 1}. {x.label}</b><div className="font-normal opacity-90">{x.detail}</div>
+          {can && x.state === 'done' && x.key === 'pgi' && !s.departedAt && !['In Transit', 'At Delivery', 'Completed'].includes(s.status) && <ReverseButton sin={s.sin} type="reversePgi" label="Reverse goods issue" warn="Reverse the goods issue of this truck's OBD(s)?" onDone={load} disabled={off || !!s.billing?.number} />}
+          {can && x.state === 'done' && x.key === 'pgi' && !!s.billing?.number && <div className="mt-1 hint">Cancel the invoice first.</div>}
+          {can && x.state === 'done' && x.key === 'invoice' && !!s.billing?.number && <ReverseButton sin={s.sin} type="cancelBilling" label="Cancel invoice" warn={`Cancel invoice ${s.billing.number}?`} onDone={load} disabled={off || !!s.migo} />}
           {can && x.state !== 'done' && x.key === 'truck' && <div className="mt-1 hint">Assign the vehicle in the card below ("Assign vehicle and driver").</div>}
           {can && x.state !== 'done' && x.key === 'obd' && sap('createObd', 'OBD', ok('truck'), 'After the truck is assigned')}
           {can && x.state !== 'done' && x.key === 'shipment' && sap('createSapShipment', 'Shipment', ok('obd'), 'Needs the OBD')}
@@ -55,6 +59,7 @@ export default function SenderChecklist({ s, busy }: { s: Shipment; busy: boolea
           {x.key === 'intimate' && x.state === 'active' && t.can('trip.manage') && <button className="btn-primary mt-1 !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void prepare()}>Prepare notice to the transporter</button>}
         </li>)}
       </ol>
+      {!!s.reversals?.length && <details className="mt-2 text-xs"><summary className="cursor-pointer font-bold text-inkSoft">Reversals in SAP ({s.reversals.length})</summary><ul className="mt-1 list-disc pl-5">{s.reversals.map((r, i) => <li key={i}>{r.what} {r.ref}{r.reversal ? ` (reversal ${r.reversal})` : ''} · {r.by} · {r.at.slice(0, 16).replace('T', ' ')} · {r.reason}</li>)}</ul></details>}
       {s.transporterNotice && <details className="mt-2 text-xs"><summary className="cursor-pointer font-bold text-inkSoft">Notice to {s.transporterNotice.to || s.transporterNotice.carrier || 'the transporter'} (prepared, not sent)</summary><pre className="mt-1 whitespace-pre-wrap rounded-lg bg-appBg p-2 font-sans">{s.transporterNotice.subject}{'\n\n'}{s.transporterNotice.text}</pre></details>}
     </Card>
   );

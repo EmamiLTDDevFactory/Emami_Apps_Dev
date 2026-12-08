@@ -583,6 +583,16 @@ test('trip: full flow indent -> POD -> invoice inside tolerance, with mail reque
     const mg = calls.filter((x) => x.step === 'MIGO' && !x.test)[0];
     assert.deepEqual(mg.params.items[0], { delivery: '80001234', item: '10', qty_entry: 48, qty_note: 50, stge_loc: 'FG01' }); assert.equal(sh.migo.materialDocument, '5000123');
     await rejects(run(w, w.u.depot, gr, dg, NOW + 34 * H), 409, /already posted/);
+    // reversals: reason needed, order enforced (goods receipt, then invoice), history kept
+    const rc = [], dr = { ...d, sap: { ...d.sap, async poStep(x) { rc.push(x); return { ok: true, message: 'done', result: x.step === 'REVMIGO' ? { reversalDocument: '5000456' } : {} }; } } };
+    await rejects(run(w, w.u.depot, { type: 'cancelBilling', sin, reason: 'Wrong rate' }, dr, NOW + 34 * H), 409, /reverse it first/);
+    await rejects(run(w, w.u.depot, { type: 'reverseGoodsReceipt', sin, reason: 'no' }, dr, NOW + 34 * H), 400, /reason/);
+    await run(w, w.u.depot, { type: 'reverseGoodsReceipt', sin, reason: 'Wrong storage location', test: true }, dr, NOW + 34 * H); assert.ok(sh.migo);
+    await run(w, w.u.depot, { type: 'reverseGoodsReceipt', sin, reason: 'Wrong storage location' }, dr, NOW + 34 * H);
+    assert.equal(sh.migo, undefined); assert.deepEqual(rc.filter((x) => !x.test)[0].params, { mat_doc: '5000123', year: rc[0].params.year });
+    await run(w, w.u.depot, { type: 'cancelBilling', sin, reason: 'Wrong rate' }, dr, NOW + 34 * H);
+    assert.equal(sh.billing, undefined); assert.deepEqual(sh.reversals.map((x) => x.what), ['Goods receipt (MIGO)', 'Invoice']);
+    sh.billing = { number: '90046199' };
     // HO check against the costing: needs a comment, vendors cannot, P2P mail only after an approved check and only prepared (never sent)
     const id = inv.result.invoiceId;
     await rejects(run(w, w.u.v1, { type: 'checkFreightInvoice', id, decision: 'approve', comment: 'fine by me' }, d, NOW + 33 * H), 403);

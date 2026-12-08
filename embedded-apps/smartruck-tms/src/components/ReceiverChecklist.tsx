@@ -1,4 +1,5 @@
 'use client';
+import ReverseButton from './ReverseButton';
 import React, { useCallback, useEffect, useState } from 'react';
 import { liveApi } from '../lib/liveApi';
 import { useTms } from '../lib/store';
@@ -54,6 +55,7 @@ export default function ReceiverChecklist({ s, busy }: { s: Shipment; busy: bool
           {x.key === 'charges' && s.receipt?.chargesApproval === 'Pending' && (t.can('charges.approve') ? <div className="mt-1 flex gap-2"><button className="btn-success !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void run({ type: 'approveCharges', sin: s.sin, approve: true }, 'Charges approved')}>Approve charges</button><button className="btn-danger !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void run({ type: 'approveCharges', sin: s.sin, approve: false }, 'Charges rejected')}>Reject</button></div> : <div className="mt-1 hint">The depot head approves the charges.</div>)}
           {x.key === 'charges' && !s.receipt && <div className="mt-1 hint">Entered together with the receipt in step 1.</div>}
           {x.key === 'costing' && x.state !== 'done' && ready && t.can('trip.manage') && <button className="btn-primary mt-1 !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void run({ type: 'closeCosting', sin: s.sin }, 'Shipment costing closed')}>Close shipment costing</button>}
+          {x.key === 'migo' && x.state === 'done' && !!s.migo && t.can('trip.manage') && <ReverseButton sin={s.sin} type="reverseGoodsReceipt" label="Reverse goods receipt" warn={`Reverse goods receipt ${s.migo.materialDocument}/${s.migo.year}?`} onDone={load} disabled={busy || wait} />}
           {x.key === 'migo' && x.state !== 'done' && ready && t.can('trip.manage') && !form && (s.billing?.number ? <button className="btn-primary mt-1 !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void openGr()}>Enter goods receipt</button> : <div className="hint">Create the invoice first: the goods receipt follows it.</div>)}
           {x.key === 'pod' && x.state !== 'done' && s.receipt && canWork && <div className="mt-1 flex flex-wrap items-center gap-2"><input className="input !w-64 !py-0.5 text-xs" type="file" accept="application/pdf,image/png,image/jpeg" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setPod(await readUpload(f)); } catch (er) { t.toast((er as Error).message, 'err'); e.target.value = ''; } }} /><button className="btn-primary !px-2 !py-0.5 text-xs" disabled={busy || wait || !pod} onClick={() => void run({ type: 'vendorUploadPod', sin: s.sin, file: pod }, 'POD uploaded — trip closed')}>Upload POD</button></div>}
         </li>)}

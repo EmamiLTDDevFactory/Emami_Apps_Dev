@@ -781,6 +781,63 @@ function build(k, outward) {
             return { migo: s.migo, message: r.message };
         },
 
+        /* ---------------- reversals of the SAP postings (reason required, kept on the trip as history) ---------------- */
+        /** Reverse the goods issue of every OBD on the truck (VL09). SAP refuses while a live invoice exists: cancel the invoice first. test = SAP checks and rolls back. */
+        async reversePgi(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'reverse the goods issue');
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            if (s.migo) fail('The goods receipt is posted: reverse it first.', 409);
+            if (s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('This trip has no OBD.', 409);
+            const msgs = [];
+            for (const d of dels) {
+                let r; try { r = await deps.sap.poStep({ step: 'REVPGI', ref: `${s.sin}-${d}`.slice(0, 30), params: { delivery: d }, test: !!c.test }); } catch (e) { fail(`Delivery ${d}: ${e.message}`, 409); }
+                msgs.push(r.message);
+            }
+            if (c.test) return { test: true, message: msgs.join(' | ') };
+            (s.reversals = s.reversals || []).push({ what: 'Goods issue (PGI)', ref: dels.join(', '), reason, at: iso(now), by: u.name });
+            delete s.pgi; if (s.sapStatus && s.sapStatus.delivery) s.sapStatus.delivery.goodsIssued = false;
+            log(s, now, u.name, `Goods issue reversed for OBD ${dels.join(', ')}: ${reason}`);
+            return { message: msgs.join(' | ') };
+        },
+
+        /** Cancel the invoice(s) of the trip in SAP (VF11). The invoices leave the vehicle; make a new invoice after correcting. test = SAP checks and rolls back. */
+        async cancelBilling(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'cancel the invoice');
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            if (!(s.billing && s.billing.number)) fail('There is no invoice from Trip Trail to cancel.', 409);
+            if (s.migo) fail('The goods receipt is posted: reverse it first.', 409);
+            const nos = s.billing.numbers && s.billing.numbers.length ? s.billing.numbers : [s.billing.number];
+            const msgs = [];
+            for (const b of nos) {
+                let r; try { r = await deps.sap.poStep({ step: 'CANBILL', ref: `${s.sin}-${b}`.slice(0, 30), params: { billing: b }, test: !!c.test }); } catch (e) { fail(`Invoice ${b}: ${e.message}`, 409); }
+                msgs.push(r.message);
+            }
+            if (c.test) return { test: true, message: msgs.join(' | ') };
+            (s.reversals = s.reversals || []).push({ what: 'Invoice', ref: nos.join(', '), reason, at: iso(now), by: u.name });
+            s.invoices = (s.invoices || []).filter((i) => !nos.includes(i.no) && !nos.includes(`0${i.no}`));
+            s.billing = undefined; syncTripEway(s);
+            log(s, now, u.name, `Invoice ${nos.join(', ')} cancelled in SAP: ${reason}`);
+            return { message: msgs.join(' | ') };
+        },
+
+        /** Reverse the goods receipt (MIGO) of the trip (BAPI_GOODSMVT_CANCEL). test = SAP checks and rolls back. */
+        async reverseGoodsReceipt(db, c, u, now, deps) {
+            ensure(db);
+            const s = shipOf(db, c.sin); staffOnly(u, 'trip.manage', 'reverse the goods receipt'); sees(u, s);
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            if (!s.migo) fail('There is no goods receipt from Trip Trail to reverse.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'REVMIGO', ref: `${s.sin}-RGR`.slice(0, 30), params: { mat_doc: s.migo.materialDocument, year: s.migo.year }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            (s.reversals = s.reversals || []).push({ what: 'Goods receipt (MIGO)', ref: `${s.migo.materialDocument}/${s.migo.year}`, reversal: r.result && r.result.reversalDocument, reason, at: iso(now), by: u.name });
+            s.migo = undefined;
+            log(s, now, u.name, `Goods receipt reversed: ${reason}`);
+            return { message: r.message };
+        },
+
         /** The depot closes the shipment costing once the charges are settled; SAP makes the cost and the SES itself. */
         closeCosting(db, c, u, now) {
             ensure(db);
