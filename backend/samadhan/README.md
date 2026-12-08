@@ -162,6 +162,10 @@ An Admin can deactivate a Samadhan agent (Admin > Agents); a deactivated agent i
 | `HUB_INTERNAL_API_SECRET` | lets a scheduler call `POST /api/samadhan/jobs/run` with header `x-internal-secret` |
 | `SAMADHAN_MAIL_ENABLED` | `true` to read the support mailbox and email requesters; default `false` (replies are saved, no mail) |
 | `SAMADHAN_MAILBOX` | support mailbox address (default `emami.helpdesk@emamigroup.com`) |
+| `SAMADHAN_MAIL_SENDER` | address mail is sent from (default = `SAMADHAN_MAILBOX`); e.g. `emamiapps-noreply@emamigroup.com`. If the support mailbox is read, replies get Reply-To = the support mailbox |
+| `SAMADHAN_MAIL_INGEST` | `false` = send-only: no mailbox is read (use with a no-reply sender; mails then say "do not reply") |
+| `SAMADHAN_MAIL_TEST_TO` | test servers: every mail goes only to this address, the real recipients listed inside; subject starts `[TEST]` |
+| `SAMADHAN_MAIL_TEST_MAX_PER_HOUR` | cap for test mode (default 30) |
 | `ANTHROPIC_API_KEY` | turns on AI analysis (already used by other backend modules); unset = built-in insights only |
 | `SAMADHAN_AI_ENABLED` | `false` switches Samadhan's AI off even when a key is set (default on) |
 | `SAMADHAN_WHATSAPP_ENABLED` | `true` to connect WhatsApp (default off: WhatsApp replies are saved on the ticket only) |

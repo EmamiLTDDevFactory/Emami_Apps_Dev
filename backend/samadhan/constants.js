@@ -66,6 +66,19 @@ const EMAIL_RE = /^[^\s@']+@[^\s@']+\.[^\s@']+$/;
 // them only spends the shared Graph mailbox quota (2026-11-07: 22 throttled sends). They still get the in-app bell.
 const UNDELIVERABLE_RE = /@(?:[^@\s]+\.)?(?:local|localhost|test|example|invalid|example\.(?:com|net|org))$/i;
 const deliverable = (email) => EMAIL_RE.test(String(email ?? '').trim()) && !UNDELIVERABLE_RE.test(String(email).trim());
+/*
+   2026-12-08 mail modes (all optional; nothing changes when unset):
+     SAMADHAN_MAIL_SENDER   address mail is SENT from (e.g. a no-reply mailbox the hub already sends from);
+                            default = SAMADHAN_MAILBOX.
+     SAMADHAN_MAIL_INGEST   'false' = send-only: the support mailbox is never read (no mail -> ticket). Default true.
+     SAMADHAN_MAIL_TEST_TO  test mode: every mail goes ONLY to this address, the real recipients are listed inside, so
+                            a test server with real names never mails real people.
+     SAMADHAN_MAIL_TEST_MAX_PER_HOUR  test-mode cap (default 30) so SLA jobs cannot flood the test inbox.
+*/
+const MAIL_SENDER = String(env('MAIL_SENDER') || MAILBOX).trim().toLowerCase();
+const MAIL_INGEST = MAIL_ENABLED && String(env('MAIL_INGEST', 'true') || 'true').toLowerCase() !== 'false';
+const MAIL_TEST_TO = (() => { const v = String(env('MAIL_TEST_TO') || '').trim().toLowerCase(); return EMAIL_RE.test(v) ? v : ''; })();
+const MAIL_TEST_MAX_PER_HOUR = Math.max(1, Math.min(500, Number(env('MAIL_TEST_MAX_PER_HOUR')) || 30));
 // Manager approvals go only to company mailboxes (Microsoft SSO domains): otherwise a requester could name an outside
 // address of their own as "manager" and approve their own request. SAMADHAN_APPROVER_DOMAINS: comma-separated.
 const APPROVER_DOMAINS = String(env('APPROVER_DOMAINS') || 'emamigroup.com').toLowerCase().split(',').map((d) => d.trim()).filter(Boolean);
@@ -75,5 +88,5 @@ const q = (col) => `"${col}"`;
 
 module.exports = {
     AGENT_EMAIL_TEMPLATES, ACTIVITY_KINDS, AGENT_STATUSES, APP_ID, APP_IDS, env, BELL_EVENTS, BELL_SCOPES, CALL_MODES, CALL_OUTCOMES, CONVERSATION_KINDS, CUSTOMER_SOURCES, EDITABLE_FIELDS,
-    EMAIL_RE, MAILBOX, csatKey, MAIL_ENABLED, MIN, deliverable, APPROVER_DOMAINS, approverDomainOk, PATCHABLE, PHONE_RE, PRIORITIES, ROLES, SEVERITIES, SEVERITY_PRIORITY, SOURCES, STATUS, TRIGGERS, WHATSAPP, q, sqlList,
+    EMAIL_RE, MAILBOX, MAIL_SENDER, MAIL_INGEST, MAIL_TEST_TO, MAIL_TEST_MAX_PER_HOUR, csatKey, MAIL_ENABLED, MIN, deliverable, APPROVER_DOMAINS, approverDomainOk, PATCHABLE, PHONE_RE, PRIORITIES, ROLES, SEVERITIES, SEVERITY_PRIORITY, SOURCES, STATUS, TRIGGERS, WHATSAPP, q, sqlList,
 };

@@ -1,5 +1,17 @@
 # Samadhan v7 — Progress
 
+## 2026-12-08 — mail on: send-only from emamiapps-noreply, test mode for dev (no migration)
+
+User: use `emamiapps-noreply@emamigroup.com` (the hub already sends its notifications from it via Graph, so Mail.Send
+exists). Reading a personal or no-reply inbox would turn every mail into a ticket, so mail is split into settings
+(`constants.js`, `lib/mail.js`, `lib/mailIngest.js`): `SAMADHAN_MAIL_SENDER` (send-from, default = mailbox),
+`SAMADHAN_MAIL_INGEST=false` (send-only: no mailbox read; mails carry a "no-reply, use the link / portal" line),
+`SAMADHAN_MAIL_TEST_TO` (dev: every mail only to one tester, `[TEST]` subject, real To/Cc listed, escaped) with
+`SAMADHAN_MAIL_TEST_MAX_PER_HOUR` (default 30). If a read mailbox differs from the sender, Reply-To = the mailbox.
+Noise filter also treats `*-noreply@` / `noreply.*@` senders as automatic. `/me` adds `mailMode` + `mailTest`; header
+badge shows "Mail: test mode" / "Mail: send-only". Unit test `mail modes`. Nothing set = behaviour unchanged.
+Dev .env (backed up first): MAIL_ENABLED=true, MAIL_SENDER=emamiapps-noreply, MAIL_INGEST=false, MAIL_TEST_TO=the user.
+
 ## 2026-12-08 — go-live cut-over: open tickets from Freshdesk / the ITSM vendor tool (no migration)
 
 User ask: before go-live, upload only the open incidents as at a cut-off, for Secondary Sales (Freshdesk) and IT &
