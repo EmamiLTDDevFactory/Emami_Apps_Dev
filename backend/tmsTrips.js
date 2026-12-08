@@ -679,18 +679,54 @@ function build(k, outward) {
             const dispatched = (s.deliveries || []).reduce((a, d) => a + d.cartons, 0);
             if (!dispatched) fail('Link the deliveries first so received cartons can be compared.', 409);
             const rec = num(c.cartonsReceived, 'Cartons received', { max: 1e6 }), dmg = num(c.damagedQty ?? 0, 'Damaged cartons', { max: 1e6 });
-            const unl = num(c.unloadingCharge ?? 0, 'Unloading charge', { max: 1e7 }), det = num(c.detentionCharge ?? 0, 'Detention charge', { max: 1e7 });
+            const unl = num(c.unloadingCharge ?? 0, 'Unloading charge', { max: 1e7 }), det = num(c.detentionCharge ?? 0, 'Detention charge', { max: 1e7 }), misc = num(c.miscCharge ?? 0, 'Other charges', { max: 1e7 });
             const remarks = str(c.remarks, 500);
             if (rec + dmg > dispatched && remarks.length < 5) fail(`Received + damaged (${rec + dmg}) is more than dispatched (${dispatched}); a remark is required.`);
-            if ((unl > 0 || det > 0) && remarks.length < 5) fail('Unloading and detention charges need a remark.');
+            if ((unl > 0 || det > 0 || misc > 0) && remarks.length < 5) fail('Unloading, detention and other charges need a remark.');
             const arrived = c.arrivedAt ? cleanDate(c.arrivedAt, 'Arrival time', now, { future: false }) : now;
             if (s.departedAt && arrived < Date.parse(s.departedAt)) fail('Arrival cannot be before departure.');
-            s.receipt = { arrivedAt: iso(arrived), dispatched, cartonsReceived: rec, damagedQty: dmg, shortage: Math.max(0, dispatched - rec - dmg), unloadingCharge: unl, detentionCharge: det, remarks, chargesApproval: unl > 0 || det > 0 ? 'Pending' : 'NotNeeded', by: u.name, at: iso(now) };
+            s.receipt = { arrivedAt: iso(arrived), dispatched, cartonsReceived: rec, damagedQty: dmg, shortage: Math.max(0, dispatched - rec - dmg), unloadingCharge: unl, detentionCharge: det, miscCharge: misc, remarks, chargesApproval: unl > 0 || det > 0 || misc > 0 ? 'Pending' : 'NotNeeded', by: u.name, at: iso(now) };
             s.status = 'At Delivery'; s.progress = 1; s.arrivedAt = iso(arrived);
             log(s, now, u.name, `Receipt: ${rec} received, ${dmg} damaged of ${dispatched}${s.receipt.shortage ? ` (short ${s.receipt.shortage})` : ''}`);
-            if (s.receipt.chargesApproval === 'Pending') notify(db, now, 'info', `${s.sin}: unloading/detention charges await depot head approval`);
+            if (s.receipt.chargesApproval === 'Pending') notify(db, now, 'info', `${s.sin}: unloading / detention / other charges await depot head approval`);
             return { receipt: s.receipt };
         },
+        /** Goods receipt (MIGO) at the receiving depot, posted in SAP against the trip's STO PO. test = SAP checks and rolls back. Items (optional, pieces by material) default to the PO's open quantity. */
+        async postGoodsReceipt(db, c, u, now, deps) {
+            ensure(db);
+            const s = shipOf(db, c.sin); staffOnly(u, 'trip.manage', 'post the goods receipt'); sees(u, s);
+            if (!s.receipt) fail('Record the receipt (damage and shortage check) first.', 409);
+            if (['Pending', 'Rejected'].includes(s.receipt.chargesApproval)) fail('The charges are not approved yet.', 409);
+            if (s.migo && !c.test) fail(`Goods receipt ${s.migo.materialDocument}/${s.migo.year} is already posted for this trip.`, 409);
+            const { po } = await poOf(db, s, deps);
+            let items;
+            if (c.items !== undefined) {
+                if (!Array.isArray(c.items) || !c.items.length || c.items.length > 200) fail('Goods receipt items are not valid.');
+                items = c.items.map((x) => ({ matnr: str(x.matnr, 18).replace(/^0+(?=\d)/, ''), qty: num(x.qty, 'Quantity', { min: 0, max: 1e8 }) })).filter((x) => x.qty > 0);
+                if (!items.length || items.some((x) => !/^[A-Za-z0-9]{1,18}$/.test(x.matnr))) fail('Goods receipt items are not valid.');
+            }
+            let r; try { r = await deps.sap.poStep({ step: 'MIGO', ref: `${s.sin}-GR`.slice(0, 30), params: { po: po.poNumber, ...(items ? { items } : {}) }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            const res = r.result || {};
+            if (!res.materialDocument && !res.existing) fail('SAP did not return a material document for the goods receipt.', 502);
+            s.migo = { materialDocument: res.materialDocument || '', year: res.year || '', existing: !!res.existing, items: items || null, at: iso(now), by: u.name };
+            log(s, now, u.name, res.existing ? `Goods receipt: PO ${po.poNumber} had nothing left to receive` : `Goods receipt ${s.migo.materialDocument}/${s.migo.year} posted for PO ${po.poNumber}`);
+            notify(db, now, 'info', `Goods receipt posted for trip ${s.sin} (PO ${po.poNumber})`);
+            return { migo: s.migo, message: r.message };
+        },
+
+        /** The depot closes the shipment costing once the charges are settled; SAP makes the cost and the SES itself. */
+        closeCosting(db, c, u, now) {
+            ensure(db);
+            const s = shipOf(db, c.sin); staffOnly(u, 'trip.manage', 'close the shipment costing'); sees(u, s);
+            if (!s.receipt) fail('Record the receipt first.', 409);
+            if (['Pending', 'Rejected'].includes(s.receipt.chargesApproval)) fail('The charges are not approved yet.', 409);
+            if (s.costClosed) fail('The shipment costing is already closed.', 409);
+            s.costClosed = { at: iso(now), by: u.name };
+            log(s, now, u.name, 'Shipment costing closed by the receiving depot');
+            return { costClosed: s.costClosed };
+        },
+
         approveCharges(db, c, u, now) {
             staffOnly(u, 'charges.approve', 'approve charges');
             const s = shipOf(db, c.sin); sees(u, s);
@@ -726,7 +762,7 @@ function build(k, outward) {
             if (db.invoices.some((i) => i.sin === s.sin && i.status !== 'Disapproved')) fail('An invoice already exists for this trip.', 409);
             if (db.invoices.some((i) => i.carrierId === s.carrierId && i.invoiceNo === no && i.status !== 'Disapproved')) fail(`Invoice ${no} was already submitted by this vendor.`, 409);
             try { checkFile(c.file); } catch (e) { fail(e.message); }
-            const extras = s.receipt && s.receipt.chargesApproval === 'Approved' ? s.receipt.unloadingCharge + s.receipt.detentionCharge : 0;
+            const extras = s.receipt && s.receipt.chargesApproval === 'Approved' ? s.receipt.unloadingCharge + s.receipt.detentionCharge + (s.receipt.miscCharge || 0) : 0;
             // per-KG lane rates (SAP ZB00) are priced on the delivered gross weight once deliveries are linked
             const wKg = (s.deliveries || []).reduce((a, d) => a + (d.weightKg || 0), 0);
             const perKg = !s.eccCost && s.freightRate && s.freightRate.per === 'KG' && wKg > 0;

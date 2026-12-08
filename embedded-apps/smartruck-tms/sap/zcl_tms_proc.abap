@@ -36,6 +36,16 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
            BEGIN OF ty_load_in,
              deliveries TYPE tt_str,
            END OF ty_load_in,
+           BEGIN OF ty_mitem,
+             item  TYPE string,
+             matnr TYPE string,
+             qty   TYPE p LENGTH 13 DECIMALS 3,
+           END OF ty_mitem,
+           tt_mitem TYPE STANDARD TABLE OF ty_mitem WITH DEFAULT KEY,
+           BEGIN OF ty_migo_in,
+             po    TYPE string,
+             items TYPE tt_mitem,
+           END OF ty_migo_in,
            BEGIN OF ty_stat_in,
              po       TYPE string,
              delivery TYPE string,
@@ -48,6 +58,7 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS pgi IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS openobd IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS loadlist IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS migo IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS js IMPORTING iv TYPE csequence RETURNING VALUE(rv) TYPE string.
     CLASS-METHODS ebeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE ebeln.
     CLASS-METHODS vbeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE vbeln.
@@ -91,14 +102,100 @@ CLASS zcl_tms_proc IMPLEMENTATION.
             openobd( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN 'LOADLIST'.
             loadlist( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'MIGO'.
+            migo( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN OTHERS.
-            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD or LOADLIST.|.
+            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD, LOADLIST or MIGO.|.
         ENDCASE.
       CATCH cx_root INTO DATA(lx).
         CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
         CLEAR rs_out-ok.
         rs_out-message = |SAP stopped this step: { lx->get_text( ) }|.
     ENDTRY.
+  ENDMETHOD.
+
+  METHOD migo.
+    " Goods receipt (MIGO, movement 101) against the STO PO at the receiving depot. Params: { "po": "55000...", "items": [ { "matnr": "400001790", "qty": 48 } ] } (item may be given instead of matnr).
+    " Without items every PO item is received for its open quantity (ordered less received). Standard BAPI_GOODSMVT_CREATE; TestRun = 'X' checks and rolls back.
+    DATA ls_in TYPE ty_migo_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_po) = ebeln_of( ls_in-po ).
+    SELECT SINGLE ebeln FROM ekko WHERE ebeln = @lv_po INTO @DATA(lv_chk).
+    IF sy-subrc <> 0.
+      cs_out-message = |PO { ls_in-po } was not found.|.
+      RETURN.
+    ENDIF.
+    SELECT p~ebelp, p~matnr, p~werks, p~lgort, p~meins, p~menge, p~elikz
+      FROM ekpo AS p WHERE p~ebeln = @lv_po AND p~loekz = @space ORDER BY p~ebelp INTO TABLE @DATA(lt_po).
+    DATA: lt_gi TYPE STANDARD TABLE OF bapi2017_gm_item_create WITH DEFAULT KEY,
+          lt_rt TYPE bapiret2_t.
+    LOOP AT lt_po INTO DATA(ls_po).
+      " already received quantity of this item (EKBE, goods receipt movements 101 less reversals 102)
+      SELECT SUM( CASE bwart WHEN '101' THEN menge WHEN '102' THEN 0 - menge ELSE 0 END ) FROM ekbe
+        WHERE ebeln = @lv_po AND ebelp = @ls_po-ebelp AND vgabe = '1' INTO @DATA(lv_got).
+      DATA(lv_open) = ls_po-menge - lv_got.
+      DATA(lv_qty) = lv_open.
+      IF ls_in-items IS NOT INITIAL.
+        DATA(lv_mt) = |{ ls_po-matnr ALPHA = OUT }|.
+        DATA(lv_ep) = |{ ls_po-ebelp ALPHA = OUT }|.
+        READ TABLE ls_in-items INTO DATA(ls_it) WITH KEY item = lv_ep.
+        IF sy-subrc <> 0.
+          READ TABLE ls_in-items INTO ls_it WITH KEY matnr = lv_mt.
+        ENDIF.
+        IF sy-subrc <> 0.
+          CONTINUE.
+        ENDIF.
+        lv_qty = ls_it-qty.
+        IF lv_qty > lv_open.
+          cs_out-message = |Item { ls_po-ebelp ALPHA = OUT }: { lv_qty } is more than the open { lv_open }.|.
+          RETURN.
+        ENDIF.
+      ENDIF.
+      IF lv_qty <= 0.
+        CONTINUE.
+      ENDIF.
+      APPEND VALUE #( move_type = '101' mvt_ind = 'B' po_number = lv_po po_item = ls_po-ebelp plant = ls_po-werks stge_loc = ls_po-lgort
+                      material_long = ls_po-matnr entry_qnt = lv_qty entry_uom = ls_po-meins ) TO lt_gi.
+    ENDLOOP.
+    IF lt_gi IS INITIAL.
+      cs_out-ok = 'X'.
+      cs_out-result = |\{"po":"{ js( ls_in-po ) }","existing":true\}|.
+      cs_out-message = |PO { ls_in-po } has nothing left to receive.|.
+      RETURN.
+    ENDIF.
+    DATA(ls_head) = VALUE bapi2017_gm_head_01( pstng_date = sy-datum doc_date = sy-datum ref_doc_no = |{ lv_po ALPHA = OUT }| ).
+    DATA lv_mat TYPE bapi2017_gm_head_ret-mat_doc.
+    DATA lv_yr TYPE bapi2017_gm_head_ret-doc_year.
+    CALL FUNCTION 'BAPI_GOODSMVT_CREATE'
+      EXPORTING goodsmvt_header = ls_head goodsmvt_code = VALUE bapi2017_gm_code( gm_code = '01' ) testrun = is_in-testrun
+      IMPORTING materialdocument = lv_mat matdocumentyear = lv_yr
+      TABLES goodsmvt_item = lt_gi return = lt_rt.
+    DATA(lv_err) = errors_of( lt_rt ).
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: goods receipt for PO { ls_in-po } ({ lines( lt_gi ) } item(s)) can be posted. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    IF lv_mat IS INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = `SAP returned no material document for the goods receipt.`.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"po":"{ js( ls_in-po ) }","materialDocument":"{ lv_mat }","year":"{ lv_yr }","items":{ lines( lt_gi ) }\}|.
+    cs_out-message = |Goods receipt { lv_mat }/{ lv_yr } posted for PO { ls_in-po }.|.
   ENDMETHOD.
 
   METHOD js.

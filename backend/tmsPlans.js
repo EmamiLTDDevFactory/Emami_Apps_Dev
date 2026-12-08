@@ -48,7 +48,7 @@ function buildPos(lines, planId) {
     }));
 }
 
-const { ewbOk, senderSteps } = require('./tmsSenderFlow');
+const { ewbOk, senderSteps, receiverSteps, left: tripLeftFlow } = require('./tmsSenderFlow');
 
 /** Who does each step of the PO chain (the role-wise flow): planner = HO dispatch planner, sender / receiver = the supplying / receiving depot, transporter = the carrier. */
 const STEP_OWNER = { po: 'planner', mail: 'planner', indent: 'sender', truck: 'transporter', obd: 'sender', shipment: 'sender', invoice: 'sender', transit: 'transporter', delivered: 'receiver', tinv: 'transporter', cost: 'receiver', migo: 'receiver' };
@@ -57,11 +57,35 @@ const OWNER_LABEL = { planner: 'HO Dispatch Planner', sender: 'Sender depot', re
 const OWNER_ROLES = { planner: ['Distribution Planner', 'HO Logistics'], sender: ['Sender Depot', 'Depot User', 'Depot Head', 'HO Logistics'], receiver: ['Receiver Depot', 'Depot User', 'Depot Head', 'HO Logistics'], transporter: ['Carrier Vendor'], approver: ['HO Invoice Approver', 'HO Logistics'] };
 const PLANT_SCOPED = new Set(['Sender Depot', 'Receiver Depot']);
 
+/** May a user with these roles / plants act on a step of this owner at this plant? Sender / Receiver Depot: own plants only; the older depot roles see every plant until plants are set on the user. */
+function visible(roles, plants, owner, plant) {
+    const mine = roles.filter((r) => OWNER_ROLES[owner].includes(r)); if (!mine.length) return false;
+    const open = mine.some((r) => !PLANT_SCOPED.has(r) && !(['Depot User', 'Depot Head'].includes(r) && plants.size));
+    return open || !plant || plants.has(plant);
+}
+
 /** The trips (shipments) of a PO, through its indent items. */
 function tripsOf(po, planId, db) {
     const inds = (db.indents || []).filter((i) => i.poRef && i.poRef.planId === planId && i.poRef.poKey === po.key && i.status !== 'Cancelled');
     const orders = new Set(inds.flatMap((i) => (i.items || []).filter((it) => it.status !== 'Cancelled' && !it.replacedBy).map((it) => it.orderId)).filter(Boolean));
     return (db.shipments || []).filter((s) => orders.has(s.orderId) && s.status !== 'Cancelled');
+}
+
+/** Goods in transit: every trip that has left and is not received yet, from created POs of the plans. Planner roles see all; depots only trips from / to their plants. Pure. */
+function gitOf(plans, db, user, nowMs = Date.now()) {
+    const roles = user.roles || [], admin = roles.includes('Admin'), plants = new Set((user.plants || []).map((x) => String(x).toUpperCase()));
+    const out = [];
+    for (const plan of plans) for (const po of plan.pos) {
+        if (po.status !== 'Created') continue;
+        if (!admin && !(visible(roles, plants, 'planner', '') || visible(roles, plants, 'sender', po.from) || visible(roles, plants, 'receiver', po.to))) continue;
+        for (const s of tripsOf(po, plan.id, db)) {
+            if (!tripLeftFlow(s) || s.receipt || s.status === 'Completed') continue;
+            const dep = s.departedAt ? Date.parse(s.departedAt) : NaN, eta = s.etaAt ? Date.parse(s.etaAt) : NaN;
+            out.push({ planId: plan.id, poKey: po.key, poNumber: po.poNumber || '', from: po.from, to: po.to, sin: s.sin, vehicleNo: s.vehicleNo || '', status: s.status, departedAt: s.departedAt || '', etaAt: s.etaAt || '',
+                hours: Number.isFinite(dep) ? Math.round((nowMs - dep) / 360000) / 10 : null, late: Number.isFinite(eta) && eta < nowMs, delayH: s.delayH || 0 });
+        }
+    }
+    return out.sort((a, b) => (b.hours || 0) - (a.hours || 0));
 }
 
 /** The open work of a user: for every created PO the one step that is waiting (the first not done), if this user's role owns it and (depot roles) the plant is theirs. Pure. */
@@ -72,14 +96,8 @@ function tasksOf(plans, db, user, nowMs = Date.now()) {
         if (po.status !== 'Created') continue;
         const step = trackerOf(po, plan.id, db, nowMs).find((x) => x.state === 'active'); if (!step) continue;
         const owner = STEP_OWNER[step.key], plant = owner === 'receiver' ? po.to : owner === 'sender' ? po.from : '';
-        if (!admin) {
-            const mine = roles.filter((r) => OWNER_ROLES[owner].includes(r)); if (!mine.length) continue;
-            // Sender / Receiver Depot users see only their own plants; the older Depot User / Depot Head roles see every plant until plants are set on the user
-            const open = mine.some((r) => !PLANT_SCOPED.has(r) && !(['Depot User', 'Depot Head'].includes(r) && plants.size));
-            const scoped = !open;
-            if (scoped && plant && !plants.has(plant)) continue;
-        }
-        const trips = owner === 'sender' ? tripsOf(po, plan.id, db).map((s) => { const st = senderSteps(s, nowMs), a = st.find((x) => x.state === 'active'); return { sin: s.sin, vehicleNo: s.vehicleNo || '', done: st.filter((x) => x.state === 'done').length, total: st.length, next: a ? a.label : 'Complete' }; }) : [];
+        if (!admin && !visible(roles, plants, owner, plant)) continue;
+        const trips = owner === 'sender' || owner === 'receiver' ? tripsOf(po, plan.id, db).map((s) => { const st = (owner === 'sender' ? senderSteps : receiverSteps)(s, nowMs), a = st.find((x) => x.state === 'active'); return { sin: s.sin, vehicleNo: s.vehicleNo || '', done: st.filter((x) => x.state === 'done').length, total: st.length, next: a ? a.label : 'Complete' }; }) : [];
         out.push({ trips, planId: plan.id, planName: plan.name || '', planDate: plan.planDate, poKey: po.key, poNumber: po.poNumber || '', from: po.from, to: po.to, plant, step: step.key, label: step.label, detail: step.detail, owner, ownerLabel: OWNER_LABEL[owner], savedAt: plan.savedAt });
     }
     return out.sort((a, b) => String(b.planDate).localeCompare(String(a.planDate)) || a.plant.localeCompare(b.plant) || a.poKey.localeCompare(b.poKey));
@@ -284,7 +302,16 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
             const u = await getUser(caller); if (!u.roles.includes('Admin') && !(u.perms && (u.perms.has('tasks.view') || u.perms.has('trip.manage')))) throw new PlanError('Your role does not have permission to do this.', 403);
             const db = readDb ? await readDb() : {}; const s = (db.shipments || []).find((x) => x.sin === String(sin));
             if (!s) throw new PlanError('Trip not found.', 404);
-            return { sin: s.sin, steps: senderSteps(s, now().getTime()) };
+            return { sin: s.sin, steps: senderSteps(s, now().getTime()), receiver: receiverSteps(s, now().getTime()) };
+        },
+        /** Goods in transit (tasks.view or plan.view). */
+        async git(caller) {
+            const u = await getUser(caller); if (!u.roles.includes('Admin') && !(u.perms && (u.perms.has('tasks.view') || u.perms.has('plan.view')))) throw new PlanError('Your role does not have permission to do this.', 403);
+            await init(); const r = await pool.query(`SELECT id, saved_at, plan_date, name, pos FROM emami_apps.tms_dp_plan WHERE saved_at > now() - interval '30 days' ORDER BY id DESC LIMIT 100`);
+            const plans = r.rows.map((x) => ({ id: Number(x.id), pos: x.pos })); const db = readDb ? await readDb() : {};
+            const mine = (db.users || []).find((x) => String(x.email || '').toLowerCase() === String(u.email).toLowerCase());
+            const rows = gitOf(plans, db, { roles: u.roles, plants: u.plants && u.plants.length ? u.plants : (mine && mine.plants) || [] }, now().getTime());
+            return { rows, total: rows.length, late: rows.filter((x) => x.late).length };
         },
         async remove(caller, id) {
             await user(caller, 'plan.save'); const r = await load(id);
@@ -331,6 +358,7 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
     router.get('/:id', handle((req) => api.get(req.caller, req.params.id)));
     router.post('/:id/release', handle((req) => api.release(req.caller, req.params.id)));
     router.get('/trip/:sin/steps', handle((req) => api.tripSteps(req.caller, req.params.sin)));
+    router.get('/git', handle((req) => api.git(req.caller)));
     router.get('/tasks', handle((req) => api.tasks(req.caller)));
     router.get('/:id/tracker', handle((req) => api.tracker(req.caller, req.params.id)));
     router.delete('/:id', handle((req) => api.remove(req.caller, req.params.id)));
@@ -355,4 +383,4 @@ function watchItems(dash) {
     return { risk, items: out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'late' ? -1 : 1) || a.plant.localeCompare(b.plant)) };
 }
 
-module.exports = { create, cleanLines, buildPos, trackerOf, tasksOf, tripsOf, STEP_OWNER, dashboardOf, watchItems, cutoffMinutes, istParts, PlanError };
+module.exports = { create, cleanLines, buildPos, trackerOf, tasksOf, gitOf, tripsOf, STEP_OWNER, dashboardOf, watchItems, cutoffMinutes, istParts, PlanError };

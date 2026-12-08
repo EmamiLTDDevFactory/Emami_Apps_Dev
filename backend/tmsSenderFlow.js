@@ -24,4 +24,20 @@ function senderSteps(s, nowMs = Date.now()) {
     return steps.map((x) => ({ key: x.key, label: x.label, detail: x.detail, state: x.done ? 'done' : !active ? (active = true, 'active') : 'todo' }));
 }
 
-module.exports = { senderSteps, ewbOk, hasObd, left };
+/** Receiver depot checklist of one trip, in the order the depot works. Same shape as senderSteps. */
+function receiverSteps(s, nowMs = Date.now()) {
+    const r = s.receipt, chargesOpen = r && ['Pending', 'Rejected'].includes(r.chargesApproval);
+    const sum = r ? (r.unloadingCharge || 0) + (r.detentionCharge || 0) + (r.miscCharge || 0) : 0;
+    const got = !!s.migo || !!(s.sapStatus && s.sapStatus.po && s.sapStatus.po.receivedAll);
+    const steps = [
+        { key: 'check', label: 'Physical check: damage and shortage', done: !!r, detail: r ? `${r.cartonsReceived} of ${r.dispatched} received${r.damagedQty ? `, ${r.damagedQty} damaged` : ''}${r.shortage ? `, ${r.shortage} short` : ''}` : left(s) ? 'Truck is on its way; record the receipt on arrival' : 'Not dispatched yet' },
+        { key: 'charges', label: 'Unloading, detention and other charges', done: !!r && !chargesOpen, detail: !r ? '—' : r.chargesApproval === 'NotNeeded' ? 'No charges' : `Rs ${sum} · ${r.chargesApproval === 'Pending' ? 'waiting for the depot head' : r.chargesApproval === 'Rejected' ? 'rejected, enter again' : 'approved'}` },
+        { key: 'costing', label: 'Shipment costing closed', done: !!s.costClosed, detail: s.costClosed ? `Closed by ${s.costClosed.by}` : r && !chargesOpen ? 'Ready to close' : 'After the charges are settled' },
+        { key: 'migo', label: 'Goods receipt (MIGO) posted in SAP', done: got, detail: s.migo ? `Material document ${s.migo.materialDocument}/${s.migo.year}` : got ? 'Posted in SAP' : 'Not posted yet' },
+        { key: 'pod', label: 'POD uploaded', done: !!s.pod, detail: s.pod ? s.pod.name : 'Not uploaded yet' },
+    ];
+    let active = false;
+    return steps.map((x) => ({ key: x.key, label: x.label, detail: x.detail, state: x.done ? 'done' : !active ? (active = true, 'active') : 'todo' }));
+}
+
+module.exports = { receiverSteps, senderSteps, ewbOk, hasObd, left };

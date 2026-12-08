@@ -218,3 +218,20 @@ test('senderSteps: the depot checklist of one truck, in working order; the first
     assert.equal(keys(full), 'truck:d obd:d shipment:d loadplan:d invoice:d ewb:d pgi:d intimate:a');
     assert.equal(keys({ ...full, transporterNotice: { sent: false } }).endsWith('intimate:d'), true);
 });
+
+test('receiverSteps and gitOf: receiving depot checklist; goods in transit by plant', () => {
+    const { receiverSteps } = require('../tmsSenderFlow');
+    const k = (s) => receiverSteps(s).map((x) => `${x.key}:${x.state[0]}`).join(' ');
+    assert.equal(k({ status: 'In Transit', departedAt: '2026-12-08T01:00:00Z' }), 'check:a charges:t costing:t migo:t pod:t');
+    const r = { cartonsReceived: 10, dispatched: 10, damagedQty: 0, shortage: 0, unloadingCharge: 0, detentionCharge: 0, miscCharge: 0, chargesApproval: 'NotNeeded' };
+    assert.equal(k({ receipt: r }), 'check:d charges:d costing:a migo:t pod:t');
+    assert.equal(k({ receipt: { ...r, miscCharge: 50, chargesApproval: 'Pending' } }), 'check:d charges:a costing:t migo:t pod:t');                  // other charges wait for the depot head
+    assert.equal(k({ receipt: r, costClosed: { by: 'x' }, migo: { materialDocument: '5000', year: '2026' }, pod: { name: 'p.pdf' } }), 'check:d charges:d costing:d migo:d pod:d');
+    const po = { key: 'DP44>DP12', from: 'DP44', to: 'DP12', status: 'Created', poNumber: '55' };
+    const db = { indents: [{ id: 'I1', status: 'Open', poRef: { planId: 1, poKey: 'DP44>DP12' }, items: [{ orderId: 'O1' }] }],
+        shipments: [{ sin: 'S1', orderId: 'O1', vehicleNo: 'WB1', status: 'In Transit', departedAt: '2026-12-08T01:00:00Z', etaAt: '2026-12-08T05:00:00Z' }, { sin: 'S2', orderId: 'O1', vehicleNo: 'WB2', status: 'In Transit', departedAt: '2026-12-08T02:00:00Z', receipt: {} }, { sin: 'S3', orderId: 'O1', status: 'Assigned' }] };
+    const now = Date.parse('2026-12-08T06:00:00Z'), git = (u) => P.gitOf([{ id: 1, pos: [po] }], db, u, now).map((x) => `${x.sin}:${x.hours}:${x.late}`);
+    assert.deepEqual(git({ roles: ['Distribution Planner'] }), ['S1:5:true']);              // received and not-yet-left trucks are not in transit
+    assert.deepEqual(git({ roles: ['Receiver Depot'], plants: ['DP12'] }), ['S1:5:true']);
+    assert.deepEqual(git({ roles: ['Receiver Depot'], plants: ['DP10'] }), []);
+});
