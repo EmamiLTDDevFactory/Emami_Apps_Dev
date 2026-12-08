@@ -235,3 +235,11 @@ test('receiverSteps and gitOf: receiving depot checklist; goods in transit by pl
     assert.deepEqual(git({ roles: ['Receiver Depot'], plants: ['DP12'] }), ['S1:5:true']);
     assert.deepEqual(git({ roles: ['Receiver Depot'], plants: ['DP10'] }), []);
 });
+
+test('senderSteps: the load plan and loading check is optional; PGI becomes the active step without it', () => {
+    const { senderSteps } = require('../tmsSenderFlow');
+    const base = { status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' } };
+    const st = senderSteps(base), by = (k) => st.find((x) => x.key === k);
+    assert.equal(by('loadplan').optional, true); assert.equal(by('loadplan').state, 'todo'); assert.equal(by('pgi').state, 'active');
+    const w = senderSteps({ ...base, loadPlan: {}, loading: { approval: 'Pending' } }); assert.equal(w.find((x) => x.key === 'loadplan').state, 'active');   // run but waiting for the depot head: still holds back
+});

@@ -64,7 +64,7 @@ function build(k, outward) {
     /** SAP key of a trip vehicle in ZTMS_TRIP_* (and in ZINSTA_* after cutover): never the same shape as an Instavans SIN (AVQ.../BLU...). */
     const sapSinOf = (s) => `TT-${s.sin}`;
     /** Postings go in sequence (truck, OBD, shipment, load check, PGI, invoice, e-way bill, dispatch notice): a step is refused until every step before it is done. */
-    const inSeq = (s, key, nowMs) => { const st = senderSteps(s, nowMs), i = st.findIndex((x) => x.key === key), bad = st.slice(0, i).find((x) => x.state !== 'done'); if (bad) fail(`Do the earlier step first: ${bad.label}.`, 409); };
+    const inSeq = (s, key, nowMs) => { const st = senderSteps(s, nowMs), i = st.findIndex((x) => x.key === key), bad = st.slice(0, i).find((x) => x.state !== 'done' && !x.skippable); if (bad) fail(`Do the earlier step first: ${bad.label}.`, 409); };
     /** Write the trip vehicle and its invoice list to SAP; failures are kept on the trip (retry from the trip panel), never thrown. */
     async function pushVehicle(s, deps, now) {
         const plant = s.invoicePlant || ((s.invoices || [])[0] || {}).plant || ((s.deliveries || []).find((d) => d.plant) || {}).plant || '';

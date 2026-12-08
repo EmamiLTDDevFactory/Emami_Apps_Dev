@@ -57,7 +57,7 @@ export default function SenderChecklist({ s, busy }: { s: Shipment; busy: boolea
               <label className="block"><span className="block text-[11px] font-bold text-inkSoft">Valid till</span><input className="input" type="date" value={hand.valid} onChange={(e) => setHand({ ...hand, valid: e.target.value })} /></label>
               <button className="btn-primary !px-2 !py-1 text-xs" disabled={off || !hand.ewb || !hand.valid} onClick={async () => { setWait(true); try { const r = await t.cmd({ type: 'setManualEway', sin: s.sin, invoiceNo: hand.inv || (s.invoices ?? [])[0]?.no, ewbNo: hand.ewb, ewbValid: hand.valid }); if (r !== undefined) { t.toast('E-way bill saved'); setHand({ inv: '', ewb: '', valid: '' }); } load(); } finally { setWait(false); } }}>Save e-way bill</button>
             </div>}</div>}
-          {can && x.state !== 'done' && x.key === 'pgi' && sap('postPgi', 'Goods issue (PGI)', ok('loadplan'), 'After the shipment and the loading check, before the truck leaves')}
+          {can && x.state !== 'done' && x.key === 'pgi' && sap('postPgi', 'Goods issue (PGI)', ok('shipment'), 'After the shipment, before the truck leaves (the loading check is optional)')}
           {x.key === 'intimate' && x.state === 'active' && t.can('trip.manage') && <button className="btn-primary mt-1 !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void prepare()}>Prepare notice to the transporter</button>}
         </li>)}
       </ol>
