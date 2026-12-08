@@ -1,7 +1,7 @@
 import {
   Landmark, Truck, Activity, Receipt, Home, LayoutGrid, Star,
   HelpCircle, CircleUserRound, ShieldCheck, ClipboardCheck, TrendingUp, Code2, PackageSearch, Wallet, BarChart3,
-  CalendarClock, FileCheck2, HeartPulse, LineChart, ScanSearch, ShieldAlert,
+  CalendarClock, FileCheck2, HeartPulse, LineChart, ScanSearch, ShieldAlert, Eye,
 } from 'lucide-react';
 import type { AppItem, NavItem, CategoryFilter } from '../types';
 
@@ -39,6 +39,13 @@ export const EMBEDDED_APP_URLS: Record<string, string> = {
   'cashflow-forecast': '/apps/cashflow-forecast', // CashFlow Intelligence
   'journal-anomaly-agent': '/apps/journal-anomaly-agent', // Journal Entry & GL Anomaly Agent
   'credit-risk-advisory': '/apps/credit-risk-advisory', // Credit Risk Advisory
+  // Trinetra (see embedded-apps/trinetra) is a Next.js static export, same pattern as PO
+  // Approval above — but unlike that one, it DOES need its own backend (LLM API calls
+  // can't run client-side without exposing the key), so it follows the RC Portal / Non CTC
+  // Expense model instead: a separate embedded-apps/trinetra/backend/ Express service, run as
+  // a PM2 process on 172.17.2.21 behind nginx (/api/trinetra/) — see backend/DEPLOY.md. The
+  // frontend's API base is hardcoded in embedded-apps/trinetra/lib/apiBase.ts.
+  trinetra: '/apps/trinetra', // Trinetra
 };
 
 const RAW_APPS: AppItem[] = [
@@ -58,6 +65,7 @@ const RAW_APPS: AppItem[] = [
   { id: 'cashflow-forecast', name: 'CashFlow Intelligence', desc: 'AI-driven 13-week cash flow forecast, risk dashboard and explainability with SAP OData integration.', cat: 'Finance', icon: LineChart, uses: 0 },
   { id: 'journal-anomaly-agent', name: 'Journal Entry & GL Anomaly Agent', desc: 'AI-driven journal entry and GL anomaly monitoring, case management and audit evidence with SAP OData integration.', cat: 'Finance', icon: ScanSearch, uses: 0 },
   { id: 'credit-risk-advisory', name: 'Credit Risk Advisory', desc: 'Credit risk advisory command center — executive KPIs, worklist, Customer 360, portfolio analytics and governed approval workflow with SAP OData integration.', cat: 'Finance', icon: ShieldAlert, uses: 0 },
+  { id: 'trinetra', name: 'Trinetra', desc: 'External Impact Dashboard — monitors regulatory, competitor, market, and currency signals affecting Emami brands.', cat: 'Cross-Function', icon: Eye, uses: 0 },
 ];
 
 export const APPS: AppItem[] = RAW_APPS.map((app) => ({
