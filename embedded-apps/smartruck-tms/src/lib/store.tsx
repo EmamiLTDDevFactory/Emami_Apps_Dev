@@ -108,7 +108,7 @@ export function TmsProvider({ children }: { children: React.ReactNode }) {
 
   const toast = useCallback((msg: string, kind: 'ok' | 'err' = 'ok') => {
     if (live && kind === 'ok' && inflight.current > 0) { held.current.push(msg); return; }
-    const id = ++tid.current; setToasts((t) => [...t, { id, msg, kind }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+    const id = ++tid.current; setToasts((t) => [...t, { id, msg, kind }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 7000 : 3200);
   }, [live]);
 
   const can = useCallback((perm: string) => (live && liveMe ? liveMe.perms.includes('*') || liveMe.perms.includes(perm) : me.roles.some((r) => r === 'Admin' || ROLE_PERMS[r]?.perms.some((p) => p.key === perm || p.key === '*'))), [me, live, liveMe]);
