@@ -551,6 +551,21 @@ function build(k, outward) {
             return { count: rows.length, source: rows[0].source };
         },
 
+        /** Re-read the carton count, weight and volume of the trip's linked deliveries from SAP (the trip keeps a snapshot taken when they were linked). Keeps the loading check. */
+        async refreshDeliveries(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin);
+            if (isVendor(u)) fail('Deliveries are refreshed by the depot.', 403);
+            const nos = (s.deliveries || []).filter((d) => d.source === 'sap').map((d) => d.no);
+            if (!nos.length) fail('No SAP deliveries are linked to this trip.', 409);
+            const r = await deps.sap.deliveries(nos);
+            if (r.simulated) fail('SAP is not connected.', 503);
+            let n = 0;
+            for (const d of s.deliveries) { const x = r.rows.find((y) => y.no === d.no); if (x) { Object.assign(d, { cartons: x.cartons, weightKg: x.weightKg, volumeM3: x.volumeM3, plant: x.plant || d.plant, shipTo: x.shipTo || d.shipTo }); n++; } }
+            log(s, now, u.name, `Deliveries refreshed from SAP: ${nos.join(', ')}`);
+            return { count: n, cartons: s.deliveries.reduce((a, d) => a + (d.cartons || 0), 0) };
+        },
+
         /** Attach the ECC shipment (found via the deliveries / VTTP) and read its cost. Safe to repeat: it refreshes the cost. */
         async linkShipment(db, c, u, now, deps) {
             ensure(db);

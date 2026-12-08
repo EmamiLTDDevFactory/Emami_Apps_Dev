@@ -60,7 +60,7 @@ export default function ReceiverChecklist({ s, busy }: { s: Shipment; busy: bool
       </ol>
       {rcOpen && needRc && <div className="mt-3 space-y-2 rounded-xl border border-border p-3">
         <div className="text-xs font-extrabold uppercase tracking-wide text-inkSoft">Receipt at the depot · dispatched {dispatched || '—'} cartons</div>
-        {dispatched === 0 && <div className="hint">No cartons are linked to this trip yet. Link the deliveries first (Deliveries card).</div>}
+        {dispatched === 0 && <div className="hint">No cartons on the linked deliveries yet. <button className="font-bold underline" disabled={busy || wait} onClick={async () => { setWait(true); try { const r = await t.cmd({ type: 'refreshDeliveries', sin: s.sin }) as { cartons?: number } | undefined; if (r) { t.toast(`Deliveries refreshed from SAP: ${r.cartons ?? 0} cartons`); if (r.cartons) setRc((x) => ({ ...x, rec: String(r.cartons) })); } load(); } finally { setWait(false); } }}>Refresh from SAP</button></div>}
         {(s.deliveries ?? []).length > 0 && <div className="text-xs text-inkSoft">Delivery: {(s.deliveries ?? []).map((d) => `${d.no} · ${d.cartons || 0} cartons · ${d.weightKg ?? '—'} kg`).join('  |  ')}</div>}
         <div className="grid gap-2 md:grid-cols-6">
           <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Cartons received</span><input className="input w-full" inputMode="decimal" value={rc.rec} onChange={(e) => setRc({ ...rc, rec: e.target.value })} /></label>
