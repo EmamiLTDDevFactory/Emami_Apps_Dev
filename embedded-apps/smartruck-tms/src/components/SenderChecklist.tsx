@@ -48,7 +48,7 @@ export default function SenderChecklist({ s, busy }: { s: Shipment; busy: boolea
           {can && x.state !== 'done' && x.key === 'loadplan' && <div className="mt-1 flex flex-wrap items-center gap-2"><Link className="btn-ghost !px-2 !py-0.5 text-xs" href="/loading-optimizer/">Open Loading Optimizer</Link>
             <input className="input !w-72 !py-0.5 text-xs" placeholder="Reason (needed only if the load is over 100%)" value={reason} onChange={(e) => setReason(e.target.value)} />
             <button className="btn-primary !px-2 !py-0.5 text-xs" disabled={off || !ok('obd')} onClick={async () => { setWait(true); try { const r = await t.cmd({ type: 'loadingCheck', sin: s.sin, reason }); if (r !== undefined) t.toast('Loading checked'); load(); } finally { setWait(false); } }}>Run loading check</button>{!ok('obd') && <span className="hint">Needs the OBD</span>}</div>}
-          {can && x.state !== 'done' && x.key === 'invoice' && sap('createBilling', 'Invoice', ok('obd'), 'Needs the OBD')}
+          {can && x.state !== 'done' && x.key === 'invoice' && sap('createBilling', 'Invoice', ok('pgi'), 'After the goods issue (PGI)')}
           {can && x.state !== 'done' && x.key === 'ewb' && <div className="mt-1 flex flex-wrap items-center gap-2"><button className="btn-ghost !px-2 !py-0.5 text-xs" disabled={off || !(s.invoices?.length)} onClick={async () => { setWait(true); try { const r = await t.cmd({ type: 'refreshTripEway', sin: s.sin }); if (r !== undefined) t.toast('E-way bills refreshed from SAP'); load(); } finally { setWait(false); } }}>Refresh e-way bills</button>{!(s.invoices?.length) && <span className="hint">Put the invoice on the vehicle first (Invoices card below)</span>}
             {!!s.invoices?.length && <div className="mt-1 flex w-full flex-wrap items-end gap-2 text-xs">
               <span className="w-full font-bold text-inkSoft">Not in SAP? Enter it by hand</span>
@@ -57,7 +57,7 @@ export default function SenderChecklist({ s, busy }: { s: Shipment; busy: boolea
               <label className="block"><span className="block text-[11px] font-bold text-inkSoft">Valid till</span><input className="input" type="date" value={hand.valid} onChange={(e) => setHand({ ...hand, valid: e.target.value })} /></label>
               <button className="btn-primary !px-2 !py-1 text-xs" disabled={off || !hand.ewb || !hand.valid} onClick={async () => { setWait(true); try { const r = await t.cmd({ type: 'setManualEway', sin: s.sin, invoiceNo: hand.inv || (s.invoices ?? [])[0]?.no, ewbNo: hand.ewb, ewbValid: hand.valid }); if (r !== undefined) { t.toast('E-way bill saved'); setHand({ inv: '', ewb: '', valid: '' }); } load(); } finally { setWait(false); } }}>Save e-way bill</button>
             </div>}</div>}
-          {can && x.state !== 'done' && x.key === 'pgi' && sap('postPgi', 'Goods issue (PGI)', ok('obd'), 'Needs the OBD, before the truck leaves')}
+          {can && x.state !== 'done' && x.key === 'pgi' && sap('postPgi', 'Goods issue (PGI)', ok('loadplan'), 'After the shipment and the loading check, before the truck leaves')}
           {x.key === 'intimate' && x.state === 'active' && t.can('trip.manage') && <button className="btn-primary mt-1 !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void prepare()}>Prepare notice to the transporter</button>}
         </li>)}
       </ol>

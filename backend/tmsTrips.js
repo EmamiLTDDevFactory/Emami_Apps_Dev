@@ -58,10 +58,13 @@ function syncTripEway(s) {
     if (ends.length) { const min = Math.min(...ends); const iso = new Date(min).toISOString(); if (s.ewayExpiry !== iso) { s.ewayExpiry = iso; delete s.ewayWarned; } }
 }
 
+const { senderSteps } = require('./tmsSenderFlow');
 function build(k, outward) {
     const { fail, need, can, inScope, isVendor, str, num, iso, id, log, notify, sees, shipOf, locOf, km, project, completeOrderIfDone, ingestPing } = k;
     /** SAP key of a trip vehicle in ZTMS_TRIP_* (and in ZINSTA_* after cutover): never the same shape as an Instavans SIN (AVQ.../BLU...). */
     const sapSinOf = (s) => `TT-${s.sin}`;
+    /** Postings go in sequence (truck, OBD, shipment, load check, PGI, invoice, e-way bill, dispatch notice): a step is refused until every step before it is done. */
+    const inSeq = (s, key, nowMs) => { const st = senderSteps(s, nowMs), i = st.findIndex((x) => x.key === key), bad = st.slice(0, i).find((x) => x.state !== 'done'); if (bad) fail(`Do the earlier step first: ${bad.label}.`, 409); };
     /** Write the trip vehicle and its invoice list to SAP; failures are kept on the trip (retry from the trip panel), never thrown. */
     async function pushVehicle(s, deps, now) {
         const plant = s.invoicePlant || ((s.invoices || [])[0] || {}).plant || ((s.deliveries || []).find((d) => d.plant) || {}).plant || '';
@@ -349,6 +352,7 @@ function build(k, outward) {
         async createObd(db, c, u, now, deps) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'create the delivery');
+            inSeq(s, 'obd', now);
             const { po } = await poOf(db, s, deps);
             if (s.status !== 'Assigned') fail('The OBD is created once the transporter has allocated the truck (trip status Assigned), before departure.', 409);
             if (s.obd && !c.test) fail(`OBD ${s.obd.number} already exists for this trip.`, 409);
@@ -381,6 +385,7 @@ function build(k, outward) {
         async createSapShipment(db, c, u, now, deps) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'create the shipment');
+            inSeq(s, 'shipment', now);
             await poOf(db, s, deps);
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
             if (!dels.length) fail('Create the OBD first (or assign the OBD(s) of this truck).', 409);
@@ -401,6 +406,7 @@ function build(k, outward) {
         async postPgi(db, c, u, now, deps) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'post the goods issue');
+            inSeq(s, 'pgi', now);
             await poOf(db, s, deps);
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
             if (!dels.length) fail('Create the OBD first (or assign the OBD(s) of this truck).', 409);
@@ -428,6 +434,7 @@ function build(k, outward) {
         async createBilling(db, c, u, now, deps) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'create the invoice');
+            inSeq(s, 'invoice', now);
             await poOf(db, s, deps);
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
             if (!dels.length) fail('Create the OBD first (or assign the OBD(s) of this truck).', 409);
@@ -448,6 +455,7 @@ function build(k, outward) {
         intimateTransporter(db, c, u, now) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'inform the transporter');
+            inSeq(s, 'intimate', now);
             if (!(s.pgi && s.pgi.complete) && !(s.sapStatus && s.sapStatus.delivery && s.sapStatus.delivery.goodsIssued)) fail('Post the goods issue first.', 409);
             const car = (db.carriers || []).find((x) => x.id === s.carrierId) || {};
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
@@ -624,6 +632,7 @@ function build(k, outward) {
             const s = tripFor(db, u, c.sin);
             if (isVendor(u)) fail('The loading check is done by the depot.', 403);
             if (!s.deliveries || !s.deliveries.length) fail('Link the deliveries first.', 409);
+            inSeq(s, 'shipment', now);   // the load check needs the truck and the OBD; the shipment may follow it
             if (!['Assigned', 'Towards Pickup', 'At Pickup'].includes(s.status)) fail('The loading check applies before departure, once a vehicle is assigned.', 409);
             const vt = db.vehicleTypes.find((v) => v.code === s.vehicleType) || fail(`Vehicle type ${s.vehicleType} has no capacity set; add it under Settings.`, 409);
             const w = s.deliveries.reduce((a, d) => a + d.weightKg, 0), v = s.deliveries.reduce((a, d) => a + d.volumeM3, 0);
@@ -759,6 +768,7 @@ function build(k, outward) {
             if (!(s.billing && s.billing.number)) fail('Create the invoice first: the goods receipt follows the invoice.', 409);
             if (!s.receipt) fail('Record the receipt (damage and shortage check) first.', 409);
             if (['Pending', 'Rejected'].includes(s.receipt.chargesApproval)) fail('The charges are not approved yet.', 409);
+            if (!s.costClosed) fail('Close the shipment costing first: the goods receipt follows it.', 409);
             if (s.migo && !c.test) fail(`Goods receipt ${s.migo.materialDocument}/${s.migo.year} is already posted for this trip.`, 409);
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
             if (!dels.length) fail('This trip has no OBD to receive against.', 409);

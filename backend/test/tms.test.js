@@ -574,7 +574,8 @@ test('trip: full flow indent -> POD -> invoice inside tolerance, with mail reque
     const dg = { ...d, sap: { ...d.sap, async poStep(x) { calls.push(x); return x.step === 'MIGOPREP' ? { ok: true, result: { plant: 'DP12', lines: [{ delivery: '80001234', item: '10', matnr: '400001790', desc: 'X', pgiQty: 48, uom: 'EA', plant: 'DP12', stgeLoc: 'FG01' }], storageLocations: [{ code: 'FG01', name: 'Finished goods' }] } } : { ok: true, message: 'ok', result: { materialDocument: '5000123', year: '2026' } }; } } };
     const gr = { type: 'postGoodsReceipt', sin, items: [{ delivery: '80001234', item: '10', qtyEntry: 48, qtyNote: 50, stgeLoc: 'fg01' }] };
     await rejects(run(w, w.u.depot, gr, dg, NOW + 33 * H), 409, /invoice first/);
-    sh.billing = { number: '90046199' };
+    sh.billing = { number: '90046199' }; const cc = sh.costClosed; sh.costClosed = undefined;
+    await rejects(run(w, w.u.depot, gr, dg, NOW + 33 * H), 409, /costing first/); sh.costClosed = cc || { by: 'x', at: iso(NOW) };
     await rejects(run(w, w.u.depot, { ...gr, items: [{ ...gr.items[0], delivery: '1' }] }, dg, NOW + 33 * H), 400, /not an OBD/);
     const prep = await run(w, w.u.depot, { type: 'migoPrep', sin }, dg, NOW + 33 * H);
     assert.equal(prep.result.lines[0].pgiQty, 48); assert.equal(prep.result.storageLocations[0].code, 'FG01');
@@ -951,4 +952,15 @@ test('SAP freight conditions (A964 + transporter + route text): mapping, filter 
         await sap.freightConditions({}, { email: 'a@x.com' });
         assert.match(calls[1], /FreightCondSet\?\$top=500/);                               // a bare call is bounded
     } finally { global.fetch = real; delete process.env.TMS_SAP_ODATA_BASE; delete process.env.TMS_SAP_CLIENT; }
+});
+
+test('trip: postings go in sequence (truck, OBD, shipment, load check, PGI, invoice, e-way bill, notice)', async () => {
+    const w = outwardWorld(), d = depsOf(w);
+    const sin = await assigned(w, d);
+    await rejects(run(w, w.u.depot, { type: 'createSapShipment', sin }, d), 409, /earlier step first: Outbound delivery/);
+    await rejects(run(w, w.u.depot, { type: 'postPgi', sin }, d), 409, /earlier step first: Outbound delivery/);
+    await rejects(run(w, w.u.depot, { type: 'createBilling', sin }, d), 409, /earlier step first: Outbound delivery/);
+    await rejects(run(w, w.u.depot, { type: 'intimateTransporter', sin }, d), 409, /earlier step first/);
+    const s = ship(w, sin); s.obd = { number: '80001234' }; s.sapShipment = { number: '600013' }; s.loadPlan = { utilizationPct: 80 }; s.loading = { approval: 'NotNeeded', effectivePct: 80 };
+    await rejects(run(w, w.u.depot, { type: 'createBilling', sin }, d), 409, /earlier step first: Goods issue/);
 });
