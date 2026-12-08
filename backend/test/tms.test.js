@@ -620,13 +620,9 @@ test('trip: loading check - under-load needs reason and approval, over-load only
     const sin = await assigned(w, d);
     await rejects(run(w, w.u.depot, { type: 'loadingCheck', sin }, d), 409, /deliveries/);
     await run(w, w.u.depot, { type: 'linkDeliveries', sin, deliveries: ['80001234'] }, d);        // 6000 kg = 40 %
-    await rejects(run(w, w.u.depot, { type: 'loadingCheck', sin }, d), 400, /minimum/);
-    await run(w, w.u.depot, { type: 'loadingCheck', sin, reason: 'Urgent customer order' }, d);
-    assert.equal(ship(w, sin).loading.approval, 'Pending');
-    await rejects(run(w, w.u.v1, { type: 'vendorDepart', sin, lrNo: 'LR1' }, d), 409, /pending/);
+    await run(w, w.u.depot, { type: 'loadingCheck', sin }, d);                        // under the minimum: recorded, no reason or approval needed
+    assert.equal(ship(w, sin).loading.approval, 'NotNeeded'); assert.equal(ship(w, sin).loading.belowMin, true);
     w.u.head = { id: 'U30', name: 'Head', email: 'h@x.com', designation: '', roles: ['Depot Head'], units: ['UN13'], lastSignin: '' };
-    await rejects(run(w, w.u.depot, { type: 'approveLoading', sin, approve: true }, d), 403);
-    await run(w, w.u.head, { type: 'approveLoading', sin, approve: true }, d);
     await run(w, w.u.v1, { type: 'vendorDepart', sin, lrNo: 'LR1' }, d);
     // over 100 %
     const w2 = outwardWorld(), d2 = depsOf(w2, { sap: { ...depsOf(w2).sap, async deliveries(nos) { return { simulated: false, rows: nos.map((n) => ({ no: n, plant: 'UN13', shipTo: 'S', cartons: 400, weightKg: 17000, volumeM3: 10 })) }; } } });
@@ -646,7 +642,6 @@ test('trip: LR is unique per vendor; deliveries cannot be on two live trips; SAP
     await run(w, w.u.depot, { type: 'linkDeliveries', sin: b, deliveries: ['80009999'] }, d);
     await run(w, w.u.depot, { type: 'loadingCheck', sin: b, reason: 'Short load for urgent order' }, d);
     w.u.head = { id: 'U30', name: 'Head', email: 'h@x.com', designation: '', roles: ['Depot Head'], units: ['UN13'], lastSignin: '' };
-    await run(w, w.u.head, { type: 'approveLoading', sin: b, approve: true }, d);
     await rejects(run(w, w.u.v1, { type: 'vendorDepart', sin: b, lrNo: 'lr-7' }, d), 409, /already used/);
     await rejects(run(w, w.u.depot, { type: 'linkDeliveries', sin: b, deliveries: ['999999'] }, d), 404);
     const sim = depsOf(w, { sap: { async deliveries() { return { simulated: true, rows: [] }; } } });

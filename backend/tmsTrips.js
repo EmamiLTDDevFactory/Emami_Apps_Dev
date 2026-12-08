@@ -593,12 +593,10 @@ function build(k, outward) {
                 if (!can(u, 'indent.override')) fail(`The load is ${eff.toFixed(0)}% of the vehicle; over 100% can only be released by HO.`, 403);
                 if (reason.length < 5) fail('Give the reason for sending an overloaded vehicle.');
                 approval = 'Approved'; approvedBy = u.name;
-            } else if (eff < min) {
-                if (reason.length < 5) fail(`The load is ${eff.toFixed(0)}%, below the ${min}% minimum. Give the reason to proceed.`);
-                approval = 'Pending';
             }
-            s.loading = { weightKg: w, volumeM3: v, weightPct: Math.round(wPct * 10) / 10, volumePct: Math.round(vPct * 10) / 10, effectivePct: Math.round(eff * 10) / 10, minPct: min, reason, approval, approvedBy, at: iso(now), by: u.name };
-            log(s, now, u.name, `Loading check ${s.loading.effectivePct}% (${approval === 'NotNeeded' ? 'ok' : approval})`);
+            // under the minimum is recorded (belowMin) but needs neither a reason nor approval: the depot may send a short load
+            s.loading = { weightKg: w, volumeM3: v, weightPct: Math.round(wPct * 10) / 10, volumePct: Math.round(vPct * 10) / 10, effectivePct: Math.round(eff * 10) / 10, minPct: min, belowMin: eff < min, reason, approval, approvedBy, at: iso(now), by: u.name };
+            log(s, now, u.name, `Loading check ${s.loading.effectivePct}% (${eff < min ? 'below the minimum, allowed' : approval === 'NotNeeded' ? 'ok' : approval})`);
             if (approval === 'Pending') notify(db, now, 'warn', `${s.sin}: loaded at ${s.loading.effectivePct}% - depot head approval needed`);
             return { loading: s.loading };
         },
