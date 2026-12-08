@@ -962,7 +962,11 @@ test('trip: postings go in sequence (truck, OBD, shipment, load check, PGI, invo
     await rejects(run(w, w.u.depot, { type: 'createBilling', sin }, d), 409, /earlier step first: Outbound delivery/);
     await rejects(run(w, w.u.depot, { type: 'intimateTransporter', sin }, d), 409, /earlier step first/);
     const s = ship(w, sin); s.obd = { number: '80001234' }; s.sapShipment = { number: '600013' }; s.loadPlan = { utilizationPct: 80 }; s.loading = { approval: 'NotNeeded', effectivePct: 80 };
+    await rejects(run(w, w.u.depot, { type: 'postPgi', sin }, d), 409, /earlier step first: Shipment costing/);
+    s.shipCost = { pre: { at: 'x' } };
     await rejects(run(w, w.u.depot, { type: 'createBilling', sin }, d), 409, /earlier step first: Goods issue/);
+    s.pgi = { complete: true };
+    await rejects(run(w, w.u.depot, { type: 'createBilling', sin }, d), 409, /earlier step first: Loading end/);
 });
 
 test('trip: every log line carries the e-mail of the user and goes to the SAP action log rows', async () => {
@@ -989,4 +993,25 @@ test('trip: move the trip back a stage before departure (reason; vehicle freed o
     await run(w, w.u.depot, { type: 'moveBack', sin, reason: 'Truck changed' }, d);
     assert.equal(s.status, 'Accepted'); assert.equal(s.vehicleNo, '—');
     await rejects(run(w, w.u.depot, { type: 'moveBack', sin, reason: 'Again' }, d), 409, /only from Assigned/);
+});
+
+test('trip: shipment costing (pricing procedure input) and shipment status, cost number kept; reset in reverse order', async () => {
+    const w = outwardWorld(), d = depsOf(w), calls = [];
+    const dc = { ...d, sap: { ...d.sap, async poStep(x) { calls.push(x); return { ok: true, message: 'done', result: x.step === 'SHIPCOST' && !x.params.phase.startsWith('undo') ? { pricing: 'ZEM001', cost: x.params.phase === 'post' ? { no: '8141', net: 6500 } : undefined } : {} }; } } };
+    const sin = await assigned(w, d), s = ship(w, sin);
+    await rejects(run(w, w.u.depot, { type: 'shipmentCosting', sin, pricingProcedure: 'ZEM001' }, dc), 409, /earlier step first/);
+    s.obd = { number: '80001234' }; s.sapShipment = { number: '10000126' };
+    await rejects(run(w, w.u.depot, { type: 'shipmentCosting', sin }, dc), 400, /pricing procedure/);
+    await run(w, w.u.depot, { type: 'shipmentCosting', sin, pricingProcedure: 'zem001', test: true }, dc); assert.equal(s.shipCost, undefined);
+    await run(w, w.u.depot, { type: 'shipmentCosting', sin, pricingProcedure: 'zem001' }, dc);
+    assert.equal(calls.filter((x) => !x.test)[0].params.pricing, 'ZEM001'); assert.ok(s.shipCost.pre);
+    await rejects(run(w, w.u.depot, { type: 'shipmentCosting', sin, pricingProcedure: 'ZEM001' }, dc), 409, /already done/);
+    await rejects(run(w, w.u.depot, { type: 'shipmentCosting', sin, phase: 'post' }, dc), 409, /earlier step first/);   // needs the goods issue
+    s.loadPlan = {}; s.loading = { approval: 'NotNeeded' }; s.pgi = { complete: true };
+    await run(w, w.u.depot, { type: 'shipmentCosting', sin, phase: 'post' }, dc);
+    assert.equal(s.shipCost.cost.no, '8141'); assert.ok(s.shipCost.post);
+    await rejects(run(w, w.u.depot, { type: 'reversePgi', sin, reason: 'Wrong qty' }, dc), 409, /Reset loading end/);
+    await rejects(run(w, w.u.depot, { type: 'reverseShipmentStatus', sin, phase: 'pre', reason: 'Wrong procedure' }, dc), 409, /Reset loading end/);
+    await run(w, w.u.depot, { type: 'reverseShipmentStatus', sin, phase: 'post', reason: 'Wrong qty' }, dc); assert.equal(s.shipCost.post, undefined);
+    await rejects(run(w, w.u.depot, { type: 'reverseShipment', sin, reason: 'Wrong truck' }, dc), 409, /goods issue is posted|Reset the shipment costing/);
 });

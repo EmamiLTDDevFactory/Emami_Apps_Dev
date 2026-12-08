@@ -4,13 +4,13 @@ import { useTms } from '../lib/store';
 import { askConfirm } from '../lib/dialog';
 
 /* Reverse / cancel a posting in SAP from the step that made it: a reason is required, "Check in SAP" tests it and keeps nothing, "Reverse in SAP" posts the reversal. */
-export default function ReverseButton({ sin, type, label, warn, onDone, disabled }: { sin: string; type: string; label: string; warn: string; onDone: () => void; disabled?: boolean }) {
+export default function ReverseButton({ sin, type, label, warn, onDone, disabled, extra }: { sin: string; type: string; label: string; warn: string; onDone: () => void; disabled?: boolean; extra?: Record<string, unknown> }) {
   const t = useTms();
   const [open, setOpen] = useState(false), [reason, setReason] = useState(''), [wait, setWait] = useState(false);
   const run = async (test: boolean) => {
     if (!test && !(await askConfirm(`${warn} This posts a real reversal in SAP.`, { title: label, okLabel: 'Reverse in SAP', danger: true }))) return;
     setWait(true);
-    try { const r = await t.cmd<{ message?: string }>({ type, sin, reason, test }); if (r) { t.toast(r.message || (test ? 'Check passed' : 'Reversed')); if (!test) { setOpen(false); setReason(''); onDone(); } } } finally { setWait(false); }
+    try { const r = await t.cmd<{ message?: string }>({ type, sin, reason, test, ...(extra ?? {}) }); if (r) { t.toast(r.message || (test ? 'Check passed' : 'Reversed')); if (!test) { setOpen(false); setReason(''); onDone(); } } } finally { setWait(false); }
   };
   if (!open) return <button className="btn-ghost mt-1 !px-2 !py-0.5 text-xs" disabled={disabled} onClick={() => setOpen(true)}>{label}</button>;
   return (

@@ -820,6 +820,7 @@ function build(k, outward) {
             const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
             if (s.migo) fail('The goods receipt is posted: reverse it first.', 409);
             if (s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
+            if (s.shipCost && s.shipCost.post) fail('Reset loading end, completion and shipment start first.', 409);
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
             if (!dels.length) fail('This trip has no OBD.', 409);
             const msgs = [];
@@ -869,6 +870,43 @@ function build(k, outward) {
             return { message: r.message };
         },
 
+        /** Shipment costing and shipment status in SAP (VT02N). phase pre: the pricing procedure (input), planning, check-in, loading start - needs the shipment. phase post: loading end, shipment completion, shipment start - needs the goods issue.
+            SAP makes the shipment cost document; its number is kept on the trip. test = SAP checks and rolls back. */
+        async shipmentCosting(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'cost the shipment');
+            const phase = c.phase === 'post' ? 'post' : 'pre';
+            inSeq(s, phase === 'pre' ? 'costing' : 'shipstart', now);
+            const no = s.sapShipment && s.sapShipment.number; if (!no) fail('There is no shipment made from Trip Trail.', 409);
+            const pricing = str(c.pricingProcedure, 6).toUpperCase();
+            if (phase === 'pre' && !/^[A-Z0-9]{1,6}$/.test(pricing)) fail('Give the pricing procedure (up to 6 letters or digits).');
+            if (!c.test && s.shipCost && s.shipCost[phase]) fail('This step is already done.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'SHIPCOST', ref: `${s.sin}-SC`.slice(0, 30), params: { shipment: no, pricing, phase }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            const res = r.result || {};
+            s.shipCost = { ...(s.shipCost || {}), pricing: res.pricing || pricing || (s.shipCost && s.shipCost.pricing) || '', [phase]: { at: iso(now), by: u.name }, ...(res.cost ? { cost: res.cost } : {}) };
+            log(s, now, u.name, `Shipment ${no} ${phase === 'pre' ? `costing set with pricing procedure ${s.shipCost.pricing}; planned, checked in, loading started` : 'loading end, completion and shipment start set'}${res.cost ? `; shipment cost ${res.cost.no}` : ''}`);
+            return { message: r.message, cost: res.cost || null };
+        },
+
+        /** Reset the shipment status in SAP, in reverse order: phase post (shipment start, completion, loading end) before the goods issue is reversed, phase pre (loading start, check-in, planning) before the shipment is taken off. */
+        async reverseShipmentStatus(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'reset the shipment status');
+            const phase = c.phase === 'post' ? 'post' : 'pre';
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            if (!(s.shipCost && s.shipCost[phase])) fail('That status was not set from Trip Trail.', 409);
+            if (phase === 'post' && s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
+            if (phase === 'pre' && s.shipCost.post) fail('Reset loading end, completion and shipment start first.', 409);
+            if (phase === 'pre' && s.pgi && s.pgi.complete) fail('The goods issue is posted: reverse it first.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'SHIPCOST', ref: `${s.sin}-SU`.slice(0, 30), params: { shipment: s.sapShipment && s.sapShipment.number, phase: phase === 'post' ? 'undopost' : 'undopre' }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            (s.reversals = s.reversals || []).push({ what: phase === 'post' ? 'Shipment status (loading end to start)' : 'Shipment status (planning to loading start)', ref: s.sapShipment && s.sapShipment.number, reason, at: iso(now), by: u.name });
+            delete s.shipCost[phase]; if (!s.shipCost.pre && !s.shipCost.post) delete s.shipCost;
+            log(s, now, u.name, `Shipment status reset (${phase === 'post' ? 'loading end to shipment start' : 'planning to loading start'}): ${reason}`);
+            return { message: r.message };
+        },
+
         /** Take the deliveries off the SAP shipment of this trip (VT02N). The empty shipment stays in SAP. Goods issue and invoice must be reversed first. test = SAP checks and rolls back. */
         async reverseShipment(db, c, u, now, deps) {
             ensure(db);
@@ -877,6 +915,7 @@ function build(k, outward) {
             const no = s.sapShipment && s.sapShipment.number; if (!no) fail('There is no shipment made from Trip Trail to reverse.', 409);
             if (s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
             if (s.pgi && s.pgi.complete) fail('The goods issue is posted: reverse it first.', 409);
+            if (s.shipCost && s.shipCost.pre) fail('Reset the shipment costing status first (planning to loading start).', 409);
             let r; try { r = await deps.sap.poStep({ step: 'REVSHIP', ref: `${s.sin}-RSH`.slice(0, 30), params: { shipment: no }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
             if (c.test) return { test: true, message: r.message };
             (s.reversals = s.reversals || []).push({ what: 'Shipment', ref: no, reason, at: iso(now), by: u.name });
