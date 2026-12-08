@@ -76,7 +76,7 @@ async function planningDatasetFetch(): Promise<unknown> {
 export interface MirrorStatus { sapConnected: boolean; tables: Record<string, number>; acknowledged: { tbl: string; state: string; n: number; last_sent: string | null }[]; failed: { tbl: string; ekey: string; error: string; attempts: number; next_try: string }[]; last: { sent: number; failed: number; pending: number; total: number; error: string; at: string } | null }
 export interface PoAction { sin: string; vehicleNo: string; type: string; label: string; done: boolean; can: boolean; why: string }
 export interface PoStep { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string; owner?: 'planner' | 'sender' | 'receiver' | 'transporter' | 'approver'; actions?: PoAction[] }
-export interface MyTask { planId: number; planName: string; planDate: string; poKey: string; poNumber: string; from: string; to: string; plant: string; step: string; label: string; detail: string; owner: string; ownerLabel: string }
+export interface MyTask { planId: number; planName: string; planDate: string; poKey: string; poNumber: string; from: string; to: string; plant: string; step: string; label: string; detail: string; owner: string; ownerLabel: string; trips?: { sin: string; vehicleNo: string; done: number; total: number; next: string }[] }
 export interface PoMail { role: string; plant?: string; to?: string; sent: boolean; simulated?: boolean; error?: string; subject?: string; at?: string }
 export interface PlanPo { n: number; key: string; ref: string; from: string; to: string; kind: string; docType?: string; mail?: PoMail[]; items: { matnr: string; desc: string; qty: number; cases: number }[]; status: 'Pending' | 'Created' | 'Failed'; poNumber?: string; existing?: boolean; message?: string; check?: { ok: boolean; message: string; docType?: string; at: string }; createdAt?: string; createdBy?: string }
 export interface DispatchMail { plant: string; to?: string; pos: number; pieces: number; subject: string; text: string; sent: boolean; simulated?: boolean; error?: string; at?: string }
@@ -95,6 +95,7 @@ export const liveApi = {
   planDashboard: (date?: string) => send<Dashboard>(`/planning/plans/dashboard${date ? `?date=${date}` : ''}`),
   planDashboardRefresh: (date?: string) => send<{ refreshed: number; failed: number }>('/planning/plans/dashboard/refresh', { method: 'POST', body: { date } }),
   planTasks: () => send<{ tasks: MyTask[]; total: number; byStep: Record<string, number>; roles: string[]; plants: string[] }>('/planning/plans/tasks'),
+  tripSteps: (sin: string) => send<{ sin: string; steps: { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }[] }>(`/planning/plans/trip/${encodeURIComponent(sin)}/steps`),
   planTracker: (id: number) => send<{ id: number; pos: { key: string; from: string; to: string; poNumber: string; docType: string; steps: PoStep[] }[] }>(`/planning/plans/${id}/tracker`),
   planRelease: (id: number) => send<PlanDetail>(`/planning/plans/${id}/release`, { method: 'POST', body: {} }),
   planList: () => send<{ plans: PlanSummary[] }>('/planning/plans'),

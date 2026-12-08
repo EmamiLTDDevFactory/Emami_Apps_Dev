@@ -34,7 +34,7 @@ export default function Page() {
       <Card pad={false}>
         <TableWrap max="70vh"><thead><tr><Th>Plan</Th><Th>Date</Th><Th>PO</Th><Th>From</Th><Th>To</Th><Th>Waiting step</Th><Th>Status</Th><Th>Owner</Th><Th /></tr></thead><tbody>
           {shown.map((r) => <tr key={`${r.planId}-${r.poKey}`}>
-            <Td><b>#{r.planId}</b>{r.planName ? ` · ${r.planName}` : ''}</Td><Td>{r.planDate}</Td><Td>{r.poNumber || '—'}</Td><Td><b>{r.from}</b></Td><Td><b>{r.to}</b></Td><Td><b>{r.label}</b></Td><Td className="text-inkSoft">{r.detail}</Td>
+            <Td><b>#{r.planId}</b>{r.planName ? ` · ${r.planName}` : ''}</Td><Td>{r.planDate}</Td><Td>{r.poNumber || '—'}</Td><Td><b>{r.from}</b></Td><Td><b>{r.to}</b></Td><Td><b>{r.label}</b></Td><Td className="text-inkSoft">{r.detail}{r.trips && r.trips.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{r.trips.map((x) => <span key={x.sin} className="rounded-full bg-appBg px-2 py-0.5 text-[11px] font-bold text-ink" title={`${x.done} of ${x.total} sender steps done`}>{x.vehicleNo || x.sin} · {x.done}/{x.total} · next: {x.next}</span>)}</div>}</Td>
             <Td><Pill tone={TONE[r.owner] ?? 'gray'}>{r.ownerLabel}</Pill></Td>
             <Td>{WHERE[r.step] && <Link className="btn-ghost !px-2 !py-0.5 !text-xs" href={WHERE[r.step].href}>Open {WHERE[r.step].text}</Link>}</Td></tr>)}
         </tbody></TableWrap>

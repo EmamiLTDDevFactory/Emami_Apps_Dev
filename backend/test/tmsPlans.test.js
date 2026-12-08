@@ -207,3 +207,14 @@ test('tasksOf: the waiting step goes to its owner role; depot roles see only the
     assert.equal(P.tasksOf(noMail, {}, { roles: ['Distribution Planner'] })[0].step, 'mail');             // the planner owns the mail step
     assert.equal(P.tasksOf(noMail, {}, { roles: ['Sender Depot'], plants: ['DP44'] }).length, 0);
 });
+
+test('senderSteps: the depot checklist of one truck, in working order; the first open step is active', () => {
+    const { senderSteps } = require('../tmsSenderFlow');
+    const keys = (s) => senderSteps(s, Date.parse('2026-12-08T10:00:00+05:30')).map((x) => `${x.key}:${x.state[0]}`).join(' ');
+    assert.equal(keys({ status: 'Requested' }), 'truck:a obd:t shipment:t loadplan:t invoice:t ewb:t pgi:t intimate:t');
+    assert.equal(keys({ status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, loadPlan: { utilizationPct: 80 }, loading: { approval: 'NotNeeded', effectivePct: 90 } }), 'truck:d obd:d shipment:d loadplan:d invoice:a ewb:t pgi:t intimate:t');
+    assert.match(keys({ status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, loadPlan: {}, loading: { approval: 'Pending' } }), /loadplan:a/);   // a load waiting for the depot head is not done
+    const full = { status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, loadPlan: {}, loading: { approval: 'NotNeeded' }, billing: { number: '9' }, invoices: [{ ewbNo: '1', ewbStatus: 'A', ewbValid: '2026-12-09' }], pgi: { complete: true } };
+    assert.equal(keys(full), 'truck:d obd:d shipment:d loadplan:d invoice:d ewb:d pgi:d intimate:a');
+    assert.equal(keys({ ...full, transporterNotice: { sent: false } }).endsWith('intimate:d'), true);
+});

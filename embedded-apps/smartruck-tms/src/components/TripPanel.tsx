@@ -9,6 +9,7 @@ import { Card, KV, Pill, StatusPill, fmtDT, inr } from './ui';
 import type { Shipment, TripInvoice } from '../lib/types';
 
 import Combobox from './Combobox';
+import SenderChecklist from './SenderChecklist';
 import { askText, askConfirm } from '../lib/dialog';
 /** One trip's outward-tracking work, shown to the roles that may do each part (the server enforces it again on every command). */
 export default function TripPanel({ s }: { s: Shipment }) {
@@ -61,6 +62,8 @@ export default function TripPanel({ s }: { s: Shipment }) {
         <KV k="Vehicle documents" v={s.ulipCheck ? <Pill tone={s.ulipCheck.simulated ? 'amber' : 'green'}>{s.ulipCheck.simulated ? 'ULIP simulated' : 'ULIP verified'}</Pill> : '—'} />
         <KV k="Driver consent" v={s.driverConsent ? `${s.driverConsent.version} · ${fmtDT(s.driverConsent.at)}` : '—'} />
       </div>
+
+      {staff && !closed && <SenderChecklist s={s} busy={busy} />}
 
       {preDepart && (vendor || staff) && (
         <Card title={s.status === 'Assigned' ? 'Replace vehicle / driver' : 'Assign vehicle and driver'}>

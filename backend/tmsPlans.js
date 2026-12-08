@@ -48,7 +48,7 @@ function buildPos(lines, planId) {
     }));
 }
 
-const ewbOk = (i, nowMs) => !!i.ewbNo && !['C', 'X', 'R'].includes(String(i.ewbStatus || '').toUpperCase()) && !(i.ewbValid && Date.parse(`${i.ewbValid}T${String(i.ewbValidTime || '235959').replace(/(\d\d)(\d\d)(\d\d)/, '$1:$2:$3')}+05:30`) < nowMs);
+const { ewbOk, senderSteps } = require('./tmsSenderFlow');
 
 /** Who does each step of the PO chain (the role-wise flow): planner = HO dispatch planner, sender / receiver = the supplying / receiving depot, transporter = the carrier. */
 const STEP_OWNER = { po: 'planner', mail: 'planner', indent: 'sender', truck: 'transporter', obd: 'sender', shipment: 'sender', invoice: 'sender', transit: 'transporter', delivered: 'receiver', tinv: 'transporter', cost: 'receiver', migo: 'receiver' };
@@ -56,6 +56,13 @@ const OWNER_LABEL = { planner: 'HO Dispatch Planner', sender: 'Sender depot', re
 /** Roles that may act for an owner. Depot User / Depot Head are the older depot roles and keep working for both depot sides. */
 const OWNER_ROLES = { planner: ['Distribution Planner', 'HO Logistics'], sender: ['Sender Depot', 'Depot User', 'Depot Head', 'HO Logistics'], receiver: ['Receiver Depot', 'Depot User', 'Depot Head', 'HO Logistics'], transporter: ['Carrier Vendor'], approver: ['HO Invoice Approver', 'HO Logistics'] };
 const PLANT_SCOPED = new Set(['Sender Depot', 'Receiver Depot']);
+
+/** The trips (shipments) of a PO, through its indent items. */
+function tripsOf(po, planId, db) {
+    const inds = (db.indents || []).filter((i) => i.poRef && i.poRef.planId === planId && i.poRef.poKey === po.key && i.status !== 'Cancelled');
+    const orders = new Set(inds.flatMap((i) => (i.items || []).filter((it) => it.status !== 'Cancelled' && !it.replacedBy).map((it) => it.orderId)).filter(Boolean));
+    return (db.shipments || []).filter((s) => orders.has(s.orderId) && s.status !== 'Cancelled');
+}
 
 /** The open work of a user: for every created PO the one step that is waiting (the first not done), if this user's role owns it and (depot roles) the plant is theirs. Pure. */
 function tasksOf(plans, db, user, nowMs = Date.now()) {
@@ -72,7 +79,8 @@ function tasksOf(plans, db, user, nowMs = Date.now()) {
             const scoped = !open;
             if (scoped && plant && !plants.has(plant)) continue;
         }
-        out.push({ planId: plan.id, planName: plan.name || '', planDate: plan.planDate, poKey: po.key, poNumber: po.poNumber || '', from: po.from, to: po.to, plant, step: step.key, label: step.label, detail: step.detail, owner, ownerLabel: OWNER_LABEL[owner], savedAt: plan.savedAt });
+        const trips = owner === 'sender' ? tripsOf(po, plan.id, db).map((s) => { const st = senderSteps(s, nowMs), a = st.find((x) => x.state === 'active'); return { sin: s.sin, vehicleNo: s.vehicleNo || '', done: st.filter((x) => x.state === 'done').length, total: st.length, next: a ? a.label : 'Complete' }; }) : [];
+        out.push({ trips, planId: plan.id, planName: plan.name || '', planDate: plan.planDate, poKey: po.key, poNumber: po.poNumber || '', from: po.from, to: po.to, plant, step: step.key, label: step.label, detail: step.detail, owner, ownerLabel: OWNER_LABEL[owner], savedAt: plan.savedAt });
     }
     return out.sort((a, b) => String(b.planDate).localeCompare(String(a.planDate)) || a.plant.localeCompare(b.plant) || a.poKey.localeCompare(b.poKey));
 }
@@ -271,6 +279,13 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
             const by = {}; for (const t of tasks) by[t.step] = (by[t.step] || 0) + 1;
             return { tasks, total: tasks.length, byStep: by, roles: u.roles, plants: (mine && mine.plants) || u.plants || [] };
         },
+        /** Sender depot checklist of one trip (tasks.view or trip.manage). */
+        async tripSteps(caller, sin) {
+            const u = await getUser(caller); if (!u.roles.includes('Admin') && !(u.perms && (u.perms.has('tasks.view') || u.perms.has('trip.manage')))) throw new PlanError('Your role does not have permission to do this.', 403);
+            const db = readDb ? await readDb() : {}; const s = (db.shipments || []).find((x) => x.sin === String(sin));
+            if (!s) throw new PlanError('Trip not found.', 404);
+            return { sin: s.sin, steps: senderSteps(s, now().getTime()) };
+        },
         async remove(caller, id) {
             await user(caller, 'plan.save'); const r = await load(id);
             if (r.pos.some((p) => p.status === 'Created')) throw new PlanError('POs were already created in SAP from this plan, so it cannot be deleted.', 409);
@@ -315,6 +330,7 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
     router.post('/', handle((req) => api.save(req.caller, req.body || {})));
     router.get('/:id', handle((req) => api.get(req.caller, req.params.id)));
     router.post('/:id/release', handle((req) => api.release(req.caller, req.params.id)));
+    router.get('/trip/:sin/steps', handle((req) => api.tripSteps(req.caller, req.params.sin)));
     router.get('/tasks', handle((req) => api.tasks(req.caller)));
     router.get('/:id/tracker', handle((req) => api.tracker(req.caller, req.params.id)));
     router.delete('/:id', handle((req) => api.remove(req.caller, req.params.id)));
@@ -339,4 +355,4 @@ function watchItems(dash) {
     return { risk, items: out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'late' ? -1 : 1) || a.plant.localeCompare(b.plant)) };
 }
 
-module.exports = { create, cleanLines, buildPos, trackerOf, tasksOf, STEP_OWNER, dashboardOf, watchItems, cutoffMinutes, istParts, PlanError };
+module.exports = { create, cleanLines, buildPos, trackerOf, tasksOf, tripsOf, STEP_OWNER, dashboardOf, watchItems, cutoffMinutes, istParts, PlanError };

@@ -408,6 +408,20 @@ function build(k, outward) {
             return { billing: made.map((m) => m.no).join(', '), message: msgs.join(' | ') };
         },
 
+        /** Prepare the dispatch notice to the transporter (after the goods issue). Only recorded on the trip: it is sent when mail is switched on, never by this command. */
+        intimateTransporter(db, c, u, now) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'inform the transporter');
+            if (!(s.pgi && s.pgi.complete) && !(s.sapStatus && s.sapStatus.delivery && s.sapStatus.delivery.goodsIssued)) fail('Post the goods issue first.', 409);
+            const car = (db.carriers || []).find((x) => x.id === s.carrierId) || {};
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            const invoices = (s.invoices || []).map((i) => i.no || i.invoiceNo).filter(Boolean);
+            s.transporterNotice = { to: car.email || '', carrier: car.name || '', subject: `Dispatch ${s.sin}: vehicle ${s.vehicleNo || ''} loaded`, sent: false, simulated: true, preparedAt: iso(now), by: u.name,
+                text: [`Vehicle ${s.vehicleNo || '-'} (trip ${s.sin}) is loaded and the goods issue is posted.`, dels.length ? `Delivery: ${dels.join(', ')}` : '', s.billing && s.billing.number ? `Billing: ${s.billing.number}` : '', invoices.length ? `Invoice(s): ${invoices.join(', ')}` : '', 'Please report the departure and keep the e-way bill with the vehicle.'].filter(Boolean).join('\n') };
+            log(s, now, u.name, `Dispatch notice to the transporter prepared${car.email ? ` for ${car.email}` : ' (no e-mail address on the carrier)'}; not sent`);
+            return { notice: s.transporterNotice };
+        },
+
         /** Open OBDs of this truck's dispatch plant (not on a shipment, goods not issued) that can still be put on it, including earlier ones. */
         async findOpenObd(db, c, u, now, deps) {
             ensure(db);
