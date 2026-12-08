@@ -455,7 +455,9 @@ CLASS zcl_tms_proc IMPLEMENTATION.
         cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
         RETURN.
     ENDTRY.
-    DATA(lv_mb) = CONV mblnr( |{ condense( ls_in-mat_doc ) ALPHA = IN }| ).
+    DATA lv_mb TYPE mblnr.
+    lv_mb = condense( ls_in-mat_doc ).
+    lv_mb = |{ lv_mb ALPHA = IN }|.
     DATA(lv_yr) = CONV mjahr( condense( ls_in-year ) ).
     IF lv_mb IS INITIAL OR lv_yr IS INITIAL.
       cs_out-message = `Give the material document and its year.`.
@@ -499,13 +501,15 @@ CLASS zcl_tms_proc IMPLEMENTATION.
         cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
         RETURN.
     ENDTRY.
-    DATA(lv_tk) = CONV tknum( |{ condense( ls_in-shipment ) ALPHA = IN }| ).
+    DATA lv_tk TYPE tknum.
+    lv_tk = condense( ls_in-shipment ).
+    lv_tk = |{ lv_tk ALPHA = IN }|.
     SELECT SINGLE tknum FROM vttk WHERE tknum = @lv_tk INTO @DATA(lv_ex).
     IF sy-subrc <> 0.
       cs_out-message = |Shipment { ls_in-shipment } was not found.|.
       RETURN.
     ENDIF.
-    SELECT vbeln FROM vttp WHERE tknum = @lv_tk INTO TABLE @DATA(lt_d).
+    SELECT vbeln, tpnum FROM vttp WHERE tknum = @lv_tk INTO TABLE @DATA(lt_d).
     IF lt_d IS INITIAL.
       cs_out-ok = 'X'.
       cs_out-message = |Shipment { ls_in-shipment } has no deliveries (nothing to take off).|.
@@ -520,8 +524,8 @@ CLASS zcl_tms_proc IMPLEMENTATION.
           lt_act  TYPE STANDARD TABLE OF bapishipmentitemaction WITH DEFAULT KEY,
           lt_ret  TYPE STANDARD TABLE OF bapiret2 WITH DEFAULT KEY.
     LOOP AT lt_d INTO DATA(ls_d).
-      APPEND VALUE #( delivery = ls_d-vbeln ) TO lt_item.
-      APPEND VALUE #( delivery = 'D' ) TO lt_act.
+      APPEND VALUE #( delivery = ls_d-vbeln itenerary = ls_d-tpnum ) TO lt_item.
+      APPEND VALUE #( delivery = 'D' itenerary = 'D' ) TO lt_act.
     ENDLOOP.
     CALL FUNCTION 'BAPI_SHIPMENT_CHANGE'
       EXPORTING headerdata = VALUE bapishipmentheader( shipment_num = lv_tk ) headerdataaction = VALUE bapishipmentheaderaction( )
