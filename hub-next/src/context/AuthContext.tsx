@@ -13,7 +13,7 @@ import {
   recordLogin,
   type UserProfile,
 } from '../lib/authApi';
-import { getMyAccess } from '../lib/accessApi';
+import { ACCESS_CHANGED_EVENT, getMyAccess } from '../lib/accessApi';
 import type { MyAccess } from '../types';
 
 const SSO_ERROR_MESSAGES: Record<string, string> = {
@@ -41,13 +41,40 @@ const AUTH_METHOD_STORAGE_KEY = 'emami_apps_login_method';
  * effect below. Stored (not just kept in memory) so a 12-hour-idle browser tab that's still open,
  * or one reopened after being closed, is caught too, not only a tab that stayed active the whole
  * time. */
+/** The last email that signed in on this browser. Deliberately NOT cleared by logout (unlike
+ * AUTH_EMAIL_STORAGE_KEY above), so the Login page can pre-fill it next time - see
+ * getLastLoginEmail. Holds only the address, never a session. */
+const LAST_LOGIN_EMAIL_STORAGE_KEY = 'emami_apps_last_login_email';
+export function getLastLoginEmail(): string {
+  return storage.getItem(LAST_LOGIN_EMAIL_STORAGE_KEY) || '';
+}
 const LAST_ACTIVITY_STORAGE_KEY = 'emami_apps_last_activity_at';
+/** How often an open, visible hub re-reads its own app grants (see the focus/poll effect below). */
+const ACCESS_POLL_MS = 20_000;
 const INACTIVITY_LIMIT_MS = 12 * 60 * 60 * 1000;
 /** How often a fresh activity timestamp is actually written to storage — every mousemove/scroll
  * would otherwise hit localStorage far more than needed. */
 const ACTIVITY_WRITE_THROTTLE_MS = 60 * 1000;
 /** How often the elapsed-since-last-activity check runs while signed in. */
 const INACTIVITY_CHECK_INTERVAL_MS = 60 * 1000;
+
+/** True when the stored hub session JWT is past its own `exp` (backend/sessionAuth.js signs it
+ * for 12h). The inactivity check below only measures idle time, so someone active for more than
+ * 12 hours used to keep a dead token while the hub still looked signed in — and every embedded
+ * app that verifies it (TimeSheet's /auth/hub-login, Audit & CAPA) then refused them with
+ * "session has expired". A missing or unreadable token is not treated as expired, so this never
+ * signs anyone out on a token it can't read. */
+function hubTokenExpired(): boolean {
+  const token = storage.getItem(AUTH_TOKEN_STORAGE_KEY);
+  if (!token) return false;
+  try {
+    const part = token.split('.')[1] || '';
+    const payload = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '=')));
+    return typeof payload.exp === 'number' && Date.now() >= payload.exp * 1000;
+  } catch {
+    return false;
+  }
+}
 
 interface AuthContextValue {
   /** True once startup (persisted-session restore + any ?ssoToken=/?magicToken=/?logout= query
@@ -75,6 +102,10 @@ interface AuthContextValue {
    * exchanged for a real session — see the startup effect below. The Login page shows a
    * "Verifying…" state while this is true. */
   verifyingAuth: boolean;
+  /** True once logout() has started the full-page redirect to Microsoft's sign-out (SAML SLO). The shell
+   * must not router.replace('/login') meanwhile: that races the browser navigation and can leave the
+   * raw RSC payload (/login/index.txt) on screen. */
+  signingOut: boolean;
   /** Surfaced by the same startup effect — an SSO/magic-link sign-in that failed verification.
    * The Login page renders this as its error banner; dismissAuthError clears it once shown or
    * once the person starts typing a new email. */
@@ -92,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [access, setAccess] = useState<MyAccess | null>(null);
   const [verifyingAuth, setVerifyingAuth] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Mirrors state into refs so logout() (called from the startup effect, from a same-origin
@@ -110,10 +142,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // puts the correct URL in the address bar; nothing extra is needed here.
     setIsLoggedIn(true);
     storage.setItem(AUTH_STORAGE_KEY, 'true');
+    // Fresh session = fresh activity clock. A timestamp left over from a previous session that
+    // ended without logout() (expired token found at startup) would otherwise trip the 12-hour
+    // inactivity check the moment this login lands and sign the person straight back out.
+    storage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now()));
     resetInstallOfferForNewLogin();
     if (email) {
       setUserEmail(email);
       storage.setItem(AUTH_EMAIL_STORAGE_KEY, email);
+      storage.setItem(LAST_LOGIN_EMAIL_STORAGE_KEY, email);
       // Covers both login paths — direct email (Login page) and SSO/magic-link (the startup
       // effect below) — since both call this function with the authenticated email. See
       // recordLogin's comment in authApi.ts for why this is needed on top of the Lambda's own
@@ -133,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const prevEmail = userEmailRef.current;
     const wasSso = loginMethodRef.current === 'sso';
     if (prevEmail) logEvent(prevEmail, 'SESSION_END');
+    if (wasSso && prevEmail && !opts?.skipSsoRedirect) setSigningOut(true);
     setIsLoggedIn(false);
     setUserEmail(null);
     setProfile(null);
@@ -186,8 +224,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       let restoredEmail = persistedEmail;
       const restoredMethod = persistedMethod;
 
-      if (persistedLoggedIn && persistedEmail && !(await checkStillAuthorized(persistedEmail))) {
-        storage.removeItems([AUTH_STORAGE_KEY, AUTH_EMAIL_STORAGE_KEY, AUTH_TOKEN_STORAGE_KEY, AUTH_METHOD_STORAGE_KEY]);
+      // An expired hub token ends the persisted session here, so the person signs in again and
+      // gets a fresh token instead of a hub that looks signed in but whose token every
+      // embedded app rejects (see hubTokenExpired).
+      if (persistedLoggedIn && (hubTokenExpired() || (persistedEmail && !(await checkStillAuthorized(persistedEmail))))) {
+        storage.removeItems([AUTH_STORAGE_KEY, AUTH_EMAIL_STORAGE_KEY, AUTH_TOKEN_STORAGE_KEY, AUTH_METHOD_STORAGE_KEY, LAST_ACTIVITY_STORAGE_KEY]);
         restoredLoggedIn = false;
         restoredEmail = null;
       }
@@ -259,6 +300,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Back from Microsoft's sign-out page can restore this page from the bfcache with signingOut still set.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) setSigningOut(false); };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
+
   const refreshProfile = useCallback(() => {
     if (!userEmail) return;
     getMyProfile(userEmail).then((p) => { if (p) setProfile(p); });
@@ -266,7 +314,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshAccess = useCallback(() => {
     if (!userEmail) return;
-    getMyAccess(userEmail).then((a) => { if (a) setAccess(a); });
+    // Polled (see below): keep the same object when nothing changed, so tiles don't re-render every time.
+    getMyAccess(userEmail).then((a) => {
+      if (a) setAccess((prev) => (prev && JSON.stringify(prev) === JSON.stringify(a) ? prev : a));
+    });
   }, [userEmail]);
 
   // Fetches (or re-fetches) the real profile whenever the logged-in email changes — covers both
@@ -283,17 +334,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // `access` is otherwise only fetched once per session (above), so an app grant made by an admin
   // in Manage Access never reached an already-open tab until that person signed out and back in.
-  // Re-fetching whenever the tab regains focus — the moment someone comes back to try an app again
-  // after being told they don't have access yet — closes that gap without any push/polling infra.
+  // Re-fetching whenever the tab regains focus, and every ACCESS_POLL_MS while it stays visible,
+  // unlocks a newly granted app without a manual reload (the Admin Center also calls
+  // refreshAccess right after it changes anyone's grants, for the admin's own tiles).
   useEffect(() => {
     const onFocus = () => {
       if (document.visibilityState === 'hidden') return;
       refreshAccess();
       refreshProfile();
     };
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refreshAccess();
+    }, ACCESS_POLL_MS);
     document.addEventListener('visibilitychange', onFocus);
     window.addEventListener('focus', onFocus);
+    // Bulk actions fire one event per person changed; re-read once they have settled.
+    let changedTimer: number | undefined;
+    const onAccessChanged = () => {
+      window.clearTimeout(changedTimer);
+      changedTimer = window.setTimeout(refreshAccess, 400);
+    };
+    window.addEventListener(ACCESS_CHANGED_EVENT, onAccessChanged);
     return () => {
+      window.clearTimeout(changedTimer);
+      window.removeEventListener(ACCESS_CHANGED_EVENT, onAccessChanged);
+      window.clearInterval(poll);
       document.removeEventListener('visibilitychange', onFocus);
       window.removeEventListener('focus', onFocus);
     };
@@ -310,10 +375,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const recordActivity = () => {
       storage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now()));
     };
+    // Embedded apps load /session-guard.js, which signs an open app out after this much idle time too.
+    storage.setItem('emami_apps_idle_limit_ms', String(INACTIVITY_LIMIT_MS));
 
     const lastRecordedRaw = storage.getItem(LAST_ACTIVITY_STORAGE_KEY);
     const lastRecorded = lastRecordedRaw ? Number(lastRecordedRaw) : Date.now();
-    if (Date.now() - lastRecorded > INACTIVITY_LIMIT_MS) {
+    if (Date.now() - lastRecorded > INACTIVITY_LIMIT_MS || hubTokenExpired()) {
       logout({ skipSsoRedirect: true });
       return;
     }
@@ -333,7 +400,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const intervalId = setInterval(() => {
       const raw = storage.getItem(LAST_ACTIVITY_STORAGE_KEY);
       const last = raw ? Number(raw) : Date.now();
-      if (Date.now() - last > INACTIVITY_LIMIT_MS) {
+      // Same local-only sign-out once the hub token itself runs out, even for an active user.
+      if (Date.now() - last > INACTIVITY_LIMIT_MS || hubTokenExpired()) {
         logout({ skipSsoRedirect: true });
       }
     }, INACTIVITY_CHECK_INTERVAL_MS);
@@ -356,10 +424,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       logout,
       verifyingAuth,
+      signingOut,
       authError,
       dismissAuthError,
     }),
-    [ready, isLoggedIn, userEmail, profile, refreshProfile, access, refreshAccess, login, logout, verifyingAuth, authError, dismissAuthError]
+    [ready, isLoggedIn, userEmail, profile, refreshProfile, access, refreshAccess, login, logout, verifyingAuth, signingOut, authError, dismissAuthError]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

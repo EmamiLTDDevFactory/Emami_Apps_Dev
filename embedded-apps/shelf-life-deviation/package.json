@@ -1,0 +1,25 @@
+{
+  "name": "shelf-life-deviation",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shelf Life Deviation Workflow — CPD Category Head approval worklist + CADE Z-Report (Next.js port of the SAPUI5 freestyle app com.emami.shelflifedeviation)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build && node scripts/rename-export.js",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "next": "15.5.29",
+    "react": "^19.2.9",
+    "react-dom": "^19.2.9"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.9",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.7.2"
+  },
+  "overrides": {
+    "postcss": "^8.5.23"
+  }
+}

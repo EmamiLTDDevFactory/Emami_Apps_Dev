@@ -2,7 +2,7 @@ import { STATUS_PROGRESS_ORDER, STAGE_PIPELINE, MANUAL_ONLY_STATUSES, MANUAL_STA
 
 // The one field key that must be filled in for a given status — either its STAGE_PIPELINE
 // stage date, or (for Hypercare/On Hold/Completed/Cancelled) its MANUAL_STATUS_DATES entry.
-// Not Started has neither, so this returns null for it. Shared by ItemPanel's save validation
+// Not Started has neither, so this returns null for it. Shared by the issue view's status changes
 // and Dashboard's drag-and-drop auto-fill so both stay in sync with the same rule.
 export function stageDateKeyFor(status) {
   return STAGE_PIPELINE.find((s) => s.status === status)?.key || MANUAL_STATUS_DATES[status] || null;
@@ -52,11 +52,14 @@ export function todayStr() {
   return new Date().toISOString().slice(0, 10);
 }
 
+// Calendar-day arithmetic done in UTC, so the result doesn't depend on the viewer's timezone
+// (a local-midnight Date read back via toISOString lands a day short in IST). A value that
+// isn't a real date comes back '' rather than throwing.
 export function addDays(dateStr, days) {
   if (!dateStr) return '';
-  const d = new Date(dateStr + 'T00:00:00');
-  d.setDate(d.getDate() + (Number(days) || 0));
-  return d.toISOString().slice(0, 10);
+  const [y, m, d] = String(dateStr).trim().split('-').map(Number);
+  const out = new Date(Date.UTC(y, m - 1, d + (Number(days) || 0)));
+  return Number.isNaN(out.getTime()) ? '' : out.toISOString().slice(0, 10);
 }
 
 export function revisedTarget(row) {

@@ -1,3 +1,4 @@
+import { showMessage } from "../context/MessageContext";
 import {
     Box,
     Grid,
@@ -24,6 +25,8 @@ import {
 } from "../utils/storage";
 import {
     saveChecklistDraft,
+    uploadChecklistEvidence,
+    getChecklistEvidences,
 } from "../utils/storage";
 
 import { useEffect } from "react";
@@ -74,6 +77,24 @@ import {
     getAuditById,
     updateAudit
 } from "../api/auditApi";
+import { calculateCompliance } from "../utils/complianceUtils";
+import {
+    buildFindingNo,
+    findingKey,
+    getFindingNo,
+} from "../utils/findingUtils";
+import {
+    GENERAL_INFO_DEFAULTS,
+    STATUTORY_LICENCE_FIELDS,
+} from "../utils/generalInfoFields";
+import { isDepotSideUser, isViewOnlyUser } from "../utils/roles";
+
+// Red asterisk for mandatory signature fields.
+const RequiredMark = () => (
+    <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>
+        *
+    </Box>
+);
 
 export default function Annexure1() {
     const { id } = useParams();
@@ -141,7 +162,8 @@ export default function Annexure1() {
             // if (audit.status === "Open") {
             if (
                 ["Open", "Rework Required"]
-                    .includes(audit.status)
+                    .includes(audit.status) &&
+                audit.isActive !== false
             ) {
 
                 audit.status = "In Progress";
@@ -201,15 +223,28 @@ export default function Annexure1() {
             )
         );
 
+    // Depot-side (Depot or View). View users are read-only: canActAsDepot
+    // is what allows filling, signing or submitting as the Depot.
     const isDepot =
-        currentUser?.role ===
-        "Depot";
+        isDepotSideUser(currentUser);
 
+    const canActAsDepot =
+        isDepot && !isViewOnlyUser(currentUser);
+
+    // Desktop audits created after the unified-flow change run exactly like
+    // Onsite (CQA fills checklist -> CAPA -> Depot). Only Desktop audits that
+    // pre-date it (unifiedFlow false) keep the old Depot self-assessment flow
+    // until they close — so `isDesktopAudit` below means "legacy self-assessment".
     const isDesktopAudit =
-        selectedAudit?.auditType === "Desktop";
+        selectedAudit?.auditType === "Desktop" &&
+        !selectedAudit?.unifiedFlow;
 
     const isOnsiteAudit =
-        selectedAudit?.auditType === "Onsite";
+        selectedAudit?.auditType === "Onsite" ||
+        (
+            selectedAudit?.auditType === "Desktop" &&
+            !!selectedAudit?.unifiedFlow
+        );
 
     // const canEditAnnexure =
     //     (isDesktopAudit && isDepot) ||
@@ -218,7 +253,11 @@ export default function Annexure1() {
     const isCQA =
         currentUser?.role === "CQA";
 
-    const canEditAnnexure =
+    // Deactivated audits (Audit Management) are read-only for everyone.
+    const isAuditInactive =
+        selectedAudit?.isActive === false;
+
+    const canEditAnnexureBase =
         (
             //     isDesktopAudit &&
             //     isDepot &&
@@ -231,7 +270,7 @@ export default function Annexure1() {
             // )
 
             isDesktopAudit &&
-            isDepot &&
+            canActAsDepot &&
             [
                 "Open",
                 "In Progress",
@@ -251,6 +290,9 @@ export default function Annexure1() {
             !isDepot
         );
 
+    const canEditAnnexure =
+        !isAuditInactive && canEditAnnexureBase;
+
     // const canEditAnnexure =
 
     //     (
@@ -266,6 +308,10 @@ export default function Annexure1() {
     //         isOnsiteAudit &&
     //         !isDepot
     //     );
+
+    const canRemoveChecklistEvidence =
+        canEditAnnexure &&
+        !["Closed", "CAPA Open"].includes(selectedAudit?.status);
 
     const isTablet =
         useMediaQuery(
@@ -578,9 +624,8 @@ export default function Annexure1() {
             );
 
         if (missingFields) {
-            alert(
-                "Action Plan, Responsibility and Target Date are mandatory for Non-Compliance findings."
-            );
+            showMessage(
+                "Action Plan, Responsibility and Target Date are mandatory for Non-Compliance findings.", "warning");
             return;
         }
 
@@ -602,13 +647,12 @@ export default function Annexure1() {
             );
         } catch (error) {
             console.error(error);
-            alert("Unable to complete audit.");
+            showMessage("Unable to complete audit.", "error");
             return;
         }
 
-        alert(
-            "Audit completed successfully. No CAPA required."
-        );
+        showMessage(
+            "Audit completed successfully. No CAPA required.", "success");
 
         navigate("/audits");
     };
@@ -646,9 +690,8 @@ export default function Annexure1() {
     const handleSelfAssessmentSubmit = async () => {
 
         if (unansweredItems.length > 0) {
-            alert(
-                `Please answer all questions before submitting — ${unansweredItems.length} question(s) still need a score or "NA".`
-            );
+            showMessage(
+                `Please answer all questions before submitting — ${unansweredItems.length} question(s) still need a score or "NA".`, "warning");
             return;
         }
 
@@ -668,6 +711,7 @@ export default function Annexure1() {
             const capaRecords =
                 findings.map((item, index) => ({
                     capaNo: generateCAPANumber(index + 1),
+                    findingNo: buildFindingNo(selectedAudit?.auditNo, index + 1),
                     auditId: Number(id),
 
                     category: item.category,
@@ -700,9 +744,8 @@ export default function Annexure1() {
                 existingCAPAs &&
                 existingCAPAs.length > 0
             ) {
-                alert(
-                    "Self Assessment already submitted."
-                );
+                showMessage(
+                    "Self Assessment already submitted.", "warning");
                 return;
             }
 
@@ -756,17 +799,15 @@ export default function Annexure1() {
                 )
             );
 
-            alert(
-                "Self Assessment Submitted Successfully."
-            );
+            showMessage(
+                "Self Assessment Submitted Successfully.", "success");
 
         } catch (error) {
 
             console.error(error);
 
-            alert(
-                "Unable to submit self assessment."
-            );
+            showMessage(
+                "Unable to submit self assessment.", "error");
         }
     };
 
@@ -811,9 +852,8 @@ export default function Annexure1() {
                     email: currentUser?.email ?? "",
                 });
 
-                alert(
-                    "Assessment Approved"
-                );
+                showMessage(
+                    "Assessment Approved", "success");
 
             } catch (error) {
                 console.error(error);
@@ -862,9 +902,8 @@ export default function Annexure1() {
                     link: `/annexure1/${id}`,
                 });
 
-                alert(
-                    "Sent back for rework"
-                );
+                showMessage(
+                    "Sent back for rework", "success");
 
             } catch (error) {
                 console.error(error);
@@ -1016,45 +1055,151 @@ export default function Annexure1() {
     //     setAuditItems(updatedItems);
     // };
 
-    const handleEvidenceUpload = (
+    // Latest checklist, for async evidence handlers (the upload can finish after
+    // other edits have changed auditItems).
+    const auditItemsRef = useRef(auditItems);
+    useEffect(() => {
+        auditItemsRef.current = auditItems;
+    }, [auditItems]);
+
+    const MAX_EVIDENCE_FILES = 10;
+    const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
+
+    // CAPAs of this audit — used to show each non-compliant question's
+    // Finding No. once CAPA has been generated.
+    const [auditCapas, setAuditCapas] = useState([]);
+
+    useEffect(() => {
+        if (!id) return;
+
+        getCAPAs(Number(id))
+            .then((capas) => setAuditCapas(Array.isArray(capas) ? capas : []))
+            .catch((error) => console.error(error));
+    }, [id, selectedAudit?.status]);
+
+    const capaFindingNoByKey = Object.fromEntries(
+        auditCapas.map((capa) => [
+            findingKey(capa.observationArea, capa.parameter),
+            getFindingNo(capa, selectedAudit?.auditNo),
+        ])
+    );
+
+    const getQuestionFindingNo = (item) =>
+        item.findingNo ||
+        capaFindingNoByKey[findingKey(item.category, item.parameter)] ||
+        "";
+
+    // Full evidence list of a question, removed files included (they're kept,
+    // only hidden). Seeds from a pre-multi-evidence `evidence` if it was stored.
+    const allEvidences = (item) =>
+        Array.isArray(item.evidences)
+            ? item.evidences
+            : getChecklistEvidences(item);
+
+    const persistChecklist = async (nextItems) => {
+        setAuditItems(nextItems);
+        auditItemsRef.current = nextItems;
+
+        const updatedAudit = await updateAudit(Number(id), {
+            checklist: nextItems,
+        });
+
+        setSelectedAudit(updatedAudit);
+
+        setAudits((previous) =>
+            previous.map((audit) =>
+                audit.id === Number(id) ? updatedAudit : audit
+            )
+        );
+    };
+
+    const [uploadingEvidenceFor, setUploadingEvidenceFor] =
+        useState(null);
+
+    const handleEvidenceUpload = async (
         questionId,
-        file
+        fileList
     ) => {
 
-        if (!file) return;
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
 
-        const updatedItems =
-            auditItems.map((item) =>
-                item.id === questionId
-                    ? {
-                        ...item,
-                        // evidence: {
-                        //     name: file.name,
-                        //     preview:
-                        //         URL.createObjectURL(file),
-                        // },
+        const question = auditItemsRef.current.find(
+            (item) => item.id === questionId
+        );
+        if (!question) return;
 
-                        // evidence: {
-                        //     fileName: file.name,
-                        //     filePath: "",
-                        //     uploadedBy: currentUser?.username,
-                        //     uploadedAt: new Date().toISOString(),
-                        //     preview: URL.createObjectURL(file),
-                        // }
-                        evidence: {
-                            auditId: Number(id),
-                            questionId: item.id,
-                            fileName: file.name,
-                            filePath: "",
-                            uploadedBy: currentUser?.username,
-                            uploadedAt: new Date().toISOString(),
-                            preview: URL.createObjectURL(file),
-                        }
-                    }
-                    : item
+        const activeCount = getChecklistEvidences(question).length;
+
+        if (activeCount + files.length > MAX_EVIDENCE_FILES) {
+            showMessage(
+                `A question can have at most ${MAX_EVIDENCE_FILES} evidence files (${activeCount} already attached).`, "warning");
+            return;
+        }
+
+        if (files.some((file) => file.size > MAX_EVIDENCE_BYTES)) {
+            showMessage("Each evidence file must be 10 MB or smaller.", "warning");
+            return;
+        }
+
+        try {
+            setUploadingEvidenceFor(questionId);
+
+            const uploaded = await uploadChecklistEvidence(
+                Number(id),
+                questionId,
+                files,
+                currentUser?.username || currentUser?.name || "CQA"
             );
 
-        setAuditItems(updatedItems);
+            await persistChecklist(
+                auditItemsRef.current.map((item) =>
+                    item.id === questionId
+                        ? {
+                            ...item,
+                            evidences: [
+                                ...allEvidences(item),
+                                ...uploaded,
+                            ],
+                        }
+                        : item
+                )
+            );
+        } catch (error) {
+            console.error(error);
+            showMessage(error.message || "Unable to upload evidence.", "error");
+        } finally {
+            setUploadingEvidenceFor(null);
+        }
+    };
+
+    // Soft remove: marked removed and hidden; the file and its record stay.
+    const handleEvidenceRemove = async (questionId, file) => {
+        try {
+            await persistChecklist(
+                auditItemsRef.current.map((item) =>
+                    item.id === questionId
+                        ? {
+                            ...item,
+                            evidences: allEvidences(item).map((evidence) =>
+                                evidence.id === file.id
+                                    ? {
+                                        ...evidence,
+                                        removed: true,
+                                        removedBy:
+                                            currentUser?.username || "",
+                                        removedAt: new Date().toISOString(),
+                                    }
+                                    : evidence
+                            ),
+                        }
+                        : item
+                )
+            );
+        } catch (error) {
+            console.error(error);
+            showMessage("Unable to remove evidence.", "error");
+        }
     };
 
     const auditorSigRef =
@@ -1062,23 +1207,73 @@ export default function Annexure1() {
 
     const depotSigRef = useRef();
 
-    const [auditorSignature, setAuditorSignature] =
-        useState(null);
-
-    const handleAuditorSignatureUpload = (
-        event
-    ) => {
+    // An uploaded image counts as the signature: it's drawn into the signature
+    // pad (scaled to fit), so Submit Signature treats it exactly like a drawn one.
+    const handleSignatureUpload = (sigRef) => (event) => {
 
         const file =
             event.target.files?.[0];
 
-        if (!file) return;
+        // Reset so picking the same file again still fires onChange.
+        event.target.value = "";
 
-        setAuditorSignature({
-            name: file.name,
-            preview:
-                URL.createObjectURL(file),
-        });
+        if (!file || !sigRef.current) return;
+
+        if (!file.type.startsWith("image/")) {
+            showMessage("Please upload an image file.", "warning");
+            return;
+        }
+
+        const reader = new FileReader();
+
+        reader.onload = () => {
+            const dataUrl = reader.result;
+            const img = new Image();
+
+            img.onload = () => {
+                const canvas = sigRef.current?.getCanvas();
+                if (!canvas) return;
+
+                // Fit + centre on an off-screen canvas the size of the pad, since
+                // signature_pad 2.x's fromDataURL always draws at (0,0).
+                const scale = Math.min(
+                    canvas.width / img.width,
+                    canvas.height / img.height
+                );
+                const width = img.width * scale;
+                const height = img.height * scale;
+
+                const fitted = document.createElement("canvas");
+                fitted.width = canvas.width;
+                fitted.height = canvas.height;
+                fitted
+                    .getContext("2d")
+                    .drawImage(
+                        img,
+                        (canvas.width - width) / 2,
+                        (canvas.height - height) / 2,
+                        width,
+                        height
+                    );
+
+                sigRef.current.clear();
+                sigRef.current.fromDataURL(
+                    fitted.toDataURL("image/png"),
+                    {
+                        ratio: 1,
+                        width: canvas.width,
+                        height: canvas.height,
+                    }
+                );
+            };
+
+            img.onerror = () =>
+                showMessage("Unable to read the signature image.", "error");
+
+            img.src = dataUrl;
+        };
+
+        reader.readAsDataURL(file);
     };
 
     // const [depotSignatureSubmitted,
@@ -1090,6 +1285,24 @@ export default function Annexure1() {
         !depotSigRef.current.isEmpty();
 
     const handleDepotSignatureSubmit = async () => {
+
+        if (isAuditInactive) {
+            showMessage("This audit is deactivated and read-only.", "warning");
+            return;
+        }
+
+        if (!selectedAudit?.depotInchargeName?.trim()) {
+            showMessage("Name of Depot Incharge is mandatory.", "warning");
+            return;
+        }
+
+        if (
+            !depotSigRef.current ||
+            depotSigRef.current.isEmpty()
+        ) {
+            showMessage("Please provide depot incharge signature.", "warning");
+            return;
+        }
 
         const depotSignature =
             depotSigRef.current
@@ -1113,22 +1326,26 @@ export default function Annexure1() {
             );
         } catch (error) {
             console.error(error);
-            alert("Unable to submit depot signature.");
+            showMessage("Unable to submit depot signature.", "error");
             return;
         }
 
-        alert(
-            "Signature submitted successfully."
-        );
+        showMessage(
+            "Signature submitted successfully.", "success");
     };
 
     const handleAuditorSignatureSubmit = async () => {
+
+        if (isAuditInactive) {
+            showMessage("This audit is deactivated and read-only.", "warning");
+            return;
+        }
 
         if (
             !auditorSigRef.current ||
             auditorSigRef.current.isEmpty()
         ) {
-            alert("Please provide auditor signature.");
+            showMessage("Please provide auditor signature.", "warning");
             return;
         }
 
@@ -1153,15 +1370,14 @@ export default function Annexure1() {
             );
         } catch (error) {
             console.error(error);
-            alert("Unable to submit auditor signature.");
+            showMessage("Unable to submit auditor signature.", "error");
             return;
         }
 
 
 
-        alert(
-            "Auditor signature submitted successfully."
-        );
+        showMessage(
+            "Auditor signature submitted successfully.", "success");
     };
 
     const sectionColors = {
@@ -1193,6 +1409,9 @@ export default function Annexure1() {
         layoutDisplay: "",
         statutoryLicences: "",
         insuranceCoverage: "",
+        ...Object.fromEntries(
+            STATUTORY_LICENCE_FIELDS.map(({ key }) => [key, ""])
+        ),
     });
 
     // useEffect(() => {
@@ -1280,20 +1499,27 @@ export default function Annexure1() {
                     "",
 
                 purposeOfVisitAudit:
-                    selectedAudit?.generalInfo?.purposeOfVisitAudit ||
-                    "",
+                    selectedAudit?.generalInfo?.purposeOfVisitAudit ??
+                    GENERAL_INFO_DEFAULTS.purposeOfVisitAudit,
 
                 layoutDisplay:
-                    selectedAudit?.generalInfo?.layoutDisplay ||
-                    "",
+                    selectedAudit?.generalInfo?.layoutDisplay ??
+                    GENERAL_INFO_DEFAULTS.layoutDisplay,
 
                 statutoryLicences:
                     selectedAudit?.generalInfo?.statutoryLicences ||
                     "",
 
                 insuranceCoverage:
-                    selectedAudit?.generalInfo?.insuranceCoverage ||
-                    "",
+                    selectedAudit?.generalInfo?.insuranceCoverage ??
+                    GENERAL_INFO_DEFAULTS.insuranceCoverage,
+
+                ...Object.fromEntries(
+                    STATUTORY_LICENCE_FIELDS.map(({ key }) => [
+                        key,
+                        selectedAudit?.generalInfo?.[key] || "",
+                    ])
+                ),
             };
         });
     }, [selectedAudit]);
@@ -1343,23 +1569,10 @@ export default function Annexure1() {
     //             100
     //         ).toFixed(2);
 
-    const applicableQuestions = auditItems.filter(
-        item => item.status !== "NA"
-    ).length;
-
-    const compliantQuestions = auditItems.filter(
-        item =>
-            item.status !== "NA" &&
-            Number(item.actualScore) >= 2
-    ).length;
-
+    // Points-based (same as the Element Compliance table) — this is the value
+    // saved on the audit and shown on Audit Management / Reports / Dashboard.
     const compliancePercentage =
-        applicableQuestions === 0
-            ? "0.00"
-            : (
-                (compliantQuestions / applicableQuestions) *
-                100
-            ).toFixed(2);
+        calculateCompliance(auditItems);
 
     // const categoryCompliance = Object.entries(
     //     auditItems.reduce((acc, item) => {
@@ -1537,6 +1750,32 @@ export default function Annexure1() {
                         : 0,
             }}
         >
+            {isAuditInactive && (
+                <Box
+                    sx={{
+                        mb: 3,
+                        p: 2,
+                        borderRadius: 2,
+                        bgcolor: "#F3F4F6",
+                        border: "1px solid #D1D5DB",
+                        color: "#374151",
+                    }}
+                >
+                    <Typography fontWeight={700}>
+                        This audit is deactivated and read-only.
+                    </Typography>
+                    <Typography variant="body2">
+                        Reason: {selectedAudit?.deactivationReason || "-"}
+                        {selectedAudit?.deactivatedBy
+                            ? ` · by ${selectedAudit.deactivatedBy}`
+                            : ""}
+                        {selectedAudit?.deactivatedAt
+                            ? ` · ${new Date(selectedAudit.deactivatedAt).toLocaleString()}`
+                            : ""}
+                    </Typography>
+                </Box>
+            )}
+
             <Card
                 sx={{
                     mb: 3,
@@ -2055,12 +2294,45 @@ export default function Annexure1() {
                         </Grid>
 
                         {/* 9. Display of statutory licences */}
+                        <Grid item xs={12} sx={{ width: "100%" }}>
+                            <Typography
+                                variant="subtitle2"
+                                fontWeight={700}
+                                sx={{ color: "#334155" }}
+                            >
+                                Display of Statutory Licences (e.g. State Registration, C Form, FSSAI, etc.)
+                            </Typography>
+                        </Grid>
+
+                        {STATUTORY_LICENCE_FIELDS.map((field) => (
+                            <Grid item xs={12} key={field.key}>
+                                <TextField
+                                    fullWidth
+                                    type={field.date ? "date" : "text"}
+                                    label={field.label}
+                                    value={generalInfo[field.key] || ""}
+                                    onChange={(e) =>
+                                        handleGeneralInfoChange(
+                                            field.key,
+                                            e.target.value
+                                        )
+                                    }
+                                    disabled={!canEditAnnexure}
+                                    slotProps={
+                                        field.date
+                                            ? { inputLabel: { shrink: true } }
+                                            : undefined
+                                    }
+                                />
+                            </Grid>
+                        ))}
+
                         <Grid item xs={12}>
                             <TextField
                                 fullWidth
                                 multiline
                                 rows={2}
-                                label="Display of Statutory Licences"
+                                label="Other Licences / Remarks"
                                 value={generalInfo.statutoryLicences}
                                 onChange={(e) =>
                                     handleGeneralInfoChange(
@@ -2454,7 +2726,7 @@ export default function Annexure1() {
                                                 <AuditQuestionCard
                                                     key={item.id}
                                                     item={item}
-                                                    auditType={selectedAudit?.auditType}
+                                                    auditType={isOnsiteAudit ? "Onsite" : selectedAudit?.auditType}
                                                     canEditAnnexure={canEditAnnexure}
                                                     handleStatusChange={
                                                         handleStatusChange
@@ -2480,6 +2752,18 @@ export default function Annexure1() {
                                                     handleEvidenceUpload={
                                                         handleEvidenceUpload
                                                     }
+                                                    handleEvidenceRemove={
+                                                        handleEvidenceRemove
+                                                    }
+                                                    canRemoveEvidence={
+                                                        canRemoveChecklistEvidence
+                                                    }
+                                                    uploadingEvidence={
+                                                        uploadingEvidenceFor === item.id
+                                                    }
+                                                    findingNo={
+                                                        getQuestionFindingNo(item)
+                                                    }
                                                 />
                                             ))}
                                         </Box>
@@ -2503,7 +2787,7 @@ export default function Annexure1() {
 
                     {/* console.log("selectedAudit", selectedAudit); */}
                     <TextField
-                        label="Name of Auditor"
+                        label={<>Name of Auditor<RequiredMark /></>}
                         value={selectedAudit?.auditor || ""}
 
                         InputProps={{
@@ -2519,7 +2803,7 @@ export default function Annexure1() {
                         fontWeight={600}
                         sx={{ mb: 1 }}
                     >
-                        Auditor Signature
+                        Auditor Signature<RequiredMark />
                     </Typography>
 
                     {
@@ -2602,7 +2886,7 @@ export default function Annexure1() {
                                                 hidden
                                                 type="file"
                                                 accept="image/*"
-                                                onChange={handleAuditorSignatureUpload}
+                                                onChange={handleSignatureUpload(auditorSigRef)}
                                             />
                                         </Button>
 
@@ -2770,12 +3054,13 @@ export default function Annexure1() {
                         }}
                     >
                         <TextField
-                            label="Name of Depot Incharge"
+                            label={<>Name of Depot Incharge<RequiredMark /></>}
                             value={
                                 selectedAudit?.depotInchargeName || ""
                             }
                             disabled={
-                                !isDepot ||
+                                !canActAsDepot ||
+                                isAuditInactive ||
                                 selectedAudit?.depotSignatureSubmitted
                             }
                             sx={{ mb: 2 }}
@@ -2802,7 +3087,7 @@ export default function Annexure1() {
                             fontWeight={600}
                             sx={{ mb: 1 }}
                         >
-                            Depot Incharge Signature
+                            Depot Incharge Signature<RequiredMark />
                         </Typography>
 
                     </Box>
@@ -2856,7 +3141,7 @@ export default function Annexure1() {
                                 >
                                     <SignatureCanvas
                                         ref={depotSigRef}
-                                        disabled={!isDepot}
+                                        disabled={!canActAsDepot}
                                         penColor="black"
                                         canvasProps={{
                                             width: 300,
@@ -2865,7 +3150,7 @@ export default function Annexure1() {
                                     />
                                 </Box>
 
-                                {isDepot && (
+                                {canActAsDepot && (
                                     <>
                                         <Button
                                             size="small"
@@ -2887,6 +3172,7 @@ export default function Annexure1() {
                                                 hidden
                                                 type="file"
                                                 accept="image/*"
+                                                onChange={handleSignatureUpload(depotSigRef)}
                                             />
                                         </Button>
 
@@ -2932,7 +3218,7 @@ export default function Annexure1() {
                                 />
                                 <SignatureCanvas
                                     ref={depotSigRef}
-                                    disabled={!isDepot}
+                                    disabled={!canActAsDepot}
                                     penColor="black"
                                     canvasProps={{
                                         width: 300,
@@ -2945,7 +3231,7 @@ export default function Annexure1() {
                     }
 
                     {
-                        isDepot &&
+                        canActAsDepot &&
                         !selectedAudit?.depotSignatureSubmitted && (
                             <>
                                 <Button
@@ -3001,6 +3287,7 @@ export default function Annexure1() {
                 </CardContent>
             </Card>
 
+            {!isAuditInactive && (
             <Box
                 sx={{
                     position: "sticky",
@@ -3019,8 +3306,9 @@ export default function Annexure1() {
 
                     gap: 2,
 
+                    // Action buttons sit on the right for every audit type.
                     justifyContent:
-                        "space-between",
+                        "flex-end",
 
                     alignItems:
                         isAuditorTablet
@@ -3051,7 +3339,7 @@ export default function Annexure1() {
                     {/* {!isDepot && ( */}
                     {/* {canEditAnnexure && ( */}
                     {(
-                        (isDesktopAudit && isDepot) ||
+                        (isDesktopAudit && canActAsDepot) ||
                         (isOnsiteAudit && !isDepot)
                     ) && (
 
@@ -3101,10 +3389,10 @@ export default function Annexure1() {
                                             )
                                         );
 
-                                        alert("Checklist draft saved successfully.");
+                                        showMessage("Checklist draft saved successfully.", "success");
                                     } catch (error) {
                                         console.error(error);
-                                        alert("Unable to save checklist draft.");
+                                        showMessage("Unable to save checklist draft.", "error");
                                     }
                                 }}
                             >
@@ -3146,6 +3434,11 @@ export default function Annexure1() {
                                 // sx={{ mr: 2 }}
                                 onClick={async () => {
 
+                                    if (!selectedAudit?.auditorSignatureSubmitted) {
+                                        showMessage("Auditor signature is mandatory before completing the audit.", "warning");
+                                        return;
+                                    }
+
                                     try {
                                         const updatedAudit = await updateAudit(Number(id), {
                                             compliance: Number(compliancePercentage),
@@ -3163,13 +3456,12 @@ export default function Annexure1() {
                                         );
                                     } catch (error) {
                                         console.error(error);
-                                        alert("Unable to complete audit.");
+                                        showMessage("Unable to complete audit.", "error");
                                         return;
                                     }
 
-                                    alert(
-                                        "Audit completed successfully. No CAPA required."
-                                    );
+                                    showMessage(
+                                        "Audit completed successfully. No CAPA required.", "success");
 
                                     navigate("/audits");
                                 }}
@@ -3180,7 +3472,7 @@ export default function Annexure1() {
 
                     {/* {isDesktopAudit && isDepot && ( */}
                     {isDesktopAudit &&
-                        isDepot &&
+                        canActAsDepot &&
                         // selectedAudit?.status !==
                         // "Self Assessment Submitted" 
                         ["Open", "In Progress", "Rework Required"]
@@ -3271,6 +3563,11 @@ export default function Annexure1() {
                             }
                             onClick={async () => {
 
+                                if (!selectedAudit?.auditorSignatureSubmitted) {
+                                    showMessage("Auditor signature is mandatory before generating CAPA.", "warning");
+                                    return;
+                                }
+
                                 // const missingActionPlan =
                                 //     auditItems.some(
                                 //         item =>
@@ -3299,14 +3596,31 @@ export default function Annexure1() {
                                     );
 
                                 if (missingFields) {
-                                    alert(
-                                        "Action Plan, Responsibility and Target Date are mandatory for Non-Compliance findings."
-                                    );
+                                    showMessage(
+                                        "Action Plan, Responsibility and Target Date are mandatory for Non-Compliance findings.", "warning");
                                     return;
                                 }
 
+                                // Evidence is optional (Compliance / Non-Compliance) or
+                                // disabled (NA), so Generate CAPA does not check it.
+
                                 const capaRecords =
-                                    generateCAPA(auditItems);
+                                    generateCAPA(auditItems, selectedAudit?.auditNo);
+
+                                // Stamp each non-compliant question with its Finding No.
+                                // (saved with the checklist below) so the checklist shows it.
+                                const findingNoByKey = Object.fromEntries(
+                                    capaRecords.map((capa) => [
+                                        findingKey(capa.category, capa.parameter),
+                                        capa.findingNo,
+                                    ])
+                                );
+
+                                const checklistWithFindings = auditItems.map((item) => {
+                                    const findingNo =
+                                        findingNoByKey[findingKey(item.category, item.parameter)];
+                                    return findingNo ? { ...item, findingNo } : item;
+                                });
 
                                 const capaRecordsWithAuditId =
                                     capaRecords.map(
@@ -3320,9 +3634,8 @@ export default function Annexure1() {
                                     await getCAPAs(Number(id));
 
                                 if (existingCAPAs.length > 0) {
-                                    alert(
-                                        "CAPA already generated for this audit."
-                                    );
+                                    showMessage(
+                                        "CAPA already generated for this audit.", "warning");
                                     return;
                                 }
 
@@ -3331,22 +3644,38 @@ export default function Annexure1() {
                                 );
 
                                 await addNotification({
-
                                     role: "Depot",
-
                                     auditId: Number(id),
-
                                     title:
                                         "CAPA Assigned",
-
                                     message:
                                         `${capaRecordsWithAuditId.length}
                                             CAPA(s) have been assigned.
                                             Please review and submit.`,
-
                                     link:
                                         `/capa/${id}`,
+                                    // Backend email to the depot with the CAPA link.
+                                    eventType: "CAPA_ASSIGNED",
+                                    emailPayload: {
+                                        auditNo: selectedAudit?.auditNo,
+                                        totalCAPA: capaRecordsWithAuditId.length,
+                                        openCAPA: capaRecordsWithAuditId.length,
+                                        link: `/capa/${id}`,
+                                    },
                                 });
+
+                                // Notify SAP (NGD): flag C so it emails the depot that CAPAs
+                                // are assigned; the backend fills Email with the depot's email.
+                                notifyCapaSet({
+                                    flag: SAP_FLAG.CAPA_ASSIGNED,
+                                    auditNo: selectedAudit?.auditNo,
+                                    totalCapa: capaRecordsWithAuditId.length,
+                                    capaSubm: 0,
+                                    capaOpen: capaRecordsWithAuditId.length,
+                                    auditId: Number(id),
+                                    emailTo: "depot",
+                                });
+
 
                                 // saveCAPAs(capaRecords);
 
@@ -3356,9 +3685,11 @@ export default function Annexure1() {
                                     const updatedAudit = await updateAudit(Number(id), {
                                         compliance: Number(compliancePercentage),
                                         status: "CAPA Open",
-                                        checklist: auditItems,
+                                        checklist: checklistWithFindings,
                                         generalInfo,
                                     });
+
+                                    setAuditItems(checklistWithFindings);
 
                                     setSelectedAudit(updatedAudit);
 
@@ -3369,10 +3700,12 @@ export default function Annexure1() {
                                         )
                                     );
 
-                                    navigate(`/capa/${id}`);
+                                    showMessage("CAPA generated and sent to Depot", "success");
+
+                                    navigate("/audits");
                                 } catch (error) {
                                     console.error(error);
-                                    alert("Unable to update audit.");
+                                    showMessage("Unable to update audit.", "error");
                                 }
                             }}
                         >
@@ -3381,6 +3714,7 @@ export default function Annexure1() {
                     )}
                 </Box>
             </Box>
+            )}
         </Box >
     );
 }

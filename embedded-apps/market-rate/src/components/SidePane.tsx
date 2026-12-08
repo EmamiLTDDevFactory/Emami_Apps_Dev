@@ -61,11 +61,17 @@ export default function SidePane({ isOpen, onClose, title, subtitle, items, acti
     <>
       <View style={styles.header}>
         <View style={styles.headerTop}>
-          <Image
-            source={require('../../assets/images/emami-apps-logo.png')}
-            style={styles.headerLogo}
-            resizeMode="contain"
-          />
+          <Pressable
+            onPress={() => { if (typeof window !== 'undefined') window.location.href = '/'; }}
+            accessibilityRole="link"
+            accessibilityLabel="Back to Emami Apps"
+          >
+            <Image
+              source={require('../../assets/images/emami-apps-logo.png')}
+              style={styles.headerLogo}
+              resizeMode="contain"
+            />
+          </Pressable>
           {!permanent && (
             <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close menu">
               <Ionicons name="close" size={18} color={colors.ink} />
@@ -116,7 +122,13 @@ export default function SidePane({ isOpen, onClose, title, subtitle, items, acti
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    // Same values as StyleSheet.absoluteFillObject, spelled out: React Native 0.86's types no
+    // longer declare absoluteFillObject (react-native-web still ships it at runtime).
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
     zIndex: 999,
     elevation: 999,
   },

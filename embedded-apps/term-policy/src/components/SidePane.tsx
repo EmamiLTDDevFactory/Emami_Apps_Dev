@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ShieldCheck, BarChart3, ArrowLeft, X } from 'lucide-react';
+import { ShieldCheck, Search, BarChart3, Gauge, Upload, IndianRupee, CalendarRange, CalendarClock, Users, ArrowLeft, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { nameFromEmail } from '../lib/hubEmailLogin';
+import { goBack } from '../lib/goBack';
 
 // next/link's `href` auto-prepends next.config.js's basePath — nav hrefs below are written
 // WITHOUT it. Plain <img> tags get no such help, so this is the one place that constant is
@@ -12,8 +13,22 @@ import { nameFromEmail } from '../lib/hubEmailLogin';
 // embedded-apps/timesheet/src/components/gates/BASE_PATH.ts).
 const BASE_PATH = '/apps/term-policy';
 
-const NAV_ITEMS = [{ href: '/', label: 'My Term Policy', icon: ShieldCheck }];
-const ADMIN_NAV_ITEM = { href: '/admin/', label: 'Admin Reports', icon: BarChart3 };
+// Same tabs as the Web Dynpro. Everyone sees them; the HR-only ones (report, limits, mass upload) tell a non-admin
+// they are not authorised, and SAP refuses the calls anyway.
+const NAV_ITEMS = [
+  { href: '/', label: 'Create / Change', icon: ShieldCheck },
+  { href: '/display/', label: 'Display', icon: Search },
+  { href: '/report/', label: 'Insurance Report', icon: BarChart3 },
+  { href: '/limits/', label: 'Insurance Limits', icon: Gauge },
+  { href: '/mass/', label: 'Mass Upload', icon: Upload },
+];
+// Maintenance of the SAP master tables (administrators only)
+const ADMIN_NAV_ITEMS = [
+  { href: '/slabs/', label: 'Sum assured & premium', icon: IndianRupee },
+  { href: '/periods/', label: 'Policy periods', icon: CalendarRange },
+  { href: '/settings/', label: 'Cut-off date & HR mail', icon: CalendarClock },
+  { href: '/users/', label: 'Authorised users', icon: Users },
+];
 
 export default function SidePane({
   isOpen,
@@ -25,8 +40,8 @@ export default function SidePane({
   isWideScreen: boolean;
 }) {
   const pathname = usePathname();
-  const { email, isAdmin } = useApp();
-  const items = isAdmin ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS;
+  const { email, canMaintain } = useApp();
+  const items = [...NAV_ITEMS, ...(canMaintain ? ADMIN_NAV_ITEMS : [])];
 
   const paneClasses = isWideScreen
     ? 'relative w-56 shrink-0'
@@ -45,20 +60,24 @@ export default function SidePane({
             </div>
           )}
           {/* The Emami Apps wordmark lives here only — no other place in this app repeats it. */}
-          <Link
-            href="/"
-            onClick={() => {
-              if (!isWideScreen) onClose();
-            }}
-            className={`flex flex-col items-center justify-center gap-1 px-4 ${isWideScreen ? 'pt-4' : 'pt-1'} pb-4`}
-            aria-label="Go to Term Policy home"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={80} height={66} />
-            <span className="text-center text-[12.5px] font-bold leading-tight tracking-tight text-ink">
-              Term Life Policy
-            </span>
-          </Link>
+          <div className={`flex flex-col items-center justify-center gap-1 px-4 ${isWideScreen ? 'pt-4' : 'pt-1'} pb-4`}>
+            <a href="/" title="Back to Emami Apps" aria-label="Back to Emami Apps">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={80} height={66} />
+            </a>
+            <Link
+              href="/"
+              onClick={() => {
+                if (!isWideScreen) onClose();
+              }}
+              className="flex flex-col items-center gap-1"
+              aria-label="Go to Term Policy home"
+            >
+              <span className="text-center text-[12.5px] font-bold leading-tight tracking-tight text-ink">
+                Term Life Policy
+              </span>
+            </Link>
+          </div>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-2.5">
@@ -89,10 +108,10 @@ export default function SidePane({
               {nameFromEmail(email)}
             </div>
           )}
-          <a href="/" className="btn-ghost w-full !px-2.5 !py-1.5 text-[11.5px]">
+          <button type="button" onClick={goBack} className="btn-ghost w-full !px-2.5 !py-1.5 text-[11.5px]">
             <ArrowLeft size={13} />
-            Back to Emami Apps
-          </a>
+            Back
+          </button>
         </div>
       </aside>
     </>

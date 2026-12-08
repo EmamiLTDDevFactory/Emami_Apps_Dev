@@ -30,6 +30,9 @@
 import axios from 'axios';
 
 const SAP_BASE_URL = 'https://emdcindpwebapp1-bag2gfhjd9d4gkh6.centralindia-01.azurewebsites.net/api/NGD/ZMM_PO_FOLLOWUP_SRV';
+/** The SAP landscape this build talks to (the segment after /api/ in SAP_BASE_URL): NGD = development, NWP = production.
+ * Shown as a DEV / PRD badge in the header so nobody mistakes one for the other. */
+export const SAP_SYSTEM = (SAP_BASE_URL.match(/\/api\/([A-Z]{3})\//)?.[1] ?? '') as string;
 const ENTITY_SET = 'ZProvisionTrackSet';
 
 const sapClient = axios.create({
@@ -41,6 +44,16 @@ const sapClient = axios.create({
  * embedded-apps/po-followup/src/lib/poFollowupApi.ts already unpacks for Eindt on the sibling
  * entity (ZDelvPendPOSet) this app used to read from, same SAP service. "" for anything else/
  * unparseable rather than throwing, since not every row is guaranteed a schedule line. */
+/** Edm.Time ('PT14H30M05S') or 'HHMMSS' / 'HH:MM:SS' -> 'HH:MM:SS'; '' when blank or unreadable. */
+function parseODataTime(value: unknown): string {
+  if (typeof value !== 'string' || !value) return '';
+  const iso = value.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?$/);
+  const p2 = (n: string | undefined) => String(Number(n || 0)).padStart(2, '0');
+  if (iso) return `${p2(iso[1])}:${p2(iso[2])}:${p2(iso[3])}`;
+  const flat = value.replace(/:/g, '');
+  return /^\d{6}$/.test(flat) ? `${flat.slice(0, 2)}:${flat.slice(2, 4)}:${flat.slice(4, 6)}` : '';
+}
+
 function parseODataDate(value: unknown): string {
   if (typeof value !== 'string') return '';
   const match = value.match(/\/Date\((-?\d+)\)\//);
@@ -84,6 +97,10 @@ export interface PaymentTrackingRow {
   sesValue: string; // SesVal — accepted SES value
   sesCurrency: string; // SesCur — currency key SesVal is denominated in
   country: string; // Land1 — vendor/plant country key, e.g. 'IN', 'AE'
+  /** Bukrs / Werks — company code and plant. Not live on ZProvisionTrackSet yet (see the header
+   * comment), so '' until SAP exposes them; the Dashboard's Company Code / Plant filters read these. */
+  companyCode: string;
+  plant: string;
   grFlag: boolean; // GrFlag — GR/MIGO posted
   sesFlag: boolean; // SesFlag — a service entry sheet exists
   sesRevFlag: boolean; // SesRevFlag — a service entry sheet was reversed
@@ -135,6 +152,8 @@ function toPaymentTrackingRow(raw: Record<string, any>, index: number): PaymentT
     sesValue: str(raw.SesVal),
     sesCurrency: str(raw.SesCur),
     country: str(raw.Land1),
+    companyCode: str(raw.Bukrs),
+    plant: str(raw.Werks),
     grFlag: bool(raw.GrFlag),
     sesFlag: bool(raw.SesFlag),
     sesRevFlag: bool(raw.SesRevFlag),
@@ -495,9 +514,9 @@ export async function submitProvisionApprovalBatch(
 // with Zaction overridden instead of echoing the row's original Zaction — that field is already how
 // this entity carries a row's state, so an Admin decision is just a different Zaction value on the
 // same write. Approving a row already in the 'SA' (Approval for SES) bucket writes Zaction 'AS'
-// (SES Created) — the domain's own next-state code — rather than a bare 'A'; every other approval
-// (e.g. an 'RD' Revised Delivery Date row) still writes 'A'/'R' as before, since only the SES case
-// was called out. 'S' is a third decision value — Save, used when Admin just wants the edited
+// (SES Created) — the domain's own next-state code — rather than a bare 'A', and approving an 'RD'
+// (Revised Delivery Date) row writes 'RD', per instruction (2026-10-04). Any other approval still
+// writes 'A', and a rejection still writes 'R'. 'S' is a third decision value — Save, used when Admin just wants the edited
 // invoice fields/attachment persisted without deciding the row at all (see submitApprovalDecision's
 // callers in pending-approval.tsx, which never set `decided` for an 'S' call). Every other field is
 // echoed back from what the GET already returned for that row, same posture as toProvItem above —
@@ -525,10 +544,12 @@ function toApprovalItem(row: VendorPOFollowupRow, decision: ApprovalDecision, ov
   const invoiceDate = overrides?.invoiceDate ?? row.invoiceDate;
   const invoiceAmount = overrides?.invoiceAmount ?? row.invoiceAmount;
   const hasAttachment = !!overrides?.attachmentBase64;
-  // Approving (decision 'A') a row already in the 'SA' bucket (Approval for SES) is the point the
-  // SES actually gets created, so it writes 'AS' — every other decision (approving an 'RD' row,
-  // rejecting, or a plain 'S' save) writes the decision value itself unchanged.
-  const zaction = decision === 'A' && row.zaction === 'SA' ? 'AS' : decision;
+  // Approving (decision 'A') writes the row's own approval code where SAP has one: an 'SA' row
+  // (Approval for SES) is the point the SES gets created, so 'AS'; an 'RD' row (Revised Delivery
+  // Date) writes 'RD'. Any other approval, a rejection ('R') or a plain save ('S') writes the
+  // decision value itself unchanged.
+  const APPROVE_ZACTION: Record<string, string> = { SA: 'AS', RD: 'RD' };
+  const zaction = decision === 'A' ? APPROVE_ZACTION[(row.zaction || '').trim()] || 'A' : decision;
   return {
     Lifnr: row.lifnr,
     Ebeln: row.poNumber,
@@ -672,6 +693,9 @@ export interface ProvisionLogRow {
    * Zstatustxt), otherwise PROVISION_LOG_STATUS_LABELS[zstatus], otherwise the raw code. */
   zstatusText: string;
   actionDate: string; // LogDate — confirmed live 2026-09-16 (previously guessed as nonexistent Zdate)
+  actionTime: string; // LogTime, 'HH:MM:SS' or '' — orders entries of the same day in the audit trail
+  /** position in SAP's answer — the last tie-breaker for entries with the same date and time */
+  seq: number;
   deliveryDate: string; // Eindt, 'YYYY-MM-DD'
   revisedDeliveryDate: string; // RevisedDelDate, 'YYYY-MM-DD' or ''
   provisionValue: string; // Netwr
@@ -708,6 +732,8 @@ function toProvisionLogRow(raw: Record<string, any>, index: number): ProvisionLo
     zstatus,
     zstatusText: str(raw.Zstatustxt) || PROVISION_LOG_STATUS_LABELS[zstatus] || zstatus,
     actionDate: parseODataDate(raw.LogDate),
+    actionTime: parseODataTime(raw.LogTime),
+    seq: index,
     deliveryDate: parseODataDate(raw.Eindt),
     revisedDeliveryDate: parseODataDate(raw.RevisedDelDate),
     provisionValue: str(raw.Netwr),
@@ -1150,4 +1176,103 @@ export async function fetchPoAttachment(ebeln: string): Promise<PoAttachment | n
     const sapMessage = err?.response?.data?.error?.message?.value;
     throw new Error(sapMessage || (err instanceof Error ? err.message : 'Could not load this quotation.'));
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// SES supporting documents — ZSESPDFUploadSet, a deep create: one POST per Service Entry Sheet with
+// every chosen PDF in its file list (spec from the SAP team, 26.10.2026):
+//   request  { Guid (client UUID), Lblni (SES number, 10 chars, leading zeros), Email,
+//              ToFiles: [ { Filename, Value (base64 PDF) } ] }
+//   response { Guid, Lblni, Status S|P|E, Message, Totalrows, Successcnt, Errorcnt,
+//              ToFiles: [ { Filename, Status S|E, Message } ] }
+//   overall Status: S = all attached, P = some, E = none; per file S = attached, E = failed (reason).
+// Checked on NGD the same day: the header properties exist exactly so (OData names: Guid, Lblni,
+// Email, Status, Message, Totalrows, Successcnt, Errorcnt), but the file list (TOFILES) was not in the
+// model yet under any casing - the navigation names below are tried in order until SAP accepts one.
+// ---------------------------------------------------------------------------------------------
+
+const SES_DOC_ENTITY_SET = 'ZSESPDFUploadSet';
+const SES_DOC_NAV_CANDIDATES = ['ToFiles', 'TOFILES', 'Tofiles'];
+
+export interface SesSupportingDoc { name: string; base64: string; mimeType: string }
+export interface SesDocResult { name: string; ok: boolean; error?: string }
+export interface SesDocSummary { status: 'S' | 'P' | 'E' | ''; message: string; files: SesDocResult[] }
+
+function sapErrorText(err: any, fallback: string): string {
+  return err?.response?.data?.error?.message?.value || (err instanceof Error ? err.message : fallback);
+}
+
+function uuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+/** 'SES number, 10 characters, left-padded with zeros'. */
+export const padLblni = (v: string) => String(v ?? '').trim().padStart(10, '0');
+
+/** Attaches the PDFs to the row's Service Entry Sheet. Files go in as few deep creates as possible, each request kept
+ * within the same 70 KB a single attachment on this service is held to (SAP's request-size ceiling), and the answers
+ * are merged: overall S when every file attached, E when none did, P otherwise. */
+export async function submitSesSupportingDocs(
+  row: Pick<ProvisionLogRow, 'entrySheetNo'>,
+  email: string,
+  docs: SesSupportingDoc[]
+): Promise<SesDocSummary> {
+  const LIMIT = 70 * 1024;
+  const bytes = (d: SesSupportingDoc) => Math.floor(d.base64.length * 3 / 4);
+  const batches: SesSupportingDoc[][] = [];
+  for (const d of docs) {
+    const last = batches[batches.length - 1];
+    if (last && last.reduce((a, x) => a + bytes(x), 0) + bytes(d) <= LIMIT) last.push(d); else batches.push([d]);
+  }
+  const parts: SesDocSummary[] = [];
+  for (const b of batches) parts.push(await submitSesDocBatch(row, email, b));
+  if (parts.length === 1) return parts[0];
+  const files = parts.flatMap((p) => p.files);
+  const okCount = files.filter((f) => f.ok).length;
+  const status: SesDocSummary['status'] = okCount === files.length ? 'S' : okCount === 0 ? 'E' : 'P';
+  return { status, message: parts.map((p) => p.message).filter(Boolean).join(' · '), files };
+}
+
+/** One deep create with these files. Never throws: a failed call comes back as status 'E' with every file marked
+ * failed and the reason, so the pop-up can always say what happened. */
+async function submitSesDocBatch(
+  row: Pick<ProvisionLogRow, 'entrySheetNo'>,
+  email: string,
+  docs: SesSupportingDoc[]
+): Promise<SesDocSummary> {
+  const header = { Guid: uuid(), Lblni: padLblni(row.entrySheetNo), Email: email };
+  const files = docs.map((d) => ({ Filename: d.name, Value: d.base64 }));
+  const allFailed = (error: string): SesDocSummary => ({ status: 'E', message: error, files: docs.map((d) => ({ name: d.name, ok: false, error })) });
+  let lastError = '';
+  for (const nav of SES_DOC_NAV_CANDIDATES) {
+    try {
+      const res = await sapClient.post(`/${SES_DOC_ENTITY_SET}`, { ...header, [nav]: files });
+      const body = res.data?.d || res.data || {};
+      const back: any[] = body?.[nav]?.results ?? body?.[nav] ?? [];
+      const status = String(body.Status || '').toUpperCase() as SesDocSummary['status'];
+      const byName = new Map(back.map((f) => [String(f.Filename ?? ''), f]));
+      const results = docs.map((d) => {
+        const f = byName.get(d.name);
+        if (f) return { name: d.name, ok: String(f.Status).toUpperCase() === 'S', error: String(f.Status).toUpperCase() === 'S' ? undefined : String(f.Message || 'Not attached.') };
+        // No per-file answer: fall back on the overall status.
+        return { name: d.name, ok: status === 'S', error: status === 'S' ? undefined : String(body.Message || 'Not attached.') };
+      });
+      return { status, message: String(body.Message || ''), files: results };
+    } catch (err: any) {
+      const text = sapErrorText(err, 'Could not attach the documents.');
+      lastError = text;
+      // This casing of the file list is not in SAP's model: try the next one.
+      if (new RegExp(`Property '?${nav}'? is invalid`, 'i').test(text)) continue;
+      if (/Resource not found for the segment/i.test(text)) return allFailed(`SAP does not offer ${SES_DOC_ENTITY_SET} on this system yet.`);
+      if (/CREATE_(DEEP_)?ENTITY' not implemented/i.test(text)) return allFailed(`SAP has not built the save for ${SES_DOC_ENTITY_SET} yet (${/CREATE_DEEP_ENTITY/i.test(text) ? 'CREATE_DEEP_ENTITY' : 'CREATE_ENTITY'} is not implemented).`);
+      return allFailed(text);
+    }
+  }
+  return allFailed(/is invalid/i.test(lastError)
+    ? `SAP's ${SES_DOC_ENTITY_SET} has no file list (TOFILES) yet - the SAP team needs to add that navigation property.`
+    : lastError);
 }

@@ -137,3 +137,31 @@ DROP TRIGGER IF EXISTS trg_touch_timesheet ON timesheet.timesheet_entries;
 CREATE TRIGGER trg_touch_timesheet
 AFTER INSERT OR UPDATE OR DELETE ON timesheet.timesheet_entries
 FOR EACH ROW EXECUTE FUNCTION timesheet.touch_timesheet_updated_at();
+
+-- SAP vendor number (LIFNR) of the agency/vendor an employee is engaged through. Sent as Lifnr to
+-- SAP's ZIT_TIMESHEET_SRV when a manager approves/rejects a timesheet (see
+-- server/src/services/sapTimesheetMail.js), which CCs the mail IDs SAP keeps for that vendor.
+-- Vendor ID only, not the company name; leading zeros optional (SAP pads them). NULL = not
+-- maintained yet, in which case no SAP mail is sent for that employee.
+ALTER TABLE timesheet.users ADD COLUMN IF NOT EXISTS vendor_id TEXT;
+
+-- The small, fixed list of vendor companies (code -> display name) a manager picks from in
+-- Manage Team - see server/src/routes/vendors.js. Kept as its own table instead of a free-text
+-- name typed per-employee so the 4 names below live in exactly one place: deleting an employee
+-- only ever removes that employee's own vendor_id value, never this table, so the vendor's name
+-- is never at risk of disappearing just because one person under it got removed.
+CREATE TABLE IF NOT EXISTS timesheet.vendors (
+  code  TEXT PRIMARY KEY,
+  name  TEXT NOT NULL
+);
+INSERT INTO timesheet.vendors (code, name) VALUES
+  ('214617', 'Infocus'),
+  ('214260', 'Maventic'),
+  ('201835', 'Infrabeat'),
+  ('226470', 'Protiviti')
+ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name;
+
+-- Mirrors the hub's own 'Super Admin' access level (emami_apps.authorized_users.access_level),
+-- re-read at every POST /auth/hub-login. A Super Admin can view every employee's timesheet,
+-- whoever they report to (see the frontend's /all-employees page).
+ALTER TABLE timesheet.users ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN NOT NULL DEFAULT false;

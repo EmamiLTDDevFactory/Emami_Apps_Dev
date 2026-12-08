@@ -15,6 +15,10 @@ export const colors = {
   green: '#1F7A4D',
   greenTint: '#1F7A4D17',
   greenBorder: '#1F7A4D33',
+  // UAT stage badge — a darker amber than `amber`, which stays reserved for favorites/most used.
+  uat: '#B45309',
+  uatTint: '#B4530917',
+  uatBorder: '#B4530933',
   // Hub-shell-only tokens (post-login screens). Deliberately separate from
   // cream2/plum above, which stay reserved for the Login screen's look —
   // changing these never touches Login.
@@ -33,19 +37,21 @@ export const gradients = {
   primary: ['#6D5BF5', colors.rust, colors.rustDeep] as const,
 };
 
-// IBD/Supply Chain/CPD/HR/IT are matched to the reference Emami Apps sidebar's own icon
-// accents (sampled from its screenshot) rather than picked independently — CQA, Cross-Function,
-// Packaging and Finance aren't in that reference, so those keep their original hues.
+// Each category's icon color, sampled from the matching Emami Analytics hub module (see
+// data/categoryMeta.ts for which module each category borrows). Icon chips render these at a
+// light tint (see categoryTint) with the icon at full hue.
 export const categoryColors: Record<string, string> = {
-  CQA: '#0D9488',
-  CPD: '#CC5A70',
-  IT: '#4A5FE0',
-  'Supply Chain': '#4A5FE0',
-  IBD: '#C23A72',
-  HR: '#4A5FE0',
-  'Cross-Function': '#0891B2',
-  Packaging: '#65A30D',
-  Finance: '#4F3FD6',
+  Finance: '#8B3DF0', // F & A
+  SD: '#3355E0', // Sales
+  IBD: '#C2336B',
+  'Supply Chain': '#4A9BF0',
+  CPD: '#F0922E',
+  HR: '#4A5AE0',
+  IT: '#4A5AE0',
+  'Cross-Function': '#3A8AAE', // Operations
+  CQA: '#3BA36E', // R&D
+  Packaging: '#3AA389', // Subsidiary & D2C
+  MSD: '#EE9A2E', // CMI
 } as const;
 
 // Distinct pastel accent per real app, so the 4 cards read like the
@@ -61,6 +67,12 @@ export function catColor(cat: string) {
   return categoryColors[cat] ?? colors.rust;
 }
 
+/** The pale background behind a category/nav icon — the accent at ~9% opacity, so every chip
+ * reads as the same pastel family as the reference home screen. */
+export function categoryTint(accent: string) {
+  return `${accent}17`;
+}
+
 export function appColor(id: string) {
   return appAccents[id] ?? colors.rust;
 }
@@ -72,9 +84,12 @@ export const navColors: Record<string, string> = {
   Home: colors.rust,
   MyApplications: '#0EA5E9',
   Favorites: colors.amber,
+  People: '#0D9488',
+  AccessRequests: '#7C3AED',
   Help: '#16A34A',
   Settings: '#F59E0B',
   UserAccess: '#E11D48',
+  DbDashboard: '#0891B2',
   Administration: '#9333EA',
 };
 
@@ -83,12 +98,12 @@ export function navColor(id: string) {
 }
 
 export const fonts = {
-  sansRegular: 'var(--font-ibm-plex-sans)',
-  sansMedium: 'var(--font-ibm-plex-sans)',
-  sansSemiBold: 'var(--font-ibm-plex-sans)',
-  sansBold: 'var(--font-ibm-plex-sans)',
-  serifMedium: 'var(--font-ibm-plex-serif)',
-  serifSemiBold: 'var(--font-ibm-plex-serif)',
+  sansRegular: 'var(--font-montserrat)',
+  sansMedium: 'var(--font-montserrat)',
+  sansSemiBold: 'var(--font-montserrat)',
+  sansBold: 'var(--font-montserrat)',
+  serifMedium: 'var(--font-montserrat)',
+  serifSemiBold: 'var(--font-montserrat)',
 } as const;
 
 // Font WEIGHTS to pair with the family tokens above — react-native-web had a

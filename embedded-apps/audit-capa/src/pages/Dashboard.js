@@ -40,7 +40,14 @@ import { KpiSegment, KpiBar } from "../components/common/KpiBar";
 //     ).length;
 export default function Dashboard() {
 
-    const { audits } = useAppContext();
+    // Deactivated audits (and their CAPAs) are left out of every dashboard count.
+    const { audits: allAudits } = useAppContext();
+    const audits = allAudits.filter((audit) => audit.isActive !== false);
+    const inactiveAuditIds = new Set(
+        allAudits
+            .filter((audit) => audit.isActive === false)
+            .map((audit) => audit.id)
+    );
     const totalAudits =
         audits.length;
 
@@ -65,10 +72,25 @@ export default function Dashboard() {
                 ["Open", "Rework Required"].includes(audit.status)
         ).length;
 
+    // Desktop audits now follow the Onsite flow; hides the legacy "Under Review" tile.
+    const SHOW_SELF_ASSESSMENT_KPIS = false;
+
     const underReviewAudits =
         audits.filter(
             a =>
                 [
+                    "Self Assessment Submitted",
+                    "Under Review"
+                ].includes(a.status)
+        ).length;
+
+    // Same statuses as the "In Progress" list filter below, so the tiles
+    // Open + In Progress + CAPA Open + Closed add up to Total Audits.
+    const inProgressAudits =
+        audits.filter(
+            a =>
+                [
+                    "In Progress",
                     "Self Assessment Submitted",
                     "Under Review"
                 ].includes(a.status)
@@ -145,7 +167,9 @@ export default function Dashboard() {
 
     const safeCapaRecords =
         Array.isArray(capaRecords)
-            ? capaRecords
+            ? capaRecords.filter(
+                (capa) => !inactiveAuditIds.has(capa.auditId)
+            )
             : [];
 
     // const totalCAPA =
@@ -173,8 +197,11 @@ export default function Dashboard() {
             c => c.status === "Closed"
         ).length;
 
+    // Cancelled (added) CAPAs are kept for the record but not counted.
     const totalCAPA =
-        safeCapaRecords.length;
+        safeCapaRecords.filter(
+            c => c.status !== "Cancelled"
+        ).length;
 
     // const inProgressCAPA =
     //     capaRecords.filter(
@@ -341,7 +368,7 @@ export default function Dashboard() {
         safeCapaRecords.filter((capa) => {
 
             if (selectedCAPAFilter === "All") {
-                return true;
+                return capa.status !== "Cancelled";
             }
 
             if (selectedCAPAFilter === "Open") {
@@ -508,16 +535,32 @@ export default function Dashboard() {
                 />
 
                 <KpiSegment
-                    label="Under Review"
-                    value={underReviewAudits}
+                    label="In Progress"
+                    value={inProgressAudits}
                     color="#06B6D4"
                     icon={<AutorenewIcon fontSize="small" />}
-                    active={dashboardView === "AUDITS" && selectedFilter === "Under Review"}
+                    active={dashboardView === "AUDITS" && selectedFilter === "In Progress"}
                     onClick={() => {
                         setDashboardView("AUDITS");
-                        setSelectedFilter("Under Review");
+                        setSelectedFilter("In Progress");
                     }}
                 />
+
+                {/* "Under Review" is a legacy Desktop self-assessment status — hidden now that
+                    Desktop audits run the Onsite flow. */}
+                {SHOW_SELF_ASSESSMENT_KPIS && (
+                    <KpiSegment
+                        label="Under Review"
+                        value={underReviewAudits}
+                        color="#06B6D4"
+                        icon={<AutorenewIcon fontSize="small" />}
+                        active={dashboardView === "AUDITS" && selectedFilter === "Under Review"}
+                        onClick={() => {
+                            setDashboardView("AUDITS");
+                            setSelectedFilter("Under Review");
+                        }}
+                    />
+                )}
 
                 <KpiSegment
                     label="CAPA Open Audits"

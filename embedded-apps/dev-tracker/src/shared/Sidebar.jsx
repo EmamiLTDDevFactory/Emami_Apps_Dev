@@ -2,23 +2,38 @@ import React, { useEffect, useState } from 'react';
 import { ROUTES } from './routes.js';
 import { clearHubSessionAndRedirect } from './AccountBar.jsx';
 import { initialsHome } from './utils.js';
-import { HomeIcon, BoardIcon, DatabaseIcon, ShieldIcon, ClockIcon, UploadCloudIcon, SettingsIcon, LogOutIcon, StarIcon } from './icons.jsx';
+import { HomeIcon, BoardIcon, DatabaseIcon, ShieldIcon, ClockIcon, UploadCloudIcon, SettingsIcon, LogOutIcon, StarIcon, ListIcon, TimelineIcon, TableIcon, BarChartIcon, CompassIcon, ClipboardIcon, GavelIcon, LandmarkIcon } from './icons.jsx';
 import emamiLogo from './assets/emami-apps-logo.png';
 
-function backToEmamiApps() {
-  window.location.href = '/';
+// "Back": the previous page in this tab's history, or the Emami Apps hub when there is none.
+export function goBack() {
+  if (window.history.length > 1) window.history.back();
+  else window.location.href = '/';
 }
 
 // One flat nav list. `color` is each row's own accent, the same per-item color coding the Emami
 // Apps hub sidebar uses (hub-next/src/theme/tokens.ts navColors) — Home keeps the brand indigo.
+// The project rows (Board … Issues) all open the same workspace page, switched by hash — Jira's
+// project sidebar. `section` starts a labelled group above that row.
 const NAV = [
-  { key: 'home', label: 'Home', href: () => ROUTES.home, icon: HomeIcon, color: '#4F3FD6' },
-  { key: 'dashboard', label: 'Dashboard', href: () => ROUTES.dashboard, icon: BoardIcon, color: '#0EA5E9' },
-  { key: 'myWork', label: 'My Work', href: () => ROUTES.myWork, icon: StarIcon, color: '#DB2777' },
+  { key: 'ccbOverview', label: 'CCB Overview', href: () => ROUTES.ccbOverview, icon: CompassIcon, color: '#7C3AED', section: 'Change Control Board' },
+  { key: 'ccbRequests', label: 'Change Requests', href: () => ROUTES.ccbRequests, icon: ClipboardIcon, color: '#4F3FD6' },
+  { key: 'ccbMeetings', label: 'CCB Meetings', href: () => ROUTES.ccbMeetings, icon: GavelIcon, color: '#C026D3' },
+  { key: 'ccbInsights', label: 'Insights', href: () => ROUTES.ccbInsights, icon: BarChartIcon, color: '#B45309' },
+  { key: 'ccbGovernance', label: 'Governance', href: () => ROUTES.ccbGovernance, icon: LandmarkIcon, color: '#0F766E' },
+  // The delivery dashboard (Home page) heads the Development section as "CR Tracker".
+  { key: 'home', label: 'CR Tracker', href: () => ROUTES.home, icon: HomeIcon, color: '#4F3FD6', section: 'Development' },
+  { key: 'board', label: 'Board', href: () => ROUTES.board, icon: BoardIcon, color: '#0EA5E9' },
+  { key: 'backlog', label: 'Backlog', href: () => ROUTES.backlog, icon: ListIcon, color: '#2563EB' },
+  { key: 'timeline', label: 'Timeline', href: () => ROUTES.timeline, icon: TimelineIcon, color: '#7C3AED' },
+  { key: 'issues', label: 'Issues', href: () => ROUTES.issues, icon: TableIcon, color: '#0D9488' },
+  { key: 'reports', label: 'Reports', href: () => ROUTES.reports, icon: BarChartIcon, color: '#16A34A' },
+  { key: 'myWork', label: 'My Work', href: () => ROUTES.myWork, icon: StarIcon, color: '#DB2777', section: 'Workspace' },
   { key: 'masterData', label: 'Master Data', href: () => ROUTES.admin, icon: DatabaseIcon, color: '#9333EA', adminOnly: true },
   { key: 'qaSupport', label: 'QA Support', href: () => ROUTES.qaSupport, icon: ShieldIcon, color: '#16A34A' },
   { key: 'importCenter', label: 'Import Center', href: () => ROUTES.importCenter, icon: UploadCloudIcon, color: '#0891B2', adminOnly: true },
   { key: 'changeLog', label: 'Change Log', href: () => ROUTES.changeLog, icon: ClockIcon, color: '#EA580C' },
+  { key: 'workLog', label: 'Work Log', href: () => ROUTES.workLog, icon: ClipboardIcon, color: '#0D9488', adminOnly: true },
   { key: 'settings', label: 'Settings', href: () => ROUTES.settings, icon: SettingsIcon, color: '#F59E0B', trailing: true },
 ];
 
@@ -56,24 +71,24 @@ export default function Sidebar({ active, isAdmin, name, email, identityInTopbar
         <button type="button" className="sidebar-menu-btn" aria-label="Open navigation menu" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
-        <a className="sidebar-mobilebar-brand" href={ROUTES.home} title="Emami Apps — Dev Tracker">
+        <a className="sidebar-mobilebar-brand" href={ROUTES.home} title="Emami Apps — Change Control Board & CR Tracker">
           <img src={emamiLogo} alt="Emami Apps" />
-          <span>Dev Tracker</span>
+          <span>CCB & CR Tracker</span>
         </a>
         {activeItem && <span className="sidebar-mobilebar-page">{activeItem.label}</span>}
       </div>
 
       {drawerOpen && <div className="sidebar-backdrop" onClick={() => setDrawerOpen(false)} />}
 
-      <aside className={`sidebar${drawerOpen ? ' is-open' : ''}`} aria-label="Dev Tracker navigation">
+      <aside className={`sidebar${drawerOpen ? ' is-open' : ''}`} aria-label="Change Control Board & CR Tracker navigation">
         <button type="button" className="sidebar-close-btn" aria-label="Close navigation menu" onClick={() => setDrawerOpen(false)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
 
-        <a className="sidebar-brand" href={ROUTES.home} title="Emami Apps — Dev Tracker">
+        <a className="sidebar-brand" href="/" title="Back to Emami Apps" aria-label="Back to Emami Apps">
           <img src={emamiLogo} alt="Emami Apps" className="sidebar-logo" />
         </a>
-        <div className="sidebar-app-name">Dev Tracker</div>
+        <div className="sidebar-app-name">Change Control Board &amp; CR Tracker</div>
         {subtitle && <div className="sidebar-subtitle">{subtitle}</div>}
 
         <nav className="sidebar-nav">
@@ -81,8 +96,9 @@ export default function Sidebar({ active, isAdmin, name, email, identityInTopbar
             const IconComp = item.icon;
             const isActive = active === item.key;
             return (
+              <React.Fragment key={item.key}>
+              {item.section && <div className="sidebar-section">{item.section}</div>}
               <a
-                key={item.key}
                 className={`sidebar-link${isActive ? ' active' : ''}${item.trailing ? ' sidebar-link-trailing' : ''}`}
                 href={item.href()}
                 style={{ '--item': item.color }}
@@ -92,14 +108,15 @@ export default function Sidebar({ active, isAdmin, name, email, identityInTopbar
                 <span className="sidebar-link-chip"><IconComp size={15} strokeWidth={2.2} /></span>
                 <span>{item.label}</span>
               </a>
+              </React.Fragment>
             );
           })}
         </nav>
 
         <div className="sidebar-footer">
-          <button type="button" className="sidebar-hub-link" onClick={backToEmamiApps}>
+          <button type="button" className="sidebar-hub-link" onClick={goBack}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-            <span>Back to Emami Apps</span>
+            <span>Back</span>
           </button>
           {!identityInTopbar && (
             <div className="sidebar-user" onMouseLeave={() => setSignOutOpen(false)}>

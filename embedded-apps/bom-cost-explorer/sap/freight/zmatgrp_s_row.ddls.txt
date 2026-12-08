@@ -1,0 +1,8 @@
+@EndUserText.label : 'Costing Cockpit: material group row'
+@AbapCatalog.enhancementCategory : #NOT_EXTENSIBLE
+define type zmatgrp_s_row {
+  matnr : matnr;
+  mtart : mtart;
+  matkl : matkl;
+  wgbez : wgbez;
+}

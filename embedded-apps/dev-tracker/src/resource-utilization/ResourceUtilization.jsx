@@ -1,20 +1,27 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from '../shared/Sidebar.jsx';
 import Topbar from '../shared/Topbar.jsx';
 import { useDevTrackerSession } from '../shared/useDevTrackerSession.js';
 import { useNotifications } from '../shared/useNotifications.js';
 import { apiList, apiMasterData, getCurrentUserEmail } from '../shared/api.js';
-import { groupMasterData, activeValues, areaColorMap } from '../shared/masterData.js';
+import { groupMasterData, activeValues, areaColorMap, areaGroupMap } from '../shared/masterData.js';
+import AreaOptions from '../shared/AreaOptions.jsx';
 import { fmtDate, revisedTarget } from '../shared/utils.js';
+import { issueKey } from '../shared/pm.js';
+import { ROUTES } from '../shared/routes.js';
+
+// Opens the assignment in the CR Tracker issue view (Dashboard resolves ?issue=).
+const issueHref = (item) => `${ROUTES.dashboard}?issue=${encodeURIComponent(issueKey(item))}#list`;
 import {
   toISODate, allocatedManDaysInPeriod, buildAllocations, buildResourceUniverse, matchesFilters,
   overlapsPeriod, bucketFor, UTIL_BUCKETS, resourceStatus, RESOURCE_STATUS_META,
-  computeResourceStats, allocationPct, allocationByModule,
+  computeResourceStats, allocationPct, allocationByModule, buildHolidaySet, countWorkingDays,
+  ESTIMATED_MAN_DAYS, DEFAULT_ESTIMATED_MAN_DAYS,
 } from '../shared/resourceUtil.js';
 import {
   CalendarIcon, FilterIcon, DownloadIcon, GridIcon, MoreIcon, SearchIcon,
   CaretUpDownIcon, ChevronLeftIcon, ChevronRightIcon, UsersIcon, CheckCircleIcon,
-  BarChartIcon, LayersIcon, AlertIcon, ChevronDownIcon,
+  BarChartIcon, LayersIcon, AlertIcon, ChevronDownIcon, InfoIcon,
 } from '../shared/icons.jsx';
 
 const VIEW_OPTIONS = [
@@ -22,7 +29,6 @@ const VIEW_OPTIONS = [
   { key: 'table', label: 'Allocation Table', icon: GridIcon },
   { key: 'summary', label: 'Resource Summary', icon: BarChartIcon },
 ];
-const ROLE_OPTIONS = ['Developer', 'Functional SPOC'];
 const GRANULARITIES = ['Months', 'Weeks', 'Days'];
 const PAGE_SIZES = [10, 15, 25, 50];
 const MODULE_PALETTE = ['var(--st-blue)', 'var(--st-green)', 'var(--st-purple)', 'var(--st-amber)', 'var(--st-red)', 'var(--st-teal)', 'var(--st-indigo)', 'var(--st-gray)'];
@@ -30,6 +36,13 @@ const AVATAR_PALETTE = ['var(--st-purple)', 'var(--st-blue)', 'var(--st-teal)', 
 // Each timeline bar gets its own full-height lane (bar + gap) instead of the old thin
 // stacked strip, so a title + date range both fit inside the bar like the reference design.
 const BAR_LANE_HEIGHT = 52;
+// Timeline zoom. Months fits the whole period into the visible track (but never below
+// MIN_PX_PER_DAY, so a long range scrolls instead of squashing bars into slivers); Weeks and Days
+// zoom in to roughly DAYS_IN_VIEW days per screen and the track scrolls sideways — so the same
+// assignment's bar genuinely gets longer as the scale gets finer.
+const DAYS_IN_VIEW = { Weeks: 21, Days: 10 };
+const MIN_PX_PER_DAY = 5;
+const SIDE_COLS_WIDTH = 152 + 104 + 88; // Resource + Role + Workload columns (.ru-axis-side etc.)
 
 function startOfMonth(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
 function endOfMonth(d) { return new Date(d.getFullYear(), d.getMonth() + 1, 0); }
@@ -46,6 +59,7 @@ function avatarColor(name) {
 function buildAxis(start, end, granularity) {
   const totalMs = end - start + 86400000;
   const pct = (d) => Math.max(0, Math.min(100, ((d - start) / totalMs) * 100));
+  const dayPct = (86400000 / totalMs) * 100; // one day's width, as a % of the track
   const ticks = [];
   if (granularity === 'Months') {
     let cur = startOfMonth(start);
@@ -64,11 +78,12 @@ function buildAxis(start, end, granularity) {
   } else {
     let cur = new Date(start);
     while (cur <= end) {
-      ticks.push({ date: new Date(cur), label: `${cur.getDate()}` });
+      // Day labels sit in the middle of their day column rather than on its left edge.
+      ticks.push({ date: new Date(cur), label: `${cur.toLocaleDateString('en-US', { weekday: 'short' })} ${cur.getDate()}`, mid: true });
       cur = addDaysD(cur, 1);
     }
   }
-  return { pct, ticks, start, end };
+  return { pct, dayPct, ticks, start, end };
 }
 
 function Donut({ segments, total, centerLabel, centerSub, size = 90 }) {
@@ -126,6 +141,73 @@ function StatTile({ icon: Icon, tone, label, value, sub }) {
   );
 }
 
+// Hover card for a timeline row's Workload cell: the man-days behind the % plus a short list of
+// the assignments eating that capacity. Rendered position: fixed from the cell's own rect because
+// .ru-timeline-card clips overflow — an absolutely-positioned card would be cut off. The project
+// list scrolls inside a fixed max-height, so the card stays hoverable (see keepWorkloadTip).
+function fmtMd(n) { return `${(Math.round(n * 10) / 10).toFixed(1)} md`; }
+function WorkloadTip({ tip, periodStart, periodEnd, holidaySet, areaColors, onMouseEnter, onMouseLeave }) {
+  const { row, anchor } = tip;
+  const { stats, bucket, resource, role } = row;
+  const projects = stats.overlapping
+    .map((a) => ({ a, md: allocatedManDaysInPeriod(a.window, a.manDays, periodStart, periodEnd, holidaySet) }))
+    .sort((x, y) => y.md - x.md);
+  const free = stats.availableManDays - stats.allocatedManDays;
+  // Open below the cell in the top half of the viewport, above it in the bottom half.
+  const below = anchor.top < window.innerHeight / 2;
+  const style = below
+    ? { left: anchor.left, top: anchor.top }
+    : { left: anchor.left, bottom: window.innerHeight - anchor.bottom };
+  return (
+    <div className="ru-wtip" role="tooltip" style={style} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}>
+      <div className="ru-wtip-head">
+        <div>
+          <div className="ru-wtip-name">{resource.name}</div>
+          <div className="ru-wtip-sub">{role} · {fmtDate(toISODate(periodStart), { withYear: false })} – {fmtDate(toISODate(periodEnd), { withYear: false })}</div>
+        </div>
+        <div className="ru-wtip-pct" style={{ color: bucket.color }}>{Math.round(stats.utilizationPct)}%</div>
+      </div>
+      <div className="ru-wtip-bucket"><i style={{ background: bucket.color }} />{bucket.label}</div>
+      <div className="ru-wtip-md">
+        <div><span>Allocated</span><b className="mono">{fmtMd(stats.allocatedManDays)}</b></div>
+        <div><span>Available</span><b className="mono">{fmtMd(stats.availableManDays)}</b></div>
+        <div>
+          <span>{free >= 0 ? 'Free' : 'Over by'}</span>
+          <b className="mono" style={{ color: free < 0 ? 'var(--st-red)' : undefined }}>{fmtMd(Math.abs(free))}</b>
+        </div>
+      </div>
+      <div className="ru-wtip-section">Projects in period ({projects.length})</div>
+      {!projects.length && <div className="ru-wtip-empty">No allocations in this period</div>}
+      {projects.length > 0 && (
+        <div className="ru-wtip-list">
+          {projects.map(({ a, md }) => {
+            const meta = areaColors[a.module] || { color: 'var(--mod-fallback)', softColor: 'var(--bg-alt)' };
+            const pct = stats.availableManDays > 0 ? (md / stats.availableManDays) * 100 : 0;
+            return (
+              <div className="ru-wtip-proj" key={`${a.role}::${a.item.id}`}>
+                <div className="ru-wtip-proj-top">
+                  <a className="ru-wtip-proj-title ru-task-link" href={issueHref(a.item)}>{a.item.devList}</a>
+                  <span className="mono ru-wtip-proj-md">
+                    {fmtMd(md)} · {Math.round(pct)}%
+                    {a.estimated.manDays && <span className="ru-est-tag" title="Estimated from Technical Complexity">est.</span>}
+                  </span>
+                </div>
+                <div className="ru-wtip-proj-meta">
+                  {a.module && <span className="ru-wtip-chip" style={{ background: meta.softColor, color: meta.color }}>{a.module}</span>}
+                  <span>{a.item.status}</span>
+                  <span>·</span>
+                  <span>{fmtDate(toISODate(a.window.start), { withYear: false })} – {fmtDate(toISODate(a.window.end), { withYear: false })}</span>
+                  {a.estimated.dates && <span className="ru-est-tag" title="Estimated from stage dates">est.</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ResourceUtilization() {
   const [items, setItems] = useState([]);
   const [masterData, setMasterData] = useState([]);
@@ -151,6 +233,35 @@ export default function ResourceUtilization() {
 
   const [summaryGroupBy, setSummaryGroupBy] = useState('resource');
   const [summarySearch, setSummarySearch] = useState('');
+  const [workloadTip, setWorkloadTip] = useState(null); // { row, anchor: DOMRect-ish } while a Workload cell is hovered
+
+  const workloadTipHideTimer = useRef(null);
+
+  // A fixed-position card would drift away from its cell on page scroll, so just close it —
+  // except for scrolls inside the card's own project list.
+  useEffect(() => {
+    if (!workloadTip) return undefined;
+    const close = (e) => {
+      if (e.target instanceof Element && e.target.closest('.ru-wtip')) return;
+      setWorkloadTip(null);
+    };
+    window.addEventListener('scroll', close, true);
+    return () => window.removeEventListener('scroll', close, true);
+  }, [workloadTip]);
+  useEffect(() => () => clearTimeout(workloadTipHideTimer.current), []);
+  function showWorkloadTip(e, row) {
+    clearTimeout(workloadTipHideTimer.current);
+    const rect = e.currentTarget.getBoundingClientRect();
+    setWorkloadTip({ row, anchor: { left: rect.right + 6, top: rect.top, bottom: rect.bottom } });
+  }
+  // Short grace period so the pointer can cross the gap from the cell onto the card to scroll it.
+  function hideWorkloadTip() {
+    clearTimeout(workloadTipHideTimer.current);
+    workloadTipHideTimer.current = setTimeout(() => setWorkloadTip(null), 150);
+  }
+  function keepWorkloadTip() {
+    clearTimeout(workloadTipHideTimer.current);
+  }
 
   const email = getCurrentUserEmail();
   const { isAdmin, roleLabel, profileName } = useDevTrackerSession(email);
@@ -171,9 +282,11 @@ export default function ResourceUtilization() {
     return out;
   }, [masterData]);
   const areaColors = useMemo(() => areaColorMap(masterData), [masterData]);
+  const areaGroupOf = useMemo(() => areaGroupMap(masterData), [masterData]);
+  const holidaySet = useMemo(() => buildHolidaySet(masterData), [masterData]);
 
   const universe = useMemo(() => buildResourceUniverse(items), [items]);
-  const allAllocations = useMemo(() => buildAllocations(items, revisedTarget), [items]);
+  const allAllocations = useMemo(() => buildAllocations(items, revisedTarget, holidaySet), [items, holidaySet]);
   const resourceNameOptions = useMemo(() => universe.map((r) => r.name).sort(), [universe]);
 
   const filters = useMemo(() => ({ resourceName: filterResource, role: filterRole, module: filterModule, status: filterStatus }), [filterResource, filterRole, filterModule, filterStatus]);
@@ -194,23 +307,36 @@ export default function ResourceUtilization() {
   // three never disagree — same filtered population, same period, same utilization math.
   const resourceRows = useMemo(() => resourcesInScope.map((r) => {
     const allocs = filteredAllocations.filter((a) => a.resourceName === r.name);
-    const stats = computeResourceStats(allocs, periodStart, periodEnd);
+    const stats = computeResourceStats(allocs, periodStart, periodEnd, holidaySet);
     const bucket = bucketFor(stats.utilizationPct);
     const status = resourceStatus({ utilizationPct: stats.utilizationPct, hasActiveOverlap: stats.hasActiveOverlap });
     const modules = Array.from(new Set(stats.overlapping.map((a) => a.module).filter(Boolean)));
     const currentTaskAllocs = todayInRange ? allocs.filter((a) => overlapsPeriod(a.window, today, today)) : stats.overlapping;
     const role = allocs[0]?.role || r.primaryRole;
     return { resource: r, role, allocs, stats, bucket, status, modules, currentTaskAllocs };
-  }), [resourcesInScope, filteredAllocations, periodStart, periodEnd, today, todayInRange]);
+  }), [resourcesInScope, filteredAllocations, periodStart, periodEnd, today, todayInRange, holidaySet]);
 
   const totalResources = resourceRows.length;
   const activeResourcesCount = resourceRows.filter((r) => r.stats.hasActiveOverlap).length;
-  const avgUtilization = totalResources ? resourceRows.reduce((s, r) => s + r.stats.utilizationPct, 0) / totalResources : 0;
+  // Capacity-weighted, not a plain average of each resource's own % — sum(allocated) /
+  // sum(available) across the whole scoped team. A plain average of percentages would let one
+  // wildly over/under-allocated resource skew the figure as much as anyone else, independent of
+  // team size or how much real work is behind that percentage; this instead answers "how much of
+  // the team's total capacity is actually spoken for."
+  const totalAvailableManDays = resourceRows.reduce((s, r) => s + r.stats.availableManDays, 0);
+  const avgUtilization = totalAvailableManDays > 0
+    ? (resourceRows.reduce((s, r) => s + r.stats.allocatedManDays, 0) / totalAvailableManDays) * 100
+    : 0;
   const overlappingAllocations = useMemo(() => filteredAllocations.filter((a) => overlapsPeriod(a.window, periodStart, periodEnd)), [filteredAllocations, periodStart, periodEnd]);
   const totalAllocationsCount = overlappingAllocations.length;
+  // How much of what's on screen rests on the Target Date / Man-days fallbacks (see
+  // assignmentPlan) — surfaced so nobody reads an estimate as a planned figure.
+  const estimatedDatesCount = overlappingAllocations.filter((a) => a.estimated.dates).length;
+  const estimatedEffortCount = overlappingAllocations.filter((a) => a.estimated.manDays).length;
+  const undatedCount = useMemo(() => new Set(filteredAllocations.filter((a) => !a.window).map((a) => a.item.id)).size, [filteredAllocations]);
 
   const utilDistribution = UTIL_BUCKETS.map((b) => ({ key: b.key, label: b.label, color: b.color, value: resourceRows.filter((r) => r.bucket.key === b.key).length }));
-  const moduleAlloc = useMemo(() => allocationByModule(filteredAllocations, periodStart, periodEnd), [filteredAllocations, periodStart, periodEnd]);
+  const moduleAlloc = useMemo(() => allocationByModule(filteredAllocations, periodStart, periodEnd, holidaySet), [filteredAllocations, periodStart, periodEnd, holidaySet]);
   const moduleAllocSegments = moduleAlloc.rows.map((m, i) => ({ key: m.module, label: m.module, value: Math.round(m.value * 10) / 10, color: (areaColors[m.module] && areaColors[m.module].color) || MODULE_PALETTE[i % MODULE_PALETTE.length] }));
 
   const statusCounts = { 'Over Allocated': 0, Active: 0, Bench: 0 };
@@ -230,6 +356,42 @@ export default function ResourceUtilization() {
 
   const axis = useMemo(() => buildAxis(periodStart, periodEnd, granularity), [periodStart, periodEnd, granularity]);
 
+  // --- Timeline zoom (see DAYS_IN_VIEW) -------------------------------------------------
+  const [timelineEl, setTimelineEl] = useState(null);
+  const [trackViewport, setTrackViewport] = useState(0); // visible px for the date track
+  useEffect(() => {
+    if (!timelineEl) return undefined;
+    const measure = () => setTrackViewport(Math.max(0, timelineEl.clientWidth - SIDE_COLS_WIDTH));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(timelineEl);
+    return () => ro.disconnect();
+  }, [timelineEl]);
+  const periodDays = Math.round((periodEnd - periodStart) / 86400000) + 1;
+  const trackWidth = useMemo(() => {
+    if (!trackViewport || periodDays <= 0) return 0;
+    const fit = trackViewport / periodDays;
+    const pxPerDay = granularity === 'Months' ? Math.max(MIN_PX_PER_DAY, fit) : Math.max(fit, trackViewport / DAYS_IN_VIEW[granularity]);
+    return Math.floor(periodDays * pxPerDay);
+  }, [trackViewport, periodDays, granularity]);
+  const trackStyle = trackWidth ? { width: trackWidth, flex: '1 0 auto' } : undefined;
+  // On a scale or range change, bring Today (or else the period start) into view.
+  const trackMeasured = trackWidth > 0;
+  useEffect(() => {
+    if (!timelineEl || !trackMeasured) return;
+    const todayX = todayInRange ? (axis.pct(today) / 100) * trackWidth : 0;
+    timelineEl.scrollLeft = Math.max(0, todayX - trackViewport * 0.3);
+  }, [timelineEl, trackMeasured, granularity, periodStart, periodEnd]);
+  // Sundays, 2nd/4th Saturdays and holidays, shaded once days are wide enough to read.
+  const offDays = useMemo(() => {
+    if (granularity === 'Months') return [];
+    const out = [];
+    for (let d = new Date(periodStart); d <= periodEnd; d = addDaysD(d, 1)) {
+      if (!countWorkingDays(d, d, holidaySet)) out.push(d);
+    }
+    return out;
+  }, [granularity, periodStart, periodEnd, holidaySet]);
+
   function shiftRange(dir) {
     const spanDays = Math.round((periodEnd - periodStart) / 86400000) + 1;
     setRange((r) => ({ start: addDaysD(r.start, dir * spanDays), end: addDaysD(r.end, dir * spanDays) }));
@@ -241,15 +403,16 @@ export default function ResourceUtilization() {
 
   // --- Allocation Table rows: one row per resource<->assignment allocation overlapping period --
   const allocationRows = useMemo(() => overlappingAllocations.map((a) => {
-    const manDays = a.window ? allocatedManDaysInPeriod(a.window, Number(a.item.devTime) || 0, periodStart, periodEnd) : 0;
-    const pct = allocationPct(a, periodStart, periodEnd);
+    const manDays = a.window ? allocatedManDaysInPeriod(a.window, a.manDays, periodStart, periodEnd, holidaySet) : 0;
+    const pct = allocationPct(a, periodStart, periodEnd, holidaySet);
     return {
       key: `${a.resourceName}::${a.role}::${a.item.id}`,
       resourceName: a.resourceName, role: a.role, title: a.item.devList, module: a.module,
-      startDate: a.item.startDate, endDate: a.window ? toISODate(a.window.end) : (revisedTarget(a.item) || a.item.targetDate || ''),
+      startDate: a.window ? toISODate(a.window.start) : a.item.startDate, endDate: a.window ? toISODate(a.window.end) : (revisedTarget(a.item) || a.item.targetDate || ''),
       manDays, pct, status: a.item.status, remarks: a.item.remarks, item: a.item,
+      estDates: a.estimated.dates, estManDays: a.estimated.manDays,
     };
-  }), [overlappingAllocations, periodStart, periodEnd]);
+  }), [overlappingAllocations, periodStart, periodEnd, holidaySet]);
 
   const tableFiltered = useMemo(() => {
     const q = tableSearch.trim().toLowerCase();
@@ -287,9 +450,13 @@ export default function ResourceUtilization() {
   // option is just the flat list. Role/Module group resources by their own attribute, each
   // group sorted by utilization (worst-first) with a real per-group summary, not just a count.
   const summaryGroups = useMemo(() => {
+    // Capacity-weighted per group, same reasoning as the page-level avgUtilization above.
     const withAvg = (key, rows) => {
       const sorted = [...rows].sort((a, b) => b.stats.utilizationPct - a.stats.utilizationPct);
-      const avg = sorted.length ? sorted.reduce((s, r) => s + r.stats.utilizationPct, 0) / sorted.length : 0;
+      const totalAvailable = sorted.reduce((s, r) => s + r.stats.availableManDays, 0);
+      const avg = totalAvailable > 0
+        ? (sorted.reduce((s, r) => s + r.stats.allocatedManDays, 0) / totalAvailable) * 100
+        : 0;
       return { key, rows: sorted, avgUtilization: avg };
     };
     if (summaryGroupBy === 'resource') return [withAvg(null, summaryFiltered)];
@@ -314,8 +481,9 @@ export default function ResourceUtilization() {
   }
 
   function exportCsv() {
-    const header = ['Resource', 'Role', 'Assignment', 'Module', 'Start Date', 'End Date', 'Man-days (period)', 'Allocation %', 'Status', 'Remarks'];
-    const rows = allocationRows.map((r) => [r.resourceName, r.role, r.title, r.module || '', r.startDate || '', r.endDate || '', r.manDays.toFixed(1), `${Math.round(r.pct)}%`, r.status, r.remarks || '']);
+    const header = ['Resource', 'Role', 'Assignment', 'Module', 'Start Date', 'End Date', 'Man-days (period)', 'Allocation %', 'Status', 'Estimated', 'Remarks'];
+    const estLabel = (r) => [r.estDates && 'Dates', r.estManDays && 'Man-days'].filter(Boolean).join(' + ');
+    const rows = allocationRows.map((r) => [r.resourceName, r.role, r.title, r.module || '', r.startDate || '', r.endDate || '', r.manDays.toFixed(1), `${Math.round(r.pct)}%`, r.status, estLabel(r), r.remarks || '']);
     const csv = [header, ...rows].map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -361,13 +529,9 @@ export default function ResourceUtilization() {
             <option value="">All Resources</option>
             {resourceNameOptions.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
-          <select value={filterRole} onChange={(e) => setFilterRole(e.target.value)}>
-            <option value="">All Roles</option>
-            {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
           <select value={filterModule} onChange={(e) => setFilterModule(e.target.value)}>
             <option value="">All Modules</option>
-            {(options.area || []).map((a) => <option key={a} value={a}>{a}</option>)}
+            <AreaOptions values={options.area || []} groupOf={areaGroupOf} />
           </select>
           <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
             <option value="">All Statuses</option>
@@ -441,16 +605,34 @@ export default function ResourceUtilization() {
           )}
         </div>
 
+        {(estimatedDatesCount > 0 || estimatedEffortCount > 0 || undatedCount > 0) && (
+          <div className="ru-estimate-note">
+            <InfoIcon size={15} />
+            <div>
+              {(estimatedDatesCount > 0 || estimatedEffortCount > 0) && (
+                <span>
+                  Some items have no Target Date or Man-days, so estimates are used and marked <span className="ru-est-tag">est.</span> —
+                  {estimatedDatesCount > 0 && <> dates for {estimatedDatesCount} of {totalAllocationsCount} allocations come from their stage dates</>}
+                  {estimatedDatesCount > 0 && estimatedEffortCount > 0 && ';'}
+                  {estimatedEffortCount > 0 && <> effort for {estimatedEffortCount} comes from Technical Complexity (High {ESTIMATED_MAN_DAYS.High}, Medium {ESTIMATED_MAN_DAYS.Medium}, Low {ESTIMATED_MAN_DAYS.Low}, otherwise {DEFAULT_ESTIMATED_MAN_DAYS} man-days)</>}.
+                  {' '}Fill in Target Date and Man-days on an item to replace its estimate.
+                </span>
+              )}
+              {undatedCount > 0 && <span> {undatedCount} item{undatedCount === 1 ? ' has' : 's have'} no dates at all and can't be placed on the timeline.</span>}
+            </div>
+          </div>
+        )}
+
         {/* ---------------------------- Timeline View ---------------------------- */}
         {view === 'timeline' && (
           <>
-            <div className="ru-timeline-card">
+            <div className="ru-timeline-card" ref={setTimelineEl}>
               <div className="ru-axis-header">
                 <div className="ru-axis-side">Resource ({resourceRows.length})</div>
                 <div className="ru-axis-role-col">Role</div>
                 <div className="ru-axis-workload-col">Workload</div>
-                <div className="ru-axis-track">
-                  {axis.ticks.map((t, i) => <span key={i} className="ru-axis-tick" style={{ left: `${axis.pct(t.date)}%` }}>{t.label}</span>)}
+                <div className="ru-axis-track" style={trackStyle}>
+                  {axis.ticks.map((t, i) => <span key={i} className={`ru-axis-tick${t.mid ? ' is-mid' : ''}`} style={{ left: `${axis.pct(t.date) + (t.mid ? axis.dayPct / 2 : 0)}%` }}>{t.label}</span>)}
                   {todayInRange && <span className="today-pill" style={{ left: `${axis.pct(today)}%` }}>Today</span>}
                   {todayInRange && <div className="today-line" style={{ left: `${axis.pct(today)}%` }} />}
                 </div>
@@ -469,11 +651,19 @@ export default function ResourceUtilization() {
                       </div>
                     </div>
                     <div className="ru-row-role-col">{r.role}</div>
-                    <div className="ru-row-workload-col">
+                    <div
+                      className="ru-row-workload-col is-hoverable"
+                      tabIndex={0}
+                      onMouseEnter={(e) => showWorkloadTip(e, r)}
+                      onMouseLeave={hideWorkloadTip}
+                      onFocus={(e) => showWorkloadTip(e, r)}
+                      onBlur={() => setWorkloadTip(null)}
+                    >
                       <span className="ru-workload-pct">{Math.round(r.stats.utilizationPct)}%</span>
                       <span className="ru-workload-track"><span className="ru-workload-fill" style={{ width: `${Math.min(100, r.stats.utilizationPct)}%`, background: r.bucket.color }} /></span>
                     </div>
-                    <div className="ru-row-track" style={{ height: rowHeight }}>
+                    <div className="ru-row-track" style={{ ...trackStyle, height: rowHeight }}>
+                      {offDays.map((d) => <div key={d.getTime()} className="ru-offday" style={{ left: `${axis.pct(d)}%`, width: `${axis.dayPct}%` }} />)}
                       {axis.ticks.map((t, i) => <div key={i} className="month-div" style={{ left: `${axis.pct(t.date)}%`, opacity: 0.4 }} />)}
                       {todayInRange && <div className="today-line" style={{ left: `${axis.pct(today)}%`, opacity: 0.4 }} />}
                       {!bars.length && <span className="ru-row-empty">No allocations in this period</span>}
@@ -481,21 +671,23 @@ export default function ResourceUtilization() {
                         const s = a.window.start < periodStart ? periodStart : a.window.start;
                         const e = a.window.end > periodEnd ? periodEnd : a.window.end;
                         const left = axis.pct(s);
-                        const width = Math.max(1.5, axis.pct(e) - left);
+                        const width = Math.max(1.5, axis.pct(addDaysD(e, 1)) - left); // through the end of the last day
                         const meta = areaColors[a.module] || { color: 'var(--mod-fallback)', softColor: 'var(--bg-alt)' };
                         const completed = a.item.status === 'Completed';
                         const overdue = !['Completed', 'Cancelled'].includes(a.item.status) && a.window.end < today;
-                        const dateRange = `${fmtDate(a.item.startDate, { withYear: false })} – ${fmtDate(toISODate(a.window.end), { withYear: false })}`;
+                        const dateRange = `${fmtDate(toISODate(a.window.start), { withYear: false })} – ${fmtDate(toISODate(a.window.end), { withYear: false })}`;
+                        const estNote = [a.estimated.dates && 'dates', a.estimated.manDays && 'man-days'].filter(Boolean).join(' and ');
                         return (
-                          <div
+                          <a
                             key={idx}
-                            className="bar"
+                            href={issueHref(a.item)}
+                            className={`bar is-link${a.estimated.dates ? ' is-estimated' : ''}`}
                             style={{ left: `${left}%`, width: `${width}%`, top: 8 + idx * BAR_LANE_HEIGHT, background: meta.softColor, opacity: completed ? 0.6 : 1, borderBottom: overdue ? '3px solid var(--st-red)' : 'none' }}
-                            title={`${a.item.devList} — ${dateRange}${completed ? ' (completed)' : ''}`}
+                            title={`${a.item.devList} — ${dateRange}${completed ? ' (completed)' : ''}${estNote ? ` — estimated ${estNote}` : ''}`}
                           >
                             <span className="bar-title" style={{ color: meta.color }}>{a.item.devList}{completed ? ' ✓' : ''}</span>
                             <span className="bar-dates">{dateRange}</span>
-                          </div>
+                          </a>
                         );
                       })}
                     </div>
@@ -503,6 +695,9 @@ export default function ResourceUtilization() {
                 );
               })}
             </div>
+            {workloadTip && (
+              <WorkloadTip tip={workloadTip} periodStart={periodStart} periodEnd={periodEnd} holidaySet={holidaySet} areaColors={areaColors} onMouseEnter={keepWorkloadTip} onMouseLeave={hideWorkloadTip} />
+            )}
 
             <div className="ru-bottom-grid">
               <div className="ru-panel">
@@ -526,10 +721,10 @@ export default function ResourceUtilization() {
                       <div className="ru-upcoming-row" key={i}>
                         <span className="dot" style={{ background: (areaColors[a.module] || { color: 'var(--mod-fallback)' }).color }} />
                         <div className="ru-upcoming-main">
-                          <div className="ru-upcoming-title">{a.item.devList}</div>
+                          <a className="ru-upcoming-title ru-task-link" href={issueHref(a.item)}>{a.item.devList}</a>
                           <div className="ru-upcoming-sub">Starts in {days} day{days === 1 ? '' : 's'}</div>
                         </div>
-                        <div className="ru-upcoming-date mono">{fmtDate(a.item.startDate)}</div>
+                        <div className="ru-upcoming-date mono">{fmtDate(toISODate(a.window.start))}</div>
                       </div>
                     );
                   })}
@@ -571,11 +766,11 @@ export default function ResourceUtilization() {
                         </div>
                       </td>
                       <td>{r.role}</td>
-                      <td>{r.title}</td>
+                      <td><a className="ru-task-link" href={issueHref(r.item)}>{r.title}</a></td>
                       <td>{r.module || '—'}</td>
-                      <td className="mono">{r.startDate ? fmtDate(r.startDate) : '—'}</td>
-                      <td className="mono">{r.endDate ? fmtDate(r.endDate) : '—'}</td>
-                      <td className="mono">{r.manDays.toFixed(1)}</td>
+                      <td className="mono">{r.startDate ? fmtDate(r.startDate) : '—'}{r.estDates && <span className="ru-est-tag" title="Estimated from stage dates">est.</span>}</td>
+                      <td className="mono">{r.endDate ? fmtDate(r.endDate) : '—'}{r.estDates && <span className="ru-est-tag" title="Estimated from stage dates">est.</span>}</td>
+                      <td className="mono">{r.manDays.toFixed(1)}{r.estManDays && <span className="ru-est-tag" title="Estimated from Technical Complexity">est.</span>}</td>
                       <td>
                         <div className="ru-util-cell">
                           <span className="ru-workload-track sm"><span className="ru-workload-fill" style={{ width: `${Math.min(100, r.pct)}%`, background: bucketFor(r.pct).color }} /></span>
@@ -744,7 +939,7 @@ export default function ResourceUtilization() {
         )}
 
         <div style={{ marginTop: 16, fontSize: 11, color: 'var(--muted)', lineHeight: 1.6 }}>
-          Every number on this page is calculated live from real assignment data for the selected range. Available capacity assumes Mon–Fri working days (no company holiday calendar exists to exclude further).
+          Every number on this page is calculated live from real assignment data for the selected range. Available capacity counts Mon–Fri plus odd (1st/3rd/5th) Saturdays, minus any date listed under Manage Master Data → Holidays.
         </div>
       </main>
     </div>

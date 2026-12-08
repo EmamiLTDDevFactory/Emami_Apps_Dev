@@ -22,7 +22,7 @@ export default function DateField({ label, value, onChange }: DateFieldProps) {
     return (
       <View style={styles.wrap}>
         <Text style={styles.label}>{label}</Text>
-        {/* @ts-expect-error — raw DOM element, valid under react-native-web */}
+        {/* @ts-ignore — raw DOM element, valid under react-native-web (React 19's types already accept it, so expect-error would now be flagged as unused) */}
         <input
           type="date"
           value={value}

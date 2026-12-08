@@ -1,7 +1,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, execSync } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
+const { runGate } = require('./vapt-gate');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const EMBEDDED_APPS_DIR = path.join(REPO_ROOT, 'embedded-apps');
@@ -17,7 +18,8 @@ const BUILD_MARKER_FILE = '.build-commit';
 // fails toward "rebuild", never toward "skip a real change".
 function lastCommitTouching(relativePath) {
   try {
-    return execSync(`git log -1 --format=%H -- ${JSON.stringify(relativePath)}`, { cwd: REPO_ROOT })
+    // execFileSync with an argument array: no shell is involved, so the path can never be parsed as a command.
+    return execFileSync('git', ['log', '-1', '--format=%H', '--', relativePath], { cwd: REPO_ROOT })
       .toString()
       .trim() || null;
   } catch {
@@ -192,7 +194,7 @@ if (!fs.existsSync(EMBEDDED_APPS_DIR)) {
 // taking down every other embedded app's build with it.
 function isTrackedByGit(relativeDir) {
   try {
-    return execSync(`git ls-files -- ${JSON.stringify(relativeDir)}`, { cwd: REPO_ROOT }).toString().trim().length > 0;
+    return execFileSync('git', ['ls-files', '--', relativeDir], { cwd: REPO_ROOT }).toString().trim().length > 0;
   } catch {
     // git itself unavailable — fail toward "trust the directory", same posture as
     // lastCommitTouching above, rather than skipping every app.
@@ -228,6 +230,24 @@ if (apps.length === 0) {
 // default is wrong for a given build machine.
 const defaultConcurrency = Math.max(2, Math.min(apps.length, Math.floor(os.cpus().length / 2) || 1));
 const concurrency = Number(process.env.EMBEDDED_APPS_CONCURRENCY) || defaultConcurrency;
+
+const SESSION_GUARD_TAG = '<script src="/session-guard.js"></script>';
+
+// Adds the session guard to every HTML page under dir that doesn't have it yet. Returns how many pages changed.
+function injectSessionGuard(dir) {
+  let changed = 0;
+  if (!fs.existsSync(dir)) return changed;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) { changed += injectSessionGuard(full); continue; }
+    if (!entry.name.endsWith('.html')) continue;
+    const html = fs.readFileSync(full, 'utf8');
+    if (html.includes('/session-guard.js')) continue;
+    const next = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${SESSION_GUARD_TAG}`) : null;
+    if (next) { fs.writeFileSync(full, next); changed += 1; }
+  }
+  return changed;
+}
 
 async function main() {
   console.log(`\nInstalling and building ${apps.length} embedded app(s), ${concurrency} at a time...`);
@@ -275,6 +295,15 @@ async function main() {
     // immediately followed by another app's output), since there's an await
     // in between. One call per app keeps each app's whole block atomic.
     let log = `\n=== [${app}] npm install ===\n`;
+    // VAPT gate (scripts/vapt-gate.js, docs/VAPT_STANDARDS.md): an app is only built and deployed
+    // if its dependencies (and any server/ or backend/ package inside it) have no critical/high
+    // advisory and its code passes the hard rules. Runs only for apps being rebuilt in this deploy.
+    const appRel = path.relative(REPO_ROOT, appDir);
+    const appPkgDirs = execFileSync('git', ['ls-files', '--', `${appRel}/**/package-lock.json`, `${appRel}/package-lock.json`], { cwd: REPO_ROOT, encoding: 'utf8' })
+      .split('\n').filter(Boolean).map((f) => path.dirname(f)).filter((d) => !d.split('/').includes('node_modules'));
+    if (!runGate({ dirs: appPkgDirs.length ? [...new Set(appPkgDirs)] : [appRel], label: app })) {
+      throw Object.assign(new Error(`VAPT gate failed for ${app}`), { output: `\n[${app}] VAPT gate failed - see the report above. Not building or deploying this app.\n` });
+    }
     try {
       log += await runCommand(`npm install --legacy-peer-deps --cache "${NPM_CACHE_DIR}" --no-audit --no-fund`, appDir, env);
       log += `\n=== [${app}] npm run build ===\n`;
@@ -355,6 +384,11 @@ async function main() {
   // rewrite rules below configured manually) knows which app prefixes need a
   // full catch-all fallback to their own index.html, without hardcoding names.
   fs.writeFileSync(path.join(MAIN_DIST, '.spa-apps.json'), JSON.stringify(spaFallbackApps));
+
+  // Every embedded app page loads the shared session guard (hub-next/public/session-guard.js, served at
+  // /session-guard.js), so an app that is already open signs out when the Emami Apps session expires.
+  const guarded = injectSessionGuard(path.join(MAIN_DIST, 'apps'));
+  console.log(`Session guard added to ${guarded} embedded app page(s).`);
 
   console.log('\nEmbedded apps merged successfully.');
 

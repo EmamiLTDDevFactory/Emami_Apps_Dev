@@ -8,6 +8,9 @@ import { ThemeProvider } from "@mui/material/styles";
 import CssBaseline from "@mui/material/CssBaseline";
 import theme from "./theme";
 
+// Production builds ship without source maps (Vite's build.sourcemap defaults to false), so the
+// original source isn't published alongside the bundle.
+
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
   // <React.StrictMode>

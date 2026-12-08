@@ -38,7 +38,7 @@ export const FIELDS = [
 export const FIELD_LABELS = {
   devList: 'Development / Item Title', status: 'Status', func: 'Functional Area / Process',
   area: 'Module', priority: 'Priority', impact: 'Business Impact', complexity: 'Technical Complexity',
-  spocFunction: 'SPOC (Functional)', spocIT: 'SPOC (IT)', devFactory: 'Dev Factory', developer: 'Developer',
+  spocFunction: 'Function Owner', spocIT: 'IT Stakeholders', devFactory: 'Dev Factory', developer: 'Developer',
   startDate: 'Start Date', reqDiscussion: 'Requirement Discussion', fsPrep: 'FS Preparation',
   development: 'Development', itTesting: 'IT Testing', userTesting: 'User Testing', hypercare: 'Hypercare (Days)',
   hypercareDate: 'Hypercare Date', onHoldDate: 'On Hold Date', completedDate: 'Completed Date', cancelledDate: 'Cancelled Date',
@@ -52,17 +52,22 @@ export const FIELD_LABELS = {
 // changed was capitalisation, which the importer's case-insensitive header match absorbs.
 export const LEGACY_FIELD_LABELS = {
   area: 'Area', // now labelled 'Module'
+  spocFunction: 'SPOC (Functional)', // now labelled 'Function Owner'
+  spocIT: 'SPOC (IT)', // now 'IT Stakeholders' (several names, comma-separated)
 };
 
 // The item fields holding a calendar date, all stored as plain 'YYYY-MM-DD' strings (what
-// ItemPanel's <input type="date"> produces). Shared with Import Center, which has to coerce
+// the issue view's <input type="date"> produces). Shared with Import Center, which has to coerce
 // Excel's own date representation back into exactly this shape.
 export const DATE_FIELDS = new Set([
   'startDate', 'reqDiscussion', 'fsPrep', 'development', 'itTesting', 'userTesting', 'targetDate',
   'hypercareDate', 'onHoldDate', 'completedDate', 'cancelledDate',
 ]);
 
+// `group` sorts the Master Data screen into sections; Change Control Board lists come first.
 export const CATEGORIES = [
+  // The Change Control Board's "Requesting function" dropdown (who raised the requirement).
+  { key: 'requestingFunction', label: 'Requesting Function', hasColor: false, group: 'Change Control Board' },
   { key: 'area', label: 'Area', hasColor: true },
   { key: 'status', label: 'Status', hasColor: true },
   { key: 'priority', label: 'Priority', hasColor: true },
@@ -70,6 +75,9 @@ export const CATEGORIES = [
   { key: 'complexity', label: 'Technical Complexity', hasColor: false },
   { key: 'devFactory', label: 'Dev Factory', hasColor: false },
   { key: 'reasonCategory', label: 'Reason for Delay', hasColor: false },
+  // Values are "YYYY-MM-DD Holiday name" (e.g. "2026-10-20 Diwali") — Resource Utilization's
+  // working-day calendar reads the leading date; the name is for whoever's editing this list.
+  { key: 'holiday', label: 'Holidays', hasColor: false },
 ];
 
 export const STAGE_PIPELINE = [
@@ -112,7 +120,7 @@ export const STATUS_COLOR_DASHBOARD = {
   Hypercare: { bg: '#fdf2df', fg: '#a56a12' },
   Completed: { bg: 'var(--st-green-soft)', fg: 'var(--st-green)' },
   'On Hold': { bg: '#fdf0e3', fg: '#c4711b' },
-  Cancelled: { bg: 'var(--st-gray-soft)', fg: 'var(--st-gray)' },
+  Cancelled: { bg: 'var(--st-red-soft)', fg: 'var(--st-red)' },
 };
 export const STATUS_COLOR_HOME = {
   'Not Started': { bg: 'var(--st-gray-soft)', fg: 'var(--st-gray)' },
@@ -124,7 +132,7 @@ export const STATUS_COLOR_HOME = {
   Hypercare: { bg: 'var(--st-amber-soft)', fg: 'var(--st-amber)' },
   Completed: { bg: 'var(--st-green-soft)', fg: 'var(--st-green)' },
   'On Hold': { bg: 'var(--st-amber-soft)', fg: 'var(--st-amber)' },
-  Cancelled: { bg: 'var(--st-gray-soft)', fg: 'var(--st-gray)' },
+  Cancelled: { bg: 'var(--st-red-soft)', fg: 'var(--st-red)' },
 };
 
 // Kanban board column grouping for the Dashboard — the 10 pipeline statuses grouped
@@ -186,3 +194,7 @@ export function bandFor(n) {
 
 // Fixed donut palette (Dashboard "Status mix" chart) and default area-fallback swatches.
 export const DONUT_PALETTE = ['#5da8e0', '#3fcf9e', '#e8a33d', '#e0716d'];
+
+// Always offered first in "Task Assigned to" (stored in `developer`, one or more people), alongside everyone
+// already named on the tracker.
+export const ASSIGNABLE_DEVELOPERS = ['Indranil Banerjee'];

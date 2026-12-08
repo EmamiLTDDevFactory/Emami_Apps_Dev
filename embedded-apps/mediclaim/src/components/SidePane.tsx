@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { HeartPulse, BarChart3, ArrowLeft, X } from 'lucide-react';
+import { HeartPulse, History, ClipboardList, CalendarClock, ShieldBan, Download, IndianRupee, CalendarRange, Users, ArrowLeft, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { nameFromEmail } from '../lib/hubEmailLogin';
+import { goBack } from '../lib/goBack';
 
 // next/link's `href` auto-prepends next.config.js's basePath — nav hrefs below are written
 // WITHOUT it. Plain <img> tags get no such help, so this is the one place that constant is
@@ -12,8 +13,21 @@ import { nameFromEmail } from '../lib/hubEmailLogin';
 // embedded-apps/timesheet/src/components/gates/BASE_PATH.ts).
 const BASE_PATH = '/apps/mediclaim';
 
-const NAV_ITEMS = [{ href: '/', label: 'My Mediclaim Policy', icon: HeartPulse }];
-const ADMIN_NAV_ITEM = { href: '/admin/', label: 'Admin Reports', icon: BarChart3 };
+const NAV_ITEMS = [
+  { href: '/', label: 'My Mediclaim', icon: HeartPulse },
+  { href: '/last-year/', label: 'Application History', icon: History },
+];
+// Admin menu: roles come from SAP (ContextSet.IsAuthUser / IsHrAdmin), not from the hub's Admin role.
+const AUTH_NAV_ITEMS = [{ href: '/admin/', label: 'Policies', icon: ClipboardList }];
+const HR_NAV_ITEMS = [{ href: '/admin/download/', label: 'HR download', icon: Download }];
+// Maintenance: HR admin in SAP or Admin in the hub
+const MAINT_NAV_ITEMS = [
+  { href: '/admin/cutoff/', label: 'Cut-off date & insurer mail', icon: CalendarClock },
+  { href: '/admin/blocked/', label: 'Blocked employees', icon: ShieldBan },
+  { href: '/admin/rates/', label: 'Premium rates', icon: IndianRupee },
+  { href: '/admin/periods/', label: 'Policy periods', icon: CalendarRange },
+  { href: '/admin/users/', label: 'Authorised users', icon: Users },
+];
 
 export default function SidePane({
   isOpen,
@@ -25,8 +39,8 @@ export default function SidePane({
   isWideScreen: boolean;
 }) {
   const pathname = usePathname();
-  const { email, isAdmin } = useApp();
-  const items = isAdmin ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS;
+  const { email, ctx, canAdmin, isHrAdmin, canMaintain } = useApp();
+  const items = [...NAV_ITEMS, ...(canAdmin ? AUTH_NAV_ITEMS : []), ...(canMaintain ? MAINT_NAV_ITEMS : []), ...(isHrAdmin ? HR_NAV_ITEMS : [])];
 
   const paneClasses = isWideScreen
     ? 'relative w-56 shrink-0'
@@ -45,25 +59,30 @@ export default function SidePane({
             </div>
           )}
           {/* The Emami Apps wordmark lives here only — no other place in this app repeats it. */}
-          <Link
-            href="/"
-            onClick={() => {
-              if (!isWideScreen) onClose();
-            }}
-            className={`flex flex-col items-center justify-center gap-1 px-4 ${isWideScreen ? 'pt-4' : 'pt-1'} pb-4`}
-            aria-label="Go to Mediclaim Policy home"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={80} height={66} />
-            <span className="text-center text-[12.5px] font-bold leading-tight tracking-tight text-ink">
-              Mediclaim Policy
-            </span>
-          </Link>
+          <div className={`flex flex-col items-center justify-center gap-1 px-4 ${isWideScreen ? 'pt-4' : 'pt-1'} pb-4`}>
+            <a href="/" title="Back to Emami Apps" aria-label="Back to Emami Apps">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={80} height={66} />
+            </a>
+            <Link
+              href="/"
+              onClick={() => {
+                if (!isWideScreen) onClose();
+              }}
+              className="flex flex-col items-center gap-1"
+              aria-label="Go to Mediclaim home"
+            >
+              <span className="text-center text-[12.5px] font-bold leading-tight tracking-tight text-ink">
+                Mediclaim
+              </span>
+              {ctx && <span className="text-center text-[10.5px] font-semibold text-inkSoft">Policy year {ctx.YearText}</span>}
+            </Link>
+          </div>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-2.5">
           {items.map((item) => {
-            const active = pathname === item.href || (item.href !== '/' && pathname?.startsWith(item.href));
+            const active = pathname === item.href;
             const Icon = item.icon;
             return (
               <Link
@@ -89,10 +108,10 @@ export default function SidePane({
               {nameFromEmail(email)}
             </div>
           )}
-          <a href="/" className="btn-ghost w-full !px-2.5 !py-1.5 text-[11.5px]">
+          <button type="button" onClick={goBack} className="btn-ghost w-full !px-2.5 !py-1.5 text-[11.5px]">
             <ArrowLeft size={13} />
-            Back to Emami Apps
-          </a>
+            Back
+          </button>
         </div>
       </aside>
     </>

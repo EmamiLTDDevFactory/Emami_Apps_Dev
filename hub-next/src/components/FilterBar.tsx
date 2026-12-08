@@ -1,28 +1,13 @@
 'use client';
 
 import React, { useState } from 'react';
-import { SlidersHorizontal, Check, Lock, LayoutGrid, Landmark, Grid3x3, ClipboardCheck, Globe, Box, ShieldCheck, Monitor, Users, Shuffle, Package } from 'lucide-react';
+import { SlidersHorizontal, Check, Lock, Grid3x3 } from 'lucide-react';
 import { colors, fonts, fontWeights, radii, shadows, catColor } from '../theme/tokens';
 import { CATEGORIES, APPS } from '../data/mockData';
+import { CATEGORY_ICONS } from '../data/categoryMeta';
 import type { CategoryFilter, SortOption } from '../types';
 
 const SORT_OPTIONS: SortOption[] = ['Alphabetical', 'Most Used', 'Recently Used'];
-
-/** One icon per category tile — 'All' isn't a real category (see catColor's fallback-to-rust for
- * it too), so it gets a neutral catalog glyph rather than something that'd imply it's just another
- * segment. IBD/Supply Chain/CPD/HR/IT match the reference Emami Apps sidebar's own icon glyphs. */
-const CATEGORY_ICONS: Record<string, typeof LayoutGrid> = {
-  All: LayoutGrid,
-  CQA: ClipboardCheck,
-  CPD: ShieldCheck,
-  IT: Monitor,
-  'Supply Chain': Box,
-  IBD: Globe,
-  HR: Users,
-  'Cross-Function': Shuffle,
-  Packaging: Package,
-  Finance: Landmark,
-};
 
 interface FilterBarProps {
   category: CategoryFilter;
@@ -44,7 +29,7 @@ export default function FilterBar({ category, onCategoryChange, sort, onSortChan
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16, position: 'relative' }}>
       <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingRight: 8, flex: 1 }}>
-        {CATEGORIES.map((c) => {
+        {CATEGORIES.filter((c) => c === 'All' || APPS.some((a) => a.cat === c && unlockedAppIds.has(a.id))).map((c) => {
           const active = category === c;
           const Icon = CATEGORY_ICONS[c] || Grid3x3;
           const accent = catColor(c);

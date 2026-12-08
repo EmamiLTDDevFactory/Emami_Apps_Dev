@@ -8,6 +8,7 @@ export const SAP_FLAG = {
   DESKTOP_AUDIT_ASSIGNED: "A", // AuditTypesSet
   ONSITE_AUDIT_SCHEDULED: "B", // AuditTypesSet
   SELF_ASSESSMENT_SUBMITTED: "C", // CapaSet
+  CAPA_ASSIGNED: "C", // CapaSet - same flag, sent on Generate CAPA to the depot (emailTo "depot")
   SELF_ASSESSMENT_ACCEPTED: "D", // CapaSet
   CAPA_SUBMITTED: "E", // CapaSet
   CAPA_ACCEPTED_CLOSED: "F", // CapaSet
@@ -15,9 +16,11 @@ export const SAP_FLAG = {
 };
 
 // Never let a SAP/NGD failure break the calling action — log and move on.
-const notifySap = async (entitySet, payload) => {
+// auditId and emailTo travel beside the payload (not to SAP): the backend uses them to
+// look up the depot's email for CapaSet flags F / G, and for C when emailTo is "depot".
+const notifySap = async (entitySet, payload, auditId, emailTo) => {
   try {
-    return await apiPost("/sap-notify", { entitySet, payload });
+    return await apiPost("/sap-notify", { entitySet, payload, auditId, emailTo });
   } catch (error) {
     console.error(`SAP notify (${entitySet}, Flag ${payload?.Flag}) failed:`, error);
     return null;
@@ -50,12 +53,12 @@ const toSapTime = (value) => {
   return `PT${hours.padStart(2, "0")}H${minutes}M${seconds}S`;
 };
 
-export const notifyAuditTypesSet = ({ flag, depot, dueDate, time = "", email = "" }) =>
+export const notifyAuditTypesSet = ({ flag, depot, auditDate, dueDate, time = "", email = "" }) =>
   notifySap("AuditTypesSet", {
     Flag: flag,
-    // SAP's Depot field is a 4-char Plant code, not the depot's full name —
-    // never send anything longer than that, even if a caller passes one in.
-    Depot: (depot || "").slice(0, 4),
+    // Full depot name as chosen on Create Audit, e.g. "Ambala Depot".
+    Depot: depot || "",
+    AuditDate: toSapDate(auditDate),
     DueDate: toSapDate(dueDate),
     Time: toSapTime(time),
     Email: email || "",
@@ -71,11 +74,14 @@ export const notifyCapaSet = ({
   capaOpen = "",
   usrId = "",
   email = "",
+  auditId,
+  emailTo,
 }) =>
   notifySap("CapaSet", {
     Flag: flag,
     AuditNo: auditNo || "",
-    FindingNo: findingNo,
+    // SAP's FindingNo field is capped at 25 characters.
+    FindingNo: (findingNo || "").slice(0, 25),
     CapaId: capaId,
     TotalCapa: totalCapa === "" ? "" : String(totalCapa),
     CapaSubm: capaSubm === "" ? "" : String(capaSubm),
@@ -83,4 +89,4 @@ export const notifyCapaSet = ({
     // SAP's UsrId field is capped at 12 characters.
     UsrId: (usrId || "").slice(0, 12),
     Email: email || "",
-  });
+  }, auditId, emailTo);

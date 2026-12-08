@@ -5,7 +5,6 @@ import { LogIn, LogOut, MapPin, X, Check, Plus } from 'lucide-react';
 import {
   formatDayNum,
   formatDayOrdinal,
-  formatTime,
   formatWeekday,
   isOffDay,
   isWorkingSaturday,
@@ -21,8 +20,6 @@ import { useApp } from '../context/AppContext';
 type AnyRecord = Record<string, any>;
 
 const LEAVE_TYPES = ['Sick Leave', 'Casual Leave', 'Earned Leave', 'Public Holiday'];
-const DEFAULT_IN_TIME = '10:00';
-const DEFAULT_OUT_TIME = '18:00';
 
 interface Line {
   taskId: string;
@@ -47,8 +44,8 @@ function emptyLine(): Line {
 
 function emptyRow(): DayRow {
   return {
-    inTime: DEFAULT_IN_TIME,
-    outTime: DEFAULT_OUT_TIME,
+    inTime: '',
+    outTime: '',
     inLocation: '',
     inLocationAt: '',
     outLocation: '',
@@ -59,19 +56,8 @@ function emptyRow(): DayRow {
   };
 }
 
-// Pre-fills every working day that has no saved entries yet with the default in/out time, so a
-// fresh month starts at the standard 10-18 shift instead of a blank grid. Today is left blank
-// instead - it's clocked in/out live (see `punch` below), so it should start showing the "Clock
-// In" button, not a pre-filled shift nobody actually walked in for.
-function withDefaultTimes(map: DayMap, days: string[], todayIso: string, workingDayOverrides?: Set<string>): DayMap {
-  const next = { ...map };
-  days.forEach((dateIso) => {
-    if (next[dateIso]) return;
-    if (isOffDay(parseISODate(dateIso), workingDayOverrides)) return;
-    next[dateIso] = dateIso === todayIso ? { ...emptyRow(), inTime: '', outTime: '' } : emptyRow();
-  });
-  return next;
-}
+// There is no default shift: a day only ever gets the in/out time actually clocked on it (see
+// `punch` below), so every day without saved entries starts blank.
 
 // Groups flat entries (possibly several per date) back into one row per date, each carrying a
 // line per task worked that day (or a leaveType if the whole day was taken as leave / a public
@@ -120,13 +106,23 @@ function dayRowTone(date: Date, workingDayOverrides?: Set<string>) {
   return { row: '', dayText: 'text-inkSoft', badge: null as { label: string; cls: string } | null };
 }
 
-function LeaveSelect({ dateIso, value, onChange }: { dateIso: string; value: string; onChange: (dateIso: string, value: string) => void }) {
+function LeaveSelect({
+  dateIso,
+  value,
+  onChange,
+  className = 'mt-1 py-1 text-[11px]',
+}: {
+  dateIso: string;
+  value: string;
+  onChange: (dateIso: string, value: string) => void;
+  className?: string;
+}) {
   return (
     <select
       aria-label={`Leave status on ${formatDayNum(parseISODate(dateIso))}`}
       value={value}
       onChange={(e) => onChange(dateIso, e.target.value)}
-      className="mt-1 w-full rounded-md border border-border bg-white px-1.5 py-1 text-[11px] text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+      className={`w-full rounded-md border border-border bg-white px-1.5 text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60 ${className}`}
     >
       <option value="">Present</option>
       {LEAVE_TYPES.map((lt) => (
@@ -138,8 +134,8 @@ function LeaveSelect({ dateIso, value, onChange }: { dateIso: string; value: str
   );
 }
 
-// One-tap "Clock In" / "Clock Out" action - stamps the current time immediately and geotags it
-// in the background (see `punch` below). Green for in, red for out, matching the tone most
+// One-tap "Clock In" / "Clock Out" action - stamps the current time and geotags it (both
+// require a location fix; see `punch` below). Green for in, red for out, matching the tone most
 // attendance apps use for start/stop.
 function PunchButton({
   label,
@@ -182,35 +178,66 @@ function PunchButton({
 
 // Displays a captured punch (time + geotagged place). `onReset` (today only, still editable)
 // clears it so a mis-tap can be redone; without it (read-only, or a past day) it's plain display.
+// The desktop table shows a box the same height as the time inputs on other rows - the time, a
+// location pin (green if captured, grey if not) and a small reset icon - with the place name as
+// small text underneath (truncated, full name on hover). Mobile cards use the compact layout.
 function PunchResult({
   time,
   location,
-  capturedAt,
   onReset,
   compact,
 }: {
   time: string;
   location?: string;
-  capturedAt?: string;
   onReset?: () => void;
   compact?: boolean;
 }) {
+  const resetButton = onReset && (
+    <button
+      type="button"
+      onClick={onReset}
+      title="Reset"
+      aria-label={`Reset ${time}`}
+      className="shrink-0 text-inkSoft hover:text-red focus:outline-none focus-visible:text-red"
+    >
+      <X size={13} />
+    </button>
+  );
+
+  if (compact) {
+    return (
+      <div className="flex flex-col items-start gap-0.5">
+        <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+          {time}
+          {resetButton}
+        </span>
+        {location ? (
+          <span className="flex max-w-full items-center gap-0.5 truncate text-[10px] text-green">
+            <MapPin size={9} className="shrink-0" />
+            <span className="truncate">{location}</span>
+          </span>
+        ) : (
+          <span className="text-[10px] italic text-inkSoft">No location captured</span>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className={`flex flex-col gap-0.5 ${compact ? 'items-start' : 'items-center'}`}>
-      <span className={`font-semibold text-ink ${compact ? 'text-sm' : ''}`}>{time}</span>
+    <div className="flex w-full flex-col items-stretch gap-0.5">
+      <div className="flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-border bg-white px-1.5 text-xs">
+        <span className="font-semibold text-ink">{time}</span>
+        <span title={location || 'No location captured'} aria-label={location || 'No location captured'} className={`shrink-0 ${location ? 'text-green' : 'text-inkSoft/50'}`}>
+          <MapPin size={13} />
+        </span>
+        {resetButton}
+      </div>
       {location ? (
-        <span className="flex items-center gap-0.5 break-words text-[10px] text-green">
-          <MapPin size={9} className="shrink-0" />
+        <span title={location} className="truncate text-[10px] leading-tight text-green">
           {location}
         </span>
       ) : (
-        <span className="text-[10px] italic text-inkSoft">No location captured</span>
-      )}
-      {capturedAt && <span className="text-[9px] text-inkSoft">at {formatTime(capturedAt)}</span>}
-      {onReset && (
-        <button type="button" onClick={onReset} className="text-[10px] text-inkSoft hover:text-red focus:outline-none focus-visible:underline">
-          Reset
-        </button>
+        <span className="text-[10px] italic leading-tight text-inkSoft">No location captured</span>
       )}
     </div>
   );
@@ -222,6 +249,12 @@ interface TimesheetGridProps {
   monthStartDate: string;
   initialEntries: AnyRecord[];
   readOnly?: boolean;
+  // With readOnly: everything stays read-only except In / Out time, which become plain time
+  // inputs - a manager correcting a submitted timesheet. Changes surface via onEntriesChange.
+  timesEditable?: boolean;
+  // With readOnly: Task and Task Description of the existing lines also become editable (no
+  // adding/removing lines) - a manager correcting a submitted timesheet.
+  tasksEditable?: boolean;
   workingDayOverrides?: Set<string>;
   onEntriesChange?: (entries: AnyRecord[], totals: AnyRecord) => void;
   onAutosave?: (entries: AnyRecord[]) => void;
@@ -229,21 +262,18 @@ interface TimesheetGridProps {
 }
 
 const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }, TimesheetGridProps>(function TimesheetGrid(
-  { userId, tasks, monthStartDate, initialEntries, readOnly, workingDayOverrides, onEntriesChange, onAutosave, autosaveDelay = 700 },
+  { userId, tasks, monthStartDate, initialEntries, readOnly, timesEditable, tasksEditable, workingDayOverrides, onEntriesChange, onAutosave, autosaveDelay = 700 },
   ref
 ) {
   const days = useMemo(() => monthDays(monthStartDate).map((d) => toISODate(d)), [monthStartDate]);
   const todayIso = toISODate(new Date());
-  const initDayMap = (entries: AnyRecord[]) => {
-    const map = entriesToDayMap(entries);
-    return readOnly ? map : withDefaultTimes(map, days, todayIso, workingDayOverrides);
-  };
+  const initDayMap = (entries: AnyRecord[]) => entriesToDayMap(entries);
   const [dayMap, setDayMap] = useState<DayMap>(() => initDayMap(initialEntries));
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   // `${date}_in` or `${date}_out` while that punch's geolocation lookup is in flight.
   const [locatingKey, setLocatingKey] = useState<string | null>(null);
-  const saveTimer = useRef<ReturnType<typeof setTimeout>>();
-  const savedAtTimer = useRef<ReturnType<typeof setTimeout>>();
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const savedAtTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Whichever of these is actually visible at the current breakpoint (the other stays unmounted-
   // looking via CSS only, so scrollIntoView on it is a harmless no-op) - used to jump straight to
   // today's row/card on open instead of leaving a daily user to scroll and find it themselves.
@@ -357,7 +387,8 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
       perDay[e.date] = (perDay[e.date] || 0) + e.hours;
       month += e.hours;
       if (e.taskId) perTask[e.taskId] = (perTask[e.taskId] || 0) + e.hours;
-      if (e.leaveType) leaveDays += 1;
+      // A Public Holiday is not leave, so it isn't counted in "Total Leave".
+      if (e.leaveType && e.leaveType !== 'Public Holiday') leaveDays += 1;
     });
     return { perDay, perTask, month, leaveDays };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -377,11 +408,27 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
     },
   }));
 
+  // Refreshing/closing the tab inside the autosave debounce window used to drop that last change
+  // (e.g. a punch's location landing right before a reload) - flush it on the way out instead.
+  const pendingAutosave = useRef<DayMap | null>(null);
+  useEffect(() => {
+    function flush() {
+      if (!pendingAutosave.current || !onAutosave) return;
+      clearTimeout(saveTimer.current);
+      onAutosave(buildEntries(pendingAutosave.current));
+      pendingAutosave.current = null;
+    }
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  });
+
   function scheduleAutosave(nextMap: DayMap) {
     if (readOnly || !onAutosave) return;
     setSaveState('saving');
     clearTimeout(saveTimer.current);
+    pendingAutosave.current = nextMap;
     saveTimer.current = setTimeout(() => {
+      pendingAutosave.current = null;
       onAutosave(buildEntries(nextMap));
       setSaveState('saved');
       clearTimeout(savedAtTimer.current);
@@ -422,18 +469,17 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
-  // One-tap Clock In / Clock Out: stamps the time immediately (that's the part that must never
-  // fail or wait on a GPS fix), then geotags it in the background. A denied/unsupported/timed-out
-  // location never blocks the punch itself - it just leaves that punch's location blank.
+  // One-tap Clock In / Clock Out. Both require location: the time (taken at the tap) is only
+  // stamped once a location fix succeeds - with location off/denied/unavailable the employee is
+  // asked to turn it on and nothing is recorded, so they can simply tap again.
   function punch(date: string, which: 'in' | 'out') {
     const timeField = which === 'in' ? 'inTime' : 'outTime';
     const locationField = which === 'in' ? 'inLocation' : 'outLocation';
     const locationAtField = which === 'in' ? 'inLocationAt' : 'outLocationAt';
+    const action = which === 'in' ? 'Clock In' : 'Clock Out';
     const time = nowHHMM();
-    updateDayField(date, { [timeField]: time } as Partial<DayRow>);
-
     if (!navigator.geolocation) {
-      showToast(`Clocked ${which} at ${time}. Location isn't supported on this device/browser.`, 'info');
+      showToast(`Can't clock ${which}: location isn't supported on this device/browser.`, 'error');
       return;
     }
     const key = `${date}_${which}`;
@@ -442,32 +488,45 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
       async (position) => {
         const { latitude, longitude } = position.coords;
         const place = await resolvePlaceName(latitude, longitude);
-        updateDayField(date, { [locationField]: place, [locationAtField]: new Date().toISOString() } as Partial<DayRow>);
+        updateDayField(date, { [timeField]: time, [locationField]: place, [locationAtField]: new Date().toISOString() } as Partial<DayRow>);
         setLocatingKey((k) => (k === key ? null : k));
         showToast(`Clocked ${which} at ${time} · ${place}`, 'success');
       },
       (error) => {
         setLocatingKey((k) => (k === key ? null : k));
-        showToast(`Clocked ${which} at ${time}. ${error.message || 'Could not capture location.'}`, 'info');
+        const message =
+          error.code === error.PERMISSION_DENIED
+            ? `Please turn on location and allow location access for this site, then tap ${action} again.`
+            : error.code === error.TIMEOUT
+              ? `Could not get your location in time. Please make sure location is on and tap ${action} again.`
+              : `Location is unavailable. Please turn on location, then tap ${action} again.`;
+        showToast(message, 'error');
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
   }
 
   // Clears a mis-tapped punch (time + its location) so it can be redone - today only, before the
-  // day is locked in by submission.
+  // day is locked in by submission. Resetting the clock-in also clears the clock-out: otherwise
+  // re-clocking in after already clocking out leaves an out time earlier than the new in time
+  // (0h for the day).
   function resetPunch(date: string, which: 'in' | 'out') {
-    const timeField = which === 'in' ? 'inTime' : 'outTime';
-    const locationField = which === 'in' ? 'inLocation' : 'outLocation';
-    const locationAtField = which === 'in' ? 'inLocationAt' : 'outLocationAt';
-    updateDayField(date, { [timeField]: '', [locationField]: '', [locationAtField]: '' } as Partial<DayRow>);
+    const clearOut = { outTime: '', outLocation: '', outLocationAt: '' };
+    updateDayField(date, (which === 'in' ? { inTime: '', inLocation: '', inLocationAt: '', ...clearOut } : clearOut) as Partial<DayRow>);
   }
 
   // Setting a leave type clears any time/task entries for that day (leave and working hours are
-  // mutually exclusive); clearing it (back to "Present") restores the default in/out time for
-  // re-entry - except for today, which is clocked in/out live and so goes back to blank (showing
-  // the "Clock In" button) instead of a pre-filled shift.
+  // mutually exclusive). The day as it was just before is kept here, so picking leave on the wrong
+  // date and switching back to "Present" puts its times, locations and tasks back exactly - other
+  // dates' times are locked, so they couldn't be re-entered by hand. With nothing kept (e.g. the
+  // leave was saved before a reload) the day goes back to blank, like any day not clocked yet.
+  const beforeLeave = useRef<Record<string, DayRow>>({});
+
   function setLeaveType(date: string, value: string) {
+    const existing = dayMap[date];
+    if (value && existing && !existing.leaveType) beforeLeave.current[date] = existing;
+    const restored = value ? undefined : beforeLeave.current[date];
+    if (!value) delete beforeLeave.current[date];
     // Only Sick/Casual/Earned draw from the yearly pool - adjust the optimistic balance display
     // the instant one of those is picked or cleared, same tick as the day's own "Present"/leave-
     // type badge, well before autosave round-trips to confirm it.
@@ -478,10 +537,11 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
     }
     setDayMap((prev) => {
       const current = prev[date] || emptyRow();
-      const clearedTimes = date === todayIso ? { inTime: '', outTime: '' } : { inTime: DEFAULT_IN_TIME, outTime: DEFAULT_OUT_TIME };
       const nextRow: DayRow = value
         ? { ...current, leaveType: value, inTime: '', outTime: '', inLocation: '', inLocationAt: '', outLocation: '', outLocationAt: '', lines: [emptyLine()] }
-        : { ...current, leaveType: '', leaveNote: '', ...clearedTimes };
+        : restored
+          ? { ...restored, leaveType: '', leaveNote: '' }
+          : { ...current, leaveType: '', leaveNote: '', inTime: '', outTime: '' };
       const nextMap = { ...prev, [date]: nextRow };
       scheduleAutosave(nextMap);
       return nextMap;
@@ -527,6 +587,48 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
     },
     []
   );
+
+  // What the employee submitted, so a manager's changed times can be flagged as edited.
+  const submittedMap = useMemo(() => entriesToDayMap(initialEntries), [initialEntries]);
+
+  // Whether a line's task / description differs from what the employee submitted (manager edits).
+  function lineEdited(dateIso: string, lineIndex: number, field: 'taskId' | 'description', line: Line) {
+    const original = submittedMap[dateIso]?.lines?.[lineIndex];
+    return (original?.[field] || '') !== (line[field] || '');
+  }
+
+  // A manager can only edit lines the employee actually submitted - not blank days.
+  function lineLocked(dateIso: string, lineIndex: number, locked: boolean) {
+    return locked || (!!readOnly && !submittedMap[dateIso]?.lines?.[lineIndex]);
+  }
+
+  function managerTimeInput(dateIso: string, row: DayRow, which: 'in' | 'out', compact?: boolean) {
+    const field = which === 'in' ? 'inTime' : 'outTime';
+    const location = which === 'in' ? row.inLocation : row.outLocation;
+    const edited = (submittedMap[dateIso]?.[field] || '') !== row[field];
+    return (
+      <div className="flex w-full flex-col items-stretch gap-0.5 text-left">
+        <input
+          type="time"
+          aria-label={`${which === 'in' ? 'In' : 'Out'} time on ${formatDayNum(parseISODate(dateIso))}`}
+          value={row[field]}
+          onChange={(e) => updateDayField(dateIso, { [field]: e.target.value } as Partial<DayRow>)}
+          className={`w-full rounded-md border px-1.5 py-1.5 text-ink focus:outline-none focus:ring-2 focus:ring-rust ${compact ? 'text-sm' : 'text-xs'} ${
+            edited ? 'border-amber bg-amberBg' : 'border-border bg-white'
+          }`}
+        />
+        {edited ? (
+          <span className="text-[10px] font-medium leading-tight text-amber">
+            Edited{submittedMap[dateIso]?.[field] ? ` (was ${submittedMap[dateIso][field]})` : ''}
+          </span>
+        ) : location ? (
+          <span title={location} className="truncate text-[10px] leading-tight text-green">
+            {location}
+          </span>
+        ) : null}
+      </div>
+    );
+  }
 
   if (tasks.length === 0) {
     return (
@@ -581,19 +683,22 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               <th scope="col" className="sticky top-0 z-20 w-[9%] bg-white px-3 py-3 text-left font-semibold text-inkSoft">
                 Day
               </th>
-              <th scope="col" className="sticky top-0 z-20 w-[10%] whitespace-nowrap bg-white px-2 py-3 text-center font-semibold text-inkSoft">
+              <th scope="col" className="sticky top-0 z-20 w-[10%] whitespace-nowrap bg-white px-2 py-3 text-left font-semibold text-inkSoft">
+                Attendance
+              </th>
+              <th scope="col" className="sticky top-0 z-20 w-[9%] whitespace-nowrap bg-white px-2 py-3 text-center font-semibold text-inkSoft">
                 In Time
               </th>
-              <th scope="col" className="sticky top-0 z-20 w-[10%] whitespace-nowrap bg-white px-2 py-3 text-center font-semibold text-inkSoft">
+              <th scope="col" className="sticky top-0 z-20 w-[9%] whitespace-nowrap bg-white px-2 py-3 text-center font-semibold text-inkSoft">
                 Out Time
               </th>
-              <th scope="col" className="sticky top-0 z-20 w-[10%] whitespace-nowrap bg-white px-2 py-3 text-center font-semibold text-inkSoft">
+              <th scope="col" className="sticky top-0 z-20 w-[9%] whitespace-nowrap bg-white px-2 py-3 text-center font-semibold text-inkSoft">
                 Hours of Work
               </th>
-              <th scope="col" className="sticky top-0 z-20 w-[16%] bg-white px-2 py-3 text-center font-semibold text-inkSoft">
+              <th scope="col" className="sticky top-0 z-20 w-[17%] bg-white px-2 py-3 text-center font-semibold text-inkSoft">
                 Task
               </th>
-              <th scope="col" className="sticky top-0 z-20 w-[37%] bg-white px-2 py-3 text-left font-semibold text-inkSoft">
+              <th scope="col" className="sticky top-0 z-20 w-[29%] bg-white px-2 py-3 text-left font-semibold text-inkSoft">
                 Task Description
               </th>
             </tr>
@@ -612,6 +717,9 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               // The one row a daily user actually comes here for - a left accent bar makes it
               // findable at a glance instead of blending into the rest of the month.
               const isToday = dateIso === todayIso;
+              // Only today's row takes times and tasks - other dates are shown but disabled, except the
+              // Attendance dropdown and leave reason, so a missed day or planned leave can still be marked.
+              const locked = !readOnly && !isToday;
               const todayRowCls = isToday ? 'border-l-4 border-l-rust' : '';
               const todayBadge = isToday && (
                 <span className="inline-block rounded-full bg-rust px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Today</span>
@@ -620,25 +728,28 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               if (onLeave) {
                 return (
                   <tr key={dateIso} ref={isToday ? todayRowRef : undefined} className={`border-b border-border last:border-0 ${rowTint} ${todayRowCls}`}>
-                    <th scope="row" className={`sticky left-0 z-10 whitespace-nowrap px-3 py-2 text-left align-top font-semibold text-ink ${rowTint || 'bg-white'}`}>
+                    <th scope="row" className={`sticky left-0 z-10 whitespace-nowrap px-3 py-2 text-left align-middle font-semibold text-ink ${rowTint || 'bg-white'}`}>
                       <div className="flex flex-col items-start gap-0.5">
                         <span>{formatDayOrdinal(date)}</span>
                         {todayBadge}
                       </div>
                     </th>
-                    <td className="px-3 py-2 align-top">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`font-medium ${tone.dayText}`}>{formatWeekday(date)}</span>
-                        <span className="inline-block rounded-full bg-tealBg px-2 py-0.5 text-[10px] font-medium text-teal">{row.leaveType}</span>
-                      </div>
-                      {!readOnly && !isOffDay(date, workingDayOverrides) && <LeaveSelect dateIso={dateIso} value={row.leaveType} onChange={setLeaveType} />}
+                    <td className="px-3 py-2 align-middle">
+                      <span className={`whitespace-nowrap font-medium ${tone.dayText}`}>{formatWeekday(date)}</span>
                     </td>
-                    <td className="px-2 py-2 text-center align-top text-inkSoft">-</td>
-                    <td className="px-2 py-2 text-center align-top text-inkSoft">-</td>
-                    <td className="px-2 py-2 text-center align-top">
+                    <td className="px-2 py-2 align-middle">
+                      {!readOnly && !isOffDay(date, workingDayOverrides) ? (
+                        <LeaveSelect dateIso={dateIso} value={row.leaveType} onChange={setLeaveType} className="py-1.5 text-xs" />
+                      ) : (
+                        <span className="inline-block whitespace-nowrap rounded-full bg-tealBg px-2 py-0.5 text-[10px] font-medium text-teal">{row.leaveType}</span>
+                      )}
+                    </td>
+                    <td className="px-2 py-2 text-center align-middle text-inkSoft">-</td>
+                    <td className="px-2 py-2 text-center align-middle text-inkSoft">-</td>
+                    <td className="px-2 py-2 text-center align-middle">
                       <span className="inline-block rounded-md bg-tealBg px-2 py-1 text-xs font-semibold text-teal">0h</span>
                     </td>
-                    <td colSpan={2} className="px-2 py-2 align-top">
+                    <td colSpan={2} className="px-2 py-2 align-middle">
                       {readOnly ? (
                         <span className={row.leaveNote ? 'text-ink' : 'italic text-inkSoft'}>{row.leaveNote || 'No reason given'}</span>
                       ) : (
@@ -648,7 +759,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                           value={row.leaveNote}
                           onChange={(e) => updateDayField(dateIso, { leaveNote: e.target.value })}
                           placeholder="Reason for leave (optional)"
-                          className="w-full rounded-md border border-border bg-white px-2 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+                          className="w-full rounded-md border border-border bg-white px-2 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60"
                         />
                       )}
                     </td>
@@ -659,22 +770,23 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               if (!working) {
                 return (
                   <tr key={dateIso} ref={isToday ? todayRowRef : undefined} className={`border-b border-border last:border-0 ${rowTint} ${todayRowCls}`}>
-                    <th scope="row" className={`sticky left-0 z-10 whitespace-nowrap px-3 py-2 text-left align-top font-semibold text-ink ${rowTint || 'bg-white'}`}>
+                    <th scope="row" className={`sticky left-0 z-10 whitespace-nowrap px-3 py-2 text-left align-middle font-semibold text-ink ${rowTint || 'bg-white'}`}>
                       <div className="flex flex-col items-start gap-0.5">
                         <span>{formatDayOrdinal(date)}</span>
                         {todayBadge}
                       </div>
                     </th>
-                    <td className="px-3 py-2 align-top">
-                      <div className="flex items-center gap-1.5">
+                    <td className="px-3 py-2 align-middle">
+                      <div className="flex items-center gap-1.5 whitespace-nowrap">
                         <span className={`font-medium ${tone.dayText}`}>{formatWeekday(date)}</span>
                         {tone.badge && <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${tone.badge.cls}`}>{tone.badge.label}</span>}
                       </div>
                     </td>
-                    <td className="px-2 py-2 text-center align-top text-inkSoft">-</td>
-                    <td className="px-2 py-2 text-center align-top text-inkSoft">-</td>
-                    <td className="px-2 py-2 text-center align-top text-inkSoft">-</td>
-                    <td colSpan={2} className="px-2 py-2 text-center align-top italic text-inkSoft">
+                    <td className="px-2 py-2 align-middle text-inkSoft">-</td>
+                    <td className="px-2 py-2 text-center align-middle text-inkSoft">-</td>
+                    <td className="px-2 py-2 text-center align-middle text-inkSoft">-</td>
+                    <td className="px-2 py-2 text-center align-middle text-inkSoft">-</td>
+                    <td colSpan={2} className="px-2 py-2 text-center align-middle italic text-inkSoft">
                       Non-working day
                     </td>
                   </tr>
@@ -692,53 +804,68 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                   {lineIndex === 0 && (
                     <>
                       <th scope="row" rowSpan={rowSpan} className={`sticky left-0 z-10 whitespace-nowrap px-3 py-2 text-left align-top font-semibold text-ink ${rowTint || 'bg-white'}`}>
-                        <div className="flex flex-col items-start gap-0.5">
+                        <div className="flex min-h-[30px] flex-col items-start justify-center gap-0.5">
                           <span>{formatDayOrdinal(date)}</span>
                           {todayBadge}
                         </div>
                       </th>
                       <td rowSpan={rowSpan} className="px-3 py-2 align-top">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex h-[30px] items-center gap-1.5 whitespace-nowrap">
                           <span className={`font-medium ${tone.dayText}`}>{formatWeekday(date)}</span>
                           {tone.badge && <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${tone.badge.cls}`}>{tone.badge.label}</span>}
                         </div>
-                        {!readOnly && working && zero && <div className="mt-1 text-[10px] font-medium text-amber">No hours</div>}
-                        {over && <div className="mt-1 text-[10px] font-medium text-red">Exceeds {MAX_HOURS_PER_DAY}h</div>}
-                        {!readOnly && working && <LeaveSelect dateIso={dateIso} value={row.leaveType} onChange={setLeaveType} />}
+                      </td>
+                      <td rowSpan={rowSpan} className="px-2 py-2 align-top">
+                        {readOnly ? (
+                          <div className="flex h-[30px] items-center text-inkSoft">{row.inTime ? 'Present' : '-'}</div>
+                        ) : (
+                          <LeaveSelect dateIso={dateIso} value={row.leaveType} onChange={setLeaveType} className="py-1.5 text-xs" />
+                        )}
                       </td>
                       <td rowSpan={rowSpan} className="px-2 py-2 text-center align-top">
-                        {readOnly ? (
+                        {timesEditable ? (
+                          managerTimeInput(dateIso, row, 'in')
+                        ) : readOnly ? (
                           row.inTime ? (
-                            <PunchResult time={row.inTime} location={row.inLocation} capturedAt={row.inLocationAt} />
+                            <PunchResult time={row.inTime} location={row.inLocation} />
                           ) : (
                             <span className="text-ink">-</span>
                           )
                         ) : dateIso === todayIso ? (
                           row.inTime ? (
-                            <PunchResult time={row.inTime} location={row.inLocation} capturedAt={row.inLocationAt} onReset={() => resetPunch(dateIso, 'in')} />
+                            <PunchResult time={row.inTime} location={row.inLocation} onReset={() => resetPunch(dateIso, 'in')} />
                           ) : (
                             <PunchButton label="Clock In" tone="in" locating={locatingKey === `${dateIso}_in`} onClick={() => punch(dateIso, 'in')} />
+                          )
+                        ) : locked ? (
+                          row.inTime ? (
+                            <PunchResult time={row.inTime} location={row.inLocation} />
+                          ) : (
+                            <span className="text-ink">-</span>
                           )
                         ) : (
                           <input
                             type="time"
                             aria-label={`In time on ${formatDayNum(date)}`}
                             value={row.inTime}
+                            disabled={locked}
                             onChange={(e) => updateDayField(dateIso, { inTime: e.target.value })}
-                            className="w-full rounded-md border border-border bg-white px-1.5 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+                            className="w-full rounded-md border border-border bg-white px-1.5 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60"
                           />
                         )}
                       </td>
                       <td rowSpan={rowSpan} className="px-2 py-2 text-center align-top">
-                        {readOnly ? (
+                        {timesEditable ? (
+                          managerTimeInput(dateIso, row, 'out')
+                        ) : readOnly ? (
                           row.outTime ? (
-                            <PunchResult time={row.outTime} location={row.outLocation} capturedAt={row.outLocationAt} />
+                            <PunchResult time={row.outTime} location={row.outLocation} />
                           ) : (
                             <span className="text-ink">-</span>
                           )
                         ) : dateIso === todayIso ? (
                           row.outTime ? (
-                            <PunchResult time={row.outTime} location={row.outLocation} capturedAt={row.outLocationAt} onReset={() => resetPunch(dateIso, 'out')} />
+                            <PunchResult time={row.outTime} location={row.outLocation} onReset={() => resetPunch(dateIso, 'out')} />
                           ) : (
                             <PunchButton
                               label="Clock Out"
@@ -749,33 +876,49 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                               onClick={() => punch(dateIso, 'out')}
                             />
                           )
+                        ) : locked ? (
+                          row.outTime ? (
+                            <PunchResult time={row.outTime} location={row.outLocation} />
+                          ) : (
+                            <span className="text-ink">-</span>
+                          )
                         ) : (
                           <input
                             type="time"
                             aria-label={`Out time on ${formatDayNum(date)}`}
                             value={row.outTime}
+                            disabled={locked}
                             onChange={(e) => updateDayField(dateIso, { outTime: e.target.value })}
-                            className="w-full rounded-md border border-border bg-white px-1.5 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+                            className="w-full rounded-md border border-border bg-white px-1.5 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60"
                           />
                         )}
                       </td>
                       <td rowSpan={rowSpan} className="px-2 py-2 text-center align-top">
-                        <span className={`inline-block rounded-md px-2 py-1 text-xs font-semibold ${over ? 'bg-redBg text-red' : 'bg-glassRust text-rust'}`}>
-                          {hours ? hours.toFixed(2).replace(/\.00$/, '') : '0'}h
-                        </span>
+                        <div className="flex min-h-[30px] items-center justify-center gap-1.5 whitespace-nowrap">
+                          <span className={`inline-block rounded-md px-2 py-1 text-xs font-semibold ${over ? 'bg-redBg text-red' : 'bg-glassRust text-rust'}`}>
+                            {hours ? hours.toFixed(2).replace(/\.00$/, '') : '0'}h
+                          </span>
+                          {!readOnly && zero && dateIso <= todayIso && <span className="text-[10px] font-medium text-amber">No hours</span>}
+                          {over && <span title={`Exceeds ${MAX_HOURS_PER_DAY}h`} className="text-[10px] font-medium text-red">&gt;{MAX_HOURS_PER_DAY}h</span>}
+                        </div>
                       </td>
                     </>
                   )}
                   <td className="px-2 py-2 text-center align-top">
-                    {readOnly ? (
+                    {readOnly && !tasksEditable ? (
                       <span className={line.taskId ? 'font-medium text-rust' : 'text-inkSoft'}>{taskLabel(line.taskId)}</span>
                     ) : (
                       <select
                         aria-label={`Task ${lineIndex + 1} on ${formatDayNum(date)}`}
                         value={line.taskId}
+                        disabled={lineLocked(dateIso, lineIndex, locked)}
                         onChange={(e) => updateLine(dateIso, lineIndex, { taskId: e.target.value })}
-                        className={`w-full rounded-md border px-1.5 py-1.5 text-center text-xs font-medium focus:outline-none focus:ring-2 focus:ring-rust ${
-                          line.taskId ? 'border-rustLight/40 bg-glassRust text-rustDeep' : 'border-border bg-white font-normal text-inkSoft'
+                        className={`w-full rounded-md border px-1.5 py-1.5 text-center text-xs font-medium focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60 ${
+                          readOnly && lineEdited(dateIso, lineIndex, 'taskId', line)
+                            ? 'border-amber bg-amberBg text-ink'
+                            : line.taskId
+                              ? 'border-rustLight/40 bg-glassRust text-rustDeep'
+                              : 'border-border bg-white font-normal text-inkSoft'
                         }`}
                       >
                         <option value="">Select task</option>
@@ -788,7 +931,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                     )}
                   </td>
                   <td className="px-2 py-2 align-top">
-                    {readOnly ? (
+                    {readOnly && !tasksEditable ? (
                       <span className="text-inkSoft">{line.description || '-'}</span>
                     ) : (
                       <div className="flex items-center gap-1">
@@ -796,11 +939,14 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                           type="text"
                           aria-label={`Task description ${lineIndex + 1} on ${formatDayNum(date)}`}
                           value={line.description}
+                          disabled={lineLocked(dateIso, lineIndex, locked)}
                           onChange={(e) => updateLine(dateIso, lineIndex, { description: e.target.value })}
                           placeholder="What did you work on?"
-                          className="w-full rounded-md border border-border bg-white px-2 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+                          className={`w-full rounded-md border px-2 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60 ${
+                            readOnly && lineEdited(dateIso, lineIndex, 'description', line) ? 'border-amber bg-amberBg' : 'border-border bg-white'
+                          }`}
                         />
-                        {lines.length > 1 && (
+                        {!readOnly && !locked && lines.length > 1 && (
                           <button
                             type="button"
                             onClick={() => removeLine(dateIso, lineIndex)}
@@ -810,7 +956,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                             <X size={13} />
                           </button>
                         )}
-                        {lineIndex === lines.length - 1 && (
+                        {!readOnly && !locked && lineIndex === lines.length - 1 && (
                           <button
                             type="button"
                             onClick={() => addLine(dateIso)}
@@ -828,14 +974,14 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           </tbody>
           <tfoot>
             <tr className="border-t-2 border-glassRust bg-glassRust">
-              <th scope="row" colSpan={4} className="sticky left-0 z-10 bg-white px-3 py-3 text-left font-semibold text-ink">
+              <th scope="row" colSpan={5} className="sticky left-0 z-10 bg-white px-3 py-3 text-left font-semibold text-ink">
                 Total hours this month
               </th>
               <td className="px-2 py-3 text-center font-bold text-rust">{totals.month.toFixed(2).replace(/\.00$/, '')}h</td>
               <td colSpan={2}></td>
             </tr>
             <tr className="border-t border-glassRust bg-glassRust">
-              <th scope="row" colSpan={4} className="sticky left-0 z-10 bg-white px-3 py-2.5 text-left font-semibold text-ink">
+              <th scope="row" colSpan={5} className="sticky left-0 z-10 bg-white px-3 py-2.5 text-left font-semibold text-ink">
                 Total leave this month
               </th>
               <td className="px-2 py-2.5 text-center font-bold text-rust">
@@ -888,6 +1034,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           const over = hours > MAX_HOURS_PER_DAY;
           const cardTint = onLeave ? 'bg-tealBg' : tone.row || 'bg-white';
           const isToday = dateIso === todayIso;
+          const locked = !readOnly && !isToday;
           return (
             <div key={dateIso} ref={isToday ? todayCardRef : undefined} className={`card p-4 ${cardTint} ${isToday ? 'border-l-4 border-l-rust' : ''}`}>
               <div className="mb-3 flex items-center justify-between">
@@ -910,7 +1057,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                   <span className={`inline-block rounded-md px-2 py-1 text-xs font-semibold ${onLeave ? 'bg-tealBg text-teal' : over ? 'bg-redBg text-red' : 'bg-glassRust text-rust'}`}>
                     {onLeave ? '0' : hours ? hours.toFixed(2).replace(/\.00$/, '') : '0'}h
                   </span>
-                  {!readOnly && working && zero && <div className="mt-1 text-[11px] font-medium text-amber">No hours logged</div>}
+                  {!readOnly && working && zero && dateIso <= todayIso && <div className="mt-1 text-[11px] font-medium text-amber">No hours logged</div>}
                   {over && <div className="mt-1 text-[11px] font-medium text-red">Exceeds {MAX_HOURS_PER_DAY}h</div>}
                 </div>
               </div>
@@ -934,7 +1081,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                       value={row.leaveNote}
                       onChange={(e) => updateDayField(dateIso, { leaveNote: e.target.value })}
                       placeholder="Reason for leave (optional)"
-                      className="w-full rounded-md border border-border bg-white px-2 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+                      className="w-full rounded-md border border-border bg-white px-2 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60"
                     />
                   )}
                 </label>
@@ -945,38 +1092,49 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                   <div className="grid grid-cols-2 gap-3">
                     <label className="block">
                       <span className="mb-1 block text-[11px] font-medium text-inkSoft">In Time</span>
-                      {readOnly ? (
+                      {timesEditable ? (
+                        managerTimeInput(dateIso, row, 'in', true)
+                      ) : readOnly ? (
                         row.inTime ? (
-                          <PunchResult time={row.inTime} location={row.inLocation} capturedAt={row.inLocationAt} compact />
+                          <PunchResult time={row.inTime} location={row.inLocation} compact />
                         ) : (
                           <span className="block text-sm text-ink">-</span>
                         )
                       ) : dateIso === todayIso ? (
                         row.inTime ? (
-                          <PunchResult time={row.inTime} location={row.inLocation} capturedAt={row.inLocationAt} onReset={() => resetPunch(dateIso, 'in')} compact />
+                          <PunchResult time={row.inTime} location={row.inLocation} onReset={() => resetPunch(dateIso, 'in')} compact />
                         ) : (
                           <PunchButton label="Clock In" tone="in" compact locating={locatingKey === `${dateIso}_in`} onClick={() => punch(dateIso, 'in')} />
+                        )
+                      ) : locked ? (
+                        row.inTime ? (
+                          <PunchResult time={row.inTime} location={row.inLocation} compact />
+                        ) : (
+                          <span className="block text-sm text-ink">-</span>
                         )
                       ) : (
                         <input
                           type="time"
                           value={row.inTime}
+                          disabled={locked}
                           onChange={(e) => updateDayField(dateIso, { inTime: e.target.value })}
-                          className="w-full rounded-md border border-border bg-white px-2 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+                          className="w-full rounded-md border border-border bg-white px-2 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60"
                         />
                       )}
                     </label>
                     <label className="block">
                       <span className="mb-1 block text-[11px] font-medium text-inkSoft">Out Time</span>
-                      {readOnly ? (
+                      {timesEditable ? (
+                        managerTimeInput(dateIso, row, 'out', true)
+                      ) : readOnly ? (
                         row.outTime ? (
-                          <PunchResult time={row.outTime} location={row.outLocation} capturedAt={row.outLocationAt} compact />
+                          <PunchResult time={row.outTime} location={row.outLocation} compact />
                         ) : (
                           <span className="block text-sm text-ink">-</span>
                         )
                       ) : dateIso === todayIso ? (
                         row.outTime ? (
-                          <PunchResult time={row.outTime} location={row.outLocation} capturedAt={row.outLocationAt} onReset={() => resetPunch(dateIso, 'out')} compact />
+                          <PunchResult time={row.outTime} location={row.outLocation} onReset={() => resetPunch(dateIso, 'out')} compact />
                         ) : (
                           <PunchButton
                             label="Clock Out"
@@ -988,12 +1146,19 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                             onClick={() => punch(dateIso, 'out')}
                           />
                         )
+                      ) : locked ? (
+                        row.outTime ? (
+                          <PunchResult time={row.outTime} location={row.outLocation} compact />
+                        ) : (
+                          <span className="block text-sm text-ink">-</span>
+                        )
                       ) : (
                         <input
                           type="time"
                           value={row.outTime}
+                          disabled={locked}
                           onChange={(e) => updateDayField(dateIso, { outTime: e.target.value })}
-                          className="w-full rounded-md border border-border bg-white px-2 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+                          className="w-full rounded-md border border-border bg-white px-2 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60"
                         />
                       )}
                     </label>
@@ -1004,7 +1169,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                       <div key={lineIndex} className="space-y-2 rounded-lg border border-border bg-appBg/60 p-2.5">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-semibold text-inkSoft">Task {lineIndex + 1}</span>
-                          {!readOnly && lines.length > 1 && (
+                          {!readOnly && !locked && lines.length > 1 && (
                             <button
                               type="button"
                               onClick={() => removeLine(dateIso, lineIndex)}
@@ -1017,14 +1182,19 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                         </div>
                         <label className="block">
                           <span className="mb-1 block text-[11px] font-medium text-inkSoft">Task</span>
-                          {readOnly ? (
+                          {readOnly && !tasksEditable ? (
                             <span className={`block text-sm ${line.taskId ? 'font-medium text-rust' : 'text-inkSoft'}`}>{taskLabel(line.taskId)}</span>
                           ) : (
                             <select
                               value={line.taskId}
+                              disabled={lineLocked(dateIso, lineIndex, locked)}
                               onChange={(e) => updateLine(dateIso, lineIndex, { taskId: e.target.value })}
-                              className={`w-full rounded-md border px-2 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-rust ${
-                                line.taskId ? 'border-rustLight/40 bg-glassRust text-rustDeep' : 'border-border bg-white font-normal text-inkSoft'
+                              className={`w-full rounded-md border px-2 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60 ${
+                                readOnly && lineEdited(dateIso, lineIndex, 'taskId', line)
+                                  ? 'border-amber bg-amberBg text-ink'
+                                  : line.taskId
+                                    ? 'border-rustLight/40 bg-glassRust text-rustDeep'
+                                    : 'border-border bg-white font-normal text-inkSoft'
                               }`}
                             >
                               <option value="">Select task</option>
@@ -1038,21 +1208,24 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                         </label>
                         <label className="block">
                           <span className="mb-1 block text-[11px] font-medium text-inkSoft">Task Description</span>
-                          {readOnly ? (
+                          {readOnly && !tasksEditable ? (
                             <span className="block text-sm text-inkSoft">{line.description || '-'}</span>
                           ) : (
                             <input
                               type="text"
                               value={line.description}
+                              disabled={lineLocked(dateIso, lineIndex, locked)}
                               onChange={(e) => updateLine(dateIso, lineIndex, { description: e.target.value })}
                               placeholder="What did you work on?"
-                              className="w-full rounded-md border border-border bg-white px-2 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+                              className={`w-full rounded-md border px-2 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60 ${
+                                readOnly && lineEdited(dateIso, lineIndex, 'description', line) ? 'border-amber bg-amberBg' : 'border-border bg-white'
+                              }`}
                             />
                           )}
                         </label>
                       </div>
                     ))}
-                    {!readOnly && (
+                    {!readOnly && !locked && (
                       <button type="button" onClick={() => addLine(dateIso)} className="inline-flex items-center gap-0.5 text-sm font-medium text-rust hover:text-rustDeep focus:outline-none focus-visible:underline">
                         <Plus size={13} /> Add task
                       </button>

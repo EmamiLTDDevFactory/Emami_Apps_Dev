@@ -1,0 +1,40 @@
+{
+  "name": "samadhan",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Samadhan: Emami service desk (tickets, SLA, severity matrix, automations) on the shared Emami Apps backend",
+  "scripts": {
+    "dev": "next dev -p 3250",
+    "build": "next build && node scripts/rename-export.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "next lint --dir src --dir e2e --max-warnings 2",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts",
+    "test:gate": "node ../../backend/samadhan/tests/gate.js"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.3.0",
+    "dompurify": "^3.5.1",
+    "lucide-react": "^0.469.0",
+    "next": "15.5.29",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.55.1",
+    "@types/node": "^20.17.9",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "autoprefixer": "^10.4.20",
+    "eslint": "8.57.1",
+    "eslint-config-next": "15.5.29",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2"
+  },
+  "overrides": {
+    "postcss": "$postcss",
+    "cross-spawn": "7.1.2",
+    "postcss-selector-parser": "^6.1.5"
+  }
+}

@@ -1,6 +1,22 @@
 const express = require('express');
 const crypto = require('crypto');
 const { pool } = require('./db');
+const jwt = require('jsonwebtoken');
+const { JWT_SECRET } = require('./sessionAuth');
+
+// Who is calling: the email inside the caller's Emami Apps session token (the JWT the hub stores
+// at sign-in, sent as "Authorization: Bearer <token>"), verified against HUB_AUTH_JWT_SECRET.
+// This replaces trusting the X-User-Email header, which anyone could set to anyone's email to
+// read, edit or delete every item. Returns '' when there's no valid token.
+function verifiedHubEmail(req) {
+    const match = /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '');
+    if (!match || !JWT_SECRET) return '';
+    try {
+        return String(jwt.verify(match[1].trim(), JWT_SECRET)?.email || '').trim().toLowerCase();
+    } catch {
+        return '';
+    }
+}
 
 const router = express.Router();
 
@@ -12,17 +28,38 @@ const FIELDS = [
     'targetDate', 'devTime', 'rework', 'reasonCategory', 'reasonDelay', 'remarks', 'developer'
 ];
 
+// Jira-style project-management fields, added after the original 28. Kept in their own list so
+// the Import Center keeps validating/inserting exactly the original columns, while item create/
+// update accept both. issueNo is not here: it is assigned by the database (DEFAULT nextval) and
+// is never client-writable, so a key like DEV-42 can't be forged or collide.
+const PM_FIELDS = ['issueType', 'description', 'storyPoints', 'epicId', 'sprintId', 'parentId', 'labels', 'reporter', 'rank'];
+const ALL_FIELDS = [...FIELDS, ...PM_FIELDS];
+const ISSUE_TYPES = ['Epic', 'Story', 'Task', 'Bug', 'Sub-task'];
+const DONE_STATUSES = ['Completed', 'Cancelled'];
+
 // Column names are camelCase to match the JSON the frontend already sends —
 // Postgres folds unquoted identifiers to lowercase, so every reference to
 // these columns must be double-quoted to preserve the exact case.
 const q = (col) => `"${col}"`;
 
-function normalize(body) {
+function normalize(body, fields = FIELDS) {
     const row = {};
-    FIELDS.forEach((f) => {
+    fields.forEach((f) => {
         const val = body[f];
         row[f] = (val === undefined || val === null || val === '') ? null : val;
     });
+    return row;
+}
+
+// Numeric PM columns arrive as strings from form inputs; a non-number becomes null rather than
+// failing the whole save with a Postgres type error.
+function coercePmNumbers(row) {
+    for (const f of ['storyPoints', 'rank']) {
+        if (row[f] == null) continue;
+        const n = Number(row[f]);
+        row[f] = Number.isFinite(n) ? n : null;
+    }
+    if (row.issueType && !ISSUE_TYPES.includes(row.issueType)) row.issueType = 'Task';
     return row;
 }
 
@@ -32,7 +69,7 @@ function normalize(body) {
 // (see the recent-activity feed) to a real person instead of leaving them anonymous. Falls back to
 // the raw email, then to null, so a lookup failure never blocks the actual create/update.
 async function resolveDisplayName(req) {
-    const email = String(req.get('x-user-email') || '').trim().toLowerCase();
+    const email = (req.verifiedEmail || '');
     if (!email) return null;
     try {
         const { rows } = await pool.query('SELECT name FROM emami_apps.users WHERE email = $1', [email]);
@@ -50,6 +87,14 @@ async function resolveDisplayName(req) {
  * public.items/item_history (left behind by an earlier standalone run against this same DB) into
  * the new schema — the originals are left in place, not dropped.
  */
+const AREA_GROUPS = ['SAP', 'Non-SAP'];
+const AREA_GROUP_DEFAULTS = {
+    SAP: ['sap', 'sd', 'fi-ar', 'fi', 'co', 'mm', 'pp', 'wm', 'qm', 'hr', 'bw', 'bo', 'sac', 'fiori', 'fiori application',
+        'enterprise portal - sap', '3rd party application / sap', 'cross-functional', 'mdm', 'p2p'],
+    'Non-SAP': ['3rd party application/non sap', 'cdms', 'happay', 'tableau', 'msfa', 'rpa', 'emami apps'],
+};
+const areaGroupOf = (v) => (AREA_GROUPS.includes(v) ? v : null);
+
 async function initSchema() {
     await pool.query('CREATE SCHEMA IF NOT EXISTS dev_tracker');
     await pool.query(`
@@ -140,7 +185,7 @@ async function initSchema() {
         CREATE TABLE IF NOT EXISTS dev_tracker.master_data (
             id text PRIMARY KEY,
             category text NOT NULL CHECK (category IN
-                ('status','area','priority','impact','complexity','devFactory','reasonCategory')),
+                ('status','area','priority','impact','complexity','devFactory','reasonCategory','holiday','requestingFunction')),
             value text NOT NULL,
             color text,
             "softColor" text,
@@ -150,6 +195,22 @@ async function initSchema() {
             "updatedAt" timestamptz DEFAULT now(),
             UNIQUE(category, value)
         )
+    `);
+    // 'holiday' (Resource Utilization's working-day calendar) added after this table already
+    // existed in some deployments — widen the CHECK constraint the same idempotent way
+    // "changedByUsername" was added to item_history above, instead of a one-off migration script.
+    // Areas are grouped SAP / Non-SAP. Known names are classified once; anything else (and anything an admin
+    // has not classified yet) stays NULL until an admin picks a group in Master Data.
+    await pool.query(`ALTER TABLE dev_tracker.master_data ADD COLUMN IF NOT EXISTS "areaGroup" text`);
+    await pool.query(
+        `UPDATE dev_tracker.master_data SET "areaGroup" = CASE WHEN lower(value) = ANY($1) THEN 'SAP' ELSE 'Non-SAP' END
+          WHERE category = 'area' AND "areaGroup" IS NULL AND (lower(value) = ANY($1) OR lower(value) = ANY($2))`,
+        [AREA_GROUP_DEFAULTS.SAP, AREA_GROUP_DEFAULTS['Non-SAP']]
+    );
+    await pool.query(`ALTER TABLE dev_tracker.master_data DROP CONSTRAINT IF EXISTS master_data_category_check`);
+    await pool.query(`
+        ALTER TABLE dev_tracker.master_data ADD CONSTRAINT master_data_category_check CHECK (category IN
+            ('status','area','priority','impact','complexity','devFactory','reasonCategory','holiday','requestingFunction'))
     `);
 
     try {
@@ -191,9 +252,99 @@ async function initSchema() {
         )
     `);
 
+    await initProjectManagementSchema();
+
     await seedMasterDataIfEmpty();
 
     console.log('[dev-tracker] Schema up to date (dev_tracker.items, dev_tracker.item_history, dev_tracker.master_data, dev_tracker.import_logs).');
+}
+
+// Jira-style additions: issue keys, issue types, epics/sub-tasks (self-references on items),
+// sprints, comments. Everything is ADD ... IF NOT EXISTS so it is safe to run on every cold start
+// and never touches existing data. Existing items get Task as their type and a key number in
+// creation order, so the oldest item becomes DEV-1.
+async function initProjectManagementSchema() {
+    await pool.query('CREATE SEQUENCE IF NOT EXISTS dev_tracker.issue_no_seq');
+    await pool.query(`ALTER TABLE dev_tracker.items ADD COLUMN IF NOT EXISTS "issueNo" integer`);
+    await pool.query(`ALTER TABLE dev_tracker.items ADD COLUMN IF NOT EXISTS "issueType" text DEFAULT 'Task'`);
+    await pool.query(`ALTER TABLE dev_tracker.items ADD COLUMN IF NOT EXISTS description text`);
+    await pool.query(`ALTER TABLE dev_tracker.items ADD COLUMN IF NOT EXISTS "storyPoints" real`);
+    await pool.query(`ALTER TABLE dev_tracker.items ADD COLUMN IF NOT EXISTS "epicId" text`);
+    await pool.query(`ALTER TABLE dev_tracker.items ADD COLUMN IF NOT EXISTS "sprintId" text`);
+    await pool.query(`ALTER TABLE dev_tracker.items ADD COLUMN IF NOT EXISTS "parentId" text`);
+    await pool.query(`ALTER TABLE dev_tracker.items ADD COLUMN IF NOT EXISTS labels text`);
+    await pool.query(`ALTER TABLE dev_tracker.items ADD COLUMN IF NOT EXISTS reporter text`);
+    await pool.query(`ALTER TABLE dev_tracker.items ADD COLUMN IF NOT EXISTS rank double precision`);
+    await pool.query(`UPDATE dev_tracker.items SET "issueType" = 'Task' WHERE "issueType" IS NULL`);
+
+    // Backfill key numbers for rows that predate the column (or were imported without one),
+    // continuing after the highest number already handed out, then move the sequence past it.
+    await pool.query(`
+        WITH base AS (SELECT COALESCE(MAX("issueNo"), 0) AS m FROM dev_tracker.items),
+             numbered AS (
+                SELECT id, (SELECT m FROM base) + row_number() OVER (ORDER BY "createdAt", id) AS n
+                FROM dev_tracker.items WHERE "issueNo" IS NULL
+             )
+        UPDATE dev_tracker.items i SET "issueNo" = numbered.n FROM numbered WHERE i.id = numbered.id
+    `);
+    await pool.query(`SELECT setval('dev_tracker.issue_no_seq', GREATEST((SELECT COALESCE(MAX("issueNo"), 0) FROM dev_tracker.items), 1))`);
+    await pool.query(`ALTER TABLE dev_tracker.items ALTER COLUMN "issueNo" SET DEFAULT nextval('dev_tracker.issue_no_seq')`);
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS items_issue_no_idx ON dev_tracker.items ("issueNo")`);
+    await pool.query(`UPDATE dev_tracker.items SET rank = EXTRACT(EPOCH FROM "createdAt") * 1000 WHERE rank IS NULL`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS items_sprint_idx ON dev_tracker.items ("sprintId")`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS items_epic_idx ON dev_tracker.items ("epicId")`);
+
+    // Snapshot columns (committed*/completed*) are written once, at start and at completion, so
+    // the velocity report reflects what the team actually committed to rather than whatever the
+    // sprint's membership looks like after items were later moved around.
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS dev_tracker.sprints (
+            id text PRIMARY KEY,
+            name text NOT NULL,
+            goal text,
+            "startDate" text,
+            "endDate" text,
+            state text NOT NULL DEFAULT 'future' CHECK (state IN ('future','active','closed')),
+            "committedPoints" real,
+            "committedCount" integer,
+            "completedPoints" real,
+            "completedCount" integer,
+            "startedAt" timestamptz,
+            "completedAt" timestamptz,
+            "createdBy" text,
+            "createdAt" timestamptz DEFAULT now(),
+            "updatedAt" timestamptz DEFAULT now()
+        )
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS dev_tracker.comments (
+            id text PRIMARY KEY,
+            "itemId" text NOT NULL REFERENCES dev_tracker.items(id) ON DELETE CASCADE,
+            body text NOT NULL,
+            "authorEmail" text NOT NULL,
+            "authorName" text,
+            "createdAt" timestamptz DEFAULT now(),
+            "updatedAt" timestamptz DEFAULT now()
+        )
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS comments_item_idx ON dev_tracker.comments ("itemId")`);
+
+    // Documents attached to an issue itself (the CCB request's own documents stay in ccb.attachments).
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS dev_tracker.attachments (
+            id serial PRIMARY KEY,
+            "itemId" text NOT NULL REFERENCES dev_tracker.items(id) ON DELETE CASCADE,
+            "fileName" text NOT NULL,
+            "mimeType" text NOT NULL,
+            "sizeBytes" int NOT NULL,
+            data bytea NOT NULL,
+            "uploadedBy" text NOT NULL,
+            "uploadedByName" text,
+            "uploadedAt" timestamptz NOT NULL DEFAULT now()
+        )
+    `);
+    await pool.query('CREATE INDEX IF NOT EXISTS attachments_item_idx ON dev_tracker.attachments ("itemId")');
 }
 
 // Seeded once, only if the table is empty — these match exactly what used to be hardcoded in
@@ -230,7 +381,23 @@ async function seedMasterDataIfEmpty() {
     console.log('[dev-tracker] Seeded default master data values.');
 }
 
-initSchema().catch((err) => console.error('[dev-tracker] Schema init failed:', err.message));
+// 'requestingFunction' (the Change Control Board's "Requesting function" dropdown) arrived after the
+// table was first seeded, so it gets its own one-time seed: only while that category is still empty.
+const DEFAULT_REQUESTING_FUNCTIONS = ['Finance', 'Commercial', 'Sales', 'Marketing', 'Supply Chain', 'Manufacturing', 'Quality', 'Procurement', 'HR', 'Audit & Control', 'IT'];
+async function seedRequestingFunctionsIfEmpty() {
+    const { rows } = await pool.query(`SELECT count(*)::int AS c FROM dev_tracker.master_data WHERE category = 'requestingFunction'`);
+    if (rows[0].c > 0) return;
+    for (const [i, value] of DEFAULT_REQUESTING_FUNCTIONS.entries()) {
+        await pool.query(
+            `INSERT INTO dev_tracker.master_data (id, category, value, color, "softColor", "sortOrder") VALUES ($1, 'requestingFunction', $2, NULL, NULL, $3)
+             ON CONFLICT (category, value) DO NOTHING`,
+            [crypto.randomUUID(), value, i]
+        );
+    }
+    console.log('[dev-tracker] Seeded default requesting functions.');
+}
+
+initSchema().then(seedRequestingFunctionsIfEmpty).catch((err) => console.error('[dev-tracker] Schema init failed:', err.message));
 
 // Gates every Dev Tracker data route (item CRUD, master-data reads, activity, AI command) to
 // users granted access to the 'dev-tracker' app (any role — User or Admin) in the hub's own
@@ -238,12 +405,12 @@ initSchema().catch((err) => console.error('[dev-tracker] Schema init failed:', e
 // same table useUnlockedAppIds() reads to decide whether the Dev Tracker tile even shows for a
 // user, so a real user always already has a row here. Before this, these routes had no identity
 // check of any kind: pasting the API URL directly, without ever signing into the hub, was enough
-// to read, create, edit, and delete every item. Same "email as identity, no bearer token" posture
-// as requireDevTrackerAdmin below and the rest of this hub (see /me, /access/me) — good enough to
-// close the "no auth at all" gap without changing the hub's existing trust model.
+// to read, create, edit, and delete every item. The caller is identified by their verified Emami
+// Apps session token (verifiedHubEmail above), not by an email the request claims.
 async function requireDevTrackerAccess(req, res, next) {
-    const email = String(req.get('x-user-email') || req.query.email || '').trim().toLowerCase();
-    if (!email) return res.status(401).json({ error: 'Sign-in required' });
+    const email = verifiedHubEmail(req);
+    if (!email) return res.status(401).json({ error: 'Your Emami Apps session has expired or is missing. Please sign in again.' });
+    req.verifiedEmail = email;
     try {
         const { rows } = await pool.query(
             `SELECT 1 FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = 'dev-tracker'`,
@@ -272,8 +439,8 @@ router.get('/items', requireDevTrackerAccess, async (req, res) => {
 router.get('/items/:id/history', requireDevTrackerAccess, async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT field, "oldValue", "newValue", "changedAt" FROM dev_tracker.item_history
-             WHERE "itemId" = $1 ORDER BY "changedAt" DESC LIMIT 50`,
+            `SELECT id, field, "oldValue", "newValue", "changedAt", "changedByUsername" FROM dev_tracker.item_history
+             WHERE "itemId" = $1 ORDER BY "changedAt" DESC LIMIT 200`,
             [req.params.id]
         );
         res.json(result.rows);
@@ -283,17 +450,56 @@ router.get('/items/:id/history', requireDevTrackerAccess, async (req, res) => {
     }
 });
 
+// "Task Assigned to" (stored in `developer`): one or more people, comma-separated.
+// Only the shape is checked here — up to MAX_ASSIGNEES names of a sensible length.
+const MAX_ASSIGNEES = 10;
+const assigneeAllowed = (value) => {
+    if (!value) return true;
+    const names = String(value).split(',').map((s) => s.trim()).filter(Boolean);
+    return names.length <= MAX_ASSIGNEES && names.every((n) => n.length <= 120);
+};
+const ASSIGNEE_ERROR = `Task Assigned to takes at most ${MAX_ASSIGNEES} people, each name under 120 characters.`;
+
+// "Task Assigned to" (developer) can only be set or changed by a Module Lead or the IT Application Head —
+// their roles in the Change Control Board (ccb.roles). A server without the CCB schema has no such roles,
+// so the rule doesn't apply there.
+const ASSIGN_ROLES = ['Module Lead', 'IT Application Head'];
+const ASSIGN_ROLE_ERROR = 'Only a Module Lead or the IT Application Head can set Task Assigned to.';
+async function canAssign(email) {
+    try {
+        const { rows } = await pool.query('SELECT 1 FROM ccb.roles WHERE email = $1 AND role = ANY($2) LIMIT 1', [email, ASSIGN_ROLES]);
+        return rows.length > 0;
+    } catch (err) {
+        if (err.code === '42P01' || err.code === '3F000') return true; // no CCB on this server
+        throw err;
+    }
+}
+// A Completed or Cancelled issue's assignment is frozen; reopening it (in the same save or before) unlocks it.
+const ASSIGN_LOCKED_STATUSES = ['Completed', 'Cancelled'];
+const ASSIGN_LOCKED_ERROR = 'Task Assigned to cannot be changed on a Completed or Cancelled issue. Reopen it first.';
+const samePeople = (a, b) => String(a || '').split(',').map((x) => x.trim()).filter(Boolean).sort().join('|')
+    === String(b || '').split(',').map((x) => x.trim()).filter(Boolean).sort().join('|');
+
 // CREATE item
 router.post('/items', requireDevTrackerAccess, async (req, res) => {
     const id = crypto.randomUUID();
-    const row = normalize(req.body);
+    const row = coercePmNumbers(normalize(req.body, ALL_FIELDS));
     if (!row.devList || !String(row.devList).trim()) {
         return res.status(400).json({ error: 'devList is required' });
     }
+    if (!assigneeAllowed(row.developer)) return res.status(400).json({ error: ASSIGNEE_ERROR });
     try {
-        const cols = FIELDS.map(q).join(', ');
-        const placeholders = FIELDS.map((_, i) => `$${i + 2}`).join(', ');
-        const values = FIELDS.map((f) => row[f]);
+        if (row.developer && String(row.developer).trim() && !(await canAssign(req.verifiedEmail))) {
+            return res.status(403).json({ error: ASSIGN_ROLE_ERROR });
+        }
+        const changedBy = await resolveDisplayName(req);
+        if (!row.status) row.status = 'Not Started';
+        if (!row.issueType) row.issueType = 'Task';
+        if (!row.reporter) row.reporter = changedBy;
+        if (row.rank == null) row.rank = Date.now();
+        const cols = ALL_FIELDS.map(q).join(', ');
+        const placeholders = ALL_FIELDS.map((_, i) => `$${i + 2}`).join(', ');
+        const values = ALL_FIELDS.map((f) => row[f]);
         const result = await pool.query(
             `INSERT INTO dev_tracker.items (id, ${cols}) VALUES ($1, ${placeholders}) RETURNING *`,
             [id, ...values]
@@ -301,7 +507,6 @@ router.post('/items', requireDevTrackerAccess, async (req, res) => {
         // Logged as a history entry too, using the sentinel field name "__created__" — this is
         // what lets the recent-activity feed show "X created Y" alongside ordinary field-level
         // changes, using the same one table rather than a second, parallel log just for creation.
-        const changedBy = await resolveDisplayName(req);
         await pool.query(
             `INSERT INTO dev_tracker.item_history ("itemId", field, "oldValue", "newValue", "changedByUsername") VALUES ($1, $2, $3, $4, $5)`,
             [id, '__created__', null, row.devList, changedBy]
@@ -320,11 +525,36 @@ router.put('/items/:id', requireDevTrackerAccess, async (req, res) => {
         const existing = existingResult.rows[0];
         if (!existing) return res.status(404).json({ error: 'Item not found' });
 
-        const row = normalize(req.body);
+        // A field the body leaves out entirely keeps its stored value, so callers that predate
+        // the PM fields (Import Center exports, older cached pages) can't wipe them, and the
+        // board/backlog can send just what changed. An explicit '' or null still clears a field.
+        const body = req.body || {};
+        const row = coercePmNumbers(normalize(body, ALL_FIELDS));
+        ALL_FIELDS.forEach((f) => {
+            if (!(f in body)) row[f] = existing[f] ?? null;
+        });
+        if (!row.devList || !String(row.devList).trim()) {
+            return res.status(400).json({ error: 'devList is required' });
+        }
+        // Reporter (who raised the item) and Remarks are fixed once the item exists.
+        if (existing.reporter) row.reporter = existing.reporter;
+        row.remarks = existing.remarks ?? null;
+        if ((row.developer || null) !== (existing.developer || null) && !assigneeAllowed(row.developer)) {
+            return res.status(400).json({ error: ASSIGNEE_ERROR });
+        }
+        if (!samePeople(row.developer, existing.developer)) {
+            if (ASSIGN_LOCKED_STATUSES.includes(existing.status) && ASSIGN_LOCKED_STATUSES.includes(row.status)) {
+                return res.status(409).json({ error: ASSIGN_LOCKED_ERROR });
+            }
+            if (!(await canAssign(req.verifiedEmail))) return res.status(403).json({ error: ASSIGN_ROLE_ERROR });
+        }
+        if (row.epicId && row.epicId === req.params.id) row.epicId = null;
+        if (row.parentId && row.parentId === req.params.id) row.parentId = null;
         const changedBy = await resolveDisplayName(req);
 
         const historyInserts = [];
-        FIELDS.forEach((f) => {
+        ALL_FIELDS.forEach((f) => {
+            if (f === 'rank') return; // reordering the backlog isn't a change worth logging
             const oldVal = existing[f] ?? '';
             const newVal = row[f] ?? '';
             if (String(oldVal) !== String(newVal)) {
@@ -338,8 +568,8 @@ router.put('/items/:id', requireDevTrackerAccess, async (req, res) => {
         });
         await Promise.all(historyInserts);
 
-        const setClause = FIELDS.map((f, i) => `${q(f)} = $${i + 2}`).join(', ');
-        const values = FIELDS.map((f) => row[f]);
+        const setClause = ALL_FIELDS.map((f, i) => `${q(f)} = $${i + 2}`).join(', ');
+        const values = ALL_FIELDS.map((f) => row[f]);
         const result = await pool.query(
             `UPDATE dev_tracker.items SET ${setClause}, "updatedAt" = now() WHERE id = $1 RETURNING *`,
             [req.params.id, ...values]
@@ -356,6 +586,9 @@ router.delete('/items/:id', requireDevTrackerAccess, async (req, res) => {
     try {
         const result = await pool.query('DELETE FROM dev_tracker.items WHERE id = $1 RETURNING id', [req.params.id]);
         if (result.rowCount === 0) return res.status(404).json({ error: 'Item not found' });
+        // Deleting an epic or parent leaves its children in place, just unlinked.
+        await pool.query('UPDATE dev_tracker.items SET "epicId" = NULL WHERE "epicId" = $1', [req.params.id]);
+        await pool.query('UPDATE dev_tracker.items SET "parentId" = NULL WHERE "parentId" = $1', [req.params.id]);
         res.status(204).end();
     } catch (err) {
         console.error('[dev-tracker]', err);
@@ -363,20 +596,399 @@ router.delete('/items/:id', requireDevTrackerAccess, async (req, res) => {
     }
 });
 
-const MASTER_DATA_CATEGORIES = ['status', 'area', 'priority', 'impact', 'complexity', 'devFactory', 'reasonCategory'];
+// ============================================================
+// Comments — the discussion thread on an issue. Anyone with app access can comment; only the
+// author can edit, and the author or a Dev Tracker admin can delete.
+// ============================================================
+function callerEmail(req) {
+    return (req.verifiedEmail || '');
+}
+
+async function isAdminEmail(email) {
+    const { rows } = await pool.query(
+        `SELECT 1 FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = 'dev-tracker' AND role = 'Admin'`,
+        [email]
+    );
+    return rows.length > 0;
+}
+
+router.get('/items/:id/comments', requireDevTrackerAccess, async (req, res) => {
+    try {
+        const email = callerEmail(req);
+        const result = await pool.query(
+            'SELECT * FROM dev_tracker.comments WHERE "itemId" = $1 ORDER BY "createdAt" ASC',
+            [req.params.id]
+        );
+        res.json(result.rows.map((r) => ({ ...r, mine: r.authorEmail === email })));
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to load comments' });
+    }
+});
+
+router.post('/items/:id/comments', requireDevTrackerAccess, async (req, res) => {
+    const text = String(req.body?.body || '').trim();
+    if (!text) return res.status(400).json({ error: 'Comment is empty' });
+    try {
+        const { rows: [item] } = await pool.query('SELECT id FROM dev_tracker.items WHERE id = $1', [req.params.id]);
+        if (!item) return res.status(404).json({ error: 'Item not found' });
+        const authorName = await resolveDisplayName(req);
+        const result = await pool.query(
+            `INSERT INTO dev_tracker.comments (id, "itemId", body, "authorEmail", "authorName")
+             VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+            [crypto.randomUUID(), req.params.id, text.slice(0, 20000), callerEmail(req), authorName]
+        );
+        // Commenting counts as activity on the item, so it stops reading as "stalled".
+        await pool.query('UPDATE dev_tracker.items SET "updatedAt" = now() WHERE id = $1', [req.params.id]);
+        res.status(201).json({ ...result.rows[0], mine: true });
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to add comment' });
+    }
+});
+
+router.put('/comments/:id', requireDevTrackerAccess, async (req, res) => {
+    const text = String(req.body?.body || '').trim();
+    if (!text) return res.status(400).json({ error: 'Comment is empty' });
+    try {
+        const result = await pool.query(
+            `UPDATE dev_tracker.comments SET body = $3, "updatedAt" = now()
+             WHERE id = $1 AND "authorEmail" = $2 RETURNING *`,
+            [req.params.id, callerEmail(req), text.slice(0, 20000)]
+        );
+        if (!result.rowCount) return res.status(403).json({ error: 'Only the author can edit this comment' });
+        res.json({ ...result.rows[0], mine: true });
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to update comment' });
+    }
+});
+
+router.delete('/comments/:id', requireDevTrackerAccess, async (req, res) => {
+    try {
+        const email = callerEmail(req);
+        const { rows: [c] } = await pool.query('SELECT "authorEmail" FROM dev_tracker.comments WHERE id = $1', [req.params.id]);
+        if (!c) return res.status(404).json({ error: 'Comment not found' });
+        if (c.authorEmail !== email && !(await isAdminEmail(email))) {
+            return res.status(403).json({ error: 'Only the author or an admin can delete this comment' });
+        }
+        await pool.query('DELETE FROM dev_tracker.comments WHERE id = $1', [req.params.id]);
+        res.status(204).end();
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to delete comment' });
+    }
+});
+
+
+// ============================================================
+// Attachments — documents on an issue. Anyone with app access can view and add them; the uploader or a
+// Dev Tracker admin can remove one. An issue created from an approved CCB request also shows that
+// request's documents (read-only here, managed in the CCB).
+// ============================================================
+const ATTACHMENT_TYPES = {
+    pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+    ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    csv: 'text/csv', txt: 'text/plain', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+    msg: 'application/vnd.ms-outlook', eml: 'message/rfc822', zip: 'application/zip', vsdx: 'application/vnd.ms-visio.drawing',
+};
+const ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024; // nginx allows 10 MB per request
+const ATTACHMENT_MAX_PER_ITEM = 25;
+const ATTACHMENT_COLS = 'id, "itemId", "fileName", "mimeType", "sizeBytes", "uploadedBy", "uploadedByName", "uploadedAt"';
+const rawAttachment = express.raw({ type: () => true, limit: ATTACHMENT_MAX_BYTES });
+function readAttachment(req, res, next) {
+    rawAttachment(req, res, (err) => {
+        if (err) return res.status(err.status === 413 ? 413 : 400).json({ error: err.status === 413 ? 'The file is larger than 8 MB.' : 'Could not read the file.' });
+        next();
+    });
+}
+function sendFile(res, a) {
+    res.set({
+        'Content-Type': a.mimeType,
+        'Content-Disposition': `attachment; filename="${a.fileName.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(a.fileName)}`,
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'private, no-store',
+    });
+    res.send(a.data);
+}
+/** The CCB request this issue came from, with its documents — null when there is none (or no CCB on this server). */
+async function ccbDocumentsFor(itemId) {
+    try {
+        const { rows: [r] } = await pool.query('SELECT id, "crNo", title FROM ccb.requests WHERE "devTrackerItemId" = $1 ORDER BY id DESC LIMIT 1', [itemId]);
+        if (!r) return null;
+        const { rows } = await pool.query(
+            `SELECT a.id, a."fileName", a."mimeType", a."sizeBytes", a.stage, a."uploadedBy", a."uploadedAt",
+                    COALESCE(NULLIF((SELECT u.name FROM emami_apps.users u WHERE u.email = a."uploadedBy" LIMIT 1), ''), a."uploadedBy") AS "uploadedByName"
+               FROM ccb.attachments a
+              WHERE a."requestId" = $1 ORDER BY a."uploadedAt"`,
+            [r.id]
+        );
+        return { requestId: r.id, crNo: r.crNo, title: r.title, attachments: rows };
+    } catch (err) {
+        if (err.code === '42P01' || err.code === '3F000') return null;
+        throw err;
+    }
+}
+
+router.get('/items/:id/attachments', requireDevTrackerAccess, async (req, res) => {
+    try {
+        const email = callerEmail(req);
+        const admin = await isAdminEmail(email);
+        const { rows } = await pool.query(`SELECT ${ATTACHMENT_COLS} FROM dev_tracker.attachments WHERE "itemId" = $1 ORDER BY "uploadedAt"`, [req.params.id]);
+        res.json({
+            attachments: rows.map((a) => ({ ...a, canRemove: admin || a.uploadedBy === email })),
+            ccb: await ccbDocumentsFor(req.params.id),
+        });
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to load attachments' });
+    }
+});
+
+router.post('/items/:id/attachments', requireDevTrackerAccess, readAttachment, async (req, res) => {
+    const fileName = String(req.query.name || '').trim().slice(0, 200).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+    const ext = (/\.([a-z0-9]+)$/i.exec(fileName)?.[1] || '').toLowerCase();
+    const data = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!fileName || !ATTACHMENT_TYPES[ext]) return res.status(400).json({ error: `This file type is not allowed. Allowed: ${Object.keys(ATTACHMENT_TYPES).join(', ')}.` });
+    if (!data || !data.length) return res.status(400).json({ error: 'The file is empty.' });
+    try {
+        const { rows: [item] } = await pool.query('SELECT id FROM dev_tracker.items WHERE id = $1', [req.params.id]);
+        if (!item) return res.status(404).json({ error: 'Item not found' });
+        const n = (await pool.query('SELECT COUNT(*)::int n FROM dev_tracker.attachments WHERE "itemId" = $1', [req.params.id])).rows[0].n;
+        if (n >= ATTACHMENT_MAX_PER_ITEM) return res.status(409).json({ error: `An issue can hold up to ${ATTACHMENT_MAX_PER_ITEM} documents.` });
+        const name = await resolveDisplayName(req);
+        const { rows: [a] } = await pool.query(
+            `INSERT INTO dev_tracker.attachments ("itemId", "fileName", "mimeType", "sizeBytes", data, "uploadedBy", "uploadedByName")
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${ATTACHMENT_COLS}`,
+            [req.params.id, fileName, ATTACHMENT_TYPES[ext], data.length, data, callerEmail(req), name]
+        );
+        await pool.query(
+            `INSERT INTO dev_tracker.item_history ("itemId", field, "oldValue", "newValue", "changedByUsername") VALUES ($1, 'attachment', '', $2, $3)`,
+            [req.params.id, fileName, name]
+        );
+        await pool.query('UPDATE dev_tracker.items SET "updatedAt" = now() WHERE id = $1', [req.params.id]);
+        res.status(201).json({ ...a, canRemove: true });
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Could not attach the document.' });
+    }
+});
+
+router.get('/items/:id/attachments/:attId', requireDevTrackerAccess, async (req, res) => {
+    try {
+        const { rows: [a] } = await pool.query('SELECT "fileName", "mimeType", data FROM dev_tracker.attachments WHERE id = $1 AND "itemId" = $2', [Number(req.params.attId) || 0, req.params.id]);
+        if (!a) return res.status(404).json({ error: 'Document not found.' });
+        sendFile(res, a);
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Could not download the document.' });
+    }
+});
+
+// A CCB document, only through the issue that request created.
+router.get('/items/:id/ccb-attachments/:attId', requireDevTrackerAccess, async (req, res) => {
+    try {
+        const { rows: [a] } = await pool.query(
+            `SELECT a."fileName", a."mimeType", a.data FROM ccb.attachments a JOIN ccb.requests r ON r.id = a."requestId"
+              WHERE a.id = $1 AND r."devTrackerItemId" = $2`,
+            [Number(req.params.attId) || 0, req.params.id]
+        );
+        if (!a) return res.status(404).json({ error: 'Document not found.' });
+        sendFile(res, a);
+    } catch (err) {
+        if (err.code === '42P01' || err.code === '3F000') return res.status(404).json({ error: 'Document not found.' });
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Could not download the document.' });
+    }
+});
+
+router.delete('/items/:id/attachments/:attId', requireDevTrackerAccess, async (req, res) => {
+    try {
+        const email = callerEmail(req);
+        const { rows: [a] } = await pool.query(`SELECT ${ATTACHMENT_COLS} FROM dev_tracker.attachments WHERE id = $1 AND "itemId" = $2`, [Number(req.params.attId) || 0, req.params.id]);
+        if (!a) return res.status(404).json({ error: 'Document not found.' });
+        if (a.uploadedBy !== email && !(await isAdminEmail(email))) return res.status(403).json({ error: 'Only the person who attached it (or an admin) can remove it.' });
+        await pool.query('DELETE FROM dev_tracker.attachments WHERE id = $1', [a.id]);
+        await pool.query(
+            `INSERT INTO dev_tracker.item_history ("itemId", field, "oldValue", "newValue", "changedByUsername") VALUES ($1, 'attachment', $2, '', $3)`,
+            [req.params.id, a.fileName, await resolveDisplayName(req)]
+        );
+        res.status(204).end();
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Could not remove the document.' });
+    }
+});
+
+// ============================================================
+// Sprints — time-boxed iterations, Scrum style. Lifecycle is future -> active -> closed, with
+// at most one active sprint at a time (the board shows "the" active sprint). Items join a
+// sprint through their own sprintId; a sprint row never lists its items.
+// ============================================================
+async function sprintTotals(sprintId) {
+    const { rows: [t] } = await pool.query(
+        `SELECT COUNT(*)::int AS count,
+                COALESCE(SUM("storyPoints"), 0)::real AS points,
+                COUNT(*) FILTER (WHERE status = ANY($2))::int AS "doneCount",
+                COALESCE(SUM("storyPoints") FILTER (WHERE status = ANY($2)), 0)::real AS "donePoints"
+         FROM dev_tracker.items WHERE "sprintId" = $1 AND COALESCE("issueType", 'Task') <> 'Epic'`,
+        [sprintId, DONE_STATUSES]
+    );
+    return t;
+}
+
+router.get('/sprints', requireDevTrackerAccess, async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT * FROM dev_tracker.sprints
+             ORDER BY CASE state WHEN 'active' THEN 0 WHEN 'future' THEN 1 ELSE 2 END,
+                      CASE WHEN state = 'closed' THEN NULL ELSE "startDate" END ASC NULLS LAST,
+                      "completedAt" DESC NULLS LAST, "createdAt" ASC`
+        );
+        res.json(result.rows);
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to load sprints' });
+    }
+});
+
+router.post('/sprints', requireDevTrackerAccess, async (req, res) => {
+    const { name, goal, startDate, endDate } = req.body || {};
+    try {
+        let sprintName = String(name || '').trim();
+        if (!sprintName) {
+            const { rows: [{ c }] } = await pool.query('SELECT COUNT(*)::int AS c FROM dev_tracker.sprints');
+            sprintName = `Sprint ${c + 1}`;
+        }
+        const createdBy = await resolveDisplayName(req);
+        const result = await pool.query(
+            `INSERT INTO dev_tracker.sprints (id, name, goal, "startDate", "endDate", "createdBy")
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+            [crypto.randomUUID(), sprintName.slice(0, 80), goal || null, startDate || null, endDate || null, createdBy]
+        );
+        res.status(201).json(result.rows[0]);
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to create sprint' });
+    }
+});
+
+router.put('/sprints/:id', requireDevTrackerAccess, async (req, res) => {
+    const { name, goal, startDate, endDate } = req.body || {};
+    try {
+        const { rows: [s] } = await pool.query('SELECT * FROM dev_tracker.sprints WHERE id = $1', [req.params.id]);
+        if (!s) return res.status(404).json({ error: 'Sprint not found' });
+        const result = await pool.query(
+            `UPDATE dev_tracker.sprints SET name = $2, goal = $3, "startDate" = $4, "endDate" = $5, "updatedAt" = now()
+             WHERE id = $1 RETURNING *`,
+            [
+                req.params.id,
+                name != null && String(name).trim() ? String(name).trim().slice(0, 80) : s.name,
+                goal !== undefined ? (goal || null) : s.goal,
+                startDate !== undefined ? (startDate || null) : s.startDate,
+                endDate !== undefined ? (endDate || null) : s.endDate,
+            ]
+        );
+        res.json(result.rows[0]);
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to update sprint' });
+    }
+});
+
+router.post('/sprints/:id/start', requireDevTrackerAccess, async (req, res) => {
+    const { startDate, endDate, name, goal } = req.body || {};
+    try {
+        const { rows: [s] } = await pool.query('SELECT * FROM dev_tracker.sprints WHERE id = $1', [req.params.id]);
+        if (!s) return res.status(404).json({ error: 'Sprint not found' });
+        if (s.state !== 'future') return res.status(400).json({ error: 'Only a future sprint can be started' });
+        const { rows: active } = await pool.query(`SELECT name FROM dev_tracker.sprints WHERE state = 'active'`);
+        if (active.length) return res.status(409).json({ error: `Complete "${active[0].name}" before starting another sprint` });
+        const start = startDate || s.startDate || new Date().toISOString().slice(0, 10);
+        const end = endDate || s.endDate;
+        if (!end) return res.status(400).json({ error: 'An end date is required to start a sprint' });
+        if (end < start) return res.status(400).json({ error: 'End date must be after the start date' });
+        const totals = await sprintTotals(req.params.id);
+        const result = await pool.query(
+            `UPDATE dev_tracker.sprints SET state = 'active', "startDate" = $2, "endDate" = $3,
+                name = COALESCE(NULLIF($4, ''), name), goal = COALESCE($5, goal),
+                "committedPoints" = $6, "committedCount" = $7, "startedAt" = now(), "updatedAt" = now()
+             WHERE id = $1 RETURNING *`,
+            [req.params.id, start, end, name ? String(name).trim().slice(0, 80) : '', goal ?? null, totals.points, totals.count]
+        );
+        res.json(result.rows[0]);
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to start sprint' });
+    }
+});
+
+// Completing a sprint moves every unfinished item to `moveTo` (another open sprint's id) or, with
+// moveTo null, back to the backlog — and logs that sprintId change in item_history like any edit.
+router.post('/sprints/:id/complete', requireDevTrackerAccess, async (req, res) => {
+    const moveTo = req.body?.moveTo || null;
+    try {
+        const { rows: [s] } = await pool.query('SELECT * FROM dev_tracker.sprints WHERE id = $1', [req.params.id]);
+        if (!s) return res.status(404).json({ error: 'Sprint not found' });
+        if (s.state !== 'active') return res.status(400).json({ error: 'Only the active sprint can be completed' });
+        if (moveTo) {
+            const { rows: [target] } = await pool.query('SELECT state FROM dev_tracker.sprints WHERE id = $1', [moveTo]);
+            if (!target || target.state === 'closed' || moveTo === req.params.id) {
+                return res.status(400).json({ error: 'Pick an open sprint (or the backlog) for unfinished items' });
+            }
+        }
+        const totals = await sprintTotals(req.params.id);
+        const changedBy = await resolveDisplayName(req);
+        const { rows: open } = await pool.query(
+            `SELECT id FROM dev_tracker.items WHERE "sprintId" = $1 AND NOT (status = ANY($2))`,
+            [req.params.id, DONE_STATUSES]
+        );
+        for (const it of open) {
+            await pool.query('UPDATE dev_tracker.items SET "sprintId" = $2, "updatedAt" = now() WHERE id = $1', [it.id, moveTo]);
+            await pool.query(
+                `INSERT INTO dev_tracker.item_history ("itemId", field, "oldValue", "newValue", "changedByUsername") VALUES ($1, 'sprintId', $2, $3, $4)`,
+                [it.id, req.params.id, moveTo || '', changedBy]
+            );
+        }
+        const result = await pool.query(
+            `UPDATE dev_tracker.sprints SET state = 'closed', "completedAt" = now(),
+                "completedPoints" = $2, "completedCount" = $3, "updatedAt" = now()
+             WHERE id = $1 RETURNING *`,
+            [req.params.id, totals.donePoints, totals.doneCount]
+        );
+        res.json({ ...result.rows[0], movedCount: open.length });
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to complete sprint' });
+    }
+});
+
+router.delete('/sprints/:id', requireDevTrackerAccess, async (req, res) => {
+    try {
+        const { rows: [s] } = await pool.query('SELECT state FROM dev_tracker.sprints WHERE id = $1', [req.params.id]);
+        if (!s) return res.status(404).json({ error: 'Sprint not found' });
+        if (s.state === 'closed') return res.status(400).json({ error: 'A completed sprint is kept for reporting' });
+        await pool.query('UPDATE dev_tracker.items SET "sprintId" = NULL WHERE "sprintId" = $1', [req.params.id]);
+        await pool.query('DELETE FROM dev_tracker.sprints WHERE id = $1', [req.params.id]);
+        res.status(204).end();
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to delete sprint' });
+    }
+});
+
+const MASTER_DATA_CATEGORIES = ['status', 'area', 'priority', 'impact', 'complexity', 'devFactory', 'reasonCategory', 'holiday', 'requestingFunction'];
 
 // Gates the master-data WRITE routes to users granted the "Admin" role for the 'dev-tracker' app
 // in the hub's own Manage Access screen (src/screens/UserAccessScreen.tsx). Reuses the exact
 // table backend/server.js's /access/* routes already read/write — emami_apps.authorized_user_apps
 // — via the same `pool` this file already imports, so no new DB connection or schema is needed.
-// Same "email as identity, no bearer token" posture as the rest of this hub (see /me, /access/me):
-// the caller sends their own email, which is enough for a UI-hiding-plus-server-check level of
-// protection, though it means anyone who can read the email out of localStorage could still spoof
-// it — acceptable here since these are internal SAP-process dropdown values, not sensitive data,
-// and matches the trust level every other endpoint in this hub already operates at.
+// Same verified-token identity as requireDevTrackerAccess, plus the Dev Tracker Admin role.
 async function requireDevTrackerAdmin(req, res, next) {
-    const email = String(req.get('x-user-email') || req.query.email || '').trim().toLowerCase();
-    if (!email) return res.status(401).json({ error: 'Sign-in required' });
+    const email = verifiedHubEmail(req);
+    if (!email) return res.status(401).json({ error: 'Your Emami Apps session has expired or is missing. Please sign in again.' });
+    req.verifiedEmail = email;
     try {
         const { rows } = await pool.query(
             `SELECT 1 FROM emami_apps.authorized_user_apps
@@ -405,7 +1017,7 @@ router.get('/master-data', requireDevTrackerAccess, async (req, res) => {
 
 // CREATE a new dropdown value
 router.post('/master-data', requireDevTrackerAdmin, async (req, res) => {
-    const { category, value, color, softColor } = req.body || {};
+    const { category, value, color, softColor, areaGroup } = req.body || {};
     if (!MASTER_DATA_CATEGORIES.includes(category)) {
         return res.status(400).json({ error: 'Invalid category' });
     }
@@ -419,9 +1031,9 @@ router.post('/master-data', requireDevTrackerAdmin, async (req, res) => {
         );
         const id = crypto.randomUUID();
         const result = await pool.query(
-            `INSERT INTO dev_tracker.master_data (id, category, value, color, "softColor", "sortOrder")
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-            [id, category, String(value).trim(), color || null, softColor || null, maxResult.rows[0].next]
+            `INSERT INTO dev_tracker.master_data (id, category, value, color, "softColor", "sortOrder", "areaGroup")
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+            [id, category, String(value).trim(), color || null, softColor || null, maxResult.rows[0].next, category === 'area' ? areaGroupOf(areaGroup) : null]
         );
         res.status(201).json(result.rows[0]);
     } catch (err) {
@@ -435,7 +1047,7 @@ router.post('/master-data', requireDevTrackerAdmin, async (req, res) => {
 
 // UPDATE a dropdown value — rename, recolor, or toggle active (soft-delete)
 router.put('/master-data/:id', requireDevTrackerAdmin, async (req, res) => {
-    const { value, color, softColor, active, sortOrder } = req.body || {};
+    const { value, color, softColor, active, sortOrder, areaGroup } = req.body || {};
     try {
         const existing = await pool.query('SELECT * FROM dev_tracker.master_data WHERE id = $1', [req.params.id]);
         if (!existing.rows[0]) return res.status(404).json({ error: 'Not found' });
@@ -443,7 +1055,7 @@ router.put('/master-data/:id', requireDevTrackerAdmin, async (req, res) => {
 
         const result = await pool.query(
             `UPDATE dev_tracker.master_data SET
-                value = $2, color = $3, "softColor" = $4, active = $5, "sortOrder" = $6, "updatedAt" = now()
+                value = $2, color = $3, "softColor" = $4, active = $5, "sortOrder" = $6, "areaGroup" = $7, "updatedAt" = now()
              WHERE id = $1 RETURNING *`,
             [
                 req.params.id,
@@ -451,7 +1063,8 @@ router.put('/master-data/:id', requireDevTrackerAdmin, async (req, res) => {
                 color !== undefined ? color : current.color,
                 softColor !== undefined ? softColor : current.softColor,
                 active !== undefined ? active : current.active,
-                sortOrder !== undefined ? sortOrder : current.sortOrder
+                sortOrder !== undefined ? sortOrder : current.sortOrder,
+                current.category === 'area' && areaGroup !== undefined ? areaGroupOf(areaGroup) : current.areaGroup,
             ]
         );
         res.json(result.rows[0]);
@@ -475,7 +1088,7 @@ const MAX_SAVED_VIEWS_PER_USER = 50;
 
 router.get('/saved-views', requireDevTrackerAccess, async (req, res) => {
     try {
-        const email = String(req.get('x-user-email') || '').trim().toLowerCase();
+        const email = (req.verifiedEmail || '');
         const result = await pool.query(
             `SELECT * FROM dev_tracker.saved_views
              WHERE "ownerEmail" = $1 OR shared = true
@@ -497,7 +1110,7 @@ router.post('/saved-views', requireDevTrackerAccess, async (req, res) => {
         return res.status(400).json({ error: 'config must be an object' });
     }
     try {
-        const email = String(req.get('x-user-email') || '').trim().toLowerCase();
+        const email = (req.verifiedEmail || '');
         const { rows: [{ count }] } = await pool.query(
             'SELECT COUNT(*)::int AS count FROM dev_tracker.saved_views WHERE "ownerEmail" = $1', [email]
         );
@@ -520,7 +1133,7 @@ router.post('/saved-views', requireDevTrackerAccess, async (req, res) => {
 router.put('/saved-views/:id', requireDevTrackerAccess, async (req, res) => {
     const { name, config, shared } = req.body || {};
     try {
-        const email = String(req.get('x-user-email') || '').trim().toLowerCase();
+        const email = (req.verifiedEmail || '');
         const { rows: [existing] } = await pool.query('SELECT * FROM dev_tracker.saved_views WHERE id = $1', [req.params.id]);
         if (!existing) return res.status(404).json({ error: 'View not found' });
         if (existing.ownerEmail !== email) return res.status(403).json({ error: 'Only the owner can change this view' });
@@ -544,7 +1157,7 @@ router.put('/saved-views/:id', requireDevTrackerAccess, async (req, res) => {
 
 router.delete('/saved-views/:id', requireDevTrackerAccess, async (req, res) => {
     try {
-        const email = String(req.get('x-user-email') || '').trim().toLowerCase();
+        const email = (req.verifiedEmail || '');
         const { rowCount } = await pool.query(
             'DELETE FROM dev_tracker.saved_views WHERE id = $1 AND "ownerEmail" = $2', [req.params.id, email]
         );
@@ -600,7 +1213,9 @@ router.post('/import-center/imports', requireDevTrackerAdmin, async (req, res) =
         const errors = [];
         for (let i = 0; i < rows.length; i++) {
             const rawRow = rows[i] || {};
-            const rowNum = i + 2; // account for the spreadsheet's header row
+            // The client sends each row's real Excel line (it skips blank rows, so i + 2 drifts
+            // after the first one); i + 2 — header row + 1-based — is the fallback for older clients.
+            const rowNum = Number.isInteger(rawRow.sheetRow) ? rawRow.sheetRow : i + 2;
             const title = String(rawRow.devList || '').trim();
             if (!title) {
                 errors.push({ row: rowNum, reason: 'Development / Item Title is required' });
@@ -639,7 +1254,7 @@ router.post('/import-center/imports', requireDevTrackerAdmin, async (req, res) =
             [
                 crypto.randomUUID(),
                 String(fileName).trim(),
-                String(req.get('x-user-email') || '').trim().toLowerCase(),
+                (req.verifiedEmail || ''),
                 changedBy,
                 rows.length,
                 successful,
@@ -931,5 +1546,8 @@ Use "answer" whenever the user is asking a question about the data (counts, comp
         return res.status(500).json({ error: 'AI command failed' });
     }
 });
+
+// Work Log (the dev team's daily log) — own tables, own file; Dev Tracker Admin only.
+require('./devLog').register(router, { requireAdmin: requireDevTrackerAdmin });
 
 module.exports = router;

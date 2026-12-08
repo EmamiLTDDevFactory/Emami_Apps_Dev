@@ -6,6 +6,8 @@
 // emami_apps.authorized_users table that backs Manage Access (src/lib/accessApi.ts) — an email
 // works if and only if it's present there and marked active, regardless of which path (Microsoft
 // SAML or direct) it comes through.
+import { authFetch } from './authFetch';
+
 const AUTH_API_URL = process.env.NEXT_PUBLIC_AUTH_API_URL || 'http://localhost:4000/api';
 
 // Profile/activity (/me, /events — backend/userProfile.js) need the same Postgres-reachable
@@ -17,8 +19,9 @@ const ACCESS_API_URL = process.env.NEXT_PUBLIC_ACCESS_API_URL || AUTH_API_URL;
 /** Full-page navigation target for "Sign in with Microsoft" — not an XHR call. Microsoft sign-in
  * is SAML 2.0 (backend/saml-sso.js), configured via the "Configure SSO" screen rather than
  * hardcoded — this redirects into that flow, which itself redirects on to Microsoft. */
-export function getMicrosoftSignInUrl(): string {
-  return `${AUTH_API_URL}/hub-auth/saml/login`;
+export function getMicrosoftSignInUrl(email?: string): string {
+  // The email is only an optional Entra login_hint (backend ignores it unless enabled/well-formed).
+  return `${AUTH_API_URL}/hub-auth/saml/login${email ? `?email=${encodeURIComponent(email)}` : ''}`;
 }
 
 /** Full-page navigation target for ending a Microsoft-SSO session's Entra ID side too (SAML
@@ -28,7 +31,26 @@ export function getMicrosoftSignOutUrl(email: string): string {
   return `${AUTH_API_URL}/hub-auth/saml/logout?email=${encodeURIComponent(email)}`;
 }
 
-export async function verifySsoToken(token: string): Promise<{ ok: boolean; email?: string; error?: string }> {
+// Retries a backend check a couple of times on a cold-start/transient blip (Lambda cold start,
+// sleepy Postgres connection) instead of failing the whole sign-in on the spot — this is what used
+// to make Microsoft sign-in silently require a second click: Microsoft itself had already
+// succeeded, but one of these two follow-up checks hiccuped once and bounced the user back to the
+// login screen. A well-formed rejection (real "not authorized"/"invalid token") is NOT retried.
+const RETRY_DELAYS_MS = [300, 700];
+
+async function withRetries<T extends { kind: string }>(attempt: () => Promise<T>): Promise<T> {
+  let result = await attempt();
+  for (const delay of RETRY_DELAYS_MS) {
+    if (result.kind !== 'transient') return result;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    result = await attempt();
+  }
+  return result;
+}
+
+type SessionVerifyAttempt = { kind: 'ok'; email: string } | { kind: 'denied'; error: string } | { kind: 'transient' };
+
+async function attemptSessionVerify(token: string): Promise<SessionVerifyAttempt> {
   try {
     const res = await fetch(`${AUTH_API_URL}/hub-auth/session/verify`, {
       method: 'POST',
@@ -36,17 +58,28 @@ export async function verifySsoToken(token: string): Promise<{ ok: boolean; emai
       body: JSON.stringify({ token }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data?.success) return { ok: false, error: data?.error || 'Sign-in could not be verified.' };
-    // The Lambda above verifies the JWT's signature/expiry, but its own isAuthorized() check
-    // can't reach Postgres (no VPC route) and is currently a no-op — so this re-checks Manage
-    // Access for real against the Postgres-reachable backend before trusting the SSO login.
-    if (!(await checkStillAuthorized(data.email))) {
-      return { ok: false, error: 'This email-id is not registered. Contact your admin for access.' };
-    }
-    return { ok: true, email: data.email };
+    if (res.ok && data?.success) return { kind: 'ok', email: data.email };
+    // A cold Lambda/API Gateway blip (5xx, empty/malformed body) looks like a rejection here but
+    // isn't one — only a clean, well-formed failure counts as a real "denied".
+    if (res.status >= 500 || !data || Object.keys(data).length === 0) return { kind: 'transient' };
+    return { kind: 'denied', error: data?.error || 'Sign-in could not be verified.' };
   } catch {
-    return { ok: false, error: 'Could not reach the sign-in server. Please try again.' };
+    return { kind: 'transient' };
   }
+}
+
+export async function verifySsoToken(token: string): Promise<{ ok: boolean; email?: string; error?: string }> {
+  const sessionResult = await withRetries(() => attemptSessionVerify(token));
+  if (sessionResult.kind === 'transient') return { ok: false, error: 'Could not reach the sign-in server. Please try again.' };
+  if (sessionResult.kind === 'denied') return { ok: false, error: sessionResult.error };
+
+  // The Lambda above verifies the JWT's signature/expiry, but its own isAuthorized() check
+  // can't reach Postgres (no VPC route) and is currently a no-op — so this re-checks Manage
+  // Access for real against the Postgres-reachable backend before trusting the SSO login.
+  if (!(await checkStillAuthorized(sessionResult.email))) {
+    return { ok: false, error: 'This email-id is not registered. Contact your admin for access.' };
+  }
+  return { ok: true, email: sessionResult.email };
 }
 
 /** Re-checks Manage Access status for an email — used both right after Microsoft SSO login
@@ -54,14 +87,22 @@ export async function verifySsoToken(token: string): Promise<{ ok: boolean; emai
  * (AuthContext's initial load), since that would otherwise trust local storage forever with no
  * server round-trip. Fails closed (an unreachable check counts as "not authorized"), matching
  * backend/authorizedUsers.js's isAuthorized() convention. */
-export async function checkStillAuthorized(email: string): Promise<boolean> {
+type AuthorizedAttempt = { kind: 'ok'; authorized: boolean } | { kind: 'transient' };
+
+async function attemptCheckStillAuthorized(email: string): Promise<AuthorizedAttempt> {
   try {
     const res = await fetch(`${ACCESS_API_URL}/access/authorized/${encodeURIComponent(email)}`);
     const data = await res.json().catch(() => ({}));
-    return !!(res.ok && data?.success && data.authorized);
+    if (res.ok && data?.success) return { kind: 'ok', authorized: !!data.authorized };
+    return { kind: 'transient' };
   } catch {
-    return false;
+    return { kind: 'transient' };
   }
+}
+
+export async function checkStillAuthorized(email: string): Promise<boolean> {
+  const result = await withRetries(() => attemptCheckStillAuthorized(email));
+  return result.kind === 'ok' ? result.authorized : false;
 }
 
 /** Direct email login — no Microsoft redirect. Succeeds only if the email is active in Manage Access. */
@@ -237,5 +278,105 @@ export function logEvent(email: string, eventType: ActivityEventType, appId?: st
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, eventType, appId }),
+    // APP_OPEN is followed straight away by a same-tab navigation into the app; keepalive lets the
+    // request finish after this page unloads instead of being cancelled with it.
+    keepalive: true,
   }).catch(() => {});
+}
+
+export interface MySession {
+  start: string;
+  /** Null when the session never got a sign-out (tab closed, token expired) — no guessed length. */
+  end: string | null;
+  durationSeconds: number | null;
+  apps: { appId: string; at: string }[];
+}
+export interface MyActivity {
+  logins: string[];
+  sessions: MySession[];
+  recordedSeconds: number;
+  truncated: boolean;
+}
+
+/** The signed-in person's own sign-ins and sessions (GET /me/activity) — identified by their
+ * session token, not an email param, so it can only ever return their own history. */
+export async function getMyActivity(): Promise<{ ok: boolean; activity?: MyActivity; error?: string; notAvailable?: boolean }> {
+  try {
+    const res = await authFetch(`${ACCESS_API_URL}/me/activity`);
+    if (res.status === 404) return { ok: false, notAvailable: true };
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) return { ok: false, error: data?.error || 'Could not load your activity.' };
+    return { ok: true, activity: data.activity };
+  } catch {
+    return { ok: false, error: 'Could not reach the server. Please try again.' };
+  }
+}
+
+/** Job title, department and phones from Microsoft Entra ID, for the signed-in person only (backend/orgProfile.js). */
+export interface OrgProfile {
+  id: string | null;
+  displayName: string | null;
+  jobTitle: string | null;
+  department: string | null;
+  businessPhones: string[];
+  mobilePhone: string | null;
+  /** L1 = manager, L2 = manager's manager (shorter when the directory has no manager). */
+  managers?: OrgManager[];
+}
+
+export interface OrgManager {
+  level: number;
+  displayName: string | null;
+  jobTitle: string | null;
+  department: string | null;
+  mail: string | null;
+}
+
+/** null org = not configured on the server, or no directory record for this person. */
+export async function getOrgProfile(): Promise<{ ok: boolean; configured: boolean; org: OrgProfile | null; error?: string }> {
+  try {
+    const res = await authFetch(`${ACCESS_API_URL}/me/org-profile`, { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) return { ok: false, configured: data?.configured !== false, org: null, error: data?.error || 'Could not load your organisation details.' };
+    return { ok: true, configured: data.configured !== false, org: data.found ? (data.org as OrgProfile) : null };
+  } catch {
+    return { ok: false, configured: true, org: null, error: 'Could not reach the server.' };
+  }
+}
+
+/** People page — one row of a people search (any signed-in user; active Emami Apps users only). */
+export interface PersonSummary {
+  name: string;
+  email: string;
+  jobTitle: string | null;
+  department: string | null;
+}
+
+/** People page — one person's basic card: name, email, title, department, work phones and managers (Entra ID). */
+export interface PersonCard extends PersonSummary {
+  businessPhones: string[];
+  mobilePhone: string | null;
+  managers: { level: number; displayName: string | null; jobTitle: string | null; mail: string | null }[];
+}
+
+export async function searchPeople(q: string): Promise<{ ok: boolean; people?: PersonSummary[]; error?: string }> {
+  try {
+    const res = await authFetch(`${ACCESS_API_URL}/me/people?q=${encodeURIComponent(q)}`, { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) return { ok: false, error: data?.error || 'Could not search people right now.' };
+    return { ok: true, people: data.people };
+  } catch {
+    return { ok: false, error: 'Could not reach the server. Please try again.' };
+  }
+}
+
+export async function getPersonCard(email: string): Promise<{ ok: boolean; person?: PersonCard; error?: string }> {
+  try {
+    const res = await authFetch(`${ACCESS_API_URL}/me/people/${encodeURIComponent(email)}`, { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) return { ok: false, error: data?.error || 'Could not load this person right now.' };
+    return { ok: true, person: data.person };
+  } catch {
+    return { ok: false, error: 'Could not reach the server. Please try again.' };
+  }
 }

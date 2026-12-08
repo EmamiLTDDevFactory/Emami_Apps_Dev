@@ -1,3 +1,4 @@
+import { showMessage, confirmBox } from "../context/MessageContext";
 import {
     Box,
     Card,
@@ -29,13 +30,22 @@ import {
     notifyCapaSet,
     SAP_FLAG,
 } from "../utils/sapNotify";
+import { getAuditors } from "../api/userApi";
 import {
     saveCAPAs,
     updateAudit,
     updateCAPA,
     uploadCAPAEvidence,
-    downloadCAPAEvidence,
+    removeCAPAEvidence,
+    createCAPAs,
+    cancelCAPA,
 } from "../utils/storage";
+import EvidenceList from "../components/common/EvidenceList";
+import CAPAAuditHeader from "../components/capa/CAPAAuditHeader";
+import { getFindingNo } from "../utils/findingUtils";
+import { buildAdditionalCAPA } from "../utils/capaGenerator";
+import AddIcon from "@mui/icons-material/Add";
+import UploadFileIcon from "@mui/icons-material/UploadFile";
 // import tab from "@mui/material/Tab";
 // import { useState } from "react";
 // import { useState } from "react";
@@ -47,6 +57,7 @@ import { useSearchParams, useParams } from "react-router-dom";
 import { LocalizationProvider }
     from "@mui/x-date-pickers";
 import dayjs from "dayjs";
+import { formatDate } from "../utils/dateUtils";
 import {
     Select,
     MenuItem,
@@ -58,8 +69,8 @@ import { AdapterDayjs }
 import { DatePicker }
     from "@mui/x-date-pickers";
 import {
+    getAudit,
     getCAPAs,
-    getEvidenceUrl,
 } from "../utils/storage";
 
 import {
@@ -72,6 +83,12 @@ import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import AutorenewIcon from "@mui/icons-material/Autorenew";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import AccessTimeFilledIcon from "@mui/icons-material/AccessTimeFilled";
+import { isDepotSideUser, isViewOnlyUser } from "../utils/roles";
+
+
+// CQA "Add CAPA" (a separate CAPA per finding) is replaced by the Depot adding
+// Root Cause / Corrective Action entries inside a CAPA.
+const CQA_ADD_CAPA_ENABLED = false;
 
 // const capaData = [
 //     {
@@ -165,7 +182,17 @@ export default function CAPAManagement() {
         useState([]);
 
     // const [evidenceFile, setEvidenceFile] = useState(null);
-    const [evidenceFiles, setEvidenceFiles] = useState({});
+    // CAPA id whose evidence is currently uploading (files upload as soon as
+    // they're picked, so they're saved and viewable before Submit).
+    const [uploadingEvidenceFor, setUploadingEvidenceFor] = useState(null);
+
+    // "Add CAPA" dialog (CQA): the finding group it's for + the form.
+    const [addCapaGroup, setAddCapaGroup] = useState(null);
+    const [addCapaForm, setAddCapaForm] = useState({
+        description: "",
+        targetDate: "",
+    });
+    const [savingAddCapa, setSavingAddCapa] = useState(false);
     // const [evidenceCAPAId, setEvidenceCAPAId] = useState(null);
     const [uploadingEvidence, setUploadingEvidence] = useState(false);
 
@@ -198,14 +225,39 @@ export default function CAPAManagement() {
     const getAuditNo = (id) =>
         audits?.find((a) => String(a.id) === String(id))?.auditNo || "";
 
+    const currentAudit =
+        audits?.find((a) => String(a.id) === String(auditId));
+
+    // Active CQA auditors (name + email): SAP flag E mails the audit's auditor.
+    const [auditors, setAuditors] =
+        useState([]);
+
+    useEffect(() => {
+        getAuditors()
+            .then(setAuditors)
+            .catch((error) =>
+                console.error("Unable to load auditors:", error));
+    }, []);
+
+    // The audit's auditor's email (audits.auditor holds the auditor's name).
+    const getAuditorEmail = (id) => {
+        const auditorName =
+            audits?.find((a) => String(a.id) === String(id))?.auditor;
+
+        return auditors.find((a) => a.name === auditorName)?.email ?? "";
+    };
+
+    const formatAuditDate = formatDate;
+
     const currentUser = JSON.parse(
         localStorage.getItem(
             "currentUser"
         )
     );
 
+    // Depot-side (Depot or View); View users never get canEditCAPA.
     const isDepot =
-        currentUser?.role === "Depot";
+        isDepotSideUser(currentUser);
 
     // const refreshCAPAs = async () => {
     //     const data = await getCAPAs(auditId);
@@ -292,7 +344,14 @@ export default function CAPAManagement() {
         // );
     };
 
+    const hasCqaRemarks = (item) =>
+        Boolean(item?.cqaRemarks?.trim());
+
     const handleCloseCAPA = (id) => {
+        if (!hasCqaRemarks(capaData.find((c) => c.id === id))) {
+            showMessage("CQA Remarks are mandatory before closing the CAPA.", "warning");
+            return;
+        }
         setSelectedCAPA(id);
         setOpenDialog(true);
     };
@@ -390,7 +449,8 @@ export default function CAPAManagement() {
             updatedCAPA.filter(
                 (c) =>
                     c.auditId === auditId &&
-                    c.status !== "Closed"
+                    c.status !== "Closed" &&
+                    c.status !== "Cancelled"
             );
 
         if (
@@ -430,7 +490,12 @@ export default function CAPAManagement() {
 
             link:
                 `/capa/${auditId}?tab=closed`,
-            // eventType: "CAPA_ACCEPTED"
+            eventType: "CAPA_ACCEPTED",
+            emailPayload: buildCapaEmailPayload(
+                closedCAPA,
+                updatedCAPA,
+                `/capa/${auditId}`
+            ),
         });
 
         // Notify SAP (NGD) so it can trigger the depot email off the Flag.
@@ -441,12 +506,13 @@ export default function CAPAManagement() {
         notifyCapaSet({
             flag: SAP_FLAG.CAPA_ACCEPTED_CLOSED,
             auditNo: getAuditNo(auditId),
-            findingNo: closedCAPA?.findingNo,
+            findingNo: getFindingNo(closedCAPA, getAuditNo(auditId)),
             capaId: closedCAPA?.capaNo,
-            totalCapa: updatedCAPA.length,
-            capaSubm: updatedCAPA.length - openAfterClose,
+            totalCapa: countActiveCAPAs(updatedCAPA),
+            capaSubm: countActiveCAPAs(updatedCAPA) - openAfterClose,
             capaOpen: openAfterClose,
-            email: currentUser?.email ?? "",
+            // Email is filled in by the backend: the audit's depot user (sapNotifyController.js).
+            auditId,
         });
 
     };
@@ -460,34 +526,354 @@ export default function CAPAManagement() {
     //     );
     // };
 
+    const MAX_EVIDENCE_FILES = 10;
+    const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
+
+    // Cancelled (added) CAPAs are kept for the record but don't count.
+    const countActiveCAPAs = (capas) =>
+        capas.filter((c) => c.status !== "Cancelled").length;
+
+    // Data for the backend CAPA emails (emailTemplates.js). `link` is app-relative;
+    // the backend turns it into a full URL.
+    const buildCapaEmailPayload = (capa, capas, link) => {
+        const total = countActiveCAPAs(capas);
+        const open = capas.filter(
+            (c) => c.status === "Open" || c.status === "Sent Back"
+        ).length;
+
+        return {
+            auditNo: getAuditNo(capa?.auditId),
+            findingNo: getFindingNo(capa, getAuditNo(capa?.auditId)),
+            capaNo: capa?.capaNo,
+            totalCAPA: total,
+            submittedCAPA: total - open,
+            openCAPA: open,
+            userId: currentUser?.name || currentUser?.username || "",
+            link,
+        };
+    };
+
+
+    // Add CAPA / Cancel: CQA only, while the audit's CAPAs are still open.
+    const canAddCAPA =
+        !isDepot &&
+        Boolean(auditId) &&
+        currentAudit?.isActive !== false &&
+        currentAudit?.status === "CAPA Open";
+
+    const isAuditFrozen = (item) =>
+        audits?.find((a) => String(a.id) === String(item.auditId))
+            ?.isActive === false;
+
+    const openAddCapa = (group) => {
+        setAddCapaForm({ description: "", targetDate: "" });
+        setAddCapaGroup(group);
+    };
+
+    const handleAddCAPA = async () => {
+        const description = addCapaForm.description.trim();
+
+        if (!description) {
+            showMessage("Action required / CAPA description is mandatory.", "warning");
+            return;
+        }
+
+        if (!addCapaForm.targetDate) {
+            showMessage("Target Date is mandatory.", "warning");
+            return;
+        }
+
+        try {
+            setSavingAddCapa(true);
+
+            // Re-read so the new serial never collides with a CAPA added meanwhile.
+            const auditCapas = await getCAPAs(auditId);
+
+            const newCAPA = buildAdditionalCAPA({
+                finding: addCapaGroup.items[0],
+                auditCapas: Array.isArray(auditCapas) ? auditCapas : capaData,
+                auditId: Number(auditId),
+                findingNo: addCapaGroup.findingNo,
+                description,
+                targetDate: addCapaForm.targetDate,
+            });
+
+            await createCAPAs([newCAPA]);
+            await refreshCAPAs();
+
+            setAddCapaGroup(null);
+
+            await addNotification({
+                role: "Depot",
+                auditId: Number(auditId),
+                title: "CAPA Assigned",
+                message: `An additional CAPA ${newCAPA.capaNo} has been assigned for Finding ${newCAPA.findingNo}. Please review and submit.`,
+                link: `/capa/${auditId}`,
+                eventType: "CAPA_ASSIGNED",
+                emailPayload: {
+                    auditNo: getAuditNo(auditId),
+                    findingNo: newCAPA.findingNo,
+                    capaNo: newCAPA.capaNo,
+                    totalCAPA: 1,
+                    link: `/capa/${auditId}`,
+                },
+            });
+
+            showMessage(`CAPA ${newCAPA.capaNo} added.`, "success");
+        } catch (error) {
+            console.error("Add CAPA failed:", error);
+            showMessage(error.message || "Unable to add CAPA.", "error");
+        } finally {
+            setSavingAddCapa(false);
+        }
+    };
+
+    // Soft cancel of an added CAPA; if nothing else is open, the audit closes
+    // exactly as it does after the last Accept & Close.
+    const handleCancelCAPA = async (item) => {
+        if (
+            !(await confirmBox({
+                title: "Cancel CAPA",
+                message: `Cancel CAPA ${item.capaNo}? It will be kept for the record but no longer counted.`,
+                confirmText: "Cancel CAPA",
+                cancelText: "Keep",
+                confirmColor: "error",
+            }))
+        ) {
+            return;
+        }
+
+        try {
+            await cancelCAPA(item.id, currentUser?.username || "");
+
+            const fresh = await getCAPAs(item.auditId);
+            setCapaData(fresh);
+
+            const stillOpen = fresh.filter(
+                (c) => c.status !== "Closed" && c.status !== "Cancelled"
+            );
+
+            if (stillOpen.length === 0) {
+                const updatedAudit = await updateAudit(item.auditId, {
+                    status: "Closed",
+                });
+
+                setAudits((previous) =>
+                    previous.map((audit) =>
+                        audit.id === item.auditId ? updatedAudit : audit
+                    )
+                );
+            }
+        } catch (error) {
+            console.error("Cancel CAPA failed:", error);
+            showMessage(error.message || "Unable to cancel CAPA.", "error");
+        }
+    };
+
+    // Depot "Add CAPA": more Root Cause / Corrective Action entries under one
+    // CAPA, saved in capas.additional_actions. Removed entries are only flagged.
+    const activeAdditionalActions = (item) =>
+        (item.additionalActions || []).filter((entry) => !entry.removed);
+
+    const saveAdditionalActions = async (capaId, additionalActions) => {
+        setCapaData((previous) =>
+            previous.map((capa) =>
+                capa.id === capaId ? { ...capa, additionalActions } : capa
+            )
+        );
+
+        try {
+            await updateCAPA(capaId, { additionalActions });
+        } catch (error) {
+            console.error("Unable to save CAPA entries:", error);
+        }
+    };
+
+    const handleAddCAPAEntry = (item) =>
+        saveAdditionalActions(item.id, [
+            ...(item.additionalActions || []),
+            {
+                id: `${Date.now()}`,
+                rootCause: "",
+                correctiveAction: "",
+                addedBy: currentUser?.username || "Depot",
+                addedAt: new Date().toISOString(),
+                removed: false,
+            },
+        ]);
+
+    const handleCAPAEntryChange = (item, entryId, field, value) =>
+        saveAdditionalActions(
+            item.id,
+            (item.additionalActions || []).map((entry) =>
+                entry.id === entryId ? { ...entry, [field]: value } : entry
+            )
+        );
+
+    const handleRemoveCAPAEntry = async (item, entryId) => {
+        if (
+            !(await confirmBox({
+                title: "Remove CAPA",
+                message: "Remove this Root Cause / Corrective Action entry?",
+                confirmText: "Remove",
+                cancelText: "Keep",
+                confirmColor: "error",
+            }))
+        ) {
+            return;
+        }
+
+        saveAdditionalActions(
+            item.id,
+            (item.additionalActions || []).map((entry) =>
+                entry.id === entryId
+                    ? {
+                        ...entry,
+                        removed: true,
+                        removedBy: currentUser?.username || "",
+                        removedAt: new Date().toISOString(),
+                    }
+                    : entry
+            )
+        );
+    };
+
+    // Entries already submitted to CQA stay; only ones added since the last
+    // submission can be removed (same rule as evidence files).
+    const canRemoveCAPAEntry = (item, entry, canEditCAPA) =>
+        canEditCAPA &&
+        (!item.submittedDate ||
+            new Date(entry.addedAt) > new Date(item.submittedDate));
+
+    const activeCAPAEvidence = (item) =>
+        (item.evidenceFiles || []).filter((file) => !file.removed);
+
+    // Depot may remove only files added since the last submission: after a
+    // Send Back the earlier (already reviewed) files stay.
+    const canRemoveCAPAFile = (item, file, canEditCAPA) =>
+        canEditCAPA &&
+        (
+            !item.submittedDate ||
+            (
+                file.id !== "legacy" &&
+                new Date(file.uploadedAt) > new Date(item.submittedDate)
+            )
+        );
+
+    const mergeCAPAEvidence = (updatedCAPA) =>
+        setCapaData((previous) =>
+            previous.map((capa) =>
+                capa.id === updatedCAPA.id
+                    ? {
+                        ...capa,
+                        evidenceFiles: updatedCAPA.evidenceFiles,
+                        evidenceFileName: updatedCAPA.evidenceFileName,
+                        evidenceFilePath: updatedCAPA.evidenceFilePath,
+                        evidenceUploadedBy: updatedCAPA.evidenceUploadedBy,
+                        evidenceUploadedAt: updatedCAPA.evidenceUploadedAt,
+                    }
+                    : capa
+            )
+        );
+
+    const handleAddCAPAEvidence = async (item, fileList) => {
+
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+
+        const activeCount = activeCAPAEvidence(item).length;
+
+        if (activeCount + files.length > MAX_EVIDENCE_FILES) {
+            showMessage(
+                `A CAPA can have at most ${MAX_EVIDENCE_FILES} evidence files (${activeCount} already attached).`, "warning");
+            return;
+        }
+
+        if (files.some((file) => file.size > MAX_EVIDENCE_BYTES)) {
+            showMessage("Evidence file size must not exceed 10 MB.", "warning");
+            return;
+        }
+
+        try {
+            setUploadingEvidenceFor(item.id);
+
+            mergeCAPAEvidence(
+                await uploadCAPAEvidence(
+                    item.id,
+                    files,
+                    currentUser?.username || "Depot"
+                )
+            );
+        } catch (error) {
+            console.error("Evidence upload failed:", error);
+            showMessage(error.message || "Unable to upload evidence.", "error");
+        } finally {
+            setUploadingEvidenceFor(null);
+        }
+    };
+
+    // Soft remove: hidden from the list; the file and its record are kept.
+    const handleRemoveCAPAEvidence = async (item, file) => {
+        try {
+            mergeCAPAEvidence(
+                await removeCAPAEvidence(
+                    item.id,
+                    file.id,
+                    currentUser?.username || ""
+                )
+            );
+        } catch (error) {
+            console.error("Evidence remove failed:", error);
+            showMessage(error.message || "Unable to remove evidence.", "error");
+        }
+    };
+
     const canSubmitCAPA = (item) => {
 
         const hasEvidence =
-            Boolean(
-                evidenceFiles[item.id] ||
-                item.evidenceFilePath
-            );
+            activeCAPAEvidence(item).length > 0;
 
         return Boolean(
             item.rootCause?.trim() &&
             item.preventiveAction?.trim() &&
             item.targetDate &&
-            hasEvidence
+            hasEvidence &&
+            activeAdditionalActions(item).every(
+                (entry) =>
+                    entry.rootCause?.trim() &&
+                    entry.correctiveAction?.trim()
+            )
         );
     };
 
     const handleSubmitCAPA = async (item) => {
-        const evidenceFile = evidenceFiles[item.id];
 
-        if (!evidenceFile) {
-            alert("Please attach evidence before submitting the CAPA.");
+        // Depot must sign the audit (name + signature on the checklist page) before
+        // any CAPA can be submitted. Re-fetch so a signature made in another tab counts.
+        let auditForSignature = currentAudit;
+        try {
+            auditForSignature = await getAudit(item.auditId || auditId);
+        } catch (error) {
+            console.error(error);
+        }
+
+        if (
+            !auditForSignature?.depotSignatureSubmitted ||
+            !auditForSignature?.depotInchargeName?.trim()
+        ) {
+            showMessage(
+                "Depot Incharge name and signature are mandatory before submitting the CAPA. Please sign on the audit checklist page first.", "warning");
+            return;
+        }
+
+        if (activeCAPAEvidence(item).length === 0) {
+            showMessage("Please attach at least one evidence file before submitting the CAPA.", "warning");
             return;
         }
 
         if (!canSubmitCAPA(item)) {
-            alert(
-                "Root Cause, Preventive Action and Target Date are mandatory."
-            );
+            showMessage(
+                "Root Cause, Corrective Action and Target Date are mandatory (including every added CAPA entry).", "warning");
             return;
         }
 
@@ -501,56 +887,42 @@ export default function CAPAManagement() {
                 {
                     rootCause: item.rootCause,
                     preventiveAction: item.preventiveAction,
+                    additionalActions: item.additionalActions || [],
                     targetDate: item.targetDate,
                     status: "In Progress",
                     submittedDate: new Date().toISOString(),
                 }
             );
 
-            // 2. Upload evidence
-            await uploadCAPAEvidence(
-                item.id,
-                evidenceFile,
-                "Depot"
-            );
-
-            // 3. Reload CAPAs from backend
+            // 2. Evidence is already uploaded (on selection) - reload CAPAs.
             await refreshCAPAs();
-
-            // 4. Clear selected file
-            // setEvidenceFile(null);
-
-            setEvidenceFiles((previous) => {
-                const updated = { ...previous };
-                delete updated[item.id];
-                return updated;
-            });
 
             // setEvidenceCAPAId(null);
 
-            alert(
-                "CAPA submitted successfully."
-            );
+            showMessage(
+                "CAPA submitted successfully.", "success");
 
-            // 5. Notification to CQA
+            const freshCapas = await getCAPAs(item.auditId);
+
+            // 5. Notification (+ email) to CQA
             await addNotification({
-
                 role: "CQA",
-
                 auditId: item.auditId,
-
+                capaId: item.id,
                 title: "CAPA Submitted",
-
                 message:
                     `CAPA ${item.capaNo} has been submitted by Depot with evidence.`,
-
                 link:
                     `/capa/${item.auditId}`,
-                // eventType: "CAPA_SUBMITTED",
+                eventType: "CAPA_SUBMITTED",
+                emailPayload: buildCapaEmailPayload(
+                    item,
+                    freshCapas,
+                    `/capa/${item.auditId}`
+                ),
             });
 
             // Notify SAP (NGD) so it can trigger the CQA email off the Flag.
-            const freshCapas = await getCAPAs(item.auditId);
             const openAfterSubmit = freshCapas.filter(
                 (c) => c.status === "Open" || c.status === "Sent Back"
             ).length;
@@ -558,15 +930,16 @@ export default function CAPAManagement() {
             notifyCapaSet({
                 flag: SAP_FLAG.CAPA_SUBMITTED,
                 auditNo: getAuditNo(item.auditId),
-                findingNo: item.findingNo,
+                findingNo: getFindingNo(item, getAuditNo(item.auditId)),
                 capaId: item.capaNo,
-                totalCapa: freshCapas.length,
-                capaSubm: freshCapas.length - openAfterSubmit,
+                totalCapa: countActiveCAPAs(freshCapas),
+                capaSubm: countActiveCAPAs(freshCapas) - openAfterSubmit,
                 capaOpen: openAfterSubmit,
                 // SAP's UsrId is capped at 12 chars — send just the depot name
                 // ("Bangalore" not "Bangalore Depot") so it never needs truncating.
                 usrId: currentUser?.depot?.replace(/\s*Depot$/i, "") ?? "",
-                email: currentUser?.email ?? "",
+                // SAP mails the audit's auditor.
+                email: getAuditorEmail(item.auditId),
             });
 
         } catch (error) {
@@ -576,10 +949,10 @@ export default function CAPAManagement() {
                 error
             );
 
-            alert(
+            showMessage(
                 error.message ||
-                "Unable to submit CAPA."
-            );
+                "Unable to submit CAPA.",
+            "error");
 
         } finally {
 
@@ -667,6 +1040,9 @@ export default function CAPAManagement() {
             if (tab === 3)
                 return isDelayed(item);
 
+            if (tab === 4)
+                return item.status === "Cancelled";
+
             // if (tab === 3)
             //     return item.status === "Overdue";
 
@@ -694,6 +1070,26 @@ export default function CAPAManagement() {
             c => c.status === "Closed"
         ).length;
 
+    const cancelledCount =
+        capaData.filter(
+            c => c.status === "Cancelled"
+        ).length;
+
+    // CAPA cards grouped under their finding (one finding, one or more CAPAs).
+    const capaGroups = Object.values(
+        filteredCAPA.reduce((groups, item) => {
+            const findingNo =
+                getFindingNo(item, getAuditNo(item.auditId)) || item.capaNo;
+
+            if (!groups[findingNo]) {
+                groups[findingNo] = { findingNo, items: [] };
+            }
+
+            groups[findingNo].items.push(item);
+            return groups;
+        }, {})
+    );
+
 
 
     const delayedCount =
@@ -707,6 +1103,11 @@ export default function CAPAManagement() {
     const handleSendBackCAPA = async (
         capaId
     ) => {
+
+        if (!hasCqaRemarks(capaData.find((c) => c.id === capaId))) {
+            showMessage("CQA Remarks are mandatory before sending the CAPA back.", "warning");
+            return;
+        }
 
         const updatedCAPA =
             capaData.map((item) =>
@@ -753,7 +1154,12 @@ export default function CAPAManagement() {
 
             link:
                 `/capa/${selected.auditId}?tab=open`,
-            // eventType: "CAPA_SENT_BACK"
+            eventType: "CAPA_SENT_BACK",
+            emailPayload: buildCapaEmailPayload(
+                selected,
+                updatedCAPA,
+                `/capa/${selected.auditId}`
+            ),
         });
 
         // Notify SAP (NGD) so it can trigger the depot email off the Flag.
@@ -764,17 +1170,17 @@ export default function CAPAManagement() {
         notifyCapaSet({
             flag: SAP_FLAG.CAPA_SENT_BACK,
             auditNo: getAuditNo(selected.auditId),
-            findingNo: selected?.findingNo,
+            findingNo: getFindingNo(selected, getAuditNo(selected.auditId)),
             capaId: selected?.capaNo,
-            totalCapa: updatedCAPA.length,
-            capaSubm: updatedCAPA.length - openAfterSendBack,
+            totalCapa: countActiveCAPAs(updatedCAPA),
+            capaSubm: countActiveCAPAs(updatedCAPA) - openAfterSendBack,
             capaOpen: openAfterSendBack,
-            email: currentUser?.email ?? "",
+            // Email is filled in by the backend: the audit's depot user (sapNotifyController.js).
+            auditId: selected.auditId,
         });
 
-        alert(
-            "CAPA sent back."
-        );
+        showMessage(
+            "CAPA sent back.", "success");
     };
 
 
@@ -842,12 +1248,85 @@ export default function CAPAManagement() {
                             </Typography>
 
                             <Typography >
-                                Manage corrective and preventive actions
+                                Manage corrective actions
                             </Typography>
                         </Box>
                     </Box>
                 </CardContent>
             </Card>
+
+            {/* Same header as the audit checklist (Audit No, Element Compliance,
+                General Information), read-only; the details card below stays. */}
+            {currentAudit?.isActive === false && (
+                <Box
+                    sx={{
+                        mb: 3,
+                        p: 2,
+                        borderRadius: 2,
+                        bgcolor: "#F3F4F6",
+                        border: "1px solid #D1D5DB",
+                        color: "#374151",
+                    }}
+                >
+                    <Typography fontWeight={700}>
+                        This audit is deactivated. Its CAPAs are read-only.
+                    </Typography>
+                    <Typography variant="body2">
+                        Reason: {currentAudit.deactivationReason || "-"}
+                    </Typography>
+                </Box>
+            )}
+
+            <CAPAAuditHeader audit={currentAudit} />
+
+            {currentAudit && (
+                <Card sx={{ mb: 3, borderRadius: 2 }}>
+                    <CardContent>
+                        <Box
+                            sx={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                flexWrap: "wrap",
+                                gap: 1,
+                                mb: 2,
+                            }}
+                        >
+                            <Typography variant="h6" fontWeight={600}>
+                                Audit No: {currentAudit.auditNo}
+                            </Typography>
+                            <Chip label={currentAudit.status} color="primary" variant="outlined" />
+                        </Box>
+
+                        <Grid container spacing={2}>
+                            {[
+                                ["Audit Type", currentAudit.auditType],
+                                ["Audit Category", currentAudit.auditCategory],
+                                ["Depot", currentAudit.depot],
+                                ["Auditor", currentAudit.auditor],
+                                ["Audit Date", formatAuditDate(currentAudit.auditDate)],
+                                ["Due Date", formatAuditDate(currentAudit.dueDate)],
+                                [
+                                    "Compliance",
+                                    currentAudit.compliance != null
+                                        ? `${Number(currentAudit.compliance).toFixed(2)}%`
+                                        : "-",
+                                ],
+                                ["Total CAPA", countActiveCAPAs(capaData)],
+                            ].map(([label, value]) => (
+                                <Grid item xs={6} sm={4} md={3} key={label}>
+                                    <Typography variant="caption" color="text.secondary">
+                                        {label}
+                                    </Typography>
+                                    <Typography fontWeight={500}>
+                                        {value === "" || value == null ? "-" : value}
+                                    </Typography>
+                                </Grid>
+                            ))}
+                        </Grid>
+                    </CardContent>
+                </Card>
+            )}
 
 
 
@@ -1107,6 +1586,9 @@ export default function CAPAManagement() {
                         <Tab label={`In Progress (${inProgressCount})`} />
                         <Tab label={`Closed (${closedCount})`} />
                         <Tab label={`Delayed (${delayedCount})`} />
+                        {cancelledCount > 0 && (
+                            <Tab label={`Cancelled (${cancelledCount})`} />
+                        )}
                     </Tabs>
 
                 </CardContent>
@@ -1116,17 +1598,75 @@ export default function CAPAManagement() {
 
 
             {/* {filteredCAPA.map((item) => ( */}
-            {filteredCAPA.map((item) => {
+            {capaGroups.map((group) => (
+                <Box key={group.findingNo} sx={{ mb: 4 }}>
+                    {/* Finding header: one finding, one or more CAPAs */}
+                    <Box
+                        sx={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: 1,
+                            mb: 1.5,
+                            px: 2,
+                            py: 1.5,
+                            borderRadius: 2,
+                            bgcolor: "#EEF2FF",
+                            borderLeft: "5px solid #4F46E5",
+                        }}
+                    >
+                        <Box sx={{ minWidth: 0 }}>
+                            <Typography fontWeight={700}>
+                                Finding No: {group.findingNo}
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary">
+                                {group.items[0].parameter}
+                                {" · "}
+                                {group.items.length} CAPA
+                                {group.items.length > 1 ? "s" : ""}
+                            </Typography>
+                        </Box>
+
+                        {/* Separate CAPAs per finding by CQA are switched off: Add CAPA
+                            is now done by the Depot inside each CAPA (see below).
+                            Earlier added CAPAs still show and can be cancelled. */}
+                        {CQA_ADD_CAPA_ENABLED && canAddCAPA && (
+                            <Button
+                                variant="contained"
+                                size="small"
+                                startIcon={<AddIcon />}
+                                onClick={() => openAddCapa(group)}
+                            >
+                                Add CAPA
+                            </Button>
+                        )}
+                    </Box>
+
+            {group.items.map((item) => {
 
                 // const canEditCAPA =
                 //     isDepot &&
                 //     item.status === "Open";
+                // Deactivated audit (Audit Management): its CAPAs are read-only.
+                const isFrozen = isAuditFrozen(item);
+
                 const canEditCAPA =
                     isDepot &&
+                    !isViewOnlyUser(currentUser) &&
+                    !isFrozen &&
                     (
                         item.status === "Open" ||
                         item.status === "Sent Back"
                     );
+
+                // CQA Remarks: CQA only, and only while reviewing a submitted CAPA
+                // (same window as Accept & Close / Send Back). Locked while the CAPA
+                // is with the Depot (Open / Sent Back) and once it is Closed.
+                const canEditCqaRemarks =
+                    !isDepot &&
+                    !isFrozen &&
+                    item.status === "In Progress";
 
                 return (
                     <Card
@@ -1153,25 +1693,96 @@ export default function CAPAManagement() {
                                     mb: 2,
                                 }}
                             >
-                                <Typography variant="h6">
-                                    {item.capaNo}
-                                </Typography>
+                                <Box>
+                                    <Typography variant="h6">
+                                        {item.capaNo}
+                                    </Typography>
 
-                                {/* <Chip
-                                label="Open"
-                                color="warning"
-                            /> */}
-                                <Chip
-                                    label={item.status}
-                                    color={
-                                        item.status === "Open"
-                                            ? "warning"
-                                            : item.status === "Closed"
-                                                ? "success"
-                                                : "info"
-                                    }
-                                />
+                                    {getFindingNo(item, getAuditNo(item.auditId)) && (
+                                        <Typography
+                                            variant="body2"
+                                            color="text.secondary"
+                                            fontWeight={600}
+                                        >
+                                            Finding No: {getFindingNo(item, getAuditNo(item.auditId))}
+                                        </Typography>
+                                    )}
+                                </Box>
+
+                                <Box
+                                    sx={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 1,
+                                        flexWrap: "wrap",
+                                    }}
+                                >
+                                    {item.isAdditional && (
+                                        <Chip
+                                            label="Added CAPA"
+                                            variant="outlined"
+                                            color="secondary"
+                                            size="small"
+                                        />
+                                    )}
+
+                                    <Chip
+                                        label={item.status}
+                                        color={
+                                            item.status === "Open"
+                                                ? "warning"
+                                                : item.status === "Closed"
+                                                    ? "success"
+                                                    : item.status === "Cancelled"
+                                                        ? "default"
+                                                        : "info"
+                                        }
+                                    />
+
+                                    {canAddCAPA &&
+                                        item.isAdditional &&
+                                        item.status !== "Closed" &&
+                                        item.status !== "Cancelled" && (
+                                            <Button
+                                                size="small"
+                                                color="error"
+                                                variant="outlined"
+                                                onClick={() => handleCancelCAPA(item)}
+                                            >
+                                                Cancel CAPA
+                                            </Button>
+                                        )}
+                                </Box>
                             </Box>
+
+                            {item.description && (
+                                <Box
+                                    sx={{
+                                        mb: 2,
+                                        p: 1.5,
+                                        borderRadius: 1,
+                                        bgcolor: "#FFF7ED",
+                                        border: "1px solid #FED7AA",
+                                    }}
+                                >
+                                    <Typography variant="caption" fontWeight={700} color="#9A3412">
+                                        Action required (CQA)
+                                    </Typography>
+                                    <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>
+                                        {item.description}
+                                    </Typography>
+                                </Box>
+                            )}
+
+                            {item.status === "Cancelled" && (
+                                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                                    Cancelled
+                                    {item.cancelledBy ? ` by ${item.cancelledBy}` : ""}
+                                    {item.cancelledAt
+                                        ? ` on ${new Date(item.cancelledAt).toLocaleString()}`
+                                        : ""}
+                                </Typography>
+                            )}
 
                             <Typography
                                 sx={{
@@ -1229,7 +1840,7 @@ export default function CAPAManagement() {
                                     xs={12}
                                 >
                                     <TextField
-                                        label="Preventive Action"
+                                        label="Corrective Action"
                                         fullWidth
                                         multiline
                                         rows={3}
@@ -1245,6 +1856,94 @@ export default function CAPAManagement() {
                                     />
                                 </Grid>
 
+                                {/* Depot "Add CAPA": more Root Cause / Corrective
+                                    Action pairs for this CAPA. */}
+                                {activeAdditionalActions(item).map((entry, index) => (
+                                    <Grid item xs={12} key={entry.id}>
+                                        <Box
+                                            sx={{
+                                                p: 2,
+                                                borderRadius: 2,
+                                                border: "1px dashed #A5B4FC",
+                                                bgcolor: "#F8FAFF",
+                                            }}
+                                        >
+                                            <Box
+                                                sx={{
+                                                    display: "flex",
+                                                    justifyContent: "space-between",
+                                                    alignItems: "center",
+                                                    mb: 1.5,
+                                                }}
+                                            >
+                                                <Typography fontWeight={700} variant="body2">
+                                                    {item.capaNo} - CAPA {index + 2}
+                                                </Typography>
+
+                                                {canRemoveCAPAEntry(item, entry, canEditCAPA) && (
+                                                    <Button
+                                                        size="small"
+                                                        color="error"
+                                                        onClick={() =>
+                                                            handleRemoveCAPAEntry(item, entry.id)
+                                                        }
+                                                    >
+                                                        Remove
+                                                    </Button>
+                                                )}
+                                            </Box>
+
+                                            <TextField
+                                                label="Root Cause"
+                                                fullWidth
+                                                multiline
+                                                rows={3}
+                                                sx={{ mb: 2 }}
+                                                disabled={!canEditCAPA}
+                                                value={entry.rootCause || ""}
+                                                onChange={(e) =>
+                                                    handleCAPAEntryChange(
+                                                        item,
+                                                        entry.id,
+                                                        "rootCause",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            />
+
+                                            <TextField
+                                                label="Corrective Action"
+                                                fullWidth
+                                                multiline
+                                                rows={3}
+                                                disabled={!canEditCAPA}
+                                                value={entry.correctiveAction || ""}
+                                                onChange={(e) =>
+                                                    handleCAPAEntryChange(
+                                                        item,
+                                                        entry.id,
+                                                        "correctiveAction",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            />
+                                        </Box>
+                                    </Grid>
+                                ))}
+
+                                {canEditCAPA && (
+                                    <Grid item xs={12}>
+                                        <Button
+                                            variant="outlined"
+                                            size="small"
+                                            startIcon={<AddIcon />}
+                                            onClick={() => handleAddCAPAEntry(item)}
+                                        >
+                                            Add CAPA
+                                        </Button>
+                                    </Grid>
+                                )}
+
                                 <Grid item xs={12}>
 
                                     <TextField
@@ -1254,15 +1953,22 @@ export default function CAPAManagement() {
                                         rows={3}
                                         value={item.cqaRemarks || ""}
                                         disabled={
-                                            isDepot
+                                            !canEditCqaRemarks
+                                        }
+                                        required={canEditCqaRemarks}
+                                        error={
+                                            canEditCqaRemarks &&
+                                            !hasCqaRemarks(item)
                                         }
                                         // InputProps={{
                                         //     readOnly: isDepot,
                                         // }}
                                         helperText={
-                                            isDepot
-                                                ? "Remarks provided by CQA Auditor"
-                                                : "Enter review remarks"
+                                            canEditCqaRemarks
+                                                ? "CQA Remarks are mandatory to Accept & Close or Send Back"
+                                                : isDepot || item.status === "Closed"
+                                                    ? "Remarks provided by CQA Auditor"
+                                                    : "CQA Remarks can be entered once the Depot submits the CAPA"
                                         }
                                         onChange={(e) =>
                                             handleSaveDraft(
@@ -1393,7 +2099,7 @@ export default function CAPAManagement() {
                                                 whiteSpace: "normal",
                                             }}
                                         >
-                                            Root Cause, Preventive Action and Target Date
+                                            Root Cause, Corrective Action and Target Date
                                             are mandatory before submission.
                                         </Typography>
 
@@ -1476,288 +2182,58 @@ export default function CAPAManagement() {
                                         Evidence <span style={{ color: "#DC2626" }}>*</span>
                                     </Typography>
 
-                                    <Button
-                                        variant="outlined"
-                                        component="label"
-                                        disabled={!canEditCAPA}
-                                    >
-                                        Select Evidence
-
-                                        <input
-                                            type="file"
-                                            hidden
-                                            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"
-                                            // onChange={(e) => {
-
-                                            //     const file =
-                                            //         e.target.files?.[0];
-
-                                            //     if (!file) {
-                                            //         return;
-                                            //     }
-
-                                            //     if (
-                                            //         file.size >
-                                            //         10 * 1024 * 1024
-                                            //     ) {
-                                            //         alert(
-                                            //             "Evidence file size must not exceed 10 MB."
-                                            //         );
-                                            //         return;
-                                            //     }
-
-                                            //     setEvidenceFile(file);
-                                            onChange={(e) => {
-
-                                                const file =
-                                                    e.target.files?.[0];
-
-                                                if (!file) {
-                                                    return;
-                                                }
-
-                                                if (
-                                                    file.size >
-                                                    10 * 1024 * 1024
-                                                ) {
-                                                    alert(
-                                                        "Evidence file size must not exceed 10 MB."
-                                                    );
-                                                    return;
-                                                }
-
-                                                setEvidenceFiles((previous) => ({
-                                                    ...previous,
-                                                    [item.id]: file,
-                                                }));
-
-                                                // }}
-                                                // setEvidenceCAPAId(item.id);
-                                            }}
-                                        // onChange={(e) => {
-                                        //     const file = e.target.files?.[0];
-
-                                        //     if (!file) {
-                                        //         return;
-                                        //     }
-
-                                        //     if (file.size > 10 * 1024 * 1024) {
-                                        //         alert(
-                                        //             "Evidence file size must not exceed 10 MB."
-                                        //         );
-                                        //         return;
-                                        //     }
-
-                                        //     setEvidenceFile(file);
-                                        // }}
-                                        />
-                                    </Button>
-
-                                    {/* {evidenceFile && (
-                                            <Typography
-                                                variant="body2"
-                                                sx={{ mt: 1 }}
+                                    {canEditCAPA && (
+                                        <>
+                                            <Button
+                                                variant="outlined"
+                                                component="label"
+                                                startIcon={<UploadFileIcon />}
+                                                disabled={uploadingEvidenceFor === item.id}
                                             >
-                                                Selected file:{" "}
-                                                <strong>
-                                                    {evidenceFile.name}
-                                                </strong>
-                                            </Typography>
-                                        )} */}
+                                                {uploadingEvidenceFor === item.id
+                                                    ? "Uploading..."
+                                                    : "Add Evidence Files"}
 
-                                    {evidenceFiles[item.id] && (
-                                        <Box
-                                            sx={{
-                                                mt: 1.5,
-                                                display: "flex",
-                                                alignItems: "center",
-                                                gap: 1,
-                                            }}
-                                        >
-                                            <Typography
-                                                variant="body2"
-                                                color="text.secondary"
-                                            >
-                                                Selected file:
-                                            </Typography>
-
-                                            <Typography
-                                                variant="body2"
-                                                fontWeight={600}
-                                                sx={{
-                                                    overflow: "hidden",
-                                                    textOverflow: "ellipsis",
-                                                    whiteSpace: "nowrap",
-                                                    maxWidth: 350,
-                                                }}
-                                            >
-                                                {evidenceFiles[item.id].name}
-                                            </Typography>
-                                        </Box>
-                                    )}
-
-
-                                    {item.evidenceFileName && item.evidenceFilePath && (
-                                        <Box
-                                            sx={{
-                                                mt: 2,
-                                                border: "1px solid #E5E7EB",
-                                                borderRadius: 2,
-                                                backgroundColor: "#FAFAFA",
-                                                px: 2,
-                                                py: 1.5,
-                                            }}
-                                        >
-                                            <Box
-                                                sx={{
-                                                    display: "flex",
-                                                    alignItems: "center",
-                                                    justifyContent: "space-between",
-                                                    gap: 2,
-                                                    flexWrap: "wrap",
-                                                }}
-                                            >
-                                                {/* File information */}
-                                                <Box
-                                                    sx={{
-                                                        display: "flex",
-                                                        alignItems: "center",
-                                                        gap: 1.5,
-                                                        minWidth: 0,
-                                                        flex: 1,
+                                                <input
+                                                    type="file"
+                                                    hidden
+                                                    multiple
+                                                    accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"
+                                                    onChange={(e) => {
+                                                        handleAddCAPAEvidence(
+                                                            item,
+                                                            e.target.files
+                                                        );
+                                                        e.target.value = "";
                                                     }}
-                                                >
-                                                    <Box
-                                                        sx={{
-                                                            width: 38,
-                                                            height: 38,
-                                                            borderRadius: 1.5,
-                                                            backgroundColor: "#EEF2FF",
-                                                            display: "flex",
-                                                            alignItems: "center",
-                                                            justifyContent: "center",
-                                                            flexShrink: 0,
-                                                        }}
-                                                    >
-                                                        <Typography
-                                                            sx={{
-                                                                fontSize: 18,
-                                                            }}
-                                                        >
-                                                            📎
-                                                        </Typography>
-                                                    </Box>
+                                                />
+                                            </Button>
 
-                                                    <Box
-                                                        sx={{
-                                                            minWidth: 0,
-                                                        }}
-                                                    >
-                                                        <Typography
-                                                            variant="body2"
-                                                            fontWeight={600}
-                                                            sx={{
-                                                                overflow: "hidden",
-                                                                textOverflow: "ellipsis",
-                                                                whiteSpace: "nowrap",
-                                                                maxWidth: 350,
-                                                            }}
-                                                        >
-                                                            {item.evidenceFileName}
-                                                        </Typography>
-
-                                                        <Typography
-                                                            variant="caption"
-                                                            color="text.secondary"
-                                                        >
-                                                            Uploaded by {item.evidenceUploadedBy || "Depot"}
-                                                            {item.evidenceUploadedAt &&
-                                                                ` • ${new Date(
-                                                                    item.evidenceUploadedAt
-                                                                ).toLocaleDateString()}`}
-                                                        </Typography>
-                                                    </Box>
-                                                </Box>
-
-                                                {/* Actions */}
-                                                <Box
-                                                    sx={{
-                                                        display: "flex",
-                                                        gap: 1,
-                                                        flexShrink: 0,
-                                                    }}
-                                                >
-                                                    <Button
-                                                        variant="outlined"
-                                                        size="small"
-                                                        onClick={() => {
-                                                            window.open(
-                                                                getEvidenceUrl(item.evidenceFilePath),
-                                                                "_blank",
-                                                                "noopener,noreferrer"
-                                                            );
-                                                        }}
-                                                    >
-                                                        Preview
-                                                    </Button>
-
-                                                    <Button
-                                                        variant="contained"
-                                                        size="small"
-                                                        onClick={async () => {
-                                                            try {
-                                                                await downloadCAPAEvidence(
-                                                                    item.evidenceFilePath,
-                                                                    item.evidenceFileName
-                                                                );
-                                                            } catch (error) {
-                                                                console.error(
-                                                                    "Evidence download failed:",
-                                                                    error
-                                                                );
-
-                                                                alert(
-                                                                    "Unable to download evidence."
-                                                                );
-                                                            }
-                                                        }}
-                                                    >
-                                                        Download
-                                                    </Button>
-                                                </Box>
-                                            </Box>
-                                        </Box>
-                                    )}
-
-                                    {/* {item.evidenceFilePath && (
-                                            <Box sx={{ mt: 2 }}>
-
-                                                <Typography
-                                                    variant="body2"
-                                                    fontWeight={600}
-                                                    sx={{ mb: 1 }}
-                                                >
-                                                    Uploaded Evidence
-                                                </Typography> */}
-
-
-
-                                    {/* {canEditCAPA && !evidenceFiles[item.id] && (
                                             <Typography
                                                 variant="caption"
-                                                color="error"
-                                                sx={{
-                                                    display: "block",
-                                                    mt: 1,
-                                                }}
+                                                color="text.secondary"
+                                                sx={{ display: "block", mt: 0.5 }}
                                             >
-                                                Evidence is mandatory before submitting CAPA.
+                                                Up to {MAX_EVIDENCE_FILES} files, 10 MB each (PDF, JPG, PNG, Word, Excel).
                                             </Typography>
-                                        )} */}
+                                        </>
+                                    )}
+
+                                    <Box sx={{ mt: 1.5 }}>
+                                        <EvidenceList
+                                            files={activeCAPAEvidence(item)}
+                                            canRemove={(file) =>
+                                                canRemoveCAPAFile(item, file, canEditCAPA)
+                                            }
+                                            onRemove={(file) =>
+                                                handleRemoveCAPAEvidence(item, file)
+                                            }
+                                            emptyText="No evidence uploaded yet."
+                                        />
+                                    </Box>
 
                                     {canEditCAPA &&
-                                        !evidenceFiles[item.id] &&
-                                        !item.evidenceFilePath && (
+                                        activeCAPAEvidence(item).length === 0 && (
                                             <Typography
                                                 variant="caption"
                                                 color="error"
@@ -1791,7 +2267,9 @@ export default function CAPAManagement() {
                                                 ? "success"
                                                 : item.status === "Sent Back"
                                                     ? "error"
-                                                    : "info"
+                                                    : item.status === "Cancelled"
+                                                        ? "default"
+                                                        : "info"
                                     }
                                 />
 
@@ -1812,7 +2290,7 @@ export default function CAPAManagement() {
                                 }}
                             >
                                 {/* {(!isDepot || canEditCAPA) && ( */}
-                                {(
+                                {!isFrozen && (
                                     !isDepot ||
                                     (
                                         isDepot &&
@@ -1843,7 +2321,7 @@ export default function CAPAManagement() {
                                         <Button
                                             variant="outlined"
                                             onClick={() => {
-                                                alert("CAPA Draft Saved Successfully");
+                                                showMessage("CAPA Draft Saved Successfully", "success");
                                             }}
                                         >
                                             Save Draft
@@ -1851,11 +2329,7 @@ export default function CAPAManagement() {
                                     )}
                                 {/* {isDepot &&
                                     item.status === "Open" && ( */}
-                                {isDepot &&
-                                    (
-                                        item.status === "Open" ||
-                                        item.status === "Sent Back"
-                                    ) && (
+                                {canEditCAPA && (
                                         //                                 <Button
                                         //                                     variant="contained"
                                         //                                     color="primary"
@@ -1989,12 +2463,14 @@ export default function CAPAManagement() {
                                 </Button>
                             )} */}
                                 {!isDepot &&
+                                    !isFrozen &&
                                     item.status === "In Progress" && (
 
                                         <>
                                             <Button
                                                 variant="contained"
                                                 color="success"
+                                                disabled={!hasCqaRemarks(item)}
                                                 onClick={() =>
                                                     handleCloseCAPA(
                                                         item.id
@@ -2007,6 +2483,7 @@ export default function CAPAManagement() {
                                             <Button
                                                 variant="contained"
                                                 color="error"
+                                                disabled={!hasCqaRemarks(item)}
                                                 onClick={() =>
                                                     handleSendBackCAPA(
                                                         item.id
@@ -2081,6 +2558,80 @@ export default function CAPAManagement() {
                     </Card>
                 );
             })}
+                </Box>
+            ))}
+            <Dialog
+                open={Boolean(addCapaGroup)}
+                onClose={() => !savingAddCapa && setAddCapaGroup(null)}
+                fullWidth
+                maxWidth="sm"
+            >
+                <DialogTitle>
+                    Add CAPA
+                    {addCapaGroup ? ` - Finding No: ${addCapaGroup.findingNo}` : ""}
+                </DialogTitle>
+
+                <DialogContent>
+                    {addCapaGroup && (
+                        <DialogContentText sx={{ mb: 2 }}>
+                            {addCapaGroup.items[0].parameter}
+                        </DialogContentText>
+                    )}
+
+                    <TextField
+                        label="Action required / CAPA description"
+                        required
+                        fullWidth
+                        multiline
+                        rows={3}
+                        value={addCapaForm.description}
+                        onChange={(e) =>
+                            setAddCapaForm((previous) => ({
+                                ...previous,
+                                description: e.target.value,
+                            }))
+                        }
+                        sx={{ mb: 2, mt: 1 }}
+                    />
+
+                    <TextField
+                        label="Target Date"
+                        type="date"
+                        required
+                        fullWidth
+                        value={addCapaForm.targetDate}
+                        onChange={(e) =>
+                            setAddCapaForm((previous) => ({
+                                ...previous,
+                                targetDate: e.target.value,
+                            }))
+                        }
+                        slotProps={{
+                            inputLabel: { shrink: true },
+                            htmlInput: {
+                                min: dayjs().format("YYYY-MM-DD"),
+                            },
+                        }}
+                    />
+                </DialogContent>
+
+                <DialogActions>
+                    <Button
+                        onClick={() => setAddCapaGroup(null)}
+                        disabled={savingAddCapa}
+                    >
+                        Cancel
+                    </Button>
+
+                    <Button
+                        variant="contained"
+                        onClick={handleAddCAPA}
+                        disabled={savingAddCapa}
+                    >
+                        {savingAddCapa ? "Adding..." : "Add CAPA"}
+                    </Button>
+                </DialogActions>
+            </Dialog>
         </Box>
     );
 }

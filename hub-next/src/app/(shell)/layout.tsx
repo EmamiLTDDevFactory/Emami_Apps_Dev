@@ -9,6 +9,8 @@ import { SearchProvider, useSearch } from '../../context/SearchContext';
 import Sidebar from '../../components/Sidebar';
 import Header from '../../components/Header';
 import InstallPrompt from '../../components/InstallPrompt';
+import AssistantPanel from '../../components/assistant/AssistantPanel';
+import SigningInScreen from '../../components/SigningInScreen';
 
 function ShellChrome({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -29,14 +31,14 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
       {isWideScreen ? (
-        <div style={{ width: 184, flexShrink: 0, borderRight: `1px solid ${colors.sidebarBorder}` }}>
+        <div style={{ width: 224, flexShrink: 0, borderRight: `1px solid ${colors.sidebarBorder}` }}>
           <Sidebar compact />
         </div>
       ) : (
         drawerOpen && (
           <>
             <div onClick={() => setDrawerOpen(false)} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(31,27,51,0.35)', zIndex: 60 }} />
-            <div style={{ position: 'fixed', top: 0, left: 0, bottom: 0, width: 218, zIndex: 70, boxShadow: '0 0 30px rgba(21,17,41,0.2)' }}>
+            <div style={{ position: 'fixed', top: 0, left: 0, bottom: 0, width: 240, zIndex: 70, boxShadow: '0 0 30px rgba(21,17,41,0.2)' }}>
               <Sidebar />
             </div>
           </>
@@ -58,19 +60,24 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
 
 export default function ShellLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { ready, isLoggedIn } = useAuth();
+  const { ready, isLoggedIn, verifyingAuth, signingOut } = useAuth();
 
   useEffect(() => {
-    if (ready && !isLoggedIn) router.replace('/login');
-  }, [ready, isLoggedIn, router]);
+    if (ready && !isLoggedIn && !signingOut) router.replace('/login');
+  }, [ready, isLoggedIn, signingOut, router]);
 
   // Avoids flashing the shell (or a blank page) for the instant between `ready` becoming true and
   // the redirect above actually landing on /login.
-  if (!isLoggedIn) return null;
+  // Microsoft SSO / magic-link callbacks land here (/?ssoToken=), so show the loader while the
+  // token is verified or the saved session is restored instead of a blank page.
+  if (!isLoggedIn && signingOut) return <SigningInScreen mode="signout" />;
+  if (!isLoggedIn) return !ready || verifyingAuth ? <SigningInScreen /> : null;
 
   return (
     <SearchProvider>
       <ShellChrome>{children}</ShellChrome>
+      {/* Voice/text assistant (English, Hindi, Bengali) on every signed-in page. */}
+      <AssistantPanel />
     </SearchProvider>
   );
 }

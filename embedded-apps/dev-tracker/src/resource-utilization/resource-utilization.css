@@ -10,18 +10,29 @@
 .dash-header-sub { font-size: 12.5px; margin-top: 4px; }
 
 @media (max-width: 900px) {
-  .ru-timeline-card { overflow-x: auto; }
   .ru-axis-header, .ru-row { min-width: 760px; }
 }
 
 /* --- Timeline gantt ------------------------------------------------------------------- */
-.ru-timeline-card { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; overflow: hidden; margin-bottom: 14px; }
+/* Scrolls sideways when the zoom (Weeks/Days, or a long range) makes the date track wider than
+   the card; the three left columns stay pinned (sticky) while it does. */
+.ru-timeline-card { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; overflow-x: auto; overflow-y: hidden; margin-bottom: 14px; }
+.ru-axis-header, .ru-row { width: max-content; min-width: 100%; }
+.ru-axis-side, .ru-axis-role-col, .ru-axis-workload-col,
+.ru-row-side, .ru-row-role-col, .ru-row-workload-col { position: sticky; z-index: 3; background: var(--surface); }
+.ru-axis-side, .ru-row-side { left: 0; }
+.ru-axis-role-col, .ru-row-role-col { left: 152px; }
+.ru-axis-workload-col, .ru-row-workload-col { left: 256px; }
+.ru-offday { position: absolute; top: 0; bottom: 0; background: var(--bg-alt); opacity: .7; }
 .ru-axis-header { display: flex; border-bottom: 1px solid var(--border-strong); }
 .ru-axis-side { width: 152px; flex-shrink: 0; padding: 9px 12px; border-right: 1px solid var(--border); font-size: 10px; font-weight: 700; color: var(--muted); display: flex; align-items: center; }
 .ru-axis-role-col { width: 104px; flex-shrink: 0; padding: 9px 9px; border-right: 1px solid var(--border); font-size: 10px; font-weight: 700; color: var(--muted); display: flex; align-items: center; }
 .ru-axis-workload-col { width: 88px; flex-shrink: 0; padding: 9px 9px; border-right: 1px solid var(--border); font-size: 10px; font-weight: 700; color: var(--muted); display: flex; align-items: center; }
 .ru-axis-track { flex: 1; position: relative; min-height: 34px; }
-.ru-axis-tick { position: absolute; top: 11px; font-size: 10px; font-weight: 600; color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
+/* Month/week labels start just right of their boundary (centred on it, the first one would sit
+   half under the pinned columns); day labels are centred in their own column. */
+.ru-axis-tick { position: absolute; top: 11px; font-size: 10px; font-weight: 600; color: var(--muted); margin-left: 6px; white-space: nowrap; }
+.ru-axis-tick.is-mid { margin-left: 0; transform: translateX(-50%); }
 
 .ru-row { display: flex; border-bottom: 1px solid var(--border); }
 .ru-row:last-child { border-bottom: none; }
@@ -31,6 +42,40 @@
 .ru-row-role-col { width: 104px; flex-shrink: 0; padding: 8px; display: flex; align-items: center; font-size: 10.5px; color: var(--text-2); border-right: 1px solid var(--border); }
 .ru-row-workload-col { width: 88px; flex-shrink: 0; padding: 8px; display: flex; flex-direction: column; justify-content: center; gap: 4px; border-right: 1px solid var(--border); }
 .ru-workload-pct { font-size: 11px; font-weight: 700; color: var(--text); }
+.ru-row-workload-col.is-hoverable { cursor: help; outline: none; }
+.ru-row-workload-col.is-hoverable:hover, .ru-row-workload-col.is-hoverable:focus-visible { background: var(--bg-alt); }
+
+/* Workload hover card (see WorkloadTip in ResourceUtilization.jsx) — position: fixed so the
+   timeline card's overflow: hidden can't clip it. Kept compact; the project list scrolls. */
+.ru-wtip {
+  position: fixed; z-index: 50; width: 260px;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 9px;
+  padding: 9px 10px; box-shadow: 0 10px 24px -10px oklch(0% 0 0 / 0.3);
+  font-size: 10px; color: var(--text-2);
+}
+.ru-wtip-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.ru-wtip-name { font-size: 11.5px; font-weight: 700; color: var(--text); }
+.ru-wtip-sub { font-size: 9px; color: var(--muted); margin-top: 1px; }
+.ru-wtip-pct { font-size: 15px; font-weight: 800; line-height: 1; }
+.ru-wtip-bucket { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 9.5px; font-weight: 600; color: var(--text-2); }
+.ru-wtip-bucket i { width: 6px; height: 6px; border-radius: 999px; display: inline-block; }
+.ru-wtip-md { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 7px 0 8px; }
+.ru-wtip-md > div { background: var(--bg-alt); border-radius: 6px; padding: 4px 6px; display: flex; flex-direction: column; gap: 1px; }
+.ru-wtip-md span { font-size: 8.5px; color: var(--muted); font-weight: 600; }
+.ru-wtip-md b { font-size: 10.5px; color: var(--text); }
+.ru-wtip-section { font-size: 8.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+/* ~3 projects visible, the rest scroll; overscroll-behavior stops the wheel spilling onto the page. */
+.ru-wtip-list {
+  max-height: 128px; overflow-y: auto; overscroll-behavior: contain;
+  margin-right: -6px; padding-right: 6px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
+}
+.ru-wtip-proj { padding: 5px 0; border-top: 1px solid var(--border); }
+.ru-wtip-proj-top { display: flex; justify-content: space-between; gap: 8px; }
+.ru-wtip-proj-title { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ru-wtip-proj-md { flex-shrink: 0; font-weight: 600; color: var(--text); font-size: 9.5px; }
+.ru-wtip-proj-meta { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 9px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.ru-wtip-chip { padding: 0 5px; border-radius: 999px; font-weight: 700; font-size: 8.5px; }
+.ru-wtip-empty { font-size: 9.5px; color: var(--muted); padding-top: 3px; }
 .ru-row-track { flex: 1; position: relative; padding: 5px 0; }
 .ru-row-empty { position: absolute; left: 12px; top: 11px; font-size: 10px; color: var(--muted); }
 
@@ -38,8 +83,17 @@
 .ru-workload-track.sm { height: 5px; width: 64px; }
 .ru-workload-fill { display: block; height: 100%; border-radius: 999px; }
 
-.bar { position: absolute; height: 44px; border-radius: 10px; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 6px 11px; overflow: hidden; cursor: default; }
+/* overflow: clip (not hidden) so the bar isn't a scroll container — that lets its title/dates be
+   sticky against the timeline card's horizontal scroll, staying readable when the bar's start is
+   scrolled off to the left (left = the pinned columns' width + a little padding). */
+.bar { position: absolute; height: 44px; border-radius: 10px; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 6px 11px; overflow: clip; cursor: default; }
+.bar-title, .bar-dates { position: sticky; left: 355px; align-self: flex-start; max-width: 100%; }
 .bar-title { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Timeline bar whose dates came from the stage-date fallback (resourceUtil.js assignmentPlan). */
+.bar.is-estimated { outline: 1.5px dashed var(--border-strong); outline-offset: -1.5px; }
+.ru-estimate-note { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-alt); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+.ru-estimate-note > svg { flex: none; margin-top: 2px; }
+.ru-est-tag { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border-strong); color: var(--text-2); font-size: 9.5px; font-weight: 600; font-family: inherit; vertical-align: 1px; }
 .bar-dates { font-size: 9.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .today-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--st-red); z-index: 1; }
 .today-pill {
@@ -107,3 +161,11 @@
 .ru-group-caret.collapsed { transform: rotate(-90deg); }
 .ru-group-title { font-size: 11px; font-weight: 700; color: var(--text); }
 .ru-group-meta { font-size: 10px; color: var(--muted); margin-left: auto; }
+/* The page-wide est. tag, scaled down to the hover card's text size. */
+.ru-wtip .ru-est-tag { margin-left: 4px; padding: 0 3px; font-size: 8px; vertical-align: 0; }
+
+/* Assignment names open the issue in the CR Tracker. */
+.bar.is-link { cursor: pointer; text-decoration: none; }
+.bar.is-link:hover { box-shadow: 0 0 0 2px var(--accent); }
+.ru-task-link { color: inherit; text-decoration: none; }
+.ru-task-link:hover { color: var(--accent); text-decoration: underline; }

@@ -12,6 +12,7 @@ import teamSettingsRouter from './routes/teamSettings.js'
 import timesheetsRouter from './routes/timesheets.js'
 import leaveBalancesRouter from './routes/leaveBalances.js'
 import workingDayOverridesRouter from './routes/workingDayOverrides.js'
+import vendorsRouter from './routes/vendors.js'
 
 const app = express()
 
@@ -52,11 +53,16 @@ app.use('/api/team-settings', requireAuth, teamSettingsRouter)
 app.use('/api/timesheets', requireAuth, timesheetsRouter)
 app.use('/api/leave-balances', requireAuth, leaveBalancesRouter)
 app.use('/api/working-day-overrides', requireAuth, workingDayOverridesRouter)
+app.use('/api/vendors', requireAuth, vendorsRouter)
 
 app.use((err, _req, res, _next) => {
   console.error(err)
   res.status(500).json({ error: err.message || 'Internal server error' })
 })
+
+// Idempotent - lets this deploy pick up users.is_super_admin (see schema.sql) without a separate
+// migrate run. upsertHubUser writes that column on every sign-in, so it has to exist first.
+await pool.query('ALTER TABLE timesheet.users ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN NOT NULL DEFAULT false')
 
 const port = process.env.PORT || 4000
 app.listen(port, () => console.log(`TimeSheet API listening on http://localhost:${port}`))

@@ -4,7 +4,7 @@ import Topbar from '../shared/Topbar.jsx';
 import { apiList, apiMasterData, apiActivity, getCurrentUserEmail } from '../shared/api.js';
 import { useDevTrackerSession } from '../shared/useDevTrackerSession.js';
 import { useNotifications } from '../shared/useNotifications.js';
-import { activeValues, areaColorMap } from '../shared/masterData.js';
+import { LANDSCAPES, activeValues, areaColorMap, areaGroupMap, areasByLandscape, landscapeOf } from '../shared/masterData.js';
 import { isOverdue, relativeTime, initialsHome, revisedTarget, daysBetween, daysSinceUpdate, riskLevel, todayStr } from '../shared/utils.js';
 import { DIST_WINDOWS, RISK_META } from '../shared/constants.js';
 import { ROUTES } from '../shared/routes.js';
@@ -15,13 +15,19 @@ const DAY_MS = 86400000;
 
 // Status buckets for the "Assignment Status" donut — an item lands in Overdue first
 // (regardless of its raw status) since that's the thing worth calling out, then falls
-// through to whichever stage bucket its actual status belongs to.
+// through to whichever stage bucket its actual status belongs to. Hypercare/On Hold/
+// Cancelled get their own buckets (amber, and a dark red for Cancelled so it stays distinct
+// from Overdue's red) instead of collapsing into one opaque "Other" — the trailing catch-all
+// stays only as a safety net for a future custom status value added via master data.
 const STATUS_BUCKETS = [
   { key: 'overdue', label: 'Overdue', color: 'var(--st-red)', test: (it) => isOverdue(it) },
   { key: 'discussion', label: 'Discussion', color: 'var(--st-indigo)', test: (it) => ['Not Started', 'Requirement Discussion', 'FS Preparation'].includes(it.status) },
   { key: 'development', label: 'In Development', color: 'var(--st-blue)', test: (it) => it.status === 'In Progress' },
   { key: 'testing', label: 'QA / Testing', color: 'var(--st-teal)', test: (it) => ['IT Testing', 'User Testing'].includes(it.status) },
   { key: 'completed', label: 'Completed', color: 'var(--st-green)', test: (it) => it.status === 'Completed' },
+  { key: 'hypercare', label: 'Hypercare', color: 'var(--st-amber)', test: (it) => it.status === 'Hypercare' },
+  { key: 'onHold', label: 'On Hold', color: 'var(--st-amber)', test: (it) => it.status === 'On Hold' },
+  { key: 'cancelled', label: 'Cancelled', color: '#7F1D1D', test: (it) => it.status === 'Cancelled' },
   { key: 'other', label: 'Other', color: 'var(--st-gray)', test: () => true },
 ];
 
@@ -93,6 +99,8 @@ export default function Home() {
 
   const areas = useMemo(() => activeValues(masterData, 'area'), [masterData]);
   const areaColors = useMemo(() => areaColorMap(masterData), [masterData]);
+  const areaGroupOf = useMemo(() => areaGroupMap(masterData), [masterData]);
+  const [distLandscape, setDistLandscape] = useState(''); // '' = all, or 'SAP' / 'Non-SAP'
 
   const activeItems = useMemo(() => items.filter((i) => !['Completed', 'Cancelled'].includes(i.status)), [items]);
   const overdueItems = useMemo(() => items.filter(isOverdue), [items]);
@@ -127,14 +135,17 @@ export default function Home() {
   const moduleDistribution = useMemo(() => {
     const cutoff = distWindowCutoff(DIST_WINDOWS[distWindowIdx]);
     const scoped = cutoff == null ? items : items.filter((it) => it.createdAt && new Date(it.createdAt).getTime() >= cutoff);
-    const rows = areas.map((area) => ({
+    // SAP modules first, then Non-SAP (Master Data › Area groups); optionally only one landscape.
+    const ordered = areasByLandscape(areas, areaGroupOf).flatMap(([, list]) => list).filter((a) => !distLandscape || landscapeOf(a, areaGroupOf) === distLandscape);
+    const rows = ordered.map((area) => ({
       area,
+      landscape: landscapeOf(area, areaGroupOf),
       count: scoped.filter((it) => it.area === area).length,
       color: areaColors[area]?.color || AREA_FALLBACK.color,
     }));
     const max = Math.max(1, ...rows.map((r) => r.count));
     return rows.map((r) => ({ ...r, pct: Math.round((r.count / max) * 100) }));
-  }, [areas, items, areaColors, distWindowIdx]);
+  }, [areas, items, areaColors, distWindowIdx, areaGroupOf, distLandscape]);
 
   // Needs-attention rows — every active item that isn't cleanly on-track, ranked worst
   // first: overdue (by how many days), then stalled (no field change in a while), then
@@ -185,7 +196,7 @@ export default function Home() {
 
         <div className="home-header-row">
           <div>
-            <h1 className="home-title">Delivery Command Centre</h1>
+            <h1 className="home-title">CR Tracker</h1>
             <p className="home-header-sub">Complete visibility. Better control. On-time delivery.</p>
           </div>
           <div className="home-clock">
@@ -249,6 +260,10 @@ export default function Home() {
             <div className="widget-col-head">
               <div className="widget-icon tone-amber"><BarChartIcon size={14} /></div>
               <span className="widget-title">Module-wise distribution</span>
+              <select className="widget-select" value={distLandscape} onChange={(e) => setDistLandscape(e.target.value)} aria-label="Landscape">
+                <option value="">SAP + Non-SAP</option>
+                {LANDSCAPES.map((g) => <option key={g} value={g}>{g}</option>)}
+              </select>
               <select className="widget-select" value={distWindowIdx} onChange={(e) => setDistWindowIdx(Number(e.target.value))}>
                 {DIST_WINDOWS.map((w, i) => <option key={w.label} value={i}>{w.label}</option>)}
               </select>
@@ -256,7 +271,7 @@ export default function Home() {
             <div className="widget-body-fill">
               <div className="dist-chart">
                 {moduleDistribution.map((m) => (
-                  <div className="dist-bar-col" key={m.area} title={`${m.area}: ${m.count}`}>
+                  <div className="dist-bar-col" key={m.area} title={`${m.area} (${m.landscape}): ${m.count}`}>
                     <span className="dist-bar-count">{m.count}</span>
                     <div className="dist-bar-track"><div className="dist-bar-fill" style={{ height: `${m.pct}%`, background: m.color }} /></div>
                     <span className="dist-bar-label">{m.area}</span>

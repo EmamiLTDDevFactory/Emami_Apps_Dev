@@ -1,0 +1,51 @@
+{
+  "name": "bom-cost-explorer",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3210",
+    "dev:mock": "NEXT_PUBLIC_MOCK_SAP=true next dev -p 3210",
+    "build": "next build && node scripts/rename-export.js",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "mock:sap": "tsx mock/server.ts",
+    "check:metadata": "tsx scripts/check-metadata.ts",
+    "check:wac-metadata": "tsx scripts/check-wac-metadata.ts",
+    "check:ck-so-metadata": "tsx scripts/check-ck-so-metadata.ts",
+    "check:margin-metadata": "tsx scripts/check-margin-metadata.ts",
+    "check:budget-metadata": "tsx scripts/check-budget-metadata.ts",
+    "eval": "tsx evals/run.ts"
+  },
+  "dependencies": {
+    "@tanstack/react-virtual": "^3.14.13",
+    "decimal.js": "^10.6.0",
+    "exceljs": "^4.4.0",
+    "lucide-react": "^0.469.0",
+    "next": "15.5.29",
+    "react": "^19.2.9",
+    "react-dom": "^19.2.9",
+    "react-is": "^19.2.9",
+    "recharts": "^3.10.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@types/node": "^20.17.9",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.23",
+    "tailwindcss": "^3.4.17",
+    "tsx": "^4.20.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.4"
+  },
+  "overrides": {
+    "postcss": "$postcss",
+    "uuid": "^11.1.1",
+    "unzipper": "^0.12.5"
+  }
+}

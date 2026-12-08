@@ -10,7 +10,10 @@ import { usePwaInstall } from '../hooks/usePwaInstall';
 import { useTypewriterPlaceholder } from '../hooks/useTypewriterPlaceholder';
 import { useIsScrolling } from '../hooks/useScrollActivity';
 import Avatar from './Avatar';
+import { useOrgProfile } from '../hooks/useOrgProfile';
 import EmpAppMark from './EmpAppMark';
+import OrgHierarchy from './OrgHierarchy';
+import NotificationBell from './NotificationBell';
 
 const SEARCH_EXAMPLES = ['Dispatch Tracker', 'Recruitment Consultant Management Portal', 'Non CTC Expense', 'Mould Health Inspection'];
 
@@ -25,6 +28,8 @@ export default function Header({ searchValue, onSearchChange, onOpenMenu, onOpen
   const { userEmail, profile, logout } = useAuth();
   const currentUser = { name: profile?.name || userEmail || '', email: profile?.email || userEmail || '' };
   const [profileOpen, setProfileOpen] = useState(false);
+  const org = useOrgProfile(userEmail);
+  const orgLine = [org?.jobTitle, org?.department].filter(Boolean).join(' · ');
   const [searchFocused, setSearchFocused] = useState(false);
   const isWideScreen = useIsWideScreen();
   const isMobile = useIsMobile();
@@ -110,6 +115,8 @@ export default function Header({ searchValue, onSearchChange, onOpenMenu, onOpen
           </button>
         )}
 
+        <NotificationBell />
+
         <button
           type="button"
           onClick={() => setProfileOpen(true)}
@@ -137,12 +144,13 @@ export default function Header({ searchValue, onSearchChange, onOpenMenu, onOpen
               avatar alone still opens the same account menu. */}
           {!isMobile && (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-              <span style={{ fontSize: 12.5, fontFamily: fonts.sansSemiBold, fontWeight: fontWeights.sansSemiBold, color: colors.ink, maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: 12.5, fontFamily: fonts.sansSemiBold, fontWeight: fontWeights.sansSemiBold, color: colors.ink, maxWidth: isWideScreen ? 170 : 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {currentUser.name}
               </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 2, marginTop: 1 }}>
-                <span style={{ fontSize: 11, fontFamily: fonts.sansRegular, color: colors.inkSoft }}>Account</span>
-                <ChevronDown size={12} color={colors.inkSoft} />
+              <span style={{ display: 'flex', alignItems: 'center', gap: 2, marginTop: 1 }} title={orgLine || undefined}>
+                {/* Job title from Microsoft Entra ID when known (see useOrgProfile); "Account" otherwise. */}
+                <span style={{ fontSize: 11, fontFamily: fonts.sansRegular, color: colors.inkSoft, maxWidth: isWideScreen ? 156 : 106, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{org?.jobTitle || 'Account'}</span>
+                <ChevronDown size={12} color={colors.inkSoft} style={{ flexShrink: 0 }} />
               </span>
             </div>
           )}
@@ -156,8 +164,10 @@ export default function Header({ searchValue, onSearchChange, onOpenMenu, onOpen
             style={{
               position: 'absolute',
               top: 56,
-              right: 16,
-              width: 220,
+              right: isMobile ? 8 : 16,
+              width: org ? 'min(340px, calc(100vw - 16px))' : 'min(260px, calc(100vw - 16px))',
+              maxHeight: 'calc(100vh - 72px)',
+              overflowY: 'auto',
               backgroundColor: colors.white,
               borderRadius: radii.lg,
               border: `1px solid ${colors.border}`,
@@ -166,9 +176,23 @@ export default function Header({ searchValue, onSearchChange, onOpenMenu, onOpen
               zIndex: 50,
             }}
           >
-            <div style={{ padding: 14, borderBottom: `1px solid ${colors.border}` }}>
-              <p style={{ fontSize: 13.5, fontFamily: fonts.sansSemiBold, fontWeight: fontWeights.sansSemiBold, color: colors.ink, margin: 0 }}>{currentUser.name}</p>
-              <p style={{ fontSize: 11.5, color: colors.inkSoft, fontFamily: fonts.sansRegular, marginTop: 2, marginBottom: 0 }}>{currentUser.email}</p>
+            {/* Blue header card: who you are and your reporting line (Microsoft Entra ID). */}
+            <div style={{ position: 'relative', overflow: 'hidden', margin: 8, padding: 14, borderRadius: radii.lg, background: `linear-gradient(125deg, ${colors.plumDeep} 0%, #2A2070 50%, ${colors.rust} 100%)` }}>
+              <div aria-hidden style={{ position: 'absolute', right: -50, top: -60, width: 160, height: 160, borderRadius: '50%', background: 'radial-gradient(circle, rgba(139,124,255,0.5), transparent 70%)' }} />
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <Avatar name={currentUser.name} size={40} photoUrl={profile?.photoUrl} />
+                <div style={{ minWidth: 0 }}>
+                  <p style={{ fontSize: 14, fontFamily: fonts.sansSemiBold, fontWeight: fontWeights.sansSemiBold, color: colors.white, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentUser.name}</p>
+                  <p style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.72)', fontFamily: fonts.sansRegular, margin: '1px 0 0', overflowWrap: 'anywhere' }}>{currentUser.email}</p>
+                  {orgLine && <p style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.88)', fontFamily: fonts.sansMedium, fontWeight: fontWeights.sansMedium, margin: '3px 0 0' }}>{orgLine}</p>}
+                </div>
+              </div>
+              {!!org?.managers?.length && (
+                <div style={{ position: 'relative', marginTop: 12 }}>
+                  <p style={{ margin: '0 0 6px', fontSize: 10, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.sansBold, fontWeight: fontWeights.sansBold, color: 'rgba(255,255,255,0.6)' }}>Reporting line</p>
+                  <OrgHierarchy compact tone="dark" managers={org.managers} me={{ name: currentUser.name, jobTitle: org.jobTitle, department: org.department }} />
+                </div>
+              )}
             </div>
             <MenuRow icon={<User size={15} color={colors.inkSoft} />} label="Profile" onClick={() => { setProfileOpen(false); onOpenSettings(); }} />
             <MenuRow icon={<LogOut size={15} color={colors.inkSoft} />} label="Sign out" onClick={() => { setProfileOpen(false); logout(); }} />

@@ -19,6 +19,7 @@ export default function ManageTeamPage() {
     currentUser,
     directReports,
     projects,
+    vendors,
     tasks,
     assignments,
     addProject,
@@ -32,6 +33,8 @@ export default function ManageTeamPage() {
     fetchAddEmployeeCandidates,
     unassignedEmployees,
     claimEmployee,
+    setEmployeeVendor,
+    setEmployeeEmail,
     fetchPendingRequests,
     approveEmployee,
     rejectEmployee,
@@ -68,8 +71,17 @@ export default function ManageTeamPage() {
   const [candidates, setCandidates] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCandidate, setSelectedCandidate] = useState<any>(null);
+  const [selectedVendorId, setSelectedVendorId] = useState('');
   const [addingReport, setAddingReport] = useState(false);
   const [claimingUserId, setClaimingUserId] = useState<string | null>(null);
+  // Per-row vendor pick for "Waiting to be added to a team" - keyed by candidate userId, since
+  // each row needs its own independent selection before its own "Add to my team" button works.
+  const [claimVendorIds, setClaimVendorIds] = useState<Record<string, string>>({});
+  const [savingVendorUserId, setSavingVendorUserId] = useState<string | null>(null);
+  // The direct report whose email is being edited inline, and the in-progress value.
+  const [editingEmailUserId, setEditingEmailUserId] = useState<string | null>(null);
+  const [emailDraft, setEmailDraft] = useState('');
+  const [savingEmailUserId, setSavingEmailUserId] = useState<string | null>(null);
   // People who've specifically named this manager as theirs and are waiting on a yes/no -
   // distinct from unassignedEmployees below (nobody's picked those people at all yet).
   const [pendingRequests, setPendingRequests] = useState<any[]>([]);
@@ -241,16 +253,21 @@ export default function ManageTeamPage() {
   async function handleAddReport(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedCandidate) return;
+    if (!selectedVendorId) {
+      showToast('Select a vendor before adding this employee.', 'error');
+      return;
+    }
     setAddingReport(true);
     try {
       if (selectedCandidate.id) {
-        await claimEmployee(selectedCandidate.id);
+        await claimEmployee(selectedCandidate.id, selectedVendorId);
       } else {
-        await addDirectReport(selectedCandidate.name, selectedCandidate.email);
+        await addDirectReport(selectedCandidate.name, selectedCandidate.email, selectedVendorId);
       }
       setCandidates((c) => c.filter((cand) => cand.email !== selectedCandidate.email));
       setSearchQuery('');
       setSelectedCandidate(null);
+      setSelectedVendorId('');
       showToast('Employee added.', 'success');
     } catch (err: any) {
       showToast(err.message || 'Failed to add employee.', 'error');
@@ -264,14 +281,65 @@ export default function ManageTeamPage() {
   // them first; refetch-on-refresh isn't needed since the list is already scoped to whoever's
   // still unassigned as of the last load.
   async function handleClaim(userId: string) {
+    const vendorId = claimVendorIds[userId];
+    if (!vendorId) {
+      showToast('Select a vendor before adding this employee.', 'error');
+      return;
+    }
     setClaimingUserId(userId);
     try {
-      await claimEmployee(userId);
+      await claimEmployee(userId, vendorId);
       showToast('Employee added to your team.', 'success');
     } catch (err: any) {
       showToast(err.message || 'Failed to add employee - someone else may have already claimed them.', 'error');
     } finally {
       setClaimingUserId(null);
+    }
+  }
+
+  // Sets or changes an already-on-team employee's vendor - covers anyone claimed/added before a
+  // vendor was picked, or correcting a mistaken pick. Empty string clears it to "no vendor".
+  async function handleSetVendor(userId: string, vendorId: string) {
+    setSavingVendorUserId(userId);
+    try {
+      await setEmployeeVendor(userId, vendorId || null);
+      showToast('Vendor updated.', 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update vendor.', 'error');
+    } finally {
+      setSavingVendorUserId(null);
+    }
+  }
+
+  function startEditEmail(user: any) {
+    setEditingEmailUserId(user.id);
+    setEmailDraft(user.email);
+  }
+
+  function cancelEditEmail() {
+    setEditingEmailUserId(null);
+    setEmailDraft('');
+  }
+
+  async function handleSaveEmail(user: any) {
+    const email = emailDraft.trim().toLowerCase();
+    if (!email || email === user.email) {
+      cancelEditEmail();
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showToast('Enter a valid email address.', 'error');
+      return;
+    }
+    setSavingEmailUserId(user.id);
+    try {
+      await setEmployeeEmail(user.id, email);
+      showToast('Email updated.', 'success');
+      cancelEditEmail();
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update email.', 'error');
+    } finally {
+      setSavingEmailUserId(null);
     }
   }
 
@@ -404,7 +472,25 @@ export default function ManageTeamPage() {
               </ul>
             )}
           </div>
-          <button type="submit" disabled={addingReport || !selectedCandidate} className="btn-primary self-end">
+          <div className="min-w-[180px]">
+            <label htmlFor="employee-vendor" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-inkSoft">
+              Vendor <span className="font-normal normal-case text-inkSoft">(required)</span>
+            </label>
+            <select
+              id="employee-vendor"
+              value={selectedVendorId}
+              onChange={(e) => setSelectedVendorId(e.target.value)}
+              className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+            >
+              <option value="">Select vendor…</option>
+              {vendors.map((vendor: any) => (
+                <option key={vendor.code} value={vendor.code}>
+                  {vendor.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button type="submit" disabled={addingReport || !selectedCandidate || !selectedVendorId} className="btn-primary self-end">
             {addingReport ? 'Adding…' : 'Add employee'}
           </button>
         </form>
@@ -457,14 +543,29 @@ export default function ManageTeamPage() {
                     <p className="text-sm font-medium text-ink">{user.name}</p>
                     <p className="text-xs text-inkSoft">{user.email}</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleClaim(user.id)}
-                    disabled={claimingUserId === user.id}
-                    className="btn-primary px-3 py-1.5 text-xs"
-                  >
-                    {claimingUserId === user.id ? 'Adding…' : 'Add to my team'}
-                  </button>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label={`Vendor for ${user.name}`}
+                      value={claimVendorIds[user.id] || ''}
+                      onChange={(e) => setClaimVendorIds((prev) => ({ ...prev, [user.id]: e.target.value }))}
+                      className="rounded-lg border border-border bg-white px-2 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust"
+                    >
+                      <option value="">Select vendor…</option>
+                      {vendors.map((vendor: any) => (
+                        <option key={vendor.code} value={vendor.code}>
+                          {vendor.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handleClaim(user.id)}
+                      disabled={claimingUserId === user.id || !claimVendorIds[user.id]}
+                      className="btn-primary px-3 py-1.5 text-xs"
+                    >
+                      {claimingUserId === user.id ? 'Adding…' : 'Add to my team'}
+                    </button>
+                  </span>
                 </li>
               ))}
             </ul>
@@ -477,7 +578,74 @@ export default function ManageTeamPage() {
               <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-medium text-ink">{user.name}</p>
-                  <p className="text-xs text-inkSoft">{user.email}</p>
+                  {editingEmailUserId === user.id ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleSaveEmail(user);
+                      }}
+                      className="mt-0.5 flex flex-wrap items-center gap-1.5"
+                    >
+                      <input
+                        type="email"
+                        autoFocus
+                        value={emailDraft}
+                        disabled={savingEmailUserId === user.id}
+                        onChange={(e) => setEmailDraft(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Escape' && cancelEditEmail()}
+                        aria-label={`Email for ${user.name}`}
+                        className="w-64 max-w-full rounded-md border border-border bg-white px-2 py-0.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:opacity-50"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingEmailUserId === user.id}
+                        className="inline-flex items-center gap-1 rounded-full bg-green px-2.5 py-0.5 text-xs font-medium text-white hover:bg-green/90 disabled:opacity-50"
+                      >
+                        <Check size={11} />
+                        {savingEmailUserId === user.id ? 'Saving…' : 'Save'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelEditEmail}
+                        disabled={savingEmailUserId === user.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-inkSoft hover:bg-appBg disabled:opacity-50"
+                      >
+                        <X size={11} />
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <p className="flex items-center gap-1.5 text-xs text-inkSoft">
+                      {user.email}
+                      <button
+                        type="button"
+                        onClick={() => startEditEmail(user)}
+                        aria-label={`Edit email for ${user.name}`}
+                        title="Edit email"
+                        className="inline-flex items-center gap-1 rounded-full border border-blue/30 bg-blueBg px-2 py-0.5 text-[11px] font-medium text-blue hover:bg-blue/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue"
+                      >
+                        <Pencil size={10} />
+                        Edit
+                      </button>
+                    </p>
+                  )}
+                  <label className="mt-1 flex items-center gap-1.5 text-xs text-inkSoft">
+                    Vendor
+                    <select
+                      aria-label={`Vendor for ${user.name}`}
+                      value={user.vendorId || ''}
+                      disabled={savingVendorUserId === user.id}
+                      onChange={(e) => handleSetVendor(user.id, e.target.value)}
+                      className="rounded-md border border-border bg-white px-2 py-0.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:opacity-50"
+                    >
+                      <option value="">No vendor</option>
+                      {vendors.map((vendor: any) => (
+                        <option key={vendor.code} value={vendor.code}>
+                          {vendor.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
                 <span className="flex flex-wrap items-center gap-2">
                   <button

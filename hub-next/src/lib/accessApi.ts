@@ -11,23 +11,33 @@
 // Microsoft Entra, since that's derived from the same base URL. Falls back to
 // NEXT_PUBLIC_AUTH_API_URL so this doesn't break if the new env var isn't set yet.
 import type { AccessChangeEntry, AccessLevel, AppRole, MyAccess, UserAccessEntry, UserAppGrant } from '../types';
+import { authFetch } from './authFetch';
 
 const ACCESS_API_URL =
   process.env.NEXT_PUBLIC_ACCESS_API_URL || process.env.NEXT_PUBLIC_AUTH_API_URL || 'http://localhost:4000/api';
 
 type ApiResult = { ok: boolean; error?: string };
 
+/** Fired on window after any successful access change made from this tab; AuthContext re-reads the
+ * signed-in person's own grants on it, so an admin who grants themselves an app sees it unlock at once. */
+export const ACCESS_CHANGED_EVENT = 'emami-apps:access-changed';
+const announceAccessChange = () => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(ACCESS_CHANGED_EVENT));
+};
+
+/** Only the mutating calls use this, so a success here always means someone's access changed. */
 async function parseResult(res: Response): Promise<ApiResult> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data?.success) {
     return { ok: false, error: data?.error || 'Something went wrong. Please try again.' };
   }
+  announceAccessChange();
   return { ok: true };
 }
 
 export async function listAuthorizedUsers(): Promise<{ ok: boolean; users?: UserAccessEntry[]; error?: string }> {
   try {
-    const res = await fetch(`${ACCESS_API_URL}/access/users`);
+    const res = await authFetch(`${ACCESS_API_URL}/access/users`);
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data?.success) return { ok: false, error: data?.error || 'Could not load authorized users.' };
     return { ok: true, users: data.users };
@@ -47,19 +57,21 @@ export async function listAuthorizedUsers(): Promise<{ ok: boolean; users?: User
  * `actingEmail` is who's doing the adding, recorded on the change-history audit trail. */
 export async function addAuthorizedUser(
   email: string,
+  names: { firstName: string; lastName: string },
   actingEmail?: string,
   mobile?: string
 ): Promise<ApiResult & { apps?: UserAppGrant[] }> {
   try {
-    const res = await fetch(`${ACCESS_API_URL}/access/users`, {
+    const res = await authFetch(`${ACCESS_API_URL}/access/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, actingEmail, mobile: mobile || undefined }),
+      body: JSON.stringify({ email, firstName: names.firstName, lastName: names.lastName, actingEmail, mobile: mobile || undefined }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data?.success) {
       return { ok: false, error: data?.error || 'Something went wrong. Please try again.' };
     }
+    announceAccessChange();
     return { ok: true, apps: data.apps };
   } catch {
     return { ok: false, error: 'Could not reach the server. Please try again.' };
@@ -69,7 +81,7 @@ export async function addAuthorizedUser(
 export async function removeAuthorizedUser(email: string, actingEmail?: string): Promise<ApiResult> {
   try {
     const qs = actingEmail ? `?actingEmail=${encodeURIComponent(actingEmail)}` : '';
-    const res = await fetch(`${ACCESS_API_URL}/access/users/${encodeURIComponent(email)}${qs}`, { method: 'DELETE' });
+    const res = await authFetch(`${ACCESS_API_URL}/access/users/${encodeURIComponent(email)}${qs}`, { method: 'DELETE' });
     return await parseResult(res);
   } catch {
     return { ok: false, error: 'Could not reach the server. Please try again.' };
@@ -77,9 +89,23 @@ export async function removeAuthorizedUser(email: string, actingEmail?: string):
 }
 
 /** Flips a user active/inactive — inactive users keep their app grants but are blocked at login. */
+/** Admin Center — change someone's first and last name (both required). */
+export async function setUserName(email: string, firstName: string, lastName: string): Promise<ApiResult> {
+  try {
+    const res = await authFetch(`${ACCESS_API_URL}/access/users/${encodeURIComponent(email)}/name`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ firstName, lastName }),
+    });
+    return await parseResult(res);
+  } catch {
+    return { ok: false, error: 'Could not reach the server. Please try again.' };
+  }
+}
+
 export async function setUserActive(email: string, isActive: boolean, actingEmail?: string): Promise<ApiResult> {
   try {
-    const res = await fetch(`${ACCESS_API_URL}/access/users/${encodeURIComponent(email)}/active`, {
+    const res = await authFetch(`${ACCESS_API_URL}/access/users/${encodeURIComponent(email)}/active`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ isActive, actingEmail }),
@@ -98,17 +124,19 @@ export async function setAppAccess(
   appId: string,
   role: AppRole | null,
   depot?: string | null,
-  actingEmail?: string
+  actingEmail?: string,
+  /** undefined = leave the saved screen limit as it is; null = no limit; a list = only those screens. */
+  tiles?: string[] | null
 ): Promise<ApiResult> {
   try {
     const url = `${ACCESS_API_URL}/access/users/${encodeURIComponent(email)}/apps/${encodeURIComponent(appId)}`;
     const res = role
-      ? await fetch(url, {
+      ? await authFetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ role, depot: depot ?? null, actingEmail }),
+          body: JSON.stringify({ role, depot: depot ?? null, actingEmail, ...(tiles === undefined ? {} : { tiles }) }),
         })
-      : await fetch(url + (actingEmail ? `?actingEmail=${encodeURIComponent(actingEmail)}` : ''), { method: 'DELETE' });
+      : await authFetch(url + (actingEmail ? `?actingEmail=${encodeURIComponent(actingEmail)}` : ''), { method: 'DELETE' });
     return await parseResult(res);
   } catch {
     return { ok: false, error: 'Could not reach the server. Please try again.' };
@@ -120,7 +148,7 @@ export async function setAppAccess(
 export async function getAccessHistory(email?: string): Promise<{ ok: boolean; changes?: AccessChangeEntry[]; error?: string }> {
   try {
     const qs = email ? `?email=${encodeURIComponent(email)}` : '';
-    const res = await fetch(`${ACCESS_API_URL}/access/history${qs}`);
+    const res = await authFetch(`${ACCESS_API_URL}/access/history${qs}`);
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data?.success) return { ok: false, error: data?.error || 'Could not load change history.' };
     return { ok: true, changes: data.changes };
@@ -133,7 +161,7 @@ export async function getAccessHistory(email?: string): Promise<{ ok: boolean; c
  * Access nav item/screen and to decide which app tiles render unlocked (see AuthContext.tsx). */
 export async function getMyAccess(email: string): Promise<MyAccess | null> {
   try {
-    const res = await fetch(`${ACCESS_API_URL}/access/me?email=${encodeURIComponent(email)}`);
+    const res = await authFetch(`${ACCESS_API_URL}/access/me?email=${encodeURIComponent(email)}`);
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data?.success) return null;
     return { accessLevel: data.accessLevel, apps: data.apps };
@@ -149,7 +177,7 @@ export async function getMyAccess(email: string): Promise<MyAccess | null> {
  * beyond disabling the controls the caller couldn't use anyway. */
 export async function setAccessLevel(email: string, accessLevel: AccessLevel, actingEmail: string): Promise<ApiResult> {
   try {
-    const res = await fetch(`${ACCESS_API_URL}/access/users/${encodeURIComponent(email)}/access-level`, {
+    const res = await authFetch(`${ACCESS_API_URL}/access/users/${encodeURIComponent(email)}/access-level`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accessLevel, actingEmail }),
@@ -157,5 +185,45 @@ export async function setAccessLevel(email: string, accessLevel: AccessLevel, ac
     return await parseResult(res);
   } catch {
     return { ok: false, error: 'Could not reach the server. Please try again.' };
+  }
+}
+
+/** CCB roles (Change Control Board & CR Tracker > Change Control Board), assigned here instead of inside the app.
+ * `available: null` when this server has no Change Control (the drawer then hides the section). */
+export const CCB_APP_ID = 'dev-tracker';
+export async function getCcbRoles(email: string): Promise<{ ok: boolean; roles: string[]; available: string[] | null; error?: string }> {
+  try {
+    const res = await authFetch(`${ACCESS_API_URL}/access/users/${encodeURIComponent(email)}/ccb-roles`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) return { ok: false, roles: [], available: null, error: data?.error };
+    return { ok: true, roles: data.roles || [], available: data.available || [] };
+  } catch {
+    return { ok: false, roles: [], available: null };
+  }
+}
+
+export async function setCcbRoles(email: string, roles: string[]): Promise<ApiResult> {
+  try {
+    const res = await authFetch(`${ACCESS_API_URL}/access/users/${encodeURIComponent(email)}/ccb-roles`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roles }),
+    });
+    return await parseResult(res);
+  } catch {
+    return { ok: false, error: 'Could not reach the server. Please try again.' };
+  }
+}
+
+export interface AppTile { id: string; label: string; group: string }
+
+/** Screens each app's grant can be limited to (backend/appTiles.js). Empty on any failure: the picker just stays hidden. */
+export async function getAppTiles(): Promise<Record<string, AppTile[]>> {
+  try {
+    const res = await authFetch(`${ACCESS_API_URL}/access/app-tiles`);
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data?.success ? data.apps || {} : {};
+  } catch {
+    return {};
   }
 }

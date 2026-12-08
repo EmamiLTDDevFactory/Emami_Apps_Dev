@@ -76,6 +76,90 @@ async function runMigrations() {
     } catch (err) {
         console.error("[postgres] Notifications migration failed:", err.message);
     }
+
+    // Desktop audits now follow the Onsite flow (CQA fills checklist -> CAPA -> Depot).
+    // Additive, nullable, no default: rows that already exist stay NULL and keep the old
+    // Desktop self-assessment flow until they close; only newly created audits get TRUE.
+    try {
+        await pool.query(`
+            ALTER TABLE audit_capa.audits ADD COLUMN IF NOT EXISTS unified_flow boolean;
+        `);
+        console.log("[postgres] audit_capa.audits schema up to date (unified_flow).");
+    } catch (err) {
+        console.error("[postgres] Audits unified_flow migration failed:", err.message);
+    }
+
+    // Multiple evidence files per CAPA. Additive and nullable: existing CAPAs stay
+    // NULL and their single evidence_* file is shown as the first list item.
+    try {
+        await pool.query(`
+            ALTER TABLE audit_capa.capas ADD COLUMN IF NOT EXISTS evidence_files jsonb;
+        `);
+        console.log("[postgres] audit_capa.capas schema up to date (evidence_files).");
+    } catch (err) {
+        console.error("[postgres] CAPAs evidence_files migration failed:", err.message);
+    }
+
+    // Additional CAPAs per finding ("Add CAPA", CQA): description, flag, and soft
+    // cancellation. All additive + nullable; existing CAPAs are untouched.
+    try {
+        await pool.query(`
+            ALTER TABLE audit_capa.capas
+                ADD COLUMN IF NOT EXISTS capa_description text,
+                ADD COLUMN IF NOT EXISTS is_additional boolean,
+                ADD COLUMN IF NOT EXISTS cancelled_by character varying,
+                ADD COLUMN IF NOT EXISTS cancelled_at timestamptz;
+        `);
+        console.log("[postgres] audit_capa.capas schema up to date (additional CAPA columns).");
+    } catch (err) {
+        console.error("[postgres] CAPAs additional-CAPA migration failed:", err.message);
+    }
+
+    // Depot "Add CAPA": extra Root Cause / Corrective Action entries inside one
+    // CAPA, kept as a jsonb list (removed entries stay with removed: true).
+    // Additive + nullable; existing CAPAs stay NULL (= no extra entries).
+    try {
+        await pool.query(`
+            ALTER TABLE audit_capa.capas ADD COLUMN IF NOT EXISTS additional_actions jsonb;
+        `);
+        console.log("[postgres] audit_capa.capas schema up to date (additional_actions).");
+    } catch (err) {
+        console.error("[postgres] CAPAs additional_actions migration failed:", err.message);
+    }
+
+    // Auditor list for Create/Edit Audit: CQA users flagged is_auditor, with
+    // employee code and location; depot users also carry their SAP ID. Additive +
+    // nullable; existing users stay NULL (= not offered as auditor) and keep their
+    // login unchanged.
+    try {
+        await pool.query(`
+            ALTER TABLE audit_capa.users
+                ADD COLUMN IF NOT EXISTS is_auditor boolean,
+                ADD COLUMN IF NOT EXISTS employee_code character varying,
+                ADD COLUMN IF NOT EXISTS location character varying,
+                ADD COLUMN IF NOT EXISTS sap_id character varying;
+        `);
+        console.log("[postgres] audit_capa.users schema up to date (auditor columns).");
+    } catch (err) {
+        console.error("[postgres] users auditor-columns migration failed:", err.message);
+    }
+
+    // Audit deactivation (CQA): soft on/off switch with an audit trail. Additive and
+    // nullable; NULL is_active means active, so every existing audit stays active.
+    try {
+        await pool.query(`
+            ALTER TABLE audit_capa.audits
+                ADD COLUMN IF NOT EXISTS is_active boolean,
+                ADD COLUMN IF NOT EXISTS deactivation_reason text,
+                ADD COLUMN IF NOT EXISTS deactivated_by character varying,
+                ADD COLUMN IF NOT EXISTS deactivated_at timestamptz,
+                ADD COLUMN IF NOT EXISTS reactivated_by character varying,
+                ADD COLUMN IF NOT EXISTS reactivated_at timestamptz;
+        `);
+        console.log("[postgres] audit_capa.audits schema up to date (activation columns).");
+    } catch (err) {
+        console.error("[postgres] Audits activation migration failed:", err.message);
+    }
 }
 
 module.exports = pool;

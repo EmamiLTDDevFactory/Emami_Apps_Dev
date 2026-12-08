@@ -1,3 +1,4 @@
+import { showMessage } from "../context/MessageContext";
 import {
     Box,
     Grid,
@@ -11,10 +12,9 @@ import {
     CardContent,
 } from "@mui/material";
 import emamiLogo from '../assets/emami-logo.jpg';
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import depots from "../data/depots";
-import auditors from "../data/users";
+import { getAuditors, getDepots } from "../api/userApi";
 import { generateAuditNumber } from "../utils/auditGenerator";
 
 import { LocalizationProvider } from "@mui/x-date-pickers";
@@ -34,10 +34,6 @@ import {
 } from "../utils/sapNotify";
 
 export default function CreateAudit() {
-    const currentUser = JSON.parse(
-        localStorage.getItem("currentUser")
-    );
-
     const [auditCategory, setAuditCategory] =
         useState("Depot");
 
@@ -49,6 +45,29 @@ export default function CreateAudit() {
 
     const [auditor, setAuditor] =
         useState("");
+
+    // Active CQA auditors and depots (with an active Depot user) from the backend.
+    const [auditors, setAuditors] =
+        useState([]);
+
+    const [depots, setDepots] =
+        useState([]);
+
+    useEffect(() => {
+        getAuditors()
+            .then(setAuditors)
+            .catch((error) => {
+                console.error("Unable to load auditors:", error);
+                showMessage("Unable to load the auditor list.", "error");
+            });
+
+        getDepots()
+            .then(setDepots)
+            .catch((error) => {
+                console.error("Unable to load depots:", error);
+                showMessage("Unable to load the depot list.", "error");
+            });
+    }, []);
 
     const [auditDate, setAuditDate] =
         useState(dayjs());
@@ -139,11 +158,6 @@ export default function CreateAudit() {
             return;
         }
 
-        const selectedDepot =
-            depots.find(
-                (d) => d.name === depot
-            );
-
         // const generatedNo =
         //     generateAuditNumber(
         //         auditType,
@@ -212,7 +226,7 @@ export default function CreateAudit() {
                         : "Onsite Audit Scheduled",
                 message:
                     auditType === "Desktop"
-                        ? `You have been nominated for self assessment audit for ${depot}`
+                        ? `Desktop audit has been scheduled for ${depot}`
                         : `Onsite audit has been scheduled for ${depot}`,
                 link: `/annexure1/${createdAudit.id}`,
             });
@@ -223,15 +237,19 @@ export default function CreateAudit() {
                     auditType === "Desktop"
                         ? SAP_FLAG.DESKTOP_AUDIT_ASSIGNED
                         : SAP_FLAG.ONSITE_AUDIT_SCHEDULED,
-                depot: selectedDepot?.code || depot,
+                // Full depot name as chosen in the dropdown, e.g. "Ambala Depot".
+                depot,
+                auditDate: auditDate.toDate(),
                 dueDate: dueDate.toDate(),
-                email: currentUser?.email ?? "",
+                // SAP mails the auditor chosen in the Auditor dropdown (matched by name).
+                email:
+                    auditors.find((a) => a.name === auditor)?.email ?? "",
             });
 
-            alert("Audit created successfully.");
+            showMessage("Audit created successfully.", "success");
         } catch (error) {
             console.error(error);
-            alert("Unable to create audit. Please make sure the backend is running.");
+            showMessage("Unable to create audit. Please make sure the backend is running.", "error");
         }
     };
 
@@ -416,7 +434,7 @@ export default function CreateAudit() {
                                 >
                                     {depots.map((d) => (
                                         <MenuItem
-                                            key={d.code}
+                                            key={d.name}
                                             value={d.name}
                                         >
                                             {d.name}
