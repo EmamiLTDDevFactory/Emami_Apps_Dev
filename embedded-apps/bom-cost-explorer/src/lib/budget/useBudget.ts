@@ -20,8 +20,8 @@ export const pendingDetKey = (appUser: string, gjahr: string, version: string) =
 export function useEntry<T>(key: string | null): WacEntry<T> | undefined {
   return useSyncExternalStore(subscribe, () => peek<T>(key), () => undefined);
 }
-export const startRun = (q: BudgetQuery, ctx: string, appUser: string, force = false, onPlant?: (w: string, i: number, n: number) => void) =>
-  ensure<BudgetSummaryRow>(runKey(q, appUser) as string, ctx, 'BudgetSumSet', (signal) => fetchBudgetSummary(q, { signal, appUser, onPlant }), force);
+export const startRun = (q: BudgetQuery, ctx: string, appUser: string, force = false, onDone?: (done: number, n: number, w: string) => void) =>
+  ensure<BudgetSummaryRow>(runKey(q, appUser) as string, ctx, 'BudgetSumSet', (signal) => fetchBudgetSummary(q, { signal, appUser, onDone }), force);
 export const startSplit = (q: BudgetQuery, matnr: string, werks: string, ctx: string, appUser: string, force = false) =>
   ensure<BudgetSplitRow>(splitKey(q, matnr, werks, appUser), ctx, 'BudgetSplitSet', (signal) => fetchBudgetSplit(q, matnr, werks, { signal, appUser }), force);
 export const peekSplit = (q: BudgetQuery, matnr: string, werks: string, appUser = '') => peek<BudgetSplitRow>(splitKey(q, matnr, werks, appUser));
