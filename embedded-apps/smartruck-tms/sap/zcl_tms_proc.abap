@@ -149,7 +149,7 @@ CLASS zcl_tms_proc IMPLEMENTATION.
       ENDIF.
       SELECT posnr, matnr, arktx, lfimg, vrkme, vgbel, vgpos FROM lips WHERE vbeln = @lv_d AND lfimg > 0 ORDER BY posnr INTO TABLE @DATA(lt_l).
       LOOP AT lt_l INTO DATA(ls_l).
-        DATA(lv_po) = CONV ebeln( ls_l-vgbel ).
+        DATA(lv_po) = ls_l-vgbel.
         DATA(lv_pi) = CONV ebelp( ls_l-vgpos ).
         SELECT SINGLE werks, lgort FROM ekpo WHERE ebeln = @lv_po AND ebelp = @lv_pi INTO @DATA(ls_e).
         IF sy-subrc <> 0.
@@ -189,12 +189,13 @@ CLASS zcl_tms_proc IMPLEMENTATION.
       cs_out-message = `Give the delivery items with their quantities and storage location.`.
       RETURN.
     ENDIF.
-    DATA: lt_gi TYPE STANDARD TABLE OF bapi2017_gm_item_create WITH DEFAULT KEY,
-          lt_rt TYPE bapiret2_t.
+    DATA: lt_gi  TYPE STANDARD TABLE OF bapi2017_gm_item_create WITH DEFAULT KEY,
+          lt_ext TYPE STANDARD TABLE OF bapiparex WITH DEFAULT KEY,
+          lt_rt  TYPE bapiret2_t.
     LOOP AT ls_in-items INTO DATA(ls_it).
       DATA(lv_d) = vbeln_of( ls_it-delivery ).
       DATA(lv_p) = CONV posnr_vl( |{ ls_it-item ALPHA = IN }| ).
-      SELECT SINGLE vgbel, vgpos, matnr, vrkme, lfimg FROM lips WHERE vbeln = @lv_d AND posnr = @lv_p INTO @DATA(ls_l).
+      SELECT SINGLE vgbel, vgpos, matnr, vrkme, lfimg, charg FROM lips WHERE vbeln = @lv_d AND posnr = @lv_p INTO @DATA(ls_l).
       IF sy-subrc <> 0.
         cs_out-message = |Delivery { ls_it-delivery } item { ls_it-item } was not found.|.
         RETURN.
@@ -204,7 +205,7 @@ CLASS zcl_tms_proc IMPLEMENTATION.
         cs_out-message = |Goods issue of delivery { ls_it-delivery } is not posted yet.|.
         RETURN.
       ENDIF.
-      DATA(lv_po) = CONV ebeln( ls_l-vgbel ).
+      DATA(lv_po) = ls_l-vgbel.
       DATA(lv_pi) = CONV ebelp( ls_l-vgpos ).
       SELECT SINGLE werks, lgort FROM ekpo WHERE ebeln = @lv_po AND ebelp = @lv_pi INTO @DATA(ls_e).
       IF sy-subrc <> 0.
@@ -215,6 +216,10 @@ CLASS zcl_tms_proc IMPLEMENTATION.
         CONTINUE.
       ENDIF.
       DATA(lv_sl) = COND lgort_d( WHEN ls_it-stge_loc IS NOT INITIAL THEN CONV lgort_d( to_upper( condense( ls_it-stge_loc ) ) ) ELSE ls_e-lgort ).
+      IF lv_sl IS INITIAL.
+        cs_out-message = |Choose a storage location for delivery { ls_it-delivery } item { ls_it-item }.|.
+        RETURN.
+      ENDIF.
       SELECT SINGLE lgort FROM t001l WHERE werks = @ls_e-werks AND lgort = @lv_sl INTO @DATA(lv_chk).
       IF sy-subrc <> 0.
         cs_out-message = |Storage location { lv_sl } does not exist in plant { ls_e-werks }.|.
@@ -223,15 +228,24 @@ CLASS zcl_tms_proc IMPLEMENTATION.
       DATA(ls_gi) = VALUE bapi2017_gm_item_create( move_type = '101' mvt_ind = 'B' po_number = lv_po po_item = lv_pi plant = ls_e-werks stge_loc = lv_sl
                                                    material_long = ls_l-matnr entry_qnt = ls_it-qty_entry entry_uom = ls_l-vrkme
                                                    deliv_numb = lv_d deliv_item = lv_p ).
-      " quantity in delivery note (MSEG-LSMNG): set through the field the BAPI structure has for it on this release, if any
-      ASSIGN COMPONENT 'DELIV_QTY' OF STRUCTURE ls_gi TO FIELD-SYMBOL(<lv_note>).
-      IF sy-subrc <> 0.
-        ASSIGN COMPONENT 'LSMNG' OF STRUCTURE ls_gi TO <lv_note>.
-      ENDIF.
-      IF <lv_note> IS ASSIGNED.
-        <lv_note> = ls_it-qty_note.
+      " batch of the delivery item, with its production and expiry date (shelf-life materials need the date of production in MIGO)
+      IF ls_l-charg IS NOT INITIAL.
+        ls_gi-batch = ls_l-charg.
+        SELECT SINGLE hsdat, vfdat FROM mch1 WHERE matnr = @ls_l-matnr AND charg = @ls_l-charg INTO @DATA(ls_b).
+        IF sy-subrc = 0.
+          IF ls_b-hsdat IS NOT INITIAL AND ls_b-hsdat <> '00000000'.
+            ls_gi-prod_date = ls_b-hsdat.
+          ENDIF.
+          IF ls_b-vfdat IS NOT INITIAL AND ls_b-vfdat <> '00000000'.
+            ls_gi-expirydate = ls_b-vfdat.
+          ENDIF.
+        ENDIF.
       ENDIF.
       APPEND ls_gi TO lt_gi.
+      " quantity in delivery note (MSEG-LSMNG): the BAPI has no field for it, BAdI implementation ZTMS_GM_LSMNG (class ZCL_IM_TMS_GM_LSMNG, BAdI MB_BAPI_GOODSMVT_CREATE)
+      " reads it from EXTENSIONIN: item number in this call, material, quantity, unit
+      APPEND VALUE bapiparex( structure = 'ZTMS_LSMNG'
+                              valuepart1 = |{ lines( lt_gi ) }\|{ ls_l-matnr ALPHA = OUT }\|{ ls_it-qty_note NUMBER = RAW }\|{ ls_l-vrkme }| ) TO lt_ext.
     ENDLOOP.
     IF lt_gi IS INITIAL.
       cs_out-message = `No item has a quantity to receive.`.
@@ -243,7 +257,7 @@ CLASS zcl_tms_proc IMPLEMENTATION.
     CALL FUNCTION 'BAPI_GOODSMVT_CREATE'
       EXPORTING goodsmvt_header = ls_head goodsmvt_code = VALUE bapi2017_gm_code( gm_code = '01' ) testrun = is_in-testrun
       IMPORTING materialdocument = lv_mat matdocumentyear = lv_yr
-      TABLES goodsmvt_item = lt_gi return = lt_rt.
+      TABLES goodsmvt_item = lt_gi extensionin = lt_ext return = lt_rt.
     DATA(lv_err) = errors_of( lt_rt ).
     IF lv_err IS NOT INITIAL.
       CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
