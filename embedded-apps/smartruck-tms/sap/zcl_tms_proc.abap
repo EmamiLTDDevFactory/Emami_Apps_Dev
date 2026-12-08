@@ -189,8 +189,9 @@ CLASS zcl_tms_proc IMPLEMENTATION.
       cs_out-message = `Give the delivery items with their quantities and storage location.`.
       RETURN.
     ENDIF.
-    DATA: lt_gi TYPE STANDARD TABLE OF bapi2017_gm_item_create WITH DEFAULT KEY,
-          lt_rt TYPE bapiret2_t.
+    DATA: lt_gi  TYPE STANDARD TABLE OF bapi2017_gm_item_create WITH DEFAULT KEY,
+          lt_ext TYPE STANDARD TABLE OF bapiparex WITH DEFAULT KEY,
+          lt_rt  TYPE bapiret2_t.
     LOOP AT ls_in-items INTO DATA(ls_it).
       DATA(lv_d) = vbeln_of( ls_it-delivery ).
       DATA(lv_p) = CONV posnr_vl( |{ ls_it-item ALPHA = IN }| ).
@@ -240,15 +241,11 @@ CLASS zcl_tms_proc IMPLEMENTATION.
           ENDIF.
         ENDIF.
       ENDIF.
-      " quantity in delivery note (MSEG-LSMNG): set through the field the BAPI structure has for it on this release, if any
-      ASSIGN COMPONENT 'DELIV_QTY' OF STRUCTURE ls_gi TO FIELD-SYMBOL(<lv_note>).
-      IF sy-subrc <> 0.
-        ASSIGN COMPONENT 'LSMNG' OF STRUCTURE ls_gi TO <lv_note>.
-      ENDIF.
-      IF <lv_note> IS ASSIGNED.
-        <lv_note> = ls_it-qty_note.
-      ENDIF.
       APPEND ls_gi TO lt_gi.
+      " quantity in delivery note (MSEG-LSMNG): the BAPI has no field for it, BAdI implementation ZTMS_GM_LSMNG (class ZCL_IM_TMS_GM_LSMNG, BAdI MB_BAPI_GOODSMVT_CREATE)
+      " reads it from EXTENSIONIN: item number in this call, material, quantity, unit
+      APPEND VALUE bapiparex( structure = 'ZTMS_LSMNG'
+                              valuepart1 = |{ lines( lt_gi ) }\|{ ls_l-matnr ALPHA = OUT }\|{ ls_it-qty_note NUMBER = RAW }\|{ ls_l-vrkme }| ) TO lt_ext.
     ENDLOOP.
     IF lt_gi IS INITIAL.
       cs_out-message = `No item has a quantity to receive.`.
@@ -260,7 +257,7 @@ CLASS zcl_tms_proc IMPLEMENTATION.
     CALL FUNCTION 'BAPI_GOODSMVT_CREATE'
       EXPORTING goodsmvt_header = ls_head goodsmvt_code = VALUE bapi2017_gm_code( gm_code = '01' ) testrun = is_in-testrun
       IMPORTING materialdocument = lv_mat matdocumentyear = lv_yr
-      TABLES goodsmvt_item = lt_gi return = lt_rt.
+      TABLES goodsmvt_item = lt_gi extensionin = lt_ext return = lt_rt.
     DATA(lv_err) = errors_of( lt_rt ).
     IF lv_err IS NOT INITIAL.
       CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
