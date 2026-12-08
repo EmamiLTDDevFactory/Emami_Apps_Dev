@@ -5,12 +5,13 @@
  * the person writes (To, Cc, subject, body) and sends with one click - nothing is mailed without that click.
  * Figures: lib/freight/mis.ts. Material groups: MatGrpSet. Mail: hub backend /me/freight-mis/send.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { FileSpreadsheet, Mail, Send } from 'lucide-react';
+import type Decimal from 'decimal.js';
 import { Button, Card, Field, Modal, Stat, cx, inputCls } from '../ui';
 import type { FreightRow } from '@/lib/sap/fields';
 import type { Component, DateRange } from '@/lib/freight/analysis';
-import { MIS_CATEGORIES, buildMis, categoryOf, fyStart, lakhs, misMonths, monthLabel, type MatGroup, type MisCategory } from '@/lib/freight/mis';
+import { MIS_CATEGORIES, buildMis, buildYearly, categoryOf, fyStart, lakhs, misMonths, monthLabel, type MatGroup, type MisCategory } from '@/lib/freight/mis';
 import { DEFAULT_DIESEL, dieselAverage, dieselRowsOf, downloadBuffer, fetchDieselMonthly, fetchMatGroups, misTables, misWorkbook, parseEmails, sendMisMail, toBase64, type DieselMonthly, type DieselRow, type Table } from '@/lib/freight/misReport';
 
 const th = 'sticky top-0 whitespace-nowrap bg-sunken px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted';
@@ -45,9 +46,25 @@ function MisTable({ t, bars }: { t: Table; bars?: boolean }) {
   );
 }
 
-export default function FreightMis({ rows, components, plant, loaded }: { rows: FreightRow[]; components: Component[]; plant: string; loaded: DateRange }) {
-  const months = useMemo(() => misMonths(rows), [rows]);
+export default function FreightMis({ rows: allRows, components, plant: screenPlant, loaded }: { rows: FreightRow[]; components: Component[]; plant: string; loaded: DateRange }) {
+  // Selection: vendor (the vendor of the freight invoice of the PO line), plant and material code narrow every figure of the MIS
+  const [vendor, setVendor] = useState(''), [selPlant, setSelPlant] = useState(''), [matCode, setMatCode] = useState('');
+  const plant = selPlant || screenPlant;
+  const vendors = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of allRows) { const v = String(r.Lifnr ?? '').trim().replace(/^0+(?=\d)/, ''); if (v && String(r.Vgabe ?? '').trim() !== '1' && !m.has(v)) m.set(v, String(r.Name1 ?? '').trim()); }
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
+  }, [allRows]);
+  const plantsList = useMemo(() => [...new Set(components.map((c) => c.plant))].sort(), [components]);
+  const rows = useMemo(() => {
+    const code = matCode.trim().toUpperCase().replace(/^0+(?=\d)/, '');
+    const lineOf = (r: FreightRow) => [r.Plant, String(r.Material ?? '').trim(), r.Purchasedocument, r.Purchaseline, r.Conditiontype].map((x) => String(x ?? '').trim()).join('|');
+    const ofVendor = vendor ? new Set(allRows.filter((r) => String(r.Lifnr ?? '').trim().replace(/^0+(?=\d)/, '') === vendor && String(r.Vgabe ?? '').trim() !== '1').map(lineOf)) : null;
+    return allRows.filter((r) => (!code || String(r.Material ?? '').trim().replace(/^0+(?=\d)/, '').toUpperCase().includes(code)) && (!ofVendor || ofVendor.has(lineOf(r))));
+  }, [allRows, vendor, matCode]);
+  const months = useMemo(() => misMonths(allRows), [allRows]);
   const [month, setMonth] = useState('');
+  const [yearBasis, setYearBasis] = useState<'fy' | 'ytd'>('ytd');
   useEffect(() => { if (!month || !months.includes(month)) setMonth(months[0] ?? ''); }, [months, month]);
 
   // material groups of the materials with freight (MatGrpSet)
@@ -91,6 +108,7 @@ export default function FreightMis({ rows, components, plant, loaded }: { rows: 
 
   const mis = useMemo(() => (month ? buildMis({ rows, components, groups, month, overrides, plant }) : null), [rows, components, groups, month, overrides, plant]);
   const tables = useMemo(() => (mis ? misTables(mis, diesel, dieselNote) : []), [mis, diesel, dieselNote]);
+  const yearly = useMemo(() => (month ? buildYearly({ rows, components, groups, month, overrides, plant, basis: yearBasis, loaded }) : null), [rows, components, groups, month, overrides, plant, yearBasis, loaded]);
   const ytdPartial = mis ? loaded.from > mis.ytdFrom : false;
   const usedGroups = useMemo(() => {
     const m = new Map<string, string>();
@@ -115,8 +133,30 @@ export default function FreightMis({ rows, components, plant, loaded }: { rows: 
   if (!mis) return null;
   const mon = monthLabel(mis.month);
 
+  const filtered = !!(vendor || selPlant || matCode.trim());
+  const yoy = (a: Decimal, b: Decimal) => (b.isZero() ? '' : `${a.minus(b).div(b.abs()).times(100).toFixed(1)}%`);
+
   return (
     <div className="space-y-3">
+      <Card title={<span className="text-sm">Selection</span>}>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Vendor">{(id) => (
+            <select id={id} className={cx(inputCls, 'w-64')} value={vendor} onChange={(e) => setVendor(e.target.value)}>
+              <option value="">All vendors ({vendors.length})</option>
+              {vendors.map(([v, n]) => <option key={v} value={v}>{v} {n}</option>)}
+            </select>
+          )}</Field>
+          <Field label="Plant">{(id) => (
+            <select id={id} className={cx(inputCls, 'w-36')} value={selPlant} onChange={(e) => setSelPlant(e.target.value)}>
+              <option value="">{screenPlant ? `Screen plant (${screenPlant})` : `All plants (${plantsList.length})`}</option>
+              {plantsList.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          )}</Field>
+          <Field label="Material code">{(id) => <input id={id} className={cx(inputCls, 'w-44')} placeholder="e.g. 151001693" value={matCode} onChange={(e) => setMatCode(e.target.value)} />}</Field>
+          {filtered && <Button size="sm" variant="ghost" onClick={() => { setVendor(''); setSelPlant(''); setMatCode(''); }}>Clear selection</Button>}
+        </div>
+        <p className="mt-2 text-xs text-muted">The MIS below (month, year to date, year wise comparison, mail and Excel) covers only what is selected here. Vendor = the vendor of the freight invoice of the PO line.</p>
+      </Card>
       <div className="flex flex-wrap items-end gap-2">
         <Field label="Month">{(id) => (
           <select id={id} className={cx(inputCls, 'w-36')} value={month} onChange={(e) => setMonth(e.target.value)}>
@@ -145,6 +185,35 @@ export default function FreightMis({ rows, components, plant, loaded }: { rows: 
         {tables.slice(0, 3).map((t) => <MisTable key={t.title} t={t} bars />)}
         {tables.slice(3).filter((t) => !t.title.startsWith('Diesel')).map((t) => <MisTable key={t.title} t={t} />)}
       </div>
+
+      {yearly && yearly.years.length > 0 && (
+        <Card title={<span className="text-sm">Year wise comparison (Rs lakhs) - {yearly.periodNote}</span>} actions={
+          <div className="flex gap-1 text-xs">
+            {(['ytd', 'fy'] as const).map((b) => <button key={b} type="button" className={cx('rounded-lg border px-2 py-1 font-semibold', yearBasis === b ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted')} onClick={() => setYearBasis(b)}>{b === 'ytd' ? `April to ${monthLabel(mis.month).split("'")[0]}` : 'Full year'}</button>)}
+          </div>} bodyClass="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs leading-tight">
+              <thead>
+                <tr><th className={th}>Mode / category</th>{yearly.years.map((y) => <th key={y.key} className={cx(th, 'text-right')} title={y.partial ? 'The loaded data does not cover all of this period' : undefined}>{y.label}{y.partial ? ' *' : ''}</th>)}{yearly.years.length > 1 && <th className={cx(th, 'text-right')}>Change vs previous year</th>}</tr>
+              </thead>
+              <tbody>
+                {([['By mode', yearly.byMode], ['By category', yearly.byCategory]] as const).map(([title, list]) => (
+                  <Fragment key={title}>
+                    <tr className="bg-sunken/60"><td colSpan={yearly.years.length + 2} className="px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-muted">{title}</td></tr>
+                    {list.map((r) => (
+                      <tr key={r.key} className="border-t border-line/60"><td className={td}>{r.label}</td>{r.values.map((v, i) => <td key={i} className={tdN}>{lakhs(v)}</td>)}
+                        {yearly.years.length > 1 && <td className={tdN}>{yoy(r.values[r.values.length - 1], r.values[r.values.length - 2]) || '—'}</td>}</tr>
+                    ))}
+                  </Fragment>
+                ))}
+                <tr className="border-t-2 border-line font-bold"><td className={td}>Total freight spend</td>{yearly.total.map((v, i) => <td key={i} className={tdN}>{lakhs(v)}</td>)}{yearly.years.length > 1 && <td className={tdN}>{yoy(yearly.total[yearly.total.length - 1], yearly.total[yearly.total.length - 2]) || '—'}</td>}</tr>
+                <tr className="border-t border-line"><td className={td}>Consignments (freight invoices)</td>{yearly.consignments.map((n, i) => <td key={i} className={tdN}>{n}</td>)}{yearly.years.length > 1 && <td className={tdN}>{yearly.consignments[yearly.consignments.length - 2] ? `${(((yearly.consignments[yearly.consignments.length - 1] - yearly.consignments[yearly.consignments.length - 2]) / yearly.consignments[yearly.consignments.length - 2]) * 100).toFixed(1)}%` : '—'}</td>}</tr>
+              </tbody>
+            </table>
+          </div>
+          {yearly.years.some((y) => y.partial) && <p className="px-3 py-2 text-xs text-muted">* The loaded data (PO dates {loaded.from} to {loaded.to}) does not cover this whole period, so the figure is partial. Run the analysis for earlier PO dates to complete the earlier years.</p>}
+        </Card>
+      )}
 
       <div className="grid gap-3 xl:grid-cols-2">
         <Card title={<span className="text-sm">Diesel rate trend ({mon}) - monthly average, Rs / litre</span>}>

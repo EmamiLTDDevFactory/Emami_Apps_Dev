@@ -200,7 +200,7 @@ function Screen() {
           )}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {state.running ? <Button type="button" variant="ghost" onClick={halt}><Square size={14} /> Stop ({fmtMs(elapsed || (state.main ? now - state.main.startedAt : 0))})</Button> : <Button type="button" variant="primary" onClick={run}><Play size={14} /> Run</Button>}
+          {state.running ? <Button type="button" variant="ghost" onClick={halt}><Square size={14} /> Stop ({fmtMs(elapsed || (state.main ? now - state.main.startedAt : 0))})</Button> : <Button type="button" variant="run" onClick={run}><Play size={14} /> Run</Button>}
           <Button type="button" onClick={refresh} disabled={!q || state.running} title="Fetch the same selection again from SAP (a result is kept until you refresh)"><RefreshCw size={14} /> Refresh</Button>
           {(stopped || failed.length > 0) && !state.running && <Button type="button" onClick={resume}>Continue the remaining steps</Button>}
           <span className="text-xs text-faint">Nothing loads until you press Run. There is no time limit; Stop ends a run.</span>

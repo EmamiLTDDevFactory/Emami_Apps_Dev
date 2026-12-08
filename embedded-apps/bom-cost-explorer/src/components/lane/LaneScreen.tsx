@@ -148,7 +148,7 @@ export default function LaneScreen() {
             <span className="text-xs text-faint">{bizSel.length ? `${bizSel.length} chosen` : 'none ticked = every business line'}</span>
           </div>
         </fieldset>
-        <Button onClick={execute} disabled={state.busy || fromM > toM || !lanesSel.length}><Play size={14} /> {state.busy ? `Reading from SAP… ${state.progress ?? ''}` : 'Execute'}</Button>
+        <Button variant="run" onClick={execute} disabled={state.busy || fromM > toM || !lanesSel.length}><Play size={14} /> {state.busy ? `Reading from SAP… ${state.progress ?? ''}` : 'Execute'}</Button>
         <span className="pb-2 text-xs text-faint">One small read per month, a few at a time (finished months are kept for 30 minutes); only the lanes ticked are read. The shipments are read when you open the breakup.</span>
       </Card>
       {state.error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-bad/40 bg-bad/5 px-3 py-2 text-sm text-bad"><AlertTriangle size={15} /> {state.error}</p>}
@@ -349,7 +349,7 @@ function Breakup({ fromP, setFromP, toP, setToP, lane, setLane, route, setRoute,
         <Field label="Receiving plant">{(id) => <input id={id} className={cx(inputCls, 'w-28')} value={toP} maxLength={4} placeholder="e.g. DP29" onChange={(e) => setToP(e.target.value.toUpperCase())} />}</Field>
         <Field label="Shipment date from">{(id) => <input id={id} type="date" className={cx(inputCls, 'w-40')} value={from} onChange={(e) => setFrom(e.target.value)} />}</Field>
         <Field label="to">{(id) => <input id={id} type="date" className={cx(inputCls, 'w-40')} value={to} onChange={(e) => setTo(e.target.value)} />}</Field>
-        <Button onClick={onRun} disabled={ship?.busy || !from || !to || from > to}><Play size={14} /> {ship?.busy ? 'Reading from SAP…' : 'Show shipments'}</Button>
+        <Button variant="run" onClick={onRun} disabled={ship?.busy || !from || !to || from > to}><Play size={14} /> {ship?.busy ? 'Reading from SAP…' : 'Show shipments'}</Button>
         <span className="pb-2 text-xs text-faint">Pick a lane or route to keep it quick; at most {MAX_SHIPMENT_ROWS.toLocaleString()} shipments are read, newest first.</span>
       </Card>
       {ship?.error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-bad/40 bg-bad/5 px-3 py-2 text-sm text-bad"><AlertTriangle size={15} /> {ship.error}</p>}

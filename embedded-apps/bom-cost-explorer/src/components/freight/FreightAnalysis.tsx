@@ -165,7 +165,7 @@ export default function FreightAnalysis() {
           onDefault={(n) => { const x = setDefaultVariant(store, store.defaultName === n ? '' : n); setStore(x); saveStore(x); }} />
         {touched && missing && <p role="alert" className="text-xs font-semibold text-bad">{missing}</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" onClick={start} disabled={runner.status === 'running'}><Play size={14} /> Execute</Button>
+          <Button type="button" variant="run" onClick={start} disabled={runner.status === 'running'}><Play size={14} /> Execute</Button>
           {runner.status === 'running' && <Button type="button" variant="ghost" onClick={runner.cancel}><Square size={14} /> Cancel ({fmtMs(runner.elapsed)})</Button>}
           <span className="text-xs text-faint">{runner.status === 'running' ? step : 'A plant, or materials, or both. Every PO freight line of the date range is read per plant.'}</span>
         </div>
@@ -473,7 +473,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
       </div>
       <AiNarrateSlot label="Explain the freight with AI" build={() => freightSpec({ totals, materials: allMat, plants: plantRows, rule: ruleText(rule), period: allDates ? `all dates (${hidden.earliest} to ${hidden.latest})` : `${ran.range.from} to ${ran.range.to}` })} />
       {view === 'docs' && enhanced ? (
-      <FreightDocs rows={scoped} components={data.components} plant={plant} loaded={ran.range} />
+      <FreightDocs rows={scoped} components={data.components} plant={plant} loaded={ran.range} onOpenLine={FREIGHT_ALL_ITEMS ? setOpenLine : undefined} />
       ) : view === 'mis' && enhanced ? (
       <FreightMis rows={scoped} components={data.components} plant={plant} loaded={ran.range} />
       ) : view === 'plant' ? (

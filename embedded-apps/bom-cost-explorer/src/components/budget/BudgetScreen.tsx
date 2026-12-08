@@ -135,7 +135,7 @@ export default function BudgetScreen({ email, role, onRun, onOpenApprovals }: { 
         {editing && <BudgetForm q={form} onChange={patch} errors={errors} plants={plantsState} canInitiate={canInit} />}
         {errors._ && <p className="mt-2 text-sm text-bad" role="alert">{errors._}</p>}
         <div className={cx('flex flex-wrap items-center gap-2', editing && 'mt-3')}>
-          <Button variant="primary" onClick={() => run(false)} disabled={running}><Play size={14} /> Run in SAP</Button>
+          <Button variant="run" onClick={() => run(false)} disabled={running}><Play size={14} /> Run in SAP</Button>
           {running && <Button variant="danger" onClick={() => stop(CTX)}><Square size={13} /> Stop</Button>}
           {running && <span className="flex items-center gap-2 text-sm text-muted"><Spinner /> {progress || 'Waiting for SAP…'}</span>}
           {!running && entry?.status === 'done' && <span className="text-xs text-muted">{rows.length} lines · {fmtMs(entry.ms)} in SAP</span>}

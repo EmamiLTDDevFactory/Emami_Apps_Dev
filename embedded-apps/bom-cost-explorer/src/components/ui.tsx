@@ -9,6 +9,8 @@ const BTN: Record<string, string> = {
   primary: 'bg-accent text-accent-ink border-transparent hover:bg-accent-deep',
   cta: 'bg-accent text-accent-ink border-transparent hover:bg-accent-deep',
   secondary: 'bg-panel text-ink border-line hover:border-accent hover:text-accent',
+  // the Execute / Run button of a screen: primary, with a ring and shadow so it is the first thing the eye finds
+  run: 'bg-accent text-accent-ink border-accent shadow-md ring-2 ring-accent/30 hover:brightness-110',
   ghost: 'bg-transparent text-ink border-transparent hover:bg-sunken',
   danger: 'bg-panel text-bad border-bad/60 hover:bg-bad/10',
 };

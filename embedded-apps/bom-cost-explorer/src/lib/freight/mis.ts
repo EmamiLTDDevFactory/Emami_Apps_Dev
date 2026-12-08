@@ -208,3 +208,59 @@ export const lakhs = (v: Decimal) => v.div(100000).toFixed(2);
 /** share of a total, as "43.8%" ('' when the total is 0) */
 export const share = (v: Decimal, t: Decimal) => (t.isZero() ? '' : `${v.div(t).times(100).toFixed(1)}%`);
 export const shareN = (v: number, t: number) => (t ? `${((v / t) * 100).toFixed(1)}%` : '');
+
+/* ---------- year wise comparison ---------- */
+
+export interface YearCol { key: string; label: string; /** the loaded data does not cover all of the period */ partial: boolean }
+export interface YearRow { key: string; label: string; values: Decimal[] }
+export interface Yearly { basis: 'fy' | 'ytd'; years: YearCol[]; byMode: YearRow[]; byCategory: YearRow[]; total: Decimal[]; consignments: number[]; periodNote: string }
+
+/** Financial year (April to March) of a day YYYY-MM-DD: its first calendar year. */
+const fyOf = (d: string) => { const y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7)); return m >= 4 ? y : y - 1; };
+const fyIndex = (d: string) => (Number(d.slice(5, 7)) + 8) % 12; // April = 0 ... March = 11
+
+/**
+ * Actual freight spend by financial year, side by side: by mode, by category, total and number of freight invoices.
+ * basis 'fy' = the whole year; 'ytd' = April up to the month chosen (the same part of every year, so a running year compares fairly).
+ * `loaded` is the PO date range of the data: a year it does not fully cover is marked partial.
+ */
+export function buildYearly(inp: Omit<MisInput, 'month'> & { month: string; basis: 'fy' | 'ytd'; loaded: { from: string; to: string } }): Yearly {
+  const comp = new Set(inp.components.filter((c) => !inp.plant || c.plant === inp.plant).map((c) => `${c.plant}|${c.material}`));
+  const upTo = fyIndex(`${inp.month}-01`);
+  type P = { line: string; material: string; amount: Decimal; fy: number; mode: string; doc: string; vgabe: string };
+  const list: P[] = [];
+  for (const r of inp.rows) {
+    if (tx(r.UsedSrc).toUpperCase() === 'EXCLUDED' || !comp.has(`${tx(r.Plant)}|${tx(r.Material)}`)) continue;
+    const f = postingFigures(r);
+    const d = day(r.Cpudt) || day(r.Podate);
+    if (f.side !== 'actual' || !d) continue;
+    if (inp.basis === 'ytd' && fyIndex(d) > upTo) continue;
+    list.push({ line: [tx(r.Plant), strip(r.Material), strip(r.Purchasedocument), strip(r.Purchaseline), tx(r.Conditiontype)].join('|'), material: strip(r.Material), amount: f.amount, fy: fyOf(d), mode: tx(r.Ztmode).toUpperCase(), doc: `${tx(r.Belnr)}|${tx(r.Gjahr)}`, vgabe: tx(r.Vgabe) });
+  }
+  const votes = new Map<string, Map<string, number>>();
+  for (const p of list) if (p.mode) { const v = votes.get(p.line) ?? new Map<string, number>(); v.set(p.mode, (v.get(p.mode) ?? 0) + 1); votes.set(p.line, v); }
+  const lineMode = new Map<string, string>();
+  for (const [l, v] of votes) lineMode.set(l, [...v.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]);
+  const years = [...new Set(list.map((p) => p.fy))].sort((a, b) => a - b);
+  const col = (y: number) => years.indexOf(y);
+  const zeros = () => years.map(() => ZERO);
+  const modes = new Map<string, Decimal[]>(), cats = new Map<string, Decimal[]>(), total = zeros(), docs = years.map(() => new Set<string>());
+  for (const p of list) {
+    const c = col(p.fy), m = p.mode || lineMode.get(p.line) || '', k = categoryOf(inp.groups.get(p.material)?.matkl ?? '', inp.overrides);
+    const a = modes.get(m) ?? zeros(); a[c] = a[c].plus(p.amount); modes.set(m, a);
+    const b = cats.get(k) ?? zeros(); b[c] = b[c].plus(p.amount); cats.set(k, b);
+    total[c] = total[c].plus(p.amount);
+    if (p.vgabe !== '3' && p.doc !== '|') docs[c].add(p.doc);
+  }
+  const monthName = monthLabel(inp.month).split("'")[0];
+  const cols: YearCol[] = years.map((y) => {
+    const from = `${y}-04-01`, end = inp.basis === 'ytd' ? monthEnd(`${y + (Number(inp.month.slice(5, 7)) >= 4 ? 0 : 1)}-${inp.month.slice(5, 7)}`) : `${y + 1}-03-31`;
+    return { key: String(y), label: `FY ${y}-${String(y + 1).slice(2)}`, partial: inp.loaded.from > from || inp.loaded.to < end };
+  });
+  const mk = (m: Map<string, Decimal[]>, order: readonly string[], label: (k: string) => string): YearRow[] =>
+    [...order.filter((k) => m.has(k)), ...[...m.keys()].filter((k) => !order.includes(k)).sort()].map((k) => ({ key: k, label: label(k), values: m.get(k)! }));
+  return {
+    basis: inp.basis, years: cols, byMode: mk(modes, MODE_ORDER, modeText), byCategory: mk(cats, MIS_CATEGORIES, (k) => k), total, consignments: docs.map((s) => s.size),
+    periodNote: inp.basis === 'ytd' ? `April to ${monthName} of each year` : 'April to March of each year',
+  };
+}

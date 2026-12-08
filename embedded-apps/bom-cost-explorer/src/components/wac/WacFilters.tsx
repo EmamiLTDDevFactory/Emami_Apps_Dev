@@ -80,7 +80,7 @@ export default function WacFilters({ form, onChange, plantsState, errors, open, 
             {running ? (
               <Button type="button" variant="ghost" onClick={onStop}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button>
             ) : (
-              <Button type="button" variant="primary" onClick={onRun}><Play size={14} /> Run</Button>
+              <Button type="button" variant="run" onClick={onRun}><Play size={14} /> Run</Button>
             )}
             <Button type="button" onClick={onRefresh} disabled={!canRefresh || running} title="Fetch the same selection again from SAP (a result is kept until you refresh)"><RefreshCw size={14} /> Refresh</Button>
             <span className="text-xs text-faint">Nothing loads until you press Run. There is no time limit; Stop ends a run.</span>
