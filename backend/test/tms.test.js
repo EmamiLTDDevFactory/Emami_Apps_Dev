@@ -964,3 +964,14 @@ test('trip: postings go in sequence (truck, OBD, shipment, load check, PGI, invo
     const s = ship(w, sin); s.obd = { number: '80001234' }; s.sapShipment = { number: '600013' }; s.loadPlan = { utilizationPct: 80 }; s.loading = { approval: 'NotNeeded', effectivePct: 80 };
     await rejects(run(w, w.u.depot, { type: 'createBilling', sin }, d), 409, /earlier step first: Goods issue/);
 });
+
+test('trip: every log line carries the e-mail of the user and goes to the SAP action log rows', async () => {
+    const w = outwardWorld(), d = depsOf(w);
+    const sin = await assigned(w, d);
+    await run(w, w.u.depot, { type: 'linkDeliveries', sin, deliveries: ['80001234'] }, d);
+    const e = ship(w, sin).log.find((x) => /Deliveries linked/.test(x.text));
+    assert.equal(e.email, w.u.depot.email.toLowerCase()); assert.equal(e.cmd, 'linkDeliveries');
+    const rows = require('../tmsMirror').rowsOf(w.db).filter((r) => r.table === 'ZTMS_ACTLOG' && r.row.ref_id === sin);
+    const r = rows.find((x) => /Deliveries linked/.test(x.row.action_text));
+    assert.equal(r.row.by_email, w.u.depot.email.toLowerCase()); assert.equal(r.row.cmd_type, 'linkDeliveries'); assert.equal(r.row.ref_type, 'SHIPMENT'); assert.ok(r.row.entry_id);
+});

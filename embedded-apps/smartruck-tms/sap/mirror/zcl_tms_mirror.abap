@@ -13,7 +13,7 @@ CLASS zcl_tms_mirror IMPLEMENTATION.
 
   METHOD allowed.
     rv_ok = xsdbool( to_upper( iv_tab ) = 'ZTMS_INDENT' OR to_upper( iv_tab ) = 'ZTMS_INDENT_IT' OR to_upper( iv_tab ) = 'ZTMS_INDENT_UN' OR to_upper( iv_tab ) = 'ZTMS_ORDER'
-                  OR to_upper( iv_tab ) = 'ZTMS_SHIPMENT' OR to_upper( iv_tab ) = 'ZTMS_FRT_INV' OR to_upper( iv_tab ) = 'ZTMS_TXN' ).
+                  OR to_upper( iv_tab ) = 'ZTMS_SHIPMENT' OR to_upper( iv_tab ) = 'ZTMS_FRT_INV' OR to_upper( iv_tab ) = 'ZTMS_TXN' OR to_upper( iv_tab ) = 'ZTMS_ACTLOG' ).
   ENDMETHOD.
 
   METHOD write.
