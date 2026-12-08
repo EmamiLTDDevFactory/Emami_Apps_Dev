@@ -36,6 +36,19 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
            BEGIN OF ty_load_in,
              deliveries TYPE tt_str,
            END OF ty_load_in,
+           BEGIN OF ty_mitem,
+             delivery TYPE string,
+             item     TYPE string,
+             qty_entry TYPE p LENGTH 13 DECIMALS 3,
+             qty_note  TYPE p LENGTH 13 DECIMALS 3,
+             stge_loc  TYPE string,
+           END OF ty_mitem,
+           tt_mitem TYPE STANDARD TABLE OF ty_mitem WITH DEFAULT KEY,
+           BEGIN OF ty_migo_in,
+             po         TYPE string,
+             deliveries TYPE tt_str,
+             items      TYPE tt_mitem,
+           END OF ty_migo_in,
            BEGIN OF ty_stat_in,
              po       TYPE string,
              delivery TYPE string,
@@ -48,6 +61,8 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS pgi IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS openobd IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS loadlist IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS migoprep IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS migo IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS js IMPORTING iv TYPE csequence RETURNING VALUE(rv) TYPE string.
     CLASS-METHODS ebeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE ebeln.
     CLASS-METHODS vbeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE vbeln.
@@ -91,14 +106,165 @@ CLASS zcl_tms_proc IMPLEMENTATION.
             openobd( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN 'LOADLIST'.
             loadlist( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'MIGOPREP'.
+            migoprep( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'MIGO'.
+            migo( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN OTHERS.
-            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD or LOADLIST.|.
+            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD, LOADLIST, MIGOPREP or MIGO.|.
         ENDCASE.
       CATCH cx_root INTO DATA(lx).
         CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
         CLEAR rs_out-ok.
         rs_out-message = |SAP stopped this step: { lx->get_text( ) }|.
     ENDTRY.
+  ENDMETHOD.
+
+  METHOD migoprep.
+    " What the goods receipt screen needs, per delivery item: the PGI quantity (default for both quantities) and the storage locations of the receiving plant.
+    " Params: { "deliveries": [ "81365219" ] }. The delivery must have its goods issue posted.
+    DATA ls_in TYPE ty_migo_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    IF ls_in-deliveries IS INITIAL.
+      cs_out-message = `Give the delivery (OBD) of the trip.`.
+      RETURN.
+    ENDIF.
+    DATA(lv_lines) = ``.
+    DATA(lv_plant) = CONV werks_d( space ).
+    LOOP AT ls_in-deliveries INTO DATA(lv_d0).
+      DATA(lv_d) = vbeln_of( lv_d0 ).
+      SELECT SINGLE wadat_ist FROM likp WHERE vbeln = @lv_d INTO @DATA(lv_wa).
+      IF sy-subrc <> 0.
+        cs_out-message = |Delivery { lv_d0 } was not found.|.
+        RETURN.
+      ENDIF.
+      IF lv_wa IS INITIAL OR lv_wa = '00000000'.
+        cs_out-message = |Goods issue of delivery { lv_d0 } is not posted yet.|.
+        RETURN.
+      ENDIF.
+      SELECT posnr, matnr, arktx, lfimg, vrkme, vgbel, vgpos FROM lips WHERE vbeln = @lv_d AND lfimg > 0 ORDER BY posnr INTO TABLE @DATA(lt_l).
+      LOOP AT lt_l INTO DATA(ls_l).
+        DATA(lv_po) = CONV ebeln( ls_l-vgbel ).
+        DATA(lv_pi) = CONV ebelp( ls_l-vgpos ).
+        SELECT SINGLE werks, lgort FROM ekpo WHERE ebeln = @lv_po AND ebelp = @lv_pi INTO @DATA(ls_e).
+        IF sy-subrc <> 0.
+          CONTINUE.
+        ENDIF.
+        lv_plant = ls_e-werks.
+        lv_lines = |{ lv_lines }{ COND string( WHEN lv_lines IS NOT INITIAL THEN ',' ) }\{"delivery":"{ js( |{ lv_d ALPHA = OUT }| ) }","item":"{ js( |{ ls_l-posnr ALPHA = OUT }| ) }","matnr":"{ js( |{ ls_l-matnr ALPHA = OUT }| ) }",|.
+        lv_lines = |{ lv_lines }"desc":"{ js( ls_l-arktx ) }","pgiQty":{ ls_l-lfimg },"uom":"{ js( ls_l-vrkme ) }","plant":"{ ls_e-werks }","stgeLoc":"{ ls_e-lgort }"\}|.
+      ENDLOOP.
+    ENDLOOP.
+    IF lv_lines IS INITIAL.
+      cs_out-message = `The delivery has no items that belong to a purchase order.`.
+      RETURN.
+    ENDIF.
+    SELECT lgort, lgobe FROM t001l WHERE werks = @lv_plant ORDER BY lgort INTO TABLE @DATA(lt_sl).
+    DATA(lv_sl) = ``.
+    LOOP AT lt_sl INTO DATA(ls_sl).
+      lv_sl = |{ lv_sl }{ COND string( WHEN lv_sl IS NOT INITIAL THEN ',' ) }\{"code":"{ ls_sl-lgort }","name":"{ js( ls_sl-lgobe ) }"\}|.
+    ENDLOOP.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"plant":"{ lv_plant }","lines":[{ lv_lines }],"storageLocations":[{ lv_sl }]\}|.
+    cs_out-message = `Goods receipt data read.`.
+  ENDMETHOD.
+
+  METHOD migo.
+    " Goods receipt (MIGO, movement 101) with reference to the outbound delivery (OBD) of the STO, after the invoice. The depot gives, per delivery item, the quantity in unit
+    " of entry and the quantity in delivery note (both default to the PGI quantity in the app) and the storage location. Standard BAPI_GOODSMVT_CREATE; TestRun = 'X' checks and rolls back.
+    " Params: { "po": "55000...", "deliveries": [ "81365219" ], "items": [ { "delivery": "81365219", "item": "10", "qty_entry": 48, "qty_note": 48, "stge_loc": "FG01" } ] }
+    DATA ls_in TYPE ty_migo_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    IF ls_in-items IS INITIAL.
+      cs_out-message = `Give the delivery items with their quantities and storage location.`.
+      RETURN.
+    ENDIF.
+    DATA: lt_gi TYPE STANDARD TABLE OF bapi2017_gm_item_create WITH DEFAULT KEY,
+          lt_rt TYPE bapiret2_t.
+    LOOP AT ls_in-items INTO DATA(ls_it).
+      DATA(lv_d) = vbeln_of( ls_it-delivery ).
+      DATA(lv_p) = CONV posnr_vl( |{ ls_it-item ALPHA = IN }| ).
+      SELECT SINGLE vgbel, vgpos, matnr, vrkme, lfimg FROM lips WHERE vbeln = @lv_d AND posnr = @lv_p INTO @DATA(ls_l).
+      IF sy-subrc <> 0.
+        cs_out-message = |Delivery { ls_it-delivery } item { ls_it-item } was not found.|.
+        RETURN.
+      ENDIF.
+      SELECT SINGLE wadat_ist FROM likp WHERE vbeln = @lv_d INTO @DATA(lv_wa).
+      IF lv_wa IS INITIAL OR lv_wa = '00000000'.
+        cs_out-message = |Goods issue of delivery { ls_it-delivery } is not posted yet.|.
+        RETURN.
+      ENDIF.
+      DATA(lv_po) = CONV ebeln( ls_l-vgbel ).
+      DATA(lv_pi) = CONV ebelp( ls_l-vgpos ).
+      SELECT SINGLE werks, lgort FROM ekpo WHERE ebeln = @lv_po AND ebelp = @lv_pi INTO @DATA(ls_e).
+      IF sy-subrc <> 0.
+        cs_out-message = |Delivery { ls_it-delivery } item { ls_it-item } is not linked to a purchase order item.|.
+        RETURN.
+      ENDIF.
+      IF ls_it-qty_entry <= 0.
+        CONTINUE.
+      ENDIF.
+      DATA(lv_sl) = COND lgort_d( WHEN ls_it-stge_loc IS NOT INITIAL THEN CONV lgort_d( to_upper( condense( ls_it-stge_loc ) ) ) ELSE ls_e-lgort ).
+      SELECT SINGLE lgort FROM t001l WHERE werks = @ls_e-werks AND lgort = @lv_sl INTO @DATA(lv_chk).
+      IF sy-subrc <> 0.
+        cs_out-message = |Storage location { lv_sl } does not exist in plant { ls_e-werks }.|.
+        RETURN.
+      ENDIF.
+      DATA(ls_gi) = VALUE bapi2017_gm_item_create( move_type = '101' mvt_ind = 'B' po_number = lv_po po_item = lv_pi plant = ls_e-werks stge_loc = lv_sl
+                                                   material_long = ls_l-matnr entry_qnt = ls_it-qty_entry entry_uom = ls_l-vrkme
+                                                   deliv_numb = lv_d deliv_item = lv_p ).
+      " quantity in delivery note (MSEG-LSMNG): set through the field the BAPI structure has for it on this release, if any
+      ASSIGN COMPONENT 'DELIV_QTY' OF STRUCTURE ls_gi TO FIELD-SYMBOL(<lv_note>).
+      IF sy-subrc <> 0.
+        ASSIGN COMPONENT 'LSMNG' OF STRUCTURE ls_gi TO <lv_note>.
+      ENDIF.
+      IF <lv_note> IS ASSIGNED.
+        <lv_note> = ls_it-qty_note.
+      ENDIF.
+      APPEND ls_gi TO lt_gi.
+    ENDLOOP.
+    IF lt_gi IS INITIAL.
+      cs_out-message = `No item has a quantity to receive.`.
+      RETURN.
+    ENDIF.
+    DATA(ls_head) = VALUE bapi2017_gm_head_01( pstng_date = sy-datum doc_date = sy-datum ref_doc_no = |{ lv_d ALPHA = OUT }| ).
+    DATA lv_mat TYPE bapi2017_gm_head_ret-mat_doc.
+    DATA lv_yr TYPE bapi2017_gm_head_ret-doc_year.
+    CALL FUNCTION 'BAPI_GOODSMVT_CREATE'
+      EXPORTING goodsmvt_header = ls_head goodsmvt_code = VALUE bapi2017_gm_code( gm_code = '01' ) testrun = is_in-testrun
+      IMPORTING materialdocument = lv_mat matdocumentyear = lv_yr
+      TABLES goodsmvt_item = lt_gi return = lt_rt.
+    DATA(lv_err) = errors_of( lt_rt ).
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: goods receipt for { lines( lt_gi ) } delivery item(s) can be posted. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    IF lv_mat IS INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = `SAP returned no material document for the goods receipt.`.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"materialDocument":"{ lv_mat }","year":"{ lv_yr }","items":{ lines( lt_gi ) }\}|.
+    cs_out-message = |Goods receipt { lv_mat }/{ lv_yr } posted.|.
   ENDMETHOD.
 
   METHOD js.

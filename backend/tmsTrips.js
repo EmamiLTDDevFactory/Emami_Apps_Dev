@@ -69,9 +69,13 @@ function build(k, outward) {
     const LIVE = ['Towards Pickup', 'At Pickup', 'In Transit', 'At Delivery'];
 
     const ROLE_PERMS = {
-        'Depot User': ['indent.create', 'indent.cancel', 'trip.manage'],
-        'Depot Head': ['indent.create', 'indent.cancel', 'trip.manage', 'loading.approve', 'charges.approve'],
-        'HO Logistics': ['indent.create', 'indent.cancel', 'indent.override', 'lane.manage', 'ship.update', 'report.view', 'trip.manage', 'loading.approve', 'charges.approve', 'invoice.review', 'settings.manage', 'plan.view', 'plan.release', 'detention.approve'],
+        'Depot User': ['indent.create', 'indent.cancel', 'trip.manage', 'tasks.view'],
+        'Depot Head': ['indent.create', 'indent.cancel', 'trip.manage', 'loading.approve', 'charges.approve', 'tasks.view'],
+        // role-wise flow: the sending depot dispatches, the receiving depot receives; both see only the plants on their user record
+        'Sender Depot': ['indent.create', 'indent.cancel', 'trip.manage', 'tasks.view'],
+        'Receiver Depot': ['trip.manage', 'tasks.view'],
+        'HO Invoice Approver': ['invoice.review', 'report.view', 'tasks.view'],
+        'HO Logistics': ['indent.create', 'indent.cancel', 'indent.override', 'lane.manage', 'ship.update', 'report.view', 'trip.manage', 'loading.approve', 'charges.approve', 'invoice.review', 'settings.manage', 'plan.view', 'plan.release', 'detention.approve', 'tasks.view'],
     };
     const VENDOR_CMDS = ['vendorAssign', 'vendorDepart', 'vendorCheckpoint', 'vendorUploadPod', 'vendorInvoice'];
 
@@ -119,6 +123,15 @@ function build(k, outward) {
 
     // ------------------------------------------------------------------------------------------------ handlers
     /** The PO behind a trip: indent.poRef -> saved plan PO (number, items), read through deps.plans. */
+    /** What a trip's freight should cost: the ECC shipment cost, else the per-KG lane rate on the delivered weight, else the agreed lane rate; plus the approved receiving charges. */
+    function expectedFor(s) {
+        const extras = s.receipt && s.receipt.chargesApproval === 'Approved' ? s.receipt.unloadingCharge + s.receipt.detentionCharge + (s.receipt.miscCharge || 0) : 0;
+        const wKg = (s.deliveries || []).reduce((a, d) => a + (d.weightKg || 0), 0);
+        const perKg = !s.eccCost && s.freightRate && s.freightRate.per === 'KG' && wKg > 0;
+        const basis = s.eccCost ? 'ECC shipment cost' : perKg ? `Lane rate ${s.freightRate.rate}/KG x ${wKg} kg` : 'Agreed lane rate';
+        const base = s.eccCost ? s.eccCost.net + (s.eccCost.tax || 0) : perKg ? Math.round(s.freightRate.rate * wKg * 100) / 100 : s.freight;
+        return { extras, basis, base, allowed: base + extras };
+    }
     async function poOf(db, s, deps) {
         const ind = (db.indents || []).find((i) => i.id === s.indentId);
         if (!ind || !ind.poRef) fail('This trip does not belong to an indent raised for a PO.', 409);
@@ -133,6 +146,7 @@ function build(k, outward) {
             const p = c.settings || {}, cur = db.settings, next = { ...cur };
             const n = (key, lo, hi) => { if (p[key] !== undefined) next[key] = num(p[key], key, { min: lo, max: hi }); };
             n('offerTimeoutH', 1, 72); n('capacityMinPct', 1, 100); n('invoiceTolerancePct', 0, 20); n('delayMarginH', 0, 48); n('unlinkedAlertH', 1, 72);
+            if (p.p2pMailbox !== undefined) { const m = str(p.p2pMailbox, 120); if (m && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m)) fail('Enter a valid P2P mailbox address.'); next.p2pMailbox = m; }
             if (p.invoiceMailbox !== undefined) { const m = str(p.invoiceMailbox, 120); if (m && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m)) fail('Enter a valid mailbox address.'); next.invoiceMailbox = m; }
             if (p.consentText !== undefined) { next.consentText = str(p.consentText, 600); next.consentVersion = `v${(parseInt(String(cur.consentVersion || 'v0').slice(1), 10) || 0) + 1}`; }
             db.settings = next;
@@ -404,6 +418,20 @@ function build(k, outward) {
             return { billing: made.map((m) => m.no).join(', '), message: msgs.join(' | ') };
         },
 
+        /** Prepare the dispatch notice to the transporter (after the goods issue). Only recorded on the trip: it is sent when mail is switched on, never by this command. */
+        intimateTransporter(db, c, u, now) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'inform the transporter');
+            if (!(s.pgi && s.pgi.complete) && !(s.sapStatus && s.sapStatus.delivery && s.sapStatus.delivery.goodsIssued)) fail('Post the goods issue first.', 409);
+            const car = (db.carriers || []).find((x) => x.id === s.carrierId) || {};
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            const invoices = (s.invoices || []).map((i) => i.no || i.invoiceNo).filter(Boolean);
+            s.transporterNotice = { to: car.email || '', carrier: car.name || '', subject: `Dispatch ${s.sin}: vehicle ${s.vehicleNo || ''} loaded`, sent: false, simulated: true, preparedAt: iso(now), by: u.name,
+                text: [`Vehicle ${s.vehicleNo || '-'} (trip ${s.sin}) is loaded and the goods issue is posted.`, dels.length ? `Delivery: ${dels.join(', ')}` : '', s.billing && s.billing.number ? `Billing: ${s.billing.number}` : '', invoices.length ? `Invoice(s): ${invoices.join(', ')}` : '', 'Please report the departure and keep the e-way bill with the vehicle.'].filter(Boolean).join('\n') };
+            log(s, now, u.name, `Dispatch notice to the transporter prepared${car.email ? ` for ${car.email}` : ' (no e-mail address on the carrier)'}; not sent`);
+            return { notice: s.transporterNotice };
+        },
+
         /** Open OBDs of this truck's dispatch plant (not on a shipment, goods not issued) that can still be put on it, including earlier ones. */
         async findOpenObd(db, c, u, now, deps) {
             ensure(db);
@@ -661,18 +689,71 @@ function build(k, outward) {
             const dispatched = (s.deliveries || []).reduce((a, d) => a + d.cartons, 0);
             if (!dispatched) fail('Link the deliveries first so received cartons can be compared.', 409);
             const rec = num(c.cartonsReceived, 'Cartons received', { max: 1e6 }), dmg = num(c.damagedQty ?? 0, 'Damaged cartons', { max: 1e6 });
-            const unl = num(c.unloadingCharge ?? 0, 'Unloading charge', { max: 1e7 }), det = num(c.detentionCharge ?? 0, 'Detention charge', { max: 1e7 });
+            const unl = num(c.unloadingCharge ?? 0, 'Unloading charge', { max: 1e7 }), det = num(c.detentionCharge ?? 0, 'Detention charge', { max: 1e7 }), misc = num(c.miscCharge ?? 0, 'Other charges', { max: 1e7 });
             const remarks = str(c.remarks, 500);
             if (rec + dmg > dispatched && remarks.length < 5) fail(`Received + damaged (${rec + dmg}) is more than dispatched (${dispatched}); a remark is required.`);
-            if ((unl > 0 || det > 0) && remarks.length < 5) fail('Unloading and detention charges need a remark.');
+            if ((unl > 0 || det > 0 || misc > 0) && remarks.length < 5) fail('Unloading, detention and other charges need a remark.');
             const arrived = c.arrivedAt ? cleanDate(c.arrivedAt, 'Arrival time', now, { future: false }) : now;
             if (s.departedAt && arrived < Date.parse(s.departedAt)) fail('Arrival cannot be before departure.');
-            s.receipt = { arrivedAt: iso(arrived), dispatched, cartonsReceived: rec, damagedQty: dmg, shortage: Math.max(0, dispatched - rec - dmg), unloadingCharge: unl, detentionCharge: det, remarks, chargesApproval: unl > 0 || det > 0 ? 'Pending' : 'NotNeeded', by: u.name, at: iso(now) };
+            s.receipt = { arrivedAt: iso(arrived), dispatched, cartonsReceived: rec, damagedQty: dmg, shortage: Math.max(0, dispatched - rec - dmg), unloadingCharge: unl, detentionCharge: det, miscCharge: misc, remarks, chargesApproval: unl > 0 || det > 0 || misc > 0 ? 'Pending' : 'NotNeeded', by: u.name, at: iso(now) };
             s.status = 'At Delivery'; s.progress = 1; s.arrivedAt = iso(arrived);
             log(s, now, u.name, `Receipt: ${rec} received, ${dmg} damaged of ${dispatched}${s.receipt.shortage ? ` (short ${s.receipt.shortage})` : ''}`);
-            if (s.receipt.chargesApproval === 'Pending') notify(db, now, 'info', `${s.sin}: unloading/detention charges await depot head approval`);
+            if (s.receipt.chargesApproval === 'Pending') notify(db, now, 'info', `${s.sin}: unloading / detention / other charges await depot head approval`);
             return { receipt: s.receipt };
         },
+        /** Read what the goods receipt form needs from SAP: per delivery item the PGI quantity (the default of both quantities) and the receiving plant's storage locations. */
+        async migoPrep(db, c, u, now, deps) {
+            ensure(db);
+            const s = shipOf(db, c.sin); staffOnly(u, 'trip.manage', 'read the goods receipt data'); sees(u, s);
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('This trip has no OBD to receive against.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'MIGOPREP', ref: `${s.sin}-GRP`.slice(0, 30), params: { deliveries: dels } }); } catch (e) { fail(e.message, 409); }
+            const res = r.result || {};
+            return { plant: String(res.plant || ''), lines: (res.lines || []).map((l) => ({ delivery: String(l.delivery), item: String(l.item), matnr: String(l.matnr), desc: String(l.desc || ''), pgiQty: Number(l.pgiQty) || 0, uom: String(l.uom || ''), plant: String(l.plant || ''), stgeLoc: String(l.stgeLoc || '') })),
+                storageLocations: (res.storageLocations || []).map((x) => ({ code: String(x.code), name: String(x.name || '') })) };
+        },
+
+        /** Goods receipt (MIGO) at the receiving depot, posted in SAP with reference to the trip's OBD, after the invoice. Per delivery item the depot gives the quantity in unit of entry, the quantity in delivery note (both default to the PGI quantity in the form) and the storage location. test = SAP checks and rolls back. */
+        async postGoodsReceipt(db, c, u, now, deps) {
+            ensure(db);
+            const s = shipOf(db, c.sin); staffOnly(u, 'trip.manage', 'post the goods receipt'); sees(u, s);
+            if (!(s.billing && s.billing.number)) fail('Create the invoice first: the goods receipt follows the invoice.', 409);
+            if (!s.receipt) fail('Record the receipt (damage and shortage check) first.', 409);
+            if (['Pending', 'Rejected'].includes(s.receipt.chargesApproval)) fail('The charges are not approved yet.', 409);
+            if (s.migo && !c.test) fail(`Goods receipt ${s.migo.materialDocument}/${s.migo.year} is already posted for this trip.`, 409);
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('This trip has no OBD to receive against.', 409);
+            if (!Array.isArray(c.items) || !c.items.length || c.items.length > 200) fail('Give the delivery items with their quantities and storage location.');
+            const items = c.items.map((x, i) => {
+                const delivery = str(x.delivery, 12).replace(/^0+(?=\d)/, ''), item = str(x.item, 6).replace(/^0+(?=\d)/, '');
+                if (!dels.some((d) => String(d).replace(/^0+(?=\d)/, '') === delivery)) fail(`Line ${i + 1}: delivery ${delivery || '-'} is not an OBD of this trip.`);
+                if (!/^\d{1,6}$/.test(item)) fail(`Line ${i + 1}: delivery item is not valid.`);
+                const stge = str(x.stgeLoc, 4).toUpperCase(); if (stge && !/^[A-Z0-9]{1,4}$/.test(stge)) fail(`Line ${i + 1}: storage location is not valid.`);
+                return { delivery, item, qty_entry: num(x.qtyEntry, `Line ${i + 1}: quantity in unit of entry`, { min: 0, max: 1e8 }), qty_note: num(x.qtyNote, `Line ${i + 1}: quantity in delivery note`, { min: 0, max: 1e8 }), stge_loc: stge };
+            });
+            if (!items.some((x) => x.qty_entry > 0)) fail('Give a quantity in unit of entry for at least one item.');
+            let r; try { r = await deps.sap.poStep({ step: 'MIGO', ref: `${s.sin}-GR`.slice(0, 30), params: { deliveries: dels, items }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            const res = r.result || {};
+            if (!res.materialDocument) fail('SAP did not return a material document for the goods receipt.', 502);
+            s.migo = { materialDocument: res.materialDocument, year: res.year || '', items: items.map((x) => ({ delivery: x.delivery, item: x.item, qtyEntry: x.qty_entry, qtyNote: x.qty_note, stgeLoc: x.stge_loc })), at: iso(now), by: u.name };
+            log(s, now, u.name, `Goods receipt ${s.migo.materialDocument}/${s.migo.year} posted against OBD ${dels.join(', ')}`);
+            notify(db, now, 'info', `Goods receipt posted for trip ${s.sin} (OBD ${dels.join(', ')})`);
+            return { migo: s.migo, message: r.message };
+        },
+
+        /** The depot closes the shipment costing once the charges are settled; SAP makes the cost and the SES itself. */
+        closeCosting(db, c, u, now) {
+            ensure(db);
+            const s = shipOf(db, c.sin); staffOnly(u, 'trip.manage', 'close the shipment costing'); sees(u, s);
+            if (!s.receipt) fail('Record the receipt first.', 409);
+            if (['Pending', 'Rejected'].includes(s.receipt.chargesApproval)) fail('The charges are not approved yet.', 409);
+            if (s.costClosed) fail('The shipment costing is already closed.', 409);
+            s.costClosed = { at: iso(now), by: u.name };
+            log(s, now, u.name, 'Shipment costing closed by the receiving depot');
+            return { costClosed: s.costClosed };
+        },
+
         approveCharges(db, c, u, now) {
             staffOnly(u, 'charges.approve', 'approve charges');
             const s = shipOf(db, c.sin); sees(u, s);
@@ -708,13 +789,7 @@ function build(k, outward) {
             if (db.invoices.some((i) => i.sin === s.sin && i.status !== 'Disapproved')) fail('An invoice already exists for this trip.', 409);
             if (db.invoices.some((i) => i.carrierId === s.carrierId && i.invoiceNo === no && i.status !== 'Disapproved')) fail(`Invoice ${no} was already submitted by this vendor.`, 409);
             try { checkFile(c.file); } catch (e) { fail(e.message); }
-            const extras = s.receipt && s.receipt.chargesApproval === 'Approved' ? s.receipt.unloadingCharge + s.receipt.detentionCharge : 0;
-            // per-KG lane rates (SAP ZB00) are priced on the delivered gross weight once deliveries are linked
-            const wKg = (s.deliveries || []).reduce((a, d) => a + (d.weightKg || 0), 0);
-            const perKg = !s.eccCost && s.freightRate && s.freightRate.per === 'KG' && wKg > 0;
-            const basis = s.eccCost ? 'ECC shipment cost' : perKg ? `Lane rate ${s.freightRate.rate}/KG x ${wKg} kg` : 'Agreed lane rate';
-            const expected = s.eccCost ? s.eccCost.net + (s.eccCost.tax || 0) : perKg ? Math.round(s.freightRate.rate * wKg * 100) / 100 : s.freight;
-            const allowed = expected + extras;
+            const { extras, basis, allowed } = expectedFor(s);
             const variancePct = Math.round(((amount - allowed) / allowed) * 1000) / 10;
             const tol = db.settings.invoiceTolerancePct;
             const within = Math.abs(variancePct) <= tol;
@@ -726,6 +801,41 @@ function build(k, outward) {
             const mailbox = db.settings.invoiceMailbox || '';
             return { invoiceId: inv.id, within, variancePct, mailRequest: mailbox ? { to: mailbox, subject: `Freight invoice ${no} - ${carrier ? carrier.name : ''} - LR ${s.lr}`, text: `Invoice ${no} dated ${iso(date).slice(0, 10)} for INR ${amount}\nTrip ${s.sin}, vehicle ${s.vehicleNo}, LR ${s.lr}\nExpected (${basis}${extras ? ` + approved charges ${extras}` : ''}): INR ${Math.round(allowed)}\nVariance: ${variancePct}% (${within ? 'within' : 'OUTSIDE'} the ${tol}% tolerance)`, fileId, invoiceId: inv.id } : null, mailSkipped: !mailbox };
         },
+        /** HO Invoice Approver: check a freight invoice against the costing (tolerance) and decide, with a comment. Approve clears an out-of-tolerance review too; reject sends it back. */
+        checkFreightInvoice(db, c, u, now) {
+            ensure(db);
+            staffOnly(u, 'invoice.review', 'check invoices');
+            const inv = db.invoices.find((i) => i.id === c.id) || fail('Invoice not found.', 404);
+            sees(u, inv);
+            if (inv.check) fail('This invoice was already checked.', 409);
+            if (inv.status !== 'Pending (Logistics)') fail(`This invoice is ${inv.status}; only an invoice waiting for logistics can be checked.`, 409);
+            const comment = str(c.comment, 300); if (comment.length < 5) fail('Write a comment for the check (at least 5 characters).');
+            const s = db.shipments.find((x) => x.sin === inv.sin);
+            const cur = s ? expectedFor(s) : null, expected = cur ? Math.round(cur.allowed * 100) / 100 : inv.expected, basis = cur ? cur.basis : inv.basis;
+            const variancePct = expected ? Math.round(((inv.amount - expected) / expected) * 1000) / 10 : inv.variancePct, tol = db.settings.invoiceTolerancePct, within = Math.abs(variancePct) <= tol;
+            if (c.decision === 'reject') { inv.status = 'Disapproved'; inv.review = 'Rejected'; }
+            else if (c.decision === 'approve') { if (inv.review === 'Under Review') inv.review = 'Cleared'; }
+            else fail('Decision must be approve or reject.');
+            inv.check = { decision: c.decision === 'approve' ? 'Approved' : 'Rejected', comment, by: u.name, at: iso(now), expected, basis, variancePct, tolerancePct: tol, withinTolerance: within };
+            inv.history.push({ at: iso(now), actor: u.name, text: `Checked against costing (${variancePct >= 0 ? '+' : ''}${variancePct}% vs ${basis}, ${within ? 'within' : 'OUTSIDE'} ${tol}%): ${inv.check.decision.toLowerCase()} - ${comment}` });
+            return { check: inv.check };
+        },
+
+        /** HO Invoice Approver: prepare the mail to P2P with the invoice attached, after an approved check. Only recorded on the invoice: nothing is sent from here (mail stays off until it is switched on). */
+        preparePaymentMail(db, c, u, now) {
+            ensure(db);
+            staffOnly(u, 'invoice.review', 'prepare the mail to P2P');
+            const inv = db.invoices.find((i) => i.id === c.id) || fail('Invoice not found.', 404);
+            sees(u, inv);
+            if (!inv.check || inv.check.decision !== 'Approved') fail('Check and approve the invoice first.', 409);
+            if (inv.p2p && inv.p2p.sent) fail('The mail to P2P was already sent.', 409);
+            const to = db.settings.p2pMailbox || db.settings.invoiceMailbox || '', carrier = db.carriers.find((x) => x.id === inv.carrierId);
+            inv.p2p = { to, subject: `Freight invoice ${inv.invoiceNo} - ${carrier ? carrier.name : ''} - LR ${inv.lrNo || ''} - checked`, fileId: inv.fileId || '', sent: false, simulated: true, preparedAt: iso(now), by: u.name,
+                text: [`Freight invoice ${inv.invoiceNo} dated ${String(inv.date).slice(0, 10)} for INR ${inv.amount}`, `Trip ${inv.sin}, vehicle ${inv.vehicleNo}, LR ${inv.lrNo || '-'}`, `Costing (${inv.check.basis}): INR ${Math.round(inv.check.expected)}`, `Variance ${inv.check.variancePct}% (${inv.check.withinTolerance ? 'within' : 'outside'} the ${inv.check.tolerancePct}% tolerance)`, `Checked by ${inv.check.by}: ${inv.check.comment}`, 'The invoice is attached for booking.'].join('\n') };
+            inv.history.push({ at: iso(now), actor: u.name, text: `Mail to P2P prepared${to ? ` for ${to}` : ' (no mailbox set)'}; not sent` });
+            return { p2p: inv.p2p };
+        },
+
         reviewFreightInvoice(db, c, u, now) {
             staffOnly(u, 'invoice.review', 'review invoices');
             const inv = db.invoices.find((i) => i.id === c.id) || fail('Invoice not found.', 404);

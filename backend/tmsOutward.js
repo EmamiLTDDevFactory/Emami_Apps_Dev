@@ -9,7 +9,7 @@
 function build(k) {
     const { fail, need, can, inScope, isAdmin, isVendor, str, num, iso, id, log, notify, makeShipments, sees, locOf, shipOf, checkUnit, applyUnit } = k;
 
-    const DEFAULTS = { offerTimeoutH: 4, capacityMinPct: 80, invoiceTolerancePct: 2, delayMarginH: 2, unlinkedAlertH: 12, invoiceMailbox: '', consentVersion: 'v1', consentText: 'I agree that my vehicle position may be tracked for this trip.' };
+    const DEFAULTS = { offerTimeoutH: 4, capacityMinPct: 80, invoiceTolerancePct: 2, delayMarginH: 2, unlinkedAlertH: 12, invoiceMailbox: '', p2pMailbox: '', consentVersion: 'v1', consentText: 'I agree that my vehicle position may be tracked for this trip.' };
     /** Stored documents from before this module have none of these keys. */
     const ensure = (db) => {
         db.vehicleTypes ||= []; db.lanes ||= []; db.indents ||= [];

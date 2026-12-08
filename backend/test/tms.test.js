@@ -569,6 +569,31 @@ test('trip: full flow indent -> POD -> invoice inside tolerance, with mail reque
     assert.equal(inv.result.within, true);                  // expected 40000 + 2000 tax + 500 approved charge = 42500
     assert.equal(inv.result.mailRequest.to, 'freight@emami.test');
     await rejects(run(w, w.u.v1, { type: 'vendorInvoice', sin, invoiceNo: 'A2', invoiceDate: iso(NOW), amount: 42500, lrNo: 'LR-100', file: pdf }, d, NOW + 32 * H), 409, /already exists/);
+    // goods receipt follows the invoice, refers to the OBD, takes the depot's quantities and storage location
+    const sh = ship(w, sin), calls = [];
+    const dg = { ...d, sap: { ...d.sap, async poStep(x) { calls.push(x); return x.step === 'MIGOPREP' ? { ok: true, result: { plant: 'DP12', lines: [{ delivery: '80001234', item: '10', matnr: '400001790', desc: 'X', pgiQty: 48, uom: 'EA', plant: 'DP12', stgeLoc: 'FG01' }], storageLocations: [{ code: 'FG01', name: 'Finished goods' }] } } : { ok: true, message: 'ok', result: { materialDocument: '5000123', year: '2026' } }; } } };
+    const gr = { type: 'postGoodsReceipt', sin, items: [{ delivery: '80001234', item: '10', qtyEntry: 48, qtyNote: 50, stgeLoc: 'fg01' }] };
+    await rejects(run(w, w.u.depot, gr, dg, NOW + 33 * H), 409, /invoice first/);
+    sh.billing = { number: '90046199' };
+    await rejects(run(w, w.u.depot, { ...gr, items: [{ ...gr.items[0], delivery: '1' }] }, dg, NOW + 33 * H), 400, /not an OBD/);
+    const prep = await run(w, w.u.depot, { type: 'migoPrep', sin }, dg, NOW + 33 * H);
+    assert.equal(prep.result.lines[0].pgiQty, 48); assert.equal(prep.result.storageLocations[0].code, 'FG01');
+    await run(w, w.u.depot, { ...gr, test: true }, dg, NOW + 33 * H); assert.equal(sh.migo, undefined);
+    await run(w, w.u.depot, gr, dg, NOW + 33 * H);
+    const mg = calls.filter((x) => x.step === 'MIGO' && !x.test)[0];
+    assert.deepEqual(mg.params.items[0], { delivery: '80001234', item: '10', qty_entry: 48, qty_note: 50, stge_loc: 'FG01' }); assert.equal(sh.migo.materialDocument, '5000123');
+    await rejects(run(w, w.u.depot, gr, dg, NOW + 34 * H), 409, /already posted/);
+    // HO check against the costing: needs a comment, vendors cannot, P2P mail only after an approved check and only prepared (never sent)
+    const id = inv.result.invoiceId;
+    await rejects(run(w, w.u.v1, { type: 'checkFreightInvoice', id, decision: 'approve', comment: 'fine by me' }, d, NOW + 33 * H), 403);
+    await rejects(run(w, w.u.ho, { type: 'checkFreightInvoice', id, decision: 'approve', comment: 'ok' }, d, NOW + 33 * H), 400, /comment/);
+    await rejects(run(w, w.u.ho, { type: 'preparePaymentMail', id }, d, NOW + 33 * H), 409, /Check and approve/);
+    await run(w, w.u.ho, { type: 'checkFreightInvoice', id, decision: 'approve', comment: 'Matches the shipment cost' }, d, NOW + 33 * H);
+    const iv = w.db.invoices.find((x) => x.id === id);
+    assert.equal(iv.check.decision, 'Approved'); assert.equal(iv.check.withinTolerance, true); assert.equal(iv.check.expected, 42500);
+    await rejects(run(w, w.u.ho, { type: 'checkFreightInvoice', id, decision: 'reject', comment: 'changed my mind' }, d, NOW + 33 * H), 409, /already checked/);
+    await run(w, w.u.ho, { type: 'preparePaymentMail', id }, d, NOW + 34 * H);
+    assert.equal(iv.p2p.sent, false); assert.equal(iv.p2p.simulated, true); assert.match(iv.p2p.text, /Matches the shipment cost/); assert.ok(iv.p2p.fileId);
 });
 
 test('trip: vendor assignment rules (consent, ULIP, duplicate vehicle, ownership)', async () => {

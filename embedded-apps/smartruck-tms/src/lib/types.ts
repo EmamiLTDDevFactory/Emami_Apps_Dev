@@ -55,6 +55,9 @@ export interface Shipment {
   indentId?: string; indentItem?: number; freightRate?: { rate: number; per: string; currency: string }; shippingType?: string; deliveries?: Delivery[]; eccShipmentNo?: string; eccCost?: { net: number; tax: number; currency: string; status: string; at: string; source: string };
   loading?: Loading; sealNo?: string; departedAt?: string; arrivedAt?: string; plannedArrival?: string; etaAt?: string; delayFlag?: boolean; events?: TrackEvent[];
   receipt?: Receipt; pod?: { fileId: string; name: string; at: string; by: string }; driverConsent?: { at: string; by: string; version: string }; ulipCheck?: { ok: boolean; simulated: boolean; at: string };
+  /** Dispatch notice to the transporter, prepared after the goods issue (sent only when mail is on) */ transporterNotice?: { to: string; carrier: string; subject: string; text: string; sent: boolean; simulated?: boolean; preparedAt: string; by: string };
+  /** Goods receipt (MIGO) the app posted in SAP for this trip's PO */ migo?: { materialDocument: string; year: string; existing?: boolean; at: string; by: string };
+  /** The receiving depot closed the shipment costing */ costClosed?: { at: string; by: string };
   trackToken?: string; departPhoto?: string; pos?: { lat: number; lon: number; at: string; speed: number; source: string }; material: string; qty: number; customerId: string; log: Activity[]; gpsReason?: string; delayReason?: string;
 }
 export interface TripInvoice { no: string; plant: string; date: string; customer: string; cases: number; value: number; currency: string; grossKg: number; netKg: number; instavans?: { sin: string; vehicle: string };
@@ -63,7 +66,7 @@ export interface TripInvoice { no: string; plant: string; date: string; customer
 export interface Delivery { no: string; plant?: string; shipTo: string; cartons: number; weightKg: number; volumeM3: number; source: 'sap' | 'manual'; irn?: string; ewbNo?: string; ewbValid?: string }
 export interface Loading { weightKg: number; volumeM3: number; weightPct: number; volumePct: number; effectivePct: number; minPct: number; reason: string; approval: 'NotNeeded' | 'Pending' | 'Approved' | 'Rejected'; approvedBy?: string; at: string; by: string }
 export interface TrackEvent { at: string; source: 'ULIP' | 'Manual' | 'System'; place: string; lat: number; lon: number; note?: string; by?: string }
-export interface Receipt { arrivedAt: string; dispatched: number; cartonsReceived: number; damagedQty: number; shortage: number; unloadingCharge: number; detentionCharge: number; remarks: string; chargesApproval: 'NotNeeded' | 'Pending' | 'Approved' | 'Rejected'; by: string; approvedBy?: string }
+export interface Receipt { arrivedAt: string; dispatched: number; cartonsReceived: number; damagedQty: number; shortage: number; unloadingCharge: number; detentionCharge: number; miscCharge?: number; remarks: string; chargesApproval: 'NotNeeded' | 'Pending' | 'Approved' | 'Rejected'; by: string; approvedBy?: string }
 export interface VehicleType { code: string; name: string; maxWeightKg: number; maxVolumeM3: number; /** internal cargo size in cm (for the Loading Optimizer) */ lengthCm?: number; widthCm?: number; heightCm?: number; source?: 'sap' }
 /** One transporter rate on a lane. SAP rows come from freight condition ZB00 (source 'sap'): mode = shippingType (VSART) + sapVehicle (ADD01);
  *  vehicleType is set only when ADD01 is a truck code, otherwise the rate applies to every vehicle. per = rate unit (KG = per kg gross weight). */
@@ -92,15 +95,17 @@ export interface Indent {
   /** The STO PO this indent serves (Distribution Planning: saved plan -> PO). */
   poRef?: { planId: number; poKey: string; poNumber: string };
 }
-export interface TmsSettings { offerTimeoutH: number; capacityMinPct: number; invoiceTolerancePct: number; delayMarginH: number; unlinkedAlertH: number; invoiceMailbox: string; consentVersion: string; consentText: string }
+export interface TmsSettings { offerTimeoutH: number; capacityMinPct: number; invoiceTolerancePct: number; delayMarginH: number; unlinkedAlertH: number; invoiceMailbox: string; p2pMailbox?: string; consentVersion: string; consentText: string }
 export interface Invoice {
   id: string; sin: string; carrierId: string; unitId: string; status: InvStatus; amount: number; sapDoc?: string; miro: string;
   date: string; vehicleNo: string; history: Activity[]; simulated?: boolean;
   invoiceNo?: string; lrNo?: string; expected?: number; basis?: string; extras?: number; variancePct?: number; review?: 'OK' | 'Under Review' | 'Cleared' | 'Rejected'; fileId?: string; mailedAt?: string;
+  /** HO Invoice Approver's check against the costing, with the comment */ check?: { decision: 'Approved' | 'Rejected'; comment: string; by: string; at: string; expected: number; basis: string; variancePct: number; tolerancePct: number; withinTolerance: boolean };
+  /** Mail to P2P with the invoice attached: prepared, sent only when mail is on */ p2p?: { to: string; subject: string; text: string; sent: boolean; simulated?: boolean; preparedAt: string; by: string };
 }
 export interface Voucher { id: string; carrierId: string; amount: number; status: 'Draft' | 'Posted'; date: string; invoices: string[] }
 export interface Note { id: string; kind: 'Debit' | 'Credit'; carrierId: string; amount: number; reason: string; date: string; sin: string }
-export interface AppUser { id: string; name: string; email: string; designation: string; units: string[]; roles: string[]; lastSignin: string; carrierId?: string }
+export interface AppUser { id: string; name: string; email: string; designation: string; units: string[]; roles: string[]; lastSignin: string; carrierId?: string; /** SAP plant codes a depot user works for (Sender / Receiver Depot see only these) */ plants?: string[] }
 export interface Notification { id: string; at: string; level: 'info' | 'warn' | 'crit'; text: string; read: boolean }
 export interface Geofence { id: string; name: string; type: 'Pickup' | 'Delivery' | 'Warehouse'; locId: string; radiusM: number; completions: number }
 
@@ -128,9 +133,12 @@ export const ROLE_PERMS: Record<string, { label: string; perms: { key: string; l
   'Control Tower': { label: 'Control Tower', perms: [
     { key: 'ship.update', label: 'Update Shipment / Delay Reasons' }, { key: 'sim.manage', label: 'Manage SIM Consent' }, { key: 'report.view', label: 'View Reports' } ] },
   'Carrier Vendor': { label: 'Carrier Vendor', perms: [{ key: 'bid.place', label: 'Place bids (own carrier)' }, { key: 'indent.respond', label: 'Accept / reject indents' }, { key: 'ship.assign.own', label: 'Assign vehicle, depart, POD, invoice (own trips)' }] },
-  'Depot User': { label: 'Depot User', perms: [{ key: 'indent.create', label: 'Raise indents' }, { key: 'indent.cancel', label: 'Cancel indents' }, { key: 'trip.manage', label: 'Link deliveries, loading check, receipt, POD' }] },
-  'Depot Head': { label: 'Depot Head', perms: [{ key: 'trip.manage', label: 'Trip work' }, { key: 'loading.approve', label: 'Approve under-loaded vehicles' }, { key: 'charges.approve', label: 'Approve unloading / detention' }, { key: 'indent.create', label: 'Raise indents' }] },
-  'HO Logistics': { label: 'HO Logistics', perms: [{ key: 'lane.manage', label: 'Lanes, vehicle types, SAP lane sync' }, { key: 'indent.override', label: 'Override capacity / offer to a vendor' }, { key: 'invoice.review', label: 'Review out-of-tolerance invoices' }, { key: 'settings.manage', label: 'Thresholds and mailbox' }, { key: 'trip.manage', label: 'Trip work' }] },
-  'Distribution Planner': { label: 'Distribution Planner', perms: [{ key: 'plan.view', label: 'View Distribution Planning' }, { key: 'plan.run', label: 'Refresh from SAP, upload forecast' }, { key: 'plan.save', label: 'Save a plan' }, { key: 'plan.po', label: 'Check and create STO POs in SAP' }, { key: 'plan.release', label: 'Release the day\'s final plan' }, { key: 'detention.approve', label: 'Approve truck detention at dispatch' }] },
+  'Depot User': { label: 'Depot User', perms: [{ key: 'tasks.view', label: 'My tasks' }, { key: 'indent.create', label: 'Raise indents' }, { key: 'indent.cancel', label: 'Cancel indents' }, { key: 'trip.manage', label: 'Link deliveries, loading check, receipt, POD' }] },
+  'Sender Depot': { label: 'Sender Depot', perms: [{ key: 'indent.create', label: 'Raise indents' }, { key: 'indent.cancel', label: 'Cancel indents' }, { key: 'trip.manage', label: 'OBD, shipment, loading, invoice, e-way bill, PGI' }, { key: 'tasks.view', label: 'My tasks (own plants)' }] },
+  'Receiver Depot': { label: 'Receiver Depot', perms: [{ key: 'trip.manage', label: 'Receipt, damage / shortage, charges, POD, goods receipt' }, { key: 'tasks.view', label: 'My tasks (own plants)' }] },
+  'HO Invoice Approver': { label: 'HO Invoice Approver', perms: [{ key: 'invoice.review', label: 'Check transporter invoices against costing' }, { key: 'report.view', label: 'View Reports' }, { key: 'tasks.view', label: 'My tasks' }] },
+  'Depot Head': { label: 'Depot Head', perms: [{ key: 'tasks.view', label: 'My tasks' }, { key: 'trip.manage', label: 'Trip work' }, { key: 'loading.approve', label: 'Approve under-loaded vehicles' }, { key: 'charges.approve', label: 'Approve unloading / detention' }, { key: 'indent.create', label: 'Raise indents' }] },
+  'HO Logistics': { label: 'HO Logistics', perms: [{ key: 'tasks.view', label: 'My tasks' }, { key: 'lane.manage', label: 'Lanes, vehicle types, SAP lane sync' }, { key: 'indent.override', label: 'Override capacity / offer to a vendor' }, { key: 'invoice.review', label: 'Review out-of-tolerance invoices' }, { key: 'settings.manage', label: 'Thresholds and mailbox' }, { key: 'trip.manage', label: 'Trip work' }] },
+  'Distribution Planner': { label: 'Distribution Planner', perms: [{ key: 'tasks.view', label: 'My tasks' }, { key: 'plan.view', label: 'View Distribution Planning' }, { key: 'plan.run', label: 'Refresh from SAP, upload forecast' }, { key: 'plan.save', label: 'Save a plan' }, { key: 'plan.po', label: 'Check and create STO POs in SAP' }, { key: 'plan.release', label: 'Release the day\'s final plan' }, { key: 'detention.approve', label: 'Approve truck detention at dispatch' }] },
   'Admin': { label: 'Admin', perms: [{ key: 'user.manage', label: 'Manage Users' }, { key: '*', label: 'All permissions' }] },
 };

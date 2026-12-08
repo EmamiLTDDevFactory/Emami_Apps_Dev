@@ -19,7 +19,7 @@ const ROLE_PERMS = {
     Marketing: ['customer.edit', 'report.view'],
     'Control Tower': ['ship.update', 'sim.manage', 'report.view', 'plan.view'],
     'Carrier Vendor': ['bid.place'],
-    'Distribution Planner': ['plan.view', 'plan.run', 'plan.save', 'plan.po', 'plan.release', 'detention.approve'],
+    'Distribution Planner': ['plan.view', 'plan.run', 'plan.save', 'plan.po', 'plan.release', 'detention.approve', 'tasks.view'],
     Admin: ['*'],
 };
 
@@ -335,7 +335,7 @@ const handlers = {
         if (!roles.length || !units.length) fail('Pick at least one role and one unit.');
         if (roles.includes('Carrier Vendor') && !db.carriers.some((y) => y.id === x.carrierId)) fail('A carrier vendor user must be linked to a carrier.');
         const cur = db.users.find((y) => y.email === email);
-        const rec = { id: cur ? cur.id : `U${db.users.length + 1}`, name: str(x.name, 80) || fail('Name is required.'), email, designation: str(x.designation, 60), roles, units, carrierId: roles.includes('Carrier Vendor') ? x.carrierId : undefined, lastSignin: cur ? cur.lastSignin : '' };
+        const rec = { id: cur ? cur.id : `U${db.users.length + 1}`, name: str(x.name, 80) || fail('Name is required.'), email, designation: str(x.designation, 60), roles, units, plants: [...new Set((Array.isArray(x.plants) ? x.plants : []).map((q) => String(q).trim().toUpperCase()).filter((q) => /^[A-Z0-9]{2,4}$/.test(q)))].slice(0, 40), carrierId: roles.includes('Carrier Vendor') ? x.carrierId : undefined, lastSignin: cur ? cur.lastSignin : '' };
         if (cur) Object.assign(cur, rec); else db.users.push(rec);
         return { id: rec.id };
     },

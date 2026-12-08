@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
-import { LayoutDashboard, Radar, PackagePlus, ClipboardList, Truck, Gavel, Receipt, Users, Building2, Settings, FileBarChart, Bell, Menu, X, ArrowLeft, RotateCcw, ShieldCheck, FileInput, Handshake, Boxes, Network, MapPin, Gauge } from 'lucide-react';
+import { LayoutDashboard, Radar, PackagePlus, ClipboardList, Truck, Gavel, Receipt, Users, Building2, Settings, FileBarChart, Bell, Menu, X, ArrowLeft, RotateCcw, ShieldCheck, FileInput, Handshake, Boxes, Network, MapPin, Gauge, ListChecks, PackageCheck } from 'lucide-react';
 import { TmsProvider, useTms } from '../lib/store';
 import { goBack } from '../lib/goBack';
 import { hasHubSession } from '../lib/hubEmailLogin';
@@ -16,6 +16,8 @@ const BASE = '/apps/smartruck-tms';
 const NAV: { href: string; label: string; icon: LucideIcon; perm?: string; group: string }[] = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
   { href: '/control-tower/', label: 'Control Tower', icon: Radar, group: 'Overview' },
+  { href: '/my-tasks/', label: 'My Tasks', icon: ListChecks, perm: 'tasks.view', group: 'Overview' },
+  { href: '/goods-in-transit/', label: 'Goods in Transit', icon: PackageCheck, perm: 'tasks.view', group: 'Overview' },
   { href: '/distribution-planning/', label: 'Distribution Planning', icon: Network, perm: 'plan.view', group: 'Planning' },
   { href: '/dispatch-dashboard/', label: 'Dispatch Dashboard', icon: Gauge, perm: 'plan.view', group: 'Planning' },
   { href: '/loading-optimizer/', label: 'Loading Optimizer', icon: Boxes, group: 'Planning' },

@@ -12,7 +12,7 @@ export default function OutwardRules() {
   const t = useTms();
   const live = t.mode === 'live';
   const vts = t.db.vehicleTypes ?? [], lanes = t.db.lanes ?? [];
-  const st: TmsSettings = { offerTimeoutH: 4, capacityMinPct: 80, invoiceTolerancePct: 2, delayMarginH: 2, unlinkedAlertH: 12, invoiceMailbox: '', consentVersion: 'v1', consentText: '', ...(t.db.settings ?? {}) };
+  const st: TmsSettings = { offerTimeoutH: 4, capacityMinPct: 80, invoiceTolerancePct: 2, delayMarginH: 2, unlinkedAlertH: 12, invoiceMailbox: '', p2pMailbox: '', consentVersion: 'v1', consentText: '', ...(t.db.settings ?? {}) };
   const [vt, setVt] = useState({ code: '', name: '', maxWeightKg: '', maxVolumeM3: '', lengthCm: '', widthCm: '', heightCm: '' });
   const [ln, setLn] = useState({ fromLocId: '', toLocId: '', distanceKm: '', transitH: '', vendors: [{ carrierId: '', rate: '', vehicleType: '', shippingType: '' }] });
   const [q, setQ] = useState('');
@@ -37,7 +37,7 @@ export default function OutwardRules() {
 
   const saveCfg = async () => {
     const num = (k: string) => (cfg[k] !== undefined ? { [k]: Number(cfg[k]) } : {});
-    const r = await t.cmd({ type: 'saveSettings', settings: { ...num('offerTimeoutH'), ...num('capacityMinPct'), ...num('invoiceTolerancePct'), ...num('delayMarginH'), ...num('unlinkedAlertH'), ...(cfg.invoiceMailbox !== undefined ? { invoiceMailbox: cfg.invoiceMailbox } : {}), ...(cfg.consentText !== undefined ? { consentText: cfg.consentText } : {}) } });
+    const r = await t.cmd({ type: 'saveSettings', settings: { ...num('offerTimeoutH'), ...num('capacityMinPct'), ...num('invoiceTolerancePct'), ...num('delayMarginH'), ...num('unlinkedAlertH'), ...(cfg.invoiceMailbox !== undefined ? { invoiceMailbox: cfg.invoiceMailbox } : {}), ...(cfg.p2pMailbox !== undefined ? { p2pMailbox: cfg.p2pMailbox } : {}), ...(cfg.consentText !== undefined ? { consentText: cfg.consentText } : {}) } });
     if (r) { t.toast('Settings saved'); setCfg({}); }
   };
   const num = (k: keyof TmsSettings, label: string, unit: string) => <Field label={`${label} (${unit})`}><input className="input" disabled={!settings} value={val(k)} onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })} /></Field>;
@@ -48,6 +48,7 @@ export default function OutwardRules() {
         <div className="grid gap-3 md:grid-cols-3">
           {num('offerTimeoutH', 'Vendor reply time', 'hours')}{num('capacityMinPct', 'Minimum vehicle utilisation', '%')}{num('invoiceTolerancePct', 'Invoice tolerance', '%')}
           {num('delayMarginH', 'Delay margin before a trip is flagged', 'hours')}{num('unlinkedAlertH', 'Alert if no ECC shipment after', 'hours')}
+          <Field label="Mailbox of P2P (checked invoices; falls back to the invoice mailbox)"><input className="input" disabled={!settings} value={val('p2pMailbox')} onChange={(e) => setCfg({ ...cfg, p2pMailbox: e.target.value })} placeholder="p2p@…" /></Field>
           <Field label="Mailbox for freight invoices"><input className="input" disabled={!settings} value={val('invoiceMailbox')} onChange={(e) => setCfg({ ...cfg, invoiceMailbox: e.target.value })} placeholder="freight@…" /></Field>
           <Field label={`Driver consent wording (${st.consentVersion})`} className="md:col-span-3"><textarea className="input" rows={2} disabled={!settings} value={val('consentText')} onChange={(e) => setCfg({ ...cfg, consentText: e.target.value })} /></Field>
         </div>

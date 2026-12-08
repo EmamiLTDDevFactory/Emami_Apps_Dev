@@ -9,6 +9,9 @@ import { Card, KV, Pill, StatusPill, fmtDT, inr } from './ui';
 import type { Shipment, TripInvoice } from '../lib/types';
 
 import Combobox from './Combobox';
+import SenderChecklist from './SenderChecklist';
+import ReceiverChecklist from './ReceiverChecklist';
+import InvoiceCheck from './InvoiceCheck';
 import { askText, askConfirm } from '../lib/dialog';
 /** One trip's outward-tracking work, shown to the roles that may do each part (the server enforces it again on every command). */
 export default function TripPanel({ s }: { s: Shipment }) {
@@ -39,7 +42,7 @@ export default function TripPanel({ s }: { s: Shipment }) {
   const same = (a?: string, b?: string) => (a ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase() === (b ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
   const [dep, setDep] = useState<{ lr: string; seal: string; photo?: Upload }>({ lr: '', seal: '' });
   const [cp, setCp] = useState({ locId: '' });
-  const [rc, setRc] = useState({ rec: '', dmg: '0', unl: '0', det: '0', remarks: '' });
+  const [rc, setRc] = useState({ rec: '', dmg: '0', unl: '0', det: '0', misc: '0', remarks: '' });
   const [pod, setPod] = useState<Upload | undefined>();
   const [iv, setIv] = useState<{ no: string; date: string; amount: string; lr: string; file?: Upload }>({ no: '', date: new Date().toISOString().slice(0, 10), amount: '', lr: '' });
 
@@ -61,6 +64,10 @@ export default function TripPanel({ s }: { s: Shipment }) {
         <KV k="Vehicle documents" v={s.ulipCheck ? <Pill tone={s.ulipCheck.simulated ? 'amber' : 'green'}>{s.ulipCheck.simulated ? 'ULIP simulated' : 'ULIP verified'}</Pill> : '—'} />
         <KV k="Driver consent" v={s.driverConsent ? `${s.driverConsent.version} · ${fmtDT(s.driverConsent.at)}` : '—'} />
       </div>
+
+      {staff && !closed && <SenderChecklist s={s} busy={busy} />}
+
+      {staff && !['Cancelled', 'Requested', 'Accepted', 'Assigned'].includes(s.status) && <ReceiverChecklist s={s} busy={busy} />}
 
       {preDepart && (vendor || staff) && (
         <Card title={s.status === 'Assigned' ? 'Replace vehicle / driver' : 'Assign vehicle and driver'}>
@@ -224,21 +231,22 @@ export default function TripPanel({ s }: { s: Shipment }) {
 
       {staff && ['In Transit', 'At Delivery'].includes(s.status) && !s.receipt && (
         <Card title="Arrival and receipt">
-          <div className="grid gap-2 md:grid-cols-5">
+          <div className="grid gap-2 md:grid-cols-6">
             <input className="input" placeholder="Cartons received" value={rc.rec} onChange={(e) => setRc({ ...rc, rec: e.target.value })} />
             <input className="input" placeholder="Damaged" value={rc.dmg} onChange={(e) => setRc({ ...rc, dmg: e.target.value })} />
             <input className="input" placeholder="Unloading ₹" value={rc.unl} onChange={(e) => setRc({ ...rc, unl: e.target.value })} />
             <input className="input" placeholder="Detention ₹" value={rc.det} onChange={(e) => setRc({ ...rc, det: e.target.value })} />
+            <input className="input" placeholder="Other charges ₹" value={rc.misc} onChange={(e) => setRc({ ...rc, misc: e.target.value })} />
             <input className="input" placeholder="Remarks" value={rc.remarks} onChange={(e) => setRc({ ...rc, remarks: e.target.value })} />
           </div>
-          <div className="mt-3"><Btn onClick={() => void go({ type: 'recordReceipt', sin: s.sin, cartonsReceived: Number(rc.rec), damagedQty: Number(rc.dmg), unloadingCharge: Number(rc.unl), detentionCharge: Number(rc.det), remarks: rc.remarks }, 'Receipt recorded')}>Record receipt</Btn></div>
+          <div className="mt-3"><Btn onClick={() => void go({ type: 'recordReceipt', sin: s.sin, cartonsReceived: Number(rc.rec), damagedQty: Number(rc.dmg), unloadingCharge: Number(rc.unl), detentionCharge: Number(rc.det), miscCharge: Number(rc.misc), remarks: rc.remarks }, 'Receipt recorded')}>Record receipt</Btn></div>
         </Card>
       )}
       {s.receipt && (
         <Card title="Receipt">
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             <KV k="Arrived" v={fmtDT(s.receipt.arrivedAt)} /><KV k="Dispatched / received / damaged" v={`${s.receipt.dispatched} / ${s.receipt.cartonsReceived} / ${s.receipt.damagedQty}`} /><KV k="Short" v={s.receipt.shortage ? <Pill tone="red">{s.receipt.shortage}</Pill> : '0'} />
-            <KV k="Unloading / detention" v={`${inr(s.receipt.unloadingCharge)} / ${inr(s.receipt.detentionCharge)}`} /><KV k="Charges" v={<StatusPill s={s.receipt.chargesApproval === 'NotNeeded' ? 'Approved' : s.receipt.chargesApproval} />} /><KV k="Remarks" v={s.receipt.remarks} />
+            <KV k="Unloading / detention / other" v={`${inr(s.receipt.unloadingCharge)} / ${inr(s.receipt.detentionCharge)} / ${inr(s.receipt.miscCharge ?? 0)}`} /><KV k="Charges" v={<StatusPill s={s.receipt.chargesApproval === 'NotNeeded' ? 'Approved' : s.receipt.chargesApproval} />} /><KV k="Remarks" v={s.receipt.remarks} />
           </div>
           {s.receipt.chargesApproval === 'Pending' && t.can('charges.approve') && !vendor && <div className="mt-3 flex gap-2"><Btn kind="btn-success" onClick={() => void go({ type: 'approveCharges', sin: s.sin, approve: true }, 'Charges approved')}>Approve charges</Btn><Btn kind="btn-danger" onClick={() => void go({ type: 'approveCharges', sin: s.sin, approve: false }, 'Charges rejected')}>Reject</Btn></div>}
         </Card>
@@ -256,6 +264,7 @@ export default function TripPanel({ s }: { s: Shipment }) {
           {inv ? <div className="space-y-2 text-sm">
             <div className="flex flex-wrap items-center gap-2"><b>{inv.invoiceNo}</b><StatusPill s={inv.status} /><Pill tone={inv.review === 'Under Review' ? 'amber' : inv.review === 'Rejected' ? 'red' : 'green'}>{inv.review}</Pill><span>{inr(inv.amount)}</span><span className="hint">expected {inr(inv.expected ?? 0)} ({inv.basis}{inv.extras ? ` + ${inr(inv.extras)} charges` : ''}) · variance {inv.variancePct}%</span>{inv.fileId && <button className="underline" onClick={() => view(inv.fileId!, `invoice-${inv.invoiceNo}.pdf`)}>Open file</button>}{inv.mailedAt && <Pill tone="green">Mailed</Pill>}</div>
             {inv.review === 'Under Review' && t.can('invoice.review') && !vendor && <div className="flex gap-2"><Btn kind="btn-success" onClick={() => void go({ type: 'reviewFreightInvoice', id: inv.id, decision: 'approve' }, 'Variance accepted')}>Accept variance</Btn><Btn kind="btn-danger" onClick={async () => { const remark = await askText('Reason for rejecting', { title: 'Reject invoice', required: true, okLabel: 'Reject' }); if (remark) void go({ type: 'reviewFreightInvoice', id: inv.id, decision: 'reject', remark }, 'Rejected'); }}>Reject</Btn></div>}
+            {!vendor && t.can('invoice.review') && inv.status !== 'Disapproved' && <InvoiceCheck inv={inv} />}
           </div> : (vendor || t.can('invoice.review')) ? <div className="space-y-2">
             <div className="grid gap-2 md:grid-cols-4"><input className="input" placeholder="Invoice no." value={iv.no} onChange={(e) => setIv({ ...iv, no: e.target.value })} /><input className="input" type="date" value={iv.date} onChange={(e) => setIv({ ...iv, date: e.target.value })} /><input className="input" placeholder="Amount ₹" value={iv.amount} onChange={(e) => setIv({ ...iv, amount: e.target.value })} /><input className="input" placeholder={`LR no. (${s.lr})`} value={iv.lr} onChange={(e) => setIv({ ...iv, lr: e.target.value })} /></div>
             <div className="flex flex-wrap items-center gap-2"><input className="input max-w-md" type="file" accept="application/pdf,image/png,image/jpeg" onChange={async (e) => setIv({ ...iv, file: await pick(e) })} /><Btn disabled={!iv.file} onClick={async () => { const r = await go({ type: 'vendorInvoice', sin: s.sin, invoiceNo: iv.no, invoiceDate: iv.date, amount: Number(iv.amount), lrNo: iv.lr, file: iv.file }, 'Invoice submitted'); if (r && (r as { within?: boolean }).within === false) t.toast('Outside tolerance — sent for HO review', 'err'); }}>Submit invoice</Btn></div>
