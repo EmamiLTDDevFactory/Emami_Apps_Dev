@@ -357,11 +357,11 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
     router.get('/dashboard', handle((req) => api.dashboard(req.caller, req.query.date)));
     router.get('/watchlist', handle((req) => api.watchlist(req.caller, req.query.date)));
     router.post('/', handle((req) => api.save(req.caller, req.body || {})));
-    router.get('/:id', handle((req) => api.get(req.caller, req.params.id)));
-    router.post('/:id/release', handle((req) => api.release(req.caller, req.params.id)));
     router.get('/trip/:sin/steps', handle((req) => api.tripSteps(req.caller, req.params.sin)));
     router.get('/git', handle((req) => api.git(req.caller)));
     router.get('/tasks', handle((req) => api.tasks(req.caller)));
+    router.get('/:id', handle((req) => api.get(req.caller, req.params.id)));
+    router.post('/:id/release', handle((req) => api.release(req.caller, req.params.id)));
     router.get('/:id/tracker', handle((req) => api.tracker(req.caller, req.params.id)));
     router.delete('/:id', handle((req) => api.remove(req.caller, req.params.id)));
     router.post('/:id/sto', handle((req) => api.sto(req.caller, req.params.id, req.body || {})));
