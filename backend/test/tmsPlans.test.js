@@ -191,3 +191,19 @@ test('dashboard dates: the dates that have a released plan, newest first, with t
     const r = await m.api.releasedDates({ who: 'viewer' });
     assert.deepEqual(r.dates.map((x) => x.date), ['2026-12-03', '2026-12-02', '2026-12-01']); assert.equal(r.today, '2026-12-03'); assert.equal(r.dates[0].name, 'plan 2026-12-03');
 });
+
+test('tasksOf: the waiting step goes to its owner role; depot roles see only their plants', () => {
+    const po = { key: 'DP44>DP12', from: 'DP44', to: 'DP12', status: 'Created', poNumber: '55', mail: [{ role: 'Supplying depot', simulated: true }] };
+    const plans = [{ id: 1, name: 'T', planDate: '2026-12-08', pos: [po, { ...po, key: 'DP10>DP12', from: 'DP10' }, { key: 'X>Y', from: 'X1', to: 'Y1', status: 'Pending' }] }];
+    const names = (u) => P.tasksOf(plans, { indents: [], shipments: [], invoices: [] }, u).map((t) => `${t.poKey}:${t.step}`);
+    assert.deepEqual(names({ roles: ['Sender Depot'], plants: ['DP44'] }), ['DP44>DP12:indent']);        // own plant only, Pending PO ignored
+    assert.deepEqual(names({ roles: ['Sender Depot'], plants: [] }), []);                                  // new depot role with no plants sees nothing
+    assert.deepEqual(names({ roles: ['Receiver Depot'], plants: ['DP12'] }), []);                          // the receiver has nothing to do before the goods travel
+    assert.equal(names({ roles: ['Depot User'], plants: [] }).length, 2);                                  // older depot role, no plants set: all plants
+    assert.equal(names({ roles: ['Depot User'], plants: ['DP10'] }).length, 1);
+    assert.equal(names({ roles: ['Admin'] }).length, 2);
+    assert.deepEqual(names({ roles: ['HO Invoice Approver'] }), []);
+    const noMail = [{ ...plans[0], pos: [{ ...po, mail: undefined }] }];
+    assert.equal(P.tasksOf(noMail, {}, { roles: ['Distribution Planner'] })[0].step, 'mail');             // the planner owns the mail step
+    assert.equal(P.tasksOf(noMail, {}, { roles: ['Sender Depot'], plants: ['DP44'] }).length, 0);
+});

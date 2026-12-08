@@ -69,9 +69,13 @@ function build(k, outward) {
     const LIVE = ['Towards Pickup', 'At Pickup', 'In Transit', 'At Delivery'];
 
     const ROLE_PERMS = {
-        'Depot User': ['indent.create', 'indent.cancel', 'trip.manage'],
-        'Depot Head': ['indent.create', 'indent.cancel', 'trip.manage', 'loading.approve', 'charges.approve'],
-        'HO Logistics': ['indent.create', 'indent.cancel', 'indent.override', 'lane.manage', 'ship.update', 'report.view', 'trip.manage', 'loading.approve', 'charges.approve', 'invoice.review', 'settings.manage', 'plan.view', 'plan.release', 'detention.approve'],
+        'Depot User': ['indent.create', 'indent.cancel', 'trip.manage', 'tasks.view'],
+        'Depot Head': ['indent.create', 'indent.cancel', 'trip.manage', 'loading.approve', 'charges.approve', 'tasks.view'],
+        // role-wise flow: the sending depot dispatches, the receiving depot receives; both see only the plants on their user record
+        'Sender Depot': ['indent.create', 'indent.cancel', 'trip.manage', 'tasks.view'],
+        'Receiver Depot': ['trip.manage', 'tasks.view'],
+        'HO Invoice Approver': ['invoice.review', 'report.view', 'tasks.view'],
+        'HO Logistics': ['indent.create', 'indent.cancel', 'indent.override', 'lane.manage', 'ship.update', 'report.view', 'trip.manage', 'loading.approve', 'charges.approve', 'invoice.review', 'settings.manage', 'plan.view', 'plan.release', 'detention.approve', 'tasks.view'],
     };
     const VENDOR_CMDS = ['vendorAssign', 'vendorDepart', 'vendorCheckpoint', 'vendorUploadPod', 'vendorInvoice'];
 

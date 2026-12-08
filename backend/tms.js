@@ -311,7 +311,7 @@ const plans = plansMod.create({
     pool, sapSto: (o) => sapSvc.createSto(o, { email: '' }), mirror: (r) => sapSvc.mirrorWrite(r, { email: '' }),
     readDb: () => pgs.withDb((db) => db, { write: false }), sendMail: (m) => integ.mail.send(m),
     plantEmails: async (codes) => { const r = await sapSvc.plants({ codes }, { email: '' }); const out = {}; for (const x of r.rows || []) if (x.email) out[x.code] = x.email; return out; },
-    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po', 'plan.release'] : [])) })),
+    getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [], plants: u.plants || [], carrierId: u.carrierId, perms: new Set([...engine.permsOf(u)].concat(engine.can(u, '*') ? ['plan.view', 'plan.run', 'plan.admin', 'plan.save', 'plan.po', 'plan.release', 'tasks.view'] : [])) })),
 });
 plansRef = plans;
 // Dashboard: read the SAP side (picking, goods issue, shipment, invoice, cost) of every trip of the day's released plan, so the dashboard shows current progress

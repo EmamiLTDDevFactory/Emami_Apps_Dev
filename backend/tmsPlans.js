@@ -50,6 +50,33 @@ function buildPos(lines, planId) {
 
 const ewbOk = (i, nowMs) => !!i.ewbNo && !['C', 'X', 'R'].includes(String(i.ewbStatus || '').toUpperCase()) && !(i.ewbValid && Date.parse(`${i.ewbValid}T${String(i.ewbValidTime || '235959').replace(/(\d\d)(\d\d)(\d\d)/, '$1:$2:$3')}+05:30`) < nowMs);
 
+/** Who does each step of the PO chain (the role-wise flow): planner = HO dispatch planner, sender / receiver = the supplying / receiving depot, transporter = the carrier. */
+const STEP_OWNER = { po: 'planner', mail: 'planner', indent: 'sender', truck: 'transporter', obd: 'sender', shipment: 'sender', invoice: 'sender', transit: 'transporter', delivered: 'receiver', tinv: 'transporter', cost: 'receiver', migo: 'receiver' };
+const OWNER_LABEL = { planner: 'HO Dispatch Planner', sender: 'Sender depot', receiver: 'Receiver depot', transporter: 'Transporter', approver: 'HO Invoice Approver' };
+/** Roles that may act for an owner. Depot User / Depot Head are the older depot roles and keep working for both depot sides. */
+const OWNER_ROLES = { planner: ['Distribution Planner', 'HO Logistics'], sender: ['Sender Depot', 'Depot User', 'Depot Head', 'HO Logistics'], receiver: ['Receiver Depot', 'Depot User', 'Depot Head', 'HO Logistics'], transporter: ['Carrier Vendor'], approver: ['HO Invoice Approver', 'HO Logistics'] };
+const PLANT_SCOPED = new Set(['Sender Depot', 'Receiver Depot']);
+
+/** The open work of a user: for every created PO the one step that is waiting (the first not done), if this user's role owns it and (depot roles) the plant is theirs. Pure. */
+function tasksOf(plans, db, user, nowMs = Date.now()) {
+    const roles = user.roles || [], admin = roles.includes('Admin'), plants = new Set((user.plants || []).map((x) => String(x).toUpperCase()));
+    const out = [];
+    for (const plan of plans) for (const po of plan.pos) {
+        if (po.status !== 'Created') continue;
+        const step = trackerOf(po, plan.id, db, nowMs).find((x) => x.state === 'active'); if (!step) continue;
+        const owner = STEP_OWNER[step.key], plant = owner === 'receiver' ? po.to : owner === 'sender' ? po.from : '';
+        if (!admin) {
+            const mine = roles.filter((r) => OWNER_ROLES[owner].includes(r)); if (!mine.length) continue;
+            // Sender / Receiver Depot users see only their own plants; the older Depot User / Depot Head roles see every plant until plants are set on the user
+            const open = mine.some((r) => !PLANT_SCOPED.has(r) && !(['Depot User', 'Depot Head'].includes(r) && plants.size));
+            const scoped = !open;
+            if (scoped && plant && !plants.has(plant)) continue;
+        }
+        out.push({ planId: plan.id, planName: plan.name || '', planDate: plan.planDate, poKey: po.key, poNumber: po.poNumber || '', from: po.from, to: po.to, plant, step: step.key, label: step.label, detail: step.detail, owner, ownerLabel: OWNER_LABEL[owner], savedAt: plan.savedAt });
+    }
+    return out.sort((a, b) => String(b.planDate).localeCompare(String(a.planDate)) || a.plant.localeCompare(b.plant) || a.poKey.localeCompare(b.poKey));
+}
+
 /** One PO -> its steps (pure; db = the Trip Trail state). Each step: { key, label, state: done | active | todo, detail }. The first step not done is the active one. */
 function trackerOf(po, planId, db, nowMs = Date.now()) {
     const inds = (db.indents || []).filter((i) => i.poRef && i.poRef.planId === planId && i.poRef.poKey === po.key && i.status !== 'Cancelled');
@@ -85,7 +112,7 @@ function trackerOf(po, planId, db, nowMs = Date.now()) {
         shipment: ships.map((s) => act(s, 'createSapShipment', 'Shipment', !!((s.sapShipment && s.sapShipment.number) || s.eccShipmentNo), hasObd(s), 'Needs the OBD')),
         invoice: ships.flatMap((s) => [act(s, 'postPgi', 'Goods issue (PGI)', !!((s.pgi && s.pgi.complete) || (s.sapStatus && s.sapStatus.delivery && s.sapStatus.delivery.goodsIssued)), hasObd(s) && !s.departedAt, 'Needs the OBD, before the truck leaves'), act(s, 'createBilling', 'Invoice', !!(s.billing && s.billing.number), !!s.obd, 'Needs the OBD (after goods issue)')]),
     };
-    return steps.map((x) => { const state = x.done ? 'done' : !active ? (active = true, 'active') : 'todo'; const o = { key: x.key, label: x.label, state, detail: x.detail }; if (actions[x.key] && actions[x.key].length) o.actions = actions[x.key]; return o; });
+    return steps.map((x) => { const state = x.done ? 'done' : !active ? (active = true, 'active') : 'todo'; const o = { key: x.key, label: x.label, state, detail: x.detail, owner: STEP_OWNER[x.key] }; if (actions[x.key] && actions[x.key].length) o.actions = actions[x.key]; return o; });
 }
 
 const IST_MS = 330 * 60000;
@@ -233,6 +260,17 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
             await user(caller, 'plan.view'); const r = await load(id); const db = readDb ? await readDb() : {};
             return { id: Number(r.id), pos: r.pos.map((p) => ({ key: p.key, from: p.from, to: p.to, poNumber: p.poNumber || '', docType: p.docType || '', steps: trackerOf(p, Number(r.id), db) })) };
         },
+        /** My tasks (tasks.view): the waiting step of every created PO of the last 14 days that this user's role owns, limited to their plants for depot roles. */
+        async tasks(caller) {
+            const u = await user(caller, 'tasks.view'); await init();
+            const r = await pool.query(`SELECT id, saved_at, plan_date, name, pos FROM emami_apps.tms_dp_plan WHERE saved_at > now() - interval '14 days' ORDER BY id DESC LIMIT 60`);
+            const plans = r.rows.map((x) => ({ id: Number(x.id), savedAt: x.saved_at, planDate: x.plan_date, name: x.name, pos: x.pos }));
+            const db = readDb ? await readDb() : {};
+            const mine = (db.users || []).find((x) => String(x.email || '').toLowerCase() === String(u.email).toLowerCase());
+            const tasks = tasksOf(plans, db, { roles: u.roles, plants: u.plants && u.plants.length ? u.plants : (mine && mine.plants) || [] });
+            const by = {}; for (const t of tasks) by[t.step] = (by[t.step] || 0) + 1;
+            return { tasks, total: tasks.length, byStep: by, roles: u.roles, plants: (mine && mine.plants) || u.plants || [] };
+        },
         async remove(caller, id) {
             await user(caller, 'plan.save'); const r = await load(id);
             if (r.pos.some((p) => p.status === 'Created')) throw new PlanError('POs were already created in SAP from this plan, so it cannot be deleted.', 409);
@@ -277,6 +315,7 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
     router.post('/', handle((req) => api.save(req.caller, req.body || {})));
     router.get('/:id', handle((req) => api.get(req.caller, req.params.id)));
     router.post('/:id/release', handle((req) => api.release(req.caller, req.params.id)));
+    router.get('/tasks', handle((req) => api.tasks(req.caller)));
     router.get('/:id/tracker', handle((req) => api.tracker(req.caller, req.params.id)));
     router.delete('/:id', handle((req) => api.remove(req.caller, req.params.id)));
     router.post('/:id/sto', handle((req) => api.sto(req.caller, req.params.id, req.body || {})));
@@ -300,4 +339,4 @@ function watchItems(dash) {
     return { risk, items: out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'late' ? -1 : 1) || a.plant.localeCompare(b.plant)) };
 }
 
-module.exports = { create, cleanLines, buildPos, trackerOf, dashboardOf, watchItems, cutoffMinutes, istParts, PlanError };
+module.exports = { create, cleanLines, buildPos, trackerOf, tasksOf, STEP_OWNER, dashboardOf, watchItems, cutoffMinutes, istParts, PlanError };
