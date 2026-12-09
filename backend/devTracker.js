@@ -1007,7 +1007,12 @@ async function requireDevTrackerAdmin(req, res, next) {
 // down to active=true itself when building each field's dropdown options.
 router.get('/master-data', requireDevTrackerAccess, async (req, res) => {
     try {
-        const result = await pool.query('SELECT * FROM dev_tracker.master_data ORDER BY category, "sortOrder", value');
+        // usedCount (areas only): how many assignments carry the Module — pickers hide areas nothing uses.
+        const result = await pool.query(
+            `SELECT m.*, CASE WHEN m.category = 'area'
+                         THEN (SELECT count(*)::int FROM dev_tracker.items i WHERE i.area = m.value) END AS "usedCount"
+               FROM dev_tracker.master_data m ORDER BY m.category, m."sortOrder", m.value`
+        );
         res.json(result.rows);
     } catch (err) {
         console.error('[dev-tracker]', err);

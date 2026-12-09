@@ -237,7 +237,8 @@ async function runMigrations() {
         await pool.query(`
             ALTER TABLE emami_apps.authorized_users
                 ADD COLUMN IF NOT EXISTS first_name text,
-                ADD COLUMN IF NOT EXISTS last_name text
+                ADD COLUMN IF NOT EXISTS last_name text,
+                ADD COLUMN IF NOT EXISTS department text
         `);
         console.log('[postgres] Admin-set name schema up to date (authorized_users.first_name/last_name).');
     } catch (err) {
