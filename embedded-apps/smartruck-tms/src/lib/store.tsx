@@ -99,7 +99,7 @@ export function TmsProvider({ children }: { children: React.ReactNode }) {
       const [m, d] = await Promise.all([liveApi.me(), liveApi.db(all)]);
       setLiveMe(m); setDb(d.db); setMeId(m.user.id); setLiveErr(''); setLiveReady(true);
       if (!m.user.units.includes(unitId) && m.user.units[0]) setUnitId(m.user.units[0]);
-    } catch (e) { setLiveErr(e instanceof ApiError ? e.message : 'Could not load Trip Trail.'); setLiveReady(true); }
+    } catch (e) { setLiveErr(e instanceof ApiError ? e.message : 'Could not load Logistic Hub.'); setLiveReady(true); }
   }, [unitId]);
   useEffect(() => { if (!live) return; loadLive(allUnits); const t = setInterval(() => { if (inflight.current === 0) liveApi.db(allUnits).then((d) => setDb(d.db)).catch(() => null); }, 5000); return () => clearInterval(t); }, [live, allUnits]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -108,7 +108,7 @@ export function TmsProvider({ children }: { children: React.ReactNode }) {
 
   const toast = useCallback((msg: string, kind: 'ok' | 'err' = 'ok') => {
     if (live && kind === 'ok' && inflight.current > 0) { held.current.push(msg); return; }
-    const id = ++tid.current; setToasts((t) => [...t, { id, msg, kind }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+    const id = ++tid.current; setToasts((t) => [...t, { id, msg, kind }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 7000 : 3200);
   }, [live]);
 
   const can = useCallback((perm: string) => (live && liveMe ? liveMe.perms.includes('*') || liveMe.perms.includes(perm) : me.roles.some((r) => r === 'Admin' || ROLE_PERMS[r]?.perms.some((p) => p.key === perm || p.key === '*'))), [me, live, liveMe]);

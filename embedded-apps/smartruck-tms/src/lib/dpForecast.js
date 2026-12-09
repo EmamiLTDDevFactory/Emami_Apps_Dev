@@ -1,5 +1,5 @@
 /* Forecast upload (the one input that is not in SAP): parse one sheet into rows for POST /planning/forecast.
-   Accepts the Trip Trail layout (Material, Plant, Channel, M0, M1, Additional) and the CCD / HCD console "Fcast" column names.
+   Accepts the Logistic Hub layout (Material, Plant, Channel, M0, M1, Additional) and the CCD / HCD console "Fcast" column names.
    Pure functions: file reading (xlsx / csv) is done by the caller, this works on rows of cells. */
 
 const norm = (s) => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -44,7 +44,7 @@ export function parseForecast(rows) {
     const g = (k) => h.indexOf(k);
     if (g(CONSOLE.ccd.firmGT) >= 0 || g(CONSOLE.ccd.firmMT) >= 0) { idx.ccd = Object.fromEntries(Object.entries(CONSOLE.ccd).map(([k, v]) => [k, g(v)])); out.format = 'CCD console Fcast'; }
     else if (g(CONSOLE.hcd.m0s) >= 0 || g(CONSOLE.hcd.m0f) >= 0) { idx.hcd = Object.fromEntries(Object.entries(CONSOLE.hcd).map(([k, v]) => [k, g(v)])); out.format = 'HCD console Fcast'; }
-    else out.format = 'Trip Trail layout';
+    else out.format = 'Logistic Hub layout';
     out.header = rows[r];
     break;
   }

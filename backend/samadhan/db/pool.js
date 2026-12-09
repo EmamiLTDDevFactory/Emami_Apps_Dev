@@ -24,16 +24,30 @@ function rewriteArg(arg) {
     return arg;
 }
 
+// 7.20: a write to a table that lib/cache.js caches drops this copy's cached copy as soon as the write returns, so a
+// read right after a save (same request) is never stale. Other copies are told by the table's trigger (NOTIFY).
+const CACHED_WRITE = /^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+samadhan\.(settings|workspaces|applications|priority_matrix)\b/i;
+function afterWrite(q, result) {
+    const text = typeof q === 'string' ? q : q?.text;
+    const m = typeof text === 'string' && CACHED_WRITE.exec(text);
+    if (m) require('../lib/cache').invalidate(m[1].toLowerCase());
+    return result;
+}
+const run = (target, q, rest) => {
+    const r = target.query(rewriteArg(q), ...rest);
+    return r && typeof r.then === 'function' ? r.then((x) => afterWrite(q, x)) : r;
+};
+
 const wrapClient = (client) => new Proxy(client, {
     get(target, prop) {
-        if (prop === 'query') return (q, ...rest) => target.query(rewriteArg(q), ...rest);
+        if (prop === 'query') return (q, ...rest) => run(target, q, rest);
         const v = target[prop];
         return typeof v === 'function' ? v.bind(target) : v;
     },
 });
 
 const pool = {
-    query: (q, ...rest) => shared.pool.query(rewriteArg(q), ...rest),
+    query: (q, ...rest) => run(shared.pool, q, rest),
     connect: async () => wrapClient(await shared.pool.connect()),
 };
 

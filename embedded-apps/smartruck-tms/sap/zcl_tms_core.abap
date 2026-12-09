@@ -342,6 +342,11 @@ CLASS zcl_tms_core IMPLEMENTATION.
       RETURN.
     ENDIF.
     DATA(lv_carton) = CONV meins( get_param( iv_name = 'ZTMS_CARTON_UOM' iv_default = 'KAR' ) ).
+    DATA lv_carton_int TYPE meins.
+    CALL FUNCTION 'CONVERSION_EXIT_CUNIT_INPUT' EXPORTING input = lv_carton language = sy-langu IMPORTING output = lv_carton_int EXCEPTIONS OTHERS = 1.
+    IF sy-subrc <> 0.
+      lv_carton_int = lv_carton.
+    ENDIF.
     SELECT h~vbeln, h~kunnr, h~route, h~wadat_ist, h~btgew, h~gewei, h~volum, h~voleh, k~name1
       FROM likp AS h LEFT OUTER JOIN kna1 AS k ON k~kunnr = h~kunnr
       WHERE h~vbeln IN @lt_range
@@ -349,9 +354,16 @@ CLASS zcl_tms_core IMPLEMENTATION.
     LOOP AT lt_h INTO DATA(ls_h).
       DATA(ls_out) = VALUE zcl_tms_ty=>ts_outdelivery( vbeln = ls_h-vbeln kunnr = ls_h-kunnr shiptoname = ls_h-name1 route = ls_h-route
                                                        pgi = COND #( WHEN ls_h-wadat_ist IS NOT INITIAL THEN 'X' ELSE '' ) ).
-      SELECT p~matnr, p~lgmng, p~werks, p~brgew, p~gewei, p~volum, p~voleh
-        FROM lips AS p WHERE p~vbeln = @ls_h-vbeln AND p~uecha = '000000'
+      " a batch split keeps its quantity on the sub-items (UECHA = the main item), so count the sub-items and skip a main item that has them
+      SELECT p~posnr, p~uecha, p~matnr, p~lgmng, p~werks, p~brgew, p~gewei, p~volum, p~voleh
+        FROM lips AS p WHERE p~vbeln = @ls_h-vbeln
         INTO TABLE @DATA(lt_i).
+      DATA(lt_split) = lt_i.
+      LOOP AT lt_i ASSIGNING FIELD-SYMBOL(<ls_main>) WHERE uecha IS INITIAL.
+        IF line_exists( lt_split[ uecha = <ls_main>-posnr ] ).
+          DELETE lt_i.
+        ENDIF.
+      ENDLOOP.
       DATA: lv_w TYPE p LENGTH 15 DECIMALS 3,
             lv_v TYPE p LENGTH 15 DECIMALS 3.
       CLEAR: lv_w, lv_v.
@@ -359,7 +371,8 @@ CLASS zcl_tms_core IMPLEMENTATION.
         IF ls_out-werks IS INITIAL.
           ls_out-werks = ls_i-werks.
         ENDIF.
-        SELECT SINGLE umrez, umren FROM marm INTO @DATA(ls_m) WHERE matnr = @ls_i-matnr AND meinh = @lv_carton.
+        " the carton unit is KAR internally and CAR on screen; accept either spelling and the parameter value
+        SELECT SINGLE umrez, umren FROM marm INTO @DATA(ls_m) WHERE matnr = @ls_i-matnr AND meinh IN ( @lv_carton, @lv_carton_int, 'KAR', 'CAR' ).
         IF sy-subrc = 0 AND ls_m-umrez > 0.
           ls_out-cartons = ls_out-cartons + ls_i-lgmng * ls_m-umren / ls_m-umrez.
         ENDIF.

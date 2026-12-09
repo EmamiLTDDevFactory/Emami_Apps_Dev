@@ -763,6 +763,15 @@ CLASS ZCL_MM_MDM_ADM_DASH IMPLEMENTATION.
         <i>-r-pending_level = substring( val = lv_e off = strlen( lv_key ) ).
         EXIT.
       ENDLOOP.
+      " The container LEVEL stays on the last reviewer level when the approver block takes over: the approver waits at the NEXT level
+      IF <i>-r-pending_type = 'Approver' AND <i>-r-pending_level CP 'L*' AND strlen( <i>-r-pending_level ) = 2.
+        SELECT SINGLE type_lvl FROM /inowits/wf_def
+          WHERE app_id = @<i>-r-app_id AND gen_type = @<i>-r-material_type AND lvl = @<i>-r-pending_level AND active = 'X'
+          INTO @DATA(lv_lt).
+        IF sy-subrc = 0 AND lv_lt = 'R'.
+          <i>-r-pending_level = |L{ CONV i( <i>-r-pending_level+1(1) ) + 1 }|.
+        ENDIF.
+      ENDIF.
       IF <i>-r-pending_dept IS INITIAL AND <i>-r-pending_level IS NOT INITIAL AND <i>-r-pending_type <> 'Initiator'.
         DATA(lt_dept) = VALUE string_table( ).
         LOOP AT <i>-agent_tab INTO DATA(lv_ag).

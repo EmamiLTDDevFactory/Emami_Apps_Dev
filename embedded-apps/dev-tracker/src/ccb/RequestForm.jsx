@@ -52,7 +52,7 @@ export default function RequestForm({ request, attachments = [], onClose, onSave
       .catch(() => apiMasterData(getCurrentUserEmail()).then((rows) => activeValues(rows, 'requestingFunction')).catch(() => []))
       .then(setFunctions);
     apiMasterData(getCurrentUserEmail())
-      .then((rows) => { setAreas((rows || []).filter((r) => r.category === 'area' && r.active)); })
+      .then((rows) => { setAreas((rows || []).filter((r) => r.category === 'area' && r.active && (r.usedCount == null || r.usedCount > 0) || (r.category === 'area' && r.active && form.sapModules.includes(r.value)))); })
       .catch(() => setAreas([]));
   }, []);
   // An edited request keeps its function even if an admin has since retired that value.

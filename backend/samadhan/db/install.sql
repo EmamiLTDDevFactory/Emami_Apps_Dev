@@ -185,12 +185,7 @@ CREATE TABLE IF NOT EXISTS samadhan.distributors (
     "updatedAt" timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS samadhan.mr_mappings (
-    "mrUid" text PRIMARY KEY,
-    "mrName" text,
-    "distributorCode" text NOT NULL,
-    "updatedAt" timestamptz NOT NULL DEFAULT now()
-);
+-- samadhan.mr_mappings (never used) is no longer created - see migration 7.20-housekeeping.
 
 CREATE TABLE IF NOT EXISTS samadhan.audit_events (
     id serial PRIMARY KEY,
@@ -306,14 +301,7 @@ CREATE INDEX IF NOT EXISTS conversations_ticket_idx ON samadhan.conversations ("
 
 CREATE INDEX IF NOT EXISTS conversations_from_idx ON samadhan.conversations ("fromEmail");
 
-CREATE TABLE IF NOT EXISTS samadhan.attachments (
-    id serial PRIMARY KEY,
-    "conversationId" integer NOT NULL REFERENCES samadhan.conversations(id) ON DELETE CASCADE,
-    "fileName" text NOT NULL,
-    "contentType" text NOT NULL,
-    size integer NOT NULL,
-    "storageKey" text NOT NULL
-);
+-- samadhan.attachments (v1, replaced by ticket_attachments) is no longer created - see migration 7.20-housekeeping.
 
 CREATE TABLE IF NOT EXISTS samadhan.activities (
     id serial PRIMARY KEY,

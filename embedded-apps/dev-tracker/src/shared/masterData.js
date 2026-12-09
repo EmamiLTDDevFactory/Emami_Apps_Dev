@@ -21,6 +21,12 @@ export function activeValues(rows, category) {
   return (rows || []).filter((r) => r.category === category && r.active).map((r) => r.value);
 }
 
+// Areas that at least one assignment carries — for the Module pickers. Rows from a server that
+// doesn't send usedCount yet are treated as used, so nothing disappears until the backend is updated.
+export function usedAreaValues(rows) {
+  return (rows || []).filter((r) => r.category === 'area' && r.active && (r.usedCount == null || r.usedCount > 0)).map((r) => r.value);
+}
+
 // Generic version of areaColorMap below — any master-data category can carry a per-value
 // color/softColor once its CATEGORIES entry has hasColor: true (admin's color picker writes
 // them via apiMasterDataUpdate). A row with no color set yet (color: null) is simply absent

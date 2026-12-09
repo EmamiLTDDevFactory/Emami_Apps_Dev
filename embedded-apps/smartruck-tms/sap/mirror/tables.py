@@ -27,5 +27,8 @@ TABLES = {
  'ZTMS_FRT_INV': ('Trip Trail freight invoice (mirror)', [
   ('inv_id', C, 20, 0, True), ('sin', C, 30, 0, False), ('carrier_code', C, 10, 0, False), ('invoice_no', C, 30, 0, False), ('amount', P, 15, 2, False), ('status', C, 25, 0, False),
   ('sap_doc', C, 10, 0, False), ('created_at', C, 25, 0, False)] + COMMON),
+ 'ZTMS_ACTLOG': ('Trip Trail action log: who did what (mirror)', [
+  ('ref_id', C, 30, 0, True), ('entry_id', C, 12, 0, True), ('ref_type', C, 10, 0, False), ('logged_at', C, 25, 0, False), ('by_email', C, 80, 0, False), ('by_name', C, 60, 0, False),
+  ('cmd_type', C, 30, 0, False), ('action_text', C, 255, 0, False)] + COMMON),
  'ZTMS_TXN': ('Trip Trail other transactions (mirror)', [('entity', C, 20, 0, True), ('ekey', C, 60, 0, True)] + COMMON),
 }

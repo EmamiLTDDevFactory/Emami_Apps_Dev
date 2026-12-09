@@ -16,7 +16,7 @@ const world = () => ({
 
 test('rows: indent, item (vendor code and name), units, order, shipment, invoice, other; parents first; tracking noise left out', () => {
     const r = M.rowsOf(world());
-    assert.deepEqual(r.map((x) => x.table), ['ZTMS_INDENT', 'ZTMS_INDENT_IT', 'ZTMS_INDENT_UN', 'ZTMS_INDENT_UN', 'ZTMS_ORDER', 'ZTMS_SHIPMENT', 'ZTMS_FRT_INV', 'ZTMS_TXN', 'ZTMS_TXN']);
+    assert.deepEqual(r.map((x) => x.table), ['ZTMS_INDENT', 'ZTMS_INDENT_IT', 'ZTMS_INDENT_UN', 'ZTMS_INDENT_UN', 'ZTMS_ORDER', 'ZTMS_SHIPMENT', 'ZTMS_FRT_INV', 'ZTMS_TXN', 'ZTMS_TXN', 'ZTMS_ACTLOG']);
     const it = r[1].row; assert.equal(it.indent_id, 'IND1'); assert.equal(it.item_no, '00010'); assert.equal(it.carrier_code, '0000210919'); assert.equal(it.mail_sent, 'X'); assert.equal(it.mail_to, 'v@x.in');
     assert.deepEqual([r[2].row.unit_no, r[2].row.driver, r[2].row.vehicle_no, r[3].row.unit_no], ['001', 'Ram', 'HR01AB1234', '002']);
     const sh = r[5].row; assert.equal(sh.item_no, '00010'); assert.equal(sh.carrier_code, '0000210919');
@@ -52,8 +52,8 @@ function fakePool() {
 test('sync: sends everything once, then only what changed; a refused row is retried later, not every cycle', async () => {
     const w = world(), pool = fakePool(), sent = []; let bad = false;
     const m = M.create({ pool, readDb: async () => JSON.parse(JSON.stringify(w)), sapReady: () => true, sapWrite: async (r) => { sent.push(`${r.table}:${r.key}`); if (bad && r.table === 'ZTMS_ORDER') return { ok: false, message: 'SAP says no' }; return { ok: true }; } });
-    let r = await m.sync(); assert.equal(r.sent, 9); assert.equal(sent.length, 9);
-    r = await m.sync(); assert.equal(r.sent, 0); assert.equal(sent.length, 9);                       // nothing changed, nothing sent
+    let r = await m.sync(); assert.equal(r.sent, 10); assert.equal(sent.length, 10);
+    r = await m.sync(); assert.equal(r.sent, 0); assert.equal(sent.length, 10);                       // nothing changed, nothing sent
     w.indents[0].items[0].units[1].driver = 'Mohan'; w.orders[0].status = 'Allocated'; bad = true;
     r = await m.sync(); assert.equal(r.sent, 1); assert.equal(r.failed, 1); assert.match(r.error, /SAP says no/);
     assert.equal(pool.t.get('ZTMS_INDENT_UN|IND1-00010-2').state, 'ok'); assert.equal(pool.t.get('ZTMS_ORDER|ORD1').state, 'failed');

@@ -110,9 +110,9 @@ test('trucks view and lines view filters', () => {
 });
 
 /* ---------------------------------------------------------------- forecast */
-test('forecast: Trip Trail layout, aggregation and channel names', () => {
+test('forecast: Logistic Hub layout, aggregation and channel names', () => {
   const r = parseForecast([['Material', 'Plant', 'Channel', 'M0', 'M1', 'Additional'], ['400001152', 'DP59', 'GT', 100, 50, 0], ['400001152', 'DP59 Delhi', '30', '20', '10', '5'], ['400001152', 'DP59', 'GT', 1, 1, 1], ['', 'DP59', 'GT', 1, 1, 1], ['abc', 'DP59', 'GT', 1, 0, 0]]);
-  assert.equal(r.format, 'Trip Trail layout');
+  assert.equal(r.format, 'Logistic Hub layout');
   assert.deepEqual(r.rows.find((x) => x.channel === 'GT'), { material: '400001152', plant: 'DP59', channel: 'GT', m0: 101, m1: 51, additional: 1 });
   assert.deepEqual(r.rows.find((x) => x.channel === 'MT'), { material: '400001152', plant: 'DP59', channel: 'MT', m0: 20, m1: 10, additional: 5 });
   assert.equal(r.skipped, 2);

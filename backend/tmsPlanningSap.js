@@ -7,7 +7,7 @@ const PAGE = 5000, MAX_PAGES = 200;   // SAP refuses $top > 5000 (ZCL_ZTMS_DPC);
 
 function makeFetchSet() {
     const f = async (caller, set, filter) => {
-        if (!sap.isConfigured()) throw new sap.SapError('The SAP connection for Trip Trail is not configured (TMS_SAP_ODATA_BASE).', 503);
+        if (!sap.isConfigured()) throw new sap.SapError('The SAP connection for Logistic Hub is not configured (TMS_SAP_ODATA_BASE).', 503);
         const rows = []; let prevFirst = null;
         for (let page = 0; page < MAX_PAGES; page++) {
             const q = `${set}?$format=json&$top=${PAGE}${page ? `&$skip=${page * PAGE}` : ''}${filter ? `&$filter=${encodeURIComponent(filter)}` : ''}`;

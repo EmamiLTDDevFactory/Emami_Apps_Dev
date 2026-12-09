@@ -401,20 +401,46 @@ router.post('/ph/validate', handle('ph-validate', async (req) => {
 
 router.post('/ph/requests', handle('ph-initiate', async (req) => { await assertActive(req.body || {}); return mapRequest(await sapPost(req.caller, 'RequestSet', phFields(req.body || {}))); }));
 
+/** Comment written with the action (SAP table ZMDM_PH_CMT). The action has already happened: a failed comment is reported, never undone. */
+async function withComment(req, result, action, transId) {
+    const text = String((req.body || {}).comment || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 255);
+    if (!text) return result;
+    try {
+        await sapPost(req.caller, crsFnPath('AddPhComment', { TransactionId: String(transId || result.transactionId || '').replace(/\D/g, '').slice(0, 10), Action: action, Text: text }));
+    } catch (e) {
+        return { ...result, commentError: `The action is done, but the comment could not be saved: ${e.message}` };
+    }
+    return result;
+}
+const transOf = (b) => String(b.transactionId || '').replace(/\D/g, '').slice(0, 10);
+
 router.post('/ph/approve', handle('ph-approve', async (req) => {
     const b = req.body || {};
-    return mapRequest(await sapPost(req.caller, crsFnPath('Approve', { WiId: wiOf(b), ...phFields(b) })));
+    return withComment(req, mapRequest(await sapPost(req.caller, crsFnPath('Approve', { WiId: wiOf(b), ...phFields(b) }))), 'A', transOf(b));
 }));
 
 router.post('/ph/assign-cost-center', handle('ph-cost-center', async (req) => {
     const b = req.body || {};
     const cc = param(b.costCenter, 10);
     if (!cc) throw new SapError('costCenter is required.', 400);
-    return mapRequest(await sapPost(req.caller, crsFnPath('AssignCostCenter', { WiId: wiOf(b), CostCenter: cc })));
+    return withComment(req, mapRequest(await sapPost(req.caller, crsFnPath('AssignCostCenter', { WiId: wiOf(b), CostCenter: cc }))), 'C', transOf(b));
 }));
 
-router.post('/ph/reject', handle('ph-reject', async (req) => mapRequest(await sapPost(req.caller, crsFnPath('RejectRequest', { WiId: wiOf(req.body || {}) })))));
-router.post('/ph/send-back', handle('ph-send-back', async (req) => mapRequest(await sapPost(req.caller, crsFnPath('SendBackRequest', { WiId: wiOf(req.body || {}) })))));
+router.post('/ph/reject', handle('ph-reject', async (req) => withComment(req, mapRequest(await sapPost(req.caller, crsFnPath('RejectRequest', { WiId: wiOf(req.body || {}) }))), 'R', transOf(req.body || {}))));
+router.post('/ph/send-back', handle('ph-send-back', async (req) => withComment(req, mapRequest(await sapPost(req.caller, crsFnPath('SendBackRequest', { WiId: wiOf(req.body || {}) }))), 'B', transOf(req.body || {}))));
+
+router.post('/ph/resubmit', handle('ph-resubmit', async (req) => {
+    const b = req.body || {};
+    await sapPost(req.caller, crsFnPath('PhResubmit', { WiId: wiOf(b) }));
+    return withComment(req, { ok: true, message: 'Request sent to the reviewers again' }, 'S', transOf(b));
+}));
+
+router.get('/ph/comments', handle('ph-comments', async (req) => {
+    const id = String(req.query.transId || '').replace(/^0+/, '');
+    if (!/^\d{1,10}$/.test(id)) throw new SapError('transId is not valid.', 400);
+    const rows = await sapGet(req.caller, 'PhCommentSet', [`TransactionId eq ${q(id)}`], 200);
+    return rows.map((r) => ({ seq: Number(r.Seq), action: r.Action, author: r.Author, at: r.CommentedOn || null, text: r.Text }));
+}));
 
 /* ---------------- Master maintenance of Material Creation: division <-> business vertical, description rule (SAP tables ZMDM_DIV_VERT, ZMDM_DESC_RULE) ---------------- */
 

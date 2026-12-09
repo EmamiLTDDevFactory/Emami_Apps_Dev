@@ -1,4 +1,4 @@
-/* Parallel-run diff: Trip Trail's dataset / plan against Sanjoy's (his dp_data.json planned by the SAME engine).
+/* Parallel-run diff: Logistic Hub's dataset / plan against Sanjoy's (his dp_data.json planned by the SAME engine).
    Input diff = what each tool was FED; output diff = what the engine PLANNED from it. Pure functions over datasets / sessions. */
 
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -83,7 +83,7 @@ export function diffPlans(SA, SB, topN = 100) {
 }
 
 /** Workbook (dpXlsx.writeXlsx sheets) of both diffs. */
-export function diffSheets(inp, out, labels = { a: 'Trip Trail (SAP)', b: 'Sanjoy (console)' }) {
+export function diffSheets(inp, out, labels = { a: 'Logistic Hub (SAP)', b: 'Sanjoy (console)' }) {
   const sheets = [];
   sheets.push({ name: 'Input summary', head: ['Table', 'Rows ' + labels.a, 'Rows ' + labels.b, 'Only ' + labels.a, 'Only ' + labels.b, 'Differ', 'Total ' + labels.a, 'Total ' + labels.b],
     rows: inp.tables.map((t) => [t.label, t.rowsA, t.rowsB, t.onlyA, t.onlyB, t.differ, t.totA.join(' / '), t.totB.join(' / ')]), widths: [34, 10, 10, 10, 10, 8, 26, 26] });

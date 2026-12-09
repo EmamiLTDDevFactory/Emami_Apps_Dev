@@ -36,7 +36,10 @@ const iso = (t) => new Date(t).toISOString();
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const num = (v, name, { min = 0, max = 1e9 } = {}) => { const n = Number(v); if (!Number.isFinite(n) || n < min || n > max) fail(`${name} must be a number between ${min} and ${max}.`); return n; };
 const id = (db, prefix) => `${prefix}${++db.seq}`;
-const log = (s, at, actor, text) => { s.log = [...(s.log || []), { at: iso(at), actor, text }].slice(-200); };
+// the e-mail of the user who runs the command is carried with the call, so every log line (and the SAP action log made from it) names the account, not only the display name
+const { AsyncLocalStorage } = require('async_hooks');
+const actorCtx = new AsyncLocalStorage();
+const log = (s, at, actor, text) => { const c = actorCtx.getStore(); s.log = [...(s.log || []), { at: iso(at), actor, ...(c && c.email ? { email: c.email } : {}), ...(c && c.cmd ? { cmd: c.cmd } : {}), text }].slice(-200); };
 
 function emptyDb() {
     return { units: [], locs: [], carriers: [], customers: [], orders: [], shipments: [], invoices: [], vouchers: [], notes: [], users: [], notifications: [], geofences: [], seq: 100000, vehicleTypes: [], lanes: [], indents: [], settings: {} };
@@ -522,7 +525,7 @@ async function apply(db, cmd, user, deps = {}, now = Date.now()) {
     const h = cmd && handlers[cmd.type];
     if (!h || typeof cmd.type !== 'string' || Object.prototype.hasOwnProperty.call(Object.prototype, cmd.type)) fail('Unknown command.', 400);
     if (isVendor(user) && cmd.type !== 'placeBid' && !outward.VENDOR_CMDS.includes(cmd.type) && !trips.VENDOR_CMDS.includes(cmd.type)) fail('Carrier users can only place bids and respond to indents.', 403);
-    const result = await h(db, cmd, user, now, deps);
+    const result = await actorCtx.run({ email: String((user && user.email) || '').toLowerCase().slice(0, 80), cmd: cmd.type }, () => h(db, cmd, user, now, deps));
     return { result: result || {} };
 }
 

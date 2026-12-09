@@ -8,7 +8,7 @@ type InDiff = ReturnType<typeof diffDatasets>;
 type OutDiff = ReturnType<typeof diffPlans>;
 
 /* Parallel run: drop Sanjoy's dp_data.json (what HIS tool was fed). Both datasets are planned by the SAME engine, so every difference
-   comes from the data. Input diff = what each side was fed; output diff = what the engine planned from it. A = Trip Trail (live SAP), B = his. */
+   comes from the data. Input diff = what each side was fed; output diff = what the engine planned from it. A = Logistic Hub (live SAP), B = his. */
 export function Diff({ s, toast }: SProps) {
   const [res, setRes] = useState<{ file: string; inp: InDiff; out: OutDiff; msB: number } | null>(null);
   const [open, setOpen] = useState<string>('');
@@ -24,7 +24,7 @@ export function Diff({ s, toast }: SProps) {
       setRes({ file: f.name, inp: diffDatasets(s.D, B), out: diffPlans(s, SB), msB });
     } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
   };
-  const labels = { a: 'Trip Trail (SAP)', b: 'Sanjoy (console)' };
+  const labels = { a: 'Logistic Hub (SAP)', b: 'Sanjoy (console)' };
   const out = res?.out, inp = res?.inp;
   return (
     <div className="space-y-4">

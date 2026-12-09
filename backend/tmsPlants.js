@@ -1,5 +1,5 @@
 /*
-   Trip Trail > Plants (embedded-apps/smartruck-tms). SAP plants (ZTMS_SRV PlantSet = T001W + ADRC) merged with the coordinates the Plant Map needs.
+   Logistic Hub > Plants (embedded-apps/smartruck-tms). SAP plants (ZTMS_SRV PlantSet = T001W + ADRC) merged with the coordinates the Plant Map needs.
    The frontend's public/plant-locations.json is not readable here, so the coordinates live server-side in emami_apps.tms_plant_geo (seeded once by an
    admin through POST /plants/seed-geo, corrected one by one through POST /plants/geo). Own table, NOT tms_state.
 
@@ -60,7 +60,7 @@ function create({ pool, sapPlants, getUser, sapConfigured = () => true }) {
     const init = () => (ready ||= pool.query(`CREATE TABLE IF NOT EXISTS emami_apps.tms_plant_geo (werks text PRIMARY KEY, lat double precision NOT NULL, lon double precision NOT NULL, source text NOT NULL, confidence text NOT NULL,
         name text, city text, state text, pincode text, type text, note text, updated_by text, updated_at timestamptz NOT NULL DEFAULT now())`).catch((e) => { ready = undefined; throw e; }));
     const geoRows = async () => { await init(); return (await pool.query('SELECT werks, lat, lon, source, confidence, name, city, state, pincode, type, note FROM emami_apps.tms_plant_geo ORDER BY werks')).rows.map((r) => ({ ...r, code: r.werks })); };
-    const admin = async (caller) => { const u = await getUser(caller); if (!(u.roles || []).includes('Admin')) throw new PlantError('Only a Trip Trail administrator can do this.', 403); return u; };
+    const admin = async (caller) => { const u = await getUser(caller); if (!(u.roles || []).includes('Admin')) throw new PlantError('Only a Logistic Hub administrator can do this.', 403); return u; };
     const api = {
         async list(caller) {
             await getUser(caller);

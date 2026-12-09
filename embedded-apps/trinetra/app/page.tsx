@@ -2,26 +2,21 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import LoginForm from "@/components/LoginForm";
-import Masthead from "@/components/Masthead";
-import { getStoredName } from "@/lib/auth";
+import { getHubName, redirectToHubLogin } from "@/lib/auth";
 
-export default function LoginPage() {
+// No separate login: the hub already signed the user in. Go straight to the dashboard, or back
+// to the hub's login if there's no hub session.
+export default function EntryPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (getStoredName()) router.replace("/dashboard");
+    if (getHubName()) router.replace("/dashboard");
+    else redirectToHubLogin();
   }, [router]);
 
   return (
-    <div className="min-h-screen">
-      <Masthead />
-      <main className="mx-auto flex max-w-sm flex-col items-center px-6 py-14 text-center">
-        <p className="text-lg italic text-ink-muted">Insight before impact.</p>
-        <div className="mt-10 w-full">
-          <LoginForm />
-        </div>
-      </main>
+    <div className="flex min-h-screen items-center justify-center">
+      <p className="text-ink-muted">Loading...</p>
     </div>
   );
 }

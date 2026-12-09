@@ -228,7 +228,7 @@ export default function UserDrawer({
       }));
       // Keep any grant for an app id the hub catalog no longer lists, untouched.
       const unknown = user.apps.filter((g) => !SORTED_APPS.some((a) => a.id === g.appId));
-      onSaved({ email: user.email, mobile: user.mobile, firstName: user.firstName, lastName: user.lastName, isActive: draft.isActive, accessLevel: draft.accessLevel, apps: [...unknown, ...apps] });
+      onSaved({ email: user.email, mobile: user.mobile, firstName: user.firstName, lastName: user.lastName, department: user.department, isActive: draft.isActive, accessLevel: draft.accessLevel, apps: [...unknown, ...apps] });
       setHistoryLoaded(false);
       notify(`Saved ${changeCount} change${changeCount === 1 ? '' : 's'} for ${displayName(user.email, user.usage?.name)}`);
     } finally {
@@ -291,7 +291,7 @@ export default function UserDrawer({
     const r = await setUserName(user.email, first, last);
     setNameSaving(false);
     if (!r.ok) return setNameError(r.error || 'Could not update the name.');
-    onSaved({ email: user.email, mobile: user.mobile, isActive: user.isActive, accessLevel: user.accessLevel, apps: user.apps, firstName: first, lastName: last });
+    onSaved({ email: user.email, mobile: user.mobile, isActive: user.isActive, accessLevel: user.accessLevel, apps: user.apps, firstName: first, lastName: last, department: user.department });
     setNameEdit(null);
     notify(`Name updated to ${first} ${last}`);
     if (historyLoaded) setHistoryLoaded(false);

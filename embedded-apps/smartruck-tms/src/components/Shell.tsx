@@ -62,7 +62,7 @@ function Chrome({ children }: { children: React.ReactNode }) {
           <a href="/" title="Back to Emami Apps" aria-label="Back to Emami Apps">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`${BASE}/emami-apps-logo.png`} alt="Emami Apps" width={120} height={99} /></a>
           {!wide && <button onClick={() => setOpen(false)} aria-label="Close menu"><X size={20} /></button>}
         </div>
-        <div className="px-4 pb-0 pt-3 text-[11px] font-extrabold uppercase tracking-wider text-inkSoft">Trip Trail</div>
+        <div className="px-4 pb-0 pt-3 text-[11px] font-extrabold uppercase tracking-wider text-inkSoft">Logistic Hub</div>
         <nav className="flex flex-col gap-0.5 px-3 pb-4 pt-2">
           {nav.map((n, k) => { const I = n.icon; const a = active(n.href); const head = k === 0 || nav[k - 1].group !== n.group; return (
             <React.Fragment key={n.href}>
@@ -109,7 +109,7 @@ function Chrome({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 p-4 md:p-6">{children}</main>
       </div>
 
-      <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2">
+      <div className="tms-toasts fixed bottom-4 right-4 z-[60] flex flex-col gap-2 [body:has(.tms-modal)_&]:hidden">
         {t.toasts.map((x) => <div key={x.id} className={`animate-slideUp rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-pop ${x.kind === 'ok' ? 'bg-green' : 'bg-red'}`}>{x.msg}</div>)}
       </div>
     </div>
@@ -121,11 +121,11 @@ function Gate({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<boolean | null>(null);
   useEffect(() => { setSession(hasHubSession()); }, []);
   const msg = (m: string, sub?: string) => <div className="flex min-h-screen items-center justify-center bg-appBg p-6"><div className="card max-w-md p-6 text-center"><div className="text-base font-extrabold text-ink">{m}</div>{sub && <p className="hint mt-2">{sub}</p>}</div></div>;
-  if (!t.modeKnown) return msg('Loading Trip Trail…');
+  if (!t.modeKnown) return msg('Loading Logistic Hub…');
   if (t.mode !== 'live') return <Chrome>{children}</Chrome>;
-  if (session === false) return msg('Please open Trip Trail from Emami Apps', 'Your Emami Apps session was not found. Sign in to the hub and open the tile again.');
-  if (!t.liveState.ready) return msg('Loading Trip Trail…');
-  if (t.liveState.error) return msg('Trip Trail is not available', t.liveState.error);
+  if (session === false) return msg('Please open Logistic Hub from Emami Apps', 'Your Emami Apps session was not found. Sign in to the hub and open the tile again.');
+  if (!t.liveState.ready) return msg('Loading Logistic Hub…');
+  if (t.liveState.error) return msg('Logistic Hub is not available', t.liveState.error);
   return <Chrome>{children}</Chrome>;
 }
 

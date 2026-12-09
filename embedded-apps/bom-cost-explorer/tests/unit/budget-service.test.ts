@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetSapConfig } from '@/lib/sap/config';
 import { mockRequestLog } from '../../mock/sap';
 import { resetBudgetMock } from '../../mock/budget';
-import { fetchBudgetCheck, fetchBudgetSplit, fetchBudgetSummary, fetchPending, fetchPendingDet } from '@/lib/budget/service';
+import { fetchBudgetCheck, fetchBudgetSplit, fetchBudgetSummary, mapLimit, fetchPending, fetchPendingDet } from '@/lib/budget/service';
 import { approveBody, approveBudget, initiateBody, initiateBudget } from '@/lib/budget/write';
 import { defaultBudgetQuery, type BudgetQuery } from '@/lib/budget/filter';
 import { distinctRunIds, groupPending, kpis, variancePct, varTone, splitTotals, issuesOf } from '@/lib/budget/view';
@@ -69,6 +69,27 @@ describe('budget service against the mock SAP', () => {
     expect(split.rows.some((x) => x.Stufe === 2)).toBe(true);
     expect(splitTotals(split.rows).budget.minus(D(sum.CostPerpc1)).abs().lt('0.001')).toBe(true);
     expect(decodeURIComponent(mockRequestLog.at(-1) ?? '')).toContain("Matnr eq 'FG1001'");
+  });
+});
+
+describe('plants in parallel', () => {
+  it('mapLimit keeps the order, never exceeds the limit and starts several at once', async () => {
+    let live = 0, peak = 0;
+    const r = await mapLimit([30, 10, 20, 5, 15], 3, new AbortController(), async (ms, i) => { live++; peak = Math.max(peak, live); await new Promise((x) => setTimeout(x, ms)); live--; return i; });
+    expect(r).toEqual([0, 1, 2, 3, 4]); expect(peak).toBe(3);
+  });
+  it('the first failure stops the plants that have not started and is thrown', async () => {
+    const ctl = new AbortController(); const started: number[] = [];
+    await expect(mapLimit([1, 2, 3, 4, 5, 6], 2, ctl, async (n) => { started.push(n); await new Promise((x) => setTimeout(x, 5)); if (n === 2) throw new Error('boom'); return n; })).rejects.toThrow('boom');
+    expect(ctl.signal.aborted).toBe(true); expect(started.length).toBeLessThan(6);
+  });
+  it('a multi-plant run joins the plants in the order entered and reports each finished plant', async () => {
+    const done: number[] = [];
+    const r = await fetchBudgetSummary(q({ plants: ['1100', '1000', 'EMPT', '1200'] }), { onDone: (d) => done.push(d) });
+    expect(done).toEqual([1, 2, 3, 4]);
+    const order = Array.from(new Set(r.rows.map((x) => x.Werks)));
+    expect(order).toEqual(['1100', '1000', '1200']);
+    expect(mockRequestLog.length).toBe(4);
   });
 });
 

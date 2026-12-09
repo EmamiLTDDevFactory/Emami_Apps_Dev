@@ -1,5 +1,5 @@
 /*
-   Trip Trail -> SAP mirror (write-behind). Trip Trail's own database stays the working copy; every transaction (indents with their transporter items and driver / vehicle lines,
+   Logistic Hub -> SAP mirror (write-behind). Logistic Hub's own database stays the working copy; every transaction (indents with their transporter items and driver / vehicle lines,
    orders, shipments / trips, freight invoices, vouchers, notes) is also written to the Z tables in SAP (sap/mirror/tables.py) through POST TxnSyncSet.
 
    How: after every command and once a minute the whole state is turned into rows (pure, rowsOf), each row gets a hash, and only rows whose hash differs from the last
@@ -21,7 +21,7 @@ const histTail = (arr, n = 20) => (Array.isArray(arr) ? arr.slice(-n) : arr);
 function rowsOf(db) {
     const codeOf = new Map((db.carriers || []).map((c) => [c.id, c]));
     const car = (id) => codeOf.get(id) || {};
-    const out = { indent: [], item: [], unit: [], order: [], shipment: [], invoice: [], other: [] };
+    const out = { indent: [], item: [], unit: [], order: [], shipment: [], invoice: [], other: [], log: [] };
     for (const i of db.indents || []) {
         const cancel = ((i.remarks || []).filter((r) => /^Cancelled by/.test(r)).pop() || '');
         out.indent.push({ table: 'ZTMS_INDENT', key: i.id, row: {
@@ -52,7 +52,13 @@ function rowsOf(db) {
         payload: slim({ ...v, history: histTail(v.history) }) } });
     for (const v of db.vouchers || []) out.other.push({ table: 'ZTMS_TXN', key: `VOUCHER|${v.id}`, row: { entity: 'VOUCHER', ekey: cut(v.id, 60), payload: slim(v) } });
     for (const n of db.notes || []) out.other.push({ table: 'ZTMS_TXN', key: `NOTE|${n.id}`, row: { entity: 'NOTE', ekey: cut(n.id, 60), payload: slim(n) } });
-    return [...out.indent, ...out.item, ...out.unit, ...out.order, ...out.shipment, ...out.invoice, ...out.other]
+    // action log: who (e-mail) did what, one row per log line of a trip, indent or order
+    const logRows = (type, ref, list) => { for (const e of list || []) { const eid = crypto.createHash('sha1').update(`${e.at}|${e.actor}|${e.text}`).digest('hex').slice(0, 12);
+        out.log.push({ table: 'ZTMS_ACTLOG', key: `${type}|${ref}|${eid}`, row: { ref_id: cut(ref, 30), entry_id: eid, ref_type: type, logged_at: cut(e.at, 25), by_email: cut(e.email, 80), by_name: cut(e.actor, 60), cmd_type: cut(e.cmd, 30), action_text: cut(e.text, 255), payload: slim(e) } }); } };
+    for (const s of db.shipments || []) logRows('SHIPMENT', s.sin, s.log);
+    for (const i of db.indents || []) logRows('INDENT', i.id, i.log);
+    for (const o of db.orders || []) logRows('ORDER', o.id, o.log);
+    return [...out.indent, ...out.item, ...out.unit, ...out.order, ...out.shipment, ...out.invoice, ...out.other, ...out.log]
         .map((r) => ({ ...r, hash: crypto.createHash('sha1').update(JSON.stringify(r.row)).digest('hex') }));
 }
 

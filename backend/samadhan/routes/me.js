@@ -1,7 +1,7 @@
 'use strict';
 const express = require('express');
 const { pool } = require('../db/pool');
-const { AGENT_EMAIL_TEMPLATES, AGENT_STATUSES, BELL_EVENTS, CALL_MODES, CALL_OUTCOMES, MAIL_ENABLED, PRIORITIES, SEVERITIES } = require('../constants');
+const { AGENT_EMAIL_TEMPLATES, AGENT_STATUSES, BELL_EVENTS, CALL_MODES, CALL_OUTCOMES, MAIL_ENABLED, MAIL_INGEST, MAIL_TEST_TO, PRIORITIES, SEVERITIES } = require('../constants');
 const { bellConfig } = require('../lib/bell');
 const { DEFAULTS, sources, uiOptions } = require('../lib/config');
 const { VIEW_IDS, scopeSql } = require('../lib/ticketQuery');
@@ -16,7 +16,7 @@ const router = express.Router();
 router.get('/me', wrap(async (req, res) => {
     const [prefs, bell] = await Promise.all([pool.query('SELECT prefs FROM samadhan.agents WHERE id = $1', [req.agent.id]), bellConfig()]);
     res.json({
-        success: true, me: req.agent, agentStatuses: AGENT_STATUSES, mailEnabled: MAIL_ENABLED, whatsappEnabled: whatsappReady(),
+        success: true, me: req.agent, agentStatuses: AGENT_STATUSES, mailEnabled: MAIL_ENABLED, mailMode: !MAIL_ENABLED ? 'off' : MAIL_INGEST ? 'on' : 'send-only', mailTest: !!(MAIL_ENABLED && MAIL_TEST_TO), whatsappEnabled: whatsappReady(),
         prefs: prefs.rows[0]?.prefs ?? {}, bellEvents: bell.events, bellAudience: bell.audience,
         // v7: effective permission keys and data scope (middleware/permission.js); the frontend's can() reads these.
         permissions: [...req.permissions].sort(), scope: req.scope,

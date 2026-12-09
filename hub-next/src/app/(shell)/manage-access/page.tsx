@@ -164,7 +164,7 @@ function AdminCenter() {
   const visiblePeople = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = people.filter((u) => {
-      if (q && !u.email.includes(q) && !displayName(u.email, u.usage?.name).toLowerCase().includes(q) && !(u.mobile || '').includes(q)) return false;
+      if (q && !u.email.includes(q) && !displayName(u.email, u.usage?.name).toLowerCase().includes(q) && !(u.mobile || '').includes(q) && !(u.department || '').toLowerCase().includes(q)) return false;
       if (statusFilter === 'active' && !u.isActive) return false;
       if (statusFilter === 'inactive' && u.isActive) return false;
       if (statusFilter === 'never' && (!u.usage || u.usage.hasLoggedIn)) return false;
@@ -536,6 +536,7 @@ function AdminCenter() {
                           <p style={{ margin: 0, fontSize: 13.5, fontFamily: fonts.sansSemiBold, fontWeight: fontWeights.sansSemiBold, color: colors.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName(u.email, u.usage?.name)}</p>
                           <p style={{ margin: '1px 0 0', fontSize: 11.5, fontFamily: fonts.sansRegular, color: colors.inkSoft, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {u.email}
+                            {u.department && ` · ${u.department}`}
                             {!isWide && ` · ${u.usage?.hasLoggedIn ? timeAgo(u.usage.lastLogin) : 'Never signed in'}`}
                           </p>
                           {!isWide && (u.accessLevel !== 'Viewer' || !u.isActive) && (

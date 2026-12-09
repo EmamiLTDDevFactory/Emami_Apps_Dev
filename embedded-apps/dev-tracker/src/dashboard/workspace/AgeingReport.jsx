@@ -51,7 +51,7 @@ const DIMENSIONS = [
   { key: 'area', label: 'Module' },
   { key: 'priority', label: 'Priority' },
   { key: 'assignee', label: 'Task Assigned to' },
-  { key: 'func', label: 'Functional area' },
+  { key: 'func', label: 'Requesting Function' },
   { key: 'spocFunction', label: 'Function Owner' },
   { key: 'devFactory', label: 'Dev Factory' },
   { key: 'impact', label: 'Business impact' },

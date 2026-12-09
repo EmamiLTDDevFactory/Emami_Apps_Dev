@@ -148,7 +148,7 @@ export const portalCsatAnswer = (token: string, rating: 1 | 2 | 3, comment: stri
 
 // ---------- Me & reference data ----------
 export const getMe = () =>
-  get<{ me: Me; agentStatuses: Meta['agentStatuses']; mailEnabled: boolean; whatsappEnabled: boolean; prefs: AgentPrefs; bellEvents: BellEvent[]; permissions?: string[]; scope?: Scope; attachments?: AttachmentsInfo }>('/me');
+  get<{ me: Me; agentStatuses: Meta['agentStatuses']; mailEnabled: boolean; mailMode?: 'off' | 'on' | 'send-only'; mailTest?: boolean; whatsappEnabled: boolean; prefs: AgentPrefs; bellEvents: BellEvent[]; permissions?: string[]; scope?: Scope; attachments?: AttachmentsInfo }>('/me');
 /** Only the keys sent change (bellMuted, emailMuted, listView, pageSize, dashboardWidgets, defaultVariants). */
 export const savePrefs = (prefs: Partial<AgentPrefs>) => request<{ prefs: AgentPrefs }>('PUT', '/me/preferences', prefs).then((r) => r.prefs);
 export const searchContacts = (q: string) => get<{ items: ContactMatch[] }>(`/contacts/search${qs({ q })}`).then((r) => r.items);

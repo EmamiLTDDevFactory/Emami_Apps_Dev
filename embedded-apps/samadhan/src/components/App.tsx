@@ -79,7 +79,7 @@ type State =
   | { kind: 'denied'; message: string }
   | { kind: 'self' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; me: Me; meta: Meta; mailEnabled: boolean; whatsappEnabled: boolean; bellEvents: BellEvent[]; prefs: AgentPrefs; permissions?: string[]; scope: Scope; attachments: AttachmentsInfo | null };
+  | { kind: 'ready'; me: Me; meta: Meta; mailEnabled: boolean; mailMode?: string; mailTest?: boolean; whatsappEnabled: boolean; bellEvents: BellEvent[]; prefs: AgentPrefs; permissions?: string[]; scope: Scope; attachments: AttachmentsInfo | null };
 
 const SCREENS = Object.keys(SCREEN_KEY) as Screen[];
 /** ?screen=<id> deep link (e.g. the hub inbox points Admins at ?screen=admin). The screen guard still applies. */
@@ -157,7 +157,7 @@ export default function App() {
     try {
       const [me, meta] = await Promise.all([getMe(), getMeta()]);
       setState({
-        kind: 'ready', me: me.me, meta, mailEnabled: me.mailEnabled, whatsappEnabled: me.whatsappEnabled,
+        kind: 'ready', me: me.me, meta, mailEnabled: me.mailEnabled, mailMode: me.mailMode, mailTest: me.mailTest, whatsappEnabled: me.whatsappEnabled,
         bellEvents: me.bellEvents ?? ['requester_reply'], prefs: me.prefs ?? {},
         permissions: me.permissions, scope: me.scope ?? { visibility: 'all' }, attachments: me.attachments ?? null,
       });
@@ -348,9 +348,13 @@ export default function App() {
             <div className="hidden truncate text-2xs text-muted sm:block">{multiDesk(meta) ? (meta.workspaces?.find((w) => w.key === ctx.workspace)?.name ?? 'Emami group service desk') : 'Emami Service Desk'}</div>
           </div>
           <div className="flex-1" />
-          {!state.mailEnabled && (
+          {!state.mailEnabled ? (
             <span className="hidden rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] font-bold text-warn md:inline" title="SAMADHAN_MAIL_ENABLED is off on the server: replies are saved but no email is sent, and the mailbox is not read.">
               Mail off
+            </span>
+          ) : (state.mailTest || state.mailMode === 'send-only') && (
+            <span className="hidden rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] font-bold text-warn md:inline" data-testid="mail-mode" title={state.mailTest ? 'Test mode: every email goes only to the test address set on the server (the real recipients are listed inside).' : 'Send-only: emails go out from the no-reply address; incoming mail is not turned into tickets.'}>
+              {state.mailTest ? 'Mail: test mode' : 'Mail: send-only'}
             </span>
           )}
           <GlobalSearch />

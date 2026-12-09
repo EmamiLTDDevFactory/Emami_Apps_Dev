@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { X, ChevronLeft, ChevronRight, MoreVertical } from 'lucide-react';
+import { useTms } from '../lib/store';
 
 export const inr = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN');
 /** A lane / offer rate: per-unit SAP rates (e.g. ₹4.90/KG) keep their paise, trip rates are whole rupees. */
@@ -66,12 +67,15 @@ export function Tabs<T extends string>({ tabs, value, onChange, counts }: { tabs
 }
 
 export function Modal({ title, onClose, children, wide, footer }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; footer?: React.ReactNode }) {
+  const msgs = useTms().toasts.slice(-2);   // the page's toast sits behind the dialog, so the dialog shows the latest messages itself, bottom left
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-plumDeep/50 p-3 backdrop-blur-sm" onClick={onClose}>
+    <div className="tms-modal fixed inset-0 z-50 flex items-center justify-center bg-plumDeep/50 p-3 backdrop-blur-sm" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className={`flex max-h-[92vh] w-full flex-col rounded-2xl bg-white shadow-pop animate-slideUp ${wide ? 'max-w-4xl' : 'max-w-lg'}`}>
         <header className="flex items-center justify-between border-b border-border px-5 py-3.5"><h3 className="text-base font-extrabold">{title}</h3><button onClick={onClose} aria-label="Close" className="text-inkSoft hover:text-ink"><X size={20} /></button></header>
         <div className="overflow-y-auto p-5">{children}</div>
-        {footer && <footer className="flex justify-end gap-2 border-t border-border px-5 py-3">{footer}</footer>}
+        {(footer || msgs.length > 0) && <footer className="flex items-center gap-2 border-t border-border px-5 py-3">
+          <div className="mr-auto flex min-w-0 flex-col items-start gap-1" role="status" aria-live="polite">{msgs.map((x) => <div key={x.id} className={`max-w-full animate-slideUp rounded-lg px-3 py-1.5 text-xs font-bold text-white shadow-pop ${x.kind === 'ok' ? 'bg-green' : 'bg-red'}`}>{x.msg}</div>)}</div>
+          <div className="flex shrink-0 justify-end gap-2">{footer}</div></footer>}
       </div>
     </div>
   );

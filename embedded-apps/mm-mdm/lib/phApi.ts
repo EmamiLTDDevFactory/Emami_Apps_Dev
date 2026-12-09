@@ -115,10 +115,15 @@ export interface PhFields {
 export const phValidate = (f: PhFields, mode: 'I' | 'A' | 'C' = 'I') =>
   request<{ ok: boolean; message: string }>('POST', '/ph/validate', { mode, ...f });
 export const phInitiate = (f: PhFields) => request<PhRequest>('POST', '/ph/requests', f);
-export const phApprove = (wiId: string, f: PhFields) => request<PhRequest>('POST', '/ph/approve', { wiId, ...f });
-export const phAssignCostCenter = (wiId: string, costCenter: string) => request<PhRequest>('POST', '/ph/assign-cost-center', { wiId, costCenter });
-export const phReject = (wiId: string) => request<PhRequest>('POST', '/ph/reject', { wiId });
-export const phSendBack = (wiId: string) => request<PhRequest>('POST', '/ph/send-back', { wiId });
+/** Comment of the person acting, saved in SAP (ZMDM_PH_CMT) with the action */
+export interface PhNote { comment?: string; transactionId?: string }
+export interface PhComment { seq: number; action: string; author: string; at: string | null; text: string }
+export const phApprove = (wiId: string, f: PhFields, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/approve', { wiId, ...f, ...n });
+export const phAssignCostCenter = (wiId: string, costCenter: string, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/assign-cost-center', { wiId, costCenter, ...n });
+export const phReject = (wiId: string, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/reject', { wiId, ...n });
+export const phSendBack = (wiId: string, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/send-back', { wiId, ...n });
+export const phResubmit = (wiId: string, n: PhNote = {}) => request<{ ok: boolean; message: string; commentError?: string }>('POST', '/ph/resubmit', { wiId, ...n });
+export const fetchPhComments = (transId: string) => get<PhComment[]>(`/ph/comments?transId=${encodeURIComponent(transId.replace(/^0+/, ''))}`);
 
 /** The request's six levels as the SAP function imports take them */
 export function phFieldsOf(levels: { code: string; text: string }[]): PhFields {
@@ -220,8 +225,9 @@ const allCache = new Map<number, Opt[]>();
 const allInflight = new Map<number, Promise<void>>();
 export const phAllCached = (level: number): Opt[] | undefined => allCache.get(level);
 export const phAllLoading = (level: number) => allInflight.has(level);
-export function phLoadAll(level: number): Promise<void> {
-  if (allCache.has(level)) return Promise.resolve();
+export function phLoadAll(level: number, force = true): Promise<void> {
+  // opening a help always reads SAP again (new nodes created meanwhile by anyone); the old list stays visible until then
+  if (!force && allCache.has(level)) return Promise.resolve();
   const running = allInflight.get(level);
   if (running) return running;
   const p = fetchLevel(level, '', level >= 2) // Product .. Scheme: active masters only

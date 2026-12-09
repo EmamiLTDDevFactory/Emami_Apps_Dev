@@ -1,0 +1,24 @@
+@EndUserText.label : 'Document-Object Link'
+@AbapCatalog.enhancementCategory : #EXTENSIBLE_ANY
+define type /inowits/mb_drad_st {
+  mandt       : mandt;
+  transid     : /inowits/transid;
+  dokar       : dokar;
+  doknr       : doknr;
+  dokvr       : dokvr;
+  doktl       : doktl_d;
+  dokob       : dokob;
+  obzae       : obzae;
+  objky       : objky;
+  vrkstat     : vrkstat;
+  vrkstat1    : stat_obvk;
+  vobj        : tabelle;
+  vkey        : objky;
+  vdir        : draddir;
+  viewflag    : cv_view_flag;
+  delflag     : del_drad_flag;
+  longtext_id : longtext_id;
+  cad_pos     : cad_pos;
+  cm_fixed    : dms_cm_fixed;
+
+}

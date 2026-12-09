@@ -255,7 +255,7 @@ async function requireUser(req, res, next) {
             pool.query('SELECT role FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = $2', [email, APP_ID]),
             pool.query('SELECT is_active FROM emami_apps.authorized_users WHERE email = $1', [email]),
         ]);
-        if (!grant.rows.length || (user.rows[0] && user.rows[0].is_active === false)) return res.status(403).json({ error: 'You do not have access to Trip Trail. Ask an Emami Apps admin for it in Admin Center.' });
+        if (!grant.rows.length || (user.rows[0] && user.rows[0].is_active === false)) return res.status(403).json({ error: 'You do not have access to Logistic Hub. Ask an Emami Apps admin for it in Admin Center.' });
         req.caller = { email, hubRole: grant.rows[0].role };
         next();
     } catch (e) { console.error('[tms] access check', e.message); res.status(500).json({ error: 'Could not verify your access.' }); }
@@ -317,7 +317,7 @@ plansRef = plans;
 // Dashboard: read the SAP side (picking, goods issue, shipment, invoice, cost) of every trip of the day's released plan, so the dashboard shows current progress
 router.post('/planning/plans/dashboard/refresh', handle('dash.refresh', async (req) => {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body && req.body.date)) ? req.body.date : plansMod.istParts(Date.now()).date;
-    const plan = await plans.api.releasedFor(date); if (!plan) return { refreshed: 0, failed: 0 };
+    const pid = Number(req.body && req.body.planId), plan = (pid > 0 && (await plans.api.dashboard(req.caller, date, pid)).found ? { id: pid } : null) || await plans.api.releasedFor(date); if (!plan) return { refreshed: 0, failed: 0 };
     const db = await pgs.withDb((d) => d, { write: false });
     const sins = (db.indents || []).filter((i) => i.poRef && i.poRef.planId === plan.id && i.status !== 'Cancelled').flatMap((i) => (i.items || []).map((it) => it.orderId)).filter(Boolean)
         .flatMap((o) => (db.shipments || []).filter((s) => s.orderId === o && s.status !== 'Cancelled' && s.status !== 'Completed').map((s) => s.sin)).slice(0, 80);
@@ -333,7 +333,7 @@ const plants = plantsMod.create({
     getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [] })),
 });
 router.use('/plants', plants.router);
-// SAP mirror: every Trip Trail transaction is also saved in the ZTMS_* tables in SAP (tmsMirror.js). TMS_SAP_MIRROR=off switches it off. Admin only to look or re-send.
+// SAP mirror: every Logistic Hub transaction is also saved in the ZTMS_* tables in SAP (tmsMirror.js). TMS_SAP_MIRROR=off switches it off. Admin only to look or re-send.
 const mirror = mirrorMod.create({ pool, readDb: () => pgs.withDb((db) => db, { write: false }), sapWrite: (r) => sapSvc.mirrorWrite(r, { email: '' }), sapReady: () => !sapSvc.simulated() && String(process.env.TMS_SAP_MIRROR || '').toLowerCase() !== 'off' });
 const adminOnly = (fn) => handle('mirror', async (req) => { const u = await service.withUser(req.caller, (x) => x); if (!engine.isAdmin(u)) throw new engine.EngineError('Only an Admin can see or control the SAP mirror.', 403); return fn(req); });
 router.get('/mirror/status', adminOnly(() => mirror.status()));

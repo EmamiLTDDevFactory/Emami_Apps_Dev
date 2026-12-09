@@ -224,14 +224,7 @@ async function initSchema() {
             "updatedAt" timestamptz NOT NULL DEFAULT now()
         )
     `);
-    await pool.query(`
-        CREATE TABLE IF NOT EXISTS samadhan.mr_mappings (
-            "mrUid" text PRIMARY KEY,
-            "mrName" text,
-            "distributorCode" text NOT NULL,
-            "updatedAt" timestamptz NOT NULL DEFAULT now()
-        )
-    `);
+    // mr_mappings (Phase 1, never used) is no longer created: migration 7.20-housekeeping drops it; its down brings it back.
     await pool.query(`
         CREATE TABLE IF NOT EXISTS samadhan.audit_events (
             id serial PRIMARY KEY,
@@ -341,16 +334,7 @@ async function initSchema() {
     `);
     await pool.query('CREATE INDEX IF NOT EXISTS conversations_ticket_idx ON samadhan.conversations ("ticketId", "createdAt")');
     await pool.query('CREATE INDEX IF NOT EXISTS conversations_from_idx ON samadhan.conversations ("fromEmail")');
-    await pool.query(`
-        CREATE TABLE IF NOT EXISTS samadhan.attachments (
-            id serial PRIMARY KEY,
-            "conversationId" integer NOT NULL REFERENCES samadhan.conversations(id) ON DELETE CASCADE,
-            "fileName" text NOT NULL,
-            "contentType" text NOT NULL,
-            size integer NOT NULL,
-            "storageKey" text NOT NULL
-        )
-    `);
+    // samadhan.attachments (v1, replaced by ticket_attachments in 7.1, never used) is no longer created: 7.20-housekeeping drops it.
     await pool.query(`
         CREATE TABLE IF NOT EXISTS samadhan.activities (
             id serial PRIMARY KEY,

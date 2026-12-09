@@ -57,7 +57,7 @@ export async function listAuthorizedUsers(): Promise<{ ok: boolean; users?: User
  * `actingEmail` is who's doing the adding, recorded on the change-history audit trail. */
 export async function addAuthorizedUser(
   email: string,
-  names: { firstName: string; lastName: string },
+  names: { firstName: string; lastName: string; department?: string },
   actingEmail?: string,
   mobile?: string
 ): Promise<ApiResult & { apps?: UserAppGrant[] }> {
@@ -65,7 +65,7 @@ export async function addAuthorizedUser(
     const res = await authFetch(`${ACCESS_API_URL}/access/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, firstName: names.firstName, lastName: names.lastName, actingEmail, mobile: mobile || undefined }),
+      body: JSON.stringify({ email, firstName: names.firstName, lastName: names.lastName, department: names.department || undefined, actingEmail, mobile: mobile || undefined }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data?.success) {

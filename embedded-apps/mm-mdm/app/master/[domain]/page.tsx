@@ -5,7 +5,7 @@ import DomainPage from './DomainPage';
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return DOMAINS.filter((d) => d.id !== 'material').map((d) => ({ domain: d.id }));
+  return DOMAINS.filter((d) => d.id !== 'material' && d.id !== 'bom').map((d) => ({ domain: d.id }));
 }
 
 export default function Page() {

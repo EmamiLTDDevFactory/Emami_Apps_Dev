@@ -52,6 +52,8 @@ export const IconEdit = (p: P) => <Svg {...p}><path d="M12 20h9" /><path d="M16.
 export const IconLock = (p: P) => <Svg {...p}><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></Svg>;
 
 export const IconTree = (p: P) => <Svg {...p}><rect x="9" y="2.5" width="6" height="5" rx="1.2" /><rect x="2.5" y="16.5" width="6" height="5" rx="1.2" /><rect x="15.5" y="16.5" width="6" height="5" rx="1.2" /><path d="M12 7.5V12M5.5 16.5V12h13v4.5" /></Svg>;
+/** Bill of materials: a header item with its components below */
+export const IconBom = (p: P) => <Svg {...p}><rect x="3" y="3" width="7" height="5" rx="1.2" /><rect x="11" y="10" width="10" height="4.5" rx="1.2" /><rect x="11" y="17.5" width="10" height="4" rx="1.2" /><path d="M6.5 8v10.5H11M6.5 12.2H11" /></Svg>;
 export const IconGrid = (p: P) => <Svg {...p}><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" /></Svg>;
 export const IconUpload = (p: P) => <Svg {...p}><path d="M12 15V4M7 9l5-5 5 5" /><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></Svg>;
 export const IconFile = (p: P) => <Svg {...p}><path d="M14 3H6v18h12V7l-4-4Z" /><path d="M14 3v4h4" /></Svg>;
@@ -64,4 +66,5 @@ export const DOMAIN_ICONS: Record<string, (p: P) => JSX.Element> = {
   costcenter: IconTarget,
   profitcenter: IconChart,
   bank: IconBank,
+  bom: IconBom,
 };

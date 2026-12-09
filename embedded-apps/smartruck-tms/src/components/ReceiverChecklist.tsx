@@ -1,9 +1,11 @@
 'use client';
+import ReverseButton from './ReverseButton';
 import React, { useCallback, useEffect, useState } from 'react';
 import { liveApi } from '../lib/liveApi';
 import { useTms } from '../lib/store';
 import { Card, Pill } from './ui';
 import { askConfirm } from '../lib/dialog';
+import { readUpload, type Upload } from '../lib/files';
 import type { Shipment } from '../lib/types';
 
 /* Receiving depot checklist of one trip: damage / shortage check, charges, shipment costing closure, goods receipt (MIGO, posted from here), POD.
@@ -17,14 +19,17 @@ export default function ReceiverChecklist({ s, busy }: { s: Shipment; busy: bool
   const t = useTms();
   const [steps, setSteps] = useState<{ key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }[] | null>(null);
   const [wait, setWait] = useState(false);
+  const [form, setForm] = useState<{ rows: GrRow[]; locs: { code: string; name: string }[]; plant: string } | null>(null);
+  const [rcOpen, setRcOpen] = useState(false), [rc, setRc] = useState({ rec: '', dmg: '0', unl: '0', det: '0', misc: '0', remarks: '' }), [pod, setPod] = useState<Upload | undefined>();
   const stamp = `${s.status}|${s.log?.length ?? 0}|${s.receipt?.chargesApproval ?? ''}|${s.migo?.materialDocument ?? ''}|${s.costClosed?.at ?? ''}|${s.pod?.fileId ?? ''}`;
   const load = useCallback(() => { liveApi.tripSteps(s.sin).then((r) => setSteps(r.receiver)).catch(() => setSteps(null)); }, [s.sin]);
   useEffect(() => { if (!busy) load(); }, [load, busy, stamp]);
   if (!steps) return null;
   const done = steps.filter((x) => x.state === 'done').length;
   const ready = !!s.receipt && !['Pending', 'Rejected'].includes(s.receipt.chargesApproval);
+  const dispatched = (s.deliveries ?? []).reduce((a, d) => a + (d.cartons || 0), 0), onTrip = ['In Transit', 'At Delivery'].includes(s.status), canWork = t.can('trip.manage');
+  const needRc = !s.receipt || s.receipt.chargesApproval === 'Rejected';
   const run = async (c: Record<string, unknown>, ok: string) => { setWait(true); try { const r = await t.cmd(c) as { message?: string } | undefined; if (r !== undefined) t.toast(r?.message || ok); load(); } finally { setWait(false); } };
-  const [form, setForm] = useState<{ rows: GrRow[]; locs: { code: string; name: string }[]; plant: string } | null>(null);
   /* goods receipt follows the invoice and refers to the OBD: both quantities start at the PGI quantity and can be changed, the storage location starts at the PO item's */
   const openGr = async () => {
     setWait(true);
@@ -46,11 +51,29 @@ export default function ReceiverChecklist({ s, busy }: { s: Shipment; busy: bool
       <ol className="grid gap-1.5 md:grid-cols-2">
         {steps.map((x, k) => <li key={x.key} className={`rounded-lg px-2.5 py-1.5 text-xs ${TONE[x.state]}`}>
           <b>{MARK[x.state]} {k + 1}. {x.label}</b><div className="font-normal opacity-90">{x.detail}</div>
+          {x.key === 'check' && needRc && canWork && (onTrip ? <button className="btn-primary mt-1 !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => { setRc({ ...rc, rec: rc.rec || String(dispatched || '') }); setRcOpen(true); }}>{s.receipt ? 'Enter receipt again' : 'Enter receipt and charges'}</button> : <div className="mt-1 hint">Open once the truck is in transit.</div>)}
+          {x.key === 'charges' && s.receipt?.chargesApproval === 'Pending' && (t.can('charges.approve') ? <div className="mt-1 flex gap-2"><button className="btn-success !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void run({ type: 'approveCharges', sin: s.sin, approve: true }, 'Charges approved')}>Approve charges</button><button className="btn-danger !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void run({ type: 'approveCharges', sin: s.sin, approve: false }, 'Charges rejected')}>Reject</button></div> : <div className="mt-1 hint">The depot head approves the charges.</div>)}
+          {x.key === 'charges' && !s.receipt && <div className="mt-1 hint">Entered together with the receipt in step 1.</div>}
           {x.key === 'costing' && x.state !== 'done' && ready && t.can('trip.manage') && <button className="btn-primary mt-1 !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void run({ type: 'closeCosting', sin: s.sin }, 'Shipment costing closed')}>Close shipment costing</button>}
+          {x.key === 'migo' && x.state === 'done' && !!s.migo && t.can('trip.manage') && <ReverseButton sin={s.sin} type="reverseGoodsReceipt" label="Reverse goods receipt" warn={`Reverse goods receipt ${s.migo.materialDocument}/${s.migo.year}?`} onDone={load} disabled={busy || wait} />}
           {x.key === 'migo' && x.state !== 'done' && ready && t.can('trip.manage') && !form && (s.billing?.number ? <button className="btn-primary mt-1 !px-2 !py-0.5 text-xs" disabled={busy || wait} onClick={() => void openGr()}>Enter goods receipt</button> : <div className="hint">Create the invoice first: the goods receipt follows it.</div>)}
-          {x.key === 'pod' && x.state !== 'done' && s.receipt && <div className="mt-1 hint">Upload it in the Proof of delivery card below.</div>}
+          {x.key === 'pod' && x.state !== 'done' && s.receipt && canWork && <div className="mt-1 flex flex-wrap items-center gap-2"><input className="input !w-64 !py-0.5 text-xs" type="file" accept="application/pdf,image/png,image/jpeg" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setPod(await readUpload(f)); } catch (er) { t.toast((er as Error).message, 'err'); e.target.value = ''; } }} /><button className="btn-primary !px-2 !py-0.5 text-xs" disabled={busy || wait || !pod} onClick={() => void run({ type: 'vendorUploadPod', sin: s.sin, file: pod }, 'POD uploaded — trip closed')}>Upload POD</button></div>}
         </li>)}
       </ol>
+      {rcOpen && needRc && <div className="mt-3 space-y-2 rounded-xl border border-border p-3">
+        <div className="text-xs font-extrabold uppercase tracking-wide text-inkSoft">Receipt at the depot · dispatched {dispatched || '—'} cartons</div>
+        {dispatched === 0 && <div className="hint">No cartons on the linked deliveries yet. <button className="font-bold underline" disabled={busy || wait} onClick={async () => { setWait(true); try { const r = await t.cmd({ type: 'refreshDeliveries', sin: s.sin }) as { cartons?: number } | undefined; if (r) { t.toast(`Deliveries refreshed from SAP: ${r.cartons ?? 0} cartons`); if (r.cartons) setRc((x) => ({ ...x, rec: String(r.cartons) })); } load(); } finally { setWait(false); } }}>Refresh from SAP</button></div>}
+        {(s.deliveries ?? []).length > 0 && <div className="text-xs text-inkSoft">Delivery: {(s.deliveries ?? []).map((d) => `${d.no} · ${d.cartons || 0} cartons · ${d.weightKg ?? '—'} kg`).join('  |  ')}</div>}
+        <div className="grid gap-2 md:grid-cols-6">
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Cartons received</span><input className="input w-full" inputMode="decimal" value={rc.rec} onChange={(e) => setRc({ ...rc, rec: e.target.value })} /></label>
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Damaged / short cartons</span><input className="input w-full" inputMode="decimal" value={rc.dmg} onChange={(e) => setRc({ ...rc, dmg: e.target.value })} /></label>
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Unloading charge (₹)</span><input className="input w-full" inputMode="decimal" value={rc.unl} onChange={(e) => setRc({ ...rc, unl: e.target.value })} /></label>
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Detention charge (₹)</span><input className="input w-full" inputMode="decimal" value={rc.det} onChange={(e) => setRc({ ...rc, det: e.target.value })} /></label>
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Other charges (₹)</span><input className="input w-full" inputMode="decimal" value={rc.misc} onChange={(e) => setRc({ ...rc, misc: e.target.value })} /></label>
+          <label className="block"><span className="mb-0.5 block text-[11px] font-bold text-inkSoft">Remarks (needed with charges)</span><input className="input w-full" inputMode="decimal" value={rc.remarks} onChange={(e) => setRc({ ...rc, remarks: e.target.value })} /></label>
+        </div>
+        <div className="flex gap-2"><button className="btn-primary !px-2 !py-1 text-xs" disabled={busy || wait} onClick={async () => { setWait(true); try { const r = await t.cmd({ type: 'recordReceipt', sin: s.sin, cartonsReceived: Number(rc.rec), damagedQty: Number(rc.dmg), unloadingCharge: Number(rc.unl), detentionCharge: Number(rc.det), miscCharge: Number(rc.misc), remarks: rc.remarks }); if (r !== undefined) { t.toast('Receipt recorded'); setRcOpen(false); } load(); } finally { setWait(false); } }}>Record receipt</button><button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => setRcOpen(false)}>Cancel</button></div>
+      </div>}
       {form && <div className="mt-3 space-y-2 rounded-xl border border-border p-3">
         <div className="text-xs font-extrabold uppercase tracking-wide text-inkSoft">Goods receipt against the OBD · plant {form.plant}</div>
         <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="text-left text-inkSoft"><th className="px-1 py-1">OBD / item</th><th className="px-1">Material</th><th className="px-1 text-right">PGI qty</th><th className="px-1">Qty in unit of entry</th><th className="px-1">Qty in delivery note</th><th className="px-1">Storage location</th></tr></thead><tbody>

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import {
-  PhRequest, PhTask, PhCostCenter, PhLevelRow, fetchCostCenters, fetchLevel, fetchRequest, fetchTasks, phApprove, phAssignCostCenter, phFieldsOf, phReject, phSendBack,
+  PhRequest, PhTask, PhCostCenter, fetchCostCenters, fetchRequest, fetchTasks, phApprove, phAssignCostCenter, phResubmit, fetchPhComments, PhComment, phFieldsOf, phReject, phSendBack,
 } from '@/lib/phApi';
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../ui';
@@ -28,7 +28,8 @@ export default function PhRequestView({ transId }: { transId: string }) {
   const [acting, setActing] = useState(false);
   const [cost, setCost] = useState('');
   const [actErr, setActErr] = useState('');
-  const [made, setMade] = useState<Record<string, PhLevelRow | null>>({});
+  const [note, setNote] = useState('');
+  const [comments, setComments] = useState<PhComment[]>([]);
   const [ccs, setCcs] = useState<PhCostCenter[]>([]);
 
   const load = useCallback(() => {
@@ -43,39 +44,33 @@ export default function PhRequestView({ transId }: { transId: string }) {
       .catch((e: Error) => { setError(e.message); setState('error'); });
   }, [transId]);
   useEffect(load, [load]);
-  useEffect(() => {
-    // what exists in T179 for this request's codes (level rows, path = codes of the levels so far)
-    setMade({});
-    if (!req || !req.scheme) return;
-    const codes = [req.banner, req.brand, req.product, req.sku, req.variant, req.scheme];
-    let path = '';
-    codes.forEach((c, i) => {
-      const parent = path; path += c;
-      const full = path;
-      fetchLevel(i, parent).then((rs) => setMade((m) => ({ ...m, [full]: rs.find((r) => r.prodh === full) ?? null })))
-        .catch(() => undefined);
-    });
-  }, [req]);
+  const loadComments = useCallback(() => { fetchPhComments(transId).then(setComments).catch(() => setComments([])); }, [transId]);
+  useEffect(loadComments, [loadComments]);
   useEffect(() => {
     if (task?.mode === 'C') fetchCostCenters("", 500).then(setCcs).catch(() => setCcs([]));
   }, [task?.mode]);
 
-  async function run(what: 'approve' | 'cost' | 'reject' | 'back') {
+  async function run(what: 'approve' | 'cost' | 'reject' | 'back' | 'resubmit') {
     if (!req || !task) return;
     setActing(true); setActErr('');
     try {
-      let res: PhRequest;
+      let res: PhRequest & { commentError?: string };
+      const n = { comment: note.trim(), transactionId: req.transactionId };
       if (what === 'approve') {
         res = await phApprove(task.wiId, phFieldsOf([
           { code: req.banner, text: req.bannerDesc }, { code: req.brand, text: req.brandDesc }, { code: req.product, text: req.productDesc },
-          { code: req.sku, text: req.skuDesc }, { code: req.variant, text: req.variantDesc }, { code: req.scheme, text: req.schemeDesc }]));
+          { code: req.sku, text: req.skuDesc }, { code: req.variant, text: req.variantDesc }, { code: req.scheme, text: req.schemeDesc }]), n);
+      } else if (what === 'resubmit') {
+        res = await phResubmit(task.wiId, n) as unknown as PhRequest & { commentError?: string };
       } else if (what === 'cost') {
         const cc = cost.trim().toUpperCase();
         if (!cc) throw new Error('Enter the cost centre first.');
-        res = await phAssignCostCenter(task.wiId, cc);
-      } else res = what === 'reject' ? await phReject(task.wiId) : await phSendBack(task.wiId);
-      notify('success', res.message || 'Done');
+        res = await phAssignCostCenter(task.wiId, cc, n);
+      } else res = what === 'reject' ? await phReject(task.wiId, n) : await phSendBack(task.wiId, n);
+      if (res.commentError) notify('error', res.commentError); else notify('success', res.message || 'Done');
+      setNote('');
       load();
+      loadComments();
     } catch (e) {
       setActErr(e instanceof Error ? e.message : 'The action failed.');
     } finally { setActing(false); }
@@ -118,25 +113,22 @@ export default function PhRequestView({ transId }: { transId: string }) {
         </div>
       </section>
 
-      {req.scheme && (
+
+      {comments.length > 0 && (
         <section className="card card-flush ph-view-screen">
-          <div className="card-bar"><div className="block-head"><h2>Created in the SAP hierarchy (T179)</h2></div></div>
+          <div className="card-bar"><div className="block-head"><h2>Comments</h2></div></div>
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Product hierarchy</th><th>Level no.</th><th>Prod. desp.</th><th>In SAP</th></tr></thead>
+              <thead><tr><th>When</th><th>By</th><th>Action</th><th>Comment</th></tr></thead>
               <tbody>
-                {rows.map((r, i) => {
-                  const path = rows.slice(0, i + 1).map((x) => x[0]).join('');
-                  const hit = made[path];
-                  return (
-                    <tr key={path}>
-                      <td className="mono">{path}</td>
-                      <td>{String(i + 1).padStart(2, '0')}</td>
-                      <td>{hit?.text || r[1]}</td>
-                      <td>{hit ? 'Yes' : hit === null ? <span className="muted">not found</span> : <span className="muted">checking…</span>}</td>
-                    </tr>
-                  );
-                })}
+                {comments.map((c) => (
+                  <tr key={c.seq}>
+                    <td>{c.at ? `${c.at.slice(0, 4)}-${c.at.slice(4, 6)}-${c.at.slice(6, 8)} ${c.at.slice(8, 10)}:${c.at.slice(10, 12)}` : ''}</td>
+                    <td>{c.author}</td>
+                    <td>{({ A: 'Approved', B: 'Sent back', R: 'Rejected', C: 'Cost centre', S: 'Resubmitted' } as Record<string, string>)[c.action] ?? c.action}</td>
+                    <td style={{ whiteSpace: 'pre-wrap' }}>{c.text}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -144,9 +136,23 @@ export default function PhRequestView({ transId }: { transId: string }) {
       )}
 
       <section className="card ph-view-screen">
+        {task && (
+          <label className="field" style={{ marginBottom: 12 }}>
+            <span className="field-label">Comment (optional) <span className="muted">{note.length}/255</span></span>
+            <textarea rows={2} maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason or remark, saved with your action" style={{ width: '100%' }} />
+          </label>
+        )}
         {actErr && <p className="err small" role="alert" style={{ whiteSpace: 'pre-line' }}>{actErr}</p>}
         {!task ? (
           <p className="muted">This request is not waiting for your action.</p>
+        ) : task.mode === 'S' ? (
+          <>
+            <p className="muted" style={{ marginBottom: 8 }}>This request was sent back to you. Send it to the reviewers again, or withdraw it.</p>
+            <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8 }}>
+              <button type="button" className="btn btn-primary" disabled={acting} onClick={() => run('resubmit')}>Resubmit</button>
+              <button type="button" className="btn btn-ghost btn-danger-ghost" disabled={acting} onClick={() => run('reject')}>Reject (withdraw)</button>
+            </span>
+          </>
         ) : task.mode === 'C' ? (
           <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8 }}>
             <input aria-label="Cost centre" placeholder="BEH…" list="ph-ccs" value={cost} style={{ width: 200 }} onChange={(e) => setCost(e.target.value)} />
