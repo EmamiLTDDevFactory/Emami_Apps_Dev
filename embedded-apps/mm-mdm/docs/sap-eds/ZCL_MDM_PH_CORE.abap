@@ -239,25 +239,31 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
         DATA(lv_need_cost) = need_cost_center( cs_request ).   " before this request's own rows are written
 
-        " Is this the last level of the request? (container of the top work item: current LEVEL vs LEVEL_FLOW)
+        " Where is this approval in the flow? Container of the top work item: current LEVEL against LEVEL_FLOW.
+        " The creation happens at the LAST REVIEWER level: the last level of the flow when no cost centre is needed,
+        " the one before it when the approver (cost-centre) level follows.
         DATA lt_sc TYPE STANDARD TABLE OF swr_cont WITH EMPTY KEY.
+        DATA lt_flow TYPE string_table.
         DATA(lv_last_level) = abap_true.
+        DATA(lv_to_approver) = abap_false.
         CALL FUNCTION 'SAP_WAPI_READ_CONTAINER'
           EXPORTING workitem_id = lv_top
           TABLES    simple_container = lt_sc
           EXCEPTIONS OTHERS = 1.
         IF sy-subrc = 0.
           DATA(lv_cur) = VALUE string( ).
-          DATA(lv_lst) = VALUE string( ).
           LOOP AT lt_sc ASSIGNING FIELD-SYMBOL(<sc>).
             IF <sc>-element = 'LEVEL'.
               lv_cur = condense( CONV string( <sc>-value ) ).
             ELSEIF <sc>-element = 'LEVEL_FLOW'.
-              lv_lst = condense( CONV string( <sc>-value ) ).      " the last entry wins
+              APPEND condense( CONV string( <sc>-value ) ) TO lt_flow.
             ENDIF.
           ENDLOOP.
-          IF lv_cur IS NOT INITIAL AND lv_lst IS NOT INITIAL AND lv_cur <> lv_lst.
-            lv_last_level = abap_false.
+          DATA(lv_n) = lines( lt_flow ).
+          DATA(lv_at) = line_index( lt_flow[ table_line = lv_cur ] ).
+          IF lv_cur IS NOT INITIAL AND lv_n > 0 AND lv_at > 0.
+            lv_to_approver = xsdbool( lv_need_cost = abap_true AND lv_at = lv_n - 1 ).
+            lv_last_level = xsdbool( lv_at = lv_n OR lv_to_approver = abap_true ).
           ENDIF.
         ENDIF.
 
@@ -285,7 +291,9 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
         DATA(lv_trans_c) = |{ ls_ph-transaction_id ALPHA = OUT }|.
         /inowits/cl_wf=>complete(
           EXPORTING iv_workitem_id = iv_wi_id
-                    iv_workitem_text = |Product Hierarchy & Costcenter assignment Req from { acting_user( ) } with ref to Transcation ID { lv_trans_c }|
+                    iv_workitem_text = COND #( WHEN lv_to_approver = abap_true
+                                                     THEN |Product Hierarchy & Costcenter assignment Req from { acting_user( ) } with ref to Transcation ID { lv_trans_c }|
+                                                     ELSE |Product Hierarchy Creation Req from { acting_user( ) } with ref to Transcation ID { lv_trans_c }| )
           IMPORTING et_message = lt_msg ev_initiator_mail_id = lv_init_mail
                     et_mail_id = lt_mail_ids ev_is_next_lvl = lv_next_lvl ).
         IF line_exists( lt_msg[ msg_type = 'E' ] ).
@@ -298,7 +306,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
         " Not the last level (reviewer -> approver, only when a cost centre is needed): the request moves on,
         " nothing is created in T179 yet and no code is taken. The last level creates it.
-        DATA(lv_final) = xsdbool( lv_next_lvl <> 'X' AND lv_last_level = abap_true ).
+        DATA(lv_final) = lv_last_level.
         IF lv_final = abap_false.
           cs_request = ls_orig.
           CLEAR: lt_t179, lt_t179t.
