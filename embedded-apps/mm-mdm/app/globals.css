@@ -1684,6 +1684,11 @@ button.dd-card:focus-visible { outline: 3px solid var(--accent); outline-offset:
    deliberately not included here - it keeps its existing horizontal scroll for wide tables, e.g.
    the Change Log's 5-column table; only vertical clipping is the thing being guarded against.) */
 .dd-drawer .dd-agentlist, .dd-drawer .dd-timeline { overflow: visible; max-height: none; }
+/* The Steps/Change log tab row only ever holds two short labels - they never need horizontal
+   scroll, so .tabs's overflow-x: auto was only there to serve longer tab bars elsewhere and had
+   no benefit here, just the same bulkier Windows scrollbar rendering into the row and visually
+   clipping "Change log". Turned off for this one drawer only. */
+.dd-drawer .tabs { overflow-x: visible; }
 .dd-dsub { margin: 2px 0 0; font-size: 13px; }
 .dd-phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .dd-phase { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 13px; background: var(--subtle); }

@@ -10,10 +10,18 @@ import { displayStatusLabel } from '../../utils/claim-status';
 import { displayClaimNumber } from '../../utils/claim-number';
 import { isGstClaim } from '../../utils/claim-gst';
 import { formatCurrency } from '../../utils/currency';
-import { buildSpreadsheetMLWorkbook } from '../../utils/history-excel';
-import { Card, Chip, EmptyState, MessageModal, type MessageModalState, Modal } from '../../components/ui';
+import { buildSpreadsheetMLWorkbook, CLAIMS_EXPORT_HEADERS, fiscalMonth } from '../../utils/history-excel';
+import { Card, Chip, DateField, EmptyState, MessageModal, type MessageModalState, Modal, Select } from '../../components/ui';
 
 const STATUSES = ['All', 'Draft', 'Submitted', 'Approved', 'Pending Release', 'Pending at finance', 'Paid', 'Rejected'];
+
+const MONTH_OPTIONS = [
+  { value: '', label: 'All months' },
+  { value: '01', label: 'January' }, { value: '02', label: 'February' }, { value: '03', label: 'March' },
+  { value: '04', label: 'April' }, { value: '05', label: 'May' }, { value: '06', label: 'June' },
+  { value: '07', label: 'July' }, { value: '08', label: 'August' }, { value: '09', label: 'September' },
+  { value: '10', label: 'October' }, { value: '11', label: 'November' }, { value: '12', label: 'December' },
+];
 
 // 'Pending Pay' is a synthetic combined status the Dashboard KPI card links to (Pending at finance
 // + Awaiting Posting) - not one of the real SAP statuses in STATUSES, so it's accepted separately
@@ -30,29 +38,31 @@ const getSubmittedYear = (claim: ExpenseClaim) => {
   return ts ? new Date(ts).getUTCFullYear() : null;
 };
 
-const formatAttachmentNames = (claim: ExpenseClaim) => claim.attachments?.map((a) => a.name).filter(Boolean).join(', ') || '';
-
-const getLastWorkflowAction = (claim: ExpenseClaim) => {
-  const lastEvent = claim.workflowHistory?.[claim.workflowHistory.length - 1];
-  if (!lastEvent) return '';
-  return [lastEvent.step, lastEvent.outcome, lastEvent.timestamp].filter(Boolean).join(' - ');
-};
-
 const buildClaimsExcelHtml = (claims: ExpenseClaim[]) => {
-  const headers = [
-    'Claim ID', 'Employee ID', 'Employee Name', 'Department', 'Designation', 'Claim Date', 'Expense Date',
-    'Expense Type', 'Amount', 'Currency', 'Cost Center', 'Business Justification', 'Status', 'SAP Raw Status',
-    'Current Approver', 'Attachment Count', 'Attachment Names', 'Last Workflow Action',
-  ];
-
+  // Same 10-column structure as Finance/Approvals' export (CLAIMS_EXPORT_HEADERS) — kept in sync
+  // there, not redefined here. One real difference: this operates on ExpenseClaim directly (My
+  // Claims doesn't use HistorySet), so:
+  //   - "Approved By" reads currentApprover, which SAP clears to empty once a claim is fully
+  //     processed (it only ever holds whoever is CURRENTLY pending) — so this will often be blank
+  //     for already-Approved/Paid claims, unlike Finance/Approvals' ActionBy (the actual actor on
+  //     a completed action). Not a bug — there's no equivalent "who approved this" field available
+  //     on a claim record itself once it's done, only while something is still pending on it.
+  //   - "Claim Period" only has the claim date to fall back on here (no PeriodFrom reliably
+  //     available on ExpenseClaim), so it's always the claim date's fiscal month.
   const rows = claims.map((claim) => [
-    claim.id, claim.employeeId, claim.employeeName, claim.department, claim.designation, claim.claimDate,
-    claim.expenseDate || '', claim.expenseType, claim.amount.toFixed(2), 'INR', claim.costCenter, claim.justification,
-    claim.status, claim.rawStatus || '', claim.currentApprover || '', claim.attachments?.length || 0,
-    formatAttachmentNames(claim), getLastWorkflowAction(claim),
+    claim.id,
+    claim.expenseType,
+    claim.lifnr || '',
+    claim.name1 || '',
+    '', // Special G/L — no source field exists yet anywhere in the app; always blank, not guessed.
+    claim.amount.toFixed(2),
+    claim.belnr || '',
+    claim.costCenter || '',
+    fiscalMonth(claim.claimDate),
+    claim.currentApprover || '',
   ]);
 
-  return buildSpreadsheetMLWorkbook(headers, rows);
+  return buildSpreadsheetMLWorkbook(CLAIMS_EXPORT_HEADERS, rows);
 };
 
 const STATUS_BADGE_TONE: Record<string, 'green' | 'amber' | 'blue' | 'red' | 'neutral'> = {
@@ -102,6 +112,10 @@ function MyClaimsInner() {
     setYearSlideDirection(year >= selectedFiscalYear ? 'right' : 'left');
     setSelectedFiscalYear(year);
   };
+  // Month + date-range filters, on top of the year slider — client-side, same as the other filters.
+  const [selectedMonth, setSelectedMonth] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   useEffect(() => {
     fetchExpenseTypes();
@@ -150,8 +164,19 @@ function MyClaimsInner() {
       }
     }
     next = next.filter((c) => getSubmittedYear(c) === selectedFiscalYear);
+    if (selectedMonth || dateFrom || dateTo) {
+      next = next.filter((c) => {
+        const ts = getClaimCreatedTimestamp(c);
+        if (!ts) return false; // can't confirm a match against an undated claim — excluded, not kept
+        const d = new Date(ts);
+        if (selectedMonth && String(d.getUTCMonth() + 1).padStart(2, '0') !== selectedMonth) return false;
+        if (dateFrom && d.getTime() < new Date(dateFrom).getTime()) return false;
+        if (dateTo && d.getTime() > new Date(dateTo).getTime() + 86400000 - 1) return false; // inclusive of the whole "to" day
+        return true;
+      });
+    }
     return [...next].sort((a, b) => getClaimCreatedTimestamp(b) - getClaimCreatedTimestamp(a));
-  }, [filteredClaims, period, selectedFiscalYear]);
+  }, [filteredClaims, period, selectedFiscalYear, selectedMonth, dateFrom, dateTo]);
 
   const handleExportExcel = () => {
     if (displayedClaims.length === 0) {
@@ -217,6 +242,16 @@ function MyClaimsInner() {
               </Chip>
             ))}
           </div>
+          <Select value={selectedMonth} onChange={setSelectedMonth} options={MONTH_OPTIONS} className="!h-8 !w-[140px] !py-1 text-xs" />
+          <span className="text-xs font-semibold text-inkSoft">From</span>
+          <DateField label="From date" value={dateFrom} onChange={setDateFrom} className="!h-8 !w-[140px] !py-1 text-xs" />
+          <span className="text-xs font-semibold text-inkSoft">To</span>
+          <DateField label="To date" value={dateTo} onChange={setDateTo} className="!h-8 !w-[140px] !py-1 text-xs" />
+          {(selectedMonth || dateFrom || dateTo) && (
+            <Chip tone="neutral" icon={X} onClick={() => { setSelectedMonth(''); setDateFrom(''); setDateTo(''); }}>
+              Clear month/date
+            </Chip>
+          )}
         </div>
       </Card>
 

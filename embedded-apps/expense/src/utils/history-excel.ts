@@ -52,21 +52,49 @@ const formatExcelDate = (value?: string) => {
   return `${dd}-${mm}-${d.getUTCFullYear()}`;
 };
 
+// The 10-column structure every claims Excel export in this app uses (Finance, Approvals, My
+// Claims) - kept in one place so all three stay in sync rather than drifting independently.
+export const CLAIMS_EXPORT_HEADERS = [
+  'Claim Id', 'Expence Type', 'Vendor code', 'Vendor Name', 'Special G/L', 'Claim Amount',
+  'Document No', 'Cost Center', 'Claim Period', 'Approved By',
+];
+
+// Fiscal month/year, e.g. "11/2026" - not a date range. Non-CTC: Mobile Exp's PeriodFrom marks the
+// start of that month's card, so its month is used when present; every other expense type falls
+// back to the claim date's month instead (same SAP /Date(ms)/ literal parsing as formatExcelDate).
+export const fiscalMonth = (value?: string): string => {
+  if (!value) return '';
+  let d = new Date(value);
+  const m = value.match(/(\d+)/);
+  if (m && value.includes('/Date(')) d = new Date(parseInt(m[1], 10));
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+};
+export const claimPeriod = (dates?: { periodFrom?: string; claimDate?: string }) =>
+  fiscalMonth(dates?.periodFrom) || fiscalMonth(dates?.claimDate);
+
 export const buildHistoryExcelHtml = (
   entries: any[],
-  claimSummaryCache: Record<string, { amount: number; expenseType: string; employeeName: string }>,
+  claimSummaryCache: Record<string, {
+    amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string;
+    costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string;
+  }>,
 ) => {
-  const headers = ['Claim ID', 'Employee Name', 'Expense Type', 'Amount', 'Action', 'Action Date'];
+  const headers = CLAIMS_EXPORT_HEADERS;
 
   const rows = entries.map((entry) => {
     const summary = claimSummaryCache[entry.ClaimId];
     return [
       entry.ClaimId || '',
-      summary?.employeeName || '',
       summary?.expenseType || entry.Descript || '',
+      summary?.lifnr || '',
+      summary?.name1 || '',
+      '', // Special G/L — no source field exists yet anywhere in the app; always blank, not guessed.
       summary ? summary.amount.toFixed(2) : '',
-      entry.Action || '',
-      formatExcelDate(entry.ActionDate),
+      summary?.belnr || '',
+      summary?.costCenter || '',
+      claimPeriod(summary),
+      entry.ActionBy || '',
     ];
   });
 
