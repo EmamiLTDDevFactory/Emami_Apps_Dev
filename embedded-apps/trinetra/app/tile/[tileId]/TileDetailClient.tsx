@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import ItemCard from "@/components/ItemCard";
 import Masthead from "@/components/Masthead";
 import RunAnalysisButton from "@/components/RunAnalysisButton";
-import { getStoredName } from "@/lib/auth";
+import { getHubName, redirectToHubLogin } from "@/lib/auth";
 import { formatTimestamp } from "@/lib/format";
 import { API_BASE_URL } from "@/lib/apiBase";
 import { fallbackSummaries, mergeSummary, newerRun, saveCachedRun } from "@/lib/runCache";
@@ -24,7 +24,6 @@ const SEVERITY_FILTER_COLOR: Record<SeverityFilterValue, string> = {
 };
 
 export default function TileDetailClient() {
-  const router = useRouter();
   const params = useParams<{ tileId: string }>();
   const tileId = params.tileId;
 
@@ -40,13 +39,13 @@ export default function TileDetailClient() {
   const [severityFilter, setSeverityFilter] = useState<SeverityFilterValue>("All");
 
   useEffect(() => {
-    const stored = getStoredName();
+    const stored = getHubName();
     if (!stored) {
-      router.replace("/");
+      redirectToHubLogin();
       return;
     }
     setName(stored);
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     const el = mastheadRef.current;

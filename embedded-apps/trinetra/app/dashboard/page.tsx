@@ -1,16 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import FrontPageColumn from "@/components/FrontPageColumn";
 import Masthead from "@/components/Masthead";
-import { getStoredName } from "@/lib/auth";
+import { getHubName, redirectToHubLogin } from "@/lib/auth";
 import { API_BASE_URL } from "@/lib/apiBase";
 import { fallbackSummaries, mergeSummary, saveCachedRun } from "@/lib/runCache";
 import type { TileId, TileSummary } from "@/lib/types";
 
 export default function DashboardPage() {
-  const router = useRouter();
   const [name, setName] = useState<string | null>(null);
   const [summaries, setSummaries] = useState<TileSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -18,13 +16,13 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const stored = getStoredName();
+    const stored = getHubName();
     if (!stored) {
-      router.replace("/");
+      redirectToHubLogin();
       return;
     }
     setName(stored);
-  }, [router]);
+  }, []);
 
   async function loadSummaries() {
     setLoading(true);
