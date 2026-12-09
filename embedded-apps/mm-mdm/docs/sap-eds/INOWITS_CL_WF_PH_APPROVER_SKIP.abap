@@ -5900,7 +5900,10 @@ ENDMETHOD.
     APPEND ls_container TO lt_con_new.
     CLEAR ls_container.
 
-    ls_container-value   =  space.
+    " keep the approver skip of the request (PH without cost centre): it was reset here, so a re-submitted request went to the approver
+    CLEAR ls_container.
+    READ TABLE lt_container INTO ls_container WITH KEY element = TEXT-035.
+    ls_container-value   =  ls_container-value.
     ls_container-element = TEXT-035.                       "LV_APPR_SKIP.
 
     APPEND ls_container TO lt_con_new.
