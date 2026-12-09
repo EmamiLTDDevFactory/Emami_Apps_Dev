@@ -239,6 +239,28 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
         DATA(lv_need_cost) = need_cost_center( cs_request ).   " before this request's own rows are written
 
+        " Is this the last level of the request? (container of the top work item: current LEVEL vs LEVEL_FLOW)
+        DATA lt_sc TYPE STANDARD TABLE OF swr_cont WITH EMPTY KEY.
+        DATA(lv_last_level) = abap_true.
+        CALL FUNCTION 'SAP_WAPI_READ_CONTAINER'
+          EXPORTING workitem_id = lv_top
+          TABLES    simple_container = lt_sc
+          EXCEPTIONS OTHERS = 1.
+        IF sy-subrc = 0.
+          DATA(lv_cur) = VALUE string( ).
+          DATA(lv_lst) = VALUE string( ).
+          LOOP AT lt_sc ASSIGNING FIELD-SYMBOL(<sc>).
+            IF <sc>-element = 'LEVEL'.
+              lv_cur = condense( CONV string( <sc>-value ) ).
+            ELSEIF <sc>-element = 'LEVEL_FLOW'.
+              lv_lst = condense( CONV string( <sc>-value ) ).      " the last entry wins
+            ENDIF.
+          ENDLOOP.
+          IF lv_cur IS NOT INITIAL AND lv_lst IS NOT INITIAL AND lv_cur <> lv_lst.
+            lv_last_level = abap_false.
+          ENDIF.
+        ENDIF.
+
         " 2. rows for the path; existing nodes are never overwritten (F3)
         DATA(lv_path) = ``.
         LOOP AT gt_levels ASSIGNING <l>.
@@ -276,7 +298,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
         " Not the last level (reviewer -> approver, only when a cost centre is needed): the request moves on,
         " nothing is created in T179 yet and no code is taken. The last level creates it.
-        DATA(lv_final) = xsdbool( lv_next_lvl <> 'X' ).
+        DATA(lv_final) = xsdbool( lv_next_lvl <> 'X' AND lv_last_level = abap_true ).
         IF lv_final = abap_false.
           cs_request = ls_orig.
           CLEAR: lt_t179, lt_t179t.

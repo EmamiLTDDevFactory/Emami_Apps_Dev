@@ -1,0 +1,18 @@
+@EndUserText.label : 'BOM Subitem'
+@AbapCatalog.enhancementCategory : #EXTENSIBLE_CHARACTER_NUMERIC
+define type /inowits/mb_stpu_st {
+  key mandt   : mandt;
+  key transid : /inowits/transid;
+  key stlty   : stlty;
+  key stlnr   : stnum;
+  key stlkn   : stlkn;
+  key stpoz   : cim_count;
+  key uposz   : uposz;
+  @Semantics.quantity.unitOfMeasure : 'stpo.meins'
+  upmng       : upmng;
+  ebort       : ebort;
+  uptxt       : uptxt;
+  item        : posnr;
+  sitem       : cs_itmid;
+
+}

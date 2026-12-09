@@ -1,0 +1,25 @@
+@EndUserText.label : 'Material to BOM Link'
+@AbapCatalog.enhancementCategory : #EXTENSIBLE_CHARACTER_NUMERIC
+define type /inowits/mb_mast_st {
+  key mandt   : mandt;
+  key transid : /inowits/transid;
+  key matnr   : matnr;
+  key werks   : werks_d;
+  key stlan   : stlan;
+  key stlnr   : stnum;
+  key stlal   : stalt;
+  @Semantics.quantity.unitOfMeasure : 'stko.bmein'
+  losvn       : losvn;
+  @Semantics.quantity.unitOfMeasure : 'stko.bmein'
+  losbs       : losbs;
+  andat       : andat;
+  annam       : annam;
+  aedat       : aedat;
+  aenam       : aenam;
+  cslty       : cslty;
+  tetyp       : tetyp_d;
+  exstl       : exstl;
+  losme       : cs_losme;
+  extwg       : extwg;
+
+}

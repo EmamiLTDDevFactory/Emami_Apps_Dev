@@ -126,14 +126,17 @@ export default function PhRequestView({ transId }: { transId: string }) {
               <thead><tr><th>Product hierarchy</th><th>Level no.</th><th>Prod. desp.</th><th>In SAP</th></tr></thead>
               <tbody>
                 {rows.map((r, i) => {
-                  const path = rows.slice(0, i + 1).map((x) => x[0]).join('');
-                  const hit = made[path];
+                  const part = rows.slice(0, i + 1);
+                  // a level whose code is not generated yet (or any level above it) has no real path: never show a shortened one
+                  const complete = part.every((x) => !!x[0]);
+                  const path = complete ? part.map((x) => x[0]).join('') : '';
+                  const hit = complete ? made[path] : undefined;
                   return (
-                    <tr key={path}>
-                      <td className="mono">{path}</td>
+                    <tr key={PH_LEVELS[i]}>
+                      <td className="mono">{complete ? path : <span className="muted">new · code after final approval</span>}</td>
                       <td>{String(i + 1).padStart(2, '0')}</td>
                       <td>{hit?.text || r[1]}</td>
-                      <td>{hit ? 'Yes' : hit === null ? <span className="muted">not found</span> : <span className="muted">checking…</span>}</td>
+                      <td>{!complete ? <span className="muted">to be created</span> : hit ? 'Yes' : hit === null ? <span className="muted">not found</span> : <span className="muted">checking…</span>}</td>
                     </tr>
                   );
                 })}

@@ -1,0 +1,46 @@
+@EndUserText.label : 'BOM Header'
+@AbapCatalog.enhancementCategory : #EXTENSIBLE_ANY
+define type /inowits/mb_stko_st {
+  key mandt   : mandt;
+  key transid : /inowits/transid;
+  key stlty   : stlty;
+  key stlnr   : stnum;
+  key stlal   : stalt;
+  key stkoz   : cim_count;
+  datuv       : datuv;
+  techv       : techv;
+  aennr       : aennr;
+  lkenz       : lkenz;
+  loekz       : loknz;
+  vgkzl       : vgkzl;
+  andat       : andat;
+  annam       : annam;
+  aedat       : aedat;
+  aenam       : aenam;
+  bmein       : basme;
+  @Semantics.quantity.unitOfMeasure : 'stko.bmein'
+  bmeng       : basmn;
+  cadkz       : cadkz;
+  labor       : labor;
+  ltxsp       : ltxsp_cp;
+  stktx       : stktx;
+  stlst       : stlst;
+  wrkan       : wrkan;
+  dvdat       : dvdat;
+  dvnam       : dvnam;
+  aehlp       : cc_aehlp;
+  alekz       : cs_alekz;
+  guidx       : cs_guidb;
+  stlbe       : stlbe;
+  groes       : groes;
+  ztext       : cstext;
+  @Semantics.quantity.unitOfMeasure : 'stko.bmein'
+  losvn       : losvn;
+  @Semantics.quantity.unitOfMeasure : 'stko.bmein'
+  losbs       : losbs;
+  losme       : cs_losme;
+  bom_ltext   : /inowits/text;
+  bom_altext  : /inowits/text;
+  auskz       : csaus;
+
+}
