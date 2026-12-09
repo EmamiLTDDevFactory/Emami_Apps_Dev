@@ -213,8 +213,7 @@ function DescRow({ id, label, icon, code, text, options, disabled, disabledHint,
   const [probe, setProbe] = useState('');
   const dismissed = useRef('');
   const typed = text.trim();
-  const isCode = /^\d{1,4}$/.test(typed);
-  const matches = (o: Opt) => isCode ? o.value.endsWith(typed) || o.label.toUpperCase().includes(typed.toUpperCase()) : o.label.toUpperCase().includes(typed.toUpperCase());
+  const matches = (o: Opt) => o.label.toUpperCase().includes(typed.toUpperCase());   // description wise
   useEffect(() => {
     if (!probe || helpLoading || !helpOptions.length) return;
     setProbe('');
@@ -259,7 +258,7 @@ function DescRow({ id, label, icon, code, text, options, disabled, disabledHint,
       {disabled && disabledHint ? <small className="muted su-msg">{disabledHint}</small> : error ? <small className="err su-msg">{error}</small> : null}
       {open && (
         <ValueHelpDialog title={label} options={helpOptions} loading={helpLoading} current={code} currentLabel={text}
-          initialCode={typed && isCode ? typed : ''} initialDesc={typed && !isCode ? typed : ''}
+          initialDesc={typed}
           onPick={(v, l) => { setOpen(false); onPickFull(v, l); }} onClose={() => { dismissed.current = typed; setOpen(false); }} />
       )}
     </div>
