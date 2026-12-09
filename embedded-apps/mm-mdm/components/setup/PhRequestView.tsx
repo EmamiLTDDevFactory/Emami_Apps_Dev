@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import {
-  PhRequest, PhTask, PhCostCenter, fetchCostCenters, fetchRequest, fetchTasks, phApprove, phAssignCostCenter, phFieldsOf, phReject, phSendBack,
+  PhRequest, PhTask, PhCostCenter, fetchCostCenters, fetchRequest, fetchTasks, phApprove, phAssignCostCenter, fetchPhComments, PhComment, phFieldsOf, phReject, phSendBack,
 } from '@/lib/phApi';
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../ui';
@@ -28,6 +28,8 @@ export default function PhRequestView({ transId }: { transId: string }) {
   const [acting, setActing] = useState(false);
   const [cost, setCost] = useState('');
   const [actErr, setActErr] = useState('');
+  const [note, setNote] = useState('');
+  const [comments, setComments] = useState<PhComment[]>([]);
   const [ccs, setCcs] = useState<PhCostCenter[]>([]);
 
   const load = useCallback(() => {
@@ -42,6 +44,8 @@ export default function PhRequestView({ transId }: { transId: string }) {
       .catch((e: Error) => { setError(e.message); setState('error'); });
   }, [transId]);
   useEffect(load, [load]);
+  const loadComments = useCallback(() => { fetchPhComments(transId).then(setComments).catch(() => setComments([])); }, [transId]);
+  useEffect(loadComments, [loadComments]);
   useEffect(() => {
     if (task?.mode === 'C') fetchCostCenters("", 500).then(setCcs).catch(() => setCcs([]));
   }, [task?.mode]);
@@ -50,18 +54,21 @@ export default function PhRequestView({ transId }: { transId: string }) {
     if (!req || !task) return;
     setActing(true); setActErr('');
     try {
-      let res: PhRequest;
+      let res: PhRequest & { commentError?: string };
+      const n = { comment: note.trim(), transactionId: req.transactionId };
       if (what === 'approve') {
         res = await phApprove(task.wiId, phFieldsOf([
           { code: req.banner, text: req.bannerDesc }, { code: req.brand, text: req.brandDesc }, { code: req.product, text: req.productDesc },
-          { code: req.sku, text: req.skuDesc }, { code: req.variant, text: req.variantDesc }, { code: req.scheme, text: req.schemeDesc }]));
+          { code: req.sku, text: req.skuDesc }, { code: req.variant, text: req.variantDesc }, { code: req.scheme, text: req.schemeDesc }]), n);
       } else if (what === 'cost') {
         const cc = cost.trim().toUpperCase();
         if (!cc) throw new Error('Enter the cost centre first.');
-        res = await phAssignCostCenter(task.wiId, cc);
-      } else res = what === 'reject' ? await phReject(task.wiId) : await phSendBack(task.wiId);
-      notify('success', res.message || 'Done');
+        res = await phAssignCostCenter(task.wiId, cc, n);
+      } else res = what === 'reject' ? await phReject(task.wiId, n) : await phSendBack(task.wiId, n);
+      if (res.commentError) notify('error', res.commentError); else notify('success', res.message || 'Done');
+      setNote('');
       load();
+      loadComments();
     } catch (e) {
       setActErr(e instanceof Error ? e.message : 'The action failed.');
     } finally { setActing(false); }
@@ -105,7 +112,34 @@ export default function PhRequestView({ transId }: { transId: string }) {
       </section>
 
 
+      {comments.length > 0 && (
+        <section className="card card-flush ph-view-screen">
+          <div className="card-bar"><div className="block-head"><h2>Comments</h2></div></div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>When</th><th>By</th><th>Action</th><th>Comment</th></tr></thead>
+              <tbody>
+                {comments.map((c) => (
+                  <tr key={c.seq}>
+                    <td>{c.at ? `${c.at.slice(0, 4)}-${c.at.slice(4, 6)}-${c.at.slice(6, 8)} ${c.at.slice(8, 10)}:${c.at.slice(10, 12)}` : ''}</td>
+                    <td>{c.author}</td>
+                    <td>{({ A: 'Approved', B: 'Sent back', R: 'Rejected', C: 'Cost centre' } as Record<string, string>)[c.action] ?? c.action}</td>
+                    <td style={{ whiteSpace: 'pre-wrap' }}>{c.text}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       <section className="card ph-view-screen">
+        {task && (
+          <label className="field" style={{ marginBottom: 12 }}>
+            <span className="field-label">Comment (optional) <span className="muted">{note.length}/255</span></span>
+            <textarea rows={2} maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason or remark, saved with your action" style={{ width: '100%' }} />
+          </label>
+        )}
         {actErr && <p className="err small" role="alert" style={{ whiteSpace: 'pre-line' }}>{actErr}</p>}
         {!task ? (
           <p className="muted">This request is not waiting for your action.</p>

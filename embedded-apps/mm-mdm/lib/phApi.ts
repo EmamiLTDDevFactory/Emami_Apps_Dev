@@ -115,10 +115,14 @@ export interface PhFields {
 export const phValidate = (f: PhFields, mode: 'I' | 'A' | 'C' = 'I') =>
   request<{ ok: boolean; message: string }>('POST', '/ph/validate', { mode, ...f });
 export const phInitiate = (f: PhFields) => request<PhRequest>('POST', '/ph/requests', f);
-export const phApprove = (wiId: string, f: PhFields) => request<PhRequest>('POST', '/ph/approve', { wiId, ...f });
-export const phAssignCostCenter = (wiId: string, costCenter: string) => request<PhRequest>('POST', '/ph/assign-cost-center', { wiId, costCenter });
-export const phReject = (wiId: string) => request<PhRequest>('POST', '/ph/reject', { wiId });
-export const phSendBack = (wiId: string) => request<PhRequest>('POST', '/ph/send-back', { wiId });
+/** Comment of the person acting, saved in SAP (ZMDM_PH_CMT) with the action */
+export interface PhNote { comment?: string; transactionId?: string }
+export interface PhComment { seq: number; action: string; author: string; at: string | null; text: string }
+export const phApprove = (wiId: string, f: PhFields, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/approve', { wiId, ...f, ...n });
+export const phAssignCostCenter = (wiId: string, costCenter: string, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/assign-cost-center', { wiId, costCenter, ...n });
+export const phReject = (wiId: string, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/reject', { wiId, ...n });
+export const phSendBack = (wiId: string, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/send-back', { wiId, ...n });
+export const fetchPhComments = (transId: string) => get<PhComment[]>(`/ph/comments?transId=${encodeURIComponent(transId.replace(/^0+/, ''))}`);
 
 /** The request's six levels as the SAP function imports take them */
 export function phFieldsOf(levels: { code: string; text: string }[]): PhFields {

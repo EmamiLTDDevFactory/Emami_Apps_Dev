@@ -132,6 +132,17 @@ CLASS zcl_mdm_ph_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
       IMPORTING iv_wi_id TYPE swwwihead-wi_id
       RAISING   zcx_mdm_ph.
 
+    TYPES tt_comment TYPE STANDARD TABLE OF zmdm_ph_cmt WITH EMPTY KEY.
+    "! Comment of a reviewer / approver, written with the action (A approve, B sent back, R reject, C cost centre)
+    CLASS-METHODS add_comment
+      IMPORTING iv_transaction_id TYPE clike
+                iv_action         TYPE clike
+                iv_text           TYPE clike
+      RAISING   zcx_mdm_ph.
+    CLASS-METHODS get_comments
+      IMPORTING iv_transaction_id TYPE clike
+      RETURNING VALUE(rt_comments) TYPE tt_comment.
+
   PRIVATE SECTION.
     CONSTANTS c_fallback_key TYPE string VALUE '@@PHKEY@@'.
     CLASS-DATA gv_proxy_mail TYPE string.
@@ -1018,6 +1029,32 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
             ( type = 'E' message = lt_msg[ msg_type = 'E' ]-line ) ).
       ENDIF.
     ENDDO.
+  ENDMETHOD.
+
+
+  METHOD add_comment.
+    DATA(lv_text) = condense( CONV string( iv_text ) ).
+    IF lv_text IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lv_trans) = CONV zmdm_ph_cmt-transaction_id( |{ CONV numc10( iv_transaction_id ) }| ).
+    SELECT SINGLE transaction_id FROM zmdm_ph_create WHERE transaction_id = @lv_trans INTO @DATA(lv_chk).
+    IF sy-subrc <> 0.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING it_return = VALUE #( ( type = 'E' message = |Request { iv_transaction_id } was not found| ) ).
+    ENDIF.
+    SELECT MAX( seq ) FROM zmdm_ph_cmt WHERE transaction_id = @lv_trans INTO @DATA(lv_seq).
+    INSERT zmdm_ph_cmt FROM @( VALUE #( transaction_id = lv_trans seq = lv_seq + 1
+                                        action = to_upper( CONV string( iv_action ) )
+                                        author = acting_user( ) changed_on = sy-datum changed_at = sy-uzeit
+                                        comment_text = substring( val = lv_text len = nmin( val1 = strlen( lv_text ) val2 = 255 ) ) ) ).
+    COMMIT WORK AND WAIT.
+  ENDMETHOD.
+
+
+  METHOD get_comments.
+    DATA(lv_trans) = CONV zmdm_ph_cmt-transaction_id( |{ CONV numc10( iv_transaction_id ) }| ).
+    SELECT * FROM zmdm_ph_cmt WHERE transaction_id = @lv_trans ORDER BY seq INTO TABLE @rt_comments.
   ENDMETHOD.
 
 

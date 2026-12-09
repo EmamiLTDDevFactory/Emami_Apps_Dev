@@ -89,6 +89,19 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       ENDTRY.
       RETURN.
     ENDIF.
+    IF iv_action_name = 'AddPhComment'.
+      TRY.
+          zcl_mdm_ph_core=>add_comment( iv_transaction_id = param( it_params = it_parameter iv_name = 'TransactionId' )
+                                        iv_action = param( it_params = it_parameter iv_name = 'Action' )
+                                        iv_text = param( it_params = it_parameter iv_name = 'Text' ) ).
+          copy_data_to_ref( EXPORTING is_data = VALUE zcl_zmdm_ph_mpc_ext=>ts_phcomment(
+                              transactionid = param( it_params = it_parameter iv_name = 'TransactionId' ) )
+                            CHANGING cr_data = er_data ).
+        CATCH zcx_mdm_ph INTO DATA(lx_cm).
+          raise_busi( lx_cm ).
+      ENDTRY.
+      RETURN.
+    ENDIF.
     IF iv_action_name CP 'Crs*'.
       copy_data_to_ref( EXPORTING is_data = crs_action( it_params = it_parameter iv_name = iv_action_name )
                         CHANGING cr_data = er_data ).
@@ -369,6 +382,14 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
                           changedon = |{ <dv>-changed_on }| changedat = |{ <dv>-changed_at }| ) TO lt_dvr.
         ENDLOOP.
         copy_data_to_ref( EXPORTING is_data = lt_dvr CHANGING cr_data = er_entityset ).
+      WHEN 'PhCommentSet'.
+        DATA lt_pcr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_phcomment WITH EMPTY KEY.
+        LOOP AT zcl_mdm_ph_core=>get_comments( filter_value( it_filter = it_filter_select_options iv_prop = 'TransactionId' ) ) ASSIGNING FIELD-SYMBOL(<pc>).
+          APPEND VALUE #( transactionid = <pc>-transaction_id seq = <pc>-seq action = <pc>-action
+                          author = zcl_mdm_ph_core=>mail_of( <pc>-author )
+                          commentedon = |{ <pc>-changed_on }{ <pc>-changed_at }| text = <pc>-comment_text ) TO lt_pcr.
+        ENDLOOP.
+        copy_data_to_ref( EXPORTING is_data = lt_pcr CHANGING cr_data = er_entityset ).
       WHEN 'MtPlantSet'.
         DATA lt_mpr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_mtplant WITH EMPTY KEY.
         LOOP AT zcl_mdm_maint=>get_mt_plant( ) ASSIGNING FIELD-SYMBOL(<mp>).
