@@ -1,5 +1,22 @@
 # Samadhan v7 — Progress
 
+## 2026-12-09 — database housekeeping and performance (migration 7.20-housekeeping)
+
+User asked to cut tables / space (report said 25 GB = typo for 26 MB; measured: 87 tables, 26 MB). Plan and table
+catalogue: `docs/v7/Samadhan-DB-Size-and-Performance-Plan.pdf`, `docs/v7/Samadhan-Table-Catalogue-and-Rationale.pdf`.
+- 7.20 (automatic, down tested in the db gate): drops the never-used `mr_mappings` and v1 `attachments` when empty
+  (87 -> 85; no longer created in db/schema.js / install.sql), autovacuum tuning on growing and churny tables, lz4 on long
+  text, statement triggers NOTIFY `samadhan_cache` on settings / workspaces / applications / priority_matrix.
+- `lib/cache.js`: settings served from memory; dropped on any change (LISTEN in every backend copy; local writes are
+  caught in `db/pool.js`); no caching at all while the listener is down; 30 s TTL guard; deep copies. Catalogue and
+  config caches subscribe too.
+- `lib/retention.js`, daily from lib/jobs.js: AI insights 30 d, integration call log 180 d, parked mail 90 d, presence,
+  idempotency keys, portal codes (setting `retention.days`). Tickets / history / audit never touched.
+- `lib/idempotency.js`: the answer is stored before it is sent (a retry that came at once could get 409).
+- Deploy script keeps the 3 newest backups of each kind (32 folders + 164 files had piled up).
+- Rejected after code review (reasons in the catalogue PDF): merging codes / idempotency / presence, CSAT, audit logs,
+  detail tables, link tables, integrations. The plan's lower(legacyRef) index already existed (tickets_legacy_ref_idx).
+
 ## 2026-12-08 — mail on: send-only from emamiapps-noreply, test mode for dev (no migration)
 
 User: use `emamiapps-noreply@emamigroup.com` (the hub already sends its notifications from it via Graph, so Mail.Send

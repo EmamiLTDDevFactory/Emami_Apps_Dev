@@ -554,6 +554,36 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
     r = await call(null, 'POST', '/tickets', body1, { ...fixed, 'Idempotency-Key': 'bad key!' });
     check(r.status === 400, 'idempotency: a malformed key is refused', r.status);
 
+    // ---- 7.20 housekeeping (2026-12-09): unused table gone, index, cache dropped on a change from "another copy", retention ----
+    const one = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+    check((await one(`SELECT to_regclass('samadhan.mr_mappings') IS NULL AS ok`)).ok, '7.20: unused mr_mappings dropped');
+    check((await one(`SELECT to_regclass('samadhan.attachments') IS NULL AND to_regclass('samadhan.ticket_attachments') IS NOT NULL AS ok`)).ok, '7.20: unused v1 attachments dropped (ticket_attachments stays)');
+    check((await one(`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname LIKE '%_cache_notify'`)).n === 4, '7.20: change notifications on the 4 cached tables');
+    const opts = (await one(`SELECT reloptions FROM pg_class WHERE oid = 'samadhan.tickets'::regclass`)).reloptions ?? [];
+    check(opts.some((o) => /autovacuum_vacuum_scale_factor=0.05/.test(o)), '7.20: tickets vacuumed sooner', opts);
+    // The AI daily limit is read through the cache: a direct database change (as from another backend copy) shows at once.
+    r = await call(ADMIN, 'GET', '/admin/ai-usage');
+    const capBefore = r.body.usage?.cap;
+    await db.query(`INSERT INTO samadhan.settings (key, value) VALUES ('classification.aiDailyCap', '123') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
+    await new Promise((ok) => setTimeout(ok, 400));
+    r = await call(ADMIN, 'GET', '/admin/ai-usage');
+    check(r.body.usage?.cap === 123 && capBefore !== 123, 'cache: a settings change from outside is seen at once (not after the 30 s expiry)', { before: capBefore, after: r.body.usage?.cap });
+    await db.query(`DELETE FROM samadhan.settings WHERE key = 'classification.aiDailyCap'`);
+    // Retention: old short-lived rows go, recent ones stay; tickets are never touched.
+    await db.query(`INSERT INTO samadhan.ai_insights (key, payload, "createdAt") VALUES ('test-old', '{}', now() - interval '40 days'), ('test-new', '{}', now()) ON CONFLICT (key) DO UPDATE SET "createdAt" = EXCLUDED."createdAt"`);
+    await db.query(`INSERT INTO samadhan.parked_mail ("messageId", "fromEmail", subject, reason, "receivedAt") VALUES ('<old-test@x>', 'a@example.com', 'old', 'noise', now() - interval '100 days'), ('<new-test@x>', 'a@example.com', 'new', 'noise', now()) ON CONFLICT DO NOTHING`);
+    const ticketsBefore = (await one('SELECT count(*)::int AS n FROM samadhan.tickets')).n;
+    await db.query(`DELETE FROM samadhan.settings WHERE key = 'retention.lastRunAt'`);
+    await new Promise((ok) => setTimeout(ok, 300));
+    r = await call(ADMIN2, 'POST', '/jobs/run');
+    check(r.status === 200 && r.body.result?.retention && typeof r.body.result.retention.aiInsights === 'number', 'retention runs with the scheduled checks', r.body.result?.retention);
+    const keys = (await db.query(`SELECT key FROM samadhan.ai_insights WHERE key LIKE 'test-%'`)).rows.map((x) => x.key);
+    const mails = (await db.query(`SELECT subject FROM samadhan.parked_mail WHERE "messageId" LIKE '<%-test@x>'`)).rows.map((x) => x.subject);
+    check(keys.join() === 'test-new' && mails.join() === 'new', 'retention: old AI insights / parked mail removed, recent kept', { keys, mails });
+    check((await one('SELECT count(*)::int AS n FROM samadhan.tickets')).n === ticketsBefore, 'retention never touches tickets');
+    r = await call(ADMIN2, 'POST', '/jobs/run');
+    check(r.body.result?.retention?.skipped === 'ran today', 'retention runs once a day', r.body.result?.retention);
+
     await call(ADMIN, 'PUT', '/admin/workspaces/flag', { enabled: false });
     await db.end();
     console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

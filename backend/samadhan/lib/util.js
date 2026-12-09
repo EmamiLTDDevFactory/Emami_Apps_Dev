@@ -12,9 +12,12 @@ const fmtIst = (d) => (d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia
 const ticketLink = (id) => `/apps/samadhan/?ticket=${id}`;
 const intOrNull = (v) => (v === null || v === undefined || v === '' ? null : Number.isInteger(Number(v)) ? Number(v) : NaN);
 
+// Settings are read on almost every request: served from lib/cache.js (dropped on any change, in every backend copy).
 async function setting(key) {
-    const { rows } = await pool.query('SELECT value FROM samadhan.settings WHERE key = $1', [key]);
-    return rows.length ? rows[0].value : null;
+    return require('./cache').cached('settings', key, async () => {
+        const { rows } = await pool.query('SELECT value FROM samadhan.settings WHERE key = $1', [key]);
+        return rows.length ? rows[0].value : null;
+    });
 }
 
 async function audit(actorEmail, action, details = {}) {

@@ -42,6 +42,8 @@ async function catalog() {
     return cache;
 }
 const clearCatalogCache = () => { cache = null; };
+// 7.20: a change in any backend copy (trigger + NOTIFY) drops this copy's catalogue at once, not after up to 60 s.
+for (const t of ['workspaces', 'applications', 'priority_matrix']) require('./cache').onChange(t, clearCatalogCache);
 
 /** Is the multi-desk mode on (Admin > Workspaces)? Off = only Secondary Sales, the UI looks as before. */
 async function workspacesEnabled() { return (await option('workspaces.enabled')) === true; }

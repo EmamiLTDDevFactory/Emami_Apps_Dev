@@ -59,17 +59,20 @@ async function idempotent(req, res, next) {
         if (Math.random() < 0.01) pool.query(`DELETE FROM samadhan.idempotency_keys WHERE "createdAt" < now() - interval '24 hours'`).catch(() => {});
         const json = res.json.bind(res);
         let stored = false;
+        // The answer is stored BEFORE it is sent (2026-12-09): a retry that arrives the moment the first answer lands
+        // gets that answer replayed, not "still being processed".
         res.json = (body) => {
-            if (!stored) {
-                stored = true;
-                const status = res.statusCode;
-                const text = JSON.stringify(body ?? null);
-                const keep = status < 500 && text.length <= MAX_BODY;
-                (keep
-                    ? pool.query('UPDATE samadhan.idempotency_keys SET status = $3, body = $4 WHERE scope = $1 AND key = $2', [scope, key, status, text])
-                    : pool.query('DELETE FROM samadhan.idempotency_keys WHERE scope = $1 AND key = $2', [scope, key])).catch(() => {});
-            }
-            return json(body);
+            if (stored) return json(body);
+            stored = true;
+            const status = res.statusCode;
+            const text = JSON.stringify(body ?? null);
+            const keep = status < 500 && text.length <= MAX_BODY;
+            (keep
+                ? pool.query('UPDATE samadhan.idempotency_keys SET status = $3, body = $4 WHERE scope = $1 AND key = $2', [scope, key, status, text])
+                : pool.query('DELETE FROM samadhan.idempotency_keys WHERE scope = $1 AND key = $2', [scope, key]))
+                .catch(() => {})
+                .finally(() => { res.status(status); json(body); });
+            return res;
         };
         // A request that ends without a JSON answer (aborted, crashed) frees its key.
         res.on('close', () => { if (!stored) pool.query('DELETE FROM samadhan.idempotency_keys WHERE scope = $1 AND key = $2 AND status = 0', [scope, key]).catch(() => {}); });
