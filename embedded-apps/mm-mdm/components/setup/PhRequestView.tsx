@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import {
-  PhRequest, PhTask, PhCostCenter, fetchCostCenters, fetchRequest, fetchTasks, phApprove, phAssignCostCenter, fetchPhComments, PhComment, phFieldsOf, phReject, phSendBack,
+  PhRequest, PhTask, PhCostCenter, fetchCostCenters, fetchRequest, fetchTasks, phApprove, phAssignCostCenter, phResubmit, fetchPhComments, PhComment, phFieldsOf, phReject, phSendBack,
 } from '@/lib/phApi';
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../ui';
@@ -50,7 +50,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
     if (task?.mode === 'C') fetchCostCenters("", 500).then(setCcs).catch(() => setCcs([]));
   }, [task?.mode]);
 
-  async function run(what: 'approve' | 'cost' | 'reject' | 'back') {
+  async function run(what: 'approve' | 'cost' | 'reject' | 'back' | 'resubmit') {
     if (!req || !task) return;
     setActing(true); setActErr('');
     try {
@@ -60,6 +60,8 @@ export default function PhRequestView({ transId }: { transId: string }) {
         res = await phApprove(task.wiId, phFieldsOf([
           { code: req.banner, text: req.bannerDesc }, { code: req.brand, text: req.brandDesc }, { code: req.product, text: req.productDesc },
           { code: req.sku, text: req.skuDesc }, { code: req.variant, text: req.variantDesc }, { code: req.scheme, text: req.schemeDesc }]), n);
+      } else if (what === 'resubmit') {
+        res = await phResubmit(task.wiId, n) as unknown as PhRequest & { commentError?: string };
       } else if (what === 'cost') {
         const cc = cost.trim().toUpperCase();
         if (!cc) throw new Error('Enter the cost centre first.');
@@ -123,7 +125,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
                   <tr key={c.seq}>
                     <td>{c.at ? `${c.at.slice(0, 4)}-${c.at.slice(4, 6)}-${c.at.slice(6, 8)} ${c.at.slice(8, 10)}:${c.at.slice(10, 12)}` : ''}</td>
                     <td>{c.author}</td>
-                    <td>{({ A: 'Approved', B: 'Sent back', R: 'Rejected', C: 'Cost centre' } as Record<string, string>)[c.action] ?? c.action}</td>
+                    <td>{({ A: 'Approved', B: 'Sent back', R: 'Rejected', C: 'Cost centre', S: 'Resubmitted' } as Record<string, string>)[c.action] ?? c.action}</td>
                     <td style={{ whiteSpace: 'pre-wrap' }}>{c.text}</td>
                   </tr>
                 ))}
@@ -143,6 +145,14 @@ export default function PhRequestView({ transId }: { transId: string }) {
         {actErr && <p className="err small" role="alert" style={{ whiteSpace: 'pre-line' }}>{actErr}</p>}
         {!task ? (
           <p className="muted">This request is not waiting for your action.</p>
+        ) : task.mode === 'S' ? (
+          <>
+            <p className="muted" style={{ marginBottom: 8 }}>This request was sent back to you. Send it to the reviewers again, or withdraw it.</p>
+            <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8 }}>
+              <button type="button" className="btn btn-primary" disabled={acting} onClick={() => run('resubmit')}>Resubmit</button>
+              <button type="button" className="btn btn-ghost btn-danger-ghost" disabled={acting} onClick={() => run('reject')}>Reject (withdraw)</button>
+            </span>
+          </>
         ) : task.mode === 'C' ? (
           <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8 }}>
             <input aria-label="Cost centre" placeholder="BEH…" list="ph-ccs" value={cost} style={{ width: 200 }} onChange={(e) => setCost(e.target.value)} />

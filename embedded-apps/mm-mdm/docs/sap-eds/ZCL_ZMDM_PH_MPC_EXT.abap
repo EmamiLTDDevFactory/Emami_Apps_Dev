@@ -118,6 +118,9 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
         commentedon   TYPE c LENGTH 14,
         text          TYPE c LENGTH 255,
       END OF ts_phcomment,
+      BEGIN OF ts_phresubmit,
+        wiid TYPE c LENGTH 12,
+      END OF ts_phresubmit,
       BEGIN OF ts_addphcomment,
         transactionid TYPE c LENGTH 10,
         action        TYPE c LENGTH 1,
@@ -296,6 +299,10 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
     prop( io_type = lo_t iv_name = 'Author' iv_len = 80 ).
     prop( io_type = lo_t iv_name = 'CommentedOn' iv_len = 14 ).
     prop( io_type = lo_t iv_name = 'Text' iv_len = 255 ).
+
+    lo_a = action( iv_name = 'PhResubmit' iv_struct = 'TS_PHRESUBMIT' iv_entity = 'PhComment' ).
+    param( io_action = lo_a iv_name = 'WiId' iv_len = 12 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_PHRESUBMIT' ).
 
     lo_a = action( iv_name = 'AddPhComment' iv_struct = 'TS_ADDPHCOMMENT' iv_entity = 'PhComment' ).
     param( io_action = lo_a iv_name = 'TransactionId' iv_len = 10 ).

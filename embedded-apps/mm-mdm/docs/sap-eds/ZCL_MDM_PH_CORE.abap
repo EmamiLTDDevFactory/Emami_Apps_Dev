@@ -7,7 +7,10 @@ CLASS zcl_mdm_ph_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
       c_text_cost     TYPE string             VALUE 'Product Hierarchy & Costcenter',
       c_mode_initiate TYPE char1              VALUE 'I',
       c_mode_approve  TYPE char1              VALUE 'A',
-      c_mode_cost     TYPE char1              VALUE 'C'.
+      c_mode_cost     TYPE char1              VALUE 'C',
+      c_mode_resubmit TYPE char1              VALUE 'S',   " work item of the initiator after a send back (L0)
+      c_mode_reject   TYPE char1              VALUE 'R',   " reject: reviewer or initiator work item
+      c_text_init     TYPE string             VALUE 'Product Hier Creation Initiator'.
 
     TYPES:
       BEGIN OF ty_request,
@@ -129,6 +132,11 @@ CLASS zcl_mdm_ph_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
       RAISING   zcx_mdm_ph.
 
     CLASS-METHODS send_back
+      IMPORTING iv_wi_id TYPE swwwihead-wi_id
+      RAISING   zcx_mdm_ph.
+
+    "! The initiator sends a request that was sent back (L0) to the reviewers again
+    CLASS-METHODS resubmit
       IMPORTING iv_wi_id TYPE swwwihead-wi_id
       RAISING   zcx_mdm_ph.
 
@@ -618,11 +626,12 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
           it_return = VALUE #( ( type = 'E' message = 'Work list could not be read' ) ).
     ENDIF.
 
-    LOOP AT lt_worklist ASSIGNING FIELD-SYMBOL(<w>)
-         WHERE wi_rh_task = c_task_approve OR wi_rh_task = c_task_cost.
-      CHECK <w>-wi_text CP 'Product Hierarchy*'.
+    LOOP AT lt_worklist ASSIGNING FIELD-SYMBOL(<w>).
+      DATA(lv_init) = xsdbool( <w>-wi_text CP |{ c_text_init }*| ).
+      CHECK lv_init = abap_true OR ( ( <w>-wi_rh_task = c_task_approve OR <w>-wi_rh_task = c_task_cost ) AND <w>-wi_text CP 'Product Hierarchy*' ).
       " The step is told by its text: the workflow uses task 122 or 124 for either step.
-      DATA(lv_mode) = COND char1( WHEN <w>-wi_text CP |{ c_text_cost }*| THEN c_mode_cost
+      DATA(lv_mode) = COND char1( WHEN lv_init = abap_true THEN c_mode_resubmit
+                                  WHEN <w>-wi_text CP |{ c_text_cost }*| THEN c_mode_cost
                                   ELSE c_mode_approve ).
       CHECK lv_mode IS NOT INITIAL.
       SELECT SINGLE top_wi_id, wi_aagent FROM swwwihead WHERE wi_id = @<w>-wi_id
@@ -918,8 +927,11 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
           ( type = 'E' message = 'The work item is no longer open' ) ).
     ENDIF.
     DATA(lv_is_cost) = xsdbool( es_head-wi_text CP |{ c_text_cost }*| ).
+    DATA(lv_is_init) = xsdbool( es_head-wi_text CP |{ c_text_init }*| ).
     IF ( iv_mode = c_mode_cost AND lv_is_cost = abap_false )
-    OR ( iv_mode = c_mode_approve AND lv_is_cost = abap_true ).
+    OR ( iv_mode = c_mode_approve AND ( lv_is_cost = abap_true OR lv_is_init = abap_true ) )
+    OR ( iv_mode = c_mode_resubmit AND lv_is_init = abap_false )
+    OR ( iv_mode = c_mode_reject AND lv_is_cost = abap_true ).
       RAISE EXCEPTION TYPE zcx_mdm_ph
         EXPORTING
           it_return = VALUE #(
@@ -991,7 +1003,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
   METHOD reject.
     DATA lt_msg TYPE /inowits/wf_msg_tt.
-    read_work_item( EXPORTING iv_wi_id = iv_wi_id iv_mode = c_mode_approve ).
+    read_work_item( EXPORTING iv_wi_id = iv_wi_id iv_mode = c_mode_reject ).
     /inowits/cl_wf=>reject( EXPORTING iv_workitem_id = iv_wi_id IMPORTING et_message = lt_msg ).
     IF line_exists( lt_msg[ msg_type = 'E' ] ).
       ROLLBACK WORK.
@@ -1058,10 +1070,36 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD resubmit.
+    DATA lt_msg TYPE /inowits/wf_msg_tt.
+    DATA lt_mail_ids TYPE /inowits/m_mail_id_tt.
+    DATA lt_agents TYPE /inowits/m_agent_tt.
+    DATA lv_init_mail TYPE string.
+    DATA lv_next TYPE char1.
+    read_work_item( EXPORTING iv_wi_id = iv_wi_id iv_mode = c_mode_resubmit
+                    IMPORTING ev_top_wi_id = DATA(lv_top) ).
+    SELECT SINGLE transaction_id FROM zmdm_ph_create WHERE wi_id = @lv_top INTO @DATA(lv_tid).
+    /inowits/cl_wf=>re_submit(
+      EXPORTING iv_workitem_id = iv_wi_id
+                iv_workitem_text = |Product Hierarchy Creation Req from { acting_user( ) } with ref to Transcation ID { |{ lv_tid ALPHA = OUT }| }|
+                iv_uname = acting_user( )
+      IMPORTING ev_initiator_mail_id = lv_init_mail ev_is_next_lvl = lv_next et_message = lt_msg
+                et_agent = lt_agents et_mail_id = lt_mail_ids ).
+    IF line_exists( lt_msg[ msg_type = 'E' ] ).
+      ROLLBACK WORK.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING
+          it_return = VALUE #(
+          FOR m IN lt_msg WHERE ( msg_type = 'E' ) ( type = 'E' message = m-line ) ).
+    ENDIF.
+    COMMIT WORK AND WAIT.
+  ENDMETHOD.
+
+
   METHOD send_back.
     DATA lt_msg TYPE /inowits/wf_msg_tt.
     read_work_item( EXPORTING iv_wi_id = iv_wi_id iv_mode = c_mode_approve ).
-    /inowits/cl_wf=>sendback( EXPORTING iv_workitem_id = iv_wi_id IMPORTING et_message = lt_msg ).
+    /inowits/cl_wf=>sendback( EXPORTING iv_workitem_id = iv_wi_id IMPORTING et_message = lt_msg ).   " the initiator's work item then reads 'Product Hier Creation Initiator Process' (task text)
     IF line_exists( lt_msg[ msg_type = 'E' ] ).
       ROLLBACK WORK.
       RAISE EXCEPTION TYPE zcx_mdm_ph

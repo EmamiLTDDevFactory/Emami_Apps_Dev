@@ -122,6 +122,7 @@ export const phApprove = (wiId: string, f: PhFields, n: PhNote = {}) => request<
 export const phAssignCostCenter = (wiId: string, costCenter: string, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/assign-cost-center', { wiId, costCenter, ...n });
 export const phReject = (wiId: string, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/reject', { wiId, ...n });
 export const phSendBack = (wiId: string, n: PhNote = {}) => request<PhRequest & { commentError?: string }>('POST', '/ph/send-back', { wiId, ...n });
+export const phResubmit = (wiId: string, n: PhNote = {}) => request<{ ok: boolean; message: string; commentError?: string }>('POST', '/ph/resubmit', { wiId, ...n });
 export const fetchPhComments = (transId: string) => get<PhComment[]>(`/ph/comments?transId=${encodeURIComponent(transId.replace(/^0+/, ''))}`);
 
 /** The request's six levels as the SAP function imports take them */

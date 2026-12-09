@@ -89,6 +89,15 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       ENDTRY.
       RETURN.
     ENDIF.
+    IF iv_action_name = 'PhResubmit'.
+      TRY.
+          zcl_mdm_ph_core=>resubmit( CONV #( param( it_params = it_parameter iv_name = 'WiId' ) ) ).
+          copy_data_to_ref( EXPORTING is_data = VALUE zcl_zmdm_ph_mpc_ext=>ts_phcomment( ) CHANGING cr_data = er_data ).
+        CATCH zcx_mdm_ph INTO DATA(lx_rs).
+          raise_busi( lx_rs ).
+      ENDTRY.
+      RETURN.
+    ENDIF.
     IF iv_action_name = 'AddPhComment'.
       TRY.
           zcl_mdm_ph_core=>add_comment( iv_transaction_id = param( it_params = it_parameter iv_name = 'TransactionId' )

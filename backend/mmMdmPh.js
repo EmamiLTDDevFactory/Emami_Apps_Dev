@@ -429,6 +429,12 @@ router.post('/ph/assign-cost-center', handle('ph-cost-center', async (req) => {
 router.post('/ph/reject', handle('ph-reject', async (req) => withComment(req, mapRequest(await sapPost(req.caller, crsFnPath('RejectRequest', { WiId: wiOf(req.body || {}) }))), 'R', transOf(req.body || {}))));
 router.post('/ph/send-back', handle('ph-send-back', async (req) => withComment(req, mapRequest(await sapPost(req.caller, crsFnPath('SendBackRequest', { WiId: wiOf(req.body || {}) }))), 'B', transOf(req.body || {}))));
 
+router.post('/ph/resubmit', handle('ph-resubmit', async (req) => {
+    const b = req.body || {};
+    await sapPost(req.caller, crsFnPath('PhResubmit', { WiId: wiOf(b) }));
+    return withComment(req, { ok: true, message: 'Request sent to the reviewers again' }, 'S', transOf(b));
+}));
+
 router.get('/ph/comments', handle('ph-comments', async (req) => {
     const id = String(req.query.transId || '').replace(/^0+/, '');
     if (!/^\d{1,10}$/.test(id)) throw new SapError('transId is not valid.', 400);
