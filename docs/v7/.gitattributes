@@ -1,0 +1,4 @@
+# Samadhan docs: PDFs and images are binary (no line-ending conversion on checkout).
+*.pdf binary
+*.png binary
+*.xlsx binary
