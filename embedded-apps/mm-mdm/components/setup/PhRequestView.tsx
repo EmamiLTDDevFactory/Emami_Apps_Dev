@@ -8,6 +8,7 @@ import {
 } from '@/lib/phApi';
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../ui';
+import SuccessModal from './SuccessModal';
 
 /** OData v2 dates arrive as "/Date(1796083200000)/" */
 const odataDay = (v: string | null): string => {
@@ -17,6 +18,12 @@ const odataDay = (v: string | null): string => {
 };
 
 const STEP: Record<string, string> = { I: 'Raised', A: 'Waiting for approval', C: 'Waiting for cost centre', D: 'Done' };
+
+/** Title shown on the success popup per action - same "shared smooth success popup" the initiator's
+ * own submit already shows (see HierarchyCrs.tsx), now wired into the reviewer/approver actions here too. */
+const ACTION_TITLE: Record<string, string> = {
+  approve: 'Approved', resubmit: 'Resubmitted', cost: 'Cost centre assigned', reject: 'Rejected', back: 'Sent back',
+};
 
 /** A product hierarchy request: what the initiator filled, and (for the approver) approve / send back / reject / assign cost centre. */
 export default function PhRequestView({ transId }: { transId: string }) {
@@ -31,6 +38,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
   const [note, setNote] = useState('');
   const [comments, setComments] = useState<PhComment[]>([]);
   const [ccs, setCcs] = useState<PhCostCenter[]>([]);
+  const [success, setSuccess] = useState<{ title: string; message?: string } | null>(null);
 
   const load = useCallback(() => {
     const key = transId.replace(/^0+/, '');
@@ -67,7 +75,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
         if (!cc) throw new Error('Enter the cost centre first.');
         res = await phAssignCostCenter(task.wiId, cc, n);
       } else res = what === 'reject' ? await phReject(task.wiId, n) : await phSendBack(task.wiId, n);
-      if (res.commentError) notify('error', res.commentError); else notify('success', res.message || 'Done');
+      if (res.commentError) notify('error', res.commentError); else setSuccess({ title: ACTION_TITLE[what] ?? 'Done', message: res.message });
       setNote('');
       load();
       loadComments();
@@ -167,6 +175,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
           </span>
         )}
       </section>
+      {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
     </>
   );
 }

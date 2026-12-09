@@ -1671,6 +1671,19 @@ button.dd-card:focus-visible { outline: 3px solid var(--accent); outline-offset:
 .dd-sel { background: var(--accent-soft); }
 
 .dd-drawer { width: min(760px, 100%); }
+/* Windows browsers render a bulkier classic scrollbar than macOS's thin overlay one (which doesn't
+   take up layout space) - same drawer, same single scroll region, but it looked cramped/obtrusive
+   on Windows only. Styled explicitly so it's thin and unobtrusive on both. Scoped to this one
+   drawer, nothing else in the app changes. */
+.dd-drawer .drawer-body { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.dd-drawer .drawer-body::-webkit-scrollbar { width: 8px; }
+.dd-drawer .drawer-body::-webkit-scrollbar-track { background: transparent; }
+.dd-drawer .drawer-body::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
+/* Defensive: these must stay inside that one outer scroll, never get an inner scrollbar or
+   clipped height of their own, no matter how many rows/items they hold. (.table-wrap is
+   deliberately not included here - it keeps its existing horizontal scroll for wide tables, e.g.
+   the Change Log's 5-column table; only vertical clipping is the thing being guarded against.) */
+.dd-drawer .dd-agentlist, .dd-drawer .dd-timeline { overflow: visible; max-height: none; }
 .dd-dsub { margin: 2px 0 0; font-size: 13px; }
 .dd-phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .dd-phase { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 13px; background: var(--subtle); }
