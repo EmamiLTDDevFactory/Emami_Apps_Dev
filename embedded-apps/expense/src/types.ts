@@ -188,6 +188,25 @@ export interface CcAreaRow {
   Aezet?: string;
 }
 
+// Internal Order Maintenance (OrderSet, TR EDSK9B0EYU) - maps an expense head (Setname) + cost
+// centre (Kostl) to an internal order (Aufnr). At FI posting, an active row for the claim's
+// expense head and cost centre puts that order on the expense line; otherwise the old rule runs.
+// Composite key (Setname, Kostl) - both locked once created, same as DoaChainSet's keys. No
+// ValidFrom/ValidTo on this entity (unlike CcAreaSet) - just Active.
+export interface OrderRow {
+  Setname: string; // expense head / SAP set name, e.g. EMA_RD - part of the key
+  Kostl: string; // cost centre, e.g. CPD158001 - part of the key
+  Aufnr: string; // internal order, e.g. 200088240 (no leading zeros required)
+  Active: boolean;
+  Aenam?: string; // logged-in admin's PERNR - UI must send this on every POST/PUT
+  // Audit fields - all backend-filled, read-only. Do not send Ernam/Erdat/Erzet/Aedat/Aezet.
+  Ernam?: string;
+  Erdat?: string;
+  Erzet?: string;
+  Aedat?: string;
+  Aezet?: string;
+}
+
 // Admin configuration maintenance (ConfigVarSet/ConfigLogSet, live on dev 2026-11-24) - replaces
 // the former STVARV variables. Each variable is a list of lines (Numb = line number, backend-
 // assigned on create); High is only meaningful for ZEXP_FINANCE ('POST' | 'PARK').

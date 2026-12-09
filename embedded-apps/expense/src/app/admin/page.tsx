@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Building2, ChevronRight, FileText, IndianRupee, RefreshCw, Search, Settings2, ShieldAlert, User } from 'lucide-react';
+import { Building2, ChevronRight, FileText, IndianRupee, Landmark, RefreshCw, Search, Settings2, ShieldAlert, User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useClaim } from '../../context/ClaimContext';
 import { ExpenseClaim } from '../../types';
@@ -156,6 +156,24 @@ export default function AdminPage() {
           </div>
           <Button variant="primary" onClick={() => router.push('/mob-cap/')} className="shrink-0">
             Open Mobile Cap Maintenance
+            <ChevronRight size={14} />
+          </Button>
+        </div>
+      </Card>
+
+      <Card className="mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand/10 text-brand">
+              <Landmark size={18} />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-ink">Internal Order Maintenance</p>
+              <p className="text-xs text-inkSoft">Map expense head and cost centre to an internal order, used on the FI expense line at posting.</p>
+            </div>
+          </div>
+          <Button variant="primary" onClick={() => router.push('/internal-order/')} className="shrink-0">
+            Open Internal Order Maintenance
             <ChevronRight size={14} />
           </Button>
         </div>
