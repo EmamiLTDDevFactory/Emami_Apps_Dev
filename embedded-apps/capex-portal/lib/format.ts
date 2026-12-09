@@ -121,6 +121,17 @@ export function fmtInrFull(v: string | number | null | undefined): string {
   return '₹ ' + Number(v).toLocaleString('en-IN', IN2);
 }
 
+/**
+ * Live "what did I just type" readback for a large-amount input - full Indian-grouped digits plus
+ * the Cr/L word form, e.g. "₹ 5,00,00,000.00 (500.00 Cr)". '' for 0/blank so an untouched field
+ * stays quiet instead of showing "₹ 0.00 (0.00 L)".
+ */
+export function amountHint(v: string | number | null | undefined): string {
+  const n = Number(v);
+  if (!n || isNaN(n) || n <= 0) return '';
+  return `${fmtInrFull(n)} (${money(n)})`;
+}
+
 /** formatter.rupees: "₹ 12,34,567" (no decimals). */
 export function rupees(v: string | number | null | undefined): string {
   if (isBlank(v)) return '-';

@@ -6,7 +6,7 @@ import { ApiError, create, fn, get, isOk, list, odataKey } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { useList } from '@/lib/useData';
 import type { Budget, BudgetCashFlow, BudgetItem, DoaRule } from '@/lib/entities';
-import { num, fmtInr, fmtInrFull, fyDigits, currentFiscalYear, isStatus } from '@/lib/format';
+import { amountHint, num, fmtInr, fmtInrFull, fyDigits, currentFiscalYear, isStatus } from '@/lib/format';
 import { metricsForDisplay, metricWarnings } from '@/lib/finance';
 import { resolveDOA } from '@/lib/rules';
 import { listDocuments, uploadDocument, validateFile, DOC_MAX_MB, DOC_EXTENSIONS, type CapexDocument } from '@/lib/documents';
@@ -341,7 +341,7 @@ function Inner() {
               </Select>
             </Field>
             <Field label="Budget Amount (₹) *" error={showErr && !(amount > 0) ? 'Enter an amount greater than zero' : undefined}
-              hint={hasItems ? 'Computed automatically from the items below' : undefined}>
+              hint={hasItems ? 'Computed automatically from the items below' : (amountHint(draft.amount) || <>&nbsp;</>)}>
               <Input type="number" inputMode="decimal" min={0} step="any" placeholder="0" readOnly={hasItems}
                 value={hasItems ? String(itemsTotal(draft.items)) : draft.amount} onChange={(e) => set('amount', e.target.value)} />
             </Field>
@@ -371,7 +371,7 @@ function Inner() {
                 <Field label={i === 0 ? 'Item Title' : <span className="sm:sr-only">Item Title</span>} hint={`${it.title.length}/${ITEM_TITLE_MAX}`}>
                   <Input value={it.title} onChange={(e) => setItem(it.id, { title: e.target.value })} placeholder="Item title" maxLength={ITEM_TITLE_MAX} />
                 </Field>
-                <Field label={i === 0 ? 'Amount (₹)' : <span className="sm:sr-only">Amount</span>} hint={<>&nbsp;</>}><Input type="number" inputMode="decimal" min={0} step="any" className="text-right" value={it.amount} onChange={(e) => setItem(it.id, { amount: e.target.value })} placeholder="Amount" /></Field>
+                <Field label={i === 0 ? 'Amount (₹)' : <span className="sm:sr-only">Amount</span>} hint={amountHint(it.amount) || <>&nbsp;</>}><Input type="number" inputMode="decimal" min={0} step="any" className="text-right" value={it.amount} onChange={(e) => setItem(it.id, { amount: e.target.value })} placeholder="Amount" /></Field>
                 <Field label={i === 0 ? 'Remarks' : <span className="sm:sr-only">Remarks</span>} hint={`${it.remarks.length}/${ITEM_REMARKS_MAX}`}><Input value={it.remarks} onChange={(e) => setItem(it.id, { remarks: e.target.value })} placeholder="Remarks" maxLength={ITEM_REMARKS_MAX} /></Field>
                 <Button variant="danger" aria-label={`Delete item ${i + 1}`} title="Delete" onClick={() => removeItem(it.id)}>{'✕'}</Button>
               </div>
