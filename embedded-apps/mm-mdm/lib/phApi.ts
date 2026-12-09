@@ -220,8 +220,9 @@ const allCache = new Map<number, Opt[]>();
 const allInflight = new Map<number, Promise<void>>();
 export const phAllCached = (level: number): Opt[] | undefined => allCache.get(level);
 export const phAllLoading = (level: number) => allInflight.has(level);
-export function phLoadAll(level: number): Promise<void> {
-  if (allCache.has(level)) return Promise.resolve();
+export function phLoadAll(level: number, force = true): Promise<void> {
+  // opening a help always reads SAP again (new nodes created meanwhile by anyone); the old list stays visible until then
+  if (!force && allCache.has(level)) return Promise.resolve();
   const running = allInflight.get(level);
   if (running) return running;
   const p = fetchLevel(level, '', level >= 2) // Product .. Scheme: active masters only

@@ -1094,6 +1094,9 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
       DATA(lv_field) = |{ to_mixed( val = <l>-code_fld sep = `_` ) }|.
       <code> = condense( <code> ).
       <desc> = condense( <desc> ).
+      IF <code> IS INITIAL.
+        <desc> = to_upper( <desc> ).     " a new node is always created in upper case
+      ENDIF.
 
       IF <code> IS INITIAL AND <desc> IS INITIAL.
         add_msg( EXPORTING iv_text = |{ <l>-title }: code and description cannot both be blank|

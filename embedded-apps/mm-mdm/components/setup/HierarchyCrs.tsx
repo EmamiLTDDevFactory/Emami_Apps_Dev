@@ -236,7 +236,8 @@ function DescRow({ id, label, icon, code, text, options, disabled, disabledHint,
             disabled={disabled || existing}
             maxLength={DESC_MAX}
             placeholder={`Description of the new ${label.toLowerCase()}`}
-            onChange={(e) => onChange('', e.target.value)}
+            onChange={(e) => onChange('', e.target.value.toUpperCase())}
+            style={{ textTransform: 'uppercase' }}
             onBlur={startProbe}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); startProbe(); } else if (e.key === 'F4') { e.preventDefault(); onHelp(); setOpen(true); } }}
             aria-invalid={!!error}
