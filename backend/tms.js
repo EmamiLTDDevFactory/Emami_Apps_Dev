@@ -317,7 +317,7 @@ plansRef = plans;
 // Dashboard: read the SAP side (picking, goods issue, shipment, invoice, cost) of every trip of the day's released plan, so the dashboard shows current progress
 router.post('/planning/plans/dashboard/refresh', handle('dash.refresh', async (req) => {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body && req.body.date)) ? req.body.date : plansMod.istParts(Date.now()).date;
-    const plan = await plans.api.releasedFor(date); if (!plan) return { refreshed: 0, failed: 0 };
+    const pid = Number(req.body && req.body.planId), plan = (pid > 0 && (await plans.api.dashboard(req.caller, date, pid)).found ? { id: pid } : null) || await plans.api.releasedFor(date); if (!plan) return { refreshed: 0, failed: 0 };
     const db = await pgs.withDb((d) => d, { write: false });
     const sins = (db.indents || []).filter((i) => i.poRef && i.poRef.planId === plan.id && i.status !== 'Cancelled').flatMap((i) => (i.items || []).map((it) => it.orderId)).filter(Boolean)
         .flatMap((o) => (db.shipments || []).filter((s) => s.orderId === o && s.status !== 'Cancelled' && s.status !== 'Completed').map((s) => s.sin)).slice(0, 80);

@@ -272,18 +272,23 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
         /** Plan dates that have a released plan (newest first): what the dashboard's date selector offers. */
         async releasedDates(caller) {
             await user(caller, 'plan.view'); await init();
-            const r = await pool.query(`SELECT id, plan_date, name, released_at FROM emami_apps.tms_dp_plan WHERE status = 'Released' AND plan_date IS NOT NULL ORDER BY plan_date DESC, id DESC LIMIT 90`);
-            return { today: istParts(now().getTime()).date, dates: r.rows.map((x) => ({ date: x.plan_date, planId: Number(x.id), name: x.name || '', releasedAt: x.released_at })) };
+            const r = await pool.query(`SELECT id, plan_date, name, released_at, status FROM emami_apps.tms_dp_plan WHERE plan_date IS NOT NULL ORDER BY plan_date DESC, id DESC LIMIT 120`);
+            return { today: istParts(now().getTime()).date, dates: r.rows.map((x) => ({ date: x.plan_date, planId: Number(x.id), name: x.name || '', releasedAt: x.released_at, status: x.status || 'Draft' })) };
         },
         /** Dashboard of the day's released plan (plan.view). date = YYYY-MM-DD, default today (IST). */
-        async dashboard(caller, date) {
+        async dashboard(caller, date, planId, onlyReleased) {
             await user(caller, 'plan.view'); const d = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : istParts(now().getTime()).date;
-            const plan = await api.releasedFor(d); if (!plan) return { released: false, date: d };
+            // a plan picked by id (any saved plan), else the released plan of the day, else the latest saved plan of that day (shown as not released)
+            let plan = null, status = 'Released';
+            if (!onlyReleased && Number(planId) > 0) { const r = await pool.query('SELECT * FROM emami_apps.tms_dp_plan WHERE id = $1', [Number(planId)]); if (r.rows[0]) { plan = { id: Number(r.rows[0].id), planDate: r.rows[0].plan_date, name: r.rows[0].name, pos: r.rows[0].pos }; status = r.rows[0].status || 'Draft'; } }
+            if (!plan) plan = await api.releasedFor(d);
+            if (!plan && !onlyReleased) { await init(); const r = await pool.query(`SELECT * FROM emami_apps.tms_dp_plan WHERE plan_date IS NOT DISTINCT FROM $1 ORDER BY (status = 'Superseded'), id DESC LIMIT 1`, [d]); if (r.rows[0]) { plan = { id: Number(r.rows[0].id), planDate: r.rows[0].plan_date, name: r.rows[0].name, pos: r.rows[0].pos }; status = r.rows[0].status || 'Draft'; } }
+            if (!plan) return { released: false, found: false, date: d };
             const db = readDb ? await readDb() : {};
-            return { released: true, ...dashboardOf(plan, db, now().getTime(), cutoffMin()) };
+            return { released: status === 'Released', found: true, planStatus: status, ...dashboardOf(plan, db, now().getTime(), cutoffMin()) };
         },
         /** HO watch list of the day's released plan (plan.view). */
-        async watchlist(caller, date) { const d = await api.dashboard(caller, date); return d.released ? { released: true, date: d.date, pastCutoff: d.pastCutoff, atRisk: d.atRisk, cutoff: d.cutoff, ...watchItems(d) } : { released: false, date: d.date, items: [] }; },
+        async watchlist(caller, date) { const d = await api.dashboard(caller, date, 0, true); return d.released ? { released: true, date: d.date, pastCutoff: d.pastCutoff, atRisk: d.atRisk, cutoff: d.cutoff, ...watchItems(d) } : { released: false, date: d.date, items: [] }; },
         async tracker(caller, id) {
             await user(caller, 'plan.view'); const r = await load(id); const db = readDb ? await readDb() : {};
             return { id: Number(r.id), pos: r.pos.map((p) => ({ key: p.key, from: p.from, to: p.to, poNumber: p.poNumber || '', docType: p.docType || '', steps: trackerOf(p, Number(r.id), db) })) };
@@ -354,7 +359,7 @@ function create({ pool, getUser, sapSto, mirror, readDb, sendMail, plantEmails, 
     router.use(express.json({ limit: '12mb' }));
     router.get('/', handle((req) => api.list(req.caller)));
     router.get('/dashboard/dates', handle((req) => api.releasedDates(req.caller)));
-    router.get('/dashboard', handle((req) => api.dashboard(req.caller, req.query.date)));
+    router.get('/dashboard', handle((req) => api.dashboard(req.caller, req.query.date, req.query.planId)));
     router.get('/watchlist', handle((req) => api.watchlist(req.caller, req.query.date)));
     router.post('/', handle((req) => api.save(req.caller, req.body || {})));
     router.get('/trip/:sin/steps', handle((req) => api.tripSteps(req.caller, req.params.sin)));
