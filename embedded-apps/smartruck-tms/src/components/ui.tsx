@@ -69,7 +69,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, counts }: { tabs
 export function Modal({ title, onClose, children, wide, footer }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; footer?: React.ReactNode }) {
   const msgs = useTms().toasts.slice(-2);   // the page's toast sits behind the dialog, so the dialog shows the latest messages itself, bottom left
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-plumDeep/50 p-3 backdrop-blur-sm" onClick={onClose}>
+    <div className="tms-modal fixed inset-0 z-50 flex items-center justify-center bg-plumDeep/50 p-3 backdrop-blur-sm" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className={`flex max-h-[92vh] w-full flex-col rounded-2xl bg-white shadow-pop animate-slideUp ${wide ? 'max-w-4xl' : 'max-w-lg'}`}>
         <header className="flex items-center justify-between border-b border-border px-5 py-3.5"><h3 className="text-base font-extrabold">{title}</h3><button onClick={onClose} aria-label="Close" className="text-inkSoft hover:text-ink"><X size={20} /></button></header>
         <div className="overflow-y-auto p-5">{children}</div>

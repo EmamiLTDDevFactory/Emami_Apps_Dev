@@ -109,7 +109,7 @@ function Chrome({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 p-4 md:p-6">{children}</main>
       </div>
 
-      <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2">
+      <div className="tms-toasts fixed bottom-4 right-4 z-[60] flex flex-col gap-2 [body:has(.tms-modal)_&]:hidden">
         {t.toasts.map((x) => <div key={x.id} className={`animate-slideUp rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-pop ${x.kind === 'ok' ? 'bg-green' : 'bg-red'}`}>{x.msg}</div>)}
       </div>
     </div>
