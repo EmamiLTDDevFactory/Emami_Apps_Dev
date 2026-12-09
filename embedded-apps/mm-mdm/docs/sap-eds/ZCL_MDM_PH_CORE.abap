@@ -228,6 +228,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
     lock_codegen( ).
     TRY.
+        DATA(ls_orig) = cs_request.      " codes as the reviewer typed them (kept when the request moves on)
         " 1. fill blank levels with the next free code
         LOOP AT gt_levels ASSIGNING FIELD-SYMBOL(<l>).
           ASSIGN COMPONENT <l>-code_fld OF STRUCTURE cs_request TO FIELD-SYMBOL(<code>).
@@ -273,6 +274,14 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
               FOR m IN lt_msg WHERE ( msg_type = 'E' ) ( type = 'E' message = m-line ) ).
         ENDIF.
 
+        " Not the last level (reviewer -> approver, only when a cost centre is needed): the request moves on,
+        " nothing is created in T179 yet and no code is taken. The last level creates it.
+        DATA(lv_final) = xsdbool( lv_next_lvl <> 'X' ).
+        IF lv_final = abap_false.
+          cs_request = ls_orig.
+          CLEAR: lt_t179, lt_t179t.
+        ENDIF.
+
         " 4. write; the initiator's creation data stays (F4)
         ls_ph-banner = cs_request-banner.   ls_ph-banner_desc = cs_request-banner_desc.
         ls_ph-barnd = cs_request-brand.     ls_ph-brand_desc = cs_request-brand_desc.
@@ -291,11 +300,12 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     ENDTRY.
     unlock_codegen( ).
 
-    DATA(lv_full) = hierarchy_of( cs_request ).
+    DATA(lv_full) = COND string( WHEN lv_final = abap_true THEN hierarchy_of( cs_request ) ).
     send_mail(
       iv_subject = |Prd.Hier.creation req. ref.to Trans id { lv_trans_c }|
       it_lines = VALUE #( ( line = 'Dear Sir/Madam,' )
-        ( line = COND string( WHEN lv_need_cost = abap_true THEN |New Product Hierarchy successfully created, please assign Brand Cost Centre by using the MDM portal against transaction id { lv_trans_c }.|
+        ( line = COND string( WHEN lv_final = abap_false THEN |Product Hierarchy request { lv_trans_c } is reviewed and now waits at the approver level.|
+                                   WHEN lv_need_cost = abap_true THEN |New Product Hierarchy successfully created, please assign Brand Cost Centre by using the MDM portal against transaction id { lv_trans_c }.|
                                    ELSE |New Product Hierarchy successfully created against transaction id { lv_trans_c }. Cost centre already exists, no assignment needed.| ) )
         ( line = |Product Hierarchy: { lv_full }| )
         ( line = |Product: { cs_request-banner }{ cs_request-brand }{ cs_request-product } { cs_request-product_desc }| )
@@ -311,8 +321,10 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     cs_request-initiator = ls_ph-ernam.
     cs_request-created_on = ls_ph-erdat.
     cs_request-created_at = ls_ph-ertim.
-    cs_request-step = COND #( WHEN lv_need_cost = abap_true THEN 'C' ELSE 'D' ).
-    cs_request-message = |Product Hierarchy created successfully. Reference Transaction ID is { lv_trans_c }|.
+    cs_request-step = COND #( WHEN lv_final = abap_false THEN 'A' WHEN lv_need_cost = abap_true THEN 'C' ELSE 'D' ).
+    cs_request-message = COND #( WHEN lv_final = abap_false
+      THEN |Request approved at reviewer level and sent to the approver. Reference Transaction ID is { lv_trans_c }|
+      ELSE |Product Hierarchy created successfully. Reference Transaction ID is { lv_trans_c }| ).
     IF lt_return IS NOT INITIAL.
       cs_request-message = |{ cs_request-message } ({ lt_return[ 1 ]-message })|.
     ENDIF.
