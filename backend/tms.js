@@ -255,7 +255,7 @@ async function requireUser(req, res, next) {
             pool.query('SELECT role FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = $2', [email, APP_ID]),
             pool.query('SELECT is_active FROM emami_apps.authorized_users WHERE email = $1', [email]),
         ]);
-        if (!grant.rows.length || (user.rows[0] && user.rows[0].is_active === false)) return res.status(403).json({ error: 'You do not have access to Trip Trail. Ask an Emami Apps admin for it in Admin Center.' });
+        if (!grant.rows.length || (user.rows[0] && user.rows[0].is_active === false)) return res.status(403).json({ error: 'You do not have access to Logistic Hub. Ask an Emami Apps admin for it in Admin Center.' });
         req.caller = { email, hubRole: grant.rows[0].role };
         next();
     } catch (e) { console.error('[tms] access check', e.message); res.status(500).json({ error: 'Could not verify your access.' }); }
@@ -333,7 +333,7 @@ const plants = plantsMod.create({
     getUser: (caller) => service.withUser(caller, (u) => ({ email: u.email, roles: u.roles || [] })),
 });
 router.use('/plants', plants.router);
-// SAP mirror: every Trip Trail transaction is also saved in the ZTMS_* tables in SAP (tmsMirror.js). TMS_SAP_MIRROR=off switches it off. Admin only to look or re-send.
+// SAP mirror: every Logistic Hub transaction is also saved in the ZTMS_* tables in SAP (tmsMirror.js). TMS_SAP_MIRROR=off switches it off. Admin only to look or re-send.
 const mirror = mirrorMod.create({ pool, readDb: () => pgs.withDb((db) => db, { write: false }), sapWrite: (r) => sapSvc.mirrorWrite(r, { email: '' }), sapReady: () => !sapSvc.simulated() && String(process.env.TMS_SAP_MIRROR || '').toLowerCase() !== 'off' });
 const adminOnly = (fn) => handle('mirror', async (req) => { const u = await service.withUser(req.caller, (x) => x); if (!engine.isAdmin(u)) throw new engine.EngineError('Only an Admin can see or control the SAP mirror.', 403); return fn(req); });
 router.get('/mirror/status', adminOnly(() => mirror.status()));

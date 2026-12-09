@@ -155,7 +155,7 @@ export default function DpApp() {
       {sess && tab === 'Depot view' && <Depot {...props} />}
       {sess && tab === 'Material view' && <Material {...props} />}
       {sess && tab === 'Dispatch lines' && <Lines {...props} />}
-      {sess && tab === 'Trucks' && <Trucks {...props} createIndent={(tr) => <button disabled title="Not wired yet: the Indents command needs a Trip Trail lane and a customer, and a planned depot transfer has neither (TODO: map plan lane → Trip Trail lane)" className="rounded-lg border border-border px-2 py-0.5 text-[11px] font-bold text-inkSoft opacity-50" onClick={(e) => e.stopPropagation()} data-truck={tr.no}>Create indent</button>} />}
+      {sess && tab === 'Trucks' && <Trucks {...props} createIndent={(tr) => <button disabled title="Not wired yet: the Indents command needs a Logistic Hub lane and a customer, and a planned depot transfer has neither (TODO: map plan lane → Logistic Hub lane)" className="rounded-lg border border-border px-2 py-0.5 text-[11px] font-bold text-inkSoft opacity-50" onClick={(e) => e.stopPropagation()} data-truck={tr.no}>Create indent</button>} />}
       {sess && tab === 'Raam Baan sheet' && <Sheet {...props} />}
       {sess && tab === 'Saved plans' && (live ? <SavedPlans canPo={canPo} canSave={canSavePlan} canRelease={t.can('plan.release')} toast={t.toast} refreshKey={savedKey} /> : <div className="hint">Saved plans and SAP POs work in live mode only.</div>)}
       {sess && tab === 'Arrivals' && <Arrivals {...props} replan={() => { replan(); }} />}

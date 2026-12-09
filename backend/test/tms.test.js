@@ -902,7 +902,7 @@ test('trip invoices (Instavans replacement): checked in SAP, written as TT-<sin>
     assert.equal(f.result.rows[0].no, '4280111664');
     await rejects(run(w, w.u.v1, { type: 'setTripInvoices', sin, invoices: ['4280111664'] }, d), 403);
     await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111666'] }, d), 409, /cancelled/);
-    await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111667'] }, d), 409, /already on Trip Trail vehicle/);
+    await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111667'] }, d), 409, /already on Logistic Hub vehicle/);
     await rejects(run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['12AB'] }, d), 400);
     const r = await run(w, w.u.depot, { type: 'setTripInvoices', sin, invoices: ['4280111664', '4280111665'] }, d);
     assert.equal(r.result.count, 2); assert.equal(r.result.sap.ok, true);

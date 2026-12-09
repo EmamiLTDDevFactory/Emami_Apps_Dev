@@ -289,7 +289,7 @@ function build(k, outward) {
                 for (const no of nos) {
                     const x = r.rows.find((y) => y.no.replace(/^0+/, '') === no) || fail(`Billing document ${no} was not found in SAP.`, 404);
                     if (x.message) fail(x.message, 409);
-                    if (x.ttSin && x.ttSin !== sapSinOf(s)) fail(`Billing document ${no} is already on Trip Trail vehicle ${x.ttVehicle} (${x.ttSin}).`, 409);
+                    if (x.ttSin && x.ttSin !== sapSinOf(s)) fail(`Billing document ${no} is already on Logistic Hub vehicle ${x.ttVehicle} (${x.ttSin}).`, 409);
                     const kept = (s.invoices || []).find((i) => i.no === no && i.ewbManual && !ewbProblem(i, now));
                     const man = c.manualEway && c.manualEway[no];
                     let pr = ewbProblem(x, now), ef = ewbFields(x);
@@ -401,7 +401,7 @@ function build(k, outward) {
             return { shipment: no, message: r.message };
         },
 
-        /** Post the goods issue (PGI) of every OBD on this truck, from Trip Trail (WS_DELIVERY_UPDATE in SAP). test = SAP checks it and rolls it back. A delivery that is already issued counts as done.
+        /** Post the goods issue (PGI) of every OBD on this truck, from Logistic Hub (WS_DELIVERY_UPDATE in SAP). test = SAP checks it and rolls it back. A delivery that is already issued counts as done.
             If the first deliveries are posted and a later one is refused, the posted ones are kept on the trip and the refusal is returned as `error` (SAP cannot undo a posted issue from here). */
         async postPgi(db, c, u, now, deps) {
             ensure(db);
@@ -555,7 +555,7 @@ function build(k, outward) {
             return { sap };
         },
 
-        /** Parallel run report: each billing document on a Trip Trail or Instavans vehicle, side by side (read only). */
+        /** Parallel run report: each billing document on a Logistic Hub or Instavans vehicle, side by side (read only). */
         async parallelCheck(db, c, u, now, deps) {
             ensure(db);
             if (isVendor(u) || !(can(u, 'report.view') || can(u, 'indent.create'))) fail('You cannot view this report.', 403);
@@ -840,7 +840,7 @@ function build(k, outward) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'cancel the invoice');
             const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
-            if (!(s.billing && s.billing.number)) fail('There is no invoice from Trip Trail to cancel.', 409);
+            if (!(s.billing && s.billing.number)) fail('There is no invoice from Logistic Hub to cancel.', 409);
             if (s.migo) fail('The goods receipt is posted: reverse it first.', 409);
             const nos = s.billing.numbers && s.billing.numbers.length ? s.billing.numbers : [s.billing.number];
             const msgs = [];
@@ -861,7 +861,7 @@ function build(k, outward) {
             ensure(db);
             const s = shipOf(db, c.sin); staffOnly(u, 'trip.manage', 'reverse the goods receipt'); sees(u, s);
             const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
-            if (!s.migo) fail('There is no goods receipt from Trip Trail to reverse.', 409);
+            if (!s.migo) fail('There is no goods receipt from Logistic Hub to reverse.', 409);
             let r; try { r = await deps.sap.poStep({ step: 'REVMIGO', ref: `${s.sin}-RGR`.slice(0, 30), params: { mat_doc: s.migo.materialDocument, year: s.migo.year }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
             if (c.test) return { test: true, message: r.message };
             (s.reversals = s.reversals || []).push({ what: 'Goods receipt (MIGO)', ref: `${s.migo.materialDocument}/${s.migo.year}`, reversal: r.result && r.result.reversalDocument, reason, at: iso(now), by: u.name });
@@ -877,7 +877,7 @@ function build(k, outward) {
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'cost the shipment');
             const phase = c.phase === 'post' ? 'post' : 'pre';
             inSeq(s, phase === 'pre' ? 'costing' : 'shipstart', now);
-            const no = s.sapShipment && s.sapShipment.number; if (!no) fail('There is no shipment made from Trip Trail.', 409);
+            const no = s.sapShipment && s.sapShipment.number; if (!no) fail('There is no shipment made from Logistic Hub.', 409);
             const pricing = str(c.pricingProcedure, 6).toUpperCase();
             if (phase === 'pre' && !/^[A-Z0-9]{1,6}$/.test(pricing)) fail('Give the pricing procedure (up to 6 letters or digits).');
             if (!c.test && s.shipCost && s.shipCost[phase]) fail('This step is already done.', 409);
@@ -895,7 +895,7 @@ function build(k, outward) {
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'reset the shipment status');
             const phase = c.phase === 'post' ? 'post' : 'pre';
             const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
-            if (!(s.shipCost && s.shipCost[phase])) fail('That status was not set from Trip Trail.', 409);
+            if (!(s.shipCost && s.shipCost[phase])) fail('That status was not set from Logistic Hub.', 409);
             if (phase === 'post' && s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
             if (phase === 'pre' && s.shipCost.post) fail('Reset loading end, completion and shipment start first.', 409);
             if (phase === 'pre' && s.pgi && s.pgi.complete) fail('The goods issue is posted: reverse it first.', 409);
@@ -912,7 +912,7 @@ function build(k, outward) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'take the deliveries off the shipment');
             const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
-            const no = s.sapShipment && s.sapShipment.number; if (!no) fail('There is no shipment made from Trip Trail to reverse.', 409);
+            const no = s.sapShipment && s.sapShipment.number; if (!no) fail('There is no shipment made from Logistic Hub to reverse.', 409);
             if (s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
             if (s.pgi && s.pgi.complete) fail('The goods issue is posted: reverse it first.', 409);
             if (s.shipCost && s.shipCost.pre) fail('Reset the shipment costing status first (planning to loading start).', 409);

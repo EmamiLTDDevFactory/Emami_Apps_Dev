@@ -1,5 +1,5 @@
 /*
-   Trip Trail -> SAP mirror (write-behind). Trip Trail's own database stays the working copy; every transaction (indents with their transporter items and driver / vehicle lines,
+   Logistic Hub -> SAP mirror (write-behind). Logistic Hub's own database stays the working copy; every transaction (indents with their transporter items and driver / vehicle lines,
    orders, shipments / trips, freight invoices, vouchers, notes) is also written to the Z tables in SAP (sap/mirror/tables.py) through POST TxnSyncSet.
 
    How: after every command and once a minute the whole state is turned into rows (pure, rowsOf), each row gets a hash, and only rows whose hash differs from the last

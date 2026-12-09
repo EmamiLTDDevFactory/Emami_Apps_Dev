@@ -6,7 +6,7 @@ import { fmtDT } from '../../components/ui';
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
-/** Printable invoice copy for the gate and the driver: one A4 page per billing document on the trip (or one, with &no=), with the e-way bill and the vehicle. Shows what Trip Trail holds; the statutory tax invoice stays in SAP. */
+/** Printable invoice copy for the gate and the driver: one A4 page per billing document on the trip (or one, with &no=), with the e-way bill and the vehicle. Shows what Logistic Hub holds; the statutory tax invoice stays in SAP. */
 export default function InvoicePrint() {
   const t = useTms();
   const [sin, setSin] = useState(''), [no, setNo] = useState('');
@@ -40,7 +40,7 @@ export default function InvoicePrint() {
           </tbody></table>
           <div className="border border-ink p-2 text-base"><b>E-way bill:</b> {i.ewbNo || 'not available'}{i.ewbValid ? ` · valid till ${i.ewbValid}${i.ewbValidTime ? ' ' + i.ewbValidTime : ''}` : ''}{i.ewbVehicle ? ` · on vehicle ${i.ewbVehicle}` : ''}</div>
           <div className="grid grid-cols-3 gap-6 pt-8 text-sm"><div className="border-t-2 border-ink pt-1">Dispatch / gate</div><div className="border-t-2 border-ink pt-1">Driver</div><div className="border-t-2 border-ink pt-1">Receiver (stamp)</div></div>
-          <div className="text-[11px] text-inkSoft">Printed {fmtDT(Date.now())} from Trip Trail</div>
+          <div className="text-[11px] text-inkSoft">Printed {fmtDT(Date.now())} from Logistic Hub</div>
         </section>
       ))}
     </div>

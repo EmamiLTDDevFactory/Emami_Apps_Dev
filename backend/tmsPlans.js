@@ -104,7 +104,7 @@ function tasksOf(plans, db, user, nowMs = Date.now()) {
     return out.sort((a, b) => String(b.planDate).localeCompare(String(a.planDate)) || a.plant.localeCompare(b.plant) || a.poKey.localeCompare(b.poKey));
 }
 
-/** One PO -> its steps (pure; db = the Trip Trail state). Each step: { key, label, state: done | active | todo, detail }. The first step not done is the active one. */
+/** One PO -> its steps (pure; db = the Logistic Hub state). Each step: { key, label, state: done | active | todo, detail }. The first step not done is the active one. */
 function trackerOf(po, planId, db, nowMs = Date.now()) {
     const inds = (db.indents || []).filter((i) => i.poRef && i.poRef.planId === planId && i.poRef.poKey === po.key && i.status !== 'Cancelled');
     const items = inds.flatMap((i) => (i.items || []).filter((it) => it.status !== 'Cancelled' && !it.replacedBy).map((it) => ({ i, it })));
