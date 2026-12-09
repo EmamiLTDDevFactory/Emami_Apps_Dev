@@ -157,7 +157,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       iv_code   = filter_value( it_filter = it_filter_select_options iv_prop = 'Code' )
       iv_text   = filter_value( it_filter = it_filter_select_options iv_prop = 'Text' )
       iv_parent = filter_value( it_filter = it_filter_select_options iv_prop = 'Parent' )
-      iv_max    = COND #( WHEN is_paging-top > 0 THEN is_paging-top + is_paging-skip ELSE 500 ) ).
+      iv_max    = COND #( WHEN is_paging-top > 0 THEN is_paging-top + is_paging-skip ELSE 50000 ) ).
     et_entityset = CORRESPONDING #( lt_vals ).
     IF is_paging-skip > 0.
       DELETE et_entityset TO is_paging-skip.
@@ -352,7 +352,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
           iv_group = filter_value( it_filter = it_filter_select_options iv_prop = 'PrdGrp' )
           iv_code  = filter_value( it_filter = it_filter_select_options iv_prop = 'Code' )
           iv_text  = filter_value( it_filter = it_filter_select_options iv_prop = 'Text' )
-          iv_max   = COND #( WHEN is_paging-top > 0 THEN is_paging-top + is_paging-skip ELSE 500 ) ).
+          iv_max   = COND #( WHEN is_paging-top > 0 THEN is_paging-top + is_paging-skip ELSE 50000 ) ).
         DATA lt_out TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_crsvalue WITH EMPTY KEY.
         LOOP AT lt_vals ASSIGNING FIELD-SYMBOL(<v>).
           APPEND VALUE #( level = <v>-level code = <v>-code text = <v>-text crsprod = <v>-crs_prod
