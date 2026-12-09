@@ -42,7 +42,7 @@ export default function Dashboard() {
       {tab === 'Home' && (<div className="space-y-4">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Kpi label="Shipments" value={ships.length} sub={`${live.length} live now`} />
-          <Kpi label="Freight revenue" value={inr(revenue)} sub="Completed shipments" tone="green" />
+          <Kpi label="Freight revenue" value={revenue >= 1e7 ? `₹${(revenue / 1e7).toFixed(2)} Cr` : revenue >= 1e5 ? `₹${(revenue / 1e5).toFixed(2)} L` : inr(revenue)} sub="Completed shipments" tone="green" />
           <Kpi label="Tonnage (MT)" value={ships.reduce((a, s) => a + s.qty, 0)} tone="blue" />
           <Kpi label="Cases" value={(ships.length * 412).toLocaleString('en-IN')} tone="teal" />
           <Kpi label="TAT %" value={`${onTime}%`} sub="On-time delivery" tone={onTime > 80 ? 'green' : 'amber'} />

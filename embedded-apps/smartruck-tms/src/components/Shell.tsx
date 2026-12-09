@@ -75,8 +75,7 @@ function Chrome({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {live ? (() => { const i = t.liveState.integrations; const sim = i ? Object.entries(i).filter(([, v]) => v === 'simulated' || v === 'disabled').map(([k]) => k) : []; return (
-          <div className={`px-4 py-1.5 text-center text-[11px] font-bold ${sim.length ? 'bg-amberBg text-amber' : 'bg-greenBg text-green'}`}>LIVE — data is stored on the Emami Apps server{sim.length ? `. Not connected yet: ${sim.join(', ')} (simulated).` : '. All integrations connected.'}</div>); })()
+        {live ? null
           : <div className="bg-amberBg px-4 py-1.5 text-center text-[11px] font-bold text-amber">DEMO — seeded sample data, saved only in this browser. No SAP, JDE, GPS or telecom integration is connected.</div>}
         <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-border bg-white px-4 py-2.5">
           {!wide && <button onClick={() => setOpen(true)} aria-label="Menu" className="rounded-lg border border-border p-1.5"><Menu size={18} /></button>}
