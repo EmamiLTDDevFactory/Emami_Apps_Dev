@@ -132,7 +132,7 @@ function VhIcon() {
 /* Value help dialog ("Select: Material Type")                          */
 /* ------------------------------------------------------------------ */
 
-export function ValueHelpDialog({ title, options, current, currentLabel, blockedReason, loading, onPick, onClose }: {
+export function ValueHelpDialog({ title, options, current, currentLabel, blockedReason, loading, initialCode = '', initialDesc = '', onPick, onClose }: {
   title: string;
   options: Opt[];
   current: string;
@@ -140,11 +140,14 @@ export function ValueHelpDialog({ title, options, current, currentLabel, blocked
   currentLabel?: string;
   blockedReason?: (value: string) => string | undefined;
   loading?: boolean;
+  /** Pre-filled search (what the user already typed in the field) */
+  initialCode?: string;
+  initialDesc?: string;
   onPick: (value: string, label: string) => void;
   onClose: () => void;
 }) {
-  const [code, setCode] = useState('');
-  const [desc, setDesc] = useState('');
+  const [code, setCode] = useState(initialCode);
+  const [desc, setDesc] = useState(initialDesc);
   const first = useRef<HTMLInputElement>(null);
   const isCur = (x: Opt) => !!current && x.value === current && (!currentLabel || x.label === currentLabel);
 

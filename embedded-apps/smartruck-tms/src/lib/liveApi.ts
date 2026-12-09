@@ -86,15 +86,15 @@ export interface PlanDetail extends Omit<PlanSummary, 'pos'> { releasedBy?: stri
 export interface PlanLineIn { material: string; desc: string; from: string; to: string; leg: number; pcs: number; cases: number; truck: string; crit: boolean }
 export interface DashLane { key: string; from: string; to: string; poNumber: string; docType: string; trucks: number; planned: number; assigned: number; counts: Record<string, number>; totals: Record<string, number>; state: 'no-indent' | 'running' | 'late' | 'done'; trips: { sin: string; vehicleNo: string; status: string; obd: boolean; picked: boolean; loaded: boolean; invoiced: boolean; left: boolean; detention: string }[] }
 export interface DashPlant { plant: string; lanes: DashLane[]; counts: Record<string, number>; totals: Record<string, number>; late: number }
-export interface Dashboard { released: boolean; date: string; planId?: number; planDate?: string; name?: string; steps?: { key: string; label: string }[]; pastCutoff?: boolean; cutoff?: string; kpi?: Record<string, { done: number; total: number }>; late?: number; plants?: DashPlant[] }
+export interface Dashboard { released: boolean; found?: boolean; planStatus?: string; date: string; planId?: number; planDate?: string; name?: string; steps?: { key: string; label: string }[]; pastCutoff?: boolean; cutoff?: string; kpi?: Record<string, { done: number; total: number }>; late?: number; plants?: DashPlant[] }
 export interface WatchItem { level: 'late' | 'risk'; plant: string; lane: string; poNumber: string; sin?: string; vehicleNo?: string; problem: string; detention?: string }
 export interface Watchlist { released: boolean; date: string; pastCutoff?: boolean; atRisk?: boolean; cutoff?: string; items: WatchItem[] }
-export interface DashDate { date: string; planId: number; name: string; releasedAt: string | null }
+export interface DashDate { date: string; planId: number; name: string; releasedAt: string | null; status?: string }
 export const liveApi = {
   planDashboardDates: () => send<{ today: string; dates: DashDate[] }>('/planning/plans/dashboard/dates'),
   planWatchlist: (date?: string) => send<Watchlist>(`/planning/plans/watchlist${date ? `?date=${date}` : ''}`),
-  planDashboard: (date?: string) => send<Dashboard>(`/planning/plans/dashboard${date ? `?date=${date}` : ''}`),
-  planDashboardRefresh: (date?: string) => send<{ refreshed: number; failed: number }>('/planning/plans/dashboard/refresh', { method: 'POST', body: { date } }),
+  planDashboard: (date?: string, planId?: number) => send<Dashboard>(`/planning/plans/dashboard?${date ? `date=${date}` : ''}${planId ? `&planId=${planId}` : ''}`),
+  planDashboardRefresh: (date?: string, planId?: number) => send<{ refreshed: number; failed: number }>('/planning/plans/dashboard/refresh', { method: 'POST', body: { date, planId } }),
   planTasks: () => send<{ tasks: MyTask[]; total: number; byStep: Record<string, number>; roles: string[]; plants: string[] }>('/planning/plans/tasks'),
   tripSteps: (sin: string) => send<{ sin: string; steps: { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }[]; receiver: { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }[] }>(`/planning/plans/trip/${encodeURIComponent(sin)}/steps`),
   planGit: () => send<{ rows: GitRow[]; total: number; late: number }>('/planning/plans/git'),

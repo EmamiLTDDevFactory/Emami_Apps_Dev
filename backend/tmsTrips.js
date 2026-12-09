@@ -41,6 +41,14 @@ function ewbProblem(x, nowMs) {
     if (until && until < nowMs) return `e-way bill ${x.ewbNo} expired on ${x.ewbValid}`;
     return '';
 }
+/** E-way bill given by hand when SAP has none (fallback): 12 digits and a valid-till date that is not in the past. */
+function manualEwb(fail, m, s, u, now) {
+    const no = String((m && m.ewbNo) || '').replace(/\s/g, ''), till = String((m && m.ewbValid) || '').slice(0, 10);
+    if (!/^\d{12}$/.test(no)) fail('The e-way bill number is 12 digits.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(till) || Number.isNaN(Date.parse(till))) fail('Enter the date the e-way bill is valid till.');
+    if (Date.parse(`${till}T23:59:59+05:30`) < now) fail('That e-way bill has already expired.');
+    return { ewbNo: no, ewbDate: new Date(now).toISOString().slice(0, 10), ewbValid: till, ewbValidTime: '235959', ewbStatus: 'A', ewbVehicle: s.vehicleNo || '', ewbManual: true, ewbManualBy: u.name };
+}
 const ewbFields = (x) => ({ ewbNo: x.ewbNo || '', ewbDate: x.ewbDate || '', ewbValid: x.ewbValid || '', ewbValidTime: x.ewbValidTime || '', ewbStatus: x.ewbStatus || '', ewbVehicle: x.ewbVehicle || '' });
 /** The trip carries the e-way bill of its invoices: first number, earliest expiry (the existing expiry sweep warns before it runs out). */
 function syncTripEway(s) {
@@ -50,10 +58,13 @@ function syncTripEway(s) {
     if (ends.length) { const min = Math.min(...ends); const iso = new Date(min).toISOString(); if (s.ewayExpiry !== iso) { s.ewayExpiry = iso; delete s.ewayWarned; } }
 }
 
+const { senderSteps } = require('./tmsSenderFlow');
 function build(k, outward) {
     const { fail, need, can, inScope, isVendor, str, num, iso, id, log, notify, sees, shipOf, locOf, km, project, completeOrderIfDone, ingestPing } = k;
     /** SAP key of a trip vehicle in ZTMS_TRIP_* (and in ZINSTA_* after cutover): never the same shape as an Instavans SIN (AVQ.../BLU...). */
     const sapSinOf = (s) => `TT-${s.sin}`;
+    /** Postings go in sequence (truck, OBD, shipment, load check, PGI, invoice, e-way bill, dispatch notice): a step is refused until every step before it is done. */
+    const inSeq = (s, key, nowMs) => { const st = senderSteps(s, nowMs), i = st.findIndex((x) => x.key === key), bad = st.slice(0, i).find((x) => x.state !== 'done' && !x.skippable); if (bad) fail(`Do the earlier step first: ${bad.label}.`, 409); };
     /** Write the trip vehicle and its invoice list to SAP; failures are kept on the trip (retry from the trip panel), never thrown. */
     async function pushVehicle(s, deps, now) {
         const plant = s.invoicePlant || ((s.invoices || [])[0] || {}).plant || ((s.deliveries || []).find((d) => d.plant) || {}).plant || '';
@@ -279,12 +290,16 @@ function build(k, outward) {
                     const x = r.rows.find((y) => y.no.replace(/^0+/, '') === no) || fail(`Billing document ${no} was not found in SAP.`, 404);
                     if (x.message) fail(x.message, 409);
                     if (x.ttSin && x.ttSin !== sapSinOf(s)) fail(`Billing document ${no} is already on Trip Trail vehicle ${x.ttVehicle} (${x.ttSin}).`, 409);
-                    const pr = ewbProblem(x, now); if (pr) noEwb.push(`${no} ${pr}`);
-                    rows.push({ no, plant: x.plant, date: x.date, customer: x.customerName || x.customer, cases: x.cases, value: x.value, currency: x.currency, grossKg: x.grossKg, netKg: x.netKg, ...ewbFields(x),
+                    const kept = (s.invoices || []).find((i) => i.no === no && i.ewbManual && !ewbProblem(i, now));
+                    const man = c.manualEway && c.manualEway[no];
+                    let pr = ewbProblem(x, now), ef = ewbFields(x);
+                    if (pr && man) { ef = manualEwb(fail, man, s, u, now); pr = ''; } else if (pr && kept) { ef = { ...ewbFields(kept), ewbManual: true, ewbManualBy: kept.ewbManualBy }; pr = ''; }
+                    if (pr) noEwb.push(`${no} ${pr}`);
+                    rows.push({ no, plant: x.plant, date: x.date, customer: x.customerName || x.customer, cases: x.cases, value: x.value, currency: x.currency, grossKg: x.grossKg, netKg: x.netKg, ...ef,
                         ...(x.instaSin ? { instavans: { sin: x.instaSin, vehicle: x.instaVehicle } } : {}) });
                 }
                 // the e-way bill number is mandatory: the invoice goes on the vehicle (and against its order) only with an active, unexpired e-way bill from ZEWAY_BILL_LOG
-                if (noEwb.length) fail(`The e-way bill is mandatory. ${noEwb.join('; ')}.`, 409);
+                if (noEwb.length) fail(`The e-way bill is mandatory. ${noEwb.join('; ')}. If SAP cannot give it, enter the e-way bill number and valid-till date by hand.`, 409);
             }
             const before = (s.invoices || []).map((i) => i.no);
             s.invoices = rows;
@@ -293,6 +308,19 @@ function build(k, outward) {
             log(s, now, u.name, `Invoices on vehicle: ${nos.length ? rows.map((i) => `${i.no} (E-way ${i.ewbNo})`).join(', ') : 'none'}${before.length ? ` (was ${before.join(', ')})` : ''}`);
             const sap = await pushVehicle(s, deps, now);
             return { count: rows.length, sap };
+        },
+
+        /** Fallback: the depot gives the e-way bill of an invoice by hand when SAP (ZEWAY_BILL_LOG) has none. A later refresh from SAP replaces it when SAP has an active bill. */
+        async setManualEway(db, c, u, now) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin);
+            if (isVendor(u)) fail('Only the depot or HO can do this.', 403);
+            const no = String(c.invoiceNo || '').replace(/^0+/, '');
+            const i = (s.invoices || []).find((x) => x.no === no) || fail('That invoice is not on this vehicle.', 404);
+            Object.assign(i, manualEwb(fail, c, s, u, now));
+            syncTripEway(s);
+            log(s, now, u.name, `E-way bill ${i.ewbNo} for invoice ${i.no} entered by hand`);
+            return { invoice: i.no };
         },
 
         /** Re-read the e-way bills of the invoices on the vehicle from SAP (ZEWAY_BILL_LOG): picks up a bill generated later, a vehicle update, an extension or a cancellation. */
@@ -306,7 +334,8 @@ function build(k, outward) {
             if (r.simulated) fail('SAP is not connected, so the e-way bills cannot be read.', 503);
             const problems = [];
             for (const i of inv) {
-                const x = r.rows.find((y) => y.no.replace(/^0+/, '') === i.no); if (x) Object.assign(i, ewbFields(x));
+                const x = r.rows.find((y) => y.no.replace(/^0+/, '') === i.no);
+                if (x && !(i.ewbManual && ewbProblem(x, now))) { Object.assign(i, ewbFields(x)); delete i.ewbManual; delete i.ewbManualBy; }
                 const pr = ewbProblem(i, now); if (pr) problems.push({ no: i.no, problem: pr });
             }
             syncTripEway(s);
@@ -323,6 +352,7 @@ function build(k, outward) {
         async createObd(db, c, u, now, deps) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'create the delivery');
+            inSeq(s, 'obd', now);
             const { po } = await poOf(db, s, deps);
             if (s.status !== 'Assigned') fail('The OBD is created once the transporter has allocated the truck (trip status Assigned), before departure.', 409);
             if (s.obd && !c.test) fail(`OBD ${s.obd.number} already exists for this trip.`, 409);
@@ -355,6 +385,7 @@ function build(k, outward) {
         async createSapShipment(db, c, u, now, deps) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'create the shipment');
+            inSeq(s, 'shipment', now);
             await poOf(db, s, deps);
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
             if (!dels.length) fail('Create the OBD first (or assign the OBD(s) of this truck).', 409);
@@ -375,6 +406,7 @@ function build(k, outward) {
         async postPgi(db, c, u, now, deps) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'post the goods issue');
+            inSeq(s, 'pgi', now);
             await poOf(db, s, deps);
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
             if (!dels.length) fail('Create the OBD first (or assign the OBD(s) of this truck).', 409);
@@ -402,6 +434,7 @@ function build(k, outward) {
         async createBilling(db, c, u, now, deps) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'create the invoice');
+            inSeq(s, 'invoice', now);
             await poOf(db, s, deps);
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
             if (!dels.length) fail('Create the OBD first (or assign the OBD(s) of this truck).', 409);
@@ -422,6 +455,7 @@ function build(k, outward) {
         intimateTransporter(db, c, u, now) {
             ensure(db);
             const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'inform the transporter');
+            inSeq(s, 'intimate', now);
             if (!(s.pgi && s.pgi.complete) && !(s.sapStatus && s.sapStatus.delivery && s.sapStatus.delivery.goodsIssued)) fail('Post the goods issue first.', 409);
             const car = (db.carriers || []).find((x) => x.id === s.carrierId) || {};
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
@@ -551,6 +585,21 @@ function build(k, outward) {
             return { count: rows.length, source: rows[0].source };
         },
 
+        /** Re-read the carton count, weight and volume of the trip's linked deliveries from SAP (the trip keeps a snapshot taken when they were linked). Keeps the loading check. */
+        async refreshDeliveries(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin);
+            if (isVendor(u)) fail('Deliveries are refreshed by the depot.', 403);
+            const nos = (s.deliveries || []).filter((d) => d.source === 'sap').map((d) => d.no);
+            if (!nos.length) fail('No SAP deliveries are linked to this trip.', 409);
+            const r = await deps.sap.deliveries(nos);
+            if (r.simulated) fail('SAP is not connected.', 503);
+            let n = 0;
+            for (const d of s.deliveries) { const x = r.rows.find((y) => y.no === d.no); if (x) { Object.assign(d, { cartons: x.cartons, weightKg: x.weightKg, volumeM3: x.volumeM3, plant: x.plant || d.plant, shipTo: x.shipTo || d.shipTo }); n++; } }
+            log(s, now, u.name, `Deliveries refreshed from SAP: ${nos.join(', ')}`);
+            return { count: n, cartons: s.deliveries.reduce((a, d) => a + (d.cartons || 0), 0) };
+        },
+
         /** Attach the ECC shipment (found via the deliveries / VTTP) and read its cost. Safe to repeat: it refreshes the cost. */
         async linkShipment(db, c, u, now, deps) {
             ensure(db);
@@ -583,6 +632,7 @@ function build(k, outward) {
             const s = tripFor(db, u, c.sin);
             if (isVendor(u)) fail('The loading check is done by the depot.', 403);
             if (!s.deliveries || !s.deliveries.length) fail('Link the deliveries first.', 409);
+            inSeq(s, 'shipment', now);   // the load check needs the truck and the OBD; the shipment may follow it
             if (!['Assigned', 'Towards Pickup', 'At Pickup'].includes(s.status)) fail('The loading check applies before departure, once a vehicle is assigned.', 409);
             const vt = db.vehicleTypes.find((v) => v.code === s.vehicleType) || fail(`Vehicle type ${s.vehicleType} has no capacity set; add it under Settings.`, 409);
             const w = s.deliveries.reduce((a, d) => a + d.weightKg, 0), v = s.deliveries.reduce((a, d) => a + d.volumeM3, 0);
@@ -593,12 +643,10 @@ function build(k, outward) {
                 if (!can(u, 'indent.override')) fail(`The load is ${eff.toFixed(0)}% of the vehicle; over 100% can only be released by HO.`, 403);
                 if (reason.length < 5) fail('Give the reason for sending an overloaded vehicle.');
                 approval = 'Approved'; approvedBy = u.name;
-            } else if (eff < min) {
-                if (reason.length < 5) fail(`The load is ${eff.toFixed(0)}%, below the ${min}% minimum. Give the reason to proceed.`);
-                approval = 'Pending';
             }
-            s.loading = { weightKg: w, volumeM3: v, weightPct: Math.round(wPct * 10) / 10, volumePct: Math.round(vPct * 10) / 10, effectivePct: Math.round(eff * 10) / 10, minPct: min, reason, approval, approvedBy, at: iso(now), by: u.name };
-            log(s, now, u.name, `Loading check ${s.loading.effectivePct}% (${approval === 'NotNeeded' ? 'ok' : approval})`);
+            // under the minimum is recorded (belowMin) but needs neither a reason nor approval: the depot may send a short load
+            s.loading = { weightKg: w, volumeM3: v, weightPct: Math.round(wPct * 10) / 10, volumePct: Math.round(vPct * 10) / 10, effectivePct: Math.round(eff * 10) / 10, minPct: min, belowMin: eff < min, reason, approval, approvedBy, at: iso(now), by: u.name };
+            log(s, now, u.name, `Loading check ${s.loading.effectivePct}% (${eff < min ? 'below the minimum, allowed' : approval === 'NotNeeded' ? 'ok' : approval})`);
             if (approval === 'Pending') notify(db, now, 'warn', `${s.sin}: loaded at ${s.loading.effectivePct}% - depot head approval needed`);
             return { loading: s.loading };
         },
@@ -720,6 +768,7 @@ function build(k, outward) {
             if (!(s.billing && s.billing.number)) fail('Create the invoice first: the goods receipt follows the invoice.', 409);
             if (!s.receipt) fail('Record the receipt (damage and shortage check) first.', 409);
             if (['Pending', 'Rejected'].includes(s.receipt.chargesApproval)) fail('The charges are not approved yet.', 409);
+            if (!s.costClosed) fail('Close the shipment costing first: the goods receipt follows it.', 409);
             if (s.migo && !c.test) fail(`Goods receipt ${s.migo.materialDocument}/${s.migo.year} is already posted for this trip.`, 409);
             const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
             if (!dels.length) fail('This trip has no OBD to receive against.', 409);
@@ -740,6 +789,163 @@ function build(k, outward) {
             log(s, now, u.name, `Goods receipt ${s.migo.materialDocument}/${s.migo.year} posted against OBD ${dels.join(', ')}`);
             notify(db, now, 'info', `Goods receipt posted for trip ${s.sin} (OBD ${dels.join(', ')})`);
             return { migo: s.migo, message: r.message };
+        },
+
+        /** Move the trip one stage back (At Pickup -> Towards Pickup -> Assigned -> Accepted), before the truck leaves. Going back to Accepted frees the vehicle, so the OBD, shipment, goods issue and invoice must be reversed first.
+            Everything else (SAP documents) stays as it is: reverse those from the checklist. */
+        async moveBack(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'move the trip back');
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            const FLOW = ['Requested', 'Accepted', 'Assigned', 'Towards Pickup', 'At Pickup'];
+            const i = FLOW.indexOf(s.status);
+            if (i < 2 || s.departedAt) fail('A trip can be moved back only from Assigned, Towards Pickup or At Pickup, before the truck leaves.', 409);
+            const to = FLOW[i - 1];
+            if (to === 'Accepted') {
+                const open = [s.obd && 'OBD', s.sapShipment && 'shipment', s.pgi && s.pgi.complete && 'goods issue', s.billing && s.billing.number && 'invoice', (s.invoices || []).length && 'invoices on the vehicle'].filter(Boolean);
+                if (open.length) fail(`Reverse these first: ${open.join(', ')}.`, 409);
+            }
+            const before = s.status; s.status = to;
+            if (to === 'Accepted') { s.vehicleNo = '—'; s.driver = ''; s.phone = ''; s.loading = undefined; s.loadPlan = undefined; }
+            (s.reversals = s.reversals || []).push({ what: 'Trip status', ref: `${before} -> ${to}`, reason, at: iso(now), by: u.name });
+            log(s, now, u.name, `Trip moved back from ${before} to ${to}: ${reason}`);
+            return { status: to };
+        },
+
+        /* ---------------- reversals of the SAP postings (reason required, kept on the trip as history) ---------------- */
+        /** Reverse the goods issue of every OBD on the truck (VL09). SAP refuses while a live invoice exists: cancel the invoice first. test = SAP checks and rolls back. */
+        async reversePgi(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'reverse the goods issue');
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            if (s.migo) fail('The goods receipt is posted: reverse it first.', 409);
+            if (s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
+            if (s.shipCost && s.shipCost.post) fail('Reset loading end, completion and shipment start first.', 409);
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('This trip has no OBD.', 409);
+            const msgs = [];
+            for (const d of dels) {
+                let r; try { r = await deps.sap.poStep({ step: 'REVPGI', ref: `${s.sin}-${d}`.slice(0, 30), params: { delivery: d }, test: !!c.test }); } catch (e) { fail(`Delivery ${d}: ${e.message}`, 409); }
+                msgs.push(r.message);
+            }
+            if (c.test) return { test: true, message: msgs.join(' | ') };
+            (s.reversals = s.reversals || []).push({ what: 'Goods issue (PGI)', ref: dels.join(', '), reason, at: iso(now), by: u.name });
+            delete s.pgi; if (s.sapStatus && s.sapStatus.delivery) s.sapStatus.delivery.goodsIssued = false;
+            log(s, now, u.name, `Goods issue reversed for OBD ${dels.join(', ')}: ${reason}`);
+            return { message: msgs.join(' | ') };
+        },
+
+        /** Cancel the invoice(s) of the trip in SAP (VF11). The invoices leave the vehicle; make a new invoice after correcting. test = SAP checks and rolls back. */
+        async cancelBilling(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'cancel the invoice');
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            if (!(s.billing && s.billing.number)) fail('There is no invoice from Trip Trail to cancel.', 409);
+            if (s.migo) fail('The goods receipt is posted: reverse it first.', 409);
+            const nos = s.billing.numbers && s.billing.numbers.length ? s.billing.numbers : [s.billing.number];
+            const msgs = [];
+            for (const b of nos) {
+                let r; try { r = await deps.sap.poStep({ step: 'CANBILL', ref: `${s.sin}-${b}`.slice(0, 30), params: { billing: b }, test: !!c.test }); } catch (e) { fail(`Invoice ${b}: ${e.message}`, 409); }
+                msgs.push(r.message);
+            }
+            if (c.test) return { test: true, message: msgs.join(' | ') };
+            (s.reversals = s.reversals || []).push({ what: 'Invoice', ref: nos.join(', '), reason, at: iso(now), by: u.name });
+            s.invoices = (s.invoices || []).filter((i) => !nos.includes(i.no) && !nos.includes(`0${i.no}`));
+            s.billing = undefined; syncTripEway(s);
+            log(s, now, u.name, `Invoice ${nos.join(', ')} cancelled in SAP: ${reason}`);
+            return { message: msgs.join(' | ') };
+        },
+
+        /** Reverse the goods receipt (MIGO) of the trip (BAPI_GOODSMVT_CANCEL). test = SAP checks and rolls back. */
+        async reverseGoodsReceipt(db, c, u, now, deps) {
+            ensure(db);
+            const s = shipOf(db, c.sin); staffOnly(u, 'trip.manage', 'reverse the goods receipt'); sees(u, s);
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            if (!s.migo) fail('There is no goods receipt from Trip Trail to reverse.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'REVMIGO', ref: `${s.sin}-RGR`.slice(0, 30), params: { mat_doc: s.migo.materialDocument, year: s.migo.year }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            (s.reversals = s.reversals || []).push({ what: 'Goods receipt (MIGO)', ref: `${s.migo.materialDocument}/${s.migo.year}`, reversal: r.result && r.result.reversalDocument, reason, at: iso(now), by: u.name });
+            s.migo = undefined;
+            log(s, now, u.name, `Goods receipt reversed: ${reason}`);
+            return { message: r.message };
+        },
+
+        /** Shipment costing and shipment status in SAP (VT02N). phase pre: the pricing procedure (input), planning, check-in, loading start - needs the shipment. phase post: loading end, shipment completion, shipment start - needs the goods issue.
+            SAP makes the shipment cost document; its number is kept on the trip. test = SAP checks and rolls back. */
+        async shipmentCosting(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'cost the shipment');
+            const phase = c.phase === 'post' ? 'post' : 'pre';
+            inSeq(s, phase === 'pre' ? 'costing' : 'shipstart', now);
+            const no = s.sapShipment && s.sapShipment.number; if (!no) fail('There is no shipment made from Trip Trail.', 409);
+            const pricing = str(c.pricingProcedure, 6).toUpperCase();
+            if (phase === 'pre' && !/^[A-Z0-9]{1,6}$/.test(pricing)) fail('Give the pricing procedure (up to 6 letters or digits).');
+            if (!c.test && s.shipCost && s.shipCost[phase]) fail('This step is already done.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'SHIPCOST', ref: `${s.sin}-SC`.slice(0, 30), params: { shipment: no, pricing, phase }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            const res = r.result || {};
+            s.shipCost = { ...(s.shipCost || {}), pricing: res.pricing || pricing || (s.shipCost && s.shipCost.pricing) || '', [phase]: { at: iso(now), by: u.name }, ...(res.cost ? { cost: res.cost } : {}) };
+            log(s, now, u.name, `Shipment ${no} ${phase === 'pre' ? `costing set with pricing procedure ${s.shipCost.pricing}; planned, checked in, loading started` : 'loading end, completion and shipment start set'}${res.cost ? `; shipment cost ${res.cost.no}` : ''}`);
+            return { message: r.message, cost: res.cost || null };
+        },
+
+        /** Reset the shipment status in SAP, in reverse order: phase post (shipment start, completion, loading end) before the goods issue is reversed, phase pre (loading start, check-in, planning) before the shipment is taken off. */
+        async reverseShipmentStatus(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'reset the shipment status');
+            const phase = c.phase === 'post' ? 'post' : 'pre';
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            if (!(s.shipCost && s.shipCost[phase])) fail('That status was not set from Trip Trail.', 409);
+            if (phase === 'post' && s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
+            if (phase === 'pre' && s.shipCost.post) fail('Reset loading end, completion and shipment start first.', 409);
+            if (phase === 'pre' && s.pgi && s.pgi.complete) fail('The goods issue is posted: reverse it first.', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'SHIPCOST', ref: `${s.sin}-SU`.slice(0, 30), params: { shipment: s.sapShipment && s.sapShipment.number, phase: phase === 'post' ? 'undopost' : 'undopre' }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            (s.reversals = s.reversals || []).push({ what: phase === 'post' ? 'Shipment status (loading end to start)' : 'Shipment status (planning to loading start)', ref: s.sapShipment && s.sapShipment.number, reason, at: iso(now), by: u.name });
+            delete s.shipCost[phase]; if (!s.shipCost.pre && !s.shipCost.post) delete s.shipCost;
+            log(s, now, u.name, `Shipment status reset (${phase === 'post' ? 'loading end to shipment start' : 'planning to loading start'}): ${reason}`);
+            return { message: r.message };
+        },
+
+        /** Take the deliveries off the SAP shipment of this trip (VT02N). The empty shipment stays in SAP. Goods issue and invoice must be reversed first. test = SAP checks and rolls back. */
+        async reverseShipment(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'take the deliveries off the shipment');
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            const no = s.sapShipment && s.sapShipment.number; if (!no) fail('There is no shipment made from Trip Trail to reverse.', 409);
+            if (s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
+            if (s.pgi && s.pgi.complete) fail('The goods issue is posted: reverse it first.', 409);
+            if (s.shipCost && s.shipCost.pre) fail('Reset the shipment costing status first (planning to loading start).', 409);
+            let r; try { r = await deps.sap.poStep({ step: 'REVSHIP', ref: `${s.sin}-RSH`.slice(0, 30), params: { shipment: no }, test: !!c.test }); } catch (e) { fail(e.message, 409); }
+            if (c.test) return { test: true, message: r.message };
+            (s.reversals = s.reversals || []).push({ what: 'Shipment', ref: no, reason, at: iso(now), by: u.name });
+            if (s.eccShipmentNo === no) delete s.eccShipmentNo;
+            s.sapShipment = undefined; s.loading = undefined;
+            log(s, now, u.name, `Deliveries taken off SAP shipment ${no}: ${reason}`);
+            return { message: r.message };
+        },
+
+        /** Delete the outbound delivery (OBD) of this trip in SAP (VL02N). The shipment, goods issue and invoice must be reversed first. test = SAP checks and rolls back. */
+        async reverseObd(db, c, u, now, deps) {
+            ensure(db);
+            const s = tripFor(db, u, c.sin); staffOnly(u, 'trip.manage', 'delete the OBD');
+            const reason = str(c.reason, 200); if (reason.length < 5) fail('Give the reason (at least 5 characters).');
+            const dels = [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))];
+            if (!dels.length) fail('This trip has no OBD.', 409);
+            if (s.sapShipment) fail(`Shipment ${s.sapShipment.number} exists: take the deliveries off it first.`, 409);
+            if (s.billing && s.billing.number) fail(`Invoice ${s.billing.number} exists: cancel the invoice first.`, 409);
+            if (s.pgi && s.pgi.complete) fail('The goods issue is posted: reverse it first.', 409);
+            if (s.departedAt || ['In Transit', 'At Delivery', 'Completed'].includes(s.status)) fail('The truck has already left.', 409);
+            const msgs = [];
+            for (const d of dels) {
+                let r; try { r = await deps.sap.poStep({ step: 'REVOBD', ref: `${s.sin}-${d}`.slice(0, 30), params: { delivery: d }, test: !!c.test }); } catch (e) { fail(`Delivery ${d}: ${e.message}`, 409); }
+                msgs.push(r.message);
+            }
+            if (c.test) return { test: true, message: msgs.join(' | ') };
+            (s.reversals = s.reversals || []).push({ what: 'Outbound delivery (OBD)', ref: dels.join(', '), reason, at: iso(now), by: u.name });
+            s.obd = undefined; s.deliveries = (s.deliveries || []).filter((d) => !dels.includes(d.no)); s.loading = undefined; delete s.pgi;
+            log(s, now, u.name, `OBD ${dels.join(', ')} deleted in SAP: ${reason}`);
+            return { message: msgs.join(' | ') };
         },
 
         /** The depot closes the shipment costing once the charges are settled; SAP makes the cost and the SES itself. */

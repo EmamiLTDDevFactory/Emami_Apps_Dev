@@ -132,6 +132,17 @@ CLASS zcl_mdm_ph_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
       IMPORTING iv_wi_id TYPE swwwihead-wi_id
       RAISING   zcx_mdm_ph.
 
+    TYPES tt_comment TYPE STANDARD TABLE OF zmdm_ph_cmt WITH EMPTY KEY.
+    "! Comment of a reviewer / approver, written with the action (A approve, B sent back, R reject, C cost centre)
+    CLASS-METHODS add_comment
+      IMPORTING iv_transaction_id TYPE clike
+                iv_action         TYPE clike
+                iv_text           TYPE clike
+      RAISING   zcx_mdm_ph.
+    CLASS-METHODS get_comments
+      IMPORTING iv_transaction_id TYPE clike
+      RETURNING VALUE(rt_comments) TYPE tt_comment.
+
   PRIVATE SECTION.
     CONSTANTS c_fallback_key TYPE string VALUE '@@PHKEY@@'.
     CLASS-DATA gv_proxy_mail TYPE string.
@@ -228,6 +239,7 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
     lock_codegen( ).
     TRY.
+        DATA(ls_orig) = cs_request.      " codes as the reviewer typed them (kept when the request moves on)
         " 1. fill blank levels with the next free code
         LOOP AT gt_levels ASSIGNING FIELD-SYMBOL(<l>).
           ASSIGN COMPONENT <l>-code_fld OF STRUCTURE cs_request TO FIELD-SYMBOL(<code>).
@@ -237,6 +249,34 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
         ENDLOOP.
 
         DATA(lv_need_cost) = need_cost_center( cs_request ).   " before this request's own rows are written
+
+        " Where is this approval in the flow? Container of the top work item: current LEVEL against LEVEL_FLOW.
+        " The creation happens at the LAST REVIEWER level: the last level of the flow when no cost centre is needed,
+        " the one before it when the approver (cost-centre) level follows.
+        DATA lt_sc TYPE STANDARD TABLE OF swr_cont WITH EMPTY KEY.
+        DATA lt_flow TYPE string_table.
+        DATA(lv_last_level) = abap_true.
+        DATA(lv_to_approver) = abap_false.
+        CALL FUNCTION 'SAP_WAPI_READ_CONTAINER'
+          EXPORTING workitem_id = lv_top
+          TABLES    simple_container = lt_sc
+          EXCEPTIONS OTHERS = 1.
+        IF sy-subrc = 0.
+          DATA(lv_cur) = VALUE string( ).
+          LOOP AT lt_sc ASSIGNING FIELD-SYMBOL(<sc>).
+            IF <sc>-element = 'LEVEL'.
+              lv_cur = condense( CONV string( <sc>-value ) ).
+            ELSEIF <sc>-element = 'LEVEL_FLOW'.
+              APPEND condense( CONV string( <sc>-value ) ) TO lt_flow.
+            ENDIF.
+          ENDLOOP.
+          DATA(lv_n) = lines( lt_flow ).
+          DATA(lv_at) = line_index( lt_flow[ table_line = lv_cur ] ).
+          IF lv_cur IS NOT INITIAL AND lv_n > 0 AND lv_at > 0.
+            lv_to_approver = xsdbool( lv_need_cost = abap_true AND lv_at = lv_n - 1 ).
+            lv_last_level = xsdbool( lv_at = lv_n OR lv_to_approver = abap_true ).
+          ENDIF.
+        ENDIF.
 
         " 2. rows for the path; existing nodes are never overwritten (F3)
         DATA(lv_path) = ``.
@@ -262,7 +302,9 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
         DATA(lv_trans_c) = |{ ls_ph-transaction_id ALPHA = OUT }|.
         /inowits/cl_wf=>complete(
           EXPORTING iv_workitem_id = iv_wi_id
-                    iv_workitem_text = |Product Hierarchy & Costcenter assignment Req from { acting_user( ) } with ref to Transcation ID { lv_trans_c }|
+                    iv_workitem_text = COND #( WHEN lv_to_approver = abap_true
+                                                     THEN |Product Hierarchy & Costcenter assignment Req from { acting_user( ) } with ref to Transcation ID { lv_trans_c }|
+                                                     ELSE |Product Hierarchy Creation Req from { acting_user( ) } with ref to Transcation ID { lv_trans_c }| )
           IMPORTING et_message = lt_msg ev_initiator_mail_id = lv_init_mail
                     et_mail_id = lt_mail_ids ev_is_next_lvl = lv_next_lvl ).
         IF line_exists( lt_msg[ msg_type = 'E' ] ).
@@ -271,6 +313,14 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
             EXPORTING
               it_return = VALUE #(
               FOR m IN lt_msg WHERE ( msg_type = 'E' ) ( type = 'E' message = m-line ) ).
+        ENDIF.
+
+        " Not the last level (reviewer -> approver, only when a cost centre is needed): the request moves on,
+        " nothing is created in T179 yet and no code is taken. The last level creates it.
+        DATA(lv_final) = lv_last_level.
+        IF lv_final = abap_false.
+          cs_request = ls_orig.
+          CLEAR: lt_t179, lt_t179t.
         ENDIF.
 
         " 4. write; the initiator's creation data stays (F4)
@@ -291,11 +341,12 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     ENDTRY.
     unlock_codegen( ).
 
-    DATA(lv_full) = hierarchy_of( cs_request ).
+    DATA(lv_full) = COND string( WHEN lv_final = abap_true THEN hierarchy_of( cs_request ) ).
     send_mail(
       iv_subject = |Prd.Hier.creation req. ref.to Trans id { lv_trans_c }|
       it_lines = VALUE #( ( line = 'Dear Sir/Madam,' )
-        ( line = COND string( WHEN lv_need_cost = abap_true THEN |New Product Hierarchy successfully created, please assign Brand Cost Centre by using the MDM portal against transaction id { lv_trans_c }.|
+        ( line = COND string( WHEN lv_final = abap_false THEN |Product Hierarchy request { lv_trans_c } is reviewed and now waits at the approver level.|
+                                   WHEN lv_need_cost = abap_true THEN |New Product Hierarchy successfully created, please assign Brand Cost Centre by using the MDM portal against transaction id { lv_trans_c }.|
                                    ELSE |New Product Hierarchy successfully created against transaction id { lv_trans_c }. Cost centre already exists, no assignment needed.| ) )
         ( line = |Product Hierarchy: { lv_full }| )
         ( line = |Product: { cs_request-banner }{ cs_request-brand }{ cs_request-product } { cs_request-product_desc }| )
@@ -311,8 +362,10 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     cs_request-initiator = ls_ph-ernam.
     cs_request-created_on = ls_ph-erdat.
     cs_request-created_at = ls_ph-ertim.
-    cs_request-step = COND #( WHEN lv_need_cost = abap_true THEN 'C' ELSE 'D' ).
-    cs_request-message = |Product Hierarchy created successfully. Reference Transaction ID is { lv_trans_c }|.
+    cs_request-step = COND #( WHEN lv_final = abap_false THEN 'A' WHEN lv_need_cost = abap_true THEN 'C' ELSE 'D' ).
+    cs_request-message = COND #( WHEN lv_final = abap_false
+      THEN |Request approved at reviewer level and sent to the approver. Reference Transaction ID is { lv_trans_c }|
+      ELSE |Product Hierarchy created successfully. Reference Transaction ID is { lv_trans_c }| ).
     IF lt_return IS NOT INITIAL.
       cs_request-message = |{ cs_request-message } ({ lt_return[ 1 ]-message })|.
     ENDIF.
@@ -979,6 +1032,32 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD add_comment.
+    DATA(lv_text) = condense( CONV string( iv_text ) ).
+    IF lv_text IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lv_trans) = CONV zmdm_ph_cmt-transaction_id( |{ CONV numc10( iv_transaction_id ) }| ).
+    SELECT SINGLE transaction_id FROM zmdm_ph_create WHERE transaction_id = @lv_trans INTO @DATA(lv_chk).
+    IF sy-subrc <> 0.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING it_return = VALUE #( ( type = 'E' message = |Request { iv_transaction_id } was not found| ) ).
+    ENDIF.
+    SELECT MAX( seq ) FROM zmdm_ph_cmt WHERE transaction_id = @lv_trans INTO @DATA(lv_seq).
+    INSERT zmdm_ph_cmt FROM @( VALUE #( transaction_id = lv_trans seq = lv_seq + 1
+                                        action = to_upper( CONV string( iv_action ) )
+                                        author = acting_user( ) changed_on = sy-datum changed_at = sy-uzeit
+                                        comment_text = substring( val = lv_text len = nmin( val1 = strlen( lv_text ) val2 = 255 ) ) ) ).
+    COMMIT WORK AND WAIT.
+  ENDMETHOD.
+
+
+  METHOD get_comments.
+    DATA(lv_trans) = CONV zmdm_ph_cmt-transaction_id( |{ CONV numc10( iv_transaction_id ) }| ).
+    SELECT * FROM zmdm_ph_cmt WHERE transaction_id = @lv_trans ORDER BY seq INTO TABLE @rt_comments.
+  ENDMETHOD.
+
+
   METHOD send_back.
     DATA lt_msg TYPE /inowits/wf_msg_tt.
     read_work_item( EXPORTING iv_wi_id = iv_wi_id iv_mode = c_mode_approve ).
@@ -1060,6 +1139,9 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
       DATA(lv_field) = |{ to_mixed( val = <l>-code_fld sep = `_` ) }|.
       <code> = condense( <code> ).
       <desc> = condense( <desc> ).
+      IF <code> IS INITIAL.
+        <desc> = to_upper( <desc> ).     " a new node is always created in upper case
+      ENDIF.
 
       IF <code> IS INITIAL AND <desc> IS INITIAL.
         add_msg( EXPORTING iv_text = |{ <l>-title }: code and description cannot both be blank|

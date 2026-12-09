@@ -49,6 +49,15 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
              deliveries TYPE tt_str,
              items      TYPE tt_mitem,
            END OF ty_migo_in,
+           BEGIN OF ty_rev_in,
+             delivery TYPE string,
+             billing  TYPE string,
+             mat_doc  TYPE string,
+             year     TYPE string,
+             shipment TYPE string,
+             pricing  TYPE string,
+             phase    TYPE string,
+           END OF ty_rev_in,
            BEGIN OF ty_stat_in,
              po       TYPE string,
              delivery TYPE string,
@@ -63,6 +72,12 @@ CLASS zcl_tms_proc DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS loadlist IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS migoprep IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS migo IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS revpgi IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS canbill IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS revmigo IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS revship IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS revobd IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
+    CLASS-METHODS shipcost IMPORTING is_in TYPE zcl_tms_ty=>ts_postep CHANGING cs_out TYPE zcl_tms_ty=>ts_postep.
     CLASS-METHODS js IMPORTING iv TYPE csequence RETURNING VALUE(rv) TYPE string.
     CLASS-METHODS ebeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE ebeln.
     CLASS-METHODS vbeln_of IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE vbeln.
@@ -110,8 +125,20 @@ CLASS zcl_tms_proc IMPLEMENTATION.
             migoprep( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN 'MIGO'.
             migo( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'REVPGI'.
+            revpgi( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'CANBILL'.
+            canbill( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'REVMIGO'.
+            revmigo( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'SHIPCOST'.
+            shipcost( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'REVSHIP'.
+            revship( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
+          WHEN 'REVOBD'.
+            revobd( EXPORTING is_in = is_in CHANGING cs_out = rs_out ).
           WHEN OTHERS.
-            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD, LOADLIST, MIGOPREP or MIGO.|.
+            rs_out-message = |Unknown step { is_in-step }. Use OBD, SHIPMENT, PGI, BILLING, STATUS, OPENOBD, LOADLIST, MIGOPREP, MIGO, REVPGI, CANBILL, REVMIGO, REVSHIP, REVOBD or SHIPCOST.|.
         ENDCASE.
       CATCH cx_root INTO DATA(lx).
         CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
@@ -283,6 +310,454 @@ CLASS zcl_tms_proc IMPLEMENTATION.
 
   METHOD js.
     rv = escape( val = condense( CONV string( iv ) ) format = cl_abap_format=>e_json_string ).
+  ENDMETHOD.
+
+  METHOD revpgi.
+    "! Reverse the goods issue of a delivery (VL09). Refused by SAP while a live invoice exists, so cancel the invoice first.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_dl) = vbeln_of( ls_in-delivery ).
+    SELECT SINGLE wadat_ist FROM likp WHERE vbeln = @lv_dl INTO @DATA(lv_wa).
+    IF sy-subrc <> 0.
+      cs_out-message = |Delivery { ls_in-delivery } was not found.|.
+      RETURN.
+    ENDIF.
+    IF lv_wa IS INITIAL OR lv_wa = '00000000'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Goods issue of delivery { ls_in-delivery } is not posted (nothing to reverse).|.
+      RETURN.
+    ENDIF.
+    SELECT f~vbeln FROM vbfa AS f INNER JOIN vbrk AS k ON k~vbeln = f~vbeln
+      WHERE f~vbelv = @lv_dl AND f~vbtyp_n = 'M' AND k~fksto = @space
+      INTO TABLE @DATA(lt_live).
+    IF lt_live IS NOT INITIAL.
+      cs_out-message = |Invoice { lt_live[ 1 ]-vbeln ALPHA = OUT } exists for delivery { ls_in-delivery }: cancel the invoice first.|.
+      RETURN.
+    ENDIF.
+    SELECT vbeln, mjahr FROM vbfa WHERE vbelv = @lv_dl AND vbtyp_n = 'R' AND plmin = '+' ORDER BY erdat DESCENDING, erzet DESCENDING INTO TABLE @DATA(lt_gi) UP TO 1 ROWS.
+    IF lt_gi IS INITIAL.
+      cs_out-message = |The goods issue material document of delivery { ls_in-delivery } was not found.|.
+      RETURN.
+    ENDIF.
+    DATA lt_mesg TYPE STANDARD TABLE OF mesg WITH DEFAULT KEY.
+    CALL FUNCTION 'WS_REVERSE_GOODS_ISSUE'
+      EXPORTING i_vbeln = lv_dl i_budat = sy-datum i_count = 1 i_mblnr = CONV mblnr( lt_gi[ 1 ]-vbeln ) i_mjahr = CONV mjahr( lt_gi[ 1 ]-mjahr ) i_tcode = 'VL09' i_vbtyp = 'J'
+      TABLES t_mesg = lt_mesg
+      EXCEPTIONS error_reverse_goods_issue = 1 error_message = 2 OTHERS = 3.
+    DATA(lv_rc) = sy-subrc.
+    DATA(lv_err) = ``.
+    LOOP AT lt_mesg INTO DATA(ls_m) WHERE msgty = 'E' OR msgty = 'A'.
+      MESSAGE ID ls_m-arbgb TYPE 'S' NUMBER ls_m-txtnr WITH ls_m-msgv1 ls_m-msgv2 ls_m-msgv3 ls_m-msgv4 INTO DATA(lv_t).
+      lv_err = |{ lv_err }{ COND string( WHEN lv_err IS NOT INITIAL THEN ' | ' ) }{ lv_t }|.
+    ENDLOOP.
+    IF lv_err IS INITIAL AND lv_rc <> 0.
+      MESSAGE ID sy-msgid TYPE 'S' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO lv_t.
+      lv_err = COND #( WHEN lv_t IS NOT INITIAL THEN lv_t ELSE `SAP could not reverse the goods issue (see VL09 / the delivery log).` ).
+    ENDIF.
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: the goods issue of delivery { ls_in-delivery } can be reversed. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    SELECT SINGLE wadat_ist FROM likp WHERE vbeln = @lv_dl INTO @lv_wa.
+    IF lv_wa IS NOT INITIAL AND lv_wa <> '00000000'.
+      cs_out-message = `The reversal was sent but the goods issue still shows as posted; check the delivery in VL02N.`.
+      RETURN.
+    ENDIF.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"delivery":"{ js( |{ lv_dl ALPHA = OUT }| ) }","reversed":true\}|.
+    cs_out-message = |Goods issue of delivery { ls_in-delivery } reversed.|.
+  ENDMETHOD.
+
+  METHOD canbill.
+    "! Cancel the live invoice(s) of a delivery (VF11, BAPI_BILLINGDOC_CANCEL1). Give the billing document, or the delivery to find it.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA lt_bill TYPE STANDARD TABLE OF vbrk-vbeln WITH DEFAULT KEY.
+    IF ls_in-billing IS NOT INITIAL.
+      APPEND vbeln_of( ls_in-billing ) TO lt_bill.
+    ELSE.
+      DATA(lv_dl) = vbeln_of( ls_in-delivery ).
+      SELECT f~vbeln FROM vbfa AS f INNER JOIN vbrk AS k ON k~vbeln = f~vbeln
+        WHERE f~vbelv = @lv_dl AND f~vbtyp_n = 'M' AND k~fksto = @space
+        INTO TABLE @DATA(lt_f).
+      LOOP AT lt_f INTO DATA(ls_f).
+        APPEND ls_f-vbeln TO lt_bill.
+      ENDLOOP.
+    ENDIF.
+    IF lt_bill IS INITIAL.
+      cs_out-ok = 'X'.
+      cs_out-message = `There is no live invoice to cancel.`.
+      RETURN.
+    ENDIF.
+    DATA lv_done TYPE string.
+    LOOP AT lt_bill INTO DATA(lv_b).
+      SELECT SINGLE fksto FROM vbrk WHERE vbeln = @lv_b INTO @DATA(lv_st).
+      IF sy-subrc <> 0.
+        cs_out-message = |Billing document { lv_b ALPHA = OUT } was not found.|.
+        RETURN.
+      ENDIF.
+      IF lv_st = 'X'.
+        CONTINUE.
+      ENDIF.
+      DATA: lt_ret TYPE STANDARD TABLE OF bapireturn1 WITH DEFAULT KEY,
+            lt_suc TYPE STANDARD TABLE OF bapivbrksuccess WITH DEFAULT KEY.
+      CLEAR: lt_ret, lt_suc.
+      CALL FUNCTION 'BAPI_BILLINGDOC_CANCEL1'
+        EXPORTING billingdocument = lv_b billingdate = sy-datum testrun = COND #( WHEN is_in-testrun = 'X' THEN 'X' ELSE space )
+        TABLES return = lt_ret success = lt_suc.
+      DATA(lv_err) = ``.
+      LOOP AT lt_ret INTO DATA(ls_r) WHERE type = 'E' OR type = 'A'.
+        lv_err = |{ lv_err }{ COND string( WHEN lv_err IS NOT INITIAL THEN ' | ' ) }{ ls_r-message }|.
+      ENDLOOP.
+      IF lv_err IS INITIAL AND lt_suc IS INITIAL AND is_in-testrun <> 'X'.
+        lv_err = `SAP did not cancel the invoice.`.
+      ENDIF.
+      IF lv_err IS NOT INITIAL.
+        CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+        cs_out-message = |Invoice { lv_b ALPHA = OUT }: { lv_err }|.
+        RETURN.
+      ENDIF.
+      IF is_in-testrun = 'X'.
+        CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      ELSE.
+        CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+        lv_done = |{ lv_done }{ COND string( WHEN lv_done IS NOT INITIAL THEN ',' ) }{ lv_b ALPHA = OUT }|.
+      ENDIF.
+    ENDLOOP.
+    cs_out-ok = 'X'.
+    IF is_in-testrun = 'X'.
+      cs_out-message = `Check passed: the invoice can be cancelled. Nothing was kept.`.
+    ELSE.
+      cs_out-result = |\{"cancelled":"{ js( lv_done ) }"\}|.
+      cs_out-message = |Invoice { lv_done } cancelled.|.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD revmigo.
+    "! Reverse a goods receipt (MIGO, BAPI_GOODSMVT_CANCEL) by its material document.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA lv_mb TYPE mblnr.
+    lv_mb = condense( ls_in-mat_doc ).
+    lv_mb = |{ lv_mb ALPHA = IN }|.
+    DATA(lv_yr) = CONV mjahr( condense( ls_in-year ) ).
+    IF lv_mb IS INITIAL OR lv_yr IS INITIAL.
+      cs_out-message = `Give the material document and its year.`.
+      RETURN.
+    ENDIF.
+    DATA: lt_ret TYPE STANDARD TABLE OF bapiret2 WITH DEFAULT KEY,
+          ls_head TYPE bapi2017_gm_head_ret.
+    CALL FUNCTION 'BAPI_GOODSMVT_CANCEL'
+      EXPORTING materialdocument = lv_mb matdocumentyear = lv_yr goodsmvt_pstng_date = sy-datum
+      IMPORTING goodsmvt_headret = ls_head
+      TABLES return = lt_ret.
+    DATA(lv_err) = errors_of( lt_ret ).
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: goods receipt { ls_in-mat_doc }/{ ls_in-year } can be reversed. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    IF ls_head-mat_doc IS INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = `SAP did not return a reversal document.`.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"reversalDocument":"{ js( CONV string( ls_head-mat_doc ) ) }","year":"{ js( CONV string( ls_head-doc_year ) ) }"\}|.
+    cs_out-message = |Goods receipt { ls_in-mat_doc }/{ ls_in-year } reversed with document { ls_head-mat_doc }/{ ls_head-doc_year }.|.
+  ENDMETHOD.
+
+  METHOD revship.
+    "! Take the deliveries off a shipment (VT02N, BAPI_SHIPMENT_CHANGE). The shipment is left empty: SAP has no standard BAPI to delete one.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA lv_tk TYPE tknum.
+    lv_tk = condense( ls_in-shipment ).
+    lv_tk = |{ lv_tk ALPHA = IN }|.
+    SELECT SINGLE tknum FROM vttk WHERE tknum = @lv_tk INTO @DATA(lv_ex).
+    IF sy-subrc <> 0.
+      cs_out-message = |Shipment { ls_in-shipment } was not found.|.
+      RETURN.
+    ENDIF.
+    SELECT vbeln, tpnum FROM vttp WHERE tknum = @lv_tk INTO TABLE @DATA(lt_d).
+    IF lt_d IS INITIAL.
+      cs_out-ok = 'X'.
+      cs_out-message = |Shipment { ls_in-shipment } has no deliveries (nothing to take off).|.
+      RETURN.
+    ENDIF.
+    SELECT vbeln FROM likp FOR ALL ENTRIES IN @lt_d WHERE vbeln = @lt_d-vbeln AND wadat_ist <> '00000000' INTO TABLE @DATA(lt_gi).
+    IF lt_gi IS NOT INITIAL.
+      cs_out-message = |Delivery { lt_gi[ 1 ]-vbeln ALPHA = OUT } has its goods issue posted: reverse the goods issue first.|.
+      RETURN.
+    ENDIF.
+    DATA: lt_item TYPE STANDARD TABLE OF bapishipmentitem WITH DEFAULT KEY,
+          lt_act  TYPE STANDARD TABLE OF bapishipmentitemaction WITH DEFAULT KEY,
+          lt_ret  TYPE STANDARD TABLE OF bapiret2 WITH DEFAULT KEY.
+    LOOP AT lt_d INTO DATA(ls_d).
+      APPEND VALUE #( delivery = ls_d-vbeln itenerary = ls_d-tpnum ) TO lt_item.
+      APPEND VALUE #( delivery = 'D' itenerary = 'D' ) TO lt_act.
+    ENDLOOP.
+    CALL FUNCTION 'BAPI_SHIPMENT_CHANGE'
+      EXPORTING headerdata = VALUE bapishipmentheader( shipment_num = lv_tk ) headerdataaction = VALUE bapishipmentheaderaction( )
+      TABLES itemdata = lt_item itemdataaction = lt_act return = lt_ret.
+    DATA(lv_err) = errors_of( lt_ret ).
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: { lines( lt_d ) } delivery(ies) can be taken off shipment { ls_in-shipment }. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    SELECT COUNT(*) FROM vttp WHERE tknum = @lv_tk INTO @DATA(lv_left).
+    IF lv_left > 0.
+      cs_out-message = |The deliveries are still on shipment { ls_in-shipment }; check it in VT02N.|.
+      RETURN.
+    ENDIF.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"shipment":"{ js( |{ lv_tk ALPHA = OUT }| ) }","emptied":true\}|.
+    cs_out-message = |Deliveries taken off shipment { ls_in-shipment }. The empty shipment stays in SAP (delete it in VT02N if you want it gone).|.
+  ENDMETHOD.
+
+  METHOD revobd.
+    "! Delete an outbound delivery (VL02N, delivery deletion through WS_DELIVERY_UPDATE). Not allowed once it is on a shipment, issued or invoiced.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lv_dl) = vbeln_of( ls_in-delivery ).
+    SELECT SINGLE wadat_ist FROM likp WHERE vbeln = @lv_dl INTO @DATA(lv_wa).
+    IF sy-subrc <> 0.
+      cs_out-ok = 'X'.
+      cs_out-message = |Delivery { ls_in-delivery } does not exist (already deleted).|.
+      RETURN.
+    ENDIF.
+    IF lv_wa IS NOT INITIAL AND lv_wa <> '00000000'.
+      cs_out-message = |Delivery { ls_in-delivery } has its goods issue posted: reverse the goods issue first.|.
+      RETURN.
+    ENDIF.
+    SELECT SINGLE tknum FROM vttp WHERE vbeln = @lv_dl INTO @DATA(lv_tk).
+    IF sy-subrc = 0.
+      cs_out-message = |Delivery { ls_in-delivery } is on shipment { lv_tk ALPHA = OUT }: take it off the shipment first.|.
+      RETURN.
+    ENDIF.
+    SELECT f~vbeln FROM vbfa AS f INNER JOIN vbrk AS k ON k~vbeln = f~vbeln
+      WHERE f~vbelv = @lv_dl AND f~vbtyp_n = 'M' AND k~fksto = @space
+      INTO TABLE @DATA(lt_live).
+    IF lt_live IS NOT INITIAL.
+      cs_out-message = |Invoice { lt_live[ 1 ]-vbeln ALPHA = OUT } exists for delivery { ls_in-delivery }: cancel the invoice first.|.
+      RETURN.
+    ENDIF.
+    DATA: lt_pk   TYPE STANDARD TABLE OF vbpok WITH DEFAULT KEY,
+          lt_prot TYPE STANDARD TABLE OF prott WITH DEFAULT KEY,
+          lv_e0   TYPE xfeld.
+    CALL FUNCTION 'WS_DELIVERY_UPDATE'
+      EXPORTING vbkok_wa = VALUE vbkok( vbeln_vl = lv_dl vbtyp_vl = 'J' likp_del = 'X' ) delivery = lv_dl synchron = 'X' nicht_sperren = 'X' commit = space
+      IMPORTING ef_error_any_0 = lv_e0
+      TABLES vbpok_tab = lt_pk prot = lt_prot
+      EXCEPTIONS error_message = 1 OTHERS = 2.
+    DATA(lv_rc) = sy-subrc.
+    DATA(lv_err) = ``.
+    IF lv_rc = 1.
+      MESSAGE ID sy-msgid TYPE 'S' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO DATA(lv_m0).
+      lv_err = lv_m0.
+    ENDIF.
+    LOOP AT lt_prot INTO DATA(ls_p) WHERE msgty = 'E' OR msgty = 'A'.
+      MESSAGE ID ls_p-msgid TYPE 'S' NUMBER ls_p-msgno WITH ls_p-msgv1 ls_p-msgv2 ls_p-msgv3 ls_p-msgv4 INTO DATA(lv_m1).
+      lv_err = |{ lv_err }{ COND string( WHEN lv_err IS NOT INITIAL THEN ' | ' ) }{ lv_m1 }|.
+    ENDLOOP.
+    IF lv_err IS INITIAL AND ( lv_rc <> 0 OR lv_e0 = 'X' ).
+      lv_err = `SAP could not delete the delivery (see the delivery log in VL02N).`.
+    ENDIF.
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      cs_out-message = |Check passed: delivery { ls_in-delivery } can be deleted. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    SELECT SINGLE vbeln FROM likp WHERE vbeln = @lv_dl INTO @DATA(lv_still).
+    IF sy-subrc = 0.
+      cs_out-message = |The delete was sent but delivery { ls_in-delivery } still exists; check it in VL02N.|.
+      RETURN.
+    ENDIF.
+    cs_out-ok = 'X'.
+    cs_out-result = |\{"delivery":"{ js( |{ lv_dl ALPHA = OUT }| ) }","deleted":true\}|.
+    cs_out-message = |Delivery { ls_in-delivery } deleted.|.
+  ENDMETHOD.
+
+  METHOD shipcost.
+    "! Shipment costing and shipment processing status (VT02N): the pricing procedure is given, then the shipment is taken through planning, check-in, loading start, loading end,
+    "! shipment completion and shipment start (BAPI_SHIPMENT_CHANGE). SAP's shipment cost customizing creates the shipment cost document; its number is read back and returned.
+    DATA ls_in TYPE ty_rev_in.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json = is_in-params pretty_name = /ui2/cl_json=>pretty_mode-none CHANGING data = ls_in ).
+      CATCH cx_root INTO DATA(lx).
+        cs_out-message = |Params are not valid JSON: { lx->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA lv_tk TYPE tknum.
+    lv_tk = condense( ls_in-shipment ).
+    lv_tk = |{ lv_tk ALPHA = IN }|.
+    SELECT SINGLE tknum, kkalsm, stdis, streg, stlbg, stlad, stabf, sttbg FROM vttk WHERE tknum = @lv_tk INTO @DATA(ls_k).
+    IF sy-subrc <> 0.
+      cs_out-message = |Shipment { ls_in-shipment } was not found.|.
+      RETURN.
+    ENDIF.
+    DATA(lv_pp) = CONV t683-kalsm( to_upper( condense( ls_in-pricing ) ) ).
+    IF lv_pp IS INITIAL.
+      lv_pp = ls_k-kkalsm.
+    ENDIF.
+    IF lv_pp IS INITIAL AND to_upper( condense( ls_in-phase ) ) <> 'POST'.
+      cs_out-message = `Give the pricing procedure for the shipment costing.`.
+      RETURN.
+    ENDIF.
+    IF lv_pp IS NOT INITIAL.
+      SELECT SINGLE kalsm FROM t683 WHERE kvewe = 'A' AND kappl = 'F' AND kalsm = @lv_pp INTO @DATA(lv_chk).
+      IF sy-subrc <> 0.
+        cs_out-message = |Pricing procedure { lv_pp } is not a shipment cost pricing procedure.|.
+        RETURN.
+      ENDIF.
+    ENDIF.
+    SELECT vbeln FROM vttp WHERE tknum = @lv_tk INTO TABLE @DATA(lt_d).
+    IF lt_d IS INITIAL.
+      cs_out-message = |Shipment { ls_in-shipment } has no deliveries.|.
+      RETURN.
+    ENDIF.
+    DATA(lv_phase) = to_upper( condense( ls_in-phase ) ).
+    DATA(lv_post) = xsdbool( lv_phase = 'POST' OR lv_phase = 'UNDOPOST' ).
+    DATA(lv_undo) = xsdbool( lv_phase = 'UNDOPOST' OR lv_phase = 'UNDOPRE' ).
+    DATA: ls_head TYPE bapishipmentheader,
+          ls_act  TYPE bapishipmentheaderaction,
+          lt_ret  TYPE STANDARD TABLE OF bapiret2 WITH DEFAULT KEY.
+    ls_head-shipment_num = lv_tk.
+    IF lv_undo = abap_true.
+      " reset the statuses of this phase (the status cannot be reset while a later status is set or the shipment cost is settled; SAP says so)
+      IF lv_post = abap_true.
+        IF ls_k-sttbg IS NOT INITIAL.
+          ls_act-status_shpmnt_start = 'C'.
+        ENDIF.
+        IF ls_k-stabf IS NOT INITIAL.
+          ls_act-status_compl = 'C'.
+        ENDIF.
+        IF ls_k-stlad IS NOT INITIAL.
+          ls_act-status_load_end = 'C'.
+        ENDIF.
+      ELSE.
+        IF ls_k-stlbg IS NOT INITIAL.
+          ls_act-status_load_start = 'C'.
+        ENDIF.
+        IF ls_k-streg IS NOT INITIAL.
+          ls_act-status_checkin = 'C'.
+        ENDIF.
+        IF ls_k-stdis IS NOT INITIAL.
+          ls_act-status_plan = 'C'.
+        ENDIF.
+      ENDIF.
+    ELSEIF lv_post = abap_false.
+      " before the goods issue: pricing procedure, planning, check-in, loading start
+      ls_head-pricing_procedure = lv_pp. ls_head-shpmnt_cost_rel = 'X'. ls_act-pricing_procedure = 'C'. ls_act-shpmnt_cost_rel = 'C'.
+      IF ls_k-stdis IS INITIAL.
+        ls_head-status_plan = 'X'. ls_act-status_plan = 'C'.
+      ENDIF.
+      IF ls_k-streg IS INITIAL.
+        ls_head-status_checkin = 'X'. ls_act-status_checkin = 'C'.
+      ENDIF.
+      IF ls_k-stlbg IS INITIAL.
+        ls_head-status_load_start = 'X'. ls_act-status_load_start = 'C'.
+      ENDIF.
+    ELSE.
+      " after the goods issue (SAP posts it from the loading end only when the delivery is already saved): loading end, completion, shipment start
+      SELECT p~vbeln FROM vttp AS p INNER JOIN likp AS l ON l~vbeln = p~vbeln WHERE p~tknum = @lv_tk AND l~wadat_ist = '00000000' INTO TABLE @DATA(lt_open).
+      IF lt_open IS NOT INITIAL.
+        cs_out-message = |Delivery { lt_open[ 1 ]-vbeln ALPHA = OUT } has no goods issue yet: post the goods issue first.|.
+        RETURN.
+      ENDIF.
+      IF ls_k-stlad IS INITIAL.
+        ls_head-status_load_end = 'X'. ls_act-status_load_end = 'C'.
+      ENDIF.
+      IF ls_k-stabf IS INITIAL.
+        ls_head-status_compl = 'X'. ls_act-status_compl = 'C'.
+      ENDIF.
+      IF ls_k-sttbg IS INITIAL.
+        ls_head-status_shpmnt_start = 'X'. ls_act-status_shpmnt_start = 'C'.
+      ENDIF.
+    ENDIF.
+    " nothing to change (SAP already set these statuses, e.g. from the goods issue): not an error, go on to read the cost back
+    IF ls_act IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_SHIPMENT_CHANGE'
+        EXPORTING headerdata = ls_head headerdataaction = ls_act
+        TABLES return = lt_ret.
+    ENDIF.
+    DATA(lv_err) = errors_of( lt_ret ).
+    IF lv_err IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-message = lv_err.
+      RETURN.
+    ENDIF.
+    IF is_in-testrun = 'X'.
+      CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      cs_out-ok = 'X'.
+      DATA(lv_what) = COND string( WHEN lv_undo = abap_true THEN `can have its statuses reset` WHEN lv_post = abap_true THEN `can be taken to loading end, completion and shipment start` ELSE |can be costed with { lv_pp } and taken to loading start| ).
+      cs_out-message = |Check passed: shipment { ls_in-shipment } { lv_what }. Nothing was kept.|.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = 'X'.
+    SELECT SINGLE kkalsm, stdis, streg, stlbg, stlad, stabf, sttbg, dtabf, uzabf, dtdis, uzdis, dareg, uareg, dalbg, ualbg, dalen, ualen, datbg, uatbg FROM vttk WHERE tknum = @lv_tk INTO @DATA(ls_n).
+    SELECT SINGLE fknum, netwr FROM vfkp WHERE rebel = @lv_tk INTO @DATA(ls_c).
+    DATA(lv_cost) = COND string( WHEN sy-subrc = 0 THEN |"cost":\{"no":"{ ls_c-fknum }","net":{ ls_c-netwr }\},| ELSE `` ).
+    cs_out-ok = 'X'.
+    cs_out-result = |\{{ lv_cost }"shipment":"{ js( |{ lv_tk ALPHA = OUT }| ) }","pricing":"{ js( CONV string( ls_n-kkalsm ) ) }","planned":"{ ls_n-stdis }","checkIn":"{ ls_n-streg }","loadStart":"{ ls_n-stlbg }",| &&
+                     |"loadEnd":"{ ls_n-stlad }","completed":"{ ls_n-stabf }","started":"{ ls_n-sttbg }","startDate":"{ ls_n-datbg }"\}|.
+    cs_out-message = COND #( WHEN ls_c-fknum IS NOT INITIAL THEN |Shipment { ls_in-shipment } costed: shipment cost { ls_c-fknum ALPHA = OUT }.|
+                             ELSE |Shipment { ls_in-shipment } updated with pricing procedure { lv_pp }; SAP has not made a shipment cost document yet.| ).
   ENDMETHOD.
 
   METHOD pgi.

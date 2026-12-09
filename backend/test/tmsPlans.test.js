@@ -211,11 +211,11 @@ test('tasksOf: the waiting step goes to its owner role; depot roles see only the
 test('senderSteps: the depot checklist of one truck, in working order; the first open step is active', () => {
     const { senderSteps } = require('../tmsSenderFlow');
     const keys = (s) => senderSteps(s, Date.parse('2026-12-08T10:00:00+05:30')).map((x) => `${x.key}:${x.state[0]}`).join(' ');
-    assert.equal(keys({ status: 'Requested' }), 'truck:a obd:t shipment:t loadplan:t invoice:t ewb:t pgi:t intimate:t');
-    assert.equal(keys({ status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, loadPlan: { utilizationPct: 80 }, loading: { approval: 'NotNeeded', effectivePct: 90 } }), 'truck:d obd:d shipment:d loadplan:d invoice:a ewb:t pgi:t intimate:t');
-    assert.match(keys({ status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, loadPlan: {}, loading: { approval: 'Pending' } }), /loadplan:a/);   // a load waiting for the depot head is not done
-    const full = { status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, loadPlan: {}, loading: { approval: 'NotNeeded' }, billing: { number: '9' }, invoices: [{ ewbNo: '1', ewbStatus: 'A', ewbValid: '2026-12-09' }], pgi: { complete: true } };
-    assert.equal(keys(full), 'truck:d obd:d shipment:d loadplan:d invoice:d ewb:d pgi:d intimate:a');
+    assert.equal(keys({ status: 'Requested' }), 'truck:a obd:t shipment:t costing:t loadplan:t pgi:t shipstart:t invoice:t ewb:t intimate:t');
+    assert.equal(keys({ status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, loadPlan: { utilizationPct: 80 }, loading: { approval: 'NotNeeded', effectivePct: 90 } }), 'truck:d obd:d shipment:d costing:a loadplan:d pgi:t shipstart:t invoice:t ewb:t intimate:t');
+    assert.match(keys({ status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, shipCost: { pre: {} }, loadPlan: {}, loading: { approval: 'Pending' } }), /loadplan:a/);   // a load waiting for the depot head is not done
+    const full = { status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, loadPlan: {}, loading: { approval: 'NotNeeded' }, billing: { number: '9' }, shipCost: { pre: {}, post: {} }, invoices: [{ ewbNo: '1', ewbStatus: 'A', ewbValid: '2026-12-09' }], pgi: { complete: true } };
+    assert.equal(keys(full), 'truck:d obd:d shipment:d costing:d loadplan:d pgi:d shipstart:d invoice:d ewb:d intimate:a');
     assert.equal(keys({ ...full, transporterNotice: { sent: false } }).endsWith('intimate:d'), true);
 });
 
@@ -234,4 +234,12 @@ test('receiverSteps and gitOf: receiving depot checklist; goods in transit by pl
     assert.deepEqual(git({ roles: ['Distribution Planner'] }), ['S1:5:true']);              // received and not-yet-left trucks are not in transit
     assert.deepEqual(git({ roles: ['Receiver Depot'], plants: ['DP12'] }), ['S1:5:true']);
     assert.deepEqual(git({ roles: ['Receiver Depot'], plants: ['DP10'] }), []);
+});
+
+test('senderSteps: the load plan and loading check is optional; PGI becomes the active step without it', () => {
+    const { senderSteps } = require('../tmsSenderFlow');
+    const base = { status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, shipCost: { pre: {} } };
+    const st = senderSteps(base), by = (k) => st.find((x) => x.key === k);
+    assert.equal(by('loadplan').optional, true); assert.equal(by('loadplan').state, 'todo'); assert.equal(by('pgi').state, 'active');
+    const w = senderSteps({ ...base, loadPlan: {}, loading: { approval: 'Pending' } }); assert.equal(w.find((x) => x.key === 'loadplan').state, 'active');   // run but waiting for the depot head: still holds back
 });

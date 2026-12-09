@@ -209,6 +209,22 @@ function DescRow({ id, label, icon, code, text, options, disabled, disabledHint,
   const [open, setOpen] = useState(false);
   const existing = !!code;
   void options;
+  // Typed text that matches existing nodes opens the value help (on Enter / leaving the field), pre-filtered
+  const [probe, setProbe] = useState('');
+  const dismissed = useRef('');
+  const typed = text.trim();
+  const matches = (o: Opt) => o.label.toUpperCase().includes(typed.toUpperCase());   // description wise
+  useEffect(() => {
+    if (!probe || helpLoading || !helpOptions.length) return;
+    setProbe('');
+    if (helpOptions.some(matches)) setOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [probe, helpLoading, helpOptions]);
+  const startProbe = () => {
+    if (existing || disabled || !typed || dismissed.current === typed) return;
+    onHelp();
+    setProbe(typed);
+  };
   return (
     <div className={`su-row ${disabled ? 'su-row-off' : ''} ${error ? 'field-error' : ''} field`}>
       <label htmlFor={id} className="su-label">{icon && <span className="su-label-icon" aria-hidden>{icon}</span>}{label}</label>
@@ -220,7 +236,10 @@ function DescRow({ id, label, icon, code, text, options, disabled, disabledHint,
             disabled={disabled || existing}
             maxLength={DESC_MAX}
             placeholder={`Description of the new ${label.toLowerCase()}`}
-            onChange={(e) => onChange('', e.target.value)}
+            onChange={(e) => onChange('', e.target.value.toUpperCase())}
+            style={{ textTransform: 'uppercase' }}
+            onBlur={startProbe}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); startProbe(); } else if (e.key === 'F4') { e.preventDefault(); onHelp(); setOpen(true); } }}
             aria-invalid={!!error}
             autoComplete="off"
           />
@@ -240,7 +259,8 @@ function DescRow({ id, label, icon, code, text, options, disabled, disabledHint,
       {disabled && disabledHint ? <small className="muted su-msg">{disabledHint}</small> : error ? <small className="err su-msg">{error}</small> : null}
       {open && (
         <ValueHelpDialog title={label} options={helpOptions} loading={helpLoading} current={code} currentLabel={text}
-          onPick={(v, l) => { setOpen(false); onPickFull(v, l); }} onClose={() => setOpen(false)} />
+          initialDesc={typed}
+          onPick={(v, l) => { setOpen(false); onPickFull(v, l); }} onClose={() => { dismissed.current = typed; setOpen(false); }} />
       )}
     </div>
   );

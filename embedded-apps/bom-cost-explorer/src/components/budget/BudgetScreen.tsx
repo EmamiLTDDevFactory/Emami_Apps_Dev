@@ -100,7 +100,7 @@ export default function BudgetScreen({ email, role, onRun, onOpenApprovals }: { 
     setRunQ(snap); onRun(snap); setEditing(false); setOpen(null);
     if (force) invalidate(CTX);
     setProgress('');
-    void startRun(snap, CTX, email, force, (w, i, n) => setProgress(`Plant ${w} (${i + 1} of ${n})`));
+    void startRun(snap, CTX, email, force, (done, n, w) => setProgress(`${done} of ${n} plants done (last: ${w})`));
   };
 
   // Excel: the summary plus the split of every FG shown (one SAP split call per FG, those already loaded come from memory), a header vs split sheet and,

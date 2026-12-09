@@ -1003,12 +1003,45 @@ async function requireDevTrackerAdmin(req, res, next) {
     }
 }
 
+// Which items column holds each master-data category's value (holiday is not assigned to items).
+// Column names come from this fixed map only, so interpolating them into SQL is safe.
+const USAGE_COLUMN = {
+    area: 'area', status: 'status', priority: 'priority', impact: 'impact', complexity: 'complexity',
+    devFactory: 'devFactory', reasonCategory: 'reasonCategory', requestingFunction: 'func',
+};
+
+/** How many assignments (and, for Requesting Function, change requests) carry this value. */
+async function masterDataUsage(category, value) {
+    const col = USAGE_COLUMN[category];
+    if (!col) return { assignments: 0, requests: 0 };
+    const a = await pool.query(`SELECT count(*)::int AS c FROM dev_tracker.items WHERE ${q(col)} = $1`, [value]);
+    let requests = 0;
+    if (category === 'requestingFunction') {
+        try {
+            const r = await pool.query('SELECT count(*)::int AS c FROM ccb.requests WHERE "requestingFunction" = $1', [value]);
+            requests = r.rows[0].c;
+        } catch { /* ccb schema not available — nothing to guard */ }
+    }
+    return { assignments: a.rows[0].c, requests };
+}
+
 // GET all master data (active + inactive) — the admin screen needs both; app.js filters
 // down to active=true itself when building each field's dropdown options.
+// usedCount: assignments (+ change requests for Requesting Function) holding the value — pickers hide
+// unused areas and the Master Data screen blocks deleting a value that is in use.
 router.get('/master-data', requireDevTrackerAccess, async (req, res) => {
     try {
         const result = await pool.query('SELECT * FROM dev_tracker.master_data ORDER BY category, "sortOrder", value');
-        res.json(result.rows);
+        const counts = {};
+        for (const [cat, col] of Object.entries(USAGE_COLUMN)) {
+            const r = await pool.query(`SELECT ${q(col)} AS v, count(*)::int AS c FROM dev_tracker.items WHERE ${q(col)} IS NOT NULL GROUP BY 1`);
+            counts[cat] = new Map(r.rows.map((x) => [x.v, x.c]));
+        }
+        try {
+            const r = await pool.query('SELECT "requestingFunction" AS v, count(*)::int AS c FROM ccb.requests GROUP BY 1');
+            for (const x of r.rows) counts.requestingFunction.set(x.v, (counts.requestingFunction.get(x.v) || 0) + x.c);
+        } catch { /* ccb schema not available */ }
+        res.json(result.rows.map((row) => (USAGE_COLUMN[row.category] ? { ...row, usedCount: counts[row.category].get(row.value) || 0 } : row)));
     } catch (err) {
         console.error('[dev-tracker]', err);
         res.status(500).json({ error: 'Failed to load master data' });
@@ -1074,6 +1107,30 @@ router.put('/master-data/:id', requireDevTrackerAdmin, async (req, res) => {
         }
         console.error('[dev-tracker]', err);
         res.status(500).json({ error: 'Failed to update master data entry' });
+    }
+});
+
+// DELETE a dropdown value — refused while any assignment (or change request) still holds it.
+router.delete('/master-data/:id', requireDevTrackerAdmin, async (req, res) => {
+    try {
+        const existing = await pool.query('SELECT * FROM dev_tracker.master_data WHERE id = $1', [req.params.id]);
+        const row = existing.rows[0];
+        if (!row) return res.status(404).json({ error: 'Not found' });
+        const { assignments, requests } = await masterDataUsage(row.category, row.value);
+        if (assignments > 0 || requests > 0) {
+            const parts = [];
+            if (assignments) parts.push(`${assignments} assignment${assignments === 1 ? '' : 's'}`);
+            if (requests) parts.push(`${requests} change request${requests === 1 ? '' : 's'}`);
+            return res.status(409).json({
+                error: `"${row.value}" is in use by ${parts.join(' and ')}, so it can't be deleted. Reassign them first, or deactivate the value to keep it on past items but hide it from new entries.`,
+                assignments, requests,
+            });
+        }
+        await pool.query('DELETE FROM dev_tracker.master_data WHERE id = $1', [req.params.id]);
+        res.json({ success: true });
+    } catch (err) {
+        console.error('[dev-tracker]', err);
+        res.status(500).json({ error: 'Failed to delete master data entry' });
     }
 });
 

@@ -14,14 +14,18 @@ function senderSteps(s, nowMs = Date.now()) {
         { key: 'truck', label: 'Truck assigned to the trip', done: !!s.vehicleNo && s.status !== 'Requested' && s.status !== 'Accepted', detail: s.vehicleNo ? `${s.vehicleNo}${s.driver ? ` · ${s.driver}` : ''}` : 'Waiting for the transporter' },
         { key: 'obd', label: 'Outbound delivery (OBD)', done: hasObd(s), detail: hasObd(s) ? [...new Set([s.obd && s.obd.number, ...(s.deliveries || []).map((d) => d.no)].filter(Boolean))].join(', ') : 'Not created yet' },
         { key: 'shipment', label: 'Shipment and shipment costing', done: !!shipNo, detail: shipNo ? `Shipment ${shipNo}${s.sapStatus && s.sapStatus.cost ? ' · costing started' : ''}` : 'Not created yet' },
-        { key: 'loadplan', label: 'Load optimizer plan and loading check', done: !!s.loadPlan && !!s.loading && !['Pending', 'Rejected'].includes(s.loading.approval), detail: !s.loadPlan ? 'Loading plan not saved yet' : !s.loading ? `Plan saved (${n}); loading check not run` : s.loading.approval === 'Pending' ? 'Waiting for the depot head to approve the load' : s.loading.approval === 'Rejected' ? 'Load rejected' : `Plan saved (${n}); load ${s.loading.effectivePct}%` },
+        { key: 'costing', label: 'Shipment costing (pricing procedure) and status up to loading start', done: !!(s.shipCost && s.shipCost.pre), detail: s.shipCost && s.shipCost.pre ? `Pricing procedure ${s.shipCost.pricing}; planned, checked in, loading started${s.shipCost.cost ? ` · shipment cost ${s.shipCost.cost.no}` : ''}` : 'Give the pricing procedure' },
+        { key: 'loadplan', label: 'Load optimizer plan and loading check (optional)', optional: true, blocked: !!s.loading && ['Pending', 'Rejected'].includes(s.loading.approval), done: !!s.loadPlan && !!s.loading && !['Pending', 'Rejected'].includes(s.loading.approval), detail: !s.loadPlan ? 'Loading plan not saved yet' : !s.loading ? `Plan saved (${n}); loading check not run` : s.loading.approval === 'Pending' ? 'Waiting for the depot head to approve the load' : s.loading.approval === 'Rejected' ? 'Load rejected' : `Plan saved (${n}); load ${s.loading.effectivePct}%${s.loading.belowMin ? ' (below the minimum, allowed)' : ''}` },
+        { key: 'pgi', label: 'Goods issue (PGI)', done: pgi, detail: pgi ? 'Posted' : 'Not posted yet' },
+        { key: 'shipstart', label: 'Loading end, shipment completion and shipment start', done: !!(s.shipCost && s.shipCost.post), detail: s.shipCost && s.shipCost.post ? `Done${s.shipCost.cost ? ` · shipment cost ${s.shipCost.cost.no} (${s.shipCost.cost.net})` : ' · no shipment cost document yet'}` : 'After the goods issue' },
         { key: 'invoice', label: 'Invoice created', done: !!(s.billing && s.billing.number), detail: s.billing && s.billing.number ? `Billing ${s.billing.number}` : 'Not created yet' },
         { key: 'ewb', label: 'E-way bill attached', done: invs.length > 0 && invs.every((i) => ewbOk(i, nowMs)), detail: invs.length ? `${invs.filter((i) => ewbOk(i, nowMs)).length} of ${invs.length} invoice(s) with an active e-way bill` : 'No invoice on the vehicle yet' },
-        { key: 'pgi', label: 'Goods issue (PGI)', done: pgi, detail: pgi ? 'Posted' : 'Not posted yet' },
         { key: 'intimate', label: 'Transporter informed of the dispatch', done: !!s.transporterNotice, detail: s.transporterNotice ? `${s.transporterNotice.sent ? 'Sent' : 'Prepared (not sent)'}${s.transporterNotice.to ? ` to ${s.transporterNotice.to}` : ''}` : 'Not prepared yet' },
     ];
+    // an optional step never holds back the ones after it (unless it was run and is waiting for / refused by the depot head)
     let active = false;
-    return steps.map((x) => ({ key: x.key, label: x.label, detail: x.detail, state: x.done ? 'done' : !active ? (active = true, 'active') : 'todo' }));
+    return steps.map((x) => ({ key: x.key, label: x.label, detail: x.detail, ...(x.optional ? { optional: true } : {}), ...(x.optional && !x.done && !x.blocked ? { skippable: true } : {}),
+        state: x.done ? 'done' : x.optional && !x.blocked ? 'todo' : !active ? (active = true, 'active') : 'todo' }));
 }
 
 /** Receiver depot checklist of one trip, in the order the depot works. Same shape as senderSteps. */

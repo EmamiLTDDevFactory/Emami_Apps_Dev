@@ -38,7 +38,8 @@ export default function TripPanel({ s }: { s: Shipment }) {
   const [bill, setBill] = useState('');
   const [found, setFound] = useState<(TripInvoice & { delivery?: string; message?: string; ttSin?: string; ttVehicle?: string; instaVehicle?: string })[] | null>(null);
   const invNos = (s.invoices ?? []).map((i) => i.no);
-  const saveInv = (nos: string[], ok: string) => go({ type: 'setTripInvoices', sin: s.sin, invoices: nos }, ok);
+  const [byHand, setByHand] = useState({ ewb: '', valid: '' });
+  const saveInv = (nos: string[], ok: string, hand?: { ewb: string; valid: string }) => go({ type: 'setTripInvoices', sin: s.sin, invoices: nos, ...(hand && hand.ewb.trim() ? { manualEway: Object.fromEntries(nos.map((n) => [n, { ewbNo: hand.ewb, ewbValid: hand.valid }])) } : {}) }, ok);
   const same = (a?: string, b?: string) => (a ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase() === (b ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
   const [dep, setDep] = useState<{ lr: string; seal: string; photo?: Upload }>({ lr: '', seal: '' });
   const [cp, setCp] = useState({ locId: '' });
@@ -180,7 +181,9 @@ export default function TripPanel({ s }: { s: Shipment }) {
           </tbody></table></div> : <p className="mb-3 text-sm text-inkSoft">No invoices on this vehicle yet.</p>}
           {!closed && <div className="grid gap-2 md:grid-cols-4">
             <input className="input md:col-span-2" placeholder="Billing document numbers, comma separated" value={bill} onChange={(e) => setBill(e.target.value)} />
-            <Btn onClick={() => { const add = bill.split(/[\s,]+/).filter(Boolean); void saveInv([...invNos, ...add], 'Invoices saved').then((r) => { if (r) setBill(''); }); }} disabled={!bill.trim()}>Add invoices</Btn>
+            <Btn onClick={() => { const add = bill.split(/[\s,]+/).filter(Boolean); void saveInv([...invNos, ...add], 'Invoices saved', byHand).then((r) => { if (r) { setBill(''); setByHand({ ewb: '', valid: '' }); } }); }} disabled={!bill.trim()}>Add invoices</Btn>
+            <input className="input md:col-span-2" inputMode="numeric" placeholder="E-way bill no. by hand (only if SAP has none)" value={byHand.ewb} onChange={(e) => setByHand({ ...byHand, ewb: e.target.value })} />
+            <label className="block md:col-span-2"><span className="mr-2 text-[11px] font-bold text-inkSoft">Valid till</span><input className="input" type="date" value={byHand.valid} onChange={(e) => setByHand({ ...byHand, valid: e.target.value })} /></label>
             <Btn kind="btn-ghost" disabled={!s.invoices?.length || busy} onClick={() => void go({ type: 'refreshTripEway', sin: s.sin }, 'E-way bills refreshed from SAP')}>Refresh e-way bills</Btn>
             <Btn kind="btn-ghost" disabled={!s.deliveries?.length} onClick={async () => { setBusy(true); try { const r = await t.cmd<{ rows: NonNullable<typeof found> }>({ type: 'findTripInvoices', sin: s.sin }); if (r) setFound(r.rows); } finally { setBusy(false); } }}>Find from deliveries</Btn>
           </div>}
@@ -198,9 +201,9 @@ export default function TripPanel({ s }: { s: Shipment }) {
           {s.loading && <div className="mb-3 grid gap-3 md:grid-cols-3">
             <div><div className="mb-1 text-xs font-bold text-inkSoft">Weight {s.loading.weightPct}% · {s.loading.weightKg} kg</div>{bar(s.loading.weightPct)}</div>
             <div><div className="mb-1 text-xs font-bold text-inkSoft">Volume {s.loading.volumePct}% · {s.loading.volumeM3} m³</div>{bar(s.loading.volumePct)}</div>
-            <div className="flex items-center gap-2"><b className="text-lg">{s.loading.effectivePct}%</b><Pill tone={s.loading.approval === 'Pending' || s.loading.approval === 'Rejected' ? 'amber' : 'green'}>{s.loading.approval === 'NotNeeded' ? 'OK' : s.loading.approval}</Pill>{s.loading.reason && <span className="hint">{s.loading.reason}</span>}</div>
+            <div className="flex items-center gap-2"><b className="text-lg">{s.loading.effectivePct}%</b><Pill tone={s.loading.approval === 'Pending' || s.loading.approval === 'Rejected' ? 'amber' : 'green'}>{s.loading.approval === 'NotNeeded' ? (s.loading.belowMin ? 'Below minimum, allowed' : 'OK') : s.loading.approval}</Pill>{s.loading.reason && <span className="hint">{s.loading.reason}</span>}</div>
           </div>}
-          {staff && s.status === 'Assigned' && <div className="flex flex-wrap items-center gap-2"><input className="input max-w-md" placeholder={`Reason (needed if under ${st.capacityMinPct}% or over 100%)`} value={reason} onChange={(e) => setReason(e.target.value)} /><Btn kind="btn-ghost" onClick={() => void go({ type: 'loadingCheck', sin: s.sin, reason }, 'Loading checked')}>{s.loading ? 'Re-check' : 'Run check'}</Btn>
+          {staff && s.status === 'Assigned' && <div className="flex flex-wrap items-center gap-2"><input className="input max-w-md" placeholder="Reason (needed only if the load is over 100%)" value={reason} onChange={(e) => setReason(e.target.value)} /><Btn kind="btn-ghost" onClick={() => void go({ type: 'loadingCheck', sin: s.sin, reason }, 'Loading checked')}>{s.loading ? 'Re-check' : 'Run check'}</Btn>
             {s.loading?.approval === 'Pending' && t.can('loading.approve') && <><Btn kind="btn-success" onClick={() => void go({ type: 'approveLoading', sin: s.sin, approve: true }, 'Approved')}>Approve</Btn><Btn kind="btn-danger" onClick={async () => { const remark = await askText('Reason for rejecting', { title: 'Reject loading', required: true, okLabel: 'Reject' }); if (remark) void go({ type: 'approveLoading', sin: s.sin, approve: false, remark }, 'Rejected'); }}>Reject</Btn></>}</div>}
           {vendor && s.loading?.approval === 'Pending' && <p className="hint">Waiting for the depot head to approve the load.</p>}
           {vendor && !s.loading && s.status === 'Assigned' && <p className="hint">Waiting for the depot to run the loading check.</p>}

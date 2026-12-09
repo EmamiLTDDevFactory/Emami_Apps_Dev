@@ -1,9 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import type { RefObject } from "react";
 import InteractiveEyeLogo from "./InteractiveEyeLogo";
-import { clearName } from "@/lib/auth";
 
 function editionDate(): string {
   return new Date().toLocaleDateString("en-US", {
@@ -25,13 +23,6 @@ export default function Masthead({
   compact?: boolean;
   headerRef?: RefObject<HTMLElement | null>;
 }) {
-  const router = useRouter();
-
-  function handleLogout() {
-    clearName();
-    router.push("/");
-  }
-
   return (
     <header
       ref={headerRef}
@@ -41,10 +32,7 @@ export default function Masthead({
     >
       {name && (
         <div className="small-caps absolute right-6 top-2 text-xs text-ink-muted">
-          Welcome, {name} &middot;{" "}
-          <button type="button" onClick={handleLogout} className="underline hover:text-ink">
-            Logout
-          </button>
+          Welcome, {name}
         </div>
       )}
 
