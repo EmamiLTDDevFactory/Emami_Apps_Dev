@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 process.env.HUB_AUTH_JWT_SECRET ||= 'test-secret';
 const router = require('../mmMdm');
 const sap = require('../mmMdmSap');
-const { bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
+const { bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
 
 test('ABAP names <-> OData property names', () => {
     assert.equal(toProp('MTART'), 'Mtart');
@@ -253,4 +253,11 @@ test('BOM list rows are found whatever the case of the navigation property (SAP 
     assert.deepEqual(bomNavRows({ d: { Nav_SearchToList: [row] } }), [row]);
     assert.deepEqual(bomNavRows({ d: { Usage: '1' } }), []);
     assert.deepEqual(bomNavRows(null), []);
+});
+
+test('BOM search query: only the six search values, text only', () => {
+    assert.deepEqual(
+        bomQuery({ usage: '1', plant: 'UN13', extra: 'x', material: ['a', 'b'] }),
+        { usage: '1', plant: 'UN13', material: '', bomNumber: '', validFrom: '', validTo: '' },
+    );
 });

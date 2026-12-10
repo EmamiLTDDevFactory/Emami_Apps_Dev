@@ -7,7 +7,7 @@
      GET  /requests?scope&status&materialType&text        list      POST /requests   start a request
      GET  /requests/:id   PUT /requests/:id (save draft)  DELETE /requests/:id (delete draft)
      POST /requests/:id/{validate|submit|approve|sendback|reject|forward}
-     POST /bom/search                  Bill of materials: BomSearchSet(keys)?$expand=NAV_SEARCHTOLIST -> rows
+     GET  /bom/search?usage&plant&material&bomNumber&validFrom&validTo   Bill of materials: BomSearchSet(keys)?$expand=NAV_SEARCHTOLIST -> rows
      GET  /fieldcontrol?type&level     GET /valuehelp/:name?...     POST /duplicates   POST /description   GET /hsn?text
 
    Every call needs a hub session (Bearer token, same check as the rest of /api/me) and a Material master grant in Manage
@@ -534,7 +534,9 @@ router.get('/session', handle('session', (req) => service.session(req.caller)));
 router.get('/requests', handle('list', (req) => service.list(req.caller, { scope: req.query.scope, status: req.query.status, materialType: req.query.materialType, text: req.query.text })));
 const matnrOf = (v) => { const m = String(v || '').trim(); if (!/^[0-9A-Za-z]{1,18}$/.test(m)) throw new sap.SapError('matnr must be a material number (up to 18 letters or digits)', 400); return m; };
 router.get('/posted', handle('posted', (req) => service.searchPosted(req.caller, req.query || {})));
-router.post('/bom/search', handle('bom-search', (req) => service.searchBoms(req.caller, req.body || {})));
+// Query values only: a repeated parameter (an array) is not a search value and is dropped
+const bomQuery = (q = {}) => Object.fromEntries(['usage', 'plant', 'material', 'bomNumber', 'validFrom', 'validTo'].map((k) => [k, typeof q[k] === 'string' ? q[k] : '']));
+router.get('/bom/search', handle('bom-search', (req) => service.searchBoms(req.caller, bomQuery(req.query))));
 router.get('/posted/:matnr/scope', handle('scope', (req) => service.scope(req.caller, matnrOf(req.params.matnr))));
 router.post('/change', handle('change-start', async (req) => ({ __status: 201, body: await service.startChange(req.caller, { ...(req.body || {}), matnr: matnrOf((req.body || {}).matnr) }) })));
 router.post('/extension', handle('extension-start', async (req) => {
@@ -592,4 +594,4 @@ router.post('/description', handle('description', (req) => service.buildDescript
 router.get('/hsn', handle('hsn', (req) => service.relatedHsn(req.caller, String(req.query.text || ''))));
 
 module.exports = router;
-module.exports._test = { bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
+module.exports._test = { bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
