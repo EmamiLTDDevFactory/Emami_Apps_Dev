@@ -20,6 +20,7 @@ router.post("/ask", async (req, res) => {
 
     const email = req.user && req.user.email;
     const question = String((req.body && req.body.question) || "").trim();
+    const lang = String((req.body && req.body.lang) || "auto").trim();
     if (!email || !question) {
         return res.status(400).json({ message: "A question is required." });
     }
@@ -29,7 +30,7 @@ router.post("/ask", async (req, res) => {
         const upstream = await fetch(`${serviceUrl}/ask`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, question }),
+            body: JSON.stringify({ email, question, lang }),
             signal: AbortSignal.timeout(30000),
         });
         const data = await upstream.json().catch(() => ({ message: "Assistant returned an unreadable answer." }));

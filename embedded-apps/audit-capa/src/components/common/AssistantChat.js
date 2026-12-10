@@ -4,10 +4,21 @@ import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import CircularProgress from "@mui/material/CircularProgress";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutlineOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import SendIcon from "@mui/icons-material/Send";
 import { apiGet, apiPost } from "../../api/client";
+
+// Matches the orchestrator's Lang type (en/hi/bn) plus "auto" (detect from what's typed) - same
+// three languages the underlying engine already answers in, just not previously shown anywhere.
+const LANGS = [
+    { value: "auto", label: "Auto" },
+    { value: "en", label: "EN" },
+    { value: "hi", label: "हिं" },
+    { value: "bn", label: "বাং" },
+];
 
 // A small floating assistant chat widget, present on every page (mounted once in App.js).
 // Off by default: checks GET /assistant/status once on mount and renders nothing at all unless
@@ -17,6 +28,7 @@ export default function AssistantChat() {
     const [enabled, setEnabled] = useState(false);
     const [open, setOpen] = useState(false);
     const [question, setQuestion] = useState("");
+    const [lang, setLang] = useState("auto");
     const [messages, setMessages] = useState([]); // { from: "user" | "assistant", text }
     const [busy, setBusy] = useState(false);
     const listEndRef = useRef(null);
@@ -42,7 +54,7 @@ export default function AssistantChat() {
         setQuestion("");
         setBusy(true);
         try {
-            const data = await apiPost("/assistant/ask", { question: text });
+            const data = await apiPost("/assistant/ask", { question: text, lang });
             const notes = Array.isArray(data?.notes) && data.notes.length ? ` (${data.notes.join(" ")})` : "";
             setMessages((prev) => [...prev, { from: "assistant", text: `${data?.text || "No answer."}${notes}` }]);
         } catch (error) {
@@ -76,6 +88,20 @@ export default function AssistantChat() {
                         <IconButton size="small" onClick={() => setOpen(false)} sx={{ color: "#fff" }}>
                             <CloseIcon fontSize="small" />
                         </IconButton>
+                    </Box>
+                    <Box sx={{ px: 1.5, py: 0.75, borderBottom: "1px solid #E2E8F0", display: "flex", alignItems: "center", gap: 1 }}>
+                        <Typography variant="caption" sx={{ color: "#64748B" }}>Language:</Typography>
+                        <ToggleButtonGroup
+                            size="small"
+                            exclusive
+                            value={lang}
+                            onChange={(_e, v) => { if (v) setLang(v); }}
+                            sx={{ "& .MuiToggleButton-root": { px: 1, py: 0.25, fontSize: "0.7rem" } }}
+                        >
+                            {LANGS.map((l) => (
+                                <ToggleButton key={l.value} value={l.value}>{l.label}</ToggleButton>
+                            ))}
+                        </ToggleButtonGroup>
                     </Box>
                     <Box sx={{ flex: 1, overflowY: "auto", px: 1.5, py: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
                         {messages.length === 0 && (
