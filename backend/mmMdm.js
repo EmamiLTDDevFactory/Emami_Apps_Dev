@@ -7,7 +7,7 @@
      GET  /requests?scope&status&materialType&text        list      POST /requests   start a request
      GET  /requests/:id   PUT /requests/:id (save draft)  DELETE /requests/:id (delete draft)
      POST /requests/:id/{validate|submit|approve|sendback|reject|forward}
-     POST /bom/search                  Bill of materials: BomSearchSet(keys)?$expand=nav_searchtolist -> rows
+     POST /bom/search                  Bill of materials: BomSearchSet(keys)?$expand=NAV_SEARCHTOLIST -> rows
      GET  /fieldcontrol?type&level     GET /valuehelp/:name?...     POST /duplicates   POST /description   GET /hsn?text
 
    Every call needs a hub session (Bearer token, same check as the rest of /api/me) and a Material master grant in Manage
@@ -263,9 +263,27 @@ async function appIdOf(c, id) {
     return String(o.AppId ?? '');
 }
 
-// ---- Bill of materials search (ZMDM_BOM): BomSearchSet(<six keys>)?$expand=nav_searchtolist -> the rows of nav_searchtolist
+// ---- Bill of materials search (ZMDM_BOM): BomSearchSet(<six keys>)?$expand=NAV_SEARCHTOLIST -> the rows of nav_searchtolist
 const BOM_SET = 'BomSearchSet';
-const BOM_NAV = 'nav_searchtolist';
+const BOM_NAV = 'NAV_SEARCHTOLIST';
+/**
+ * The BOM search is its own OData service on the same gateway (ZMDM_BOM_APP_SRV). Its URL is MM_BOM_SAP_ODATA_BASE
+ * (e.g. https://<azure gateway>/api/NGD/ZMDM_BOM_APP_SRV); when that is not set it is the Material master URL with the service name swapped.
+ */
+const BOM_SERVICE = 'ZMDM_BOM_APP_SRV';
+function bomServiceBase(explicit, mmBase) {
+    const own = String(explicit || '').trim().replace(/\/+$/, '');
+    if (own) return own;
+    const mm = String(mmBase || '').trim().replace(/\/+$/, '');
+    return mm ? mm.replace(/\/[^/]+$/, `/${BOM_SERVICE}`) : '';
+}
+/** The rows of the expanded navigation property (SAP answers it in the case the service defines it, e.g. NAV_SEARCHTOLIST) */
+function bomNavRows(json) {
+    const d = (json && json.d) || {};
+    const k = Object.keys(d).find((n) => n.toUpperCase() === BOM_NAV);
+    const nav = k ? d[k] : undefined;
+    return Array.isArray(nav) ? nav : (nav && nav.results) || [];
+}
 /** The screen sends dates as YYYY-MM-DD; the service takes its key as plain text. Change here if SAP expects another form (e.g. YYYY-MM-DD as is). */
 const bomDateKey = (iso) => (iso ? String(iso).replace(/-/g, '') : '');
 /** SAP date (/Date(ms)/, YYYYMMDD or YYYY-MM-DD) -> dd.mm.yyyy as the SAP list shows it; empty for a blank or initial date */
@@ -329,10 +347,9 @@ const service = {
     },
     /** Bills of material matching the criteria (BomSearchSet with the keys, rows from the navigation property nav_searchtolist) */
     async searchBoms(c, q = {}) {
-        const json = await sap.odata.get(c, bomUrl(q));
-        const nav = json && json.d && json.d[BOM_NAV];
-        const rows = Array.isArray(nav) ? nav : (nav && nav.results) || [];
-        return rows.map(toBomRow);
+        const base = bomServiceBase(process.env.MM_BOM_SAP_ODATA_BASE, process.env.MM_SAP_ODATA_BASE);
+        if (!base) throw new sap.SapError('The SAP connection for Bill of materials is not configured on the server (MM_BOM_SAP_ODATA_BASE).', 503);
+        return bomNavRows(await sap.getFrom(c, base, bomUrl(q))).map(toBomRow);
     },
     /** Plants with storage locations and sales areas the material exists in */
     async scope(c, matnr) {
@@ -575,4 +592,4 @@ router.post('/description', handle('description', (req) => service.buildDescript
 router.get('/hsn', handle('hsn', (req) => service.relatedHsn(req.caller, String(req.query.text || ''))));
 
 module.exports = router;
-module.exports._test = { bomUrl, toBomRow, bomDateText, asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
+module.exports._test = { bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
