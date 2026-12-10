@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 process.env.HUB_AUTH_JWT_SECRET ||= 'test-secret';
 const router = require('../mmMdm');
 const sap = require('../mmMdmSap');
-const { toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
+const { bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
 
 test('ABAP names <-> OData property names', () => {
     assert.equal(toProp('MTART'), 'Mtart');
@@ -209,4 +209,33 @@ test('a single-row entity is written as the current SAP row with the changed fie
     assert.equal(ops[0].body.Mtart, 'FERT');
     assert.equal(ops[0].body.Mbrsh, '1');
     assert.equal(ops[0].body.Matkl, '404');
+});
+
+test('BOM search URL: entity set, all six keys in key form, nav_searchtolist expanded', () => {
+    assert.equal(
+        bomUrl({ usage: '1', plant: 'UN13' }),
+        "BomSearchSet(Usage='1',Material='',Plant='UN13',BomNo='',ValidFrom='',ValidTo='')?$expand=nav_searchtolist",
+    );
+    assert.equal(
+        bomUrl({ usage: '1', plant: 'UN13', material: "10'0", bomNumber: '7947', validFrom: '2026-01-01', validTo: '2026-12-31' }),
+        "BomSearchSet(Usage='1',Material='10''0',Plant='UN13',BomNo='7947',ValidFrom='20260101',ValidTo='20261231')?$expand=nav_searchtolist",
+    );
+});
+
+test('BOM search needs Plant and Usage and sane values', () => {
+    assert.throws(() => bomUrl({ usage: '1' }), /Plant and Usage are required/);
+    assert.throws(() => bomUrl({ plant: 'UN13' }), /Plant and Usage are required/);
+    assert.throws(() => bomUrl({ usage: '1', plant: 'UN13', validFrom: '2026-02-01', validTo: '2026-01-01' }), /after valid to/);
+    assert.throws(() => bomUrl({ usage: '1', plant: 'UN13', validFrom: '01.01.2026' }), /YYYY-MM-DD/);
+    assert.throws(() => bomUrl({ usage: '1', plant: 'UN13', material: 'x'.repeat(41) }), /too long/);
+});
+
+test('BOM list row: fields of nav_searchtolist -> the table columns', () => {
+    assert.deepEqual(
+        toBomRow({ Matnr: '000000000100000025', Maktx: 'RM-EDTA', Werks: 'UN13', Name1: 'EMAMI LTD', Stlan: '1', Stlnr: '00007947', Stlal: '01', Extwg: 'X1', Andat: '/Date(1789516800000)/', Annam: '90007783' }),
+        { material: '100000025', description: 'RM-EDTA', plant: 'UN13', plantText: 'EMAMI LTD', usage: '1', bomNumber: '7947', alternative: '1', createdOn: '16.09.2026', createdBy: '90007783', extMatlGroup: 'X1' },
+    );
+    assert.equal(bomDateText('20260916'), '16.09.2026');
+    assert.equal(bomDateText('0000-00-00'), '');
+    assert.equal(bomDateText(null), '');
 });

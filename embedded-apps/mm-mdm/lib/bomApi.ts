@@ -1,7 +1,8 @@
 /**
- * Bill of Materials (ZMDM_BOM), front-end client. The hub route /me/mm-mdm-bom and the SAP service behind it are not built yet:
- * until they are, a search answers with a clear "not available" error and nothing is invented. Same sign-in and API root as
- * lib/mmApi.ts (hub token from localStorage).
+ * Bill of Materials (ZMDM_BOM), front-end client. POST <api>/me/mm-mdm/bom/search (backend/mmMdm.js) reads the SAP entity set
+ * BomSearchSet with the six search values as its keys and returns the rows of the navigation property nav_searchtolist.
+ * An older backend without this route answers 404: the screen then says the service is not available yet, nothing is invented.
+ * Same sign-in and API root as lib/mmApi.ts (hub token from localStorage).
  */
 import { hubApiRoot, hubToken } from './phApi';
 
@@ -25,7 +26,7 @@ export class BomApiError extends Error {
 export async function searchBoms(criteria: BomCriteria, searchType: SearchType): Promise<BomRow[]> {
   let res: Response;
   try {
-    res = await fetch(`${hubApiRoot()}/me/mm-mdm-bom/search`, {
+    res = await fetch(`${hubApiRoot()}/me/mm-mdm/bom/search`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${hubToken()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...criteria, searchType }),
