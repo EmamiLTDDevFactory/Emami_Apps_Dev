@@ -109,6 +109,10 @@ CLASS zcl_mdm_crs_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
       IMPORTING iv_wi_id TYPE swwwihead-wi_id
       RAISING   zcx_mdm_ph.
 
+    CLASS-METHODS send_back
+      IMPORTING iv_wi_id TYPE swwwihead-wi_id
+      RAISING   zcx_mdm_ph.
+
     "! Next free number below a parent: numeric maximum + 1 (the old screen compared as text and always gave 001)
     CLASS-METHODS next_code
       IMPORTING iv_level       TYPE i
@@ -862,6 +866,20 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
     DATA lt_msg TYPE /inowits/wf_msg_tt.
     read_work_item( EXPORTING iv_wi_id = iv_wi_id ).
     /inowits/cl_wf=>reject( EXPORTING iv_workitem_id = iv_wi_id IMPORTING et_message = lt_msg ).
+    IF line_exists( lt_msg[ msg_type = 'E' ] ).
+      ROLLBACK WORK.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING
+          it_return = VALUE #( FOR m IN lt_msg WHERE ( msg_type = 'E' ) ( type = 'E' message = m-line ) ).
+    ENDIF.
+    COMMIT WORK AND WAIT.
+  ENDMETHOD.
+
+
+  METHOD send_back.
+    DATA lt_msg TYPE /inowits/wf_msg_tt.
+    read_work_item( EXPORTING iv_wi_id = iv_wi_id ).
+    /inowits/cl_wf=>sendback( EXPORTING iv_workitem_id = iv_wi_id IMPORTING et_message = lt_msg ).
     IF line_exists( lt_msg[ msg_type = 'E' ] ).
       ROLLBACK WORK.
       RAISE EXCEPTION TYPE zcx_mdm_ph

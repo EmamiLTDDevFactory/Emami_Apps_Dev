@@ -321,17 +321,28 @@ router.post('/crs/requests', handle('crs-initiate', async (req) => {
     return mapCrsRequest(await sapPost(req.caller, 'CrsRequestSet', body));
 }));
 
+// the actor's note (body.note) is saved with the action in ZMDM_PH_CMT; body.comments stays the request's own SKU comment
+const crsNote = (b, action) => ({ body: { comment: b.note }, action });
 router.post('/crs/approve', handle('crs-approve', async (req) => {
     const b = req.body || {};
     if (!/^\d{1,12}$/.test(String(b.wiId || ''))) throw new SapError('wiId is required.', 400);
-    return mapCrsRequest(await sapPost(req.caller, crsFnPath('CrsApprove', {
+    const r = mapCrsRequest(await sapPost(req.caller, crsFnPath('CrsApprove', {
         WiId: String(b.wiId), SkuSize: param(b.skuSize, 20), Unit: param(b.unit, 3), Comments: param(b.comments, 255) })));
+    return withComment({ ...req, body: crsNote(b).body }, r, 'A', transOf(b));
 }));
 
 router.post('/crs/reject', handle('crs-reject', async (req) => {
     const b = req.body || {};
     if (!/^\d{1,12}$/.test(String(b.wiId || ''))) throw new SapError('wiId is required.', 400);
-    return mapCrsRequest(await sapPost(req.caller, crsFnPath('CrsReject', { WiId: String(b.wiId) })));
+    const r = mapCrsRequest(await sapPost(req.caller, crsFnPath('CrsReject', { WiId: String(b.wiId) })));
+    return withComment({ ...req, body: crsNote(b).body }, r, 'R', transOf(b));
+}));
+
+router.post('/crs/send-back', handle('crs-send-back', async (req) => {
+    const b = req.body || {};
+    if (!/^\d{1,12}$/.test(String(b.wiId || ''))) throw new SapError('wiId is required.', 400);
+    const r = mapCrsRequest(await sapPost(req.caller, crsFnPath('CrsSendBack', { WiId: String(b.wiId) })));
+    return withComment({ ...req, body: crsNote(b).body }, r, 'B', transOf(b));
 }));
 
 
