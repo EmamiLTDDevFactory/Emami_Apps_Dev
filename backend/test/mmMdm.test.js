@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 process.env.HUB_AUTH_JWT_SECRET ||= 'test-secret';
 const router = require('../mmMdm');
 const sap = require('../mmMdmSap');
-const { bomFilter, bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
+const { bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
 
 test('ABAP names <-> OData property names', () => {
     assert.equal(toProp('MTART'), 'Mtart');
@@ -211,11 +211,19 @@ test('a single-row entity is written as the current SAP row with the changed fie
     assert.equal(ops[0].body.Matkl, '404');
 });
 
-test('BOM search URL: entity set BOMSearchSet, its two keys Usage and Plant, NAV_SearchToList expanded', () => {
-    assert.equal(bomUrl({ usage: '1', plant: 'UN13' }), "BOMSearchSet(Usage='1',Plant='UN13')?$expand=NAV_SearchToList");
-    // the other criteria are not keys: they never change the address
-    assert.equal(bomUrl({ usage: '1', plant: 'UN13', material: '100000025', bomNumber: '7947', validFrom: '2026-01-01', validTo: '2026-12-31' }), "BOMSearchSet(Usage='1',Plant='UN13')?$expand=NAV_SearchToList");
-    assert.equal(bomUrl({ usage: '1', plant: "U'N" }), "BOMSearchSet(Usage='1',Plant='U''N')?$expand=NAV_SearchToList");
+test('BOM search URL: entity set BOMSearchSet, the six keys, NAV_SearchToList expanded', () => {
+    assert.equal(
+        bomUrl({ usage: '1', plant: 'UN13' }),
+        "BOMSearchSet(Usage='1',Material='',Plant='UN13',BomNo='',ValidFrom='',ValidTo='')?$expand=NAV_SearchToList",
+    );
+    assert.equal(
+        bomUrl({ usage: '1', plant: 'UN02', material: '100000016', bomNumber: '7737' }),
+        "BOMSearchSet(Usage='1',Material='100000016',Plant='UN02',BomNo='7737',ValidFrom='',ValidTo='')?$expand=NAV_SearchToList",
+    );
+    assert.equal(
+        bomUrl({ usage: '1', plant: "U'N", validFrom: '2026-01-01', validTo: '2026-12-31' }),
+        "BOMSearchSet(Usage='1',Material='',Plant='U''N',BomNo='',ValidFrom='20260101',ValidTo='20261231')?$expand=NAV_SearchToList",
+    );
 });
 
 test('BOM search needs Plant and Usage and sane values', () => {
@@ -226,17 +234,6 @@ test('BOM search needs Plant and Usage and sane values', () => {
     assert.throws(() => bomUrl({ usage: '1', plant: 'UN13', validFrom: '01.01.2026' }), /YYYY-MM-DD/);
     assert.throws(() => bomUrl({ usage: '1', plant: 'UN13', material: 'x'.repeat(19) }), /too long/);
     assert.throws(() => bomUrl({ usage: '1', plant: 'UN13', bomNumber: '123456789' }), /too long/);
-});
-
-test('BOM rows narrowed by the material and BOM number typed (zeros and case do not matter)', () => {
-    const rows = [
-        { material: '100000025', bomNumber: '7947' }, { material: '100003541', bomNumber: '7901' }, { material: 'PML-1', bomNumber: '7902' },
-    ];
-    assert.equal(bomFilter(rows, {}).length, 3);
-    assert.deepEqual(bomFilter(rows, { material: '000000000100000025' }).map((r) => r.bomNumber), ['7947']);
-    assert.deepEqual(bomFilter(rows, { bomNumber: '00007901' }).map((r) => r.material), ['100003541']);
-    assert.equal(bomFilter(rows, { material: 'pml-1', bomNumber: '7902' }).length, 1);
-    assert.equal(bomFilter(rows, { material: '100000025', bomNumber: '7901' }).length, 0);
 });
 
 test('BOM list row: fields of nav_searchtolist -> the table columns', () => {
