@@ -142,12 +142,30 @@ async function send(method, path, queryParts, email, body, admin) {
 /** d.results (list) or d (single entity / function result). */
 const unwrap = (j) => (j && j.d ? (Array.isArray(j.d.results) ? j.d.results : j.d.results === undefined && j.d.__count === undefined ? j.d : j.d) : j);
 
-/** GET <set>[(key)][/nav] with the caller's OData options. Returns { rows | row, count? }. */
+/**
+ * GET <set>[(key)][/nav] with the caller's OData options. Returns { rows | row, count? }.
+ *
+ * The Azure gateway in front of SAP only forwards single-segment paths - a path-based nav read
+ * ("BudgetSet('B-1')/BudgetToItems", a second path segment) gets Express's own "Cannot GET ..."
+ * 404 from the gateway itself, confirmed live (2026-12-10): the identical call as $expand on the
+ * single-segment entity path returns 200 with real data through the same gateway. So a nav path
+ * here is rewritten to "<entity>?$expand=<nav>" and the expanded collection is unwrapped back into
+ * the same { rows } shape a direct nav read would have returned - callers don't need to change.
+ */
 async function read(path, options, email, admin) {
     const q = [];
     for (const [k, v] of Object.entries(options || {})) {
         if (/^zcpx/i.test(k) || /^sap-/i.test(k) || /^\$format$/i.test(k)) continue;
         if (v !== undefined && v !== '') q.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+    }
+    const nav = /^(.+\([^()]*\))\/([A-Za-z0-9_]+)$/.exec(path);
+    if (nav) {
+        const [, entityPath, navProp] = nav;
+        q.push(`$expand=${encodeURIComponent(navProp)}`, '$format=json');
+        const j = await send('GET', entityPath, q, email, undefined, admin);
+        const nested = j?.d?.[navProp];
+        const rows = nested && Array.isArray(nested.results) ? nested.results : nested ? [nested] : [];
+        return { rows };
     }
     q.push('$format=json');
     const j = await send('GET', path, q, email, undefined, admin);

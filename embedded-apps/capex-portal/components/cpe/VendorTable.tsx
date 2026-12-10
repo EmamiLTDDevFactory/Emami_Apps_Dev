@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Input } from '@/components/ui';
-import { amountHint } from '@/lib/format';
+import { amountHint, sanitizeAmountInput } from '@/lib/format';
 import { searchVendors, type VendorHit as Hit } from '@/lib/vendorSearch';
 import { RankChip } from './Bits';
 import type { DraftVendor } from './logic';
@@ -119,7 +119,7 @@ export default function VendorTable({ vendors, onPatch, onSelect, onRemove }: {
                 )}
               </td>
               <td className="border-b border-sap-line px-3 py-2">
-                <Input className="w-full text-right" type="number" inputMode="decimal" min="0" aria-label="Quote" value={v.quote} onChange={(e) => onPatch(v.id, { quote: e.target.value })} />
+                <Input className="w-full text-right" type="text" inputMode="decimal" aria-label="Quote" value={v.quote} onChange={(e) => onPatch(v.id, { quote: sanitizeAmountInput(e.target.value) })} />
                 {amountHint(v.quote) && <div className="mt-0.5 text-right text-[10.5px] text-sap-muted">{amountHint(v.quote)}</div>}
               </td>
               <td className="border-b border-sap-line px-3 py-2"><Input className="w-full text-right" type="number" inputMode="numeric" min="0" aria-label="Delivery days" value={v.deliveryDays} onChange={(e) => onPatch(v.id, { deliveryDays: e.target.value })} /></td>
