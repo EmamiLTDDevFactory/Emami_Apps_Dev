@@ -1,0 +1,19 @@
+{
+  "name": "emami-assistant-adapters",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Real, read-only data adapters for the Emami Assistant (prototype: github.com/Ayxux/emami-assistant). Standalone for now, pending the full engine being ported into this repo.",
+  "dependencies": {
+    "pg": "^8.13.1",
+    "dotenv": "^16.3.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.10",
+    "@types/express": "^5.0.6",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}
