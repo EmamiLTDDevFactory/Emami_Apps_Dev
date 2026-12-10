@@ -298,18 +298,14 @@ function bomDateText(v) {
 }
 const noZeros = (v) => String(v ?? '').replace(/^0+(?=.)/, '');
 /**
- * ValidFrom / ValidTo are Edm.String of up to 10 characters (service metadata). The screen gives YYYY-MM-DD; that goes as it is, or as DD.MM.YYYY when
- * MM_BOM_DATE_FORMAT=dmy is set in the backend .env (so the format can be switched without a code change). An empty Valid from means "from the
- * beginning" and an empty Valid to "without end": 1900-01-01 and 9999-12-31.
+ * ValidFrom / ValidTo are Edm.DateTime keys, written as a datetime literal with date and time, without quotes around it:
+ * ValidFrom=datetime'1900-01-01T00:00:00',ValidTo=datetime'9999-12-31T00:00:00'. An empty Valid from means "from the beginning" and an empty
+ * Valid to "without end": 1900-01-01 and 9999-12-31.
  */
 const BOM_OPEN_FROM = '1900-01-01';
 const BOM_OPEN_TO = '9999-12-31';
-const bomDateKey = (iso) => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
-    if (!m) return '';
-    return String(process.env.MM_BOM_DATE_FORMAT || '').toLowerCase() === 'dmy' ? `${m[3]}.${m[2]}.${m[1]}` : `${m[1]}-${m[2]}-${m[3]}`;
-};
-/** The request URL of a BOM search: the six keys of BOMSearch (Usage and Plant required; Material and BOM number '' when empty; the dates as described above) and the list expanded. */
+const bomDateKey = (iso) => `datetime'${iso}T00:00:00'`;
+/** The request URL of a BOM search: the six keys of BOMSearch (Usage and Plant required; Material and BOM number '' when empty; the dates as datetime literals) and the list expanded. */
 function bomUrl(q = {}) {
     const val = (v, max) => {
         const t = String(v ?? '').trim();
@@ -321,8 +317,8 @@ function bomUrl(q = {}) {
     const iso = (v) => { const t = val(v, 10); if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new sap.SapError('Dates must be YYYY-MM-DD.', 400); return t; };
     const from = iso(q.validFrom) || BOM_OPEN_FROM, to = iso(q.validTo) || BOM_OPEN_TO;
     if (from > to) throw new sap.SapError('Valid from is after valid to.', 400);
-    const keys = [['Usage', usage], ['Material', val(q.material, 18)], ['Plant', plant], ['BomNo', val(q.bomNumber, 8)], ['ValidFrom', bomDateKey(from)], ['ValidTo', bomDateKey(to)]];
-    return `${BOM_SET}(${keys.map(([k, v]) => `${k}=${enc(v)}`).join(',')})?$expand=${BOM_NAV}`;
+    const keys = [`Usage=${enc(usage)}`, `Material=${enc(val(q.material, 18))}`, `Plant=${enc(plant)}`, `BomNo=${enc(val(q.bomNumber, 8))}`, `ValidFrom=${bomDateKey(from)}`, `ValidTo=${bomDateKey(to)}`];
+    return `${BOM_SET}(${keys.join(',')})?$expand=${BOM_NAV}`;
 }
 /** One row of NAV_SearchToList -> the row of the screen's table */
 const toBomRow = (o) => ({
