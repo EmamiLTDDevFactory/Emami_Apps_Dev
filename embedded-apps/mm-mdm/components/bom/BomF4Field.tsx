@@ -9,8 +9,9 @@ import { ValueHelpDialog, VhIcon } from '../ValueHelp';
  * button to open the list. The list is read from SAP when F4 is pressed; when SAP cannot deliver it the error is shown under the field
  * and typing still works.
  */
-export default function BomF4Field({ id, label, tech, value, onChange, load }: {
+export default function BomF4Field({ id, label, tech, value, onChange, load, required, error: fieldError }: {
   id: string; label: string; tech: string; value: string; onChange: (v: string) => void;
+  required?: boolean; error?: string;
   /** Reads the list from SAP (called on every F4) */
   load: () => Promise<Opt[]>;
 }) {
@@ -18,7 +19,6 @@ export default function BomF4Field({ id, label, tech, value, onChange, load }: {
   const [loading, setLoading] = useState(false);
   const [options, setOptions] = useState<Opt[]>([]);
   const [error, setError] = useState('');
-  const [desc, setDesc] = useState('');
 
   function openList() {
     setError('');
@@ -35,20 +35,19 @@ export default function BomF4Field({ id, label, tech, value, onChange, load }: {
   }
 
   return (
-    <div className={`field vh-field ${error ? 'field-error' : ''}`}>
-      <label htmlFor={id} className="field-label">{label}<span className="tech">{tech}</span></label>
-      <div className="vh-row">
+    <div className={`field vh-field ${error || fieldError ? 'field-error' : ''}`}>
+      <label htmlFor={id} className="field-label">{label}{required && <span className="req">*</span>}<span className="tech">{tech}</span></label>
+      <div className="vh-row vh-no-desc">
         <div className="vh-input">
           <input id={id} value={value} spellCheck={false} autoComplete="off" onKeyDown={onKey}
-            onChange={(e) => { onChange(e.target.value.toUpperCase()); setDesc(''); setError(''); }} />
+            onChange={(e) => { onChange(e.target.value.toUpperCase()); setError(''); }} />
           <button type="button" className="vh-btn" onClick={openList} aria-label={`Search ${label} (F4)`} title="Value help (F4)"><VhIcon /></button>
         </div>
-        <span className="vh-desc">{desc}</span>
       </div>
-      {error && <small className="err">{error}</small>}
+      {(error || fieldError) && <small className="err">{error || fieldError}</small>}
       {open && (
         <ValueHelpDialog title={label} options={options} current={value} loading={loading} initialCode={value}
-          onPick={(v, l) => { setOpen(false); setError(''); onChange(v); setDesc(l); }} onClose={() => setOpen(false)} />
+          onPick={(v) => { setOpen(false); setError(''); onChange(v); }} onClose={() => setOpen(false)} />
       )}
     </div>
   );
