@@ -2,10 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { BOM_COLUMNS, BomApiError, BomCriteria, BomRow, EMPTY_CRITERIA, exportBomCsv, searchBoms } from '@/lib/bomApi';
+import { BOM_COLUMNS, BomApiError, BomCriteria, BomRow, EMPTY_CRITERIA, exportBomCsv, getBomF4, searchBoms } from '@/lib/bomApi';
 import { IconBom, IconChevronDown, IconPlus, IconRefresh, IconSearch, IconUpload } from '../icons';
-import { getValueHelp, listPosted } from '@/lib/mmApi';
-import BomField from './BomField';
 import BomF4Field from './BomF4Field';
 
 type State = 'idle' | 'loading' | 'ready' | 'error';
@@ -68,11 +66,11 @@ export default function BomSearch() {
         <form id="bom-find-form" hidden={!open} onSubmit={(e) => { e.preventDefault(); void run(); }}>
           <div className="grid-form bom-grid-3">
             <BomF4Field id="b-matnr" label="Material" tech="MATNR" value={c.material} onChange={set('material')}
-              load={() => listPosted({ top: 500 }).then((r) => r.map((m) => ({ value: m.matnr.replace(/^0+/, ''), label: m.description })))} />
-            <BomField id="b-plant" label="Plant" tech="WERKS" value={c.plant} onChange={set('plant')} help="WERKS" required
-              error={tried && !c.plant.trim() ? 'Plant is required' : undefined} />
-            <BomField id="b-usage" label="Usage" tech="STLAN" value={c.usage} onChange={set('usage')} help="STLAN" required
-              error={tried && !c.usage.trim() ? 'Usage is required' : undefined} />
+              load={() => getBomF4('material', { plant: c.plant })} />
+            <BomF4Field id="b-plant" label="Plant" tech="WERKS" value={c.plant} onChange={set('plant')} required
+              error={tried && !c.plant.trim() ? 'Plant is required' : undefined} load={() => getBomF4('plant')} />
+            <BomF4Field id="b-usage" label="Usage" tech="STLAN" value={c.usage} onChange={set('usage')} required
+              error={tried && !c.usage.trim() ? 'Usage is required' : undefined} load={() => getBomF4('usage')} />
             <div className="field">
               <label htmlFor="b-from" className="field-label">Valid from<span className="tech">DATUV</span></label>
               <div className="bom-dates">
@@ -82,7 +80,7 @@ export default function BomSearch() {
               </div>
             </div>
             <BomF4Field id="b-stlnr" label="BOM No." tech="STLNR" value={c.bomNumber} onChange={set('bomNumber')}
-              load={() => getValueHelp('STLNR', Object.fromEntries(Object.entries({ material: c.material, plant: c.plant, usage: c.usage }).filter(([, v]) => v.trim()))).then((r) => r.map((o) => ({ value: o.key, label: o.text })))} />
+              load={() => getBomF4('bomno', { plant: c.plant, usage: c.usage, material: c.material })} />
             <div className="bom-go">
               <button type="submit" className="btn btn-primary" disabled={state === 'loading'}>{state === 'loading' ? 'Searching…' : 'Go'}</button>
             </div>
