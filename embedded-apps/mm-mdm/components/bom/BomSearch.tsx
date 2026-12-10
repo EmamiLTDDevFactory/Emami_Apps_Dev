@@ -3,12 +3,12 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { BOM_COLUMNS, BomApiError, BomCriteria, BomRow, EMPTY_CRITERIA, exportBomCsv, searchBoms } from '@/lib/bomApi';
-import { IconBom, IconPlus, IconRefresh, IconSearch, IconUpload } from '../icons';
+import { IconBom, IconChevronDown, IconPlus, IconRefresh, IconSearch, IconUpload } from '../icons';
 import BomField from './BomField';
 
 type State = 'idle' | 'loading' | 'ready' | 'error';
 
-/** Step 1: find existing bills of material in SAP (ZMDM_BOM). Any criteria; AND = all must match, OR = any one matches */
+/** Find existing bills of material in SAP (ZMDM_BOM): Plant and Usage are required, the other criteria narrow the list down (all must match) */
 export default function BomSearch() {
   const router = useRouter();
   const [c, setC] = useState<BomCriteria>(EMPTY_CRITERIA);
@@ -18,6 +18,8 @@ export default function BomSearch() {
   const [formError, setFormError] = useState('');
   const [tried, setTried] = useState(false);
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  // the Find card can be folded away to give the table the room; the criteria stay as chips and can be edited again
+  const [open, setOpen] = useState(true);
   const set = (k: keyof BomCriteria) => (v: string) => { setC((x) => ({ ...x, [k]: v })); setFormError(''); };
 
   async function run() {
@@ -36,16 +38,32 @@ export default function BomSearch() {
     }
   }
 
+  const summary = [
+    c.material.trim() && `Material ${c.material.trim()}`, c.plant.trim() && `Plant ${c.plant.trim()}`, c.usage.trim() && `Usage ${c.usage.trim()}`,
+    (c.validFrom || c.validTo) && `Valid ${c.validFrom || '…'} – ${c.validTo || '…'}`, c.bomNumber.trim() && `BOM No. ${c.bomNumber.trim()}`,
+  ].filter(Boolean) as string[];
+
   return (
     <>
-      <section className="card nr-card">
+      <section className={`card nr-card ${open ? '' : 'bom-find-collapsed'}`}>
         <div className="section-head">
           <span className="section-num" aria-hidden><IconSearch size={15} /></span>
           <div className="section-head-text">
-            <h3>Find bills of material</h3>
+            <h3>
+              <button type="button" className="bom-find-toggle" aria-expanded={open} aria-controls="bom-find-form" onClick={() => setOpen((o) => !o)}>
+                Find bills of material
+                <span className={`bom-chevron ${open ? '' : 'is-closed'}`} aria-hidden><IconChevronDown size={16} /></span>
+                <span className="sr-only">{open ? ' – collapse' : ' – expand to change the criteria'}</span>
+              </button>
+            </h3>
+            {!open && (
+              <p className="bom-summary">
+                {summary.length ? summary.map((t) => <span key={t} className="pill">{t}</span>) : <span className="muted">No criteria entered</span>}
+              </p>
+            )}
           </div>
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); void run(); }}>
+        <form id="bom-find-form" hidden={!open} onSubmit={(e) => { e.preventDefault(); void run(); }}>
           <div className="grid-form bom-grid-3">
             <BomField id="b-matnr" label="Material" tech="MATNR" value={c.material} onChange={set('material')} />
             <BomField id="b-plant" label="Plant" tech="WERKS" value={c.plant} onChange={set('plant')} help="WERKS" required

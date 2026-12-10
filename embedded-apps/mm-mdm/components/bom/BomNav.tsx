@@ -2,25 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BOM_TABS } from '@/lib/bomTabs';
+import { IconArrowLeft } from '../icons';
 
-/** Tabs of Bill of Materials: the same coloured chips as Material Master (components/material/MaterialNav.tsx) */
+/** Top of every Bill of Materials page except the landing page (big tiles): a Back button to the landing page */
 export default function BomNav() {
   const path = (usePathname() || '').replace(/\/$/, '');
-  // the landing page (/master/bom) shows big tiles instead of the tabs
   if (path.endsWith('/master/bom')) return null;
   return (
     <div className="page-top">
-      <nav className="tabs page-tabs" aria-label="Bill of materials">
-        {BOM_TABS.map((t) => {
-          const active = path.includes(t.href);
-          return (
-            <Link key={t.href} href={t.href} className={`tab tab-c-${t.color} ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
-              {t.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <Link href="/master/bom" className="bom-back"><IconArrowLeft size={14} /> Back</Link>
     </div>
   );
 }

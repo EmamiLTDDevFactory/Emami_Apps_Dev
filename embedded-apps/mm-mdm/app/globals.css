@@ -2426,3 +2426,17 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .bom-tile-blue { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
 .bom-tile-orange { color: var(--orange); background: var(--orange-soft); border-color: #fed7aa; }
 .bom-tile-violet { color: var(--violet); background: var(--violet-soft); border-color: #ddd0fb; }
+.bom-back {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); transition: background 0.15s, color 0.15s, transform 0.15s;
+}
+.bom-back:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+.bom-back:hover svg { transform: translateX(-2px); }
+.bom-back svg { transition: transform 0.15s; }
+.bom-find-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.bom-find-toggle:hover { color: var(--accent); }
+.bom-find-toggle:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 6px; }
+.bom-chevron { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--subtle); border: 1px solid var(--line); color: var(--muted); transition: transform 0.2s; }
+.bom-chevron.is-closed { transform: rotate(-90deg); }
+.bom-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bom-find-collapsed .section-head { margin-bottom: 0; }
