@@ -132,6 +132,21 @@ export function amountHint(v: string | number | null | undefined): string {
   return `${fmtInrFull(n)} (${money(n)})`;
 }
 
+/**
+ * Clean free-typed text for a plain-text amount box: digits and at most one decimal point, no
+ * stray leading zero before a later digit. Works around a native type="number" quirk where typing
+ * over a default "0" leaves "0444" on screen forever - React's controlled-value sync for that
+ * input type only re-corrects the DOM when the new value is numerically different, and "0444" and
+ * "444" are the same number, so the stray zero never gets cleared. A plain text input with this
+ * sanitizer avoids the quirk and still only ever shows digits.
+ */
+export function sanitizeAmountInput(raw: string): string {
+  let s = raw.replace(/[^\d.]/g, '');
+  const dot = s.indexOf('.');
+  if (dot !== -1) s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '');
+  return s.replace(/^0+(?=\d)/, '');
+}
+
 /** formatter.rupees: "₹ 12,34,567" (no decimals). */
 export function rupees(v: string | number | null | undefined): string {
   if (isBlank(v)) return '-';

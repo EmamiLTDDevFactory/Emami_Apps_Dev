@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Button, Card, Chip, DataTable, ErrorBox, Field, Input, Modal, Select, useAction, type Column } from '@/components/ui';
 import { rangeLabel, saveDoa, validateDoa, type AdminDoa, type AdminStep, type AdminUser } from '@/lib/admin';
-import { amountHint } from '@/lib/format';
+import { amountHint, sanitizeAmountInput } from '@/lib/format';
 import CapexTypePicker from './CapexTypePicker';
 import { DOC_TYPES, docTypeLabel, formatTotalSla } from './doaLogic';
 
@@ -64,8 +64,8 @@ export default function DoaMatrixCard({ rules, users, roles, capexTypes, loading
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Capex type" hint="* = every type"><Input list="capex-types" value={edit.capextype} onChange={(e) => patch({ capextype: e.target.value })} /><datalist id="capex-types">{['*', ...capexTypes.map((t) => t.key)].map((k) => <option key={k} value={k} />)}</datalist></Field>
               <Field label="Document type"><Select value={edit.doctype} onChange={(e) => patch({ doctype: e.target.value })}><option value="">Not set (the rule will not apply)</option>{DOC_TYPES.map((d) => <option key={d.key} value={d.key}>{d.text}</option>)}</Select></Field>
-              <Field label="Amount from (INR)" hint={amountHint(edit.amountFrom) || <>&nbsp;</>}><Input type="number" min={0} value={edit.amountFrom} onChange={(e) => patch({ amountFrom: Number(e.target.value) || 0 })} /></Field>
-              <Field label="Amount up to (INR)" hint={amountHint(edit.amountTo) || 'Upper limit of the band'}><Input type="number" min={0} value={edit.amountTo} onChange={(e) => patch({ amountTo: Number(e.target.value) || 0 })} /></Field>
+              <Field label="Amount from (INR)" hint={amountHint(edit.amountFrom) || <>&nbsp;</>}><Input type="text" inputMode="decimal" value={edit.amountFrom} onChange={(e) => patch({ amountFrom: Number(sanitizeAmountInput(e.target.value)) || 0 })} /></Field>
+              <Field label="Amount up to (INR)" hint={amountHint(edit.amountTo) || 'Upper limit of the band'}><Input type="text" inputMode="decimal" value={edit.amountTo} onChange={(e) => patch({ amountTo: Number(sanitizeAmountInput(e.target.value)) || 0 })} /></Field>
               <Field label="Valid from"><Input type="date" value={edit.validFrom} onChange={(e) => patch({ validFrom: e.target.value })} /></Field>
               <Field label="Valid to" hint="Leave empty for no end date"><Input type="date" value={edit.validTo} onChange={(e) => patch({ validTo: e.target.value })} /></Field>
               <Field label="Range label" hint="Shown on screens; blank = generated"><Input maxLength={20} value={edit.rangeText} onChange={(e) => patch({ rangeText: e.target.value })} /></Field>

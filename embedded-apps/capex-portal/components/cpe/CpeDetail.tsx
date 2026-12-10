@@ -8,7 +8,7 @@ import { useSession } from '@/lib/session';
 import { DOC_CATEGORIES, DOC_EXTENSIONS, DOC_MAX_MB, listDocuments, uploadDocument, validateFile, type CapexDocument } from '@/lib/documents';
 import type { CPE, PurchaseOrder } from '@/lib/entities';
 import DocActions from '@/components/documents/DocActions';
-import { amountHint, fmtDate, fmtDays, inLakhs, num, orDash, statusLabel, statusTone } from '@/lib/format';
+import { amountHint, fmtDate, fmtDays, inLakhs, num, orDash, sanitizeAmountInput, statusLabel, statusTone } from '@/lib/format';
 import { isUnitTechnicalRole } from '@/lib/rules';
 import Timeline, { useApprovalChain } from '@/components/approvals/Timeline';
 import { categoryLabel, uploadCategories } from './uploads';
@@ -298,7 +298,7 @@ export default function CpeDetail() {
       <Modal open={!!revise} title="Revise Amount" onClose={() => setRevise(null)} footer={<><Button onClick={() => setRevise(null)}>Cancel</Button><Button variant="primary" disabled={busy} onClick={confirmRevise}>Revise</Button></>}>
         {revise && (
           <div className="space-y-3">
-            <Field label="New amount (₹) *" hint={amountHint(revise.amount) || <>&nbsp;</>}><Input type="number" min="0" value={revise.amount} onChange={(e) => setRevise({ ...revise, amount: e.target.value })} /></Field>
+            <Field label="New amount (₹) *" hint={amountHint(revise.amount) || <>&nbsp;</>}><Input type="text" inputMode="decimal" value={revise.amount} onChange={(e) => setRevise({ ...revise, amount: sanitizeAmountInput(e.target.value) })} /></Field>
             <Field label="Reason *"><TextArea rows={3} value={revise.reason} onChange={(e) => setRevise({ ...revise, reason: e.target.value })} /></Field>
             <Field label="Supporting document *" hint="Uploaded first (category Amount Revision), then the amount is revised. Only an approved CPE with no purchase order yet can be revised."><input type="file" aria-label="Supporting document" className="text-[11px]" onChange={(e) => setRevise({ ...revise, file: e.target.files?.[0] ?? null })} /></Field>
           </div>
