@@ -274,8 +274,12 @@ export default function InternalOrderPage() {
       </Banner>
 
       <Card className="my-3">
-        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-4">
-          <Field label="Expense Head (Set Name)" hint="Blank = all">
+        {/* Every field below shares the same label+input top line regardless of whether it also
+            has a hint line under it (the 3 filters do, Load doesn't) - items-start keeps both
+            aligned on that shared top line instead of Load drifting to the bottom of the
+            tallest cell. Same pattern as the DOA Chain / Mobile Expense Cap screens' Load row. */}
+        <div className="flex flex-col items-start gap-3 sm:flex-row">
+          <Field label="Expense Head (Set Name)" hint="Blank = all" className="w-full sm:flex-1">
             <Input
               value={setnameFilter}
               onChange={(e) => setSetnameFilter(e.target.value.toUpperCase())}
@@ -283,7 +287,7 @@ export default function InternalOrderPage() {
               onKeyDown={(e) => { if (e.key === 'Enter') handleLoad(); }}
             />
           </Field>
-          <Field label="Cost Centre" hint="Blank = all">
+          <Field label="Cost Centre" hint="Blank = all" className="w-full sm:flex-1">
             <Input
               value={kostlFilter}
               onChange={(e) => setKostlFilter(e.target.value.toUpperCase())}
@@ -291,7 +295,7 @@ export default function InternalOrderPage() {
               onKeyDown={(e) => { if (e.key === 'Enter') handleLoad(); }}
             />
           </Field>
-          <Field label="Internal Order" hint="Blank = all">
+          <Field label="Internal Order" hint="Blank = all" className="w-full sm:flex-1">
             <Input
               value={aufnrFilter}
               onChange={(e) => setAufnrFilter(e.target.value)}
@@ -299,7 +303,7 @@ export default function InternalOrderPage() {
               onKeyDown={(e) => { if (e.key === 'Enter') handleLoad(); }}
             />
           </Field>
-          <Field label=" " hint={<>&nbsp;</>}>
+          <Field label=" " className="w-full shrink-0 sm:w-40">
             <Button variant="primary" icon={RefreshCw} loading={loading} onClick={handleLoad} className="w-full">
               Load
             </Button>
