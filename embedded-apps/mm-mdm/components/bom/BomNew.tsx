@@ -5,7 +5,6 @@ import { useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { IconArrowRight, IconBom, IconX } from '../icons';
 import BomField from './BomField';
-import BomSteps from './BomSteps';
 
 interface Key { material: string; plant: string; usage: string; extMatlGroup: string }
 const REQUIRED: { key: keyof Key; label: string }[] = [
@@ -33,7 +32,6 @@ export default function BomNew() {
 
   return (
     <>
-      <BomSteps current={2} />
       <section className="card nr-card">
         <div className="section-head">
           <span className="section-num" aria-hidden>2</span>
