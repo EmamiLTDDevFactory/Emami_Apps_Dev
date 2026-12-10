@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 process.env.HUB_AUTH_JWT_SECRET ||= 'test-secret';
 const router = require('../mmMdm');
 const sap = require('../mmMdmSap');
-const { bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
+const { bomF4Url, toBomF4, bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
 
 test('ABAP names <-> OData property names', () => {
     assert.equal(toProp('MTART'), 'Mtart');
@@ -269,5 +269,35 @@ test('BOM search query: only the six search values, text only', () => {
     assert.deepEqual(
         bomQuery({ usage: '1', plant: 'UN13', extra: 'x', material: ['a', 'b'] }),
         { usage: '1', plant: 'UN13', material: '', bomNumber: '', validFrom: '', validTo: '' },
+    );
+});
+
+test('BOM F4 lists: the set of each, narrowed by plant / usage / material (material padded to 18 digits)', () => {
+    assert.equal(bomF4Url('plant', {}), 'PlantF4Set');
+    assert.equal(bomF4Url('usage', { plant: 'UN13' }), 'UsageF4Set');
+    assert.equal(bomF4Url('material', {}), 'MaterialF4Set');
+    assert.equal(bomF4Url('material', { plant: 'UN13' }), "MaterialF4Set?$filter=Werks%20eq%20'UN13'");
+    assert.equal(bomF4Url('bomno', {}), 'BomNoF4Set');
+    assert.equal(bomF4Url('bomno', { plant: 'un13', usage: '1' }), "BomNoF4Set?$filter=Werks%20eq%20'UN13'%20and%20Stlan%20eq%20'1'");
+    assert.equal(
+        bomF4Url('bomno', { plant: 'UN13', usage: '1', material: '100000025' }),
+        "BomNoF4Set?$filter=Werks%20eq%20'UN13'%20and%20Stlan%20eq%20'1'%20and%20Matnr%20eq%20'000000000100000025'",
+    );
+    assert.equal(bomF4Url('bomno', { material: 'PML-1' }), "BomNoF4Set?$filter=Matnr%20eq%20'PML-1'");
+    assert.throws(() => bomF4Url('other', {}), /Unknown list/);
+    assert.throws(() => bomF4Url('bomno', { plant: 'UN013' }), /too long/);
+    assert.throws(() => bomF4Url('bomno', { usage: '12' }), /too long/);
+});
+
+test('BOM F4 rows: code and text of each list, a value listed once', () => {
+    assert.deepEqual(toBomF4('plant', [{ Werks: '3P00', Name1: 'Emami-R&D' }, { Werks: '3P00', Name1: 'Emami-R&D' }]), [{ key: '3P00', text: 'Emami-R&D' }]);
+    assert.deepEqual(toBomF4('usage', [{ Stlan: '1', Antxt: 'Production' }]), [{ key: '1', text: 'Production' }]);
+    assert.deepEqual(
+        toBomF4('material', [{ Matnr: '000000000100000016', Werks: 'UN02', Maktx: 'RM-CARBOPOL 941' }, { Matnr: '100000016', Werks: 'UN13', Maktx: 'RM-CARBOPOL 941' }, { Matnr: '', Maktx: 'blank' }]),
+        [{ key: '100000016', text: 'RM-CARBOPOL 941' }],
+    );
+    assert.deepEqual(
+        toBomF4('bomno', [{ Matnr: '000000000100000025', Werks: 'UN13', Stlan: '1', Stlnr: '00007947' }]),
+        [{ key: '7947', text: 'Material 100000025 / Plant UN13 / Usage 1' }],
     );
 });
