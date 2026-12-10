@@ -353,7 +353,8 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
         rv_code = |{ CONV i( lv_max + 1 ) WIDTH = 9 ALIGN = RIGHT PAD = `0` }|.
       WHEN 2.
         DATA(lv_prod) = lv_prod_in.
-        SELECT prd_grp, vtext FROM zcrs_prd_grp WHERE crsprd = @lv_prod INTO TABLE @DATA(lt_g).
+        " the group code is the next number after the latest one in the whole table ZCRS_PRD_GRP (not per CRS product)
+        SELECT prd_grp, vtext FROM zcrs_prd_grp INTO TABLE @DATA(lt_g).
         LOOP AT lt_g ASSIGNING FIELD-SYMBOL(<g>).
           IF <g>-prd_grp CO '0123456789 '.
             lv_n = <g>-prd_grp.
@@ -746,6 +747,31 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
                           zskusize = cs_request-sku_size meins = cs_request-unit ) TO lt_sku.
         ENDIF.
 
+        " Where is this approval in the flow? Codes and master rows are created only by the LAST level (the approver);
+        " a reviewer approval only passes the request on.
+        DATA lt_sc TYPE STANDARD TABLE OF swr_cont WITH EMPTY KEY.
+        DATA lt_flow TYPE string_table.
+        DATA(lv_final) = abap_true.
+        CALL FUNCTION 'SAP_WAPI_READ_CONTAINER'
+          EXPORTING workitem_id = lv_top
+          TABLES    simple_container = lt_sc
+          EXCEPTIONS OTHERS = 1.
+        IF sy-subrc = 0.
+          DATA(lv_cur) = VALUE string( ).
+          LOOP AT lt_sc ASSIGNING FIELD-SYMBOL(<sc>).
+            IF <sc>-element = 'LEVEL'.
+              lv_cur = condense( CONV string( <sc>-value ) ).
+            ELSEIF <sc>-element = 'LEVEL_FLOW'.
+              APPEND condense( CONV string( <sc>-value ) ) TO lt_flow.
+            ENDIF.
+          ENDLOOP.
+          DATA(lv_n) = lines( lt_flow ).
+          DATA(lv_at) = line_index( lt_flow[ table_line = lv_cur ] ).
+          IF lv_cur IS NOT INITIAL AND lv_n > 0 AND lv_at > 0 AND lv_at < lv_n.
+            lv_final = abap_false.
+          ENDIF.
+        ENDIF.
+
         " 2. complete the work item (acting user = SY-UNAME)
         DATA(lv_trans_c) = |{ ls_cr-transaction_id ALPHA = OUT }|.
         /inowits/cl_wf=>complete(
@@ -761,6 +787,25 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
         ENDIF.
 
         " 3. write: request row, then the master rows (existing rows are never overwritten)
+        IF lv_final = abap_false.
+          " reviewer level: keep the edits, no codes, no master rows, request not approved yet
+          ls_cr-crsprd_desc = cs_request-crs_prod_desc.
+          ls_cr-prd_grp_desc = cs_request-prd_grp_desc.
+          ls_cr-sku_grp_desc = cs_request-sku_grp_desc.
+          ls_cr-zskusize = cs_request-sku_size.  ls_cr-meins = cs_request-unit.
+          ls_cr-comments = cs_request-comments.
+          MODIFY zmdm_cr_create FROM ls_cr.
+          COMMIT WORK AND WAIT.
+          unlock_codegen( ).
+          cs_request-transaction_id = ls_cr-transaction_id.
+          cs_request-wi_id = ls_cr-wi_id.
+          cs_request-initiator = ls_cr-ernam.
+          cs_request-created_on = ls_cr-erdat.
+          cs_request-created_at = ls_cr-ertim.
+          cs_request-step = 'A'.
+          cs_request-message = |Request approved at reviewer level and sent to the approver. Reference Transaction ID is { lv_trans_c }|.
+          RETURN.
+        ENDIF.
         ls_cr-crsprd = lv_prod.  ls_cr-prd_grp = lv_group.  ls_cr-sku_grp = lv_sku.
         ls_cr-crsprd_desc = cs_request-crs_prod_desc.
         ls_cr-prd_grp_desc = cs_request-prd_grp_desc.
