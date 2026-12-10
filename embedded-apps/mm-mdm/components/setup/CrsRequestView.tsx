@@ -2,11 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { useMdm } from '@/lib/store';
 import { CrsRequest, CrsTask, crsApprove, crsReject, fetchCrsRequest, fetchCrsTasks } from '@/lib/phApi';
 import { IconFile } from '../icons';
 import AttachmentPreview from './AttachmentPreview';
 import { ErrorState, LoadingState } from '../ui';
+import SuccessModal from './SuccessModal';
 
 const odataDay = (v: string | null | undefined): string => {
   const s = String(v ?? '');
@@ -18,7 +18,7 @@ const STEP: Record<string, string> = { A: 'Waiting for approval', C: 'Created' }
 
 /** A CRS product grouping request: what the initiator filled (with the attached document's name and type), and Approve / Reject for the approver. */
 export default function CrsRequestView({ transId }: { transId: string }) {
-  const { notify } = useMdm();
+  const [success, setSuccess] = useState<{ title: string; message?: string } | null>(null);
   const [req, setReq] = useState<CrsRequest | null>(null);
   const [task, setTask] = useState<CrsTask | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -46,7 +46,7 @@ export default function CrsRequestView({ transId }: { transId: string }) {
       const res = what === 'approve'
         ? await crsApprove(task.wiId, { skuSize: req.skuSize && Number(req.skuSize) > 0 ? req.skuSize : '', unit: req.unit ?? '', comments: req.comments ?? '' })
         : await crsReject(task.wiId);
-      notify('success', res.message || (what === 'approve' ? 'Approved' : 'Rejected'));
+      setSuccess({ title: what === 'approve' ? 'Approved' : 'Rejected', message: res.message });
       load();
     } catch (e) {
       setActErr(e instanceof Error ? e.message : 'The action failed.');
@@ -62,6 +62,7 @@ export default function CrsRequestView({ transId }: { transId: string }) {
   const shown = rows.filter(([, c, d]) => c || d); // only the levels this request has
   return (
     <>
+      {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
       <section className="card crs-view-screen">
         <div className="card-bar">
           <div className="block-head"><h2>CRS group request {req.transactionId.replace(/^0+/, '')}</h2></div>
