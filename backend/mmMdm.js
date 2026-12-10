@@ -297,8 +297,9 @@ function bomDateText(v) {
     return t;
 }
 const noZeros = (v) => String(v ?? '').replace(/^0+(?=.)/, '');
-/** The screen gives dates as YYYY-MM-DD; the service takes the key as 8 characters (YYYYMMDD), empty as '' */
-const bomDateKey = (iso) => (iso ? String(iso).replace(/-/g, '') : '');
+/** The screen gives dates as YYYY-MM-DD; ValidFrom / ValidTo are Edm.String of up to 10 characters (metadata), so the date goes as it is, empty as ''.
+ *  If SAP turns out to want DD.MM.YYYY (also 10 characters), change it here. */
+const bomDateKey = (iso) => (iso ? String(iso) : '');
 /** The request URL of a BOM search: the six keys of BOMSearch (Usage and Plant required, the others '' when empty) and the list expanded. */
 function bomUrl(q = {}) {
     const val = (v, max) => {

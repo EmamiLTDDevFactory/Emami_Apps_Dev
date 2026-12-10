@@ -222,7 +222,7 @@ test('BOM search URL: entity set BOMSearchSet, the six keys, NAV_SearchToList ex
     );
     assert.equal(
         bomUrl({ usage: '1', plant: "U'N", validFrom: '2026-01-01', validTo: '2026-12-31' }),
-        "BOMSearchSet(Usage='1',Material='',Plant='U''N',BomNo='',ValidFrom='20260101',ValidTo='20261231')?$expand=NAV_SearchToList",
+        "BOMSearchSet(Usage='1',Material='',Plant='U''N',BomNo='',ValidFrom='2026-01-01',ValidTo='2026-12-31')?$expand=NAV_SearchToList",
     );
 });
 
