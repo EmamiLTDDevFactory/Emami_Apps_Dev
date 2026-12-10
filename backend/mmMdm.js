@@ -7,7 +7,7 @@
      GET  /requests?scope&status&materialType&text        list      POST /requests   start a request
      GET  /requests/:id   PUT /requests/:id (save draft)  DELETE /requests/:id (delete draft)
      POST /requests/:id/{validate|submit|approve|sendback|reject|forward}
-     GET  /bom/search?usage&plant&material&bomNumber&validFrom&validTo   Bill of materials: BOMSearchSet(Usage,Plant)?$expand=NAV_SearchToList -> rows
+     GET  /bom/search?usage&plant&material&bomNumber&validFrom&validTo   Bill of materials: BOMSearchSet(six keys)?$expand=NAV_SearchToList -> rows
      GET  /fieldcontrol?type&level     GET /valuehelp/:name?...     POST /duplicates   POST /description   GET /hsn?text
 
    Every call needs a hub session (Bearer token, same check as the rest of /api/me) and a Material master grant in Manage
@@ -263,8 +263,9 @@ async function appIdOf(c, id) {
     return String(o.AppId ?? '');
 }
 
-// ---- Bill of materials search (ZMDM_BOM), service ZMDM_BOM_APP_SRV: BOMSearchSet(Usage=..,Plant=..)?$expand=NAV_SearchToList -> the rows of NAV_SearchToList.
-// Only Usage and Plant are keys of BOMSearch (per the service metadata); Material and BOM number narrow the rows afterwards (see bomFilter).
+// ---- Bill of materials search (ZMDM_BOM), service ZMDM_BOM_APP_SRV:
+//      BOMSearchSet(Usage='1',Material='',Plant='UN13',BomNo='',ValidFrom='',ValidTo='')?$expand=NAV_SearchToList -> the rows of NAV_SearchToList.
+// All six search values are keys of BOMSearch; an empty one is sent as ''.
 const BOM_SET = 'BOMSearchSet';
 const BOM_NAV = 'NAV_SearchToList';
 /**
@@ -296,11 +297,9 @@ function bomDateText(v) {
     return t;
 }
 const noZeros = (v) => String(v ?? '').replace(/^0+(?=.)/, '');
-/**
- * The request URL of a BOM search: the two keys of BOMSearch, Usage and Plant (both required), and the list expanded. The other criteria are
- * only checked here (length, characters, dates); Material and BOM number narrow the rows in bomFilter. Valid from / to are not part of the
- * service (not keys, not in the list rows), so they are not applied.
- */
+/** The screen gives dates as YYYY-MM-DD; the service takes the key as 8 characters (YYYYMMDD), empty as '' */
+const bomDateKey = (iso) => (iso ? String(iso).replace(/-/g, '') : '');
+/** The request URL of a BOM search: the six keys of BOMSearch (Usage and Plant required, the others '' when empty) and the list expanded. */
 function bomUrl(q = {}) {
     const val = (v, max) => {
         const t = String(v ?? '').trim();
@@ -309,17 +308,11 @@ function bomUrl(q = {}) {
     };
     const usage = val(q.usage, 1), plant = val(q.plant, 4);
     if (!usage || !plant) throw new sap.SapError('Plant and Usage are required.', 400);
-    val(q.material, 18); val(q.bomNumber, 8);
     const iso = (v) => { const t = val(v, 10); if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new sap.SapError('Dates must be YYYY-MM-DD.', 400); return t; };
     const from = iso(q.validFrom), to = iso(q.validTo);
     if (from && to && from > to) throw new sap.SapError('Valid from is after valid to.', 400);
-    return `${BOM_SET}(Usage=${enc(usage)},Plant=${enc(plant)})?$expand=${BOM_NAV}`;
-}
-/** Rows for the Material and BOM number the user typed (leading zeros and case do not matter) */
-function bomFilter(rows, q = {}) {
-    const norm = (v) => noZeros(String(v ?? '').trim().toUpperCase());
-    const m = norm(q.material), b = norm(q.bomNumber);
-    return rows.filter((r) => (!m || norm(r.material) === m) && (!b || norm(r.bomNumber) === b));
+    const keys = [['Usage', usage], ['Material', val(q.material, 18)], ['Plant', plant], ['BomNo', val(q.bomNumber, 8)], ['ValidFrom', bomDateKey(from)], ['ValidTo', bomDateKey(to)]];
+    return `${BOM_SET}(${keys.map(([k, v]) => `${k}=${enc(v)}`).join(',')})?$expand=${BOM_NAV}`;
 }
 /** One row of NAV_SearchToList -> the row of the screen's table */
 const toBomRow = (o) => ({
@@ -354,11 +347,11 @@ const service = {
             materialGroup: String(o.Matkl ?? ''), unit: String(o.Meins ?? ''), busy: o.Busy === 'X',
         }));
     },
-    /** Bills of material of a usage and plant (BOMSearchSet with the two keys, rows from NAV_SearchToList), narrowed by material and BOM number */
+    /** Bills of material matching the criteria (BOMSearchSet with the six keys, rows from NAV_SearchToList) */
     async searchBoms(c, q = {}) {
         const base = bomServiceBase(process.env.MM_BOM_SAP_ODATA_BASE, process.env.MM_SAP_ODATA_BASE);
         if (!base) throw new sap.SapError('The SAP connection for Bill of materials is not configured on the server (MM_BOM_SAP_ODATA_BASE).', 503);
-        return bomFilter(bomNavRows(await sap.getFrom(c, base, bomUrl(q))).map(toBomRow), q);
+        return bomNavRows(await sap.getFrom(c, base, bomUrl(q))).map(toBomRow);
     },
     /** Plants with storage locations and sales areas the material exists in */
     async scope(c, matnr) {
@@ -603,4 +596,4 @@ router.post('/description', handle('description', (req) => service.buildDescript
 router.get('/hsn', handle('hsn', (req) => service.relatedHsn(req.caller, String(req.query.text || ''))));
 
 module.exports = router;
-module.exports._test = { bomFilter, bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
+module.exports._test = { bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
