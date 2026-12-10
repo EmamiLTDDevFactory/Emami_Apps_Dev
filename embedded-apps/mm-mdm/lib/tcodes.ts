@@ -10,7 +10,7 @@ export interface Domain {
 /** The master data objects governed by the portal. Material and Bill of Materials are live for now. */
 export const DOMAINS: Domain[] = [
   { id: 'material', tcode: 'ZMDM_M', label: 'Material Master', short: 'MM', description: 'Create (MC), change (MX) and extension (ME) of material master with SAP approval workflow', enabled: true },
-  { id: 'bom', tcode: 'ZMDM_BOM', label: 'Bill of Materials', short: 'BOM', description: 'Search, create, change and extend bills of material', enabled: true },
+  { id: 'bom', tcode: 'ZMDM_BOM', label: 'BOM Master', short: 'BOM', description: 'Search, create, change and extend bills of material', enabled: true },
   { id: 'customer', tcode: 'ZMDM_C', label: 'Customer Master', short: 'CU', description: 'Sold-to, ship-to and payer accounts', enabled: false },
   { id: 'vendor', tcode: 'ZMDM_V', label: 'Vendor Master', short: 'VE', description: 'Supplier general, company code and purchasing data', enabled: false },
   { id: 'glaccount', tcode: 'ZMDM_G', label: 'GL Account Master', short: 'GL', description: 'Chart of accounts and company code segments', enabled: false },
