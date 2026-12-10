@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { CrsRequest, CrsTask, PhComment, crsApprove, crsReject, crsSendBack, fetchCrsRequest, fetchCrsTasks, fetchPhComments } from '@/lib/phApi';
+import { CrsRequest, CrsTask, PhComment, crsApprove, crsReject, crsResubmit, crsSendBack, fetchCrsRequest, fetchCrsTasks, fetchPhComments } from '@/lib/phApi';
 import { IconFile } from '../icons';
 import AttachmentPreview from './AttachmentPreview';
 import { ErrorState, LoadingState } from '../ui';
 import SuccessModal from './SuccessModal';
+import ErrorModal from './ErrorModal';
 
 const odataDay = (v: string | null | undefined): string => {
   const s = String(v ?? '');
@@ -43,15 +44,15 @@ export default function CrsRequestView({ transId }: { transId: string }) {
   const loadComments = useCallback(() => { fetchPhComments(transId).then(setComments).catch(() => setComments([])); }, [transId]);
   useEffect(loadComments, [loadComments]);
 
-  async function run(what: 'approve' | 'reject' | 'back') {
+  async function run(what: 'approve' | 'reject' | 'back' | 'resubmit') {
     if (!task || !req) return;
     setActing(true); setActErr('');
     try {
       const n = { note: note.trim(), transactionId: req.transactionId };
-      const res = what === 'approve'
+      const res = what === 'resubmit' ? await crsResubmit(task.wiId, n) : what === 'approve'
         ? await crsApprove(task.wiId, { skuSize: req.skuSize && Number(req.skuSize) > 0 ? req.skuSize : '', unit: req.unit ?? '', comments: req.comments ?? '', ...n })
         : what === 'reject' ? await crsReject(task.wiId, n) : await crsSendBack(task.wiId, n);
-      setSuccess({ title: what === 'approve' ? 'Approved' : what === 'reject' ? 'Rejected' : 'Sent back', message: res.message });
+      setSuccess({ title: what === 'approve' ? 'Approved' : what === 'reject' ? 'Rejected' : what === 'resubmit' ? 'Resubmitted' : 'Sent back', message: res.message });
       if (res.commentError) setActErr(res.commentError);
       setNote('');
       load();
@@ -70,6 +71,7 @@ export default function CrsRequestView({ transId }: { transId: string }) {
   const shown = rows.filter(([, c, d]) => c || d); // only the levels this request has
   return (
     <>
+      {actErr && <ErrorModal message={actErr} onClose={() => setActErr('')} />}
       {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
       <section className="card crs-view-screen">
         <div className="card-bar">
@@ -127,9 +129,16 @@ export default function CrsRequestView({ transId }: { transId: string }) {
             <textarea rows={2} maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason or remark, saved with your action" style={{ width: '100%' }} />
           </label>
         )}
-        {actErr && <p className="err small" role="alert" style={{ whiteSpace: 'pre-line' }}>{actErr}</p>}
         {!task ? (
           <p className="muted">This request is not waiting for your action.</p>
+        ) : task.mode === 'S' ? (
+          <>
+            <p className="muted" style={{ marginBottom: 8 }}>This request was sent back to you. Send it to the reviewers again, or withdraw it.</p>
+            <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8 }}>
+              <button type="button" className="btn btn-primary" disabled={acting} onClick={() => run('resubmit')}>Resubmit</button>
+              <button type="button" className="btn btn-ghost btn-danger-ghost" disabled={acting} onClick={() => run('reject')}>Reject (withdraw)</button>
+            </span>
+          </>
         ) : (
           <span className="su-actions" style={{ justifyContent: 'flex-start', gap: 8 }}>
             <button type="button" className="btn btn-primary" disabled={acting} onClick={() => run('approve')}>Approve</button>

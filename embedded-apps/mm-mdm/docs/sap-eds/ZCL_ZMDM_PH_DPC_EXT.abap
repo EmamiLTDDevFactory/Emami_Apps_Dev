@@ -543,6 +543,9 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
           WHEN 'CrsApprove'.
             zcl_mdm_crs_core=>approve( EXPORTING iv_wi_id = CONV #( |{ param( it_params = it_params iv_name = 'WiId' ) ALPHA = IN }| )
                                        CHANGING cs_request = ls_req ).
+          WHEN 'CrsResubmit'.
+            zcl_mdm_crs_core=>resubmit( CONV #( |{ param( it_params = it_params iv_name = 'WiId' ) ALPHA = IN }| ) ).
+            ls_req-message = 'Request sent to the reviewers again'.
           WHEN 'CrsSendBack'.
             zcl_mdm_crs_core=>send_back( CONV #( |{ param( it_params = it_params iv_name = 'WiId' ) ALPHA = IN }| ) ).
             ls_req-message = 'Request sent back'.

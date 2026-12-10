@@ -169,6 +169,7 @@ export type CrsActed = CrsRequest & { commentError?: string };
 export const crsApprove = (wiId: string, extra: { skuSize?: string; unit?: string; comments?: string; note?: string; transactionId?: string } = {}) =>
   request<CrsActed>('POST', '/crs/approve', { wiId, ...extra });
 export const crsReject = (wiId: string, n: { note?: string; transactionId?: string } = {}) => request<CrsActed>('POST', '/crs/reject', { wiId, ...n });
+export const crsResubmit = (wiId: string, n: { note?: string; transactionId?: string } = {}) => request<{ ok: boolean; message: string; commentError?: string }>('POST', '/crs/resubmit', { wiId, ...n });
 export const crsSendBack = (wiId: string, n: { note?: string; transactionId?: string } = {}) => request<CrsActed>('POST', '/crs/send-back', { wiId, ...n });
 
 /* ------------------------------------------------------------------ */

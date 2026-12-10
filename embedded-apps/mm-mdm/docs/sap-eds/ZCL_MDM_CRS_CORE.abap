@@ -6,7 +6,8 @@ CLASS zcl_mdm_crs_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
       c_app_id        TYPE /inowits/wf_app_id VALUE 'CR',
       c_text_prefix   TYPE string             VALUE 'CRS Group Creation Req',
       c_mode_initiate TYPE char1              VALUE 'I',
-      c_mode_approve  TYPE char1              VALUE 'A'.
+      c_mode_approve  TYPE char1              VALUE 'A',
+      c_mode_resubmit TYPE char1              VALUE 'S'.   " work item of the initiator after a send back
 
     TYPES:
       BEGIN OF ty_request,
@@ -110,6 +111,11 @@ CLASS zcl_mdm_crs_core DEFINITION PUBLIC FINAL CREATE PUBLIC.
       RAISING   zcx_mdm_ph.
 
     CLASS-METHODS send_back
+      IMPORTING iv_wi_id TYPE swwwihead-wi_id
+      RAISING   zcx_mdm_ph.
+
+    "! The initiator sends a request that was sent back to the reviewers again
+    CLASS-METHODS resubmit
       IMPORTING iv_wi_id TYPE swwwihead-wi_id
       RAISING   zcx_mdm_ph.
 
@@ -301,7 +307,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
       OPEN DATASET lv_path FOR INPUT IN BINARY MODE.
       IF sy-subrc = 0.
         CLEAR lv_x.
-        READ DATASET lv_path INTO lv_x MAXIMUM LENGTH 4194304.
+        READ DATASET lv_path INTO lv_x MAXIMUM LENGTH 10485760.
         CLOSE DATASET lv_path.
         rv_data = lv_x.
         RETURN.
@@ -326,13 +332,15 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
           it_return = VALUE #( ( type = 'E' message = 'Work list could not be read' ) ).
     ENDIF.
     LOOP AT lt_worklist ASSIGNING FIELD-SYMBOL(<w>).
-      CHECK <w>-wi_text CP |{ c_text_prefix }*|.
+      " any task of the CRS workflow: the request row of its top work item says it is ours; a text with INITIATOR is the initiator after a send back
+      CHECK <w>-wi_text CP 'CRS*'.
       SELECT SINGLE top_wi_id FROM swwwihead WHERE wi_id = @<w>-wi_id INTO @DATA(lv_top).
       DATA(ls_cr) = VALUE zmdm_cr_create( ).
       SELECT SINGLE transaction_id, ernam FROM zmdm_cr_create WHERE wi_id = @lv_top
         INTO CORRESPONDING FIELDS OF @ls_cr.
       CHECK sy-subrc = 0.
-      APPEND VALUE #( wi_id = <w>-wi_id transaction_id = ls_cr-transaction_id mode = c_mode_approve
+      APPEND VALUE #( wi_id = <w>-wi_id transaction_id = ls_cr-transaction_id
+                      mode = COND #( WHEN to_upper( <w>-wi_text ) CS 'INITIATOR' THEN c_mode_resubmit ELSE c_mode_approve )
                       text = <w>-wi_text status = <w>-wi_stat initiator = ls_cr-ernam
                       created_on = <w>-wi_cd ) TO rt_items.
     ENDLOOP.
@@ -662,7 +670,7 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
         EXPORTING
           it_return = VALUE #( ( type = 'E' message = 'The work item is no longer open' ) ).
     ENDIF.
-    IF NOT es_head-wi_text CP |{ c_text_prefix }*|.
+    IF NOT es_head-wi_text CP 'CRS*'.
       RAISE EXCEPTION TYPE zcx_mdm_ph
         EXPORTING
           it_return = VALUE #( ( type = 'E' message = 'This work item is not a CRS group request' ) ).
@@ -866,6 +874,34 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
     DATA lt_msg TYPE /inowits/wf_msg_tt.
     read_work_item( EXPORTING iv_wi_id = iv_wi_id ).
     /inowits/cl_wf=>reject( EXPORTING iv_workitem_id = iv_wi_id IMPORTING et_message = lt_msg ).
+    IF line_exists( lt_msg[ msg_type = 'E' ] ).
+      ROLLBACK WORK.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING
+          it_return = VALUE #( FOR m IN lt_msg WHERE ( msg_type = 'E' ) ( type = 'E' message = m-line ) ).
+    ENDIF.
+    COMMIT WORK AND WAIT.
+  ENDMETHOD.
+
+
+  METHOD resubmit.
+    DATA lt_msg TYPE /inowits/wf_msg_tt.
+    DATA lt_mail_ids TYPE /inowits/m_mail_id_tt.
+    DATA lt_agents TYPE /inowits/m_agent_tt.
+    DATA lv_init_mail TYPE string.
+    DATA lv_next TYPE char1.
+    read_work_item( EXPORTING iv_wi_id = iv_wi_id IMPORTING es_head = DATA(ls_head) ev_top_wi_id = DATA(lv_top) ).
+    IF to_upper( ls_head-wi_text ) NS 'INITIATOR'.
+      RAISE EXCEPTION TYPE zcx_mdm_ph
+        EXPORTING it_return = VALUE #( ( type = 'E' message = 'This work item is not waiting for the initiator' ) ).
+    ENDIF.
+    SELECT SINGLE transaction_id FROM zmdm_cr_create WHERE wi_id = @lv_top INTO @DATA(lv_tid).
+    /inowits/cl_wf=>re_submit(
+      EXPORTING iv_workitem_id = iv_wi_id
+                iv_workitem_text = |{ c_text_prefix } from { zcl_mdm_ph_core=>acting_user( ) } with ref to Transcation ID { |{ lv_tid ALPHA = OUT }| }|
+                iv_uname = zcl_mdm_ph_core=>acting_user( )
+      IMPORTING ev_initiator_mail_id = lv_init_mail ev_is_next_lvl = lv_next et_message = lt_msg
+                et_agent = lt_agents et_mail_id = lt_mail_ids ).
     IF line_exists( lt_msg[ msg_type = 'E' ] ).
       ROLLBACK WORK.
       RAISE EXCEPTION TYPE zcx_mdm_ph

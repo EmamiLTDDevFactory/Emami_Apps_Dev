@@ -20,6 +20,7 @@ import { CRS_UNITS } from '@/lib/setupData';
 import { fmtAgo } from '@/lib/format';
 import { ValueHelpDialog } from '../ValueHelp';
 import SuccessModal from './SuccessModal';
+import ErrorModal from './ErrorModal';
 import { IconBox, IconCheck, IconChart, IconFile, IconFlow, IconLayers, IconRefresh, IconTree, IconTrash, IconUpload } from '../icons';
 
 const DESC_MAX = 40;
@@ -36,7 +37,7 @@ function sapAgo(d: string, t: string): string {
 
 const fmtSize = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
-const MAX_FILE = 3 * 1024 * 1024;
+const MAX_FILE = 10 * 1024 * 1024;
 
 function toBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -221,7 +222,7 @@ export default function CrsLive() {
   async function pickFile(list: FileList | null) {
     const f = list?.[0];
     if (!f) return;
-    if (f.size > MAX_FILE) { notify('error', `The file is larger than ${fmtSize(MAX_FILE)}`); return; }
+    if (f.size > MAX_FILE) { setFormError(`The file is ${fmtSize(f.size)}. The limit is ${fmtSize(MAX_FILE)} per file.`); return; }
     setFile({ name: f.name, type: f.type || 'application/octet-stream', size: f.size, data: toBase64(await f.arrayBuffer()) });
   }
 
@@ -257,7 +258,7 @@ export default function CrsLive() {
       refreshLists();
       if (kind === 'approve') fetchCrsValues(1).then(setProducts).catch(() => undefined);
     } catch (e) {
-      notify('error', e instanceof Error ? e.message : 'The action failed.');
+      setFormError(e instanceof Error ? e.message : 'The action failed.');
     } finally { setActing(''); }
   }
 
@@ -267,7 +268,6 @@ export default function CrsLive() {
     <div className={`su-layout su-crs ${done ? '' : 'su-no-aside'}`}>
       <section className="card su-card" aria-label="CRS product group creation">
         {loadError && <p className="err su-msg" role="alert">{loadError}</p>}
-        {formError && <p className="err su-msg" role="alert" style={{ whiteSpace: 'pre-line' }}>{formError}</p>}
 
         <div className="su-rows">
           <LevelRow id="crs-prod" label="CRS Products" icon={<IconBox size={14} />} tech="CRSPRD" value={product} options={opt(products)} forcedNew={false}
@@ -354,6 +354,7 @@ export default function CrsLive() {
 
       </aside>
 
+      {formError && <ErrorModal message={formError} onClose={() => setFormError('')} />}
       {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
     </div>
   );
