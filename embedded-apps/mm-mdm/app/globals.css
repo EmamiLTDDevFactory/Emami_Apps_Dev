@@ -2471,3 +2471,16 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .bom-screen .bom-results .table-wrap { max-height: calc(100vh - 320px); min-height: 160px; overflow: auto; }
 .bom-screen .bom-find-collapsed + .bom-results .table-wrap { max-height: calc(100vh - 190px); }
 .bom-screen .bom-results .table thead th { position: sticky; top: 0; z-index: 2; background: #fff; box-shadow: 0 1px 0 var(--line); }
+/* Bill of materials search: Material, Plant, Usage, Valid from / to, BOM No. and Go on one line (they wrap on a narrow window) */
+.bom-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-bottom: 4px; }
+.bom-row > .field { flex: 1 1 130px; min-width: 118px; }
+.bom-row > .bom-dates-field { flex: 2 1 280px; min-width: 250px; }
+.bom-row > .bom-go { flex: 0 0 auto; }
+.bom-row .field-label { font-size: 12px; }
+/* Bill of materials results: centred columns and a search box above the table */
+.bom-screen .bom-results .table th, .bom-screen .bom-results .table td { text-align: center; }
+.bom-filter { position: relative; display: inline-flex; align-items: center; }
+.bom-filter svg { position: absolute; left: 10px; color: var(--faint); pointer-events: none; }
+.bom-filter input { height: 30px; width: 240px; padding: 0 10px 0 30px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font-size: 13px; }
+.bom-filter input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+.bom-filter input:disabled { background: var(--subtle); cursor: not-allowed; }
