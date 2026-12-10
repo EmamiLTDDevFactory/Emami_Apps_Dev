@@ -1410,6 +1410,7 @@ tr.badge-forward { box-shadow: inset 4px 0 0 var(--violet); }
 }
 .su-success-modal h3 { font-size: 17px; margin: 0; }
 .su-success-msg { color: var(--muted); font-size: 13.5px; margin: 0; line-height: 1.45; }
+.su-success-icon.su-error-icon { background: var(--err-soft, #fde8e8); color: var(--err, #c62828); }
 .su-success-ok {
   margin-top: 12px; background: var(--ok); color: #fff; border: none; border-radius: 999px; padding: 10px 36px; font-size: 14px; font-weight: 600;
   cursor: pointer; transition: background 0.15s, transform 0.1s; box-shadow: 0 2px 10px rgba(5, 150, 105, 0.35);

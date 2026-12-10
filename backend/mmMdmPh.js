@@ -338,6 +338,13 @@ router.post('/crs/reject', handle('crs-reject', async (req) => {
     return withComment({ ...req, body: crsNote(b).body }, r, 'R', transOf(b));
 }));
 
+router.post('/crs/resubmit', handle('crs-resubmit', async (req) => {
+    const b = req.body || {};
+    if (!/^\d{1,12}$/.test(String(b.wiId || ''))) throw new SapError('wiId is required.', 400);
+    await sapPost(req.caller, crsFnPath('CrsResubmit', { WiId: String(b.wiId) }));
+    return withComment({ ...req, body: crsNote(b).body }, { ok: true, message: 'Request sent to the reviewers again' }, 'S', transOf(b));
+}));
+
 router.post('/crs/send-back', handle('crs-send-back', async (req) => {
     const b = req.body || {};
     if (!/^\d{1,12}$/.test(String(b.wiId || ''))) throw new SapError('wiId is required.', 400);

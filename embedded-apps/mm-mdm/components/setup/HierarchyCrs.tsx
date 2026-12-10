@@ -17,6 +17,7 @@ import { fmtAgo } from '@/lib/format';
 import { ValueHelpDialog, ValueHelpField } from '../ValueHelp';
 import CrsLive from './CrsLive';
 import SuccessModal from './SuccessModal';
+import ErrorModal from './ErrorModal';
 import { IconArrowRight, IconBox, IconCheck, IconClock, IconFile, IconFlow, IconGrid, IconLayers, IconRefresh, IconSparkle, IconTag, IconTrash, IconTree, IconUpload } from '../icons';
 
 type Mode = 'hierarchy' | 'crs';
@@ -376,7 +377,6 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
       <section className="card su-card" aria-labelledby="ph-form-title">
         <h3 id="ph-form-title" className="sr-only">Product hierarchy levels</h3>
         {loadErrors.length > 0 && <p className="err su-msg" role="alert">{loadErrors[0]}</p>}
-        {liveError && <p className="err su-msg" role="alert" style={{ whiteSpace: 'pre-line' }}>{liveError}</p>}
         <div className="su-rows">
           {rows.map((r, i) => {
             const RowIcon = PH_ICONS[i];
@@ -490,6 +490,7 @@ function HierarchyForm({ version, mounted, onCreated }: { version: number; mount
         </div>
       </aside>
 
+      {liveError && <ErrorModal message={liveError} onClose={() => setLiveError('')} />}
       {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
     </div>
   );

@@ -9,6 +9,7 @@ import {
 import { PH_LEVELS } from '@/lib/valueHelps';
 import { ErrorState, LoadingState } from '../ui';
 import SuccessModal from './SuccessModal';
+import ErrorModal from './ErrorModal';
 
 /** OData v2 dates arrive as "/Date(1796083200000)/" */
 const odataDay = (v: string | null): string => {
@@ -150,7 +151,6 @@ export default function PhRequestView({ transId }: { transId: string }) {
             <textarea rows={2} maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason or remark, saved with your action" style={{ width: '100%' }} />
           </label>
         )}
-        {actErr && <p className="err small" role="alert" style={{ whiteSpace: 'pre-line' }}>{actErr}</p>}
         {!task ? (
           <p className="muted">This request is not waiting for your action.</p>
         ) : task.mode === 'S' ? (
@@ -175,6 +175,7 @@ export default function PhRequestView({ transId }: { transId: string }) {
           </span>
         )}
       </section>
+      {actErr && <ErrorModal message={actErr} onClose={() => setActErr('')} />}
       {success && <SuccessModal title={success.title} message={success.message} onClose={() => setSuccess(null)} />}
     </>
   );

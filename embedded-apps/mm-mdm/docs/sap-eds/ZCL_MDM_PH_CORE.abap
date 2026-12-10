@@ -628,7 +628,8 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
 
     LOOP AT lt_worklist ASSIGNING FIELD-SYMBOL(<w>).
       DATA(lv_init) = xsdbool( <w>-wi_text CP |{ c_text_init }*| ).
-      CHECK lv_init = abap_true OR ( ( <w>-wi_rh_task = c_task_approve OR <w>-wi_rh_task = c_task_cost ) AND <w>-wi_text CP 'Product Hierarchy*' ).
+      " also the reviewer task after a send back (its text is the task text 'Product Hier Creation Reviewer Process')
+      CHECK lv_init = abap_true OR ( ( <w>-wi_rh_task = c_task_approve OR <w>-wi_rh_task = c_task_cost ) AND <w>-wi_text CP 'Product Hier*' ).
       " The step is told by its text: the workflow uses task 122 or 124 for either step.
       DATA(lv_mode) = COND char1( WHEN lv_init = abap_true THEN c_mode_resubmit
                                   WHEN <w>-wi_text CP |{ c_text_cost }*| THEN c_mode_cost

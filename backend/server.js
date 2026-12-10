@@ -47,6 +47,8 @@ app.use(cors({ origin: FRONTEND_ORIGINS, methods: ['GET', 'POST', 'PUT', 'PATCH'
 // mounted first, scoped to just this path, ahead of the catch-all — every other route's effective
 // limit is unchanged (still whatever the global default below allows).
 app.use('/api/me/capex', express.json({ limit: '16mb' }));
+// CRS product grouping attaches one document of up to 10 MB (base64 in JSON): same headroom, only for the initiate route
+app.use('/api/me/mm-mdm-ph/crs/requests', express.json({ limit: '16mb' }));
 // 6mb (not the old 2mb) because this now also covers userProfile.js's profile-photo upload — a
 // 512x512 image encoded as a base64 data URI, plus JSON/base64 overhead, needs more headroom than
 // the earlier 2mb ceiling (itself raised from 10kb for saml-sso.js's metadata upload). Once this
