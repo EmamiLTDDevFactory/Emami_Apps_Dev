@@ -201,7 +201,8 @@ export default function ApprovalsPage() {
       setMessageModal({ title: 'Export Excel', message: 'There are no claims to export for the current filters.', type: 'error' });
       return;
     }
-    const html = buildHistoryExcelHtml(entriesToExport, claimSummaryCache);
+    const generatedBy = currentUser ? `${currentUser.employeeId} / ${currentUser.employeeName}` : '';
+    const html = buildHistoryExcelHtml(entriesToExport, claimSummaryCache, generatedBy);
     const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

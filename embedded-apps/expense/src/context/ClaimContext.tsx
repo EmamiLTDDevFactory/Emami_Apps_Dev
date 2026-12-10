@@ -95,7 +95,7 @@ interface ClaimContextType {
   // them), so already-processed claims silently vanish from it. This fetches/caches each claim's
   // own ClaimHeaderSet record instead — the same call the claim detail page already relies on.
   // NOT YET VERIFIED AGAINST REAL SAP IN THIS REWRITE — slice 5 (Approvals).
-  claimSummaryCache: Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>;
+  claimSummaryCache: Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>;
   fetchClaimSummaries: (claimIds: string[]) => Promise<void>;
   expenseTypes: any[];
   fetchExpenseTypes: () => Promise<void>;
@@ -296,6 +296,10 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
     lifnr: sap.Lifnr || '',
     // Best-effort — same ClaimHeaderSet response; blank if SAP doesn't return it for this claim.
     name1: sap.Name1 || '',
+    // The claim's employee's own vendor master record - distinct from lifnr/name1 above (the
+    // external GST supplier chosen on the claim form). My Claims' own export reads these.
+    empLifnr: sap.EmpLifnr || '',
+    empName1: sap.EmpName1 || '',
     // Persisted on the claim itself once it's gone through a GST tax-code release — SAP
     // leaves these at '0.000' for claims that never had a tax code applied (see claim/
     // page.tsx's identical persistedExpenseAmt/persistedTaxAmount read of this same header).
@@ -347,7 +351,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [claims, setClaims] = useState<ExpenseClaim[]>(INITIAL_CLAIMS);
   const [errors, setErrors] = useState<SAPError[]>(INITIAL_ERRORS);
   const [historyEntries, setHistoryEntries] = useState<any[]>([]);
-  const [claimSummaryCache, setClaimSummaryCache] = useState<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>>({});
+  const [claimSummaryCache, setClaimSummaryCache] = useState<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>>({});
   const [expenseTypes, setExpenseTypes] = useState<any[]>([]);
   // RESUBMIT_FEATURE: State to hold claim data for resubmit workflow
   const [tempClaimForResubmit, setTempClaimForResubmit] = useState<any | null>(null);
@@ -466,7 +470,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Kept in a ref (not just reading claimSummaryCache state directly) so fetchClaimSummaries'
   // identity stays stable across cache updates — callers' useEffects depending on this function
   // won't re-fire every time a new claim gets cached.
-  const claimSummaryCacheRef = useRef<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>>({});
+  const claimSummaryCacheRef = useRef<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>>({});
   useEffect(() => {
     claimSummaryCacheRef.current = claimSummaryCache;
   }, [claimSummaryCache]);
@@ -500,6 +504,11 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             // these for a given claim, they're just blank (same "blank if not there" rule as
             // Special G/L, not a separate error case).
             name1: sap.Name1 || '',
+            // The claim's employee's own vendor master record (LFB1/LFA1) - distinct from
+            // Lifnr/Name1 above (the external GST supplier chosen on the claim form). Export's
+            // Vendor code/Vendor Name columns read these, not Lifnr/Name1.
+            empLifnr: sap.EmpLifnr || '',
+            empName1: sap.EmpName1 || '',
             costCenter: sap.CostCenter || '',
             belnr: sap.Belnr || '',
             // Non-CTC: Mobile Exp only (see the PeriodFrom/PeriodTo comment on claim submission
