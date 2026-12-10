@@ -119,7 +119,7 @@ export function ValueHelpField({ id, label, icon, tech, required, value, options
   );
 }
 
-function VhIcon() {
+export function VhIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.4">
       <rect x="1" y="4" width="9" height="9" rx="1" />

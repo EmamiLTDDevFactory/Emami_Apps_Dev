@@ -2394,7 +2394,8 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 
 /* Bill of materials (ZMDM_BOM) */
 .bom-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.bom-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bom-dates { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.bom-to { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
 .bom-searchbar { display: flex; align-items: center; justify-content: flex-end; gap: 16px; flex-wrap: wrap; margin-top: 6px; }
 .bom-type { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .bom-type-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
