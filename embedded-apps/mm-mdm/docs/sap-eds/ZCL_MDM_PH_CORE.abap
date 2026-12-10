@@ -1052,6 +1052,9 @@ CLASS ZCL_MDM_PH_CORE IMPLEMENTATION.
     DATA(lv_trans) = CONV zmdm_ph_cmt-transaction_id( |{ CONV numc10( iv_transaction_id ) }| ).
     SELECT SINGLE transaction_id FROM zmdm_ph_create WHERE transaction_id = @lv_trans INTO @DATA(lv_chk).
     IF sy-subrc <> 0.
+      SELECT SINGLE transaction_id FROM zmdm_cr_create WHERE transaction_id = @lv_trans INTO @lv_chk.      " CRS requests share the table
+    ENDIF.
+    IF sy-subrc <> 0.
       RAISE EXCEPTION TYPE zcx_mdm_ph
         EXPORTING it_return = VALUE #( ( type = 'E' message = |Request { iv_transaction_id } was not found| ) ).
     ENDIF.

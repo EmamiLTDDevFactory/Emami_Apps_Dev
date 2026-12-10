@@ -165,9 +165,11 @@ export const crsValidate = (fields: CrsFields, mode: 'I' | 'A' = 'I') =>
   request<{ ok: boolean; message: string; request: CrsRequest }>('POST', '/crs/validate', { mode, ...fields });
 export const crsInitiate = (fields: CrsFields & { flName: string; flType: string; flData: string }) =>
   request<CrsRequest>('POST', '/crs/requests', fields);
-export const crsApprove = (wiId: string, extra: { skuSize?: string; unit?: string; comments?: string } = {}) =>
-  request<CrsRequest>('POST', '/crs/approve', { wiId, ...extra });
-export const crsReject = (wiId: string) => request<CrsRequest>('POST', '/crs/reject', { wiId });
+export type CrsActed = CrsRequest & { commentError?: string };
+export const crsApprove = (wiId: string, extra: { skuSize?: string; unit?: string; comments?: string; note?: string; transactionId?: string } = {}) =>
+  request<CrsActed>('POST', '/crs/approve', { wiId, ...extra });
+export const crsReject = (wiId: string, n: { note?: string; transactionId?: string } = {}) => request<CrsActed>('POST', '/crs/reject', { wiId, ...n });
+export const crsSendBack = (wiId: string, n: { note?: string; transactionId?: string } = {}) => request<CrsActed>('POST', '/crs/send-back', { wiId, ...n });
 
 /* ------------------------------------------------------------------ */
 /* Level cache: valueHelps reads it synchronously, screens load into it */

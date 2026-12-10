@@ -72,6 +72,9 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
       BEGIN OF ts_crsreject,
         wiid TYPE c LENGTH 12,
       END OF ts_crsreject,
+      BEGIN OF ts_crssendback,
+        wiid TYPE c LENGTH 12,
+      END OF ts_crssendback,
       BEGIN OF ts_divvert,
         division  TYPE c LENGTH 4,
         vertical  TYPE c LENGTH 6,
@@ -248,6 +251,10 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
     param( io_action = lo_a iv_name = 'Unit' iv_len = 3 ).
     param( io_action = lo_a iv_name = 'Comments' iv_len = 255 ).
     lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_CRSAPPROVE' ).
+
+    lo_a = action( iv_name = 'CrsSendBack' iv_struct = 'TS_CRSSENDBACK' ).
+    param( io_action = lo_a iv_name = 'WiId' iv_len = 12 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_CRSSENDBACK' ).
 
     lo_a = action( iv_name = 'CrsReject' iv_struct = 'TS_CRSREJECT' ).
     param( io_action = lo_a iv_name = 'WiId' iv_len = 12 ).
