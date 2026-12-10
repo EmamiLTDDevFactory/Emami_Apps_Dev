@@ -57,7 +57,12 @@ function literal(type, v) {
         // ("Malformed URI literal syntax"). Spaces and every other character tested fine. No encoding fixes this
         // from our side, so '&' is swapped for 'and' as the only proper stopgap, at the one place that already
         // escapes every Edm.String function-import parameter value.
-        default: return `'${String(v).replace(/'/g, "''").replace(/&/g, 'and')}'`;
+        // '/' confirmed (2026-12-10, isolated A/B test: identical AdminSave payload, only this field differed) to
+        // get a flat 404 straight from the Azure App Service's front end before the request ever reaches SAP -
+        // Azure's default "reject double-escaped URLs" protection blocking the encoded-path route's %2F, same
+        // write mechanism the '&' fix above lives in. Same stopgap: swapped for '-' here, since this also can't be
+        // fixed from our side short of the hosting platform allowing double escaping.
+        default: return `'${String(v).replace(/'/g, "''").replace(/&/g, 'and').replace(/\//g, '-')}'`;
     }
 }
 
