@@ -46,7 +46,7 @@ export default function BomF4Field({ id, label, tech, value, onChange, load, req
       </div>
       {(error || fieldError) && <small className="err">{error || fieldError}</small>}
       {open && (
-        <ValueHelpDialog title={label} options={options} current={value} loading={loading} initialCode={value}
+        <ValueHelpDialog title={label} options={options} current={value} loading={loading} initialCode={value} hideDescSearch
           onPick={(v) => { setOpen(false); setError(''); onChange(v); }} onClose={() => setOpen(false)} />
       )}
     </div>

@@ -2487,6 +2487,7 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 /* Bill of materials landing: the Emami logo as a faint watermark behind the heading and tiles (multiply drops the white of the picture) */
 .bom-landing { position: relative; isolation: isolate; }
 .bom-watermark {
-  position: absolute; left: 50%; top: 50%; width: min(420px, 60%); height: auto; transform: translate(-50%, -50%); z-index: -1;
-  opacity: 0.12; mix-blend-mode: multiply; pointer-events: none; user-select: none;
+  position: absolute; left: 50%; top: 50%; width: min(780px, 88%); height: auto; transform: translate(-50%, -50%); z-index: -1;
+  opacity: 0.15; filter: contrast(1.7); mix-blend-mode: multiply; pointer-events: none; user-select: none;
 }
+.vh-filters.vh-filters-one { grid-template-columns: 1fr; }
