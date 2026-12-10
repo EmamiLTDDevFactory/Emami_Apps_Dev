@@ -1,5 +1,4 @@
-import BomSearch from '@/components/bom/BomSearch';
-
+/** Landing of Bill of Materials: only the tabs (layout) are shown; the screens open from them */
 export default function Page() {
-  return <BomSearch />;
+  return null;
 }

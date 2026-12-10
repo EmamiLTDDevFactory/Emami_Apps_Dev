@@ -6,18 +6,16 @@
 import { hubApiRoot, hubToken } from './phApi';
 
 export interface BomCriteria {
-  usage: string; bomGroup: string; material: string; bomText: string; description: string;
-  validFrom: string; validTo: string; plant: string; component: string;
+  material: string; plant: string; usage: string; validFrom: string; validTo: string; bomNumber: string;
 }
 export type SearchType = 'AND' | 'OR';
 
-export const EMPTY_CRITERIA: BomCriteria = {
-  usage: '', bomGroup: '', material: '', bomText: '', description: '', validFrom: '', validTo: '', plant: '', component: '',
-};
+export const EMPTY_CRITERIA: BomCriteria = { material: '', plant: '', usage: '', validFrom: '', validTo: '', bomNumber: '' };
 
-/** One bill of material of the result list */
+/** One bill of material of the result list (columns of the SAP BOM - Initial list) */
 export interface BomRow {
-  material: string; description: string; plant: string; usage: string; alternative: string; bomGroup: string; bomText: string; validFrom: string;
+  material: string; description: string; plant: string; plantText: string; usage: string; bomNumber: string; alternative: string;
+  createdOn: string; createdBy: string; extMatlGroup: string;
 }
 
 export class BomApiError extends Error {
@@ -45,14 +43,16 @@ export async function searchBoms(criteria: BomCriteria, searchType: SearchType):
 }
 
 export const BOM_COLUMNS: { key: keyof BomRow; label: string }[] = [
-  { key: 'material', label: 'Material' },
-  { key: 'description', label: 'Material description' },
+  { key: 'material', label: 'Material Num.' },
+  { key: 'description', label: 'Material Desc.' },
   { key: 'plant', label: 'Plant' },
-  { key: 'usage', label: 'Usage' },
-  { key: 'alternative', label: 'Alt. BOM' },
-  { key: 'bomGroup', label: 'BOM group' },
-  { key: 'bomText', label: 'BOM text' },
-  { key: 'validFrom', label: 'Valid from' },
+  { key: 'plantText', label: 'Plant Desc.' },
+  { key: 'usage', label: 'BOM Usage' },
+  { key: 'bomNumber', label: 'BOM Number' },
+  { key: 'alternative', label: 'Alter. BOM' },
+  { key: 'createdOn', label: 'Created On' },
+  { key: 'createdBy', label: 'Created By' },
+  { key: 'extMatlGroup', label: 'Ext. Matl Group' },
 ];
 
 /** A cell that starts with = + - @ would run as a formula in Excel: it is written as text */

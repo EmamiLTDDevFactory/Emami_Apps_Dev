@@ -56,7 +56,7 @@ export default function BomNew() {
         <div className="bom-actions">
           <span className="muted small bom-actions-note"><IconBom size={14} /> The BOM details (components and quantities) follow in the next step.</span>
           <span className="bom-actions-btns">
-            <button type="button" className="btn btn-ghost" onClick={() => router.push('/master/bom')}><IconX size={14} /> Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={() => router.push('/master/bom/search')}><IconX size={14} /> Cancel</button>
             <button type="button" className="btn btn-primary" onClick={create}>Create <IconArrowRight size={15} /></button>
           </span>
         </div>
