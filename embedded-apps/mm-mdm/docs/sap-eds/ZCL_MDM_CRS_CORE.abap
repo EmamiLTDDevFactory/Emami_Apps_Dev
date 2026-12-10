@@ -353,7 +353,8 @@ CLASS zcl_mdm_crs_core IMPLEMENTATION.
         rv_code = |{ CONV i( lv_max + 1 ) WIDTH = 9 ALIGN = RIGHT PAD = `0` }|.
       WHEN 2.
         DATA(lv_prod) = lv_prod_in.
-        SELECT prd_grp, vtext FROM zcrs_prd_grp WHERE crsprd = @lv_prod INTO TABLE @DATA(lt_g).
+        " the group code is the next number after the latest one in the whole table ZCRS_PRD_GRP (not per CRS product)
+        SELECT prd_grp, vtext FROM zcrs_prd_grp INTO TABLE @DATA(lt_g).
         LOOP AT lt_g ASSIGNING FIELD-SYMBOL(<g>).
           IF <g>-prd_grp CO '0123456789 '.
             lv_n = <g>-prd_grp.
