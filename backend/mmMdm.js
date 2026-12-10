@@ -7,6 +7,7 @@
      GET  /requests?scope&status&materialType&text        list      POST /requests   start a request
      GET  /requests/:id   PUT /requests/:id (save draft)  DELETE /requests/:id (delete draft)
      POST /requests/:id/{validate|submit|approve|sendback|reject|forward}
+     POST /bom/search                  Bill of materials: BomSearchSet(keys)?$expand=nav_searchtolist -> rows
      GET  /fieldcontrol?type&level     GET /valuehelp/:name?...     POST /duplicates   POST /description   GET /hsn?text
 
    Every call needs a hub session (Bearer token, same check as the rest of /api/me) and a Material master grant in Manage
@@ -262,6 +263,43 @@ async function appIdOf(c, id) {
     return String(o.AppId ?? '');
 }
 
+// ---- Bill of materials search (ZMDM_BOM): BomSearchSet(<six keys>)?$expand=nav_searchtolist -> the rows of nav_searchtolist
+const BOM_SET = 'BomSearchSet';
+const BOM_NAV = 'nav_searchtolist';
+/** The screen sends dates as YYYY-MM-DD; the service takes its key as plain text. Change here if SAP expects another form (e.g. YYYY-MM-DD as is). */
+const bomDateKey = (iso) => (iso ? String(iso).replace(/-/g, '') : '');
+/** SAP date (/Date(ms)/, YYYYMMDD or YYYY-MM-DD) -> dd.mm.yyyy as the SAP list shows it; empty for a blank or initial date */
+function bomDateText(v) {
+    if (v === null || v === undefined || v === '') return '';
+    const t = String(v);
+    let m = /^\/Date\((-?\d+)/.exec(t);
+    if (m) { const d = new Date(Number(m[1])); return Number.isNaN(d.getTime()) || d.getUTCFullYear() < 1900 ? '' : `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${d.getUTCFullYear()}`; }
+    m = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(t);
+    if (m) return m[1] === '0000' || m[2] === '00' ? '' : `${m[3]}.${m[2]}.${m[1]}`;
+    return t;
+}
+const noZeros = (v) => String(v ?? '').replace(/^0+(?=.)/, '');
+/** The request URL of a BOM search. Usage and Plant are required; every key is sent (empty as ''), values are quoted for OData. */
+function bomUrl(q = {}) {
+    const val = (v, max) => {
+        const t = String(v ?? '').trim();
+        if (t.length > max || /[\u0000-\u001f]/.test(t)) throw new sap.SapError('A search value is too long or has invalid characters.', 400);
+        return t;
+    };
+    const usage = val(q.usage, 4), plant = val(q.plant, 4);
+    if (!usage || !plant) throw new sap.SapError('Plant and Usage are required.', 400);
+    const iso = (v) => { const t = val(v, 10); if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new sap.SapError('Dates must be YYYY-MM-DD.', 400); return t; };
+    const from = iso(q.validFrom), to = iso(q.validTo);
+    if (from && to && from > to) throw new sap.SapError('Valid from is after valid to.', 400);
+    const keys = [['Usage', usage], ['Material', val(q.material, 40)], ['Plant', plant], ['BomNo', val(q.bomNumber, 12)], ['ValidFrom', bomDateKey(from)], ['ValidTo', bomDateKey(to)]];
+    return `${BOM_SET}(${keys.map(([k, v]) => `${k}=${enc(v)}`).join(',')})?$expand=${BOM_NAV}`;
+}
+/** One row of nav_searchtolist -> the row of the screen's table */
+const toBomRow = (o) => ({
+    material: noZeros(o.Matnr), description: String(o.Maktx ?? ''), plant: String(o.Werks ?? ''), plantText: String(o.Name1 ?? ''), usage: String(o.Stlan ?? ''),
+    bomNumber: noZeros(o.Stlnr), alternative: noZeros(o.Stlal), createdOn: bomDateText(o.Andat), createdBy: String(o.Annam ?? ''), extMatlGroup: String(o.Extwg ?? ''),
+});
+
 const service = {
     async session(c) {
         const o = fnSingle(await sap.odata.fn(c, FN.session, {}));
@@ -288,6 +326,13 @@ const service = {
             matnr: String(o.Matnr ?? '').replace(/^0+/, ''), description: String(o.Maktx ?? ''), materialType: String(o.Mtart ?? ''),
             materialGroup: String(o.Matkl ?? ''), unit: String(o.Meins ?? ''), busy: o.Busy === 'X',
         }));
+    },
+    /** Bills of material matching the criteria (BomSearchSet with the keys, rows from the navigation property nav_searchtolist) */
+    async searchBoms(c, q = {}) {
+        const json = await sap.odata.get(c, bomUrl(q));
+        const nav = json && json.d && json.d[BOM_NAV];
+        const rows = Array.isArray(nav) ? nav : (nav && nav.results) || [];
+        return rows.map(toBomRow);
     },
     /** Plants with storage locations and sales areas the material exists in */
     async scope(c, matnr) {
@@ -472,6 +517,7 @@ router.get('/session', handle('session', (req) => service.session(req.caller)));
 router.get('/requests', handle('list', (req) => service.list(req.caller, { scope: req.query.scope, status: req.query.status, materialType: req.query.materialType, text: req.query.text })));
 const matnrOf = (v) => { const m = String(v || '').trim(); if (!/^[0-9A-Za-z]{1,18}$/.test(m)) throw new sap.SapError('matnr must be a material number (up to 18 letters or digits)', 400); return m; };
 router.get('/posted', handle('posted', (req) => service.searchPosted(req.caller, req.query || {})));
+router.post('/bom/search', handle('bom-search', (req) => service.searchBoms(req.caller, req.body || {})));
 router.get('/posted/:matnr/scope', handle('scope', (req) => service.scope(req.caller, matnrOf(req.params.matnr))));
 router.post('/change', handle('change-start', async (req) => ({ __status: 201, body: await service.startChange(req.caller, { ...(req.body || {}), matnr: matnrOf((req.body || {}).matnr) }) })));
 router.post('/extension', handle('extension-start', async (req) => {
@@ -529,4 +575,4 @@ router.post('/description', handle('description', (req) => service.buildDescript
 router.get('/hsn', handle('hsn', (req) => service.relatedHsn(req.caller, String(req.query.text || ''))));
 
 module.exports = router;
-module.exports._test = { asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
+module.exports._test = { bomUrl, toBomRow, bomDateText, asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
