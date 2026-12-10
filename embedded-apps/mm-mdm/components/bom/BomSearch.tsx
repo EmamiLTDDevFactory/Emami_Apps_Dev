@@ -83,11 +83,11 @@ export default function BomSearch() {
             </div>
             <BomF4Field id="b-stlnr" label="BOM No." tech="STLNR" value={c.bomNumber} onChange={set('bomNumber')}
               load={() => getValueHelp('STLNR', Object.fromEntries(Object.entries({ material: c.material, plant: c.plant, usage: c.usage }).filter(([, v]) => v.trim()))).then((r) => r.map((o) => ({ value: o.key, label: o.text })))} />
+            <div className="bom-go">
+              <button type="submit" className="btn btn-primary" disabled={state === 'loading'}>{state === 'loading' ? 'Searching…' : 'Go'}</button>
+            </div>
           </div>
           {formError && <div className="alert alert-error" role="alert"><p>{formError}</p></div>}
-          <div className="bom-searchbar">
-            <button type="submit" className="btn btn-primary" disabled={state === 'loading'}>{state === 'loading' ? 'Searching…' : 'Go'}</button>
-          </div>
         </form>
       </section>
 
