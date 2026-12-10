@@ -5,7 +5,6 @@ import { useState } from 'react';
 import { BOM_COLUMNS, BomApiError, BomCriteria, BomRow, EMPTY_CRITERIA, exportBomCsv, searchBoms } from '@/lib/bomApi';
 import { IconBom, IconPlus, IconRefresh, IconSearch, IconUpload } from '../icons';
 import BomField from './BomField';
-import BomSteps from './BomSteps';
 
 type State = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -39,7 +38,6 @@ export default function BomSearch() {
 
   return (
     <>
-      <BomSteps current={1} />
       <section className="card nr-card">
         <div className="section-head">
           <span className="section-num" aria-hidden><IconSearch size={15} /></span>

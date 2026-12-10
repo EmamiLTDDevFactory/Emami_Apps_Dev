@@ -2393,7 +2393,6 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .rules-screen.card { box-shadow: var(--shadow-md); }
 
 /* Bill of materials (ZMDM_BOM) */
-.bom-steps { grid-template-columns: repeat(4, minmax(84px, 1fr)); }
 .bom-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .bom-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .bom-searchbar { display: flex; align-items: center; justify-content: flex-end; gap: 16px; flex-wrap: wrap; margin-top: 6px; }
@@ -2416,3 +2415,14 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .bom-check input { width: 15px; height: 15px; accent-color: var(--accent); }
 .table tbody tr.bom-picked { background: var(--accent-soft); }
 .bom-note { text-align: center; padding: 32px 16px; }
+.bom-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+.bom-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 190px; padding: 24px 16px; text-align: center;
+  border: 1px solid; border-radius: var(--radius-lg); font-size: 16px; font-weight: 600; box-shadow: var(--shadow-sm); transition: transform 0.15s, box-shadow 0.15s;
+}
+.bom-tile:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
+.bom-tile-icon { width: 68px; height: 68px; border-radius: 20px; display: grid; place-items: center; background: #fff; box-shadow: var(--shadow-sm); }
+.bom-tile-green { color: var(--ok); background: var(--ok-soft); border-color: #bfe8d3; }
+.bom-tile-blue { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
+.bom-tile-orange { color: var(--orange); background: var(--orange-soft); border-color: #fed7aa; }
+.bom-tile-violet { color: var(--violet); background: var(--violet-soft); border-color: #ddd0fb; }
