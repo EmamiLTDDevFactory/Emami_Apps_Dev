@@ -11,6 +11,7 @@ const sapNotifyRoutes = require("./routes/sapNotify");
 const authRoutes = require("./routes/auth");
 const internalRoutes = require("./routes/internal");
 const userRoutes = require("./routes/users");
+const assistantRoutes = require("./routes/assistant");
 const requireAuth = require("./middleware/requireAuth");
 const { uploadsRoot } = require("./config/uploads");
 const pool = require("./postgres");
@@ -117,6 +118,7 @@ app.use("/api/capas", requireAuth, capaRoutes);
 app.use("/api/notifications", requireAuth, notificationRoutes);
 app.use("/api/sap-notify", requireAuth, sapNotifyRoutes);
 app.use("/api/users", requireAuth, userRoutes);
+app.use("/api/assistant", requireAuth, assistantRoutes);
 
 // Unknown /api routes get a JSON 404 instead of Express's HTML page. Scoped to /api so it can
 // never shadow /uploads or anything else.
