@@ -552,20 +552,6 @@ export default function RequestPage({ transId }: { transId: string }) {
 
         <aside className="req-side">
           {messages.length > 0 && <MessagePanel messages={messages} onPick={focusField} onClose={() => setMessages([])} />}
-          <section className="card details-card">
-            <h3>Request details</h3>
-            <dl className="details">
-              <div><dt>Request</dt><dd className="matno">{h.transId}</dd></div>
-              <div><dt>Type</dt><dd>{h.appId} · {appLabel(h.appId)}</dd></div>
-              <div><dt>Status</dt><dd>{h.status} · {h.statusText}</dd></div>
-              <div><dt>Current level</dt><dd>{req.level}{lvl === 0 ? ' (initiator)' : ''}</dd></div>
-              <div><dt>Initiator</dt><dd>{h.initiator || '—'}</dd></div>
-              <div><dt>Started</dt><dd>{h.startDate ? fmtDateTime(h.startDate) : '—'}</dd></div>
-              {h.endDate && <div><dt>Ended</dt><dd>{fmtDateTime(h.endDate)}</dd></div>}
-              <div><dt>Views</dt><dd className="mono-sm">{req.data.views.join(', ') || 'all'}</dd></div>
-              {h.isDuplicate && <div><dt>Duplicate</dt><dd>SAP marked this request as a possible duplicate</dd></div>}
-            </dl>
-          </section>
           <AttachmentsPanel transId={h.transId} canAttach={allowed.attach} materialType={h.materialType} />
           <CommentsPanel transId={h.transId} canComment={allowed.comment} />
           <section className="card">
