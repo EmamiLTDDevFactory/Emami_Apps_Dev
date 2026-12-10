@@ -1,5 +1,5 @@
 /**
- * Bill of Materials (ZMDM_BOM), front-end client. POST <api>/me/mm-mdm/bom/search (backend/mmMdm.js) reads the SAP entity set
+ * Bill of Materials (ZMDM_BOM), front-end client. GET <api>/me/mm-mdm/bom/search?<search values> (backend/mmMdm.js) reads the SAP entity set
  * BomSearchSet with the six search values as its keys and returns the rows of the navigation property nav_searchtolist.
  * An older backend without this route answers 404: the screen then says the service is not available yet, nothing is invented.
  * Same sign-in and API root as lib/mmApi.ts (hub token from localStorage).
@@ -24,12 +24,13 @@ export class BomApiError extends Error {
 }
 
 export async function searchBoms(criteria: BomCriteria, searchType: SearchType): Promise<BomRow[]> {
+  // GET with the search values in the query string (empty ones are left out); the backend reads BomSearchSet with them as keys and $expand=NAV_SEARCHTOLIST
+  const q = Object.entries(criteria).filter(([, v]) => v.trim()).map(([k, v]) => `${k}=${encodeURIComponent(v.trim())}`).join('&');
   let res: Response;
   try {
-    res = await fetch(`${hubApiRoot()}/me/mm-mdm/bom/search`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${hubToken()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...criteria, searchType }),
+    res = await fetch(`${hubApiRoot()}/me/mm-mdm/bom/search${q ? `?${q}` : ''}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${hubToken()}` },
       cache: 'no-store',
     });
   } catch {
