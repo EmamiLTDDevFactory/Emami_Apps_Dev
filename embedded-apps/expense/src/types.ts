@@ -48,6 +48,11 @@ export interface ExpenseClaim {
   // Vendor name — best-effort, read from the same ClaimHeaderSet response as lifnr/stcd3; blank if
   // SAP doesn't return it for a given claim, same "blank if not there" rule as Special G/L.
   name1?: string;
+  // The claim's employee's own vendor master record (SAP EmpLifnr/EmpName1) - a different thing
+  // from lifnr/name1 above (the external GST supplier chosen on the claim form). Used only by the
+  // Excel export's Vendor code/Vendor Name columns, never shown elsewhere in the app.
+  empLifnr?: string;
+  empName1?: string;
   stcd3?: string;
   bezei?: string;
   expenseAmt?: number;

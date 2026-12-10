@@ -2,7 +2,7 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, ChevronLeft, ChevronRight, Info, Plus, Power, PowerOff, RefreshCw, Save, Search, ShieldAlert, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, Info, Plus, Power, PowerOff, RefreshCw, Save, Search, ShieldAlert, Upload, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useClaim } from '../../context/ClaimContext';
 import { OrderRow } from '../../types';
@@ -62,6 +62,9 @@ export default function InternalOrderPage() {
   const [savingAll, setSavingAll] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [page, setPage] = useState(1);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [saveSummary, setSaveSummary] = useState<{ saved: number; failed: number } | null>(null);
 
   if (!currentUser?.isAdmin) {
     return (
@@ -117,6 +120,44 @@ export default function InternalOrderPage() {
     setRows((prev) => [...prev, blankRow(setnameFilter, kostlFilter)]);
   };
 
+  // Blank workbook with just the header row Import CSV/Excel actually reads - fill it in a normal
+  // spreadsheet app and re-upload, same pattern as the Cost Centre Area / DOA Chain screens.
+  const handleDownloadTemplate = async () => {
+    const XLSX = await import('xlsx');
+    const headers = ['Expense Head', 'Cost Centre', 'Internal Order'];
+    const sheet = XLSX.utils.aoa_to_sheet([headers]);
+    sheet['!cols'] = headers.map(() => ({ wch: 18 }));
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Internal Order');
+    XLSX.writeFile(workbook, 'internal_order_import_template.xlsx');
+  };
+
+  const handleImportFile = async (file: File) => {
+    setImportError(null);
+    try {
+      const XLSX = await import('xlsx');
+      const buf = await file.arrayBuffer();
+      const workbook = XLSX.read(buf, { type: 'array' });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const parsed: any[] = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+      if (parsed.length === 0) { setImportError('No rows found in the file.'); return; }
+
+      const imported: GridRow[] = parsed.map((line) => {
+        const setname = String(line['Expense Head'] || line['Setname'] || '').trim().toUpperCase();
+        const kostl = String(line['Cost Centre'] || line['Kostl'] || '').trim().toUpperCase();
+        const aufnr = String(line['Internal Order'] || line['Aufnr'] || '').trim();
+        const row = blankRow(setname, kostl);
+        return { ...row, Aufnr: aufnr };
+      });
+      setRows((prev) => [...prev, ...imported]);
+      setLoaded(true);
+    } catch (err: any) {
+      setImportError(err?.message || 'Could not read this file.');
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
   // No real delete - Deactivate/Reactivate just flips Active, staged locally and included in the
   // next Save, not an immediate API call (same pattern as CcAreaSet/MobCapSet/DoaChainSet).
   const handleToggleActive = (cid: string) => {
@@ -143,7 +184,9 @@ export default function InternalOrderPage() {
     setRows((prev) => prev.map((r) => (errorByCid.has(r._cid) ? { ...r, _rowError: errorByCid.get(r._cid) || null } : r)));
     if (hasError) return;
 
+    setSaveSummary(null);
     setSavingAll(true);
+    let failed = 0;
     for (const row of toSave) {
       setRows((prev) => prev.map((r) => (r._cid === row._cid ? { ...r, _saving: true } : r)));
       try {
@@ -164,12 +207,17 @@ export default function InternalOrderPage() {
       } catch (err: any) {
         // Shown verbatim - the backend's own business-error table (e.g. "This set / cost centre
         // is already maintained - change it with an update") should reach the admin unmodified.
+        failed += 1;
         setRows((prev) => prev.map((r) => (r._cid === row._cid ? { ...r, _rowError: err?.message || 'Failed to save row', _saving: false } : r)));
       }
     }
     setSavingAll(false);
-    // Always re-fetch after saving, so the grid shows what's really in SAP.
-    await handleLoad();
+    setSaveSummary({ saved: toSave.length - failed, failed });
+    // Only re-fetch (which replaces the whole grid with what's really in SAP) when everything in
+    // this batch actually saved - a failed row was never persisted, so an unconditional reload
+    // here would silently wipe it (and its error message) off the grid before the admin ever saw
+    // it. On any failure, leave the grid as-is so the failed row - and its error - stays visible.
+    if (failed === 0) await handleLoad();
   };
 
   const dirtyCount = useMemo(() => rows.filter((r) => r._isNew || r._dirty).length, [rows]);
@@ -251,7 +299,7 @@ export default function InternalOrderPage() {
               onKeyDown={(e) => { if (e.key === 'Enter') handleLoad(); }}
             />
           </Field>
-          <Field label=" ">
+          <Field label=" " hint={<>&nbsp;</>}>
             <Button variant="primary" icon={RefreshCw} loading={loading} onClick={handleLoad} className="w-full">
               Load
             </Button>
@@ -269,10 +317,29 @@ export default function InternalOrderPage() {
 
         <div className="mt-3 flex flex-wrap items-center gap-4">
           <Checkbox checked={showInactive} onChange={setShowInactive} label="Show inactive rows" />
+          <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImportFile(f); }} />
+          <Button variant="secondary" size="sm" icon={Download} onClick={handleDownloadTemplate}>
+            Download Template
+          </Button>
+          <Button variant="secondary" size="sm" icon={Upload} onClick={() => fileInputRef.current?.click()}>
+            Import CSV/Excel
+          </Button>
         </div>
+        {importError && <div className="mt-2"><Banner type="error" onClose={() => setImportError(null)}>{importError}</Banner></div>}
+        <p className="mt-2 text-2xs text-inkFaint">
+          Import columns: Expense Head, Cost Centre, Internal Order. Imported rows land in the grid for review — nothing is sent to SAP until you click Save.
+        </p>
       </Card>
 
       {loadError && <Banner type="error" onClose={() => setLoadError(null)}>{loadError}</Banner>}
+
+      {saveSummary && (
+        <Banner type={saveSummary.failed > 0 ? 'error' : 'success'} onClose={() => setSaveSummary(null)}>
+          {saveSummary.failed > 0
+            ? `${saveSummary.saved} saved, ${saveSummary.failed} failed — see the row${saveSummary.failed === 1 ? '' : 's'} highlighted below.`
+            : `${saveSummary.saved} row${saveSummary.saved === 1 ? '' : 's'} saved.`}
+        </Banner>
+      )}
 
       {loading && <LoadingBlock label="Loading internal orders…" />}
 
