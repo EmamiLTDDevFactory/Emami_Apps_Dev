@@ -18,6 +18,8 @@ export default function BomSearch() {
   const [formError, setFormError] = useState('');
   const [tried, setTried] = useState(false);
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  // free text that narrows the rows already on screen (any column)
+  const [filter, setFilter] = useState('');
   // the Find card can be folded away to give the table the room; the criteria stay as chips and can be edited again
   const [open, setOpen] = useState(true);
   const set = (k: keyof BomCriteria) => (v: string) => { setC((x) => ({ ...x, [k]: v })); setFormError(''); };
@@ -29,6 +31,7 @@ export default function BomSearch() {
     setFormError('');
     setState('loading');
     setPicked(new Set());
+    setFilter('');
     try {
       setRows(await searchBoms({ ...c, material: c.material.trim(), bomNumber: c.bomNumber.trim() }, 'AND'));
       setState('ready');
@@ -37,6 +40,10 @@ export default function BomSearch() {
       setState('error');
     }
   }
+
+  const needle = filter.trim().toLowerCase();
+  const visible = rows.map((r, i) => ({ r, i })).filter(({ r }) => !needle || BOM_COLUMNS.some((col) => String(r[col.key] ?? '').toLowerCase().includes(needle)));
+  const allVisiblePicked = visible.length > 0 && visible.every(({ i }) => picked.has(i));
 
   const summary = [
     c.material.trim() && `Material ${c.material.trim()}`, c.plant.trim() && `Plant ${c.plant.trim()}`, c.usage.trim() && `Usage ${c.usage.trim()}`,
@@ -64,14 +71,14 @@ export default function BomSearch() {
           </div>
         </div>
         <form id="bom-find-form" hidden={!open} onSubmit={(e) => { e.preventDefault(); void run(); }}>
-          <div className="grid-form bom-grid-3">
+          <div className="bom-row">
             <BomF4Field id="b-matnr" label="Material" tech="MATNR" value={c.material} onChange={set('material')}
               load={() => getBomF4('material', { plant: c.plant })} />
             <BomF4Field id="b-plant" label="Plant" tech="WERKS" value={c.plant} onChange={set('plant')} required
               error={tried && !c.plant.trim() ? 'Plant is required' : undefined} load={() => getBomF4('plant')} />
             <BomF4Field id="b-usage" label="Usage" tech="STLAN" value={c.usage} onChange={set('usage')} required
               error={tried && !c.usage.trim() ? 'Usage is required' : undefined} load={() => getBomF4('usage')} />
-            <div className="field">
+            <div className="field bom-dates-field">
               <label htmlFor="b-from" className="field-label">Valid from<span className="tech">DATUV</span></label>
               <div className="bom-dates">
                 <input id="b-from" type="date" value={c.validFrom} onChange={(e) => set('validFrom')(e.target.value)} aria-label="Valid from" />
@@ -93,10 +100,14 @@ export default function BomSearch() {
         <section className="card card-flush bom-results">
           <div className="card-bar">
             <h2 className="bom-results-title"><span className="section-num" aria-hidden><IconBom size={15} /></span>Bills of material
-              {state === 'ready' && <span className="muted count"> {rows.length} : Results found</span>}
+              {state === 'ready' && <span className="muted count"> {needle ? `${visible.length} of ${rows.length}` : rows.length} : Results found</span>}
             </h2>
             <div className="bom-results-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => exportBomCsv(picked.size ? rows.filter((_, i) => picked.has(i)) : rows)} disabled={!rows.length}><IconUpload size={15} /> Export</button>
+              <label className="bom-filter">
+                <IconSearch size={14} />
+                <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search in the results" aria-label="Search in the results" disabled={!rows.length} />
+              </label>
+              <button type="button" className="btn btn-ghost" onClick={() => exportBomCsv(picked.size ? rows.filter((_, i) => picked.has(i)) : visible.map(({ r }) => r))} disabled={!visible.length}><IconUpload size={15} /> Export</button>
               <button type="button" className="btn btn-primary" onClick={() => router.push('/master/bom/new')}><IconPlus size={15} /> Create new request</button>
             </div>
           </div>
@@ -104,7 +115,8 @@ export default function BomSearch() {
             <table className="table">
               <thead>
                 <tr>
-                  <th className="bom-check"><input type="checkbox" aria-label="Select all" disabled={!rows.length} checked={rows.length > 0 && picked.size === rows.length} onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((_, i) => i)) : new Set())} /></th>
+                  <th className="bom-check"><input type="checkbox" aria-label="Select all" disabled={!visible.length} checked={allVisiblePicked}
+                    onChange={(e) => setPicked((p) => { const n = new Set(p); visible.forEach(({ i }) => (e.target.checked ? n.add(i) : n.delete(i))); return n; })} /></th>
                   {BOM_COLUMNS.map((col) => <th key={col.key}>{col.label}</th>)}
                 </tr>
               </thead>
@@ -119,7 +131,8 @@ export default function BomSearch() {
                   </tr>
                 )}
                 {state === 'ready' && !rows.length && <tr><td colSpan={BOM_COLUMNS.length + 1} className="bom-note muted">No bills of material match these criteria.</td></tr>}
-                {state === 'ready' && rows.map((r, i) => (
+                {state === 'ready' && rows.length > 0 && !visible.length && <tr><td colSpan={BOM_COLUMNS.length + 1} className="bom-note muted">No row matches “{filter.trim()}”.</td></tr>}
+                {state === 'ready' && visible.map(({ r, i }) => (
                   <tr key={`${r.material}-${r.plant}-${r.bomNumber}-${r.alternative}-${i}`} className={picked.has(i) ? 'bom-picked' : ''}>
                     <td className="bom-check">
                       <input type="checkbox" aria-label={`Select ${r.material}`} checked={picked.has(i)}
