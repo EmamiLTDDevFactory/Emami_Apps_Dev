@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 process.env.HUB_AUTH_JWT_SECRET ||= 'test-secret';
 const router = require('../mmMdm');
 const sap = require('../mmMdmSap');
-const { bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
+const { bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
 
 test('ABAP names <-> OData property names', () => {
     assert.equal(toProp('MTART'), 'Mtart');
@@ -211,14 +211,14 @@ test('a single-row entity is written as the current SAP row with the changed fie
     assert.equal(ops[0].body.Matkl, '404');
 });
 
-test('BOM search URL: entity set, all six keys in key form, nav_searchtolist expanded', () => {
+test('BOM search URL: entity set, all six keys in key form, NAV_SEARCHTOLIST expanded', () => {
     assert.equal(
         bomUrl({ usage: '1', plant: 'UN13' }),
-        "BomSearchSet(Usage='1',Material='',Plant='UN13',BomNo='',ValidFrom='',ValidTo='')?$expand=nav_searchtolist",
+        "BomSearchSet(Usage='1',Material='',Plant='UN13',BomNo='',ValidFrom='',ValidTo='')?$expand=NAV_SEARCHTOLIST",
     );
     assert.equal(
         bomUrl({ usage: '1', plant: 'UN13', material: "10'0", bomNumber: '7947', validFrom: '2026-01-01', validTo: '2026-12-31' }),
-        "BomSearchSet(Usage='1',Material='10''0',Plant='UN13',BomNo='7947',ValidFrom='20260101',ValidTo='20261231')?$expand=nav_searchtolist",
+        "BomSearchSet(Usage='1',Material='10''0',Plant='UN13',BomNo='7947',ValidFrom='20260101',ValidTo='20261231')?$expand=NAV_SEARCHTOLIST",
     );
 });
 
@@ -238,4 +238,19 @@ test('BOM list row: fields of nav_searchtolist -> the table columns', () => {
     assert.equal(bomDateText('20260916'), '16.09.2026');
     assert.equal(bomDateText('0000-00-00'), '');
     assert.equal(bomDateText(null), '');
+});
+
+test('BOM service URL: its own setting, else the Material master URL with the service name swapped', () => {
+    assert.equal(bomServiceBase('https://gw/api/NGD/ZMDM_BOM_APP_SRV/', 'https://gw/api/NGD/ZMM_MDM_SRV_SRV'), 'https://gw/api/NGD/ZMDM_BOM_APP_SRV');
+    assert.equal(bomServiceBase('', 'https://gw/api/NGD/ZMM_MDM_SRV_SRV/'), 'https://gw/api/NGD/ZMDM_BOM_APP_SRV');
+    assert.equal(bomServiceBase('', ''), '');
+});
+
+test('BOM list rows are found whatever the case of the navigation property (SAP answers NAV_SEARCHTOLIST)', () => {
+    const row = { Matnr: '1' };
+    assert.deepEqual(bomNavRows({ d: { Usage: '1', NAV_SEARCHTOLIST: { results: [row] } } }), [row]);
+    assert.deepEqual(bomNavRows({ d: { nav_searchtolist: { results: [row] } } }), [row]);
+    assert.deepEqual(bomNavRows({ d: { Nav_SearchToList: [row] } }), [row]);
+    assert.deepEqual(bomNavRows({ d: { Usage: '1' } }), []);
+    assert.deepEqual(bomNavRows(null), []);
 });

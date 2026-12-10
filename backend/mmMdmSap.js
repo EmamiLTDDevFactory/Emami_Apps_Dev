@@ -156,6 +156,19 @@ async function request(caller, method, path, body, retry = true) {
     });
 }
 
+/** GET against another service of the same gateway (e.g. ZMDM_BOM_APP_SRV): `base` is the URL of that service. Same sign-in and user identity as request(). */
+async function getFrom(caller, base, path) {
+    const id = identQuery(caller);
+    if (id) path = `${path}${path.includes('?') ? '&' : '?'}${id}`;
+    const headers = await headersFor(caller);
+    let res;
+    try { res = await fetch(`${base}/${path}`, { method: 'GET', headers, cache: 'no-store' }); } catch (e) { throw new SapError(`SAP is not reachable: ${e.message}`); }
+    const text = await res.text();
+    const json = text ? safeJson(text) : {};
+    if (!res.ok) throw fail(res.status, json);
+    return json;
+}
+
 async function requestOnce(caller, method, path, body, retry = true) {
     const write = method !== 'GET';
     const s = write ? await csrf(caller) : undefined;
@@ -283,4 +296,4 @@ function parseBatch(text) {
     return out;
 }
 
-module.exports = { SapError, runWrites, writeMode: () => config().write, isConfigured, sapSystem, sapAuth, setTokenProvider, mapError, odata, results, batchChangeSet, parseBatch, postStream, getStream };
+module.exports = { getFrom, SapError, runWrites, writeMode: () => config().write, isConfigured, sapSystem, sapAuth, setTokenProvider, mapError, odata, results, batchChangeSet, parseBatch, postStream, getStream };
