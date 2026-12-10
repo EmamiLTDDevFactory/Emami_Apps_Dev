@@ -4,7 +4,9 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { BOM_COLUMNS, BomApiError, BomCriteria, BomRow, EMPTY_CRITERIA, exportBomCsv, searchBoms } from '@/lib/bomApi';
 import { IconBom, IconChevronDown, IconPlus, IconRefresh, IconSearch, IconUpload } from '../icons';
+import { getValueHelp, listPosted } from '@/lib/mmApi';
 import BomField from './BomField';
+import BomF4Field from './BomF4Field';
 
 type State = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -65,19 +67,22 @@ export default function BomSearch() {
         </div>
         <form id="bom-find-form" hidden={!open} onSubmit={(e) => { e.preventDefault(); void run(); }}>
           <div className="grid-form bom-grid-3">
-            <BomField id="b-matnr" label="Material" tech="MATNR" value={c.material} onChange={set('material')} />
+            <BomF4Field id="b-matnr" label="Material" tech="MATNR" value={c.material} onChange={set('material')}
+              load={() => listPosted({ top: 500 }).then((r) => r.map((m) => ({ value: m.matnr.replace(/^0+/, ''), label: m.description })))} />
             <BomField id="b-plant" label="Plant" tech="WERKS" value={c.plant} onChange={set('plant')} help="WERKS" required
               error={tried && !c.plant.trim() ? 'Plant is required' : undefined} />
             <BomField id="b-usage" label="Usage" tech="STLAN" value={c.usage} onChange={set('usage')} help="STLAN" required
               error={tried && !c.usage.trim() ? 'Usage is required' : undefined} />
             <div className="field">
-              <label htmlFor="b-from" className="field-label">Valid from / to<span className="tech">DATUV</span></label>
+              <label htmlFor="b-from" className="field-label">Valid from<span className="tech">DATUV</span></label>
               <div className="bom-dates">
                 <input id="b-from" type="date" value={c.validFrom} onChange={(e) => set('validFrom')(e.target.value)} aria-label="Valid from" />
+                <label htmlFor="b-to" className="bom-to">To</label>
                 <input id="b-to" type="date" value={c.validTo} onChange={(e) => set('validTo')(e.target.value)} aria-label="Valid to" />
               </div>
             </div>
-            <BomField id="b-stlnr" label="BOM No." tech="STLNR" value={c.bomNumber} onChange={set('bomNumber')} />
+            <BomF4Field id="b-stlnr" label="BOM No." tech="STLNR" value={c.bomNumber} onChange={set('bomNumber')}
+              load={() => getValueHelp('STLNR', Object.fromEntries(Object.entries({ material: c.material, plant: c.plant, usage: c.usage }).filter(([, v]) => v.trim()))).then((r) => r.map((o) => ({ value: o.key, label: o.text })))} />
           </div>
           {formError && <div className="alert alert-error" role="alert"><p>{formError}</p></div>}
           <div className="bom-searchbar">

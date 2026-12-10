@@ -1,0 +1,55 @@
+'use client';
+
+import { KeyboardEvent, useState } from 'react';
+import { Opt } from '@/lib/mmValueHelp';
+import { ValueHelpDialog, VhIcon } from '../ValueHelp';
+
+/**
+ * A free-entry code field with an F4 pick list (same look and keys as the other value-help fields): type the code, or press F4 / the search
+ * button to open the list. The list is read from SAP when F4 is pressed; when SAP cannot deliver it the error is shown under the field
+ * and typing still works.
+ */
+export default function BomF4Field({ id, label, tech, value, onChange, load }: {
+  id: string; label: string; tech: string; value: string; onChange: (v: string) => void;
+  /** Reads the list from SAP (called on every F4) */
+  load: () => Promise<Opt[]>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [options, setOptions] = useState<Opt[]>([]);
+  const [error, setError] = useState('');
+  const [desc, setDesc] = useState('');
+
+  function openList() {
+    setError('');
+    setOpen(true);
+    setLoading(true);
+    load()
+      .then((o) => setOptions(o))
+      .catch((e: Error) => { setOpen(false); setError(`The list could not be read from SAP: ${e.message}`); })
+      .finally(() => setLoading(false));
+  }
+
+  function onKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'F4') { e.preventDefault(); openList(); }
+  }
+
+  return (
+    <div className={`field vh-field ${error ? 'field-error' : ''}`}>
+      <label htmlFor={id} className="field-label">{label}<span className="tech">{tech}</span></label>
+      <div className="vh-row">
+        <div className="vh-input">
+          <input id={id} value={value} spellCheck={false} autoComplete="off" onKeyDown={onKey}
+            onChange={(e) => { onChange(e.target.value.toUpperCase()); setDesc(''); setError(''); }} />
+          <button type="button" className="vh-btn" onClick={openList} aria-label={`Search ${label} (F4)`} title="Value help (F4)"><VhIcon /></button>
+        </div>
+        <span className="vh-desc">{desc}</span>
+      </div>
+      {error && <small className="err">{error}</small>}
+      {open && (
+        <ValueHelpDialog title={label} options={options} current={value} loading={loading} initialCode={value}
+          onPick={(v, l) => { setOpen(false); setError(''); onChange(v); setDesc(l); }} onClose={() => setOpen(false)} />
+      )}
+    </div>
+  );
+}
