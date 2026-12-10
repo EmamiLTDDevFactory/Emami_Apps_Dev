@@ -211,19 +211,30 @@ test('a single-row entity is written as the current SAP row with the changed fie
     assert.equal(ops[0].body.Matkl, '404');
 });
 
-test('BOM search URL: entity set BOMSearchSet, the six keys, NAV_SearchToList expanded', () => {
+test('BOM search URL: entity set BOMSearchSet, the six keys, NAV_SearchToList expanded; empty dates mean 1900-01-01 .. 9999-12-31', () => {
     assert.equal(
         bomUrl({ usage: '1', plant: 'UN13' }),
-        "BOMSearchSet(Usage='1',Material='',Plant='UN13',BomNo='',ValidFrom='',ValidTo='')?$expand=NAV_SearchToList",
+        "BOMSearchSet(Usage='1',Material='',Plant='UN13',BomNo='',ValidFrom='1900-01-01',ValidTo='9999-12-31')?$expand=NAV_SearchToList",
     );
     assert.equal(
         bomUrl({ usage: '1', plant: 'UN02', material: '100000016', bomNumber: '7737' }),
-        "BOMSearchSet(Usage='1',Material='100000016',Plant='UN02',BomNo='7737',ValidFrom='',ValidTo='')?$expand=NAV_SearchToList",
+        "BOMSearchSet(Usage='1',Material='100000016',Plant='UN02',BomNo='7737',ValidFrom='1900-01-01',ValidTo='9999-12-31')?$expand=NAV_SearchToList",
     );
+    // what the user types is used; only the empty one gets the open default
     assert.equal(
         bomUrl({ usage: '1', plant: "U'N", validFrom: '2026-01-01', validTo: '2026-12-31' }),
         "BOMSearchSet(Usage='1',Material='',Plant='U''N',BomNo='',ValidFrom='2026-01-01',ValidTo='2026-12-31')?$expand=NAV_SearchToList",
     );
+    assert.match(bomUrl({ usage: '1', plant: 'UN13', validFrom: '2026-01-01' }), /ValidFrom='2026-01-01',ValidTo='9999-12-31'/);
+    assert.match(bomUrl({ usage: '1', plant: 'UN13', validTo: '2026-12-31' }), /ValidFrom='1900-01-01',ValidTo='2026-12-31'/);
+});
+
+test('BOM search dates as DD.MM.YYYY when MM_BOM_DATE_FORMAT=dmy', () => {
+    process.env.MM_BOM_DATE_FORMAT = 'dmy';
+    try {
+        assert.match(bomUrl({ usage: '1', plant: 'UN13' }), /ValidFrom='01\.01\.1900',ValidTo='31\.12\.9999'/);
+        assert.match(bomUrl({ usage: '1', plant: 'UN13', validFrom: '2026-03-05' }), /ValidFrom='05\.03\.2026'/);
+    } finally { delete process.env.MM_BOM_DATE_FORMAT; }
 });
 
 test('BOM search needs Plant and Usage and sane values', () => {
