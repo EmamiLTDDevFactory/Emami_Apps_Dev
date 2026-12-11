@@ -41,7 +41,7 @@ export default function FrtPlants({ matnr, land1, histFrom, histTo, overall, tit
           {rows && sorted.length > 0 && (
             <div className="flex flex-col gap-3">
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">Overall delivery charge (HO00)</p><p className="num text-lg font-semibold text-accent">{overall == null ? '—' : fmtNum(overall, 3)}</p><p className="text-2xs text-muted">plants without a charge of their own get this</p></div>
+                <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">Overall delivery charge (HO00)</p><p className="num text-lg font-semibold text-accent">{overall == null ? '—' : fmtNum(overall, 3)}</p><p className="text-2xs text-muted">average of the plants' own charges; plants without one get this</p></div>
                 <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">Plants with their own charge</p><p className="num text-lg">{used.length}</p></div>
                 <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">Plants left out</p><p className="num text-lg">{sorted.filter((r) => r.Excluded).length}</p><p className="text-2xs text-muted">KOSM, HEMA, UN01, UN03–UN06</p></div>
               </div>
@@ -60,7 +60,7 @@ export default function FrtPlants({ matnr, land1, histFrom, histTo, overall, tit
                   </tbody>
                 </table>
               </div>
-              <p className="text-xs text-muted">Each condition type's rate = its latest amount ÷ quantity (group currency); the plant total is the sum of up to four condition types. Plants of the country with no delivery line are not listed: they take the overall charge.</p>
+              <p className="text-xs text-muted">Each condition type's rate = the plant's total amount ÷ total quantity of its delivery lines in the window (group currency); the plant total is the sum of its condition types. The overall charge is the plain average of the plant totals of the plants that have a charge (plants left out not counted). Plants of the country with no delivery line are not listed: they take the overall charge.</p>
             </div>
           )}
         </div>

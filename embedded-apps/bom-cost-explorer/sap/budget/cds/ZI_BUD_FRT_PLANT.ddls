@@ -12,8 +12,9 @@ define view ZI_BUD_FRT_PLANT
   key c.Matnr    as Matnr,
   key c.Werks    as Werks,
   key c.Currency as Currency,
+      c.Excluded as Excluded,
       count( * )    as CondTypes,
-      /* the sum of the rates of all condition types of the plant */
+      /* the sum of the rates of all condition types of the plant; Excluded = X: plant left out of the budget calculations */
       sum( c.Rate ) as PlantTotal
 }
-group by c.Matnr, c.Werks, c.Currency
+group by c.Matnr, c.Werks, c.Currency, c.Excluded

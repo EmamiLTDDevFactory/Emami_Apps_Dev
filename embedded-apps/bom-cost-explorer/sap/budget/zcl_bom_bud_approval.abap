@@ -861,6 +861,7 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
              actamt TYPE p LENGTH 13 DECIMALS 2, actqty TYPE p LENGTH 13 DECIMALS 3,
              stdamt TYPE p LENGTH 13 DECIMALS 2, stdqty TYPE p LENGTH 13 DECIMALS 3, END OF ty_fr,
            BEGIN OF ty_ft, matnr TYPE matnr, werks TYPE werks_d, total TYPE p LENGTH 13 DECIMALS 6, END OF ty_ft,
+           BEGIN OF ty_av, matnr TYPE matnr, sum TYPE p LENGTH 16 DECIMALS 6, n TYPE i, END OF ty_av,
            BEGIN OF ty_tx, matnr TYPE matnr, maktx TYPE maktx, END OF ty_tx,
            BEGIN OF ty_mu, matnr TYPE matnr, meins TYPE meins, END OF ty_mu,
            BEGIN OF ty_fx, key TYPE string, fx TYPE p LENGTH 13 DECIMALS 6, END OF ty_fx.
@@ -868,6 +869,7 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
           lt_pl TYPE SORTED TABLE OF ty_pl WITH NON-UNIQUE KEY matnr,
           lt_fr TYPE STANDARD TABLE OF ty_fr WITH DEFAULT KEY,
           lt_ft TYPE HASHED TABLE OF ty_ft WITH UNIQUE KEY matnr werks,
+          lt_av TYPE HASHED TABLE OF ty_av WITH UNIQUE KEY matnr,
           lt_tx TYPE HASHED TABLE OF ty_tx WITH UNIQUE KEY matnr,
           lt_mu TYPE HASHED TABLE OF ty_mu WITH UNIQUE KEY matnr,
           lt_fx TYPE HASHED TABLE OF ty_fx WITH UNIQUE KEY key,
@@ -893,6 +895,13 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
     DATA(lt_frp) = frt_core( it_m = lt_m iv_from = lv_hf iv_to = lv_ht ).
     LOOP AT lt_frp ASSIGNING FIELD-SYMBOL(<fp>) WHERE excl = space.
       INSERT VALUE #( matnr = <fp>-matnr werks = <fp>-werks total = <fp>-total ) INTO TABLE lt_ft.
+    ENDLOOP.
+    "(12.12.2026) the overall (consolidated) delivery charge of a material = the plain average of the plant totals of the plants that have a charge
+    " (excluded plants out): what HO00 and the plants without a charge of their own get
+    LOOP AT lt_ft ASSIGNING FIELD-SYMBOL(<ft>) WHERE total > 0.
+      READ TABLE lt_av ASSIGNING FIELD-SYMBOL(<av>) WITH TABLE KEY matnr = <ft>-matnr.
+      IF sy-subrc <> 0. INSERT VALUE #( matnr = <ft>-matnr ) INTO TABLE lt_av ASSIGNING <av>. ENDIF.
+      <av>-sum = <av>-sum + <ft>-total. <av>-n = <av>-n + 1.
     ENDLOOP.
 
     LOOP AT it_rows ASSIGNING FIELD-SYMBOL(<r>).
@@ -930,6 +939,8 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
         ls_o-basic = lv_basic. ls_o-epein = lv_eps. ls_o-waers = lv_waers. ls_o-meins = lv_mei. ls_o-appr_status = <r>-appr_status.
         IF lv_basic <> 0.
           DATA(lv_frt) = <r>-frt_total.
+          READ TABLE lt_av ASSIGNING <av> WITH TABLE KEY matnr = <r>-matnr.
+          IF sy-subrc = 0 AND <av>-n > 0. lv_frt = <av>-sum / <av>-n. ENDIF.
           ls_o-frt_src = COND #( WHEN lv_werks = 'HO00' THEN 'HO' ELSE 'AVG' ).
           IF lv_werks <> 'HO00'.
             READ TABLE lt_ft ASSIGNING FIELD-SYMBOL(<t>) WITH TABLE KEY matnr = <r>-matnr werks = lv_werks.
