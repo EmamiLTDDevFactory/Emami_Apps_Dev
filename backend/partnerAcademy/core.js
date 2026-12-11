@@ -311,9 +311,231 @@ function safeRel(p) {
     return parts.every((x) => x !== '..' && x !== '.');
 }
 
+// ---------------------------------------------------------------- native content (lessons and quizzes)
+
+const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+/** Plain text for content: control characters removed (React escapes the rest when it renders). */
+function txt(v, max) {
+    return String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').replace(/\r\n?/g, '\n').trim().slice(0, max);
+}
+const cerr = (m) => Object.assign(new Error(m), { status: 400 });
+
+/** Validate a lesson -> { blocks } with only known block types and bounded text. Throws a readable 400 error. */
+function validateLesson(content) {
+    const blocks = Array.isArray(content?.blocks) ? content.blocks : null;
+    if (!blocks || !blocks.length) throw cerr('Add at least one block to the lesson.');
+    if (blocks.length > 200) throw cerr('A lesson can have at most 200 blocks.');
+    const items = (arr, maxN, maxLen, label) => {
+        const out = (Array.isArray(arr) ? arr : []).map((x) => txt(x, maxLen)).filter(Boolean);
+        if (!out.length) throw cerr(`The ${label} needs at least one item.`);
+        if (out.length > maxN) throw cerr(`The ${label} can have at most ${maxN} items.`);
+        return out;
+    };
+    return {
+        blocks: blocks.map((b, i) => {
+            const need = (v, label) => { if (!v) throw cerr(`Block ${i + 1}: enter the ${label}.`); return v; };
+            switch (b?.t) {
+                case 'h': return { t: 'h', text: need(txt(b.text, 200), 'heading') };
+                case 'p': return { t: 'p', text: need(txt(b.text, 4000), 'paragraph text') };
+                case 'list': return { t: 'list', items: items(b.items, 30, 500, 'list'), ordered: !!b.ordered };
+                case 'callout': {
+                    const tone = ['info', 'tip', 'warn'].includes(b.tone) ? b.tone : 'info';
+                    const title = txt(b.title, 120);
+                    return { t: 'callout', tone, ...(title ? { title } : {}), text: need(txt(b.text, 2000), 'callout text') };
+                }
+                case 'quote': { const by = txt(b.by, 120); return { t: 'quote', text: need(txt(b.text, 1000), 'quote'), ...(by ? { by } : {}) }; }
+                case 'keypoints': { const title = txt(b.title, 120); return { t: 'keypoints', ...(title ? { title } : {}), items: items(b.items, 20, 500, 'key points') }; }
+                case 'divider': return { t: 'divider' };
+                default: throw cerr(`Block ${i + 1} has an unknown type.`);
+            }
+        }),
+    };
+}
+
+/** Validate a quiz definition (with answers). Throws a readable 400 error. */
+function validateQuiz(content) {
+    const c = content || {};
+    const int = (v, lo, hi, label) => {
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < lo || n > hi) throw cerr(`${label} must be a whole number from ${lo} to ${hi}.`);
+        return n;
+    };
+    const qs = Array.isArray(c.questions) ? c.questions : [];
+    if (!qs.length) throw cerr('Add at least one question.');
+    if (qs.length > 100) throw cerr('A quiz can have at most 100 questions.');
+    const seen = new Set();
+    const questions = qs.map((q, i) => {
+        const n = i + 1;
+        const id = String(q?.id || '');
+        if (!ID_RE.test(id) || seen.has(id)) throw cerr(`Question ${n} has a missing or repeated id.`);
+        seen.add(id);
+        const type = ['single', 'multi', 'truefalse'].includes(q.type) ? q.type : null;
+        if (!type) throw cerr(`Question ${n} has an unknown type.`);
+        const text = txt(q.text, 1000);
+        if (!text) throw cerr(`Question ${n}: enter the question.`);
+        const opts = Array.isArray(q.options) ? q.options : [];
+        if (opts.length < 2 || opts.length > 8) throw cerr(`Question ${n} needs 2 to 8 options.`);
+        if (type === 'truefalse' && opts.length !== 2) throw cerr(`Question ${n} (true/false) needs exactly 2 options.`);
+        const oseen = new Set();
+        const options = opts.map((o, j) => {
+            const oid = String(o?.id || '');
+            if (!ID_RE.test(oid) || oseen.has(oid)) throw cerr(`Question ${n}, option ${j + 1} has a missing or repeated id.`);
+            oseen.add(oid);
+            const ot = txt(o.text, 500);
+            if (!ot) throw cerr(`Question ${n}, option ${j + 1}: enter the option text.`);
+            return { id: oid, text: ot };
+        });
+        const correct = [...new Set((Array.isArray(q.correct) ? q.correct : []).map(String))].filter((x) => oseen.has(x));
+        if (type === 'multi' ? correct.length < 1 : correct.length !== 1) throw cerr(`Question ${n}: mark ${type === 'multi' ? 'at least one' : 'exactly one'} correct answer.`);
+        const explanation = txt(q.explanation, 1000);
+        return { id, type, text, options, correct, ...(explanation ? { explanation } : {}) };
+    });
+    const tl = c.timeLimitMin === null || c.timeLimitMin === undefined || c.timeLimitMin === '' ? null : int(c.timeLimitMin, 1, 180, 'The time limit (minutes)');
+    return {
+        passMark: int(c.passMark ?? 70, 0, 100, 'The pass mark'),
+        shuffle: !!c.shuffle,
+        attempts: int(c.attempts ?? 0, 0, 20, 'Attempts allowed'),
+        showAnswers: c.showAnswers !== false,
+        timeLimitMin: tl,
+        questions,
+    };
+}
+
+/**
+ * Grade answers ({ questionId: [optionId] }) against a validated quiz. A question scores only when the chosen set equals the
+ * correct set exactly. Returns { score (0-100, whole), correct, total, passed, results: [{ id, correct, given }] }.
+ */
+function gradeQuiz(quiz, answers) {
+    const a = answers && typeof answers === 'object' ? answers : {};
+    const results = quiz.questions.map((q) => {
+        const valid = new Set(q.options.map((o) => o.id));
+        const given = [...new Set((Array.isArray(a[q.id]) ? a[q.id] : []).map(String))].filter((x) => valid.has(x)).slice(0, 8);
+        const want = new Set(q.correct);
+        const correct = given.length === want.size && given.every((x) => want.has(x));
+        return { id: q.id, correct, given };
+    });
+    const right = results.filter((r) => r.correct).length;
+    const total = results.length;
+    const score = total ? Math.round((right / total) * 100) : 0;
+    return { score, correct: right, total, passed: score >= quiz.passMark, results };
+}
+
+// ---------------------------------------------------------------- gamification
+
+const LEVELS = [
+    { xp: 0, name: 'Newcomer' }, { xp: 300, name: 'Learner' }, { xp: 800, name: 'Achiever' },
+    { xp: 1600, name: 'Expert' }, { xp: 3000, name: 'Champion' }, { xp: 5000, name: 'Legend' },
+];
+const XP = { module: 50, course: 200, onTime: 50 };
+
+/** Level for an XP total: { level (1-based), levelName, levelFloorXp, nextLevelXp | null }. */
+function levelFor(xp) {
+    let i = 0;
+    while (i + 1 < LEVELS.length && xp >= LEVELS[i + 1].xp) i += 1;
+    return { level: i + 1, levelName: LEVELS[i].name, levelFloorXp: LEVELS[i].xp, nextLevelXp: i + 1 < LEVELS.length ? LEVELS[i + 1].xp : null };
+}
+
+/** Current and best run of consecutive active days. The current run counts only if it ends today or yesterday. */
+function streaks(days, today) {
+    const list = [...new Set((days || []).filter(isYmd))].sort();
+    let best = 0; let run = 0; let prev = null;
+    for (const d of list) {
+        run = prev && daysBetween(prev, d) === 1 ? run + 1 : 1;
+        if (run > best) best = run;
+        prev = d;
+    }
+    const last = list[list.length - 1];
+    const current = last && daysBetween(last, today) <= 1 ? run : 0;
+    return { streak: current, bestStreak: best };
+}
+
+/** Timestamp (Date | ISO string) -> IST calendar day. */
+const istDay = (t) => (t ? todayIst(new Date(t).getTime()) : null);
+
+const BADGES = [
+    { id: 'first_step', name: 'First Step', desc: 'Complete your first module', icon: 'step' },
+    { id: 'finisher', name: 'Finisher', desc: 'Complete your first course', icon: 'finish' },
+    { id: 'perfect', name: 'Perfect Score', desc: 'Score 100% in a module', icon: 'perfect' },
+    { id: 'streak_7', name: 'On a Roll', desc: 'Learn on 7 days in a row', icon: 'streak' },
+    { id: 'early_bird', name: 'Early Bird', desc: 'Finish a course 7 or more days before it is due', icon: 'early' },
+    { id: 'compliance', name: 'Compliance Champion', desc: 'Complete every mandatory course assigned to you', icon: 'shield' },
+    { id: 'scholar', name: 'Scholar', desc: 'Complete 5 courses', icon: 'scholar' },
+    { id: 'quick_learner', name: 'Quick Learner', desc: 'Finish a course within a day of it being assigned', icon: 'speed' },
+];
+
+/**
+ * XP, level, streaks and badges for one learner.
+ * progress: [{ status, score, type, completedAt }] (every module row of the learner)
+ * courses : [{ done, completedAt, due, assignedAt, cycle }] (every assigned course)
+ * days    : active days YYYY-MM-DD
+ */
+function gameStats({ progress = [], courses = [], days = [], today }) {
+    let xp = 0;
+    const doneMods = progress.filter((p) => moduleDone(p.status));
+    for (const p of doneMods) {
+        xp += XP.module;
+        if (p.type === 'quiz' && p.status === 'passed' && p.score !== null && p.score !== undefined) xp += Math.round(Number(p.score) / 2);
+    }
+    const doneCourses = courses.filter((c) => c.done);
+    for (const c of doneCourses) {
+        xp += XP.course;
+        if (c.due && isYmd(c.due) && istDay(c.completedAt) && istDay(c.completedAt) <= c.due) xp += XP.onTime;
+    }
+    const st = streaks(days, today);
+    const first = (arr) => arr.map((x) => x.completedAt).filter(Boolean).sort()[0] || null;
+    const perfect = doneMods.filter((p) => Number(p.score) >= 100);
+    const early = doneCourses.filter((c) => c.due && isYmd(c.due) && istDay(c.completedAt) && daysBetween(istDay(c.completedAt), c.due) >= 7);
+    const quick = doneCourses.filter((c) => c.assignedAt && c.completedAt && daysBetween(istDay(c.assignedAt), istDay(c.completedAt)) <= 1);
+    const cycle = courses.filter((c) => c.cycle);
+    const sortedDone = doneCourses.map((c) => c.completedAt).filter(Boolean).sort();
+    const earned = {
+        first_step: doneMods.length ? first(doneMods) || today : null,
+        finisher: doneCourses.length ? sortedDone[0] || today : null,
+        perfect: perfect.length ? first(perfect) || today : null,
+        streak_7: st.bestStreak >= 7 ? today : null,
+        early_bird: early.length ? first(early) || today : null,
+        compliance: cycle.length && cycle.every((c) => c.done) ? cycle.map((c) => c.completedAt).filter(Boolean).sort().pop() || today : null,
+        scholar: doneCourses.length >= 5 ? sortedDone[4] || today : null,
+        quick_learner: quick.length ? first(quick) || today : null,
+    };
+    return {
+        xp, ...levelFor(xp), ...st,
+        coursesDone: doneCourses.length,
+        badges: BADGES.map((b) => ({ ...b, earned: !!earned[b.id], at: earned[b.id] ? String(earned[b.id]) : null })),
+    };
+}
+
+/** Competition ranking (1, 2, 2, 4) by xp, highest first. items: [{ id, xp }] -> Map(id -> rank). */
+function ranks(items) {
+    const sorted = [...items].sort((a, b) => b.xp - a.xp);
+    const out = new Map();
+    sorted.forEach((x, i) => out.set(x.id, i > 0 && sorted[i - 1].xp === x.xp ? out.get(sorted[i - 1].id) : i + 1));
+    return out;
+}
+
+/** "Ravi Kumar Sharma" -> "Ravi S." */
+function shortName(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length < 2) return parts[0] || 'Learner';
+    return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
+}
+
+/** Days from course assignment to completion -> report bucket label. */
+function completionBucket(days) {
+    if (days <= 1) return '≤1 day';
+    if (days <= 3) return '2–3 days';
+    if (days <= 7) return '4–7 days';
+    if (days <= 14) return '1–2 weeks';
+    if (days <= 28) return '2–4 weeks';
+    return '4+ weeks';
+}
+const COMPLETION_BUCKETS = ['≤1 day', '2–3 days', '4–7 days', '1–2 weeks', '2–4 weeks', '4+ weeks'];
+
 module.exports = {
     DONE, PERSONAL_DOMAINS, EMAIL_RE, REMINDER_DEFAULTS,
     todayIst, daysBetween, addDays, isYmd, normEmail, domainOf, normDomain, emailRule, normPhone, phoneOk,
     statusFromCmi, moduleDone, rollup, courseDone, lockedModules, dueState,
     remindKind, nextRem, annualDue, fyLabel, parseManifest, safeRel,
+    ID_RE, validateLesson, validateQuiz, gradeQuiz, LEVELS, XP, levelFor, streaks, istDay, BADGES, gameStats, ranks, shortName,
+    completionBucket, COMPLETION_BUCKETS,
 };

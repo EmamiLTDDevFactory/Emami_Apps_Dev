@@ -16,14 +16,17 @@
 
    Routes (all under /api/me/partner-academy)
      public  : GET /public/config, POST /auth/request-code, POST /auth/verify, POST /auth/register, GET /public/verify/:certId
-     learner : GET /learner/me, POST /learner/launch, PUT /learner/profile, POST /learner/sign-out
+     learner : GET /learner/me, POST /learner/launch, GET /learner/content, POST /learner/complete | /quiz | /enroll | /rate, PUT /learner/profile
+     covers  : GET /public/cover/:courseId (course artwork, no auth)
      player  : GET /content/:token/player | /state | /f/*path, POST /content/:token/commit
      admin   : GET /admin/me, /admin/bootstrap, /admin/overview, /admin/activity, /admin/outbox, /admin/audit,
-               learners, uploads, modules, courses, assignments, reminders, config, master (see each route)
+               learners, uploads, modules (+ /modules/native, /modules/:id/content), courses (+ /meta, /cover), assignments, reminders,
+               config, master, announcements, analytics, demo/seed | demo/clear (test servers only, demo.js)
 
    Env: HUB_AUTH_JWT_SECRET (required), PA_DATA_DIR (course files; default backend/partner-academy-data), PA_MAX_UPLOAD_MB
         (default 1024), PA_MAIL_SENDER / PA_MAIL_ENABLED (mail.js), PA_OTP_TEST_MODE=1 (DEV ONLY: when the code email could not
-        be sent, return the code to the sign-in screen), PA_PORTAL_URL (link in emails), PA_REMINDER_JOB=off (no daily job).
+        be sent, return the code to the sign-in screen), PA_PORTAL_URL (link in emails), PA_REMINDER_JOB=off (no daily job),
+        PA_AV_SCAN (required | auto | off), PA_DEMO=1 (allow Super Admins to load demo data; also allowed in OTP test mode).
    Logs: actor, action, ids, counts - never codes, tokens or course data.
 */
 const crypto = require('crypto');
@@ -76,7 +79,13 @@ const DEFAULT_CONFIG = {
     portalUrl: '',
     privacyNotice: 'Emami Limited uses your name, official email ID, mobile number and organisation only to give you access to training and to record your progress and certificates, as required for compliance. Your data is kept according to Emami\'s retention policy (Digital Personal Data Protection Act, 2023).',
     annual: { on: false, name: `${core.fyLabel(core.todayIst())} Mandatory Training`, courses: [], newJoinerDays: 30 },
+    gamificationOn: true, leaderboardOn: true, catalogOn: true,
 };
+const LEVELS_OK = new Set(['Beginner', 'Intermediate', 'Advanced']);
+const ANN_TONES = new Set(['info', 'success', 'warning']);
+const DEMO_ALLOWED = OTP_TEST_MODE || process.env.PA_DEMO === '1';
+const COVER_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+const COVER_MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 const MASTER_KINDS = new Set(['dept', 'spoc', 'ptype', 'org']);
 const COLORS = ['indigo', 'violet', 'teal', 'orange', 'rose', 'sky', 'emerald', 'amber'];
 
@@ -159,6 +168,16 @@ function scanFile(file) {
     })();
 }
 
+/** True when the file starts with these ASCII bytes. */
+async function startsWith(file, magic) {
+    const fh = await fsp.open(file, 'r');
+    try {
+        const b = Buffer.alloc(magic.length);
+        await fh.read(b, 0, magic.length, 0);
+        return b.toString('latin1') === magic;
+    } finally { await fh.close(); }
+}
+
 /** True when the file starts like a real MP4/M4V (ftyp box) or WebM (EBML header). */
 async function looksLikeVideo(file, ext) {
     const fh = await fsp.open(file, 'r');
@@ -215,6 +234,28 @@ function ensureSchema() {
             await pool.query(`CREATE TABLE IF NOT EXISTS ${S}.audit (id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), actor text, action text NOT NULL,
                 target text, detail jsonb)`);
             await pool.query(`CREATE INDEX IF NOT EXISTS audit_at_idx ON ${S}.audit (at DESC)`);
+            // pro: native lessons / quizzes, course covers + catalog, quiz attempts, ratings, announcements, activity
+            await pool.query(`ALTER TABLE ${S}.module ADD COLUMN IF NOT EXISTS description text`);
+            await pool.query(`ALTER TABLE ${S}.module ADD COLUMN IF NOT EXISTS content jsonb`);
+            await pool.query(`ALTER TABLE ${S}.course ADD COLUMN IF NOT EXISTS cover text`);
+            await pool.query(`ALTER TABLE ${S}.course ADD COLUMN IF NOT EXISTS cover_rev int NOT NULL DEFAULT 0`);
+            await pool.query(`ALTER TABLE ${S}.course ADD COLUMN IF NOT EXISTS catalog boolean NOT NULL DEFAULT false`);
+            await pool.query(`ALTER TABLE ${S}.course ADD COLUMN IF NOT EXISTS objectives jsonb NOT NULL DEFAULT '[]'`);
+            await pool.query(`ALTER TABLE ${S}.course ADD COLUMN IF NOT EXISTS level text`);
+            await pool.query(`CREATE TABLE IF NOT EXISTS ${S}.quiz_attempt (id bigserial PRIMARY KEY, learner_id text NOT NULL, module_id text NOT NULL,
+                course_id text, at timestamptz NOT NULL DEFAULT now(), score numeric NOT NULL, passed boolean NOT NULL, answers jsonb NOT NULL DEFAULT '{}', sec int NOT NULL DEFAULT 0)`);
+            await pool.query(`CREATE INDEX IF NOT EXISTS quiz_attempt_lm_idx ON ${S}.quiz_attempt (learner_id, module_id)`);
+            await pool.query(`CREATE INDEX IF NOT EXISTS quiz_attempt_module_idx ON ${S}.quiz_attempt (module_id)`);
+            await pool.query(`CREATE TABLE IF NOT EXISTS ${S}.rating (learner_id text NOT NULL, course_id text NOT NULL, stars int NOT NULL, comment text,
+                at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (learner_id, course_id))`);
+            await pool.query(`CREATE TABLE IF NOT EXISTS ${S}.announcement (id text PRIMARY KEY, title text NOT NULL, body text NOT NULL, tone text NOT NULL DEFAULT 'info',
+                pinned boolean NOT NULL DEFAULT false, starts_on date, ends_on date, org_ids jsonb NOT NULL DEFAULT '[]',
+                created_at timestamptz NOT NULL DEFAULT now(), created_by text)`);
+            await pool.query(`CREATE TABLE IF NOT EXISTS ${S}.activity (id bigserial PRIMARY KEY, learner_id text NOT NULL, at timestamptz NOT NULL DEFAULT now(),
+                kind text NOT NULL, course_id text, module_id text)`);
+            await pool.query(`CREATE INDEX IF NOT EXISTS activity_at_idx ON ${S}.activity (at)`);
+            await pool.query(`CREATE INDEX IF NOT EXISTS activity_learner_idx ON ${S}.activity (learner_id, at)`);
+            await fsp.mkdir(path.join(CONTENT_DIR, 'covers'), { recursive: true });
             await fsp.mkdir(CONTENT_DIR, { recursive: true });
             await fsp.mkdir(UPLOAD_DIR, { recursive: true });
         })().catch((e) => { ready = null; throw e; });
@@ -405,6 +446,105 @@ async function issueCertificates(learnerId, onlyModuleId = null) {
     }
     return fresh;
 }
+
+
+// ------------------------------------------------------------------ activity, finished modules, gamification
+/** One learning event (sign-in, launch, completion, quiz, enrol) for streaks, the activity heatmap and analytics. Never throws. */
+async function logActivity(learnerId, kind, courseId = null, moduleId = null) {
+    if (!learnerId) return;
+    try { await pool.query(`INSERT INTO ${S}.activity (learner_id, kind, course_id, module_id) VALUES ($1,$2,$3,$4)`, [learnerId, kind, courseId, moduleId]); }
+    catch (e) { console.error('[partner-academy] activity', e.message); }
+}
+
+/** A module of this learner has just become completed/passed: activity, certificates and completion emails. Returns finished course titles. */
+async function moduleFinished(learnerId, moduleId, courseId = null) {
+    gameCache = null;
+    await logActivity(learnerId, 'complete', courseId, moduleId);
+    const fresh = await issueCertificates(learnerId, moduleId);
+    if (fresh.length) {
+        const cfg = await getConfig();
+        const { rows: l } = await pool.query(`SELECT id, name, email FROM ${S}.learner WHERE id = $1`, [learnerId]);
+        for (const c of fresh) {
+            if (!l[0]) break;
+            sendMail({
+                to: l[0].email, kind: 'completed', learnerId, courseId: c.id,
+                subject: `Congratulations: you completed ${c.title}`,
+                heading: 'Course completed',
+                paragraphs: [`Dear ${l[0].name},`, `You have completed "${c.title}". Your certificate is ready to download on My Learning.`],
+                button: { label: 'Download certificate', url: portalUrl(cfg) },
+            }).catch(() => {});
+        }
+    }
+    return fresh.map((c) => c.title);
+}
+
+const isoOrNull = (t) => (t ? new Date(t).toISOString() : null);
+let gameCache = null; // { at, data }: XP / ranks of every active learner, rebuilt at most every 30 s or after a completion
+
+/** Gamification for every active learner: { byId: Map(id -> stats), list (xp desc), rank: Map, orgRank: Map, orgSize: Map, total }. */
+async function allGames() {
+    if (gameCache && gameCache.at > Date.now() - 30000) return gameCache.data;
+    const today = core.todayIst();
+    const [rows, progress, catalog, learners, days] = await Promise.all([
+        assignmentRows(), loadProgress(null), loadCatalog(),
+        pool.query(`SELECT id, name, org_id FROM ${S}.learner WHERE status = 'active'`),
+        pool.query(`SELECT learner_id, array_agg(DISTINCT to_char(at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')) AS days
+                      FROM ${S}.activity WHERE at > now() - interval '400 days' GROUP BY learner_id`),
+    ]);
+    const rowsBy = new Map();
+    for (const r of rows) { if (!rowsBy.has(r.learnerId)) rowsBy.set(r.learnerId, []); rowsBy.get(r.learnerId).push(r); }
+    const daysBy = new Map(days.rows.map((r) => [r.learner_id, r.days || []]));
+    const byId = new Map();
+    for (const l of learners.rows) {
+        const prog = Object.values(progress.get(l.id) || {}).map((p) => ({
+            status: p.status, score: p.score === null || p.score === undefined ? null : Number(p.score),
+            type: catalog.modules.get(p.module_id)?.type || null, completedAt: isoOrNull(p.completed_at),
+        }));
+        const courses = (rowsBy.get(l.id) || []).map((r) => ({ done: core.courseDone(r.status), completedAt: isoOrNull(r.completedAt), due: r.due, assignedAt: isoOrNull(r.assignedAt), cycle: r.cycle }));
+        const d = daysBy.get(l.id) || [];
+        byId.set(l.id, { id: l.id, name: l.name, orgId: l.org_id, days: d, ...core.gameStats({ progress: prog, courses, days: d, today }) });
+    }
+    const list = [...byId.values()].sort((a, b) => b.xp - a.xp || a.name.localeCompare(b.name));
+    const rank = core.ranks(list);
+    const orgRank = new Map();
+    const orgSize = new Map();
+    const byOrg = new Map();
+    for (const x of list) { const k = x.orgId || '-'; if (!byOrg.has(k)) byOrg.set(k, []); byOrg.get(k).push(x); }
+    for (const [k, xs] of byOrg) { orgSize.set(k, xs.length); for (const [id, r] of core.ranks(xs)) orgRank.set(id, r); }
+    const data = { byId, list, rank, orgRank, orgSize, total: list.length };
+    gameCache = { at: Date.now(), data };
+    return data;
+}
+
+/** The course + module a learner is opening, after the assignment and in-order checks. */
+async function learnerModule(l, courseId, moduleId) {
+    const { courses, modules } = await loadCatalog();
+    const c = courses.get(courseId);
+    if (!c || !c.modules.includes(moduleId)) throw fail(404, 'This module is not part of the course.');
+    const a = await pool.query(`SELECT 1 FROM ${S}.assignment WHERE learner_id = $1 AND course_id = $2`, [l.id, courseId]);
+    if (!a.rows[0]) throw fail(403, 'This course is not assigned to you.');
+    const prog = (await loadProgress([l.id])).get(l.id) || {};
+    if (core.lockedModules(c, prog).has(moduleId)) throw fail(403, 'Finish the modules before this one first: this course is done in order.');
+    return { c, m: modules.get(moduleId), prog };
+}
+
+/** Count a launch (first launch makes the module "incomplete") and log it. */
+async function recordLaunch(learnerId, courseId, moduleId) {
+    await pool.query(
+        `INSERT INTO ${S}.progress (learner_id, module_id, status, launches, first_launch, last_launch, last_access) VALUES ($1,$2,'incomplete',1,now(),now(),now())
+         ON CONFLICT (learner_id, module_id) DO UPDATE SET launches = ${S}.progress.launches + 1, last_launch = now(), last_access = now(),
+           first_launch = COALESCE(${S}.progress.first_launch, now()), status = CASE WHEN ${S}.progress.status = 'not_attempted' THEN 'incomplete' ELSE ${S}.progress.status END`,
+        [learnerId, moduleId]);
+    await logActivity(learnerId, 'launch', courseId, moduleId);
+}
+
+/** Course ratings: Map(courseId -> { avg, n }). */
+async function ratingMap() {
+    const { rows } = await pool.query(`SELECT course_id, round(avg(stars)::numeric, 1)::float AS avg, count(*)::int AS n FROM ${S}.rating GROUP BY course_id`);
+    return new Map(rows.map((r) => [r.course_id, { avg: Number(r.avg), n: r.n }]));
+}
+const coverPath = (c) => (c.cover ? `/public/cover/${encodeURIComponent(c.id)}?v=${c.cover_rev || 0}` : null);
+const objectivesOf = (c) => (Array.isArray(c.objectives) ? c.objectives.map(String) : []);
 
 // ------------------------------------------------------------------ annual cycle / assignment helpers
 async function assign(learnerIds, courseId, due, actor, opts = {}) {
@@ -606,6 +746,7 @@ router.post('/auth/verify', wrap(async (req, res) => {
     const { rows: ls } = await pool.query(`UPDATE ${S}.learner SET last_login = now(), logins = logins + 1 WHERE email = $1 AND status = 'active' RETURNING *`, [email]);
     if (!ls[0]) throw fail(403, 'Your access is not active. Contact your Emami contact.');
     await audit(email, 'learner.sign-in', ls[0].id, { ip: ipOf(req) });
+    await logActivity(ls[0].id, 'login');
     res.json({ token: learnerToken(ls[0]), name: ls[0].name, email });
 }));
 
@@ -647,9 +788,32 @@ router.get('/public/verify/:certId', wrap(async (req, res) => {
     res.json({ valid: true, id: r.id, name: r.name, course: r.title, organisation: r.org, issuedAt: r.issued_at });
 }));
 
+router.get('/public/cover/:id', wrap(async (req, res) => {
+    const id = String(req.params.id || '');
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) throw fail(404, 'Not found.');
+    const { rows } = await pool.query(`SELECT cover FROM ${S}.course WHERE id = $1`, [id]);
+    const ext = rows[0]?.cover;
+    if (!ext || !COVER_MIME[ext]) throw fail(404, 'Not found.');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.type(COVER_MIME[ext]);
+    await new Promise((resolve) => {
+        res.sendFile(`${id}.${ext}`, { root: path.join(CONTENT_DIR, 'covers'), dotfiles: 'deny' }, (err) => {
+            if (err && !res.headersSent) res.status(404).json({ error: 'Not found.' });
+            resolve();
+        });
+    });
+}));
+
 // ================================================================== PLAYER (launch token in the path)
 function launchToken({ learnerId, moduleId, rev, preview }) {
     return jwt.sign({ p: 'pa-launch', l: learnerId || null, m: moduleId, r: rev, pv: !!preview }, PA_KEY, { algorithm: 'HS256', expiresIn: '6h' });
+}
+/** Where the browser opens a file-based module: the SCORM/video player page, or the PDF itself. */
+function launchPath(m, learnerId, preview) {
+    const t = launchToken({ learnerId, moduleId: m.id, rev: m.rev, preview });
+    return m.type === 'pdf' ? `/content/${t}/f/document.pdf` : `/content/${t}/player`;
 }
 const moduleCache = new Map();
 async function moduleById(id) {
@@ -745,23 +909,7 @@ router.post('/content/:token/commit', wrap(async (req, res) => {
            score = EXCLUDED.score, cmi = EXCLUDED.cmi, total_sec = ${S}.progress.total_sec + $8, last_access = now(),
            completed_at = COALESCE(${S}.progress.completed_at, EXCLUDED.completed_at)`,
         [p.l, m.id, st.status, st.completion_status, st.success_status, st.score, JSON.stringify(merged), sessionSec, nowDone ? new Date() : null]);
-    let courseDone = [];
-    if (nowDone) {
-        const fresh = await issueCertificates(p.l, m.id);
-        courseDone = fresh.map((c) => c.title);
-        if (fresh.length) {
-            const { rows: l } = await pool.query(`SELECT id, name, email FROM ${S}.learner WHERE id = $1`, [p.l]);
-            for (const c of fresh) {
-                sendMail({
-                    to: l[0].email, kind: 'completed', learnerId: p.l, courseId: c.id,
-                    subject: `Congratulations: you completed ${c.title}`,
-                    heading: 'Course completed',
-                    paragraphs: [`Dear ${l[0].name},`, `You have completed "${c.title}". Your certificate is ready to download on My Learning.`],
-                    button: { label: 'Download certificate', url: portalUrl(cfg) },
-                }).catch(() => {});
-            }
-        }
-    }
+    const courseDone = nowDone ? await moduleFinished(p.l, m.id) : [];
     res.json({ status: st.status, score: st.score, courseDone });
 }));
 
@@ -774,7 +922,8 @@ router.get('/content/:token/f/*path', wrap(async (req, res) => {
     playerHeaders(res);
     res.set('Cache-Control', 'private, max-age=3600');
     await new Promise((resolve) => {
-        res.sendFile(rel, { root, dotfiles: 'deny', acceptRanges: true }, (err) => {
+        const headers = /\.pdf$/i.test(rel) ? { 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="document.pdf"' } : undefined;
+        res.sendFile(rel, { root, dotfiles: 'deny', acceptRanges: true, headers }, (err) => {
             if (err && !res.headersSent) res.status(err.status === 404 || err.code === 'ENOENT' ? 404 : 500).json({ error: 'File not found in the course package.' });
             resolve();
         });
@@ -785,13 +934,19 @@ router.get('/content/:token/f/*path', wrap(async (req, res) => {
 router.get('/learner/me', learnerGate, wrap(async (req, res) => {
     const l = req.learner;
     await issueCertificates(l.id).catch(() => []);
-    const [cfg, master, rows, catalog, progressMap] = await Promise.all([
-        getConfig(), getMaster(), assignmentRows({ learnerId: l.id }), loadCatalog(), loadProgress([l.id]),
+    const today = core.todayIst();
+    const [cfg, master, rows, catalog, progressMap, ratings, mine, anns, enrolled] = await Promise.all([
+        getConfig(), getMaster(), assignmentRows({ learnerId: l.id }), loadCatalog(), loadProgress([l.id]), ratingMap(),
+        pool.query(`SELECT course_id, stars, comment FROM ${S}.rating WHERE learner_id = $1`, [l.id]),
+        pool.query(`SELECT id, title, body, tone, pinned, created_at, org_ids FROM ${S}.announcement
+                     WHERE (starts_on IS NULL OR starts_on <= $1::date) AND (ends_on IS NULL OR ends_on >= $1::date)
+                     ORDER BY pinned DESC, created_at DESC LIMIT 30`, [today]),
+        pool.query(`SELECT course_id, count(*)::int AS n FROM ${S}.assignment GROUP BY course_id`),
     ]);
     const prog = progressMap.get(l.id) || {};
     const org = master.org.find((o) => o.id === l.org_id);
     const spoc = master.spoc.find((s) => s.id === l.spoc_id);
-    const today = core.todayIst();
+    const myRating = new Map(mine.rows.map((r) => [r.course_id, { stars: r.stars, comment: r.comment || '' }]));
     const courses = rows.map((a) => {
         const c = catalog.courses.get(a.courseId);
         const locked = core.lockedModules(c, prog);
@@ -800,20 +955,59 @@ router.get('/learner/me', learnerGate, wrap(async (req, res) => {
             due: a.due, overdue: a.overdue, daysLeft: a.daysLeft, status: a.status, done: a.done, total: a.total, pct: a.pct, score: a.score,
             totalSec: a.totalSec, lastAccess: a.lastAccess, completedAt: a.completedAt, assignedAt: a.assignedAt, cycle: a.cycle,
             certificate: a.certId ? { id: a.certId, issuedAt: a.certAt } : null,
+            cover: coverPath(c), objectives: objectivesOf(c), level: c.level || null, selfEnrolled: a.assignedBy === 'self',
+            rating: ratings.get(c.id) || null, myRating: myRating.get(c.id) || null,
             modules: c.modules.map((mid) => {
                 const m = catalog.modules.get(mid);
                 const p = prog[mid];
-                return { id: mid, title: m.title, type: m.type, durationMin: m.duration_min, status: p?.status || 'not_attempted', score: p?.score ?? null, locked: locked.has(mid), lastAccess: p?.last_access || null, totalSec: p?.total_sec || 0 };
+                return { id: mid, title: m.title, type: m.type, description: m.description || null, durationMin: m.duration_min, status: p?.status || 'not_attempted', score: p?.score === null || p?.score === undefined ? null : Number(p.score), locked: locked.has(mid), lastAccess: p?.last_access || null, totalSec: p?.total_sec || 0 };
             }),
         };
     });
+    const assigned = new Set(rows.map((r) => r.courseId));
+    const enrolledBy = new Map(enrolled.rows.map((r) => [r.course_id, r.n]));
+    const catalogList = !cfg.catalogOn ? [] : [...catalog.courses.values()].filter((c) => c.catalog && c.modules.length && !assigned.has(c.id)).map((c) => {
+        const mods = c.modules.map((id) => catalog.modules.get(id));
+        return {
+            courseId: c.id, title: c.title, category: c.category, description: c.description, color: c.color, cover: coverPath(c), level: c.level || null,
+            objectives: objectivesOf(c), durationMin: mods.reduce((n, m) => n + (m.duration_min || 0), 0),
+            modules: mods.map((m) => ({ title: m.title, type: m.type, durationMin: m.duration_min })), rating: ratings.get(c.id) || null, enrolled: enrolledBy.get(c.id) || 0,
+        };
+    });
+    const announcements = anns.rows
+        .filter((a) => { const ids = Array.isArray(a.org_ids) ? a.org_ids : []; return !ids.length || (l.org_id && ids.includes(l.org_id)); })
+        .slice(0, 10).map((a) => ({ id: a.id, title: a.title, body: a.body, tone: a.tone, pinned: a.pinned, at: a.created_at }));
+    let game = null;
+    let leaderboard = [];
+    if (cfg.gamificationOn) {
+        const g = await allGames();
+        const me = g.byId.get(l.id);
+        const since = core.addDays(today, -83);
+        if (me) {
+            game = {
+                xp: me.xp, level: me.level, levelName: me.levelName, levelFloorXp: me.levelFloorXp, nextLevelXp: me.nextLevelXp,
+                streak: me.streak, bestStreak: me.bestStreak, badges: me.badges,
+                rank: { org: g.orgRank.get(l.id) || null, orgSize: g.orgSize.get(l.org_id || '-') || 0, overall: g.rank.get(l.id) || null, total: g.total },
+                activeDays: me.days.filter((d) => d >= since).sort(),
+            };
+        } else {
+            // view-as on an inactive learner: compute alone, unranked
+            const st = core.gameStats({ progress: [], courses: [], days: [], today });
+            game = { ...st, rank: { org: null, orgSize: 0, overall: null, total: g.total }, activeDays: [] };
+            delete game.coursesDone;
+        }
+        if (cfg.leaderboardOn) {
+            const orgName = new Map(master.org.map((o) => [o.id, o.name]));
+            leaderboard = g.list.slice(0, 10).map((x) => ({ name: core.shortName(x.name), org: orgName.get(x.orgId) || '', xp: x.xp, me: x.id === l.id }));
+        }
+    }
     res.json({
         today,
         viewAs: req.viewAs,
         learner: { id: l.id, name: l.name, email: l.email, phone: l.phone, org: org?.name || '', ptype: org ? (master.ptype.find((t) => t.id === org.ptypeId)?.name || '') : '', joinDate: l.join_ymd, lastLogin: l.last_login },
         spoc: spoc ? { name: spoc.name, email: spoc.email || '', phone: spoc.phone || '', dept: master.dept.find((d) => d.id === spoc.deptId)?.name || '' } : null,
-        config: { portalName: cfg.portalName, orgName: cfg.orgName, tagline: cfg.tagline, certNote: cfg.certNote },
-        courses,
+        config: { portalName: cfg.portalName, orgName: cfg.orgName, tagline: cfg.tagline, certNote: cfg.certNote, gamificationOn: !!cfg.gamificationOn, leaderboardOn: !!cfg.leaderboardOn, catalogOn: !!cfg.catalogOn },
+        courses, catalog: catalogList, announcements, game, leaderboard,
     });
 }));
 
@@ -821,23 +1015,132 @@ router.post('/learner/launch', learnerGate, wrap(async (req, res) => {
     const l = req.learner;
     const courseId = String(req.body?.courseId || '');
     const moduleId = String(req.body?.moduleId || '');
-    const { courses, modules } = await loadCatalog();
-    const c = courses.get(courseId);
-    if (!c || !c.modules.includes(moduleId)) throw fail(404, 'This module is not part of the course.');
-    const a = await pool.query(`SELECT 1 FROM ${S}.assignment WHERE learner_id = $1 AND course_id = $2`, [l.id, courseId]);
-    if (!a.rows[0]) throw fail(403, 'This course is not assigned to you.');
-    const prog = (await loadProgress([l.id])).get(l.id) || {};
-    if (core.lockedModules(c, prog).has(moduleId)) throw fail(403, 'Finish the modules before this one first: this course is done in order.');
-    const m = modules.get(moduleId);
+    const { m } = await learnerModule(l, courseId, moduleId);
+    if (m.type === 'lesson' || m.type === 'quiz') throw fail(400, 'Open this module from the course page.');
     const preview = !!req.viewAs;
-    if (!preview) {
-        await pool.query(
-            `INSERT INTO ${S}.progress (learner_id, module_id, status, launches, first_launch, last_launch, last_access) VALUES ($1,$2,'incomplete',1,now(),now(),now())
-             ON CONFLICT (learner_id, module_id) DO UPDATE SET launches = ${S}.progress.launches + 1, last_launch = now(), last_access = now(),
-               first_launch = COALESCE(${S}.progress.first_launch, now()), status = CASE WHEN ${S}.progress.status = 'not_attempted' THEN 'incomplete' ELSE ${S}.progress.status END`,
-            [l.id, moduleId]);
-    }
-    res.json({ path: `/content/${launchToken({ learnerId: l.id, moduleId, rev: m.rev, preview })}/player`, title: m.title, type: m.type, preview });
+    if (!preview) await recordLaunch(l.id, courseId, moduleId);
+    res.json({ path: launchPath(m, l.id, preview), title: m.title, type: m.type, preview });
+}));
+
+/** Fisher-Yates with crypto randomness. */
+function shuffled(arr) {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i -= 1) { const j = crypto.randomInt(0, i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+}
+
+router.get('/learner/content', learnerGate, wrap(async (req, res) => {
+    const l = req.learner;
+    const courseId = String(req.query.courseId || '');
+    const moduleId = String(req.query.moduleId || '');
+    const { m } = await learnerModule(l, courseId, moduleId);
+    const preview = !!req.viewAs;
+    if (m.type !== 'lesson' && m.type !== 'quiz') throw fail(400, 'This module opens in the player.');
+    if (!m.content) throw fail(404, 'This module has no content yet.');
+    if (!preview) await recordLaunch(l.id, courseId, moduleId);
+    if (m.type === 'lesson') return res.json({ type: 'lesson', title: m.title, blocks: m.content.blocks || [], preview });
+    const q = m.content;
+    const { rows } = await pool.query(`SELECT count(*)::int AS n, max(score)::float AS best FROM ${S}.quiz_attempt WHERE learner_id = $1 AND module_id = $2`, [l.id, moduleId]);
+    const questions = (q.shuffle ? shuffled(q.questions) : q.questions).map((x) => ({
+        id: x.id, type: x.type, text: x.text,
+        options: (q.shuffle && x.type !== 'truefalse' ? shuffled(x.options) : x.options).map((o) => ({ id: o.id, text: o.text })),
+    }));
+    res.json({
+        type: 'quiz', title: m.title, passMark: q.passMark, timeLimitMin: q.timeLimitMin ?? null, attemptsAllowed: q.attempts || 0,
+        attemptsUsed: rows[0]?.n || 0, best: rows[0]?.best ?? null, showAnswers: q.showAnswers !== false, questions, preview,
+    });
+}));
+
+router.post('/learner/complete', learnerGate, wrap(async (req, res) => {
+    const l = req.learner;
+    const courseId = String(req.body?.courseId || '');
+    const moduleId = String(req.body?.moduleId || '');
+    const { m, prog } = await learnerModule(l, courseId, moduleId);
+    if (m.type !== 'lesson' && m.type !== 'pdf') throw fail(400, 'Only lessons and documents are marked complete this way.');
+    if (req.viewAs) return res.json({ status: 'completed', courseDone: [], preview: true });
+    const sec = Math.max(0, Math.min(4 * 3600, Math.round(Number(req.body?.sec) || 0)));
+    const wasDone = core.moduleDone(prog[moduleId]?.status);
+    await pool.query(
+        `INSERT INTO ${S}.progress (learner_id, module_id, status, completion_status, total_sec, launches, first_launch, last_launch, last_access, completed_at)
+         VALUES ($1,$2,'completed','completed',$3,1,now(),now(),now(),now())
+         ON CONFLICT (learner_id, module_id) DO UPDATE SET
+           status = CASE WHEN ${S}.progress.status IN ('passed','completed') THEN ${S}.progress.status ELSE 'completed' END,
+           completion_status = 'completed', total_sec = ${S}.progress.total_sec + $3, last_access = now(),
+           completed_at = COALESCE(${S}.progress.completed_at, now())`, [l.id, moduleId, sec]);
+    const courseDone = wasDone ? [] : await moduleFinished(l.id, moduleId, courseId);
+    res.json({ status: wasDone ? prog[moduleId].status : 'completed', courseDone, preview: false });
+}));
+
+router.post('/learner/quiz', learnerGate, wrap(async (req, res) => {
+    const l = req.learner;
+    const courseId = String(req.body?.courseId || '');
+    const moduleId = String(req.body?.moduleId || '');
+    const { m, prog } = await learnerModule(l, courseId, moduleId);
+    if (m.type !== 'quiz' || !m.content) throw fail(400, 'This module is not a quiz.');
+    const quiz = m.content;
+    const preview = !!req.viewAs;
+    const used = (await pool.query(`SELECT count(*)::int AS n FROM ${S}.quiz_attempt WHERE learner_id = $1 AND module_id = $2`, [l.id, moduleId])).rows[0].n;
+    const allowed = quiz.attempts || 0;
+    if (!preview && allowed && used >= allowed) throw fail(403, `You have used all ${allowed} attempt${allowed === 1 ? '' : 's'} for this quiz. Contact your Emami contact if you need another.`);
+    const g = core.gradeQuiz(quiz, req.body?.answers);
+    const sec = Math.max(0, Math.min(4 * 3600, Math.round(Number(req.body?.sec) || 0)));
+    const usedNow = preview ? used : used + 1;
+    const exhausted = allowed > 0 && usedNow >= allowed;
+    // correct answers and explanations are revealed only once passed or out of attempts, so a retake is not just copying
+    const reveal = g.passed || exhausted;
+    const review = quiz.showAnswers !== false ? g.results.map((r) => {
+        const q = quiz.questions.find((x) => x.id === r.id);
+        return { id: r.id, correct: r.correct, correctIds: reveal ? q.correct : [], explanation: reveal ? q.explanation || '' : '' };
+    }) : null;
+    if (preview) return res.json({ score: g.score, passed: g.passed, status: g.passed ? 'passed' : 'failed', attemptsUsed: used, attemptsAllowed: allowed, passMark: quiz.passMark, review, courseDone: [], preview: true });
+    const answers = Object.fromEntries(g.results.map((r) => [r.id, r.given]));
+    await pool.query(`INSERT INTO ${S}.quiz_attempt (learner_id, module_id, course_id, score, passed, answers, sec) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [l.id, moduleId, courseId, g.score, g.passed, JSON.stringify(answers), sec]);
+    await logActivity(l.id, 'quiz', courseId, moduleId);
+    const prev = prog[moduleId] || null;
+    const wasPassed = prev?.status === 'passed' || prev?.status === 'completed';
+    const prevScore = prev?.score === null || prev?.score === undefined ? null : Number(prev.score);
+    const status = wasPassed || g.passed ? 'passed' : 'failed';
+    const score = prevScore === null ? g.score : Math.max(prevScore, g.score);
+    await pool.query(
+        `INSERT INTO ${S}.progress (learner_id, module_id, status, completion_status, success_status, score, total_sec, launches, first_launch, last_launch, last_access, completed_at)
+         VALUES ($1,$2,$3,'completed',$4,$5,$6,1,now(),now(),now(),$7)
+         ON CONFLICT (learner_id, module_id) DO UPDATE SET status = EXCLUDED.status, completion_status = 'completed', success_status = EXCLUDED.success_status,
+           score = EXCLUDED.score, total_sec = ${S}.progress.total_sec + $6, last_access = now(), completed_at = COALESCE(${S}.progress.completed_at, EXCLUDED.completed_at)`,
+        [l.id, moduleId, status, status, score, sec, status === 'passed' ? new Date() : null]);
+    gameCache = null;
+    const courseDone = !wasPassed && g.passed ? await moduleFinished(l.id, moduleId, courseId) : [];
+    res.json({ score: g.score, passed: g.passed, status, attemptsUsed: usedNow, attemptsAllowed: allowed, passMark: quiz.passMark, review, courseDone, preview: false });
+}));
+
+router.post('/learner/enroll', learnerGate, wrap(async (req, res) => {
+    if (req.viewAs) throw fail(403, 'View-as is read only.');
+    const courseId = String(req.body?.courseId || '');
+    const cfg = await getConfig();
+    const { rows } = await pool.query(`SELECT id, title, catalog, modules FROM ${S}.course WHERE id = $1`, [courseId]);
+    const c = rows[0];
+    if (!cfg.catalogOn || !c || !c.catalog || !(c.modules || []).length) throw fail(404, 'This course is not open for enrolment.');
+    await pool.query(`INSERT INTO ${S}.assignment (learner_id, course_id, due, assigned_by) VALUES ($1,$2,NULL,'self') ON CONFLICT (learner_id, course_id) DO NOTHING`, [req.learner.id, courseId]);
+    await logActivity(req.learner.id, 'enrol', courseId);
+    await audit(req.learner.email, 'learner.enrol', courseId, { course: c.title });
+    gameCache = null;
+    res.json({ ok: true });
+}));
+
+router.post('/learner/rate', learnerGate, wrap(async (req, res) => {
+    if (req.viewAs) throw fail(403, 'View-as is read only.');
+    const l = req.learner;
+    const courseId = String(req.body?.courseId || '');
+    const stars = Number(req.body?.stars);
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) throw fail(400, 'Choose 1 to 5 stars.');
+    const comment = cleanText(req.body?.comment, 1000);
+    const { rows } = await pool.query(`SELECT c.modules FROM ${S}.assignment a JOIN ${S}.course c ON c.id = a.course_id WHERE a.learner_id = $1 AND a.course_id = $2`, [l.id, courseId]);
+    if (!rows[0]) throw fail(403, 'You can rate only courses assigned to you.');
+    const started = await pool.query(`SELECT 1 FROM ${S}.progress WHERE learner_id = $1 AND module_id = ANY($2) AND status <> 'not_attempted' LIMIT 1`, [l.id, rows[0].modules || []]);
+    if (!started.rows[0]) throw fail(400, 'Start the course before rating it.');
+    await pool.query(`INSERT INTO ${S}.rating (learner_id, course_id, stars, comment) VALUES ($1,$2,$3,$4)
+        ON CONFLICT (learner_id, course_id) DO UPDATE SET stars = EXCLUDED.stars, comment = EXCLUDED.comment, at = now()`, [l.id, courseId, stars, comment || null]);
+    res.json({ ok: true });
 }));
 
 router.put('/learner/profile', learnerGate, wrap(async (req, res) => {
@@ -857,20 +1160,25 @@ const admin = express.Router();
 router.use('/admin', adminGate, admin);
 
 admin.get('/me', wrap(async (req, res) => {
-    res.json({ email: req.actor, role: req.role, canEdit: req.canEdit, isSuper: req.isSuper, mailConfigured: mail.configured(), mailSender: mail.SENDER, testMode: OTP_TEST_MODE && !mail.configured(), portalUrl: PORTAL_URL });
+    const demo = await pool.query(`SELECT 1 FROM ${S}.learner WHERE source = 'demo' LIMIT 1`);
+    res.json({ email: req.actor, role: req.role, canEdit: req.canEdit, isSuper: req.isSuper, mailConfigured: mail.configured(), mailSender: mail.SENDER, testMode: OTP_TEST_MODE && !mail.configured(), portalUrl: PORTAL_URL,
+        demoAllowed: !!(req.isSuper && DEMO_ALLOWED), hasDemo: !!demo.rows[0] });
 }));
 
 admin.get('/bootstrap', wrap(async (req, res) => {
-    const [cfg, master, catalog, learners, usage] = await Promise.all([
+    const [cfg, master, catalog, learners, usage, ratings] = await Promise.all([
         getConfig(), getMaster(), loadCatalog(),
         pool.query(`SELECT id, name, email, phone, org_id, spoc_id, status, to_char(join_date, 'YYYY-MM-DD') AS join_date, source, note, created_at, updated_at, last_login, logins FROM ${S}.learner ORDER BY lower(name)`),
         pool.query(`SELECT course_id, count(*)::int AS n FROM ${S}.assignment GROUP BY course_id`),
+        ratingMap(),
     ]);
     const assigned = new Map(usage.rows.map((r) => [r.course_id, r.n]));
     res.json({
         config: cfg, master,
-        courses: [...catalog.courses.values()].map((c) => ({ id: c.id, title: c.title, category: c.category, description: c.description, modules: c.modules, sequential: c.sequential, color: c.color, createdAt: c.created_at, updatedAt: c.updated_at, assigned: assigned.get(c.id) || 0 })),
-        modules: [...catalog.modules.values()].map((m) => ({ id: m.id, title: m.title, type: m.type, version: m.version, launch: m.launch, mastery: m.mastery === null ? null : Number(m.mastery), size: Number(m.size), durationMin: m.duration_min, fileName: m.file_name, rev: m.rev, noSkip: m.no_skip, createdAt: m.created_at, updatedAt: m.updated_at, createdBy: m.created_by })),
+        courses: [...catalog.courses.values()].map((c) => ({ id: c.id, title: c.title, category: c.category, description: c.description, modules: c.modules, sequential: c.sequential, color: c.color, createdAt: c.created_at, updatedAt: c.updated_at, assigned: assigned.get(c.id) || 0,
+            cover: coverPath(c), catalog: !!c.catalog, objectives: objectivesOf(c), level: c.level || null, rating: ratings.get(c.id) || null })),
+        modules: [...catalog.modules.values()].map((m) => ({ id: m.id, title: m.title, type: m.type, version: m.version, launch: m.launch, mastery: m.mastery === null ? null : Number(m.mastery), size: Number(m.size), durationMin: m.duration_min, fileName: m.file_name, rev: m.rev, noSkip: m.no_skip, createdAt: m.created_at, updatedAt: m.updated_at, createdBy: m.created_by,
+            description: m.description || null, content: m.content || null })),
         learners: learners.rows.map((l) => ({ id: l.id, name: l.name, email: l.email, phone: l.phone || '', orgId: l.org_id, spocId: l.spoc_id, status: l.status, joinDate: ymd(l.join_date), source: l.source, note: l.note || '', createdAt: l.created_at, updatedAt: l.updated_at, lastLogin: l.last_login, logins: l.logins })),
     });
 }));
@@ -1019,6 +1327,10 @@ admin.delete('/learners/:id', editor, wrap(async (req, res) => {
     await pool.query(`DELETE FROM ${S}.assignment WHERE learner_id = $1`, [id]);
     await pool.query(`DELETE FROM ${S}.progress WHERE learner_id = $1`, [id]);
     await pool.query(`DELETE FROM ${S}.certificate WHERE learner_id = $1`, [id]);
+    await pool.query(`DELETE FROM ${S}.quiz_attempt WHERE learner_id = $1`, [id]);
+    await pool.query(`DELETE FROM ${S}.rating WHERE learner_id = $1`, [id]);
+    await pool.query(`DELETE FROM ${S}.activity WHERE learner_id = $1`, [id]);
+    gameCache = null;
     await audit(req.actor, 'learner.delete', id, { email: rows[0].email });
     res.json({ ok: true });
 }));
@@ -1086,7 +1398,7 @@ admin.post('/uploads', editor, wrap(async (req, res) => {
     const fileName = clean(req.body?.fileName, 200);
     const size = Number(req.body?.size);
     const ext = path.extname(fileName).toLowerCase();
-    if (ext !== '.zip' && !VIDEO_EXT.has(ext)) throw fail(400, 'Upload a SCORM package (.zip) or a video (.mp4, .webm, .m4v).');
+    if (ext !== '.zip' && ext !== '.pdf' && !VIDEO_EXT.has(ext)) throw fail(400, 'Upload a SCORM package (.zip), a video (.mp4, .webm, .m4v) or a PDF document.');
     if (!Number.isFinite(size) || size <= 0) throw fail(400, 'The file is empty.');
     if (size > MAX_UPLOAD) throw fail(413, `The file is larger than the ${Math.round(MAX_UPLOAD / 1048576)} MB limit.`);
     const id = crypto.randomUUID();
@@ -1130,6 +1442,11 @@ async function installPackage(uploadId, u, moduleId, rev) {
     await fsp.mkdir(dest, { recursive: true });
     try {
         u.scan = await scanFile(src);
+        if (u.ext === '.pdf') {
+            if (!(await startsWith(src, '%PDF-'))) throw fail(400, 'This file is not a valid PDF document.');
+            await fsp.rename(src, path.join(dest, 'document.pdf')).catch(async () => { await fsp.copyFile(src, path.join(dest, 'document.pdf')); await fsp.rm(src, { force: true }); });
+            return { type: 'pdf', version: null, launch: 'document.pdf', mastery: null, title: u.fileName.replace(/\.pdf$/i, ''), size: u.size };
+        }
         if (VIDEO_EXT.has(u.ext)) {
             if (!(await looksLikeVideo(src, u.ext))) throw fail(400, 'This file is not a valid video. Upload an MP4 or WebM file.');
             const name = `video${u.ext}`;
@@ -1211,7 +1528,9 @@ admin.put('/modules/:id', editor, wrap(async (req, res) => {
     if (!title) throw fail(400, 'Enter a title.');
     const mastery = b.mastery === '' || b.mastery === null || b.mastery === undefined ? null : Math.max(0, Math.min(100, Number(b.mastery)));
     const duration = Number(b.durationMin) > 0 ? Math.min(1000, Math.round(Number(b.durationMin))) : null;
-    const { rows } = await pool.query(`UPDATE ${S}.module SET title=$2, mastery=$3, duration_min=$4, no_skip=$5, updated_at=now() WHERE id=$1 RETURNING id`, [req.params.id, title, Number.isFinite(mastery) ? mastery : null, duration, !!b.noSkip]);
+    const desc = b.description === undefined ? null : cleanText(b.description, 1000);
+    const { rows } = await pool.query(`UPDATE ${S}.module SET title=$2, mastery=$3, duration_min=$4, no_skip=$5, description=CASE WHEN $6 THEN $7 ELSE description END, updated_at=now() WHERE id=$1 RETURNING id`,
+        [req.params.id, title, Number.isFinite(mastery) ? mastery : null, duration, !!b.noSkip, b.description !== undefined, desc || null]);
     if (!rows[0]) throw fail(404, 'Module not found.');
     moduleCache.delete(req.params.id);
     await audit(req.actor, 'module.edit', req.params.id, { title });
@@ -1224,16 +1543,57 @@ admin.delete('/modules/:id', editor, wrap(async (req, res) => {
     if (!rows[0]) throw fail(404, 'Module not found.');
     await pool.query(`UPDATE ${S}.course SET modules = modules - $1, updated_at = now() WHERE modules ? $1`, [id]);
     await pool.query(`DELETE FROM ${S}.progress WHERE module_id = $1`, [id]);
+    await pool.query(`DELETE FROM ${S}.quiz_attempt WHERE module_id = $1`, [id]);
+    gameCache = null;
     await fsp.rm(path.join(CONTENT_DIR, id), { recursive: true, force: true }).catch(() => {});
     moduleCache.delete(id);
     await audit(req.actor, 'module.delete', id, { title: rows[0].title });
     res.json({ ok: true });
 }));
 
+
+// ---------------- native lessons and quizzes (written in the app, stored as JSON in module.content)
+function nativeContent(type, content) {
+    if (type === 'lesson') return core.validateLesson(content);
+    if (type === 'quiz') return core.validateQuiz(content);
+    throw fail(400, 'Choose a lesson or a quiz.');
+}
+const durationOf = (v) => (Number(v) > 0 ? Math.min(1000, Math.round(Number(v))) : null);
+
+admin.post('/modules/native', editor, wrap(async (req, res) => {
+    const b = req.body || {};
+    const type = String(b.type || '');
+    const content = nativeContent(type, b.content);
+    const title = clean(b.title, 160);
+    if (!title) throw fail(400, 'Enter a title.');
+    const id = newId('M');
+    await pool.query(`INSERT INTO ${S}.module (id, title, type, version, launch, mastery, size, duration_min, file_name, rev, description, content, created_by)
+        VALUES ($1,$2,$3,NULL,'native',$4,0,$5,NULL,1,$6,$7,$8)`,
+        [id, title, type, type === 'quiz' ? content.passMark : null, durationOf(b.durationMin), cleanText(b.description, 1000) || null, JSON.stringify(content), req.actor]);
+    await audit(req.actor, 'module.add', id, { title, type, ...(type === 'quiz' ? { questions: content.questions.length } : { blocks: content.blocks.length }) });
+    res.json({ id });
+}));
+
+admin.put('/modules/:id/content', editor, wrap(async (req, res) => {
+    const b = req.body || {};
+    const m = await moduleById(req.params.id);
+    if (!m) throw fail(404, 'Module not found.');
+    if (m.type !== 'lesson' && m.type !== 'quiz') throw fail(400, 'Only lessons and quizzes are edited here. Replace the file instead.');
+    const content = nativeContent(m.type, b.content);
+    const title = clean(b.title, 160);
+    if (!title) throw fail(400, 'Enter a title.');
+    const { rows } = await pool.query(`UPDATE ${S}.module SET title=$2, description=$3, duration_min=$4, content=$5, mastery=$6, rev=rev+1, updated_at=now() WHERE id=$1 RETURNING rev`,
+        [m.id, title, cleanText(b.description, 1000) || null, durationOf(b.durationMin), JSON.stringify(content), m.type === 'quiz' ? content.passMark : null]);
+    moduleCache.delete(m.id);
+    await audit(req.actor, 'module.content', m.id, { title, rev: rows[0].rev });
+    res.json({ ok: true, rev: rows[0].rev });
+}));
+
 admin.post('/preview', wrap(async (req, res) => {
     const m = await moduleById(String(req.body?.moduleId || ''));
     if (!m) throw fail(404, 'Module not found.');
-    res.json({ path: `/content/${launchToken({ learnerId: null, moduleId: m.id, rev: m.rev, preview: true })}/player`, title: m.title, type: m.type, preview: true });
+    // lessons and quizzes are previewed in the admin app from bootstrap content
+    res.json({ path: m.type === 'lesson' || m.type === 'quiz' ? '' : launchPath(m, null, true), title: m.title, type: m.type, preview: true });
 }));
 
 // ---------------- courses
@@ -1247,20 +1607,37 @@ async function validCourse(b, id = null) {
         const { rows } = await pool.query(`SELECT id FROM ${S}.module WHERE id = ANY($1)`, [mods]);
         if (rows.length !== mods.length) throw fail(400, 'Some modules no longer exist. Refresh and try again.');
     }
-    return { title, category: clean(b.category, 80) || null, description: cleanText(b.description, 2000) || null, modules: mods, sequential: b.sequential !== false, color: COLORS.includes(b.color) ? b.color : COLORS[Math.floor(Math.random() * COLORS.length)] };
+    return { title, category: clean(b.category, 80) || null, description: cleanText(b.description, 2000) || null, modules: mods, sequential: b.sequential !== false, color: COLORS.includes(b.color) ? b.color : COLORS[crypto.randomInt(0, COLORS.length)], ...courseMeta(b) };
+}
+/** catalog / objectives / level from a request body; a key that is absent stays undefined (= keep the stored value). */
+function courseMeta(b) {
+    const out = {};
+    if (b.catalog !== undefined) out.catalog = !!b.catalog;
+    if (b.objectives !== undefined) {
+        const list = (Array.isArray(b.objectives) ? b.objectives : []).map((x) => clean(x, 160)).filter(Boolean);
+        if (list.length > 10) throw fail(400, 'A course can list at most 10 learning objectives.');
+        out.objectives = list;
+    }
+    if (b.level !== undefined) {
+        if (b.level !== null && b.level !== '' && !LEVELS_OK.has(b.level)) throw fail(400, 'Level must be Beginner, Intermediate or Advanced.');
+        out.level = b.level || null;
+    }
+    return out;
 }
 admin.post('/courses', editor, wrap(async (req, res) => {
     const c = await validCourse(req.body || {});
     const id = newId('C');
-    await pool.query(`INSERT INTO ${S}.course (id, title, category, description, modules, sequential, color, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [id, c.title, c.category, c.description, JSON.stringify(c.modules), c.sequential, c.color, req.actor]);
+    await pool.query(`INSERT INTO ${S}.course (id, title, category, description, modules, sequential, color, created_by, catalog, objectives, level) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [id, c.title, c.category, c.description, JSON.stringify(c.modules), c.sequential, c.color, req.actor, !!c.catalog, JSON.stringify(c.objectives || []), c.level || null]);
     await audit(req.actor, 'course.add', id, { title: c.title, modules: c.modules.length });
     res.json({ id });
 }));
 admin.put('/courses/:id', editor, wrap(async (req, res) => {
     const c = await validCourse(req.body || {}, req.params.id);
-    const { rows } = await pool.query(`UPDATE ${S}.course SET title=$2, category=$3, description=$4, modules=$5, sequential=$6, color=COALESCE($7, color), updated_at=now() WHERE id=$1 RETURNING id`,
-        [req.params.id, c.title, c.category, c.description, JSON.stringify(c.modules), c.sequential, req.body?.color ? c.color : null]);
+    const { rows } = await pool.query(`UPDATE ${S}.course SET title=$2, category=$3, description=$4, modules=$5, sequential=$6, color=COALESCE($7, color),
+            catalog=COALESCE($8, catalog), objectives=COALESCE($9::jsonb, objectives), level=CASE WHEN $10 THEN $11 ELSE level END, updated_at=now() WHERE id=$1 RETURNING id`,
+        [req.params.id, c.title, c.category, c.description, JSON.stringify(c.modules), c.sequential, req.body?.color ? c.color : null,
+            c.catalog === undefined ? null : c.catalog, c.objectives === undefined ? null : JSON.stringify(c.objectives), c.level !== undefined, c.level ?? null]);
     if (!rows[0]) throw fail(404, 'Course not found.');
     await audit(req.actor, 'course.edit', req.params.id, { title: c.title, modules: c.modules.length });
     res.json({ id: req.params.id });
@@ -1275,7 +1652,58 @@ admin.delete('/courses/:id', editor, wrap(async (req, res) => {
         cfg.annual.courses = cfg.annual.courses.filter((x) => x.courseId !== req.params.id);
         await pool.query(`INSERT INTO ${S}.kv (key, value, updated_by) VALUES ('config', $1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`, [JSON.stringify(cfg), req.actor]);
     }
+    await pool.query(`DELETE FROM ${S}.rating WHERE course_id = $1`, [req.params.id]);
+    await removeCoverFiles(req.params.id);
+    gameCache = null;
     await audit(req.actor, 'course.delete', req.params.id, { title: rows[0].title, assignments: a.rowCount });
+    res.json({ ok: true });
+}));
+
+
+admin.put('/courses/:id/meta', editor, wrap(async (req, res) => {
+    const m = courseMeta({ catalog: !!req.body?.catalog, objectives: req.body?.objectives ?? [], level: req.body?.level ?? null });
+    const { rows } = await pool.query(`UPDATE ${S}.course SET catalog=$2, objectives=$3, level=$4, updated_at=now() WHERE id=$1 RETURNING title`,
+        [req.params.id, m.catalog, JSON.stringify(m.objectives), m.level]);
+    if (!rows[0]) throw fail(404, 'Course not found.');
+    await audit(req.actor, 'course.meta', req.params.id, { title: rows[0].title, catalog: m.catalog, level: m.level });
+    res.json({ ok: true });
+}));
+
+// ---------------- course cover images (CONTENT_DIR/covers/<courseId>.<ext>, served publicly: they are only artwork)
+const COVER_DIR = () => path.join(CONTENT_DIR, 'covers');
+const COVER_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+async function removeCoverFiles(id) {
+    if (!COVER_ID_RE.test(String(id))) return;
+    for (const ext of Object.values(COVER_TYPES)) await fsp.rm(path.join(COVER_DIR(), `${id}.${ext}`), { force: true }).catch(() => {});
+}
+function imageKind(buf) {
+    if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+    if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+    if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+    return null;
+}
+admin.put('/courses/:id/cover', editor, wrap(async (req, res) => {
+    const id = String(req.params.id);
+    if (!COVER_ID_RE.test(id)) throw fail(404, 'Course not found.');
+    const declared = COVER_TYPES[String(req.get('content-type') || '').split(';')[0].trim().toLowerCase()];
+    if (!declared) throw fail(415, 'Upload a PNG, JPG or WebP image.');
+    const buf = await readRaw(req, 3 * 1024 * 1024).catch((e) => { throw e.status === 413 ? fail(413, 'The image must be 3 MB or smaller.') : e; });
+    const kind = imageKind(buf);
+    if (!kind || kind !== declared) throw fail(400, 'This file is not a valid PNG, JPG or WebP image.');
+    const c = (await pool.query(`SELECT id FROM ${S}.course WHERE id = $1`, [id])).rows[0];
+    if (!c) throw fail(404, 'Course not found.');
+    await removeCoverFiles(id);
+    await fsp.mkdir(COVER_DIR(), { recursive: true });
+    await fsp.writeFile(path.join(COVER_DIR(), `${id}.${kind}`), buf);
+    const { rows } = await pool.query(`UPDATE ${S}.course SET cover=$2, cover_rev=cover_rev+1, updated_at=now() WHERE id=$1 RETURNING id, cover, cover_rev`, [id, kind]);
+    await audit(req.actor, 'course.cover', id, { size: buf.length, kind });
+    res.json({ cover: coverPath(rows[0]) });
+}));
+admin.delete('/courses/:id/cover', editor, wrap(async (req, res) => {
+    const { rows } = await pool.query(`UPDATE ${S}.course SET cover=NULL, cover_rev=cover_rev+1, updated_at=now() WHERE id=$1 RETURNING id`, [req.params.id]);
+    if (!rows[0]) throw fail(404, 'Course not found.');
+    await removeCoverFiles(req.params.id);
+    await audit(req.actor, 'course.cover-remove', req.params.id, {});
     res.json({ ok: true });
 }));
 
@@ -1361,6 +1789,9 @@ admin.put('/config', editor, wrap(async (req, res) => {
         portalUrl: /^https:\/\/[^\s<>"']+$/.test(String(b.portalUrl || '')) ? String(b.portalUrl) : '',
         privacyNotice: cleanText(b.privacyNotice ?? cur.privacyNotice, 2000),
         annual: { on: !!annualIn.on, name: clean(annualIn.name, 80) || DEFAULT_CONFIG.annual.name, courses: annualCourses, newJoinerDays: num(annualIn.newJoinerDays, 0, 365, 30) },
+        gamificationOn: b.gamificationOn === undefined ? cur.gamificationOn !== false : !!b.gamificationOn,
+        leaderboardOn: b.leaderboardOn === undefined ? cur.leaderboardOn !== false : !!b.leaderboardOn,
+        catalogOn: b.catalogOn === undefined ? cur.catalogOn !== false : !!b.catalogOn,
     };
     await pool.query(`INSERT INTO ${S}.kv (key, value, updated_by) VALUES ('config', $1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`, [JSON.stringify(next), req.actor]);
     await audit(req.actor, 'config.save', null, { annualOn: next.annual.on, annualCourses: annualCourses.length, selfReg: next.selfReg, remOn: next.remOn });
@@ -1413,6 +1844,127 @@ admin.post('/master/:kind', editor, superOnly, wrap(async (req, res) => {
     res.json({ id, master: await getMaster() });
 }));
 
+
+// ---------------- announcements (shown on learners' home page)
+const annOut = (a) => ({ id: a.id, title: a.title, body: a.body, tone: a.tone, pinned: a.pinned, startsOn: a.starts_on, endsOn: a.ends_on, orgIds: Array.isArray(a.org_ids) ? a.org_ids : [], createdAt: a.created_at, createdBy: a.created_by || '' });
+admin.get('/announcements', wrap(async (req, res) => {
+    const { rows } = await pool.query(`SELECT id, title, body, tone, pinned, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on, org_ids, created_at, created_by
+        FROM ${S}.announcement ORDER BY pinned DESC, created_at DESC LIMIT 200`);
+    res.json(rows.map(annOut));
+}));
+admin.post('/announcements', editor, wrap(async (req, res) => {
+    const b = req.body || {};
+    const title = clean(b.title, 160);
+    const body = cleanText(b.body, 2000);
+    if (!title) throw fail(400, 'Enter a title.');
+    if (!body) throw fail(400, 'Enter the message.');
+    const tone = ANN_TONES.has(b.tone) ? b.tone : 'info';
+    const startsOn = b.startsOn ? String(b.startsOn) : null;
+    const endsOn = b.endsOn ? String(b.endsOn) : null;
+    if ((startsOn && !core.isYmd(startsOn)) || (endsOn && !core.isYmd(endsOn))) throw fail(400, 'The dates are not valid.');
+    if (startsOn && endsOn && endsOn < startsOn) throw fail(400, 'The end date is before the start date.');
+    const m = await getMaster();
+    const orgs = new Set(m.org.map((o) => o.id));
+    const orgIds = [...new Set((Array.isArray(b.orgIds) ? b.orgIds : []).map(String))];
+    if (orgIds.some((x) => !orgs.has(x))) throw fail(400, 'Some organisations no longer exist. Refresh and try again.');
+    let id = b.id ? String(b.id) : '';
+    if (id) {
+        const r = await pool.query(`UPDATE ${S}.announcement SET title=$2, body=$3, tone=$4, pinned=$5, starts_on=$6, ends_on=$7, org_ids=$8 WHERE id=$1 RETURNING id`,
+            [id, title, body, tone, !!b.pinned, startsOn, endsOn, JSON.stringify(orgIds)]);
+        if (!r.rows[0]) throw fail(404, 'Announcement not found.');
+    } else {
+        id = newId('A');
+        await pool.query(`INSERT INTO ${S}.announcement (id, title, body, tone, pinned, starts_on, ends_on, org_ids, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+            [id, title, body, tone, !!b.pinned, startsOn, endsOn, JSON.stringify(orgIds), req.actor]);
+    }
+    await audit(req.actor, `announcement.${b.id ? 'edit' : 'add'}`, id, { title, orgs: orgIds.length });
+    res.json({ id });
+}));
+admin.delete('/announcements/:id', editor, wrap(async (req, res) => {
+    const { rows } = await pool.query(`DELETE FROM ${S}.announcement WHERE id = $1 RETURNING title`, [req.params.id]);
+    if (!rows[0]) throw fail(404, 'Announcement not found.');
+    await audit(req.actor, 'announcement.delete', req.params.id, { title: rows[0].title });
+    res.json({ ok: true });
+}));
+
+// ---------------- analytics
+admin.get('/analytics', wrap(async (req, res) => {
+    const today = core.todayIst();
+    const [heat, daily, rows, attempts, catalog, ratings, games] = await Promise.all([
+        pool.query(`SELECT extract(isodow FROM at AT TIME ZONE 'Asia/Kolkata')::int AS dow, extract(hour FROM at AT TIME ZONE 'Asia/Kolkata')::int AS h, count(*)::int AS n
+                      FROM ${S}.activity WHERE at > now() - interval '90 days' GROUP BY 1, 2`),
+        pool.query(`SELECT to_char(at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day, count(DISTINCT learner_id)::int AS active,
+                           (count(*) FILTER (WHERE kind = 'complete'))::int AS completions
+                      FROM ${S}.activity WHERE at > now() - interval '31 days' GROUP BY 1`),
+        assignmentRows(),
+        pool.query(`SELECT learner_id, module_id, score::float AS score, passed, answers FROM ${S}.quiz_attempt ORDER BY at DESC LIMIT 50000`),
+        loadCatalog(),
+        pool.query(`SELECT r.course_id, r.stars, r.comment, r.at, l.name FROM ${S}.rating r JOIN ${S}.learner l ON l.id = r.learner_id ORDER BY r.at DESC`),
+        allGames(),
+    ]);
+    const heatmap = Array.from({ length: 7 }, () => Array(24).fill(0));
+    for (const r of heat.rows) if (r.dow >= 1 && r.dow <= 7 && r.h >= 0 && r.h < 24) heatmap[r.dow - 1][r.h] = r.n;
+    const dayMap = new Map(daily.rows.map((r) => [r.day, r]));
+    const dailyOut = [];
+    for (let i = 29; i >= 0; i -= 1) { const d = core.addDays(today, -i); const r = dayMap.get(d); dailyOut.push({ day: d, active: r?.active || 0, completions: r?.completions || 0 }); }
+
+    const live = rows.filter((r) => r.learnerStatus === 'active');
+    const funnel = {
+        assigned: live.length,
+        started: live.filter((r) => r.launches > 0 || r.status !== 'not_started').length,
+        halfway: live.filter((r) => r.pct >= 50).length,
+        completed: live.filter((r) => core.courseDone(r.status)).length,
+    };
+    const buckets = new Map(core.COMPLETION_BUCKETS.map((b) => [b, 0]));
+    for (const r of rows) {
+        if (!core.courseDone(r.status) || !r.completedAt || !r.assignedAt) continue;
+        const d = Math.max(0, core.daysBetween(core.istDay(r.assignedAt), core.istDay(r.completedAt)));
+        const b = core.completionBucket(d);
+        buckets.set(b, buckets.get(b) + 1);
+    }
+
+    const byQuiz = new Map();
+    for (const a of attempts.rows) { if (!byQuiz.has(a.module_id)) byQuiz.set(a.module_id, []); byQuiz.get(a.module_id).push(a); }
+    const quizzes = [...catalog.modules.values()].filter((m) => m.type === 'quiz' && m.content).map((m) => {
+        const list = byQuiz.get(m.id) || [];
+        const learners = new Set(list.map((a) => a.learner_id));
+        const passedLearners = new Set(list.filter((a) => a.passed).map((a) => a.learner_id));
+        const per = new Map(m.content.questions.map((q) => [q.id, { right: 0, n: 0 }]));
+        for (const a of list) {
+            const ans = a.answers || {};
+            const g = core.gradeQuiz(m.content, ans);
+            for (const r of g.results) { if (!(r.id in ans)) continue; const x = per.get(r.id); x.n += 1; if (r.correct) x.right += 1; }
+        }
+        return {
+            moduleId: m.id, title: m.title, attempts: list.length, learners: learners.size,
+            avgScore: list.length ? Math.round((list.reduce((n, a) => n + Number(a.score), 0) / list.length) * 10) / 10 : null,
+            passRate: learners.size ? Math.round((passedLearners.size / learners.size) * 100) : null,
+            questions: m.content.questions.map((q) => { const x = per.get(q.id); return { id: q.id, text: q.text, correctPct: x.n ? Math.round((x.right / x.n) * 100) : null, attempts: x.n }; }),
+        };
+    });
+
+    const rByCourse = new Map();
+    for (const r of ratings.rows) { if (!rByCourse.has(r.course_id)) rByCourse.set(r.course_id, []); rByCourse.get(r.course_id).push(r); }
+    const ratingOut = [...rByCourse.entries()].filter(([cid]) => catalog.courses.has(cid)).map(([cid, list]) => {
+        const dist = [0, 0, 0, 0, 0];
+        for (const r of list) if (r.stars >= 1 && r.stars <= 5) dist[r.stars - 1] += 1;
+        return {
+            courseId: cid, avg: Math.round((list.reduce((n, r) => n + r.stars, 0) / list.length) * 10) / 10, n: list.length, dist,
+            recent: list.filter((r) => r.comment).slice(0, 5).map((r) => ({ name: core.shortName(r.name), stars: r.stars, comment: r.comment, at: r.at })),
+        };
+    });
+
+    const orgXp = new Map();
+    for (const g of games.list) { const k = g.orgId || null; const o = orgXp.get(k) || { orgId: k, xp: 0, learners: 0 }; o.xp += g.xp; o.learners += 1; orgXp.set(k, o); }
+    res.json({
+        heatmap, daily: dailyOut, funnel,
+        timeToComplete: [...buckets.entries()].map(([bucket, n]) => ({ bucket, n })),
+        quizzes, ratings: ratingOut,
+        topLearners: games.list.slice(0, 10).map((g) => ({ learnerId: g.id, name: g.name, orgId: g.orgId, xp: g.xp, courses: g.coursesDone })),
+        xpByOrg: [...orgXp.values()].sort((a, b) => b.xp - a.xp),
+    });
+}));
+
 admin.get('/outbox', wrap(async (req, res) => {
     const { rows } = await pool.query(`SELECT id, to_addr, cc, subject, kind, status, error, created_at FROM ${S}.outbox ORDER BY created_at DESC LIMIT 300`);
     res.json(rows);
@@ -1421,6 +1973,14 @@ admin.get('/audit', wrap(async (req, res) => {
     const { rows } = await pool.query(`SELECT id, at, actor, action, target, detail FROM ${S}.audit ORDER BY at DESC LIMIT 500`);
     res.json(rows);
 }));
+
+// ---------------- demo data (test servers only; see demo.js)
+require('./demo')(admin, {
+    pool, S, core, wrap, fail, editor, superOnly, audit, issueCertificates, getConfig,
+    saveConfig: (client, value, actor) => client.query(`INSERT INTO ${S}.kv (key, value, updated_by) VALUES ('config', $1, $2)
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`, [JSON.stringify(value), actor]),
+    resetGames: () => { gameCache = null; }, contentDir: CONTENT_DIR, allowed: DEMO_ALLOWED,
+});
 
 module.exports = router;
 module.exports._test = { DEFAULT_CONFIG };

@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import * as I from '../icons';
 import { Button, Card, Chip, Empty, Field, Kpi, PageHeader, Progress, Select, StatusChip, Tabs, useUi } from '../ui';
 import { errText, moduleReport } from '@/lib/api';
@@ -11,7 +11,7 @@ import { exportRow, statusLabel, useData } from './data';
 type Pivot = 'org' | 'course' | 'spoc' | 'ptype' | 'detail';
 type Agg = { key: string; label: string; sub?: string; learners: Set<string>; total: number; done: number; prog: number; todo: number; over: number; scoreSum: number; scoreN: number; sec: number };
 
-export default function Reports() {
+export default function Reports({ arg, nonce }: { arg?: string; nonce?: number }) {
   const d = useData();
   const { toast } = useUi();
   const { rows, boot, maps } = d;
@@ -90,6 +90,7 @@ export default function Reports() {
     } catch (e) { toast(errText(e), 'error'); } finally { setBusy(false); }
   };
 
+  useEffect(() => { if (arg === 'export') void exportAll(); }, [arg, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   const cycles = [...new Set(rows.map((r) => r.cycle).filter(Boolean))] as string[];
   const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   return (
