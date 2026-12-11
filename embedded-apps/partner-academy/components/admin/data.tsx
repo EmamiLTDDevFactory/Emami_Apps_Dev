@@ -1,5 +1,7 @@
 'use client';
 import { createContext, useContext } from 'react';
+import { downloadCertificates, type CertData } from '@/lib/certificate';
+import { fmtDate } from '@/lib/format';
 import type { AdminMe, AssignmentRow, Bootstrap, Course, Learner, Module, Org, Spoc } from '@/lib/types';
 
 export interface AdminData {
@@ -58,4 +60,22 @@ export function statusLabel(r: Pick<AssignmentRow, 'status' | 'overdue'>) {
   if (r.status === 'completed' || r.status === 'passed') return r.status === 'passed' ? 'Passed' : 'Completed';
   if (r.overdue) return 'Overdue';
   return r.status === 'in_progress' ? 'In progress' : r.status === 'failed' ? 'Failed' : 'Not started';
+}
+
+const CERT_BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
+/** Certificate data for an assignment row, for the same PDF the learner downloads. */
+export function certData(d: AdminData, r: AssignmentRow): CertData | null {
+  if (!r.certId) return null;
+  const cfg = d.boot.config;
+  return {
+    id: r.certId, name: r.name, course: d.maps.course.get(r.courseId)?.title || 'Course', organisation: d.maps.orgName(r.orgId),
+    completedOn: fmtDate(r.completedAt || r.certAt), score: r.score, portalName: cfg.portalName, orgName: cfg.orgName, note: cfg.certNote,
+    verifyUrl: `${window.location.origin}${CERT_BASE}/?verify=${r.certId}`,
+  };
+}
+/** Download the certificates of these rows (rows without one are skipped): one PDF, one page each. */
+export async function downloadRowCerts(d: AdminData, rows: AssignmentRow[], fileName = 'Certificates'): Promise<number> {
+  const list = rows.map((r) => certData(d, r)).filter((c): c is CertData => !!c);
+  await downloadCertificates(list, fileName);
+  return list.length;
 }
