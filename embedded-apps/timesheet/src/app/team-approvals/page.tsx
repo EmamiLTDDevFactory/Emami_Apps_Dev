@@ -272,8 +272,8 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
           <TimesheetGrid
             headerTop={
               actionable ? (
-                <div className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 ${changedCount > 0 ? 'bg-amberBg' : 'bg-[#F7F6FD]'}`}>
-                  <p className="text-sm text-ink">
+                <div className={`flex flex-wrap items-center justify-between gap-3 px-3 py-1.5 ${changedCount > 0 ? 'bg-amberBg' : 'bg-[#F7F6FD]'}`}>
+                  <p className="text-xs text-ink">
                     Edit times, tasks or descriptions before approving.
                     {changedCount > 0 && (
                       <span className="ml-1 font-semibold text-amber">
@@ -281,7 +281,7 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
                       </span>
                     )}
                   </p>
-                  <button type="button" onClick={saveTimes} disabled={changedCount === 0 || savingTimes} className="btn-primary px-3 py-1.5 disabled:cursor-not-allowed disabled:bg-none disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none">
+                  <button type="button" onClick={saveTimes} disabled={changedCount === 0 || savingTimes} className="btn-primary px-3 py-1 text-xs disabled:cursor-not-allowed disabled:bg-none disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none">
                     {savingTimes ? 'Saving…' : 'Save changes'}
                   </button>
                 </div>
