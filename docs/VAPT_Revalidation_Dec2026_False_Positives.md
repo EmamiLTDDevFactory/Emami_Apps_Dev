@@ -72,12 +72,14 @@ Files: `backend/accessHistory.js`, `changeControl.js`, `costWatch.js`, `devLog.j
 |---|---|
 | DEV repo (`origin/main`) | Pushed, `ad60d807`. VAPT gate passed. |
 | PRD repo (`apps-new/main`) | Pushed, `15918a06`. VAPT gate passed. |
-| Front-end builds on PRD | Amplify build triggered by the push; **completion not yet confirmed** (see open items). |
-| Back-end (SQL hardening: `changeControl.js`, `devTracker.js`, `devLog.js`, `notifications.js`) | **Not yet live.** The backend runs on the PM2 server and needs a manual copy + restart; pending. |
+| Back-end, DEV (`emami-hub-backend-dev`) | **Deployed 2026-12-11.** 4 files copied (originals kept as `*.bak-vapt-dec`), PM2 restarted, schema start-up (CCB, dev-tracker) clean, endpoints respond 401 unauthenticated. |
+| Back-end, PRD (`emami-hub-backend`) | **Deployed 2026-12-11.** Same 4 files, taken from the PRD repo (the server already matched `apps-new/main` byte-for-byte, so the change is exactly the 5 hardening lines). PM2 restarted, start-up clean, endpoints respond 401 unauthenticated. |
+| Front-end builds on PRD | Amplify build triggered by the push; completion not yet confirmed by us. |
 | Backend test suite | 213 pass / 3 fail. The 3 failures (mm-mdm tests) fail identically without these changes. |
+
+Rollback: on the server, copy each `*.bak-vapt-dec` file over its original and run `pm2 restart emami-hub-backend[-dev]`.
 
 ## 4. Open items
 1. Confirm the Amplify build for `15918a06` is green.
-2. Deploy the four backend files to the PM2 server (dev, then prod) and restart.
-3. After deploy, open `/apps/payment-tracking/pdf.worker.min.mjs` on www and confirm it is served as JavaScript; attach one large invoice to confirm PDF compression works.
-4. Enter the False Positive reasons above in AsishAI and re-run the scan.
+2. After that build, open `/apps/payment-tracking/pdf.worker.min.mjs` on www to confirm it is served as JavaScript, then attach one large invoice to confirm PDF compression works.
+3. Enter the False Positive reasons above in AsishAI and re-run the scan.
