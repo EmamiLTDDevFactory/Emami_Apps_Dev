@@ -11,6 +11,7 @@ import Header from '../../components/Header';
 import InstallPrompt from '../../components/InstallPrompt';
 import AssistantPanel from '../../components/assistant/AssistantPanel';
 import SigningInScreen from '../../components/SigningInScreen';
+import CommandPalette from '../../components/CommandPalette';
 
 function ShellChrome({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -54,6 +55,7 @@ function ShellChrome({ children }: { children: React.ReactNode }) {
         <div style={{ flex: 1, overflowY: 'auto' }}>{children}</div>
       </div>
       <InstallPrompt />
+      <CommandPalette />
     </div>
   );
 }

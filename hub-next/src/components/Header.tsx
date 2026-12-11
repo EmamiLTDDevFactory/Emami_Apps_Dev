@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Search, Menu, ChevronDown, User, LogOut, Download } from 'lucide-react';
+import { openCommandPalette, paletteShortcut } from './CommandPalette';
 import { colors, fonts, fontWeights, radii, shadows } from '../theme/tokens';
 import { useAuth } from '../context/AuthContext';
 import { useIsWideScreen } from '../hooks/useIsWideScreen';
@@ -26,6 +27,8 @@ interface HeaderProps {
 
 export default function Header({ searchValue, onSearchChange, onOpenMenu, onOpenSettings }: HeaderProps) {
   const { userEmail, profile, logout } = useAuth();
+  const [shortcut, setShortcut] = useState('⌘K');
+  useEffect(() => { setShortcut(paletteShortcut()); }, []);
   const currentUser = { name: profile?.name || userEmail || '', email: profile?.email || userEmail || '' };
   const [profileOpen, setProfileOpen] = useState(false);
   const org = useOrgProfile(userEmail);
@@ -101,6 +104,18 @@ export default function Header({ searchValue, onSearchChange, onOpenMenu, onOpen
               }}
               aria-label="Search applications"
             />
+            {!isMobile && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={openCommandPalette}
+                title="Quick search: apps, pages and admin"
+                aria-label="Open quick search"
+                style={{ flexShrink: 0, border: `1px solid ${colors.sidebarBorder}`, background: colors.white, color: colors.inkSoft, borderRadius: 6, padding: '2px 7px', fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: fonts.sansBold, lineHeight: '16px' }}
+              >
+                {shortcut}
+              </button>
+            )}
           </div>
         </div>
 
