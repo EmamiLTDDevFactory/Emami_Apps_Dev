@@ -1,0 +1,32 @@
+{
+  "name": "partner-academy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Emami Partner Academy: learning portal (SCORM 1.2 / 2004 and video) for partner staff not in HRMS, embedded in Emami Apps at /apps/partner-academy.",
+  "scripts": {
+    "dev": "next dev -p 3330",
+    "build": "next build && node scripts/rename-export.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "jspdf": "^4.2.1",
+    "next": "15.5.29",
+    "react": "^19.2.9",
+    "react-dom": "^19.2.9",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.31",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.31"
+    }
+  }
+}
