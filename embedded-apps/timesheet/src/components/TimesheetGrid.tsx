@@ -762,23 +762,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
       {timesEditable && (
         <div className="mb-3 overflow-hidden rounded-xl2 border border-[#CFCAEA] bg-white shadow-card">
           {headerTop}
-          <div className="flex flex-wrap items-center gap-3 border-t border-[#E2DFF3] px-4 py-3 first:border-t-0">
-            {[
-              { label: 'Blank days', value: String(countKind(wasFlags, 'blank')), hot: countKind(wasFlags, 'blank') > 0, cls: 'border-red/30 bg-redBg text-red' },
-              { label: 'Under 8h', value: String(countKind(wasFlags, 'short')), hot: countKind(wasFlags, 'short') > 0, cls: 'border-amber/30 bg-amberBg text-amber' },
-              { label: 'Hours short', value: fmtHours(shortfallOf(wasFlags)), hot: false, cls: '' },
-            ].map((t) => (
-              <div key={t.label} className={`min-w-[88px] rounded-lg border px-3 py-1.5 text-center ${t.hot ? t.cls : 'border-border bg-appBg text-inkSoft'}`}>
-                <div className="text-lg font-bold leading-tight">{t.value}</div>
-                <div className="text-[11px] font-medium uppercase tracking-wide">{t.label}</div>
-              </div>
-            ))}
-            <div className="text-xs text-inkSoft">
-              After regularising: <span className="font-semibold text-ink">{nowBlank}</span> blank, <span className="font-semibold text-ink">{nowShort}</span> under {STANDARD_DAY_HOURS}h
-              {wasFlags.length > 0 && nowFlags.length === 0 && <span className="ml-1 font-medium text-green">- all fixed</span>}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2DFF3] bg-[#F7F6FD] px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2DFF3] bg-[#F7F6FD] px-3 py-1.5 text-xs">
           <div className="flex flex-wrap items-center gap-3 text-inkSoft">
             <span className="font-medium text-ink">Show only:</span>
             <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterBlank ? 'border-red bg-redBg text-red' : 'border-border bg-white text-inkSoft'}`}>
@@ -789,6 +773,13 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               <input type="checkbox" checked={filterShort} onChange={(e) => setFilterShort(e.target.checked)} className="h-3.5 w-3.5 accent-rust" />
               Under {STANDARD_DAY_HOURS}h ({nowShort})
             </label>
+            {nowFlags.length > 0 ? (
+              <span title="Total hours short of 8h per flagged day">
+                <span className="font-semibold text-ink">{fmtHours(shortfallOf(nowFlags))}</span> short
+              </span>
+            ) : (
+              wasFlags.length > 0 && <span className="font-medium text-green">All fixed</span>
+            )}
           </div>
           <div className="flex items-center gap-3">
           {selectableDates.length > 0 && (
@@ -802,7 +793,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
             onClick={() => setConfirmRegularise(true)}
             disabled={pickedDates.length === 0}
             title={`Set ticked days to ${STANDARD_IN} - ${STANDARD_OUT}`}
-            className="btn bg-teal text-white shadow-card hover:bg-teal/90 hover:shadow-cardHover focus-visible:ring-teal disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none"
+            className="btn px-3 py-1.5 text-xs bg-teal text-white shadow-card hover:bg-teal/90 hover:shadow-cardHover focus-visible:ring-teal disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none"
           >
             Regularise ({pickedDates.length}) · {STANDARD_IN}-{STANDARD_OUT}
           </button>
