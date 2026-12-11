@@ -12,6 +12,9 @@ const SENDER = String(process.env.PA_MAIL_SENDER || process.env.NOTIFY_MAIL_SEND
 const ENABLED = String(process.env.PA_MAIL_ENABLED || 'true').toLowerCase() !== 'false';
 const EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
 
+/** Reserved demo domains (RFC 2606 .example): never sent. */
+const isDemoAddress = (e) => /\.example$/i.test(String(e || '').trim().split('@').pop() || '');
+
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function configured() {
@@ -37,9 +40,11 @@ ${ps}${codeBlock}${btn}
 
 /** Send one message. Returns { status: 'sent' | 'failed' | 'skipped', error }. Never throws. */
 async function send({ to, cc = [], subject, html }) {
-    const recipients = (Array.isArray(to) ? to : [to]).filter((e) => EMAIL_RE.test(String(e || '')));
-    const ccList = (cc || []).filter((e) => EMAIL_RE.test(String(e || '')) && !recipients.includes(e));
-    if (!recipients.length) return { status: 'skipped', error: 'No valid recipient.' };
+    const all = (Array.isArray(to) ? to : [to]).filter((e) => EMAIL_RE.test(String(e || '')));
+    // demo learners (Load demo data) use reserved *.example domains and must never be emailed
+    const recipients = all.filter((e) => !isDemoAddress(e));
+    const ccList = (cc || []).filter((e) => EMAIL_RE.test(String(e || '')) && !isDemoAddress(e) && !recipients.includes(e));
+    if (!recipients.length) return { status: 'skipped', error: all.length ? 'demo address' : 'No valid recipient.' };
     if (!ENABLED) return { status: 'skipped', error: 'Email is turned off on the server (PA_MAIL_ENABLED=false).' };
     if (!SENDER) return { status: 'skipped', error: 'No sender mailbox configured (PA_MAIL_SENDER).' };
     try {
@@ -73,4 +78,4 @@ async function send({ to, cc = [], subject, html }) {
     }
 }
 
-module.exports = { configured, send, layout, esc, SENDER };
+module.exports = { configured, send, layout, esc, isDemoAddress, SENDER };

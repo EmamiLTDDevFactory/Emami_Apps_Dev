@@ -114,3 +114,111 @@ test('safeRel blocks traversal', () => {
     assert.ok(!core.safeRel('a\\b'));
     assert.ok(!core.safeRel('a/./b'));
 });
+
+// ---------------------------------------------------------------- pro: native content, grading, gamification
+const QUIZ = {
+    passMark: 70, shuffle: true, attempts: 3, showAnswers: true, timeLimitMin: null,
+    questions: [
+        { id: 'q1', type: 'single', text: 'One?', options: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }], correct: ['a'] },
+        { id: 'q2', type: 'multi', text: 'Two?', options: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }, { id: 'c', text: 'C' }], correct: ['a', 'c'] },
+        { id: 'q3', type: 'truefalse', text: 'Three?', options: [{ id: 't', text: 'True' }, { id: 'f', text: 'False' }], correct: ['f'] },
+    ],
+};
+
+test('validateQuiz: accepts a good quiz, rejects bad structure', () => {
+    const v = core.validateQuiz(QUIZ);
+    assert.strictEqual(v.questions.length, 3);
+    assert.strictEqual(v.passMark, 70);
+    assert.throws(() => core.validateQuiz({ ...QUIZ, questions: [] }), /at least one question/);
+    assert.throws(() => core.validateQuiz({ ...QUIZ, passMark: 120 }), /pass mark/);
+    assert.throws(() => core.validateQuiz({ ...QUIZ, questions: [{ ...QUIZ.questions[0], correct: ['a', 'b'] }] }), /exactly one/);
+    assert.throws(() => core.validateQuiz({ ...QUIZ, questions: [{ ...QUIZ.questions[1], correct: ['zz'] }] }), /at least one/);
+    assert.throws(() => core.validateQuiz({ ...QUIZ, questions: [{ ...QUIZ.questions[0], id: 'bad id!' }] }), /id/);
+    assert.throws(() => core.validateQuiz({ ...QUIZ, questions: [{ ...QUIZ.questions[2], options: [{ id: 't', text: 'T' }, { id: 'f', text: 'F' }, { id: 'x', text: 'X' }] }] }), /exactly 2/);
+    assert.throws(() => core.validateQuiz({ ...QUIZ, questions: [QUIZ.questions[0], QUIZ.questions[0]] }), /repeated/);
+});
+
+test('validateLesson: only known blocks, text bounded', () => {
+    const v = core.validateLesson({ blocks: [{ t: 'h', text: ' Title ' }, { t: 'list', items: ['a', '', 'b'] }, { t: 'divider' }, { t: 'callout', tone: 'bogus', text: 'x' }] });
+    assert.deepStrictEqual(v.blocks[0], { t: 'h', text: 'Title' });
+    assert.deepStrictEqual(v.blocks[1].items, ['a', 'b']);
+    assert.strictEqual(v.blocks[3].tone, 'info');
+    assert.throws(() => core.validateLesson({ blocks: [] }), /at least one block/);
+    assert.throws(() => core.validateLesson({ blocks: [{ t: 'script', text: 'x' }] }), /unknown type/);
+    assert.throws(() => core.validateLesson({ blocks: [{ t: 'p', text: '   ' }] }), /enter/);
+    assert.strictEqual(core.validateLesson({ blocks: [{ t: 'p', text: 'x'.repeat(5000) }] }).blocks[0].text.length, 4000);
+});
+
+test('gradeQuiz: exact set match only, unknown options ignored', () => {
+    const quiz = core.validateQuiz(QUIZ);
+    let g = core.gradeQuiz(quiz, { q1: ['a'], q2: ['c', 'a'], q3: ['f'] });
+    assert.strictEqual(g.score, 100);
+    assert.ok(g.passed);
+    g = core.gradeQuiz(quiz, { q1: ['a'], q2: ['a'], q3: ['f'] }); // partial multi = wrong
+    assert.strictEqual(g.score, 67);
+    assert.ok(!g.passed);
+    g = core.gradeQuiz(quiz, { q1: ['a', 'zz'], q2: ['a', 'b', 'c'], q3: [] });
+    assert.deepStrictEqual(g.results.map((r) => r.correct), [true, false, false]);
+    assert.strictEqual(core.gradeQuiz(quiz, null).score, 0);
+});
+
+test('levels and XP', () => {
+    assert.deepStrictEqual(core.levelFor(0), { level: 1, levelName: 'Newcomer', levelFloorXp: 0, nextLevelXp: 300 });
+    assert.strictEqual(core.levelFor(800).levelName, 'Achiever');
+    assert.strictEqual(core.levelFor(99999).nextLevelXp, null);
+    const g = core.gameStats({
+        today: '2026-12-11',
+        progress: [
+            { status: 'completed', score: null, type: 'lesson', completedAt: '2026-12-01T06:00:00.000Z' },
+            { status: 'passed', score: 90, type: 'quiz', completedAt: '2026-12-01T07:00:00.000Z' },
+            { status: 'incomplete', score: null, type: 'lesson', completedAt: null },
+        ],
+        courses: [{ done: true, completedAt: '2026-12-01T07:00:00.000Z', due: '2026-12-20', assignedAt: '2026-11-30T05:00:00.000Z', cycle: 'FY' }],
+        days: ['2026-12-01'],
+    });
+    // 2 modules x 50 + quiz 90/2 + course 200 + on time 50
+    assert.strictEqual(g.xp, 100 + 45 + 200 + 50);
+    const earned = Object.fromEntries(g.badges.map((b) => [b.id, b.earned]));
+    assert.deepStrictEqual(earned, { first_step: true, finisher: true, perfect: false, streak_7: false, early_bird: true, compliance: true, scholar: false, quick_learner: true });
+    assert.strictEqual(g.badges.length, 8);
+});
+
+test('streaks: current counts only to today or yesterday', () => {
+    assert.deepStrictEqual(core.streaks(['2026-12-09', '2026-12-10'], '2026-12-11'), { streak: 2, bestStreak: 2 });
+    assert.deepStrictEqual(core.streaks(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-08'], '2026-12-11'), { streak: 0, bestStreak: 3 });
+    const week = Array.from({ length: 7 }, (_, i) => core.addDays('2026-12-05', i));
+    const g = core.gameStats({ today: '2026-12-11', days: week });
+    assert.strictEqual(g.streak, 7);
+    assert.ok(g.badges.find((b) => b.id === 'streak_7').earned);
+    assert.deepStrictEqual(core.streaks([], '2026-12-11'), { streak: 0, bestStreak: 0 });
+});
+
+test('ranks, short names, completion buckets', () => {
+    const r = core.ranks([{ id: 'a', xp: 10 }, { id: 'b', xp: 30 }, { id: 'c', xp: 30 }, { id: 'd', xp: 5 }]);
+    assert.deepStrictEqual([r.get('b'), r.get('c'), r.get('a'), r.get('d')], [1, 1, 3, 4]);
+    assert.strictEqual(core.shortName('Ravi Kumar Sharma'), 'Ravi S.');
+    assert.strictEqual(core.shortName('Madonna'), 'Madonna');
+    assert.strictEqual(core.completionBucket(0), '≤1 day');
+    assert.strictEqual(core.completionBucket(10), '1–2 weeks');
+    assert.strictEqual(core.completionBucket(40), '4+ weeks');
+});
+
+test('demo content is valid and uses every lesson block type', () => {
+    const d = require('../partnerAcademy/demoContent');
+    const types = new Set();
+    for (const c of d.COURSES) for (const m of c.modules) {
+        if (m.type === 'quiz') core.validateQuiz(m.content);
+        else for (const b of core.validateLesson(m.content).blocks) types.add(b.t);
+    }
+    assert.deepStrictEqual([...types].sort(), ['callout', 'divider', 'h', 'keypoints', 'list', 'p', 'quote']);
+    assert.ok(d.ORGS.every((o) => o.domain.endsWith('.example')));
+    assert.ok(d.SPOCS.every((s) => s.email.endsWith('.example')));
+});
+
+test('mail: demo (*.example) addresses are never sent', async () => {
+    const mail = require('../partnerAcademy/mail');
+    assert.ok(mail.isDemoAddress('ravi@brightline-logistics.example'));
+    assert.ok(!mail.isDemoAddress('ravi@vendor.co.in'));
+    const r = await mail.send({ to: 'ravi@brightline-logistics.example', subject: 's', html: 'h' });
+    assert.deepStrictEqual(r, { status: 'skipped', error: 'demo address' });
+});

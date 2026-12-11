@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import * as I from '../icons';
 import { Banner, Button, Card, Field, PageHeader, Select, Toggle, useUi } from '../ui';
-import { errText, saveConfig } from '@/lib/api';
+import { clearDemo, errText, saveConfig, seedDemo } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
 import type { Config } from '@/lib/types';
 import { useData } from './data';
@@ -104,10 +104,19 @@ export default function Settings() {
           </div>
         </Card>
 
-        <Card title="Privacy notice" sub="Learners agree to this when they register" className="xl:col-span-2">
+        <Card title="Engagement" sub="What makes learning feel rewarding for partners">
+          <div className="space-y-4">
+            <Toggle checked={c.gamificationOn} onChange={(v) => set('gamificationOn', v)} label="Points, levels, streaks and badges" hint="Learners earn XP for every module and course, keep a daily streak and unlock badges such as Perfect Score and Early Bird." />
+            <Toggle checked={c.leaderboardOn} onChange={(v) => set('leaderboardOn', v)} disabled={!c.gamificationOn} label="Leaderboard" hint="Top learners by XP, shown as first name and initial with their organisation. Needs points to be on." />
+            <Toggle checked={c.catalogOn} onChange={(v) => set('catalogOn', v)} label="Course catalog (Explore)" hint="Courses marked “Show in the catalog” can be found and joined by learners themselves, without a due date." />
+          </div>
+        </Card>
+
+        <Card title="Privacy notice" sub="Learners agree to this when they register">
           <textarea rows={5} className="field" value={c.privacyNotice} onChange={(e) => set('privacyNotice', e.target.value)} />
         </Card>
       </fieldset>
+      {d.me.isSuper && d.me.demoAllowed && <DemoCard />}
       {dirty && !ro && (
         <div className="sticky bottom-4 mt-5 flex items-center justify-end gap-3 rounded-2xl bg-sap-ink/95 px-4 py-3 text-white shadow-lift">
           <span className="mr-auto text-[13px] font-semibold">You have unsaved changes</span>
@@ -116,5 +125,38 @@ export default function Settings() {
         </div>
       )}
     </>
+  );
+}
+
+function DemoCard() {
+  const d = useData();
+  const { toast, confirm } = useUi();
+  const [busy, setBusy] = useState<'seed' | 'clear' | null>(null);
+  const hasDemo = d.me.hasDemo || d.boot.learners.some((l) => l.source === 'demo');
+  const seed = async () => {
+    if (!(await confirm({ title: 'Load demo data?', ok: 'Load demo data', body: <>Adds sample organisations, about 40 demo learners, ready-made courses (lessons and quizzes, including Cyber Security Awareness), assignments, progress, quiz results, ratings and announcements, so every screen shows realistic numbers.<br /><br />Demo learners use <b>.example</b> email addresses and never receive email. You can remove all of it in one click.</> }))) return;
+    setBusy('seed');
+    try { const r = await seedDemo(); toast(`Demo data loaded: ${r.learners} learners, ${r.courses} courses, ${r.modules} modules`); await d.reload(); } catch (e) { toast(errText(e), 'error'); } finally { setBusy(null); }
+  };
+  const clear = async () => {
+    if (!(await confirm({ title: 'Remove all demo data?', danger: true, ok: 'Remove demo data', body: 'Deletes the demo learners, their progress, certificates and ratings, and the demo courses, modules, organisations and announcements. Real data is not touched.' }))) return;
+    setBusy('clear');
+    try { const r = await clearDemo(); toast(`Removed ${r.removed} demo records`); await d.reload(); } catch (e) { toast(errText(e), 'error'); } finally { setBusy(null); }
+  };
+  return (
+    <section className="mt-5 overflow-hidden rounded-2xl bg-gradient-to-r from-[#1E2470] via-[#2D2B78] to-[#4B2DB1] p-5 text-white shadow-lift">
+      <div className="flex flex-wrap items-center gap-4">
+        <span className="grid h-12 w-12 place-items-center rounded-2xl bg-white/15 ring-1 ring-white/25"><I.Wand size={22} /></span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-orange-300">Super Admin · this server only</p>
+          <p className="font-display text-[17px] font-extrabold">Demo data</p>
+          <p className="mt-0.5 text-[12.5px] text-white/75">{hasDemo ? 'Demo data is loaded. Remove it before real partners start using the Academy.' : 'Fill the Academy with realistic sample data for a walkthrough or presentation.'} Demo learners use .example addresses and never get email.</p>
+        </div>
+        <div className="flex gap-2">
+          {hasDemo && <Button className="!border-white/30 !bg-white/10 !text-white" busy={busy === 'clear'} disabled={!!busy} onClick={() => void clear()}><I.Trash size={14} /> Remove demo data</Button>}
+          <Button variant="accent" busy={busy === 'seed'} disabled={!!busy} onClick={() => void seed()}><I.Sparkles size={14} /> {hasDemo ? 'Load again' : 'Load demo data'}</Button>
+        </div>
+      </div>
+    </section>
   );
 }

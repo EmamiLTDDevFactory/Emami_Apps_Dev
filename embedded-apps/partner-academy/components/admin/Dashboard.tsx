@@ -1,9 +1,9 @@
 'use client';
 import { useMemo, useState } from 'react';
 import * as I from '../icons';
-import { Columns, Donut, StackBars } from '../charts';
+import { Columns, Donut, Sparkline, StackBars } from '../charts';
 import { Avatar, Button, Card, Empty, Kpi, PageHeader, Progress, Ring, useLoad, useUi } from '../ui';
-import { activity, errText, sendReminders } from '@/lib/api';
+import { activity, errText, seedDemo, sendReminders } from '@/lib/api';
 import { ago, colorOf, fmtDate, isDone, pct } from '@/lib/format';
 import { useData } from './data';
 
@@ -14,6 +14,7 @@ export default function Dashboard() {
   const { toast, confirm } = useUi();
   const act = useLoad(activity, [d.rows]);
   const [busy, setBusy] = useState(false);
+  const [seeding, setSeeding] = useState(false);
   const { boot, rows, maps, today } = d;
 
   const s = useMemo(() => {
@@ -79,10 +80,30 @@ export default function Dashboard() {
     } catch (e) { toast(errText(e), 'error'); } finally { setBusy(false); }
   };
 
+  const loadDemo = async () => {
+    if (!(await confirm({ title: 'Load demo data?', ok: 'Load demo data', body: 'Adds sample organisations, demo learners (.example addresses, never emailed), ready-made courses with lessons and quizzes, progress, ratings and announcements. Remove it any time from Settings.' }))) return;
+    setSeeding(true);
+    try { const r = await seedDemo(); toast(`Demo data loaded: ${r.learners} learners, ${r.courses} courses`); await d.reload(); } catch (e) { toast(errText(e), 'error'); } finally { setSeeding(false); }
+  };
+
   if (!boot.courses.length && !boot.learners.length) {
     return (
       <>
         <PageHeader title="Welcome to the Academy" sub="Three steps and your partners can start learning." />
+        {d.me.isSuper && d.me.demoAllowed && (
+          <section className="relative mb-5 overflow-hidden rounded-3xl bg-gradient-to-r from-[#1E2470] via-[#2D2B78] to-[#4B2DB1] p-6 text-white shadow-lift">
+            <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-orange-400/25 blur-3xl" />
+            <div className="relative flex flex-wrap items-center gap-5">
+              <span className="grid h-14 w-14 place-items-center rounded-2xl bg-white/15 ring-1 ring-white/25"><I.Wand size={26} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-orange-300">See it in action</p>
+                <p className="font-display text-[20px] font-extrabold">Load a complete demo academy in one click</p>
+                <p className="mt-1 max-w-2xl text-[13px] text-white/75">Sample partners, 40 learners, ready-made Cyber Security and compliance courses with lessons and quizzes, live progress, ratings and leaderboards. Ideal for a walkthrough; remove it any time from Settings.</p>
+              </div>
+              <Button variant="accent" size="lg" busy={seeding} onClick={() => void loadDemo()}><I.Sparkles size={16} /> Load demo data</Button>
+            </div>
+          </section>
+        )}
         <div className="grid gap-4 md:grid-cols-3">
           {[
             { n: 1, t: 'Set up master data', d: 'Organisations with their email domains, Emami contacts, departments and types of partner.', a: 'master', i: <I.Database size={20} /> },
@@ -104,8 +125,32 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Dashboard" sub={`Training compliance for partner staff · as of ${fmtDate(today)}`}
-        right={<Button variant="primary" onClick={() => d.go('reports')}><I.Chart size={15} /> Open reports</Button>} />
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#1E2470] via-[#2D2B78] to-[#4B2DB1] px-6 py-5 text-white shadow-lift">
+        <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-indigo-400/25 blur-3xl" />
+        <div className="pointer-events-none absolute bottom-0 left-1/3 h-40 w-40 rounded-full bg-orange-400/20 blur-3xl" />
+        <div className="relative flex flex-wrap items-center gap-6">
+          <Ring value={rate} size={92} stroke={9} color="#FDBA74" track="rgba(255,255,255,0.16)" sub="complete" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[12px] font-semibold text-white/70">{new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening'} · {fmtDate(today)}</p>
+            <h2 className="mt-0.5 font-display text-[24px] font-extrabold leading-tight">Partner training compliance</h2>
+            <p className="mt-1 text-[13px] text-white/75">
+              <b className="text-white">{s.done.length}</b> of {s.live.length} assignments complete across <b className="text-white">{new Set(s.live.map((r) => r.orgId)).size}</b> organisation{new Set(s.live.map((r) => r.orgId)).size === 1 ? '' : 's'}
+              {s.over.length ? <> · <span className="font-bold text-orange-300">{s.over.length} overdue</span></> : ' · nothing overdue'}
+            </p>
+          </div>
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2 ring-1 ring-white/15">
+              <span className="text-right text-[11px] leading-tight text-white/70">Completions<br />last 12 weeks</span>
+              <Sparkline values={s.weeks.map((w) => w.value)} color="#FDBA74" width={110} height={32} />
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {d.me.canEdit && <Button size="sm" className="!border-white/25 !bg-white/10 !text-white" onClick={() => d.go('assignments', 'assign')}><I.ClipboardList size={13} /> Assign</Button>}
+              <Button size="sm" className="!border-white/25 !bg-white/10 !text-white" onClick={() => d.go('analytics')}><I.TrendingUp size={13} /> Analytics</Button>
+              <Button size="sm" variant="accent" onClick={() => d.go('reports')}><I.Chart size={13} /> Reports</Button>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
         <Kpi label="Active learners" value={s.learnersActive} tone="plum" icon={<I.Users size={16} />} sub={s.pending ? <span className="font-bold text-orange">{s.pending} waiting for approval</span> : `${boot.learners.length} registered`} onClick={() => d.go('learners')} />

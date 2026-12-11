@@ -11,7 +11,7 @@ import { exportRow, useData } from './data';
 type Tab = 'all' | 'not_started' | 'progress' | 'done' | 'overdue';
 const key = (r: { learnerId: string; courseId: string }) => `${r.learnerId}__${r.courseId}`;
 
-export default function Assignments({ arg }: { arg?: string }) {
+export default function Assignments({ arg, nonce }: { arg?: string; nonce?: number }) {
   const d = useData();
   const { toast, confirm } = useUi();
   const { rows, maps, boot } = d;
@@ -24,7 +24,11 @@ export default function Assignments({ arg }: { arg?: string }) {
   const [dueFor, setDueFor] = useState<AssignmentRow[] | null>(null);
   const [detail, setDetail] = useState<AssignmentRow | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (arg === 'overdue' || arg === 'progress') setTab(arg); else if (arg && maps.course.has(arg)) setCourse(arg); }, [arg, maps.course]);
+  useEffect(() => {
+    if (arg === 'overdue' || arg === 'progress') setTab(arg);
+    else if (arg === 'assign') { if (d.me.canEdit) setAssigning(true); }
+    else if (arg && maps.course.has(arg)) setCourse(arg);
+  }, [arg, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const inTab = (r: AssignmentRow, t: Tab) => t === 'all' || (t === 'done' ? isDone(r.status) : t === 'overdue' ? r.overdue : t === 'progress' ? !isDone(r.status) && r.status !== 'not_started' : r.status === 'not_started');
   const base = useMemo(() => {
