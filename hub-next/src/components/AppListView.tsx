@@ -13,6 +13,7 @@ import { logEvent } from '../lib/authApi';
 import { CATEGORIES } from '../data/mockData';
 import { colors, fonts, fontWeights } from '../theme/tokens';
 import type { AppItem, CategoryFilter, SortOption } from '../types';
+import { openUrl } from '../lib/openUrl';
 
 interface AppListViewProps {
   title: string;
@@ -55,7 +56,7 @@ function AppListViewContent({ title, onlyFavorites }: AppListViewProps) {
     if (!unlockedAppIds.has(app.id)) return;
     if (userEmail) logEvent(userEmail, 'APP_OPEN', app.id);
     if (app.url) {
-      window.location.assign(app.url);
+      openUrl(app.url);
       return;
     }
     router.push(`/apps/${app.id}`);

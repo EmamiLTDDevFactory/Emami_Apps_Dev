@@ -7,6 +7,7 @@ import { colors, fonts, fontWeights, radii } from '../theme/tokens';
 import { useUnlockedAppIds } from '../hooks/useAppAccess';
 import { useAuth } from '../context/AuthContext';
 import EmbeddedWebView from './EmbeddedWebView';
+import { openUrl } from '../lib/openUrl';
 
 // A relative URL (starting with "/") means the app is genuinely merged into this hub's own web
 // build and served same-origin (see mockData.ts's EMBEDDED_APP_URLS) — that gets a full page
@@ -44,7 +45,7 @@ export default function AppDetailClient({ appId }: { appId: string }) {
       // consumes this /apps/<id> launch entry, so the entry sitting directly behind the embedded
       // app is the real hub page the user came from (normally Home, "/"). That is exactly what
       // makes one Back press land on the hub Dashboard.
-      window.location.replace(app.url);
+      openUrl(app.url, { replace: true });
     }
   }, [app?.url, locked]);
 

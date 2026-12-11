@@ -14,6 +14,7 @@ import { getPendingRequestCount } from '../lib/accessRequestsApi';
 import { ACCESS_CHANGED_EVENT } from '../lib/accessApi';
 import EmpAppMark from './EmpAppMark';
 import type { CategoryFilter } from '../types';
+import { openUrl } from '../lib/openUrl';
 
 /** Strips a trailing slash (except on root `/`) so the active-route check below can't be fooled
  * by it either way — this site's static export uses `trailingSlash: true`, so the real browser
@@ -133,7 +134,7 @@ export default function Sidebar({ compact = false }: SidebarProps) {
   const onOpenApp = (app: (typeof APPS)[number]) => {
     if (!unlockedAppIds.has(app.id)) return;
     if (userEmail) logEvent(userEmail, 'APP_OPEN', app.id);
-    if (app.url) window.location.assign(app.url);
+    if (app.url) openUrl(app.url);
   };
 
   // Admin Center (Manage Access + Administration, merged) is only for Super Admin/Admin — each of those pages also

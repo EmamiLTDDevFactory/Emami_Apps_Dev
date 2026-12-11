@@ -21,6 +21,7 @@ import { useRecentApps } from '../hooks/useRecentApps';
 import { logEvent } from '../lib/authApi';
 import { colors, fonts, fontWeights, appColor, catColor } from '../theme/tokens';
 import type { AppItem } from '../types';
+import { openUrl } from '../lib/openUrl';
 
 type Item = {
   id: string;
@@ -79,7 +80,7 @@ export default function CommandPalette() {
     close();
     if (!unlocked.has(app.id)) { router.push('/access-requests'); return; }
     if (userEmail) logEvent(userEmail, 'APP_OPEN', app.id);
-    if (app.url) { window.location.assign(app.url); return; }
+    if (app.url) { openUrl(app.url); return; }
     router.push(`/apps/${app.id}`);
   }, [close, router, unlocked, userEmail]);
 
