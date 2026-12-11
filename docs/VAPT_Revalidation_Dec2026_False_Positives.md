@@ -49,7 +49,7 @@ Files: `backend/accessHistory.js`, `changeControl.js`, `costWatch.js`, `devLog.j
 | `mouldhealthcheck/.../admindashboard.tsx:1134` | Every value goes through `escapeHtml()`. |
 | `salescode/index.html` (14 sites) | Data-derived values use `esc()` / `text()`; the JSON view is HTML-escaped before highlighting; remaining interpolations are static config (labels, keys, icon names). |
 
-**Remark.** Content-Security-Policy is already enforced as defence in depth (earlier VAPT rounds). The in-repo VAPT gate also reports these sites for review on every push.
+**Remark.** Our in-repo VAPT gate also flags these sites for manual review on every push.
 
 ### 2.4 Insecure Random Number Generation — 1 location — Fixed
 `embedded-apps/payment-tracking/src/lib/paymentTrackingApi.ts:1209`. This was only the fallback of `uuid()`, used when `crypto.randomUUID` is unavailable. It now uses `crypto.getRandomValues`.
