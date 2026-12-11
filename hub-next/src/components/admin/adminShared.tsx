@@ -38,6 +38,7 @@ export function roleOptionsFor(appId: string): AppRole[] {
   if (appId === PAYMENT_TRACKING_APP_ID) return ['User', 'Admin', 'Finance', 'Super Admin'];
   if (appId === 'bom-cost-explorer') return ['User', 'Admin', 'Planner']; // Planner: upload / edit production plans
   if (appId === 'samadhan') return ['Agent', 'Supervisor', 'Admin', 'Requester']; // Samadhan. Supervisor: daily report; Admin: Samadhan configuration; Requester: self-service only (own tickets)
+  if (appId === 'partner-academy') return ['View', 'Admin', 'Super Admin']; // Partner Academy: View = reports only; Super Admin also edits master data
   if (SINGLE_GRANT_APP_IDS.has(appId)) return ['User'];
   return ['User', 'Admin'];
 }
