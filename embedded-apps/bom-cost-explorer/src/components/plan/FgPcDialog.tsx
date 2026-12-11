@@ -41,18 +41,18 @@ export default function FgPcDialog({ fgKey, lines, basis: start, optionsReady, o
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print" role="dialog" aria-modal="true" aria-label="Cost per piece calculation">
-      <div className="absolute inset-0 bg-plum-deep/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-ink/50" onClick={onClose} />
       <div className="relative flex max-h-[92vh] w-full max-w-6xl flex-col rounded-2xl border border-line bg-panel shadow-pop">
         <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
           <div className="min-w-0">
-            <p className="text-sm font-bold">Cost per piece — <span className="font-mono">{head?.Headmat.replace(/^0+/, '')}</span> {head?.Headtxt}</p>
+            <p className="text-sm font-semibold">Cost per piece — <span className="font-mono">{head?.Headmat.replace(/^0+/, '')}</span> {head?.Headtxt}</p>
             <p className="text-xs text-muted">Plant {head?.Hwerks} · plan country {head?.Land1} {head?.Landx} · plan quantity {fmtQty(planQty)}{head?.Stlal ? ` · alt BOM ${head.Stlal}` : ''}</p>
           </div>
           <Button size="sm" onClick={onClose}><X size={13} /> Close</Button>
         </div>
         <div className="overflow-auto p-4">
           <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Rate basis">
-            <span className="mr-1 text-xs font-bold text-muted">Rate basis</span>
+            <span className="mr-1 text-xs font-semibold text-muted">Rate basis</span>
             {BASES.map((b) => (
               <button key={b} type="button" aria-pressed={basis === b} onClick={() => setBasis(b)} className={cx('rounded-full border px-2.5 py-0.5 text-xs font-semibold', basis === b ? 'border-accent bg-accent text-white' : 'border-line bg-panel text-ink hover:border-accent/60')}>
                 {b !== 'INCL' && <span className="mr-1 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: PLAN_SOURCE_COLOR[b] }} />}{PC_BASIS_LABEL[b]}
@@ -64,7 +64,7 @@ export default function FgPcDialog({ fgKey, lines, basis: start, optionsReady, o
           <div className="mb-3 grid gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-line px-3 py-2"><p className="text-2xs text-muted">Total cost of the plan quantity (INR)</p><p className="num text-lg">{fmtNum(total, 2)}</p><p className="text-2xs text-muted">Σ (component qty × rate)</p></div>
             <div className="rounded-xl border border-line px-3 py-2"><p className="text-2xs text-muted">Plan quantity (FG)</p><p className="num text-lg">{fmtQty(planQty)}</p></div>
-            <div className="rounded-xl border border-line bg-accent/5 px-3 py-2"><p className="text-2xs text-muted">Cost per piece (INR)</p><p className="num text-lg font-extrabold text-accent">{perPc ? fmtRate(perPc) : '—'}</p><p className="text-2xs text-muted">{perPc ? `${fmtNum(total, 2)} ÷ ${fmtQty(planQty)}` : 'no plan quantity'}</p></div>
+            <div className="rounded-xl border border-line bg-accent/5 px-3 py-2"><p className="text-2xs text-muted">Cost per piece (INR)</p><p className="num text-lg font-semibold text-accent">{perPc ? fmtRate(perPc) : '—'}</p><p className="text-2xs text-muted">{perPc ? `${fmtNum(total, 2)} ÷ ${fmtQty(planQty)}` : 'no plan quantity'}</p></div>
             <div className="rounded-xl border border-line px-3 py-2"><p className="text-2xs text-muted">Components priced</p><p className={cx('num text-lg', priced < rows.length && 'text-warn')}>{priced} / {rows.length}</p><p className="text-2xs text-muted">{priced < rows.length ? 'unpriced ones add nothing' : 'all have a rate'}</p></div>
           </div>
           <p className="mb-3 text-xs text-muted">{basis === 'INCL'
@@ -97,7 +97,7 @@ export default function FgPcDialog({ fgKey, lines, basis: start, optionsReady, o
                   </tr>
                 ))}
               </tbody>
-              <tfoot className="sticky bottom-0 bg-sunken font-extrabold"><tr><td className={tdCls} colSpan={7}>Total</td><td className={tdNum}>{fmtNum(total, 2)}</td><td className={cx(tdNum, 'text-accent')}>{perPc ? fmtNum(perPc, 4) : '—'}</td><td className={tdNum}>100%</td></tr></tfoot>
+              <tfoot className="sticky bottom-0 bg-sunken font-semibold"><tr><td className={tdCls} colSpan={7}>Total</td><td className={tdNum}>{fmtNum(total, 2)}</td><td className={cx(tdNum, 'text-accent')}>{perPc ? fmtNum(perPc, 4) : '—'}</td><td className={tdNum}>100%</td></tr></tfoot>
             </table>
           </div>
         </div>

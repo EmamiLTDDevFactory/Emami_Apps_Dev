@@ -18,7 +18,7 @@ export default function VarCell({ value, flag, dir, className }: { value: string
       {Arrow && <Arrow size={11} aria-hidden />}
       <span className="num">{fmtVarPct(value)}</span>
       <span className="sr-only">{`, ${toneWord(t)}`}</span>
-      {(t === 'bad' || t === 'warn') && <span aria-hidden className="rounded bg-current/10 px-1 text-[9px] font-extrabold">{flag}</span>}
+      {(t === 'bad' || t === 'warn') && <span aria-hidden className="rounded bg-current/10 px-1 text-[9px] font-semibold">{flag}</span>}
     </span>
   );
 }

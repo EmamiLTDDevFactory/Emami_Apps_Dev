@@ -37,13 +37,16 @@ export function roleOptionsFor(appId: string): AppRole[] {
   if (appId === AUDIT_CAPA_APP_ID) return ['Depot', 'View', 'CQA'];
   if (appId === PAYMENT_TRACKING_APP_ID) return ['User', 'Admin', 'Finance', 'Super Admin'];
   if (appId === 'bom-cost-explorer') return ['User', 'Admin', 'Planner']; // Planner: upload / edit production plans
-  if (appId === 'samadhan') return ['Agent', 'Supervisor', 'Admin']; // Samadhan. Supervisor: daily report; Admin: Samadhan configuration
+  if (appId === 'samadhan') return ['Agent', 'Supervisor', 'Admin', 'Requester']; // Samadhan. Supervisor: daily report; Admin: Samadhan configuration; Requester: self-service only (own tickets)
   if (SINGLE_GRANT_APP_IDS.has(appId)) return ['User'];
   return ['User', 'Admin'];
 }
 
 export function roleOf(user: UserAccessEntry, appId: string): AppRole | null {
   return user.apps.find((a) => a.appId === appId)?.role ?? null;
+}
+export function tilesOf(user: UserAccessEntry, appId: string): string[] | null {
+  return user.apps.find((a) => a.appId === appId)?.tiles ?? null;
 }
 export function depotOf(user: UserAccessEntry, appId: string): string | null {
   return user.apps.find((a) => a.appId === appId)?.depot ?? null;

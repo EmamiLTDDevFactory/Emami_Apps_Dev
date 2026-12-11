@@ -1,16 +1,16 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BarChart3, BookOpen, Calendar, CalendarRange, ClipboardCheck, Columns3, Rocket, Table2, FileSpreadsheet, Headset, Inbox, Keyboard, LayoutDashboard, Menu, PieChart, PlusCircle, RefreshCw, Settings, ShieldX, SlidersHorizontal, Users, X, type LucideIcon } from 'lucide-react';
-import { ApiError, getMe, getMeta, savePrefs, setAvailability, setUnauthorizedHandler, type TicketQuery } from '@/lib/api';
-import { availableWorkspaces, multiDesk, wsTone } from '@/lib/workspaces';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BarChart3, BookOpen, Boxes, Globe, Layers, ShieldCheck, Calendar, CalendarRange, ClipboardCheck, Columns3, Rocket, Table2, FileSpreadsheet, Headset, Inbox, Keyboard, LayoutDashboard, PieChart, PlusCircle, RefreshCw, Settings, ShieldX, Users } from 'lucide-react';
+import { ApiError, getCounts, getMe, getMeta, myApprovals, savePrefs, setAvailability, setUnauthorizedHandler, type TicketQuery } from '@/lib/api';
+import { availableWorkspaces, multiDesk } from '@/lib/workspaces';
 import { BASE_PATH } from '@/lib/config';
-import { SamadhanContext, useSamadhan, type NewTicketPreset, type Screen, type Samadhan } from '@/lib/context';
+import { SamadhanContext, type NewTicketPreset, type Screen, type Samadhan } from '@/lib/context';
 import { makeCan, SCREEN_KEY, type Scope } from '@/lib/permissions';
 import { hasHubSession } from '@/lib/hub';
 import type { AgentPrefs, AttachmentsInfo, Availability, BellEvent, Me, Meta } from '@/lib/types';
 import MyPreferences from './MyPreferences';
 import { useScreenHistory } from '@/lib/useScreenHistory';
-import { Avatar, Button, Notice, cx } from './ui';
+import { Button, Notice } from './ui';
 import Dashboard from './Dashboard';
 import Tickets from './Tickets';
 import TicketView from './TicketView';
@@ -19,6 +19,7 @@ import dynamic from 'next/dynamic';
 import { Skeleton as LoadingSkeleton } from './ui';
 import Shortcuts from './Shortcuts';
 import Bell from './Bell';
+import { DeskBar, NewMenu, PersonMenu, SectionBar, type NavItem } from './AppShell';
 import GlobalSearch from './GlobalSearch';
 
 // Loaded only when opened: keeps the first load small for agents who never open Admin or the report.
@@ -35,38 +36,50 @@ const Approvals = dynamic(() => import('./Approvals'), { loading });
 const ChangeCalendar = dynamic(() => import('./ChangeCalendar'), { loading });
 const Registers = dynamic(() => import('./Registers'), { loading });
 const Programme = dynamic(() => import('./Program'), { loading });
+// ITSM overview and configuration management (CMDB, 7.12)
+const ItsmOverview = dynamic(() => import('./ItsmOverview'), { loading });
+const Cmdb = dynamic(() => import('./Cmdb'), { loading });
+// 2026-12-06: public portal screen and Access control (who sees which menu)
+const PortalAdmin = dynamic(() => import('./PortalAdmin'), { loading });
+const AccessControl = dynamic(() => import('./AccessControl'), { loading });
+// Self-service for end users (Requester role): loaded only for them.
+const SelfService = dynamic(() => import('./SelfService'), { loading });
 
-type NavItem = { id: Screen; label: string; hint: string; icon: LucideIcon; desks?: boolean; desk?: string };
+// group: the menu heading the item sits under (Operate / Control / Govern).
 const NAV: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', hint: "Today's queue and trends", icon: LayoutDashboard },
-  { id: 'helpdesk', label: 'Helpdesk dashboard', hint: 'Region, status, type, source', icon: PieChart },
-  { id: 'tickets', label: 'Tickets', hint: 'Views, filters, bulk actions', icon: Inbox },
-  { id: 'board', label: 'Board', hint: 'Drag tickets between statuses', icon: Columns3 },
-  { id: 'new', label: 'New ticket', hint: 'On behalf of a requester', icon: PlusCircle },
-  { id: 'contacts', label: 'Contacts', hint: 'Requesters and companies', icon: Users },
-  { id: 'solutions', label: 'Solutions', hint: 'Knowledge base articles', icon: BookOpen },
-  { id: 'analytics', label: 'Analytics', hint: 'SLA, agents, CSAT, trends', icon: BarChart3 },
-  { id: 'reports', label: 'Daily report', hint: 'Excel in the template order', icon: FileSpreadsheet },
+  { id: 'dashboard', label: 'Dashboard', hint: "Today's queue and trends", icon: LayoutDashboard, group: 'Operate' },
+  { id: 'itsm', label: 'Service overview', hint: 'All practices, live numbers', icon: Layers, group: 'Operate' },
+  { id: 'helpdesk', label: 'Helpdesk dashboard', hint: 'Region, status, type, source', icon: PieChart, group: 'Operate' },
+  { id: 'tickets', label: 'Tickets', hint: 'Views, filters, bulk actions', icon: Inbox, group: 'Operate' },
+  { id: 'board', label: 'Board', hint: 'Drag tickets between statuses', icon: Columns3, group: 'Operate' },
+  { id: 'new', label: 'New ticket', hint: 'On behalf of a requester', icon: PlusCircle, group: 'Operate' },
+  { id: 'contacts', label: 'Contacts', hint: 'Requesters and companies', icon: Users, group: 'Operate' },
   // v7 Phase 6: shown while the service desks are on.
-  { id: 'approvals', label: 'My approvals', hint: 'Access, changes, transports', icon: ClipboardCheck, desks: true },
-  { id: 'calendar', label: 'Change calendar', hint: 'Planned changes, freezes', icon: CalendarRange, desks: true },
-  { id: 'registers', label: 'Registers', hint: 'Change, access, SAP, IT registers', icon: Table2, desks: true },
+  { id: 'approvals', label: 'My approvals', hint: 'Access, changes, transports', icon: ClipboardCheck, desks: true, group: 'Control' },
+  { id: 'calendar', label: 'Change calendar', hint: 'Planned changes, freezes', icon: CalendarRange, desks: true, group: 'Control' },
+  { id: 'cmdb', label: 'Assets & CMDB', hint: 'Asset tags, who has what, handovers, servers, apps', icon: Boxes, group: 'Control' },
   // v7 Phase 8: only while the S/4HANA Programme desk is on.
-  { id: 'programme', label: 'S/4 Programme', hint: 'Defects, burn-down, hypercare', icon: Rocket, desks: true, desk: 'S4_PROGRAM' },
-  { id: 'admin', label: 'Admin', hint: 'Agents, SLA, fields, templates', icon: Settings },
+  { id: 'programme', label: 'S/4 Programme', hint: 'Defects, burn-down, hypercare', icon: Rocket, desks: true, desk: 'S4_PROGRAM', group: 'Control' },
+  // 2026-12-06: the portal for people outside Emami (link, open / closed, approved partners).
+  { id: 'portal', label: 'Public portal', hint: 'Partners and vendors raise tickets without an Emami login', icon: Globe, group: 'Control' },
+  { id: 'solutions', label: 'Solutions', hint: 'Knowledge base articles', icon: BookOpen, group: 'Govern' },
+  { id: 'analytics', label: 'Analytics', hint: 'SLA, agents, CSAT, trends', icon: BarChart3, group: 'Govern' },
+  { id: 'reports', label: 'Daily report', hint: 'Excel in the template order', icon: FileSpreadsheet, group: 'Govern' },
+  { id: 'registers', label: 'Registers', hint: 'Change, access, SAP, IT registers', icon: Table2, desks: true, group: 'Govern' },
+  // 2026-12-06: who can open Samadhan, which menus each person sees, what they may do.
+  { id: 'access', label: 'Access control', hint: 'People, roles, menus and permissions', icon: ShieldCheck, group: 'Govern' },
+  { id: 'admin', label: 'Admin', hint: 'Agents, SLA, fields, templates', icon: Settings, group: 'Govern' },
 ];
 
-const AVAIL_DOT: Record<Availability, string> = {
-  AVAILABLE: 'bg-good', UNAVAILABLE: 'bg-bad', MEETING: 'bg-warn', BREAK: 'bg-warn', TRAINING: 'bg-accent', LUNCH: 'bg-warn',
-};
 
 type State =
   | { kind: 'checking' }
   | { kind: 'nohub' }
   | { kind: 'expired'; message: string }
   | { kind: 'denied'; message: string }
+  | { kind: 'self' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; me: Me; meta: Meta; mailEnabled: boolean; whatsappEnabled: boolean; bellEvents: BellEvent[]; prefs: AgentPrefs; permissions?: string[]; scope: Scope; attachments: AttachmentsInfo | null };
+  | { kind: 'ready'; me: Me; meta: Meta; mailEnabled: boolean; mailMode?: string; mailTest?: boolean; whatsappEnabled: boolean; bellEvents: BellEvent[]; prefs: AgentPrefs; permissions?: string[]; scope: Scope; attachments: AttachmentsInfo | null };
 
 const SCREENS = Object.keys(SCREEN_KEY) as Screen[];
 /** ?screen=<id> deep link (e.g. the hub inbox points Admins at ?screen=admin). The screen guard still applies. */
@@ -108,9 +121,9 @@ export default function App() {
   const [newPreset, setNewPreset] = useState<{ n: number; p?: NewTicketPreset }>({ n: 0 });
   const [listIds, setListIds] = useState<number[]>([]);
   const [prefsOpen, setPrefsOpen] = useState<'notifications' | 'list' | null>(null);
-  const [menu, setMenu] = useState(false);
   const [today, setToday] = useState('');
   const [availBusy, setAvailBusy] = useState(false);
+  const [availError, setAvailError] = useState('');
   const [denied, setDenied] = useState(false);
 
   const { back } = useScreenHistory(state.kind === 'ready' ? { screen, ticketId } : null, (s) => {
@@ -122,12 +135,29 @@ export default function App() {
   const ready = state.kind === 'ready';
   useEffect(() => { if (ready) syncUrl(screen === 'ticket' ? ticketId : null); }, [ready, screen, ticketId]);
 
+  // 2026-12-06: small badges on the menu - my open tickets, approvals waiting for me. Every 2 minutes while the tab is
+  // visible, and when the person moves between screens (at most every 30 s; the counts are cached on the server).
+  const [badges, setBadges] = useState<Partial<Record<Screen, number>>>({});
+  const badgeAt = useRef(0);
+  useEffect(() => {
+    if (!ready) return;
+    const tick = (force = false) => {
+      if (document.visibilityState === 'hidden' || (!force && Date.now() - badgeAt.current < 30_000)) return;
+      badgeAt.current = Date.now();
+      Promise.all([getCounts().catch(() => null), myApprovals().catch(() => null)])
+        .then(([c, a]) => setBadges({ tickets: Number(c?.mine ?? 0) || 0, approvals: a ? a.filter((x) => !x.decision).length : 0 }));
+    };
+    tick();
+    const h = setInterval(() => tick(true), 120_000);
+    return () => clearInterval(h);
+  }, [ready, screen]);
+
   const load = useCallback(async () => {
     setState({ kind: 'checking' });
     try {
       const [me, meta] = await Promise.all([getMe(), getMeta()]);
       setState({
-        kind: 'ready', me: me.me, meta, mailEnabled: me.mailEnabled, whatsappEnabled: me.whatsappEnabled,
+        kind: 'ready', me: me.me, meta, mailEnabled: me.mailEnabled, mailMode: me.mailMode, mailTest: me.mailTest, whatsappEnabled: me.whatsappEnabled,
         bellEvents: me.bellEvents ?? ['requester_reply'], prefs: me.prefs ?? {},
         permissions: me.permissions, scope: me.scope ?? { visibility: 'all' }, attachments: me.attachments ?? null,
       });
@@ -142,6 +172,7 @@ export default function App() {
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError('Something went wrong.', 0);
       if (err.status === 401) setState({ kind: 'expired', message: err.message });
+      else if (err.status === 403 && err.data?.selfService) setState({ kind: 'self' });
       else if (err.status === 403) setState({ kind: 'denied', message: err.message });
       else setState({ kind: 'error', message: err.message });
     }
@@ -168,6 +199,43 @@ export default function App() {
     });
   }, []);
 
+  // 2026-12-03 navigation: recently viewed tickets and favourite screens, kept in My preferences.
+  // Recent tickets are saved at most once per 30 s (opening tickets must not use up the per-person write limit);
+  // they stay on the server, not in browser storage (no ticket subjects left on a shared PC).
+  const recentSave = useRef<{ timer: ReturnType<typeof setTimeout> | null; list: { id: number; s: string }[] | null }>({ timer: null, list: null });
+  useEffect(() => () => {
+    const r = recentSave.current;
+    if (r.timer) { clearTimeout(r.timer); if (r.list) savePrefs({ recentTickets: r.list }).catch(() => {}); }
+  }, []);
+  const rememberTicket = useCallback((id: number, subject: string) => {
+    setState((s) => {
+      if (s.kind !== 'ready') return s;
+      const old = s.prefs.recentTickets ?? [];
+      if (old[0]?.id === id && old[0]?.s === subject.slice(0, 100)) return s;
+      const recentTickets = [{ id, s: subject.slice(0, 100) }, ...old.filter((r) => r.id !== id)].slice(0, 10);
+      const r = recentSave.current;
+      r.list = recentTickets;
+      if (!r.timer) {
+        r.timer = setTimeout(() => {
+          const list = r.list;
+          r.timer = null;
+          r.list = null;
+          if (list) savePrefs({ recentTickets: list }).catch(() => {});
+        }, 30_000);
+      }
+      return { ...s, prefs: { ...s.prefs, recentTickets } };
+    });
+  }, []);
+  const toggleFavScreen = useCallback((screen: Screen) => {
+    setState((s) => {
+      if (s.kind !== 'ready') return s;
+      const old = s.prefs.favScreens ?? [];
+      const favScreens = old.includes(screen) ? old.filter((x) => x !== screen) : [...old, screen].slice(0, 12);
+      savePrefs({ favScreens }).catch(() => {});
+      return { ...s, prefs: { ...s.prefs, favScreens } };
+    });
+  }, []);
+
   const reloadMeta = useCallback(async () => {
     const meta = await getMeta();
     setState((s) => (s.kind === 'ready' ? { ...s, meta } : s));
@@ -185,10 +253,10 @@ export default function App() {
       mailEnabled: state.mailEnabled,
       whatsappEnabled: state.whatsappEnabled,
       reloadMeta,
-      openTicket: (id: number) => { setTicketId(id); setScreen('ticket'); setMenu(false); },
-      openList: (q: TicketQuery = {}) => { setPreset((p) => ({ n: p.n + 1, q })); setScreen('tickets'); setMenu(false); },
-      go: (s: Screen) => { if (s === 'new') setNewPreset((p) => ({ n: p.n + 1 })); setScreen(s); setMenu(false); },
-      newTicket: (p?: NewTicketPreset) => { setNewPreset((x) => ({ n: x.n + 1, p })); setScreen('new'); setMenu(false); },
+      openTicket: (id: number) => { setTicketId(id); setScreen('ticket'); },
+      openList: (q: TicketQuery = {}) => { setPreset((p) => ({ n: p.n + 1, q })); setScreen('tickets'); },
+      go: (s: Screen) => { if (s === 'new') setNewPreset((p) => ({ n: p.n + 1 })); setScreen(s); },
+      newTicket: (p?: NewTicketPreset) => { setNewPreset((x) => ({ n: x.n + 1, p })); setScreen('new'); },
       listIds,
       setListIds,
       isSupervisor: sup,
@@ -200,8 +268,10 @@ export default function App() {
       workspace,
       setWorkspace,
       rememberApp,
+      rememberTicket,
+      toggleFavScreen,
     };
-  }, [state, reloadMeta, listIds, setWorkspace, rememberApp]);
+  }, [state, reloadMeta, listIds, setWorkspace, rememberApp, rememberTicket, toggleFavScreen]);
 
   // Screen guard (v7 §K 9.1): a screen the person may not use - from the menu, a deep link or a typed ?screen= - goes to
   // their first allowed screen with a notice. The API refuses the data anyway (403); this only keeps the page honest.
@@ -212,6 +282,7 @@ export default function App() {
     setDenied(true);
   }, [ctx, screen]);
 
+  if (state.kind === 'self') return <SelfService />;
   if (state.kind === 'checking') {
     return <div className="grid h-screen place-items-center bg-bg"><div className="h-9 w-9 animate-spin rounded-full border-[3px] border-accent border-t-transparent" /></div>;
   }
@@ -258,7 +329,7 @@ export default function App() {
       await setAvailability(v);
       setState((s) => (s.kind === 'ready' ? { ...s, me: { ...s.me, availability: v } } : s));
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Could not change your status.');
+      setAvailError(e instanceof Error ? e.message : 'Could not change your status.');
     } finally {
       setAvailBusy(false);
     }
@@ -266,135 +337,71 @@ export default function App() {
 
   return (
     <SamadhanContext.Provider value={ctx}>
-      <div className="flex h-screen overflow-clip bg-plum">
-        {menu && <div className="fixed inset-0 z-30 bg-plum-deep/50 backdrop-blur-sm lg:hidden" onClick={() => setMenu(false)} />}
-        <aside className={cx('z-40 flex w-64 shrink-0 flex-col border-r border-line bg-panel transition-transform', 'fixed inset-y-0 left-0 lg:static', menu ? 'translate-x-0' : '-translate-x-full lg:translate-x-0')}>
-          <div className="flex items-center justify-center border-b border-line px-4 pb-5 pt-5">
-            <button type="button" className="absolute right-3 top-3 p-1 text-muted lg:hidden" onClick={() => setMenu(false)} aria-label="Close menu"><X size={18} /></button>
-            <a href="/" title="Back to Emami Apps" aria-label="Back to Emami Apps" className="block">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={172} height={142} />
-            </a>
+      <div className="flex h-screen flex-col overflow-clip bg-bg">
+        <header className="z-40 flex items-center gap-2.5 border-b border-line bg-panel px-3 py-2 lg:px-5">
+          <a href="/" title="Back to Emami Apps" aria-label="Back to Emami Apps" className="shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={44} height={36} className="h-9 w-auto" />
+          </a>
+          <div className="min-w-0 leading-tight">
+            <div className="flex items-center gap-1.5"><Headset size={16} className="text-accent" /><h1 className="text-[15px] font-extrabold">Samadhan</h1></div>
+            <div className="hidden truncate text-2xs text-muted sm:block">{multiDesk(meta) ? (meta.workspaces?.find((w) => w.key === ctx.workspace)?.name ?? 'Emami group service desk') : 'Emami Service Desk'}</div>
           </div>
-          {multiDesk(meta) && <WorkspaceSwitcher />}
-          <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-3" aria-label="Sections">
-            {visibleNav.map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                aria-current={activeNav === n.id ? 'page' : undefined}
-                onClick={() => (n.id === 'tickets' ? ctx.openList({}) : ctx.go(n.id))}
-                className={cx('flex items-start gap-3 rounded-xl px-3 py-2.5 text-left transition', activeNav === n.id ? 'bg-accent/10 text-accent' : 'text-ink hover:bg-sunken')}
-              >
-                <span className={cx('mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg', activeNav === n.id ? 'bg-gradient-to-br from-accent to-accent-deep text-white' : 'bg-sunken text-accent')}><n.icon size={16} /></span>
-                <span><span className="block text-sm font-bold">{n.label}</span><span className="block text-[11px] text-muted">{n.hint}</span></span>
-              </button>
-            ))}
-          </nav>
-          <div className="border-t border-line p-3">
-            <div className="flex items-center gap-2.5 px-1">
-              <Avatar email={me.email} name={me.name} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px] font-semibold">{me.name}</div>
-                <div className="truncate text-2xs text-muted">{me.role}</div>
-              </div>
-            </div>
-            <label className="mt-2 flex items-center gap-2 rounded-xl border border-line bg-bg px-2.5 py-1.5">
-              <span aria-hidden className={cx('h-2 w-2 shrink-0 rounded-full', AVAIL_DOT[me.availability])} />
-              <span className="sr-only">My status</span>
-              <select
-                value={me.availability}
-                disabled={availBusy}
-                onChange={(e) => changeAvailability(e.target.value as Availability)}
-                className="min-w-0 flex-1 bg-transparent text-xs font-semibold focus:outline-none"
-              >
-                {Object.entries(meta.agentStatuses).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-              </select>
-            </label>
-            <p className="mt-2 px-1 text-[11px] leading-snug text-faint">Only agents who are Available get round-robin tickets.</p>
-            <button type="button" onClick={() => setPrefsOpen('list')} className="mt-2 flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-xs font-semibold text-muted hover:bg-sunken hover:text-ink"><SlidersHorizontal size={13} /> My preferences</button>
+          <div className="flex-1" />
+          {!state.mailEnabled ? (
+            <span className="hidden rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] font-bold text-warn md:inline" title="SAMADHAN_MAIL_ENABLED is off on the server: replies are saved but no email is sent, and the mailbox is not read.">
+              Mail off
+            </span>
+          ) : (state.mailTest || state.mailMode === 'send-only') && (
+            <span className="hidden rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] font-bold text-warn md:inline" data-testid="mail-mode" title={state.mailTest ? 'Test mode: every email goes only to the test address set on the server (the real recipients are listed inside).' : 'Send-only: emails go out from the no-reply address; incoming mail is not turned into tickets.'}>
+              {state.mailTest ? 'Mail: test mode' : 'Mail: send-only'}
+            </span>
+          )}
+          <GlobalSearch />
+          <Bell events={state.bellEvents} muted={state.prefs.bellMuted ?? []} onSettings={() => setPrefsOpen('notifications')} />
+          <button type="button" onClick={() => window.dispatchEvent(new Event('samadhan:shortcuts'))} className="hidden h-8 items-center gap-1 rounded-lg border border-line px-2 text-2xs font-semibold text-muted hover:text-ink md:flex" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><Keyboard size={13} /> ?</button>
+          {allowed('new') && <NewMenu />}
+          <div className="hidden items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-1 xl:flex"><Calendar size={13} className="text-accent" /><span className="text-[11.5px] font-bold">{today}</span></div>
+          <PersonMenu statuses={meta.agentStatuses} availBusy={availBusy} onAvailability={changeAvailability} onPreferences={() => setPrefsOpen('list')} />
+        </header>
+        <DeskBar />
+        <SectionBar items={visibleNav} active={activeNav} badges={badges} onBack={back} onOpen={(n) => (n.id === 'tickets' ? ctx.openList({}) : ctx.go(n.id))}
+          favs={state.prefs.favScreens ?? []} onToggleFav={toggleFavScreen} recent={state.prefs.recentTickets ?? []} onOpenTicket={ctx.openTicket} />
+        <main className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
+          <div className="mx-auto max-w-7xl">
+            {availError && <div className="mb-3"><Notice tone="bad" onClose={() => setAvailError('')}>{availError}</Notice></div>}
+            {denied && <div className="mb-3"><Notice tone="warn" onClose={() => setDenied(false)}>You don&apos;t have access to that screen. Ask a Samadhan admin if you need it.</Notice></div>}
+            {screen === 'dashboard' && allowed('dashboard') && <Dashboard />}
+            {screen === 'tickets' && allowed('tickets') && <Tickets key={preset.n} preset={preset.q} />}
+            {screen === 'ticket' && ticketId && allowed('ticket') && <TicketView key={ticketId} id={ticketId} />}
+            {screen === 'new' && allowed('new') && <NewTicket key={newPreset.n} preset={newPreset.p} />}
+            {screen === 'helpdesk' && allowed('helpdesk') && <Helpdesk />}
+            {screen === 'contacts' && allowed('contacts') && <Contacts />}
+            {screen === 'solutions' && allowed('solutions') && <Solutions />}
+            {screen === 'analytics' && allowed('analytics') && <Analytics />}
+            {screen === 'board' && allowed('board') && <Board />}
+            {screen === 'reports' && allowed('reports') && <Reports />}
+            {screen === 'admin' && allowed('admin') && <Admin />}
+            {screen === 'approvals' && allowed('approvals') && <Approvals />}
+            {screen === 'calendar' && allowed('calendar') && <ChangeCalendar />}
+            {screen === 'registers' && allowed('registers') && <Registers />}
+            {screen === 'programme' && allowed('programme') && <Programme />}
+            {screen === 'itsm' && allowed('itsm') && <ItsmOverview />}
+            {screen === 'cmdb' && allowed('cmdb') && <Cmdb />}
+            {screen === 'portal' && allowed('portal') && <PortalAdmin />}
+            {screen === 'access' && allowed('access') && <AccessControl />}
           </div>
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col overflow-clip bg-bg">
-          <div className="flex bg-plum">
-            <button type="button" onClick={back} className="flex items-center gap-1.5 border-r border-white/20 bg-plum px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-plum-deep"><ArrowLeft size={14} /> Back</button>
-          </div>
-          <header className="flex items-center gap-2.5 border-b border-line bg-panel px-4 py-2.5">
-            <button type="button" className="p-1 lg:hidden" onClick={() => setMenu(true)} aria-label="Open menu"><Menu size={22} /></button>
-            <Headset size={18} className="text-accent" />
-            <h1 className="text-[15px] font-extrabold">Samadhan</h1>
-            <span className="hidden text-2xs text-muted sm:inline">{multiDesk(meta) ? (meta.workspaces?.find((w) => w.key === ctx.workspace)?.name ?? 'All service desks') : 'Emami Service Desk'}</span>
-            <div className="flex-1" />
-            {!state.mailEnabled && (
-              <span className="hidden rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] font-bold text-warn md:inline" title="SAMADHAN_MAIL_ENABLED is off on the server: replies are saved but no email is sent, and the mailbox is not read.">
-                Mail off
-              </span>
-            )}
-            <GlobalSearch />
-            <Bell events={state.bellEvents} muted={state.prefs.bellMuted ?? []} onSettings={() => setPrefsOpen('notifications')} />
-            <button type="button" onClick={() => window.dispatchEvent(new Event('samadhan:shortcuts'))} className="hidden h-8 items-center gap-1 rounded-lg border border-line px-2 text-2xs font-semibold text-muted hover:text-ink md:flex" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><Keyboard size={13} /> ?</button>
-            {allowed('new') && <Button size="sm" variant="primary" onClick={() => ctx.go('new')}><PlusCircle size={14} /> <span className="hidden sm:inline">New ticket</span></Button>}
-            <div className="hidden items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-1 md:flex"><Calendar size={13} className="text-accent" /><span className="text-[11.5px] font-bold">{today}</span></div>
-          </header>
-          <main className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
-            <div className="mx-auto max-w-7xl">
-              {denied && <div className="mb-3"><Notice tone="warn" onClose={() => setDenied(false)}>You don&apos;t have access to that screen. Ask a Samadhan admin if you need it.</Notice></div>}
-              {screen === 'dashboard' && allowed('dashboard') && <Dashboard />}
-              {screen === 'tickets' && allowed('tickets') && <Tickets key={preset.n} preset={preset.q} />}
-              {screen === 'ticket' && ticketId && allowed('ticket') && <TicketView key={ticketId} id={ticketId} />}
-              {screen === 'new' && allowed('new') && <NewTicket key={newPreset.n} preset={newPreset.p} />}
-              {screen === 'helpdesk' && allowed('helpdesk') && <Helpdesk />}
-              {screen === 'contacts' && allowed('contacts') && <Contacts />}
-              {screen === 'solutions' && allowed('solutions') && <Solutions />}
-              {screen === 'analytics' && allowed('analytics') && <Analytics />}
-              {screen === 'board' && allowed('board') && <Board />}
-              {screen === 'reports' && allowed('reports') && <Reports />}
-              {screen === 'admin' && allowed('admin') && <Admin />}
-              {screen === 'approvals' && allowed('approvals') && <Approvals />}
-              {screen === 'calendar' && allowed('calendar') && <ChangeCalendar />}
-              {screen === 'registers' && allowed('registers') && <Registers />}
-              {screen === 'programme' && allowed('programme') && <Programme />}
-            </div>
-            <Shortcuts />
-            <MyPreferences
-              open={prefsOpen !== null}
-              start={prefsOpen ?? 'notifications'}
-              onClose={() => setPrefsOpen(null)}
-              prefs={state.prefs}
-              events={state.bellEvents}
-              onSaved={(p) => setState((s) => (s.kind === 'ready' ? { ...s, prefs: p } : s))}
-            />
-          </main>
-        </div>
+          <Shortcuts />
+          <MyPreferences
+            open={prefsOpen !== null}
+            start={prefsOpen ?? 'notifications'}
+            onClose={() => setPrefsOpen(null)}
+            prefs={state.prefs}
+            events={state.bellEvents}
+            onSaved={(p) => setState((s) => (s.kind === 'ready' ? { ...s, prefs: p } : s))}
+          />
+        </main>
       </div>
     </SamadhanContext.Provider>
-  );
-}
-
-/**
- * v7 Phase 3 (§N 2): "All" plus the workspaces in the person's scope, at the top of the sidebar. Shown only while the
- * multi-desk mode is on; the choice narrows the ticket list, the board and the dashboards, and is remembered.
- */
-function WorkspaceSwitcher() {
-  const { meta, scope, workspace, setWorkspace } = useSamadhan();
-  const inScope = (key: string) => !Array.isArray(scope.workspaces) || !scope.workspaces.length || scope.workspaces.includes(key);
-  const list = availableWorkspaces(meta).filter((w) => inScope(w.key));
-  if (list.length < 2) return null;
-  return (
-    <div className="border-b border-line px-3 py-2" data-testid="workspace-switcher">
-      <div className="mb-1 px-1 text-[10px] font-bold uppercase tracking-wide text-faint">Service desk</div>
-      <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Service desk">
-        {[{ key: '', name: 'All', shortCode: 'All', color: 'accent' }, ...list].map((w) => {
-          const on = workspace === w.key;
-          return (
-            <button key={w.key || 'all'} type="button" role="radio" aria-checked={on} title={w.name} aria-label={w.key ? w.name : 'All service desks'} onClick={() => setWorkspace(w.key)}
-              className={cx('rounded-lg border px-2 py-1 text-[11px] font-bold transition', on ? wsTone(w as never) : 'border-line text-muted hover:text-ink')}>
-              {w.key ? w.shortCode : 'All'}
-            </button>
-          );
-        })}
-      </div>
-    </div>
   );
 }

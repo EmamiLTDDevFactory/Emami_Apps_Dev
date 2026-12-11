@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useHubSession, BASE_PATH } from '@/lib/client/session';
+import { pmOnlyRows } from '@/lib/cost/pmOnly';
 import { fetchIsAdmin } from '@/lib/client/hubAccess';
 import { loadSapConfig } from '@/lib/sap/config';
 import { COSTING_TIMEOUT_MS } from '@/lib/sap/client';
@@ -29,13 +30,14 @@ import { ls } from '@/lib/client/storage';
 import { useRun } from '@/lib/client/useRun';
 import { MAX_SCENARIOS, scenarioResults, useScenarios, type Scenario, type ScenarioResult } from '@/lib/client/scenarios';
 import { D } from '@/lib/cost/decimal';
-import { buildTree, leafPrefix, nodeTotals, grandTotal, rowKey } from '@/lib/cost/tree';
+import { buildTree, leafPrefix, nodeTotals, grandTotal, rowKey, isLeafRow } from '@/lib/cost/tree';
 import { localTotals } from '@/lib/cost/localTotals';
 import { buildPivot } from '@/lib/cost/pivot';
 import { EMPTY_SIM, isIdentity, simulate, type SimSettings } from '@/lib/cost/simulate';
 import { dataQuality } from '@/lib/cost/analytics';
 import { fmtMs, fmtNum } from '@/lib/format';
-import { exportCostLines, exportPivot } from '@/lib/client/export';
+import { exportPivot } from '@/lib/client/export';
+import { bomTreeSheet, exportBomTree } from '@/lib/client/treeExport';
 import { exportAllTabs } from './exportAllTabs';
 import type { SapMessage } from '@/lib/sap/messages';
 import { AlertTriangle, Check, Download, FileSpreadsheet, FlaskConical, Link2, Printer } from 'lucide-react';
@@ -46,7 +48,7 @@ import type { SectionId } from '@/lib/nav/sections';
 import { FgStrips } from './price-context/slots';
 import { fgsOfLines, fgsOfSelection } from '@/lib/price-context/fgs';
 import { useScreenHistory } from '@/lib/useScreenHistory';
-import BomTree, { type NodeAgg } from './BomTree';
+import BomTree, { PRESETS as TREE_PRESETS, TREE_COLUMNS, type NodeAgg } from './BomTree';
 import RowDrawer from './RowDrawer';
 import ComparisonView from './ComparisonView';
 import PagedTable from './PagedTable';
@@ -60,10 +62,12 @@ import { Button, cx, Empty, Pill, SimTag, Skeleton, Tabs } from './ui';
 
 type Tab = 'tree' | 'compare' | 'table' | 'dash' | 'sim' | 'dq' | 'scen' | 'rates' | 'coverage' | 'ratesum' | 'breakup';
 
-const lastQueryKey = (u: string) => `bce:last-query:${u}`;
+const lastQueryKey = (u: string, pm = false) => `bce:last-query${pm ? '-pm' : ''}:${u}`;
 const lastMsKey = (m: Mode) => `bce:last-ms:${m}`;
 
-export default function Explorer() {
+/** pmOnly: Costing > "BOM Costing (Only Packing Material)" (route /pm-costing/, its own Manage Access screen): BOM costing (mode B only) whose result keeps
+ *  only the packing components (VERP / PKGN) and the structure above them (lib/cost/pmOnly.ts), so every tab, total and export is packing material only. */
+export default function Explorer({ pmOnly = false }: { pmOnly?: boolean } = {}) {
   const hub = useHubSession();
   const session = hub === 'checking' ? null : hub;
   const user = session?.email ?? '';
@@ -100,7 +104,7 @@ export default function Explorer() {
     booted ? { mode: query.mode, tab, drawer: drawer === null ? null : [drawer, resultAt], home } : null,
     (s) => {
       setHome(s.home ?? null);
-      setQuery((q) => (q.mode === s.mode ? q : { ...q, mode: s.mode }));
+      setQuery((q) => { const m = pmOnly ? 'B' : s.mode; return q.mode === m ? q : { ...q, mode: m }; });
       setTab(s.tab);
       setDrawer(s.drawer && s.drawer[1] === resultAt ? s.drawer[0] : null);
     },
@@ -129,9 +133,10 @@ export default function Explorer() {
     api.config().then((c) => setGroupCurr(c.GROUP_CURR || 'INR')).catch(() => undefined);
     loadPlants();
     const fromUrl = decodeQuery(new URLSearchParams(window.location.search).get('q'));
-    const q = fromUrl ?? ls.get<CostQuery | null>(lastQueryKey(user), null);
+    const q = fromUrl ?? ls.get<CostQuery | null>(lastQueryKey(user, pmOnly), null);
     const pick = new URLSearchParams(window.location.search).get('mode') as Mode | null; // a tile of a section page on another route
-    if (pick && (MODES as readonly string[]).includes(pick) && q?.mode !== pick) { setQuery(defaultQuery(pick)); setTab(pick === 'C' ? 'compare' : pick === 'B' ? 'tree' : 'table'); }
+    if (pmOnly) setQuery(q ? { ...defaultQuery('B'), ...q, mode: 'B' } : defaultQuery('B')); // packing material costing: always BOM costing
+    else if (pick && (MODES as readonly string[]).includes(pick) && q?.mode !== pick) { setQuery(defaultQuery(pick)); setTab(pick === 'C' ? 'compare' : pick === 'B' ? 'tree' : 'table'); }
     else if (q) setQuery({ ...defaultQuery(q.mode), ...q });
     setBooted(true);
   }, [user]);
@@ -139,7 +144,7 @@ export default function Explorer() {
   const run = useCallback(
     async (q: CostQuery = query) => {
       setRanQuery(q);
-      ls.set(lastQueryKey(user), q);
+      ls.set(lastQueryKey(user, pmOnly), q);
       const url = new URL(window.location.href);
       url.searchParams.set('q', encodeQuery(q));
       window.history.replaceState(null, '', url);
@@ -152,7 +157,7 @@ export default function Explorer() {
       }
       setDrawer(null);
       const r = PLANT_WIDE_ENABLED && isPlantWide(q) && pw.active ? await runner.runWith((signal) => pw.run(signal, q, runner.publish)) : await runner.run(q);
-      if (r && AI_ENABLED && q.mode === 'B') void import('@/lib/snapshots/snapshot').then((m) => m.saveSnapshotIfEnabled(r.rows, q, cfg?.ok ? cfg.config.system : '', user));
+      if (r && AI_ENABLED && q.mode === 'B' && !pmOnly) void import('@/lib/snapshots/snapshot').then((m) => m.saveSnapshotIfEnabled(r.rows, q, cfg?.ok ? cfg.config.system : '', user));
       if (r) {
         setCollapsed(true);
         ls.set(lastMsKey(q.mode), r.ms);
@@ -166,7 +171,9 @@ export default function Explorer() {
   // ---- derived results ---------------------------------------------------------------------
   // The side-pane mode drives the screen; a result is shown only for the mode it was run in.
   const mode = query.mode;
-  const result: CostResult | null = runner.data && ranQuery && ranQuery.mode === mode && (mode === 'B' || mode === 'C') ? runner.data : null;
+  const fullResult: CostResult | null = runner.data && ranQuery && ranQuery.mode === mode && (mode === 'B' || mode === 'C') ? runner.data : null;
+  // packing material costing: the same SAP result, only the VERP / PKGN components and the structure above them
+  const result: CostResult | null = useMemo(() => { if (!fullResult || !pmOnly) return fullResult; const rows = pmOnlyRows(fullResult.rows); return { ...fullResult, rows, total: rows.length }; }, [fullResult, pmOnly]);
   const plantNames = useMemo(() => Object.fromEntries(plants.map((p) => [p.Werks, p.Name1])), [plants]);
   // Rate options load lazily (Rate sources tab, row drawer, re-pick what-ifs) - never on the main run.
   // Plant run (materials empty): rate options are read for the finished goods that were costed.
@@ -181,7 +188,7 @@ export default function Explorer() {
   /** Rate options are loaded (mode B): the re-pick what-ifs and the drawer's options table can use them. */
   const rateOptions = mode === 'B' && rates.status === 'ready';
   // KPI: leaf rows SAP costed with rates from the donor plant (Donor set on the line).
-  const donorRows = useMemo(() => (result?.rows ?? []).filter((r) => !r.HasChild?.trim() && !!r.Donor).length, [result]);
+  const donorRows = useMemo(() => (result?.rows ?? []).filter((r) => isLeafRow(r) && !!r.Donor).length, [result]);
   const { request: requestRates } = rates;
   useEffect(() => {
     if (drawer !== null && mode === 'B') requestRates();
@@ -269,9 +276,11 @@ export default function Explorer() {
     }
   };
 
+  /** The BOM tree columns the user has chosen (the tree keeps them in local storage); the Excel carries exactly these. */
+  const shownTreeCols = () => ls.get<string[]>('bce:tree-cols', TREE_PRESETS.Standard).filter((id) => TREE_COLUMNS.some((c) => c.id === id));
   const doExport = async (fmt: 'xlsx' | 'csv') => {
     if (!ranQuery || !result) return;
-    if (ranQuery.mode === 'B') await exportCostLines({ fmt, query: ranQuery, rows, sim: simRows, settings: effectiveSim, messages: result.messages });
+    if (ranQuery.mode === 'B' && tree && agg) await exportBomTree({ fmt, query: ranQuery, tree, sim: simRows, simOn, agg, colIds: shownTreeCols(), explQty: ranQuery.explQty, settings: effectiveSim, messages: result.messages, pmOnly });
     else if (pivot) await exportPivot({ fmt, query: ranQuery, pivot, messages: result.messages });
   };
 
@@ -290,7 +299,7 @@ export default function Explorer() {
         await new Promise((r) => setTimeout(r, 250));
       }
       const l = latest.current;
-      await exportAllTabs({ query: ranQuery, rows: l.rows, sim: l.simRows, settings: l.effectiveSim, messages: result.messages, rates: l.rates, scenarios: scen.list, plantNames, coverDays, groupCurr });
+      await exportAllTabs({ pmOnly, bomTree: tree && agg ? bomTreeSheet({ tree, sim: l.simRows, simOn, agg, colIds: shownTreeCols(), explQty: ranQuery.explQty }) : undefined, query: ranQuery, rows: l.rows, sim: l.simRows, settings: l.effectiveSim, messages: result.messages, rates: l.rates, scenarios: scen.list, plantNames, coverDays, groupCurr });
     } catch (e) {
       alert(`Excel export failed: ${(e as Error).message}`);
     } finally {
@@ -359,9 +368,9 @@ export default function Explorer() {
               <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={140} height={116} className="mx-auto" />
             </a>
             <AlertTriangle size={26} className="mx-auto mt-4 text-warn" />
-            <h1 className="mt-2 text-lg font-extrabold">{!cfg.ok ? "Costing Cockpit can't start" : 'Please open this app from Emami Apps'}</h1>
+            <h1 className="mt-2 text-lg font-semibold">{!cfg.ok ? "Costing Cockpit can't start" : 'Please open this app from Emami Apps'}</h1>
             <p className="mt-1 text-sm text-muted">{!cfg.ok ? cfg.error : 'Sign in to the Emami Apps hub first; your session comes from there.'}</p>
-            <a href="/" className="mt-5 inline-flex rounded-xl bg-gradient-to-br from-accent to-accent-deep px-5 py-2 text-sm font-bold text-white">Go to Emami Apps</a>
+            <a href="/" className="mt-5 inline-flex rounded-xl bg-accent px-5 py-2 text-sm font-semibold text-white">Go to Emami Apps</a>
           </div>
         </div>
       </div>
@@ -373,7 +382,7 @@ export default function Explorer() {
     <>
       {result && (
         <>
-          <Button size="sm" onClick={() => doExport('xlsx')} title="Excel (all columns + Parameters sheet)"><FileSpreadsheet size={14} /><span className="hidden lg:inline">Excel</span></Button>
+          <Button size="sm" onClick={() => doExport('xlsx')} title="Excel: the BOM tree columns shown on screen + Parameters sheet"><FileSpreadsheet size={14} /><span className="hidden lg:inline">Excel</span></Button>
           {ranQuery?.mode === 'B' && <Button size="sm" disabled={exportingAll} onClick={doExportAll} title="Excel with every tab: BOM tree, Cost breakup, Dashboard, Simulator, Data quality, Scenarios, Rate sources, Rate summary, Rate coverage"><FileSpreadsheet size={14} /><span className="hidden lg:inline">{exportingAll ? 'Preparing…' : 'Excel (all tabs)'}</span></Button>}
           <Button size="sm" onClick={() => doExport('csv')} title="CSV"><Download size={14} /><span className="hidden lg:inline">CSV</span></Button>
           <Button size="sm" onClick={doPrint} title="Print"><Printer size={14} /><span className="hidden lg:inline">Print</span></Button>
@@ -391,8 +400,11 @@ export default function Explorer() {
   const hasResult = !!result || (isPaged && ranQuery?.mode === mode);
 
   return (
-    <Shell env={{ system: sap.system, appEnv: sap.appEnv }} mode={mode} section={home ?? undefined} onHome={setHome} email={user} actions={headerActions} onBack={back}>
-      {home && <SectionHome id={home} onMode={(m) => { setHome(null); setQuery({ ...query, mode: m }); setCollapsed(false); setTab(m === 'C' ? 'compare' : m === 'B' ? 'tree' : 'table'); }} />}
+    <Shell env={{ system: sap.system, appEnv: sap.appEnv }} mode={mode} planActive={pmOnly && !home ? 'pm-costing' : undefined} section={home ?? undefined} onHome={setHome} email={user} actions={headerActions} onBack={back}>
+      {home && <SectionHome id={home} onMode={pmOnly
+        ? (m) => { window.location.href = `${BASE_PATH}/?mode=${m}`; } // the other costing screens live on the main route
+        : (m) => { setHome(null); setQuery({ ...query, mode: m }); setCollapsed(false); setTab(m === 'C' ? 'compare' : m === 'B' ? 'tree' : 'table'); }} />}
+      {pmOnly && !home && <div className="no-print mx-3 mt-3 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2 text-xs lg:mx-4">Packing material only: the costing shows the <b>VERP / PKGN</b> components (and the levels above them); raw material, perfume and other components are left out of every total, tab and export.</div>}
       <div className={cx('flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 lg:p-4', home && 'hidden')}>
         <FilterPanel
           query={query}
@@ -410,7 +422,7 @@ export default function Explorer() {
           <div className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card no-print" role="status" aria-live="polite">
             <div className="flex items-center gap-3 text-sm">
               <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-hidden />
-              <span className="font-bold">SAP is costing…</span>
+              <span className="font-semibold">SAP is costing…</span>
               {pwProgress ? (
                 <>
                   <span className="num text-xs text-accent">Batch {pwProgress.batch}/{pwProgress.batches} · {pwProgress.lines.toLocaleString('en-IN')} lines so far{etaText(pwProgress.etaMs) ? ` · ${etaText(pwProgress.etaMs)}` : ''}</span>
@@ -426,7 +438,7 @@ export default function Explorer() {
               )}
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken">
-              {pwProgress ? <div className="h-full rounded-full bg-gradient-to-r from-accent to-accent-deep transition-all" style={{ width: `${pwProgress.batches ? Math.max(3, ((pwProgress.headersDone) / Math.max(1, pwProgress.headersTotal)) * 100) : 3}%` }} /> : typical ? <div className="h-full rounded-full bg-gradient-to-r from-accent to-accent-deep transition-all" style={{ width: `${Math.min(95, (elapsed / typical) * 90)}%` }} /> : <div className="indeterminate h-full w-1/3 rounded-full bg-accent" />}
+              {pwProgress ? <div className="h-full rounded-full bg-accent transition-colors" style={{ width: `${pwProgress.batches ? Math.max(3, ((pwProgress.headersDone) / Math.max(1, pwProgress.headersTotal)) * 100) : 3}%` }} /> : typical ? <div className="h-full rounded-full bg-accent transition-colors" style={{ width: `${Math.min(95, (elapsed / typical) * 90)}%` }} /> : <div className="indeterminate h-full w-1/3 rounded-full bg-accent" />}
             </div>
           </div>
         )}
@@ -435,7 +447,7 @@ export default function Explorer() {
         {runner.status === 'error' && runner.error && ranQuery?.mode === mode && (
           <div className="rounded-2xl border border-bad/30 bg-bad/[0.05] px-4 py-3 text-sm" role="alert">
             <div className="flex items-start gap-2">
-              <span className="font-bold text-bad">SAP error:</span>
+              <span className="font-semibold text-bad">SAP error:</span>
               <span className="flex-1">{runner.error.message}</span>
               <Button size="sm" onClick={() => ranQuery && run(ranQuery)}>Retry</Button>
             </div>
@@ -457,16 +469,16 @@ export default function Explorer() {
             {JSON.stringify(query) !== JSON.stringify(ranQuery) && <Pill tone="warn" title="The selection was changed after this run">selection changed – run again</Pill>}
             {total && mode === 'B' && (
               <div className="ml-auto flex items-baseline gap-3 rounded-2xl border border-line bg-panel px-4 py-2 shadow-card">
-                <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-faint">Total</span>
-                <strong className="num text-lg font-extrabold">{fmtNum(total, 2)}</strong>
+                <span className="text-[10px] font-semibold tracking-[0.12em] text-faint">Total</span>
+                <strong className="num text-lg font-semibold">{fmtNum(total, 2)}</strong>
                 <span className="text-xs font-semibold text-muted">{groupCurr}{result?.plantWide ? ` · ${result.plantWide.headers.toLocaleString('en-IN')} headers` : ''}</span>
-                {simTotal && <><SimTag /><strong className="num sim-val text-lg font-extrabold">{fmtNum(simTotal, 2)}</strong></>}
+                {simTotal && <><SimTag /><strong className="num sim-val text-lg font-semibold">{fmtNum(simTotal, 2)}</strong></>}
                 {locTotals.map((t, i) => (
                   <span key={t.curr} className={cx('flex items-baseline gap-1.5', i === 0 && 'border-l border-line pl-3')} title={`Lines costed in ${t.curr}: ${fmtNum(t.loc, 2)} ${t.curr} = ${fmtNum(t.inr, 2)} ${groupCurr} of the total`}>
-                    {i === 0 && <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-faint">Local</span>}
-                    <strong className="num text-lg font-extrabold">{fmtNum(t.loc, 2)}</strong>
+                    {i === 0 && <span className="text-[10px] font-semibold tracking-[0.12em] text-faint">Local</span>}
+                    <strong className="num text-lg font-semibold">{fmtNum(t.loc, 2)}</strong>
                     <span className="text-xs font-semibold text-muted">{t.curr}</span>
-                    {t.simLoc && <><SimTag /><strong className="num sim-val text-lg font-extrabold">{fmtNum(t.simLoc, 2)}</strong></>}
+                    {t.simLoc && <><SimTag /><strong className="num sim-val text-lg font-semibold">{fmtNum(t.simLoc, 2)}</strong></>}
                   </span>
                 ))}
                 <span className="text-2xs text-muted" title="Rate source priority SAP used for this result">Priority: <b className="text-ink">{prioLabel(ranQuery.prio)}</b></span>
@@ -501,7 +513,7 @@ export default function Explorer() {
               Pick up to 50 header materials and the plants above, then press <strong>Run in SAP</strong>. SAP does all the costing; this app presents, compares and simulates.
             </Empty>
           ) : activeTab === 'tree' && tree && agg ? (
-            rows.length ? <BomTree tree={tree} sim={simRows} simOn={simOn} agg={agg} plantCurr={plantCurr} onOpen={setDrawer} focusRow={focusRow} freightRun={freightRun} /> : <Empty title="SAP returned no lines">Check the SAP messages above, or try other plants.</Empty>
+            rows.length ? <BomTree tree={tree} sim={simRows} simOn={simOn} agg={agg} plantCurr={plantCurr} onOpen={setDrawer} focusRow={focusRow} freightRun={freightRun} explQty={ranQuery?.explQty ?? '1'} /> : <Empty title="SAP returned no lines">Check the SAP messages above, or try other plants.</Empty>
           ) : activeTab === 'compare' && pivot ? (
             pivot.rows.length ? <ComparisonView pivot={pivot} plantNames={plantNames} /> : <Empty title="SAP returned no lines">Check the SAP messages above.</Empty>
           ) : activeTab === 'dash' ? (

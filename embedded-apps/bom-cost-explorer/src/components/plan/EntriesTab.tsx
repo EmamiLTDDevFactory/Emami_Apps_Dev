@@ -159,7 +159,7 @@ export default function EntriesTab({ ws }: { ws: PlanWorkspace }) {
                     </tr>
                   );
                 })}
-                <tr className="sticky bottom-0 border-t-2 border-line bg-sunken font-bold">
+                <tr className="sticky bottom-0 border-t-2 border-line bg-sunken font-semibold">
                   <td className={tdCls} colSpan={3}>Total ({shown.length} rows)</td>
                   {totals.map((t, i) => <td key={i} className={tdNum}>{fmtNum(t, 0, 'X')}</td>)}
                   <td className={tdNum}>{fmtNum(totals.reduce((a, v) => a.plus(v), ZERO), 0, 'X')}</td>

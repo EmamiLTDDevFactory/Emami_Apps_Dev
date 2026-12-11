@@ -29,6 +29,8 @@ import { rateSummarySheets } from './rates/RateSummary';
 import { breakupCols } from './costbreakup/CostBreakup';
 
 export interface AllTabsInput {
+  /** BOM Costing (Only Packing Material): named on the Parameters sheet and in the file name */
+  pmOnly?: boolean;
   query: CostQuery;
   rows: CostLine[];
   sim: SimRow[];
@@ -40,6 +42,8 @@ export interface AllTabsInput {
   plantNames: Record<string, string>;
   coverDays: number;
   groupCurr: string;
+  /** the BOM tree sheet exactly as the tree shows it (chosen columns); omitted = every CostLine field */
+  bomTree?: XSheet;
 }
 
 const num = (v: { toString(): string } | null | undefined) => (v === null || v === undefined ? null : Number(v.toString()));
@@ -60,7 +64,7 @@ export async function buildAllTabSheets(x: AllTabsInput): Promise<{ sheets: XShe
 
   // ---- BOM tree + rate options
   const cl = costLineSheets({ query, rows, sim, settings });
-  sheets.push({ name: 'BOM tree', cols: cl.cols, count: rows.length });
+  sheets.push(x.bomTree ?? { name: 'BOM tree', cols: cl.cols, count: rows.length });
   if (cl.options.count) sheets.push(cl.options);
 
   // ---- Cost breakup (needs SAP's activity and process-order data sets; either may be missing)
@@ -214,7 +218,7 @@ export async function exportAllTabs(x: AllTabsInput) {
     return { ...s, name };
   });
   await exportWorkbook({
-    fileLabel: 'BOM costing all tabs', query: x.query, sheets: clean, messages: x.messages,
-    extraParams: [['Sheets', clean.map((s) => s.name).join(', ')], ['Rows (BOM tree)', String(x.rows.length)], ...(isIdentity(x.settings) ? [] : [['Simulation (client-side, not SAP)', JSON.stringify(x.settings)] as [string, string]]), ...notes],
+    fileLabel: x.pmOnly ? 'BOM costing packing material all tabs' : 'BOM costing all tabs', query: x.query, sheets: clean, messages: x.messages,
+    extraParams: [...(x.pmOnly ? [['Scope', 'Packing material only (BOM Costing - Only Packing Material): VERP / PKGN components and the levels above them; raw material, perfume and other components are left out of every figure'] as [string, string]] : []), ['Sheets', clean.map((s) => s.name).join(', ')], ['Rows (BOM tree)', String(x.rows.length)], ...(isIdentity(x.settings) ? [] : [['Simulation (client-side, not SAP)', JSON.stringify(x.settings)] as [string, string]]), ...notes],
   });
 }

@@ -1,7 +1,7 @@
 'use strict';
 const express = require('express');
 const { pool } = require('../db/pool');
-const { AGENT_EMAIL_TEMPLATES, AGENT_STATUSES, BELL_EVENTS, CALL_MODES, CALL_OUTCOMES, MAIL_ENABLED, PRIORITIES, SEVERITIES } = require('../constants');
+const { AGENT_EMAIL_TEMPLATES, AGENT_STATUSES, BELL_EVENTS, CALL_MODES, CALL_OUTCOMES, MAIL_ENABLED, MAIL_INGEST, MAIL_TEST_TO, PRIORITIES, SEVERITIES } = require('../constants');
 const { bellConfig } = require('../lib/bell');
 const { DEFAULTS, sources, uiOptions } = require('../lib/config');
 const { VIEW_IDS, scopeSql } = require('../lib/ticketQuery');
@@ -16,7 +16,7 @@ const router = express.Router();
 router.get('/me', wrap(async (req, res) => {
     const [prefs, bell] = await Promise.all([pool.query('SELECT prefs FROM samadhan.agents WHERE id = $1', [req.agent.id]), bellConfig()]);
     res.json({
-        success: true, me: req.agent, agentStatuses: AGENT_STATUSES, mailEnabled: MAIL_ENABLED, whatsappEnabled: whatsappReady(),
+        success: true, me: req.agent, agentStatuses: AGENT_STATUSES, mailEnabled: MAIL_ENABLED, mailMode: !MAIL_ENABLED ? 'off' : MAIL_INGEST ? 'on' : 'send-only', mailTest: !!(MAIL_ENABLED && MAIL_TEST_TO), whatsappEnabled: whatsappReady(),
         prefs: prefs.rows[0]?.prefs ?? {}, bellEvents: bell.events, bellAudience: bell.audience,
         // v7: effective permission keys and data scope (middleware/permission.js); the frontend's can() reads these.
         permissions: [...req.permissions].sort(), scope: req.scope,
@@ -62,6 +62,17 @@ router.put('/me/preferences', wrap(async (req, res) => {
         patch.workspace = b.workspace || null;
     }
     if (b.recentApps !== undefined) patch.recentApps = (Array.isArray(b.recentApps) ? b.recentApps : []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 8);
+    // 2026-12-03 navigation: favourite screens (shown in the top row) and the last tickets opened ("Go to" menu).
+    if (b.favScreens !== undefined) {
+        patch.favScreens = [...new Set((Array.isArray(b.favScreens) ? b.favScreens : []).map(String).filter((s) => /^[a-z]{2,20}$/.test(s)))].slice(0, 12);
+    }
+    if (b.recentTickets !== undefined) {
+        const seen = new Set();
+        patch.recentTickets = (Array.isArray(b.recentTickets) ? b.recentTickets : [])
+            .map((r) => ({ id: Number(r?.id), s: String(r?.s ?? '').slice(0, 100) }))
+            .filter((r) => Number.isInteger(r.id) && r.id > 0 && r.id <= 2147483647 && !seen.has(r.id) && seen.add(r.id))
+            .slice(0, 10);
+    }
     const { rows } = await pool.query('UPDATE samadhan.agents SET prefs = prefs || $2::jsonb WHERE id = $1 RETURNING prefs', [req.agent.id, JSON.stringify(patch)]);
     res.json({ success: true, prefs: rows[0].prefs });
 }));
@@ -168,7 +179,12 @@ function fieldsFor(defs, choices, overrides, ws) {
     });
     const category = defs.find((d) => d.key === 'category');
     const cats = category ? pickFor(category.id) : [];
-    const tree = cats.filter((c) => c.parentId === null).map((p) => ({ value: p.value, children: choices.filter((c) => c.parentId === p.id).map((c) => c.value) }));
+    // 7.16: a third level (Item) under a sub-category, as items: { "<sub-category>": ["<item>", ...] } (only when any).
+    const tree = cats.filter((c) => c.parentId === null).map((p) => {
+        const subs = choices.filter((c) => c.parentId === p.id);
+        const items = Object.fromEntries(subs.map((c) => [c.value, choices.filter((x) => x.parentId === c.id).map((x) => x.value)]).filter(([, l]) => l.length));
+        return { value: p.value, children: subs.map((c) => c.value), ...(Object.keys(items).length ? { items } : {}) };
+    });
     return { fields, tree };
 }
 
@@ -257,6 +273,8 @@ async function workspaceMeta(c, byWorkspace) {
         statusWorkspaces: statusWs.rows,
         groupWorkspaces: Object.fromEntries(groupWs.rows.filter((g) => g.workspaceId).map((g) => [g.id, g.workspaceId])),
         byWorkspace,
+        // ITSM support model (7.11): vendors, hyperscalers, current choices, escalation levels in use.
+        itsm: await require('../lib/itsm').meta().catch(() => null),
     };
 }
 
@@ -268,3 +286,5 @@ router.get('/distributors/lookup', wrap(async (req, res) => {
 }));
 
 module.exports = router;
+// Ticket migration builds its template lists from the same per-desk fields.
+module.exports.loadFields = loadFields;

@@ -29,7 +29,7 @@ export default function Warnings({ messages: all, action }: { messages: SapMessa
         <ul className="mt-1.5 max-h-40 space-y-0.5 overflow-auto text-xs">
           {[...warn, ...info].map((m, i) => (
             <li key={i} className="flex gap-2">
-              <span className={cx('w-14 shrink-0 font-semibold uppercase', m.severity === 'error' ? 'text-bad' : m.severity === 'warning' ? 'text-warn' : 'text-muted')}>{m.severity}</span>
+              <span className={cx('w-14 shrink-0 font-semibold', m.severity === 'error' ? 'text-bad' : m.severity === 'warning' ? 'text-warn' : 'text-muted')}>{m.severity}</span>
               {m.code && <span className="shrink-0 font-mono text-faint">{m.code}</span>}
               <span>{m.message}</span>
             </li>

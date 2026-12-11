@@ -1,6 +1,6 @@
 'use client';
 
-import { KeyboardEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { KeyboardEvent, type JSX, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Opt, PH_LENGTH, PH_LEVELS, decodeHierarchy, getHierarchyOptions, phSegLen, splitHierarchy } from '@/lib/valueHelps';
 import { phError, phLive, phLoad, phLoadCode, phSubscribe, phTick } from '@/lib/phApi';
 
@@ -11,6 +11,7 @@ import { phError, phLive, phLoad, phLoadCode, phSubscribe, phTick } from '@/lib/
 interface ValueHelpFieldProps {
   id: string;
   label: string;
+  icon?: JSX.Element;
   tech?: string;
   required?: boolean;
   value: string;
@@ -22,9 +23,11 @@ interface ValueHelpFieldProps {
   error?: string;
   /** Returns a reason when a value exists but may not be chosen */
   blockedReason?: (value: string) => string | undefined;
+  /** No description box beside the code: the code box then fills the width */
+  hideDesc?: boolean;
 }
 
-export function ValueHelpField({ id, label, tech, required, value, options, onChange, disabled, disabledHint, error, blockedReason }: ValueHelpFieldProps) {
+export function ValueHelpField({ id, label, icon, tech, required, value, options, onChange, disabled, disabledHint, error, blockedReason, hideDesc }: ValueHelpFieldProps) {
   const [text, setText] = useState(value);
   const [localError, setLocalError] = useState('');
   const [open, setOpen] = useState(false);
@@ -78,11 +81,12 @@ export function ValueHelpField({ id, label, tech, required, value, options, onCh
   return (
     <div className={`field vh-field ${msg ? 'field-error' : ''}`}>
       <label htmlFor={id} className="field-label">
+        {icon && <span className="su-label-icon" aria-hidden>{icon}</span>}
         {label}
         {required && <span className="req">*</span>}
         {tech && <span className="tech">{tech}</span>}
       </label>
-      <div className="vh-row">
+      <div className={`vh-row ${hideDesc ? 'vh-no-desc' : ''}`}>
         <div className="vh-input">
           <input
             id={id}
@@ -94,13 +98,13 @@ export function ValueHelpField({ id, label, tech, required, value, options, onCh
             spellCheck={false}
             autoComplete="off"
             aria-invalid={!!msg}
-            aria-describedby={`${id}-desc`}
+            aria-describedby={hideDesc ? undefined : `${id}-desc`}
           />
           <button type="button" className="vh-btn" onClick={() => setOpen(true)} disabled={disabled} aria-label={`Search ${label} (F4)`} title="Value help (F4)">
             <VhIcon />
           </button>
         </div>
-        <span id={`${id}-desc`} className="vh-desc">{selected?.label ?? ''}</span>
+        {!hideDesc && <span id={`${id}-desc`} className="vh-desc">{selected?.label ?? ''}</span>}
       </div>
       {disabled && disabledHint ? <small className="muted">{disabledHint}</small> : msg ? <small className="err">{msg}</small> : null}
       {open && (
@@ -117,7 +121,7 @@ export function ValueHelpField({ id, label, tech, required, value, options, onCh
   );
 }
 
-function VhIcon() {
+export function VhIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.4">
       <rect x="1" y="4" width="9" height="9" rx="1" />
@@ -130,24 +134,40 @@ function VhIcon() {
 /* Value help dialog ("Select: Material Type")                          */
 /* ------------------------------------------------------------------ */
 
-export function ValueHelpDialog({ title, options, current, blockedReason, onPick, onClose }: {
+export function ValueHelpDialog({ title, options, current, currentLabel, blockedReason, loading, initialCode = '', initialDesc = '', hideDescSearch, onPick, onClose }: {
   title: string;
   options: Opt[];
   current: string;
+  /** Description of the current value: the same code can sit under several descriptions, only that row is marked */
+  currentLabel?: string;
   blockedReason?: (value: string) => string | undefined;
-  onPick: (value: string) => void;
+  loading?: boolean;
+  /** Pre-filled search (what the user already typed in the field) */
+  initialCode?: string;
+  initialDesc?: string;
+  /** Only the code can be searched: the Description search box is not shown */
+  hideDescSearch?: boolean;
+  onPick: (value: string, label: string) => void;
   onClose: () => void;
 }) {
-  const [code, setCode] = useState('');
-  const [desc, setDesc] = useState('');
+  const [code, setCode] = useState(initialCode);
+  const [desc, setDesc] = useState(initialDesc);
   const first = useRef<HTMLInputElement>(null);
+  const isCur = (x: Opt) => !!current && x.value === current && (!currentLabel || x.label === currentLabel);
 
   useEffect(() => first.current?.focus(), []);
 
   const rows = useMemo(() => {
     const c = code.trim().toUpperCase();
     const d = desc.trim().toUpperCase();
-    return options.filter((x) => (!c || x.value.toUpperCase().includes(c)) && (!d || x.label.toUpperCase().includes(d)));
+    // as SAP: "*" is a wildcard (whole value must match the pattern), without it the text may appear anywhere
+    const match = (v: string, q: string) => {
+      if (!q) return true;
+      const t = v.toUpperCase();
+      if (!q.includes('*')) return t.includes(q);
+      return new RegExp(`^${q.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(t);
+    };
+    return options.filter((x) => match(x.value, c) && match(x.label, d));
   }, [options, code, desc]);
 
   return (
@@ -157,15 +177,17 @@ export function ValueHelpDialog({ title, options, current, blockedReason, onPick
           <h2 id="vh-title">Select: {title}</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <div className="vh-filters">
+        <div className={`vh-filters ${hideDescSearch ? 'vh-filters-one' : ''}`}>
           <label className="field">
             <span className="field-label">{title}</span>
             <input ref={first} value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false} />
           </label>
-          <label className="field">
-            <span className="field-label">Description</span>
-            <input value={desc} onChange={(e) => setDesc(e.target.value)} />
-          </label>
+          {!hideDescSearch && (
+            <label className="field">
+              <span className="field-label">Description</span>
+              <input value={desc} onChange={(e) => setDesc(e.target.value)} />
+            </label>
+          )}
         </div>
         <h4>Items ({rows.length})</h4>
         <div className="vh-table-wrap">
@@ -174,22 +196,22 @@ export function ValueHelpDialog({ title, options, current, blockedReason, onPick
               <tr><th aria-label="Select" /><th>{title}</th><th>Description</th></tr>
             </thead>
             <tbody>
-              {rows.map((x) => {
+              {rows.map((x, ix) => {
                 const blocked = blockedReason?.(x.value);
                 return (
                   <tr
-                    key={x.value}
-                    className={`${x.value === current ? 'vh-current' : ''} ${blocked ? 'vh-blocked' : ''}`}
-                    onClick={() => !blocked && onPick(x.value)}
+                    key={`${x.value}|${x.label}|${ix}`}
+                    className={`${isCur(x) ? 'vh-current' : ''} ${blocked ? 'vh-blocked' : ''}`}
+                    onClick={() => !blocked && onPick(x.value, x.label)}
                     title={blocked}
                   >
                     <td>
                       <input
                         type="radio"
                         name="vh-pick"
-                        checked={x.value === current}
+                        checked={isCur(x)}
                         disabled={!!blocked}
-                        onChange={() => onPick(x.value)}
+                        onChange={() => onPick(x.value, x.label)}
                         aria-label={`${x.value} ${x.label}`}
                       />
                     </td>
@@ -198,7 +220,7 @@ export function ValueHelpDialog({ title, options, current, blockedReason, onPick
                   </tr>
                 );
               })}
-              {rows.length === 0 && <tr><td colSpan={3} className="empty">No values match.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={3} className="empty">{loading ? 'Loading the values from SAP…' : 'No values match.'}</td></tr>}
             </tbody>
           </table>
         </div>

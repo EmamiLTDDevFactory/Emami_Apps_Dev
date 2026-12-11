@@ -201,7 +201,9 @@ async function rawCall(token, method, url, body) {
   check(/Removed at the requester/.test(scrubbed.description) && !scrubbed.mobileNo && !scrubbed.callerName, 'their ticket text and phone numbers are removed too');
   // ---- Freshdesk-parity features ----
   r = await call('agent1@emamigroup.com', 'POST', '/tickets', { subject: 'No email', requesterName: 'Kiran' });
-  check(r.status === 400 && /email is needed/.test(r.body.error), 'ticket on behalf of a user needs their email', r.body.error);
+  check(r.status === 400 && /email \(or phone number\) is needed/.test(r.body.error), 'ticket on behalf of a user needs their email or phone', r.body.error);
+  r = await call('agent1@emamigroup.com', 'POST', '/tickets', { subject: 'No email', requesterName: 'Kiran', requesterPhone: 'abc' });
+  check(r.status === 400 && /valid phone/.test(r.body.error), 'phone-only requester needs a valid number', r.body.error);
   // Multi-option filters and the Pending view
   r = await call('agent1@emamigroup.com', 'GET', '/tickets?view=&statusId=4,5');
   check(r.status === 200 && r.body.items.length > 0 && r.body.items.every((x) => [4, 5].includes(x.statusId)), 'status filter takes several values', r.body.items.map((x) => x.statusId));
@@ -270,6 +272,123 @@ async function rawCall(token, method, url, body) {
   // WhatsApp webhook is off unless configured; verification needs the token
   r = await call(null, 'POST', '/whatsapp/webhook', { entry: [] }); check(r.status === 404 || r.status === 401, 'whatsapp webhook refused when not configured / unsigned', r.status);
   r = await fetch(`${API}/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1`); check(r.status === 403, 'whatsapp verification with a wrong token -> 403');
+  // Shared read cache (7.14-perf, lib/sharedCache.js): a normal load is exact right after a change; a background poll
+  // (?poll=1) is served too. Same answers with 7.14 rolled back (no cache).
+  {
+    const d0 = (await call('agent1@emamigroup.com', 'GET', '/dashboard')).body;
+    const c0 = (await call('agent1@emamigroup.com', 'GET', '/tickets/counts')).body.counts;
+    const o0 = (await call('agent1@emamigroup.com', 'GET', '/dashboard/overview?days=7')).body;
+    r = await call('agent1@emamigroup.com', 'GET', '/dashboard?poll=1'); check(r.status === 200 && r.body.counts.open === d0.counts.open, 'dashboard poll answered (shared copy)');
+    r = await call('agent1@emamigroup.com', 'POST', '/tickets', { subject: 'Cache check', requesterName: 'Kiran', requesterEmail: 'kiran@example.com' });
+    check(r.status === 201, 'cache check ticket');
+    const d1 = (await call('agent1@emamigroup.com', 'GET', '/dashboard')).body;
+    check(d1.counts.open === d0.counts.open + 1 && d1.trends.receivedToday === d0.trends.receivedToday + 1, 'dashboard exact right after a new ticket', { before: d0.counts.open, after: d1.counts.open });
+    const c1 = (await call('agent1@emamigroup.com', 'GET', '/tickets/counts')).body.counts;
+    check(c1.open === c0.open + 1 && c1.all === c0.all + 1 && c1.today === c0.today + 1, 'view counts exact right after a new ticket', { before: c0.open, after: c1.open });
+    const o1 = (await call('agent1@emamigroup.com', 'GET', '/dashboard/overview?days=7')).body;
+    check(o1.backlog.at(-1).created === o0.backlog.at(-1).created + 1 && o1.sla.open === o0.sla.open + 1, 'overview exact right after a new ticket');
+    r = await call('agent1@emamigroup.com', 'POST', `/tickets/${r.body.ticket.id}/watch`, { watch: true });
+    const c2 = (await call('agent1@emamigroup.com', 'GET', '/tickets/counts')).body.counts;
+    check(r.status < 300 && c2.watching === c1.watching + 1, 'watching count follows a new watch at once', { before: c1.watching, after: c2.watching, status: r.status });
+    const keys = ['open', 'unassigned', 'overdue', 'dueSoon', 'onHold', 'mine', 'dueToday'];
+    check(JSON.stringify(Object.keys(d1.counts)) === JSON.stringify(keys) && Array.isArray(d1.byStatus) && Array.isArray(d1.byGroup) && Array.isArray(d1.byAgent) && Array.isArray(d1.recent), 'dashboard response shape unchanged');
+    // Whole-history counts (All / Trash, history counter in 7.15) follow a trash at once.
+    const cacheTicket = (await db.query(`SELECT id FROM ${S}.tickets WHERE subject = 'Cache check' ORDER BY id DESC LIMIT 1`)).rows[0].id;
+    r = await call('agent1@emamigroup.com', 'POST', '/tickets/bulk', { ids: [cacheTicket], action: 'trash' });
+    const c3 = (await call('agent1@emamigroup.com', 'GET', '/tickets/counts')).body.counts;
+    check(r.status === 200 && c3.all === c2.all - 1 && c3.trash === c2.trash + 1 && c3.open === c2.open - 1, 'All / Trash / Open counts follow a trash at once', { all: [c2.all, c3.all], trash: [c2.trash, c3.trash], open: [c2.open, c3.open] });
+    r = await call('agent1@emamigroup.com', 'GET', '/tickets?view=all'); check(r.status === 200 && r.body.total === c3.all && !r.body.totalCapped, 'list total = All count (not capped under 10,000)', { total: r.body.total, all: c3.all });
+  }
+  // Intake (7.16): the suggestion endpoint, the acknowledgement template, the Item level.
+  {
+    r = await call('agent1@emamigroup.com', 'GET', `/tickets/suggest?subject=${encodeURIComponent('Password reset needed for SAP login')}`);
+    check(r.status === 200 && (r.body.suggestion === null || typeof r.body.suggestion.best.categoryConfidence === 'number'), 'intake: suggestion endpoint answers', r.body);
+    const hasIntake = (await db.query(`SELECT count(*)::int n FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'tickets' AND column_name = 'item'`, [S])).rows[0].n === 1;
+    if (hasIntake) {
+      const ack = (await db.query(`SELECT body FROM ${S}.email_templates WHERE key = 'requester.ticket_received'`)).rows[0]?.body ?? '';
+      check(/ticket\.priority/.test(ack) && /ticket\.resolution_due/.test(ack), 'intake: acknowledgement names the priority and the SLA times');
+      r = await call('agent1@emamigroup.com', 'PATCH', `/tickets/${t2.id}`, { item: 'Battery' });
+      const row = (await db.query(`SELECT item, "categorySource" FROM ${S}.tickets WHERE id = $1`, [t2.id])).rows[0];
+      check(r.status === 200 && row.item === 'Battery' && row.categorySource === 'manual', 'intake: the Item level is saved and marks the classification as confirmed', row);
+      const req = (await db.query(`SELECT count(*)::int n FROM ${S}.field_definitions WHERE key IN ('region', 'depot', 'asmName', 'l2Agent') AND required`)).rows[0].n;
+      check(req === 0, 'intake: distributor / depot / ASM / L2 agent no longer required to resolve');
+    } else {
+      check(true, 'intake not installed (7.16 rolled back)');
+    }
+  }
+  // Self-service (Requester role): own tickets only, never the agent API.
+  {
+    const req1 = 'end.user1@emamigroup.com';
+    const req2 = 'end.user2@emamigroup.com';
+    r = await call(req1, 'GET', '/self/me'); check(r.status === 403, 'self-service: no grant -> 403');
+    for (const e of [req1, req2]) await db.query(`INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ($1, $2, 'Requester') ON CONFLICT DO NOTHING`, [e, APP]);
+    r = await call(req1, 'GET', '/me'); check(r.status === 403 && r.body.selfService === true, 'a Requester gets no agent API (403, selfService)');
+    r = await call(req1, 'GET', '/tickets'); check(r.status === 403, 'a Requester cannot list the queue');
+    r = await call(req1, 'GET', '/self/me'); check(r.status === 200 && r.body.me.role === 'Requester' && Array.isArray(r.body.apps), 'self-service: me');
+    r = await call(req1, 'POST', '/self/tickets', { subject: 'My laptop battery is not charging', description: 'Since this morning.', recordClass: 'INCIDENT' });
+    check(r.status === 201 && /\d+$/.test(r.body.ticket.ref) && r.body.ticket.typeLabel === 'Incident', 'self-service: raise a ticket', r.body);
+    const mineId = r.body.ticket?.id;
+    r = await call(req1, 'POST', '/self/tickets', { subject: 'x' }); check(r.status === 400, 'self-service: subject too short -> 400');
+    r = await call(req1, 'GET', '/self/tickets'); check(r.status === 200 && r.body.items.some((t) => t.id === mineId), 'self-service: my tickets list');
+    r = await call(req1, 'GET', `/self/tickets/${mineId}`); check(r.status === 200 && r.body.ticket.id === mineId && Array.isArray(r.body.conversation), 'self-service: my ticket');
+    r = await call(req2, 'GET', `/self/tickets/${mineId}`); check(r.status === 404, "self-service: someone else's ticket -> 404");
+    r = await call(req2, 'POST', `/self/tickets/${mineId}/reply`, { text: 'hi' }); check(r.status === 404, "self-service: cannot reply on someone else's ticket");
+    r = await call(req1, 'GET', `/self/tickets/${t1.id}`); check(r.status === 404, "self-service: an agent-logged ticket of another requester -> 404");
+    r = await call(req1, 'POST', `/self/tickets/${mineId}/reply`, { text: 'Charger also checked.' }); check(r.status === 200, 'self-service: reply');
+    r = await call(req1, 'GET', `/self/tickets/${mineId}`); check(r.body.conversation.some((c) => c.mine && /Charger also checked/.test(c.html)), 'self-service: the reply shows in the conversation');
+    r = await call('agent1@emamigroup.com', 'POST', `/tickets/${mineId}/messages`, { kind: 'NOTE', text: 'internal: check warranty' });
+    r = await call(req1, 'GET', `/self/tickets/${mineId}`); check(!r.body.conversation.some((c) => /warranty/.test(c.html)), 'self-service: private notes are never shown');
+    r = await call(req1, 'GET', '/self/tickets/abc'); check(r.status === 404, 'self-service: bad id -> 404');
+    r = await call('agent1@emamigroup.com', 'GET', '/self/me'); check(r.status === 200 && r.body.me.isAgent === true, 'an agent can use self-service for their own tickets');
+    // 2026-12-05: confirm a fix, files, known-issue notices ("affects me too"), full articles + feedback.
+    r = await call(req1, 'POST', `/self/tickets/${mineId}/confirm`); check(r.status === 400, 'self-service: cannot confirm an open ticket');
+    r = await call(req2, 'POST', `/self/tickets/${mineId}/attachments`, {}); check(r.status === 404, "self-service: cannot add files to someone else's ticket");
+    await db.query(`UPDATE ${S}.tickets SET "statusId" = 4, "resolvedAt" = now() WHERE id = $1`, [mineId]);
+    r = await call(req1, 'GET', `/self/tickets/${mineId}`); check(r.body.ticket.canConfirm === true && r.body.ticket.waitingOnYou === false && Array.isArray(r.body.files), 'self-service: a resolved ticket can be confirmed', r.body.ticket);
+    r = await call(req2, 'POST', `/self/tickets/${mineId}/confirm`); check(r.status === 404, "self-service: cannot confirm someone else's ticket");
+    r = await call(req1, 'POST', `/self/tickets/${mineId}/confirm`); check(r.status === 200 && typeof r.body.closed === 'boolean', 'self-service: confirm the fix', r.body);
+    r = await call(req1, 'GET', `/self/tickets/${mineId}`); check(r.body.conversation.some((c) => c.mine && /Confirmed by the requester/.test(c.html)) && (r.body.ticket.isClosed || r.body.ticket.canConfirm), 'self-service: the confirmation is on the ticket');
+    r = await call(req1, 'GET', '/self/notices'); check(r.status === 200 && Array.isArray(r.body.items), 'self-service: notices list');
+    const mi = (await call('admin@emamigroup.com', 'POST', '/tickets', { subject: 'Mail down for all users', requesterName: 'Ops', requesterEmail: 'ops@emamigroup.com', source: 'Phone' })).body.ticket;
+    r = await call('admin@emamigroup.com', 'PUT', `/tickets/${mi.id}/major/notice`, { text: 'Mail is down for everyone. We are on it.' }); check(r.status === 409, 'notice: only on a major incident');
+    r = await call('admin@emamigroup.com', 'POST', `/tickets/${mi.id}/major`, { note: 'all users' }); check(r.status === 200, 'notice: declare the major incident');
+    r = await call('admin@emamigroup.com', 'PUT', `/tickets/${mi.id}/major/notice`, { text: 'short' }); check(r.status === 400, 'notice: too short -> 400');
+    r = await call('admin@emamigroup.com', 'PUT', `/tickets/${mi.id}/major/notice`, { text: 'Mail is down for everyone since 10:00. We are on it.' }); check(r.status === 200 && /Mail is down/.test(r.body.notice?.text), 'notice: saved', r.body);
+    r = await call('agent1@emamigroup.com', 'GET', `/tickets/${mi.id}/major/notice`); check(r.status === 200 && r.body.notice?.text, 'notice: agents see it on the ticket');
+    r = await call(req1, 'GET', '/self/notices'); const nt = r.body.items?.find((n) => n.id === mi.id); check(nt && nt.affected === false && !('by' in nt), 'self-service: the notice is shown (no agent name)', r.body);
+    r = await call(req1, 'POST', `/self/notices/${mi.id}/affected`, { details: 'Outlook shows disconnected' }); check(r.status === 201 && r.body.ticket.id > 0, 'self-service: affects me too raises a linked ticket', r.body);
+    const affId = r.body.ticket?.id;
+    r = await call(req1, 'POST', `/self/notices/${mi.id}/affected`); check(r.status === 200 && r.body.already === true && r.body.ticket.id === affId, 'self-service: affects me too only once');
+    r = await call(req1, 'GET', '/self/notices'); check(r.body.items.find((n) => n.id === mi.id)?.affected === true, 'self-service: the notice shows I am on the list');
+    check((await db.query(`SELECT 1 FROM ${S}.ticket_links WHERE "ticketId" = $1 AND "linkedId" = $2`, [affId, mi.id])).rows.length === 1, 'self-service: linked to the major incident');
+    r = await call(req1, 'POST', `/self/notices/${t1.id}/affected`); check(r.status === 404, 'self-service: no notice -> 404');
+    r = await call('admin@emamigroup.com', 'PUT', `/tickets/${mi.id}/major/notice`, { text: '' }); check(r.status === 200 && r.body.notice === null, 'notice: removed');
+    r = await call(req1, 'GET', '/self/notices'); check(!r.body.items.some((n) => n.id === mi.id), 'self-service: a removed notice is gone');
+    const art = (await db.query(`INSERT INTO ${S}.articles (title, body, status) VALUES ('Reset your VPN token', '<p>Open the portal <script>x()</script></p>', 'published'), ('Draft only', 'secret', 'draft') RETURNING id`)).rows;
+    r = await call(req1, 'GET', `/self/articles/${art[0].id}`); check(r.status === 200 && r.body.article.title === 'Reset your VPN token', 'self-service: read a published article');
+    r = await call(req1, 'GET', `/self/articles/${art[1].id}`); check(r.status === 404, 'self-service: a draft article -> 404');
+    r = await call(req1, 'GET', '/self/articles/1x'); check(r.status === 404, 'self-service: bad article id -> 404');
+    r = await call(req1, 'POST', `/self/articles/${art[0].id}/feedback`, { helpful: true });
+    r = await call(req1, 'POST', `/self/articles/${art[0].id}/feedback`, { helpful: true });
+    const votes = (await db.query(`SELECT helpful, views FROM ${S}.articles WHERE id = $1`, [art[0].id])).rows[0];
+    check(r.status === 200 && votes.helpful === 1 && votes.views >= 1, 'self-service: article feedback counted once per person, views counted', votes);
+  }
+  // Open working set (7.15): every ticket's isOpen / isActive matches its status, also after an Admin changes a status's flags.
+  {
+    const hasSet = (await db.query(`SELECT count(*)::int n FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'tickets' AND column_name IN ('isOpen', 'isActive')`, [S])).rows[0].n === 2;
+    if (hasSet) {
+      const drift = async () => (await db.query(`SELECT count(*)::int n FROM ${S}.tickets t JOIN ${S}.ticket_statuses s ON s.id = t."statusId"
+                                                  WHERE t."isOpen" IS DISTINCT FROM NOT s."isResolved" OR t."isActive" IS DISTINCT FROM NOT s."isClosed"`)).rows[0].n;
+      check(await drift() === 0, 'open working set: every ticket flag matches its status');
+      const st = (await db.query(`SELECT id, "isResolved" FROM ${S}.ticket_statuses WHERE id = (SELECT "statusId" FROM ${S}.tickets GROUP BY 1 ORDER BY count(*) DESC LIMIT 1)`)).rows[0];
+      await db.query(`UPDATE ${S}.ticket_statuses SET "isResolved" = NOT "isResolved" WHERE id = $1`, [st.id]);
+      const flipped = await drift();
+      await db.query(`UPDATE ${S}.ticket_statuses SET "isResolved" = $2 WHERE id = $1`, [st.id, st.isResolved]);
+      check(flipped === 0 && await drift() === 0, 'open working set: a status flag change re-flags its tickets (and back)');
+    } else {
+      check(true, 'open working set not installed (7.15 rolled back): status join only');
+    }
+  }
   // Rate limiting: heavy bucket allows 10 per minute per person
   let limited = null;
   for (let i = 0; i < 12 && !limited; i++) {

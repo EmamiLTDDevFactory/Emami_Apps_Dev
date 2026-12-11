@@ -1,0 +1,16 @@
+@EndUserText.label : 'Costing Cockpit: PO line confirmation row'
+@AbapCatalog.enhancementCategory : #NOT_EXTENSIBLE
+define type zpoconf_s_row {
+  ebeln : ebeln;
+  ebelp : ebelp;
+  etens : etens;
+  ebtyp : ebtyp;
+  eindt : eindt;
+  menge : abap.dec(13,3);
+  xblnr : abap.char(35);
+  erdat : erdat;
+  vbeln : vbeln_vl;
+  vbelp : posnr_vl;
+  lifnr : lifnr;
+  name1 : name1_gp;
+}

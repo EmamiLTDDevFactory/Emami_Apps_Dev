@@ -4,6 +4,7 @@ import { CalendarClock, ChevronDown, ChevronUp, Coins, Factory, Gauge, Package, 
 import type { PlantRow } from '@/lib/sap/fields';
 import { costQuerySchema, MAX_MATERIALS, MODE_LABEL, RATE_SOURCES, usesField, type CostQuery, type QueryField } from '@/lib/query/schema';
 import { MaterialHierarchyPicker, MaterialPicker, PlantPicker } from './Pickers';
+import BomPlantsHint from './BomPlantsHint';
 import type { HierPick } from '@/lib/client/hier';
 import type { PlantWide } from '@/lib/plantwide/usePlantWide';
 import SourcePriorityEditor from './rates/SourcePriorityEditor';
@@ -27,10 +28,10 @@ export interface PlantsState {
 
 function Block({ icon: Icon, title, children, className }: { icon: LucideIcon; title: string; children: ReactNode; className?: string }) {
   return (
-    <div className={cx('rounded-2xl border border-line bg-gradient-to-b from-sunken/70 to-panel p-3.5', className)}>
+    <div className={cx('rounded-2xl border border-line bg-sunken/60 p-3.5', className)}>
       <div className="mb-3 flex items-center gap-2">
         <span className="grid h-7 w-7 place-items-center rounded-lg bg-panel text-accent shadow-card ring-1 ring-line"><Icon size={14} /></span>
-        <h3 className="text-[13px] font-extrabold tracking-tight text-ink">{title}</h3>
+        <h3 className="text-[13px] font-semibold tracking-tight text-ink">{title}</h3>
       </div>
       <div className="flex flex-col gap-3">{children}</div>
     </div>
@@ -51,7 +52,7 @@ function QuickNumber({ id, value, onChange, picks, suffix, decimal }: { id: stri
             key={p}
             type="button"
             onClick={() => onChange(String(p))}
-            className={cx('rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition', String(p) === value ? 'border-accent bg-accent text-white' : 'border-line bg-panel text-muted hover:border-accent/50 hover:text-accent')}
+            className={cx('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition', String(p) === value ? 'border-accent bg-accent text-white' : 'border-line bg-panel text-muted hover:border-accent/50 hover:text-accent')}
           >
             {Number(p).toLocaleString('en-IN')}
           </button>
@@ -118,10 +119,10 @@ export default function FilterPanel({
         }}
       >
         <header className={cx('flex flex-wrap items-center gap-3 px-4 py-3', !collapsed && 'border-b border-line')}>
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent to-accent-deep text-white shadow-sm"><ModeIcon size={19} /></span>
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent"><ModeIcon size={19} /></span>
           <div className="min-w-0">
-            <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-faint">Selection</p>
-            <h2 className="text-[15px] font-extrabold leading-tight text-ink">{MODE_LABEL[query.mode]}</h2>
+            <p className="text-[10px] font-semibold tracking-[0.12em] text-faint">Selection</p>
+            <h2 className="text-[15px] font-semibold leading-tight text-ink">{MODE_LABEL[query.mode]}</h2>
           </div>
           {collapsed && <div className="min-w-0 flex-1">{summary}</div>}
           <div className="ml-auto flex items-center gap-2">
@@ -131,7 +132,7 @@ export default function FilterPanel({
             {running ? (
               <Button type="button" variant="danger" onClick={onCancel}><Square size={14} /> Cancel run</Button>
             ) : (
-              <Button type="submit" variant="primary" className="px-5" disabled={runBlocked}><Play size={14} /> Run in SAP{pw ? ` · all materials of ${pw.plant}` : ''}</Button>
+              <Button type="submit" variant="run" className="px-5" disabled={runBlocked}><Play size={14} /> Run in SAP{pw ? ` · all materials of ${pw.plant}` : ''}</Button>
             )}
           </div>
         </header>
@@ -145,6 +146,9 @@ export default function FilterPanel({
               {pw && <PlantWideHint pw={pw} confirming={confirming} onConfirm={() => { setConfirming(false); onRun(); }} />}
               {onePlantHint && <p className="mt-1 text-[11.5px] text-muted">Pick one plant to cost all its materials.</p>}
               <MaterialHierarchyPicker values={query.materials} onChange={(v) => set('materials', v)} max={MAX_MATERIALS} pick={onHierPick ? hierPick : undefined} onPickChange={onHierPick} />
+              {(u('plants') || u('bomPlant')) && query.materials.length > 0 && (query.mode === 'B' || query.mode === 'C') && (
+                <BomPlantsHint materials={query.materials} selected={query.mode === 'C' ? (query.bomPlant ? [query.bomPlant] : []) : query.plants} single={query.mode === 'C'} onPick={(v) => (query.mode === 'C' ? set('bomPlant', v[0] ?? '') : set('plants', v))} />
+              )}
               {u('plants') && (
                 <Field label="Plants" error={show('plants')} hint={plants.loading ? 'Loading plants from SAP…' : `${plants.plants.length} plants from SAP`}>
                   {(id) => <PlantPicker id={id} values={query.plants} onChange={(v) => set('plants', v)} state={plants} invalid={!!show('plants')} />}

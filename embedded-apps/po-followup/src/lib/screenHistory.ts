@@ -9,8 +9,12 @@ import { router, useGlobalSearchParams, usePathname } from 'expo-router';
 const STORAGE_KEY = 'emami_back_stack_po-followup';
 const MAX_ENTRIES = 50;
 
+// The app's home screen, as usePathname() reports it.
+const HOME_LOCATION = '/apps/po-followup';
+
 let skipLocation: string | null = null;
 let entryChecked = false;
+let homeRecordedThisLoad = false;
 let browserNavigated = false;
 let popListening = false;
 function listenForBrowserNavigation() {
@@ -71,8 +75,9 @@ function toSearch(params: Record<string, string | string[] | undefined>): string
   return qs.toString();
 }
 
-/** Call once from the app's _layout (present on every screen). */
-export function useScreenHistoryTracker() {
+/** Call once from the app's _layout (present on every screen). `signedIn` is false while the layout
+ * is still checking the hub session (and for a visitor about to be bounced to the hub). */
+export function useScreenHistoryTracker(signedIn: boolean) {
   const pathname = usePathname();
   const search = toSearch(useGlobalSearchParams() as Record<string, string | string[] | undefined>);
 
@@ -80,26 +85,43 @@ export function useScreenHistoryTracker() {
     if (!pathname || !storage()) return;
     resetOnFreshEntry();
     listenForBrowserNavigation();
-    const loc = search ? `${pathname}?${search}` : pathname;
-    if (skipLocation !== null) {
-      const skip = skipLocation;
-      skipLocation = null;
-      if (skip === loc) return;
+    // Expo SDK 52's router reported the Home path for a moment on every full page load (fresh
+    // entry, reload, or a browser back/forward that reloads) before the real screen, so this
+    // tracker always recorded Home first. Expo SDK 57 no longer does, so the first run in each page
+    // load records Home the same way — Back keeps behaving exactly as it did before the upgrade.
+    // (Loading Home itself is unaffected: a duplicate of the top entry is skipped.)
+    if (!homeRecordedThisLoad) {
+      homeRecordedThisLoad = true;
+      recordLocation(HOME_LOCATION);
     }
-    const stack = readStack();
-    if (stack[stack.length - 1] === loc) return;
-    // The browser's own back button landing on the screen just before the current one is a step
-    // back, not a new visit (a deliberate A -> B -> A click is still recorded as a visit).
-    const fromBrowser = browserNavigated;
-    browserNavigated = false;
-    if (fromBrowser && stack[stack.length - 2] === loc) {
-      stack.pop();
-      writeStack(stack);
-      return;
-    }
-    stack.push(loc);
+    // Before the session check passes the layout renders only a spinner, no screens. On Expo SDK 52
+    // the path stayed at Home throughout that phase, so only Home was ever recorded for it (and for a
+    // visitor bounced to the hub, nothing else). Expo SDK 57 reports the real path, so it is recorded
+    // once signed in (this effect re-runs when signedIn flips) — the same sequence as before.
+    if (!signedIn) return;
+    recordLocation(search ? `${pathname}?${search}` : pathname);
+  }, [pathname, search, signedIn]);
+}
+
+function recordLocation(loc: string) {
+  if (skipLocation !== null) {
+    const skip = skipLocation;
+    skipLocation = null;
+    if (skip === loc) return;
+  }
+  const stack = readStack();
+  if (stack[stack.length - 1] === loc) return;
+  // The browser's own back button landing on the screen just before the current one is a step
+  // back, not a new visit (a deliberate A -> B -> A click is still recorded as a visit).
+  const fromBrowser = browserNavigated;
+  browserNavigated = false;
+  if (fromBrowser && stack[stack.length - 2] === loc) {
+    stack.pop();
     writeStack(stack);
-  }, [pathname, search]);
+    return;
+  }
+  stack.push(loc);
+  writeStack(stack);
 }
 
 /** Back: previous in-app screen, else browser back, else the hub. */

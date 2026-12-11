@@ -102,6 +102,10 @@ interface AuthContextValue {
    * exchanged for a real session — see the startup effect below. The Login page shows a
    * "Verifying…" state while this is true. */
   verifyingAuth: boolean;
+  /** True once logout() has started the full-page redirect to Microsoft's sign-out (SAML SLO). The shell
+   * must not router.replace('/login') meanwhile: that races the browser navigation and can leave the
+   * raw RSC payload (/login/index.txt) on screen. */
+  signingOut: boolean;
   /** Surfaced by the same startup effect — an SSO/magic-link sign-in that failed verification.
    * The Login page renders this as its error banner; dismissAuthError clears it once shown or
    * once the person starts typing a new email. */
@@ -119,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [access, setAccess] = useState<MyAccess | null>(null);
   const [verifyingAuth, setVerifyingAuth] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Mirrors state into refs so logout() (called from the startup effect, from a same-origin
@@ -137,6 +142,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // puts the correct URL in the address bar; nothing extra is needed here.
     setIsLoggedIn(true);
     storage.setItem(AUTH_STORAGE_KEY, 'true');
+    // Fresh session = fresh activity clock. A timestamp left over from a previous session that
+    // ended without logout() (expired token found at startup) would otherwise trip the 12-hour
+    // inactivity check the moment this login lands and sign the person straight back out.
+    storage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now()));
     resetInstallOfferForNewLogin();
     if (email) {
       setUserEmail(email);
@@ -161,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const prevEmail = userEmailRef.current;
     const wasSso = loginMethodRef.current === 'sso';
     if (prevEmail) logEvent(prevEmail, 'SESSION_END');
+    if (wasSso && prevEmail && !opts?.skipSsoRedirect) setSigningOut(true);
     setIsLoggedIn(false);
     setUserEmail(null);
     setProfile(null);
@@ -218,7 +228,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // gets a fresh token instead of a hub that looks signed in but whose token every
       // embedded app rejects (see hubTokenExpired).
       if (persistedLoggedIn && (hubTokenExpired() || (persistedEmail && !(await checkStillAuthorized(persistedEmail))))) {
-        storage.removeItems([AUTH_STORAGE_KEY, AUTH_EMAIL_STORAGE_KEY, AUTH_TOKEN_STORAGE_KEY, AUTH_METHOD_STORAGE_KEY]);
+        storage.removeItems([AUTH_STORAGE_KEY, AUTH_EMAIL_STORAGE_KEY, AUTH_TOKEN_STORAGE_KEY, AUTH_METHOD_STORAGE_KEY, LAST_ACTIVITY_STORAGE_KEY]);
         restoredLoggedIn = false;
         restoredEmail = null;
       }
@@ -290,6 +300,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Back from Microsoft's sign-out page can restore this page from the bfcache with signingOut still set.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) setSigningOut(false); };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
+
   const refreshProfile = useCallback(() => {
     if (!userEmail) return;
     getMyProfile(userEmail).then((p) => { if (p) setProfile(p); });
@@ -358,6 +375,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const recordActivity = () => {
       storage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now()));
     };
+    // Embedded apps load /session-guard.js, which signs an open app out after this much idle time too.
+    storage.setItem('emami_apps_idle_limit_ms', String(INACTIVITY_LIMIT_MS));
 
     const lastRecordedRaw = storage.getItem(LAST_ACTIVITY_STORAGE_KEY);
     const lastRecorded = lastRecordedRaw ? Number(lastRecordedRaw) : Date.now();
@@ -405,10 +424,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       logout,
       verifyingAuth,
+      signingOut,
       authError,
       dismissAuthError,
     }),
-    [ready, isLoggedIn, userEmail, profile, refreshProfile, access, refreshAccess, login, logout, verifyingAuth, authError, dismissAuthError]
+    [ready, isLoggedIn, userEmail, profile, refreshProfile, access, refreshAccess, login, logout, verifyingAuth, signingOut, authError, dismissAuthError]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -88,7 +88,7 @@ export function PasteParser({ onApply }: { onApply: (fields: SapForm, extra: { t
     <>
       <Button size="sm" type="button" onClick={() => setOpen(true)}><ClipboardPaste size={13} /> Paste error / dump text</Button>
       <Modal open={open} onClose={() => setOpen(false)} title="Paste an SAP error or ST22 dump" width={720}>
-        <div className="space-y-3 p-4">
+        <div className="space-y-3">
           <textarea autoFocus rows={8} className={textareaCls} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the error message, the ST22 header or any text with T-codes, transports, IDocs or SAP Notes" aria-label="Error or dump text" />
           {text.trim() && (
             <div className="rounded-xl border border-line bg-sunken p-3 text-xs" data-testid="paste-result">
@@ -171,7 +171,7 @@ export function ExternalRefsCard({ ticketId, refs, reload }: { ticketId: number;
   };
   const manage = can('externalRef.manage');
   return (
-    <Card title="External references" sub="SAP for Me cases, vendor and partner tickets" actions={manage && !adding && <Button size="sm" onClick={() => setAdding(true)}><Plus size={13} /> Add</Button>}>
+    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5">External references</span>} sub="SAP for Me cases, vendor and partner tickets" actions={manage && !adding && <Button size="sm" onClick={() => setAdding(true)}><Plus size={13} /> Add</Button>}>
       <div className="space-y-2" data-testid="external-refs">
         {error && <Notice onClose={() => setError('')}>{error}</Notice>}
         {refs.length === 0 && !adding && <p className="text-2xs text-muted">None yet. Add the SAP case or vendor ticket number when the issue goes outside.</p>}

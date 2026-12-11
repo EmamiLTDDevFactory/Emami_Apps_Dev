@@ -4,6 +4,7 @@
  * plant's actual cost per piece (RM, PM, Perfume, Overheads, COGM), the latest MRP and selling price, the COGM at a BOM-costing rate type and the margins. The variance
  * cell opens the reasons (components that pushed the cost up or down). Read-only; nothing loads until Run; no request has a time limit (Stop ends a run).
  */
+import { useHierNames } from '@/lib/client/useHierNames';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FileSpreadsheet, Lock, Play, RefreshCw, Square } from 'lucide-react';
 import PlanFrame from '../plan/PlanFrame';
@@ -35,7 +36,7 @@ import { COGM_RATE_LABEL, COGM_RATE_TYPES, cogmAtType, costAtRateTypes, pricedNo
 import type { RateType } from '@/lib/cost/rateSummary';
 import { useReport } from '@/lib/psum/useReport';
 
-const th = 'px-2 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted align-bottom';
+const th = 'px-2 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted align-bottom';
 const thN = `${th} text-right`;
 const td = 'px-2 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -69,6 +70,7 @@ function Screen() {
   const plantsState: PlantsState = useMemo(() => ({ plants, loading: pl, error: plErr, reload: loadPlants }), [plants, pl, plErr, loadPlants]);
 
   const rep = useReport();
+  const hn = useHierNames();
 
   // COGM at a BOM-costing rate type: SAP costs the SKUs shown (on the person's button), every rate type comes back at once, the dropdown only picks one.
   const [costing, setCosting] = useState<{ status: 'idle' | 'running' | 'done' | 'error'; done: number; total: number; res: RateCogmResult | null; error: string }>({ status: 'idle', done: 0, total: 0, res: null, error: '' });
@@ -171,12 +173,13 @@ function Screen() {
     return (
       <div className="mx-auto mt-10 max-w-md rounded-2xl border border-line bg-panel p-7 text-center shadow-card">
         <Lock size={24} className="mx-auto text-warn" aria-hidden />
-        <h1 className="mt-2 text-lg font-extrabold">Cost and margin report is for Admins</h1>
+        <h1 className="mt-2 text-lg font-semibold">Cost and margin report is for Admins</h1>
         <p className="mt-1 text-sm text-muted">Ask a Costing Cockpit Admin for access (Manage Access in the Emami Apps Admin Center).</p>
       </div>
     );
   }
 
+  const named = (o: { value: string; label: string }[], f: (c: string) => string) => o.map((x) => ({ value: x.value, label: f(x.value) || x.label })).sort((a, b) => a.label.localeCompare(b.label));
   const sel = (id: string, value: string, onChange: (v: string) => void, options: { value: string; label: string }[], all: string) => (
     <select id={id} className={cx(inputCls, 'w-56')} value={value} onChange={(e) => onChange(e.target.value)} disabled={!rep.rows}>
       <option value="">{all}</option>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -187,18 +190,18 @@ function Screen() {
     <>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-lg font-extrabold">Cost and margin report</h1>
+          <h1 className="text-lg font-semibold">Cost and margin report</h1>
           <p className="text-xs text-muted">Actual cost per piece (RM, PM, Perfume, Overheads, COGM) against the latest MRP and selling price, with the COGM at a BOM-costing rate type and the margins. Click a variance for the reasons.</p>
         </div>
-        <div className="num text-right text-2xs text-muted">SAP system <span className="font-mono font-bold text-ink">{system || '—'}</span></div>
+        <div className="num text-right text-2xs text-muted">SAP system <span className="font-mono font-semibold text-ink">{system || '—'}</span></div>
       </div>
 
       <div className="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
         <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
-          <fieldset className="flex flex-col gap-1"><legend className="text-2xs font-bold uppercase tracking-wide text-muted">Report on</legend>
+          <fieldset className="flex flex-col gap-1"><legend className="text-2xs font-semibold tracking-wide text-muted">Report on</legend>
             <div className="flex gap-1.5" role="radiogroup" aria-label="Report on">
               {([['fg', 'Finished goods (SKU)'], ['wip', 'WIP (RM and Perfume only)']] as const).map(([k, l]) => (
-                <button key={k} type="button" role="radio" aria-checked={form.kind === k} onClick={() => patch({ kind: k })} className={cx('rounded-full border px-3 py-1 text-xs font-bold', form.kind === k ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{l}</button>
+                <button key={k} type="button" role="radio" aria-checked={form.kind === k} onClick={() => patch({ kind: k })} className={cx('rounded-full border px-3 py-1 text-xs font-semibold', form.kind === k ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}>{l}</button>
               ))}
             </div>
           </fieldset>
@@ -206,14 +209,14 @@ function Screen() {
           <Field label="Cost look-back days" hint="Production of the last N days." error={errors.days}>{(id) => <input id={id} inputMode="numeric" className={cx(inputCls, 'w-28')} value={form.days} onChange={(e) => patch({ days: Number(e.target.value.replace(/\D/g, '')) || 0 })} />}</Field>
         </div>
         <div className="mt-3">
-          <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">Last MRP and selling price (latest sales order)</h2>
+          <h2 className="mb-1 text-xs font-semibold tracking-wide text-muted">Last MRP and selling price (latest sales order)</h2>
           <p className="mb-2 text-xs text-muted">Pick the sales organisation(s) first: SAP reads prices only for a sales organisation. The price look-back days are separate from the cost look-back above.</p>
           <SalesFiltersEditor areas={areas?.data ?? []} areasLoading={areas?.status === 'loading'} areasError={areas?.status === 'error' ? areas.error : null} onLoadAreas={loadAreas} canLoadAreas={!!areaKey}
             segments={segments} value={salesValue} onChange={applySales} filterRows={filters?.status === 'done' ? filters.data ?? [] : null} filterLoading={filters?.status === 'loading'} filterError={filters?.status === 'error' ? filters.error : null}
             onLoadFilters={loadFilters} canLoadFilters={!!filterKey} neverCounted={never} />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {rep.running ? <Button type="button" variant="ghost" onClick={rep.stop}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button> : <Button type="button" variant="primary" onClick={run}><Play size={14} /> Run</Button>}
+          {rep.running ? <Button type="button" variant="ghost" onClick={rep.stop}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button> : <Button type="button" variant="run" onClick={run}><Play size={14} /> Run</Button>}
           <Button type="button" onClick={rep.refresh} disabled={!rep.q || rep.running}><RefreshCw size={14} /> Refresh</Button>
           {stopped && !rep.running && <Button type="button" onClick={rep.resume}>Continue</Button>}
           <span className="text-xs text-faint">Nothing loads until you press Run. There is no time limit; Stop ends a run.</span>
@@ -235,8 +238,8 @@ function Screen() {
       {rep.rows && (
         <>
           <div className="flex flex-wrap items-end gap-x-5 gap-y-2 rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
-            <Field label="Select Brand">{(id) => sel(id, form.brand, (v) => patch({ brand: v, prodha: '', matnr: '' }), opts.brands, 'All brands')}</Field>
-            <Field label="Select Product">{(id) => sel(id, form.prodha, (v) => patch({ prodha: v, matnr: '' }), opts.products, 'All products')}</Field>
+            <Field label="Select Brand">{(id) => sel(id, form.brand, (v) => patch({ brand: v, prodha: '', matnr: '' }), named(opts.brands, hn.brand), 'All brands')}</Field>
+            <Field label="Select Product">{(id) => sel(id, form.prodha, (v) => patch({ prodha: v, matnr: '' }), named(opts.products, hn.product), 'All products')}</Field>
             <Field label={wip ? 'Select WIP' : 'Select SKU'}>{(id) => sel(id, form.matnr, (v) => patch({ matnr: v }), opts.skus, wip ? 'All WIP codes' : 'All SKUs')}</Field>
             <Field label="Search">{(id) => <input id={id} className={cx(inputCls, 'w-48')} placeholder="code, description…" value={form.search} onChange={(e) => patch({ search: e.target.value })} />}</Field>
             <Field label="COGM at rate type" hint="Runs BOM costing for the SKUs shown.">{(id) => <select id={id} className={cx(inputCls, 'w-44')} value={form.rateType} onChange={(e) => patch({ rateType: e.target.value as RateType })}>{COGM_RATE_TYPES.map((t) => <option key={t} value={t}>{COGM_RATE_LABEL(t)}</option>)}</select>}</Field>
@@ -270,14 +273,14 @@ function Screen() {
                   <tbody>
                     {table.map((r) => (
                       <tr key={r.key} className="border-t border-line/60">
-                        <td className={cx(td, 'font-mono font-bold')}>{r.fg.Matnr}</td><td className={td}>{r.fg.Maktx}</td><td className={td}>{r.fg.Werks}</td>
+                        <td className={cx(td, 'font-mono font-semibold')}>{r.fg.Matnr}</td><td className={td}>{r.fg.Maktx}</td><td className={td}>{r.fg.Werks}</td>
                         <td className={tdN}>{fmtNum(r.fg.Qty, 0, 'X')} {r.fg.Uom}</td>
                         <td className={tdN}>{money(r.fg.ActRm)}</td>{!wip && <td className={tdN}>{money(r.fg.ActPm)}</td>}<td className={tdN}>{money(r.fg.ActPerf)}</td><td className={tdN}>{money(r.fg.ActConv)}</td>
-                        <td className={cx(tdN, 'font-bold')} title={r.cogmPending ? COGM_PENDING_NOTE : !dec(r.cogm) ? COGM_NONE_NOTE : undefined}>{money(r.cogm)}</td>
+                        <td className={cx(tdN, 'font-semibold')} title={r.cogmPending ? COGM_PENDING_NOTE : !dec(r.cogm) ? COGM_NONE_NOTE : undefined}>{money(r.cogm)}</td>
                         {form.showGr && <td className={tdN} title={`Reconciliation (valued minus actual cost): ${dec(r.fg.ActRecon) === null ? 'n/a' : fmtNum(r.fg.ActRecon, 4, 'INR')} INR; positive = stock valued above the actual cost`}>{money(r.fg.ActLanded)}</td>}
                         <td className={tdN}>{r.price && dec(r.price.Mrp) && !dec(r.price.Mrp)!.isZero() ? <>{fmtNum(r.price.Mrp, 2, r.price.Curr)} <span className="text-2xs text-muted">{r.price.Curr}</span></> : NA}</td>
                         <td className={tdN} title={r.price ? `Order ${r.price.Vbeln} / ${r.price.Posnr}, ${r.price.Audat ?? ''}` : 'No sales order with a selling price in the look-back days'}>{r.price ? <>{fmtNum(r.price.Sp, 2, r.price.Curr)} <span className="text-2xs text-muted">{r.price.Curr}</span></> : NA}</td>
-                        <td className={td}>{r.price?.Audat ? <span title={`Order ${r.price.Vbeln}`}>{r.price.Audat} <span className={cx('ml-1 rounded px-1 text-2xs font-bold', ageTone(r.price.DaysOld, SO_STALE_DAYS) === 'stale' ? 'bg-warn/15 text-warn' : 'bg-sunken text-muted')}>{r.price.DaysOld} d{ageTone(r.price.DaysOld, SO_STALE_DAYS) === 'stale' ? ' · old' : ''}</span></span> : NA}</td>
+                        <td className={td}>{r.price?.Audat ? <span title={`Order ${r.price.Vbeln}`}>{r.price.Audat} <span className={cx('ml-1 rounded px-1 text-2xs font-semibold', ageTone(r.price.DaysOld, SO_STALE_DAYS) === 'stale' ? 'bg-warn/15 text-warn' : 'bg-sunken text-muted')}>{r.price.DaysOld} d{ageTone(r.price.DaysOld, SO_STALE_DAYS) === 'stale' ? ' · old' : ''}</span></span> : NA}</td>
                         <td className={tdN} title={r.sim ? pricedNote(costing.res, r.fg.Werks, r.fg.Matnr, form.rateType) : costing.res ? 'No component has a rate of this type' : 'Press "Cost at rate type"'}>{r.sim ? fmtNum(r.sim, 4, 'INR') : <span className="text-faint">{costing.res ? 'n/a' : '—'}</span>}</td>
                         <td className={tdN}>
                           <button type="button" onClick={() => setOpen(r)} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-xs font-semibold text-accent hover:bg-sunken" aria-label={`Reasons of the variance of ${r.fg.Matnr}`}>

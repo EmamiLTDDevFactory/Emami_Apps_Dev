@@ -19,7 +19,7 @@ import { prioLabel } from '@/lib/rates/priority';
 import { buildSnapshots, listSnapshots, loadSnapshot, type Snapshot } from '@/lib/snapshots/snapshot';
 import { budgetBaseline, explainChange, type ExplainResult } from '@/lib/ai/variance';
 import { explainWithModel, type ExplainFacts } from '@/lib/ai/explain';
-import { getApiKey, getModels } from '@/lib/ai/config';
+import { getApiKey, getModels, hasAiAccess } from '@/lib/ai/config';
 import { makeClient } from '@/lib/ai/gateway';
 import type { AiAnswer } from '@/lib/ai/validate';
 import type { Fact } from '@/lib/ai/facts';
@@ -73,7 +73,7 @@ export default function ExplainDrawer({ open, onClose, rows, query, system, user
       const b = await baseline();
       const r = explainChange(b.lines, cur.lines, b.params, cur.params);
       const key = getApiKey();
-      const res = await explainWithModel(key ? makeClient(key) : null, getModels().main, r, { sku: cur.sku, headtxt: cur.headtxt, plant: cur.plant, baselineLabel: b.label, currentLabel: 'the current run', system }, user);
+      const res = await explainWithModel(hasAiAccess() ? makeClient(key) : null, getModels().main, r, { sku: cur.sku, headtxt: cur.headtxt, plant: cur.plant, baselineLabel: b.label, currentLabel: 'the current run', system }, user);
       setState({ busy: false, error: res.error ?? '', result: r, answer: res.answer, facts: res.facts, template: res.template, note: b.note, baseLabel: b.label, at: new Date().toLocaleString('en-IN') });
     } catch (e) {
       setState((x) => ({ ...x, busy: false, error: (e as Error).message }));
@@ -132,7 +132,7 @@ export default function ExplainDrawer({ open, onClose, rows, query, system, user
         )}
         <div className="flex items-center gap-2">
           <Button variant="primary" disabled={state.busy || !cur} onClick={run}><Sparkles size={14} /> {state.busy ? 'Explaining…' : 'Explain'}</Button>
-          {!getApiKey() && <span className="text-xs text-muted">No API key: you get the plain template. Add one in AI settings for a written explanation.</span>}
+          {!hasAiAccess() && <span className="text-xs text-muted">No API key: you get the plain template. Add one in AI settings for a written explanation.</span>}
         </div>
         {state.error && <div role="alert" className="flex items-start gap-2 rounded-lg border border-warn/40 bg-warn/[0.07] px-3 py-2 text-xs"><AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />{state.error}</div>}
 
@@ -162,7 +162,7 @@ export default function ExplainDrawer({ open, onClose, rows, query, system, user
             <div className="flex flex-col gap-2 rounded-xl border border-line bg-sunken/30 p-3 leading-relaxed">
               {state.answer.paragraphs.map((p, i) => <p key={i}><FactText text={p.text} byId={byId} onHover={setHover} /></p>)}
               {(state.answer.checks ?? []).length > 0 && (
-                <div><div className="text-2xs font-bold uppercase tracking-wide text-muted">What to check</div>
+                <div><div className="text-2xs font-semibold tracking-wide text-muted">What to check</div>
                   <ul className="ml-4 list-disc">{state.answer.checks!.map((p, i) => <li key={i}><FactText text={p.text} byId={byId} onHover={setHover} /></li>)}</ul></div>
               )}
             </div>
@@ -197,7 +197,7 @@ export default function ExplainDrawer({ open, onClose, rows, query, system, user
 }
 
 function Box({ label, v, tone = '' }: { label: string; v: string; tone?: string }) {
-  return <div className="rounded-xl border border-line bg-panel px-3 py-2"><div className="text-2xs font-semibold uppercase tracking-wide text-muted">{label}</div><div className={cx('num text-lg font-bold', tone)}>{v}</div></div>;
+  return <div className="rounded-xl border border-line bg-panel px-3 py-2"><div className="text-2xs font-semibold tracking-wide text-muted">{label}</div><div className={cx('num text-lg font-semibold', tone)}>{v}</div></div>;
 }
 
 /** Text with [F#] ids turned into chips that show the fact on hover. */
@@ -212,7 +212,7 @@ export function FactText({ text, byId, onHover }: { text: string; byId: Map<stri
         return (
           <span key={i} tabIndex={0} title={f ? `${f.label}: ${f.display} ${f.unit} (${f.source})` : 'unknown fact'}
             onMouseEnter={() => onHover?.(m[1])} onMouseLeave={() => onHover?.(null)} onFocus={() => onHover?.(m[1])} onBlur={() => onHover?.(null)}
-            className="mx-0.5 inline-flex cursor-help items-center rounded bg-accent/10 px-1 align-baseline text-[10px] font-bold text-accent">{m[1]}</span>
+            className="mx-0.5 inline-flex cursor-help items-center rounded bg-accent/10 px-1 align-baseline text-[10px] font-semibold text-accent">{m[1]}</span>
         );
       })}
     </>

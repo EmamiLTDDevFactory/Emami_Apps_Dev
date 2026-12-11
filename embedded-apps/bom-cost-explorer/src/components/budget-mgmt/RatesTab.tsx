@@ -180,7 +180,7 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
             <Field label="Adjustment">{(id) => <select id={id} className={inputCls} value={gType} onChange={(e) => setGType(e.target.value as 'P' | 'A')}><option value="P">Percent (%)</option><option value="A">Amount</option></select>}</Field>
             <Field label={gType === 'P' ? 'Value (%, + or −)' : 'Value (+ or −)'} error={gErr}>{(id) => <input id={id} className={cx(inputCls, 'w-36', gErr && 'border-bad')} inputMode="decimal" value={gValue} onChange={(e) => setGValue(e.target.value)} placeholder="Press Enter" />}</Field>
             <fieldset><legend className="mb-1 text-xs font-semibold">Categories <span className="font-normal text-muted">(none = all)</span></legend>
-              <div className="flex gap-1.5">{(['A', 'B', 'C'] as const).map((c) => <button key={c} type="button" aria-pressed={gCats.includes(c)} onClick={() => setGCats((x) => (x.includes(c) ? x.filter((y) => y !== c) : [...x, c]))} className={cx('rounded-full px-3 py-1 text-xs font-bold ring-1', gCats.includes(c) ? 'bg-accent text-white ring-accent' : 'bg-panel text-ink ring-line')}>{c}</button>)}</div>
+              <div className="flex gap-1.5">{(['A', 'B', 'C'] as const).map((c) => <button key={c} type="button" aria-pressed={gCats.includes(c)} onClick={() => setGCats((x) => (x.includes(c) ? x.filter((y) => y !== c) : [...x, c]))} className={cx('rounded-full px-3 py-1 text-xs font-semibold ring-1', gCats.includes(c) ? 'bg-accent text-white ring-accent' : 'bg-panel text-ink ring-line')}>{c}</button>)}</div>
             </fieldset>
             <Button type="submit" variant="primary" disabled={applying}>Simulate</Button>
             <Button type="button" variant="danger" disabled={!gSim || applying} onClick={() => void applyAll()}>{applying ? <Spinner /> : <Save size={14} />} Apply to all</Button>
@@ -196,7 +196,7 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
             <Field label="Last price from">{(id) => <select id={id} className={inputCls} value={lpGlobal} onChange={(e) => setLpGlobal(e.target.value as LastPriceMode)}>{LAST_PRICE_MODES.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}</select>}</Field>
             <fieldset><legend className="mb-1 text-xs font-semibold">By category <span className="font-normal text-muted">(overrides the global order)</span></legend>
               <div className="flex gap-2">{(['A', 'B', 'C'] as const).map((c) => (
-                <label key={c} className="flex items-center gap-1 text-xs font-bold"><CatBadge cat={c} />
+                <label key={c} className="flex items-center gap-1 text-xs font-semibold"><CatBadge cat={c} />
                   <select aria-label={`Last price order of category ${c}`} className="h-9 rounded-xl border border-line bg-panel px-2 text-xs font-normal" value={lpCat[c] ?? ''} onChange={(e) => setLpCat(c, e.target.value)}>
                     <option value="">Global</option>{LAST_PRICE_MODES.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}</select></label>
               ))}</div>
@@ -208,7 +208,7 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
       )}
 
       <details className="rounded-2xl border border-line bg-panel px-4 py-2 shadow-card">
-        <summary className="cursor-pointer text-sm font-bold">Category B rate source priority <span className="font-normal text-muted">(first source with a valid rate is used)</span></summary>
+        <summary className="cursor-pointer text-sm font-semibold">Category B rate source priority <span className="font-normal text-muted">(first source with a valid rate is used)</span></summary>
         <div className="mt-2 max-w-sm"><SourcePriorityEditor value={prio} onChange={setPrio} compact /></div>
       </details>
 
@@ -243,7 +243,7 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
                     const { hb, bu, base, curLanded, rs, simBasic, simLanded } = calc(r, k);
                     return (
                       <Fragment key={k}>
-                        {(i === 0 || visible[i - 1].Matcat !== r.Matcat) && <tr className={bandClass(r.Matcat)}><td colSpan={COLS} className="px-3 py-1.5 text-xs font-extrabold">Category {r.Matcat || '—'} <span className="ml-1 font-semibold opacity-80">· {visible.filter((x) => x.Matcat === r.Matcat).length} rows</span></td></tr>}
+                        {(i === 0 || visible[i - 1].Matcat !== r.Matcat) && <tr className={bandClass(r.Matcat)}><td colSpan={COLS} className="px-3 py-1.5 text-xs font-semibold">Category {r.Matcat || '—'} <span className="ml-1 font-semibold opacity-80">· {visible.filter((x) => x.Matcat === r.Matcat).length} rows</span></td></tr>}
                         <tr className={cx('border-b border-line/60', isEd ? 'bm-row-edit' : 'bm-row')}>
                           {(() => {
                             const date = r.ValidFrom.length === 8 ? `${r.ValidFrom.slice(6)}.${r.ValidFrom.slice(4, 6)}.${r.ValidFrom.slice(0, 4)}` : r.ValidFrom;
@@ -264,17 +264,17 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
                             const ab = avgBasePrice(dd); const mode = modeFor(r, k); const lp = lastPrice(dd, mode);
                             return <>
                               <td className={cx(td, 'num text-right')} title={ab ? `Weighted average base price (material + country), valid from ${showDate(ab.ValidFrom)}` : 'No average base price'}>{ab ? fmtNum(ab.RatePc, 2) : '—'}</td>
-                              <td className={td}><div className="flex items-center gap-1.5"><span className="num font-bold" title={lp ? `${lp.row.Vendor ? `${lp.row.Vendor} ${lp.row.Vendname} — ` : ''}valid from ${showDate(lp.row.ValidFrom)}${lp.row.FrtTotal ? ` — freight ${fmtNum(lp.row.FrtTotal, 2)}, landed ${fmtNum(lp.row.LandedRate, 2)}` : ''}` : 'No price from the chosen source'}>{lp ? fmtNum(lp.row.RatePc, 2) : '—'}</span>{lp && <SourceChip src={lp.row.RateSrc} />}
+                              <td className={td}><div className="flex items-center gap-1.5"><span className="num font-semibold" title={lp ? `${lp.row.Vendor ? `${lp.row.Vendor} ${lp.row.Vendname} — ` : ''}valid from ${showDate(lp.row.ValidFrom)}${lp.row.FrtTotal ? ` — freight ${fmtNum(lp.row.FrtTotal, 2)}, landed ${fmtNum(lp.row.LandedRate, 2)}` : ''}` : 'No price from the chosen source'}>{lp ? fmtNum(lp.row.RatePc, 2) : '—'}</span>{lp && <SourceChip src={lp.row.RateSrc} />}
                                 <select aria-label="Last price priority of this row" className="rounded border border-line bg-panel px-1 py-0.5 text-2xs" value={lpRow[k] ?? ''} onChange={(e) => setLpRow((x) => { const { [k]: _, ...rest } = x; return e.target.value ? { ...rest, [k]: e.target.value as LastPriceMode } : rest; })}>
                                   <option value="">Global</option>{LAST_PRICE_MODES.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}</select></div></td>
                             </>;
                           })()}
-                          <td className="min-w-64 px-2 py-1.5 text-2xs"><div className="font-bold">{bu.rule}{hb && <span className="font-normal text-warn"> — from sources, not saved</span>}</div><div className="num text-muted">{bu.steps.map((x) => `${x.k} ${fmtNum(x.v, 2)}`).join(' → ')}</div></td>
+                          <td className="min-w-64 px-2 py-1.5 text-2xs"><div className="font-semibold">{bu.rule}{hb && <span className="font-normal text-warn"> — from sources, not saved</span>}</div><div className="num text-muted">{bu.steps.map((x) => `${x.k} ${fmtNum(x.v, 2)}`).join(' → ')}</div></td>
                           <td className={cx(td, 'num')} title={r.OverrideRate > 0 ? r.OverrideRsn : undefined}>{r.OverrideRate > 0 ? `Override ${fmtNum(r.OverrideRate, 2)}` : r.AdjType === 'P' ? `${r.AdjValue < 0 ? '−' : '+'}${fmtNum(Math.abs(r.AdjValue), 2)}%` : r.AdjType === 'A' ? `${r.AdjValue < 0 ? '−' : '+'}${fmtNum(Math.abs(r.AdjValue), 2)}` : '—'}</td>
-                          <td className={cx(td, 'num text-right')}>{(() => { const lines = hb?.pick ? hb.pick.FrtLines : r.FrtLines; const t = lines.length ? `Freight line items: ${freightText(lines)}` : undefined; return hb?.pick ? <span title={t ?? 'No freight on this source'}>{fmtNum(hb.pick.FrtTotal, 2)}*</span> : <span title={t}>{fmtNum(r.FrtTotal, 2)}</span>; })()}</td><td className={cx(td, 'num text-right font-extrabold')}>{hb?.pick ? `${fmtNum(curLanded, 2)}*` : `${fmtNum(r.LandedRate, 2)} ${r.LandedCurr}`}</td>
+                          <td className={cx(td, 'num text-right')}>{(() => { const lines = hb?.pick ? hb.pick.FrtLines : r.FrtLines; const t = lines.length ? `Freight line items: ${freightText(lines)}` : undefined; return hb?.pick ? <span title={t ?? 'No freight on this source'}>{fmtNum(hb.pick.FrtTotal, 2)}*</span> : <span title={t}>{fmtNum(r.FrtTotal, 2)}</span>; })()}</td><td className={cx(td, 'num text-right font-semibold')}>{hb?.pick ? `${fmtNum(curLanded, 2)}*` : `${fmtNum(r.LandedRate, 2)} ${r.LandedCurr}`}</td>
                           {simOn && <>
-                            <td className={cx(td, 'num text-right font-bold text-accent')}>{simBasic == null ? '—' : <span title={rs ? 'Simulated in the edit panel' : 'Global simulation'} className={simBasic <= 0 ? 'text-bad' : undefined}>{fmtNum(simBasic, 2)}{rs && ' ✎'}</span>}</td>
-                            <td className={cx(td, 'num text-right font-extrabold text-accent')}>{simLanded == null ? '—' : fmtNum(simLanded, 2)}</td>
+                            <td className={cx(td, 'num text-right font-semibold text-accent')}>{simBasic == null ? '—' : <span title={rs ? 'Simulated in the edit panel' : 'Global simulation'} className={simBasic <= 0 ? 'text-bad' : undefined}>{fmtNum(simBasic, 2)}{rs && ' ✎'}</span>}</td>
+                            <td className={cx(td, 'num text-right font-semibold text-accent')}>{simLanded == null ? '—' : fmtNum(simLanded, 2)}</td>
                             <td className={cx(td, 'num text-right')}>{simLanded == null || !(curLanded > 0) ? '—' : `${simLanded >= curLanded ? '+' : '−'}${fmtNum(Math.abs(simLanded - curLanded), 2)} (${fmtNum(((simLanded - curLanded) / curLanded) * 100, 2)}%)`}</td>
                           </>}
                           <td className={td}><StatusBadge status={r.ApprStatus} /></td>

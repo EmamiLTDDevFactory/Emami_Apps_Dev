@@ -39,6 +39,8 @@ async function settings() {
     return cache;
 }
 const clearConfigCache = () => { cache = null; };
+// 7.20: a settings change in any backend copy (trigger + NOTIFY, lib/cache.js) clears this copy's 30 s cache at once.
+require('./cache').onChange('settings', clearConfigCache);
 
 async function option(key) {
     const s = await settings();

@@ -68,7 +68,9 @@ export default function ProgressRing({
 }
 
 const styles = StyleSheet.create({
-  center: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center" },
+  // Same values as StyleSheet.absoluteFillObject, spelled out: React Native 0.86's types no longer
+  // declare absoluteFillObject (react-native-web still ships it at runtime).
+  center: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" },
   label: { color: colors.ink, fontWeight: font.black },
   sub: { color: colors.textMuted, fontSize: font.micro, fontWeight: font.medium, marginTop: 1 },
 });

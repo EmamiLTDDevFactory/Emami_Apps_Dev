@@ -1,6 +1,6 @@
 'use strict';
 const { pool } = require('../db/pool');
-const { MAILBOX, MAIL_ENABLED } = require('../constants');
+const { MAILBOX, MAIL_ENABLED, MAIL_INGEST } = require('../constants');
 const { graph, noiseReason, senderUnverified, ticketNumberFromSubject } = require('./mail');
 const { addRequesterReply, createTicket } = require('./tickets');
 
@@ -91,6 +91,8 @@ async function processMessage(m) {
 
 async function ingestMail() {
     if (!MAIL_ENABLED) return { skipped: 'mail disabled' };
+    // Send-only (SAMADHAN_MAIL_INGEST=false, e.g. a no-reply sender): the mailbox is never read.
+    if (!MAIL_INGEST) return { skipped: 'send-only (mailbox not read)' };
     const state = await pool.query('SELECT "deltaLink" FROM samadhan.mail_state WHERE mailbox = $1', [MAILBOX]);
     let url = state.rows[0]?.deltaLink ?? `/users/${encodeURIComponent(MAILBOX)}/mailFolders/inbox/messages/delta?$select=id`;
     const ids = [];

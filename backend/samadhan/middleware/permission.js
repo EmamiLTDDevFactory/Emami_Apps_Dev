@@ -20,7 +20,7 @@ const RULES = [
     ['GET', '/contacts/search', 'ticket.view'], ['PATCH', '/me/availability', ANY], ['GET', '/meta', ANY], ['GET', '/distributors/lookup', 'ticket.view'],
     // tickets.js
     ['GET', '/tickets', 'ticket.view'], ['GET', '/tickets/counts', 'ticket.view'], ['GET', '/tickets/export', 'ticket.export'],
-    ['GET', '/tickets/export/columns', 'ticket.view'], ['POST', '/tickets', (req) => ['ticket.create', ...(req.body?.parentId ? ['ticket.child'] : [])]], ['GET', '/tickets/:id', 'ticket.view'],
+    ['GET', '/tickets/export/columns', 'ticket.view'], ['GET', '/tickets/suggest', 'ticket.create'], ['POST', '/tickets', (req) => ['ticket.create', ...(req.body?.parentId ? ['ticket.child'] : [])]], ['GET', '/tickets/:id', 'ticket.view'],
     ['PATCH', '/tickets/:id', (req) => {
         const b = req.body ?? {};
         return ['ticket.edit', ...(b.agentId !== undefined || b.groupId !== undefined ? ['ticket.assign'] : []),
@@ -35,7 +35,7 @@ const RULES = [
             ...(req.body?.patch?.agentId !== undefined || req.body?.patch?.groupId !== undefined ? ['ticket.assign'] : []),
             ...(req.body?.patch?.priority !== undefined ? ['ticket.overridePriority'] : [])];
     }],
-    ['POST', '/tickets/:id/merge', 'ticket.merge'], ['POST', '/tickets/:id/links', 'ticket.link'], ['POST', '/tickets/:id/watch', 'ticket.view'],
+    ['POST', '/tickets/:id/merge', 'ticket.merge'], ['POST', '/tickets/:id/links', 'ticket.link'], ['POST', '/tickets/:id/children', 'ticket.child'], ['POST', '/tickets/:id/watch', 'ticket.view'],
     ['POST', '/tickets/:id/scenarios/:sid', 'scenario.run'], ['POST', '/tickets/:id/presence', 'ticket.view'],
     ['POST', '/tickets/:id/messages', (req) => ({ REPLY: 'ticket.reply', NOTE: 'ticket.note', FORWARD: 'ticket.forward' })[String(req.body?.kind || '')] || 'ticket.reply'],
     ['POST', '/tickets/:id/time-logs', 'ticket.edit'], ['POST', '/tickets/:id/calls', 'ticket.edit'],
@@ -56,11 +56,13 @@ const RULES = [
     ['GET', '/tickets/:id/approvals', 'ticket.view'], ['POST', '/tickets/:id/approvals', 'ticket.edit'],
     ['POST', '/tickets/:id/approvals/:aid/decide', 'ticket.view'], ['DELETE', '/tickets/:id/approvals', 'ticket.edit'],
     ['GET', '/approvals/mine', 'screen.approvals'], ['GET', '/change-calendar', 'screen.changeCalendar'], ['GET', '/catalog', 'ticket.view'],
-    ['GET', '/registers', 'screen.reports'], ['GET', '/registers/:kind', 'screen.reports'],
+    ['GET', '/registers', 'screen.registers'], ['GET', '/registers/:kind', 'screen.registers'],
     ['GET', '/admin/approval-chains', 'admin.approvalChains'], ['POST', '/admin/approval-chains', 'admin.approvalChains'], ['DELETE', '/admin/approval-chains/:cid', 'admin.approvalChains'],
     ['GET', '/admin/catalog', 'admin.catalog'], ['POST', '/admin/catalog', 'admin.catalog'], ['DELETE', '/admin/catalog/:iid', 'admin.catalog'],
+    ['POST', '/admin/catalog/:iid/image', 'admin.catalog'], ['DELETE', '/admin/catalog/:iid/image', 'admin.catalog'],
     // problem.js (v7 Phase 7)
     ['POST', '/tickets/:id/major', 'ticket.declareMajor'], ['DELETE', '/tickets/:id/major', 'ticket.declareMajor'], ['POST', '/tickets/:id/major/update', 'ticket.note'],
+    ['GET', '/tickets/:id/major/notice', 'ticket.view'], ['PUT', '/tickets/:id/major/notice', 'ticket.declareMajor'],
     ['GET', '/tickets/:id/pir', 'ticket.view'], ['PUT', '/tickets/:id/pir', 'ticket.pir.edit'],
     ['GET', '/tickets/:id/problem', 'ticket.view'], ['POST', '/tickets/:id/problem', 'problem.manage'], ['PUT', '/tickets/:id/known-error', 'problem.manage'],
     ['GET', '/problem-candidates', 'problem.manage'], ['POST', '/problem-candidates/:cid/create', 'problem.manage'], ['POST', '/problem-candidates/:cid/dismiss', 'problem.manage'],
@@ -68,8 +70,28 @@ const RULES = [
     ['GET', '/admin/integrations', 'admin.integrations'], ['PUT', '/admin/integrations/:key', 'admin.integrations'], ['POST', '/admin/integrations/:key/rotate', 'admin.integrations'],
     ['POST', '/admin/integrations/monitoring/sources', 'admin.integrations'], ['POST', '/admin/integrations/monitoring/sources/:sid/rotate', 'admin.integrations'],
     ['POST', '/admin/integrations/solman/import', 'admin.integrations'], ['GET', '/analytics/desks', 'screen.analytics'],
+    // itsm.js (ITSM support model, migration 7.11)
+    ['GET', '/admin/support-model', 'admin.supportModel'], ['PUT', '/admin/support-model', 'admin.supportModel'], ['POST', '/admin/support-partners', 'admin.supportModel'],
+    ['POST', '/admin/escalation-contacts', 'admin.supportModel'], ['DELETE', '/admin/escalation-contacts/:cid', 'admin.supportModel'],
+    ['GET', '/tickets/:id/escalations', 'ticket.view'], ['POST', '/tickets/:id/escalate', 'ticket.edit'], ['PUT', '/tickets/:id/support-vendor', 'ticket.edit'],
+    ['GET', '/analytics/vendors', 'screen.analytics'],
+    ['GET', '/admin/migration/:kind/template', 'admin.migration'], ['POST', '/admin/migration/:kind/import', 'admin.migration'],
+    ['GET', '/admin/migration/batches', 'admin.migration'], ['POST', '/admin/migration/batches/:batch/undo', 'admin.migration'],
+    // cmdb.js (configuration management, migration 7.12) and the ITSM overview
+    ['GET', '/cmdb', 'ticket.view'], ['GET', '/cmdb/search', 'ticket.view'], ['GET', '/cmdb/:cid', 'ticket.view'],
+    ['POST', '/cmdb', 'cmdb.manage'], ['POST', '/cmdb/import', 'cmdb.manage'], ['POST', '/cmdb/:cid/verify', 'cmdb.manage'],
+    ['POST', '/cmdb/:cid/relations', 'cmdb.manage'], ['DELETE', '/cmdb/:cid/relations/:rid', 'cmdb.manage'],
+    // asset management (migration 7.17, 2026-12-06)
+    ['POST', '/cmdb/receive', 'cmdb.manage'], ['POST', '/cmdb/:cid/assign', 'cmdb.manage'], ['POST', '/cmdb/:cid/return', 'cmdb.manage'],
+    ['GET', '/assets/people', 'ticket.view'], ['GET', '/assets/person', 'ticket.view'], ['GET', '/assets/summary', 'ticket.view'],
+    // portalAdmin.js (2026-12-06): public portal - open / closed, who may use it (approved list).
+    ['GET', '/portal-admin', 'screen.portal'], ['PUT', '/portal-admin/settings', 'portal.manage'], ['POST', '/portal-admin/access', 'portal.manage'],
+    ['PATCH', '/portal-admin/access/:aid', 'portal.manage'], ['DELETE', '/portal-admin/access/:aid', 'portal.manage'], ['POST', '/portal-admin/import', 'portal.manage'],
+    ['GET', '/assets/handovers', 'ticket.view'], ['GET', '/assets/settings', 'ticket.view'], ['PUT', '/assets/settings', 'cmdb.manage'],
+    ['GET', '/tickets/:id/cis', 'ticket.view'], ['POST', '/tickets/:id/cis', 'ticket.edit'], ['DELETE', '/tickets/:id/cis/:cid', 'ticket.edit'],
+    ['GET', '/itsm/overview', 'screen.itsm'],
     // program.js (v7 Phase 8)
-    ['GET', '/tickets/:id/program', 'ticket.view'], ['PUT', '/tickets/:id/program', 'ticket.edit'], ['GET', '/program/overview', 'screen.dashboard'],
+    ['GET', '/tickets/:id/program', 'ticket.view'], ['PUT', '/tickets/:id/program', 'ticket.edit'], ['GET', '/program/overview', 'screen.programme'],
     ['GET', '/duplicates', 'ticket.create'], ['GET', '/service-health', 'screen.dashboard'],
     ['GET', '/admin/change-windows', 'admin.approvalChains'], ['POST', '/admin/change-windows', 'admin.approvalChains'], ['DELETE', '/admin/change-windows/:wid', 'admin.approvalChains'],
     // work.js
@@ -90,7 +112,7 @@ const RULES = [
     ['GET', '/insights/dashboard', 'insights.dashboard'], ['GET', '/tickets/:id/insights', 'insights.ticket'],
     // admin.js (Admin base role only - admin.* keys exist nowhere else; admin.js keeps its own Admin check too)
     ['GET', '/admin/agents', 'admin.people'], ['POST', '/admin/agents', 'admin.people'], ['GET', '/admin/groups', 'admin.groups'],
-    ['POST', '/admin/groups', 'admin.groups'], ['GET', '/admin/settings', 'admin.general'], ['PUT', '/admin/settings', 'admin.general'],
+    ['POST', '/admin/groups', 'admin.groups'], ['GET', '/admin/settings', 'admin.general'], ['GET', '/admin/ai-usage', 'admin.general'], ['PUT', '/admin/settings', 'admin.general'],
     ['GET', '/admin/scenarios', 'admin.scenarios'], ['POST', '/admin/scenarios', 'admin.scenarios'], ['DELETE', '/admin/scenarios/:id', 'admin.scenarios'],
     ['GET', '/admin/templates', 'admin.templates'], ['PUT', '/admin/templates/:key', 'admin.templates'],
     ['POST', '/admin/canned', ['admin.canned', 'canned.shared.manage']], ['DELETE', '/admin/canned/:id', ['admin.canned', 'canned.shared.manage']],
@@ -186,7 +208,8 @@ async function permissionGate(req, res, next) {
         // A ticket number in the path must be plain digits (or a named route such as "bulk"): "1e5", "100000.0" or
         // "0x186a0" would otherwise pass the scope check below and still become ticket 100000 in the handler.
         const seg = /^\/tickets\/([^/]+)/.exec(req.path)?.[1];
-        if (seg !== undefined && !/^(?:[1-9]\d{0,9}|[a-z][a-z-]*)$/.test(seg)) return res.status(404).json({ success: false, error: 'Ticket not found.' });
+        // ... and within the integer range: a larger number can't be a ticket (404, never a database error).
+        if (seg !== undefined && (!/^(?:[1-9]\d{0,9}|[a-z][a-z-]*)$/.test(seg) || Number(seg) > 2147483647)) return res.status(404).json({ success: false, error: 'Ticket not found.' });
         const rule = ruleFor(req.method, req.path);
         if (!rule) return res.status(403).json({ success: false, error: 'This action is not available.' });
         let needed = typeof rule.key === 'function' ? rule.key(req) : rule.key;
@@ -216,7 +239,7 @@ async function withinScope(req) {
     const ids = [];
     const m = /^\/tickets\/(\d+)(?:\/|$)/.exec(req.path);
     if (m) ids.push(Number(m[1]));
-    if (/^\/tickets\/(bulk|\d+\/(merge|links))$/.test(req.path) && Array.isArray(req.body?.ids)) ids.push(...req.body.ids.map(Number).filter(Number.isInteger));
+    if (/^\/tickets\/(bulk|\d+\/(merge|links))$/.test(req.path) && Array.isArray(req.body?.ids)) ids.push(...req.body.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 2147483647)); // others can't exist
     for (const id of [...new Set(ids)]) {
         if (!(await ticketVisible(pool, req, id))) return false;
     }

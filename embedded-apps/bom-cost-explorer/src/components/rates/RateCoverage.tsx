@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Info } from 'lucide-react';
 import type { CostLine } from '@/lib/sap/fields';
+import { isLeafRow } from '@/lib/cost/tree';
 import type { RatesState } from '@/lib/rates/useRateOptions';
 import { MBEW_ONLY_HINT, rateCoverage } from '@/lib/rates/coverage';
 import { ratesIntegrity } from '@/lib/rates/integrity';
@@ -24,7 +25,7 @@ export default function RateCoverage({ lines, rates, prio, lookback, onAddDonor,
   useEffect(() => { request(); }, [request]);
   const ready = rates.status === 'ready';
   const cov = useMemo(() => rateCoverage(lines, prio, ready), [lines, prio, ready]);
-  const integrity = useMemo(() => (ready ? ratesIntegrity(lines.filter((l) => !l.HasChild?.trim())) : null), [lines, ready]);
+  const integrity = useMemo(() => (ready ? ratesIntegrity(lines.filter(isLeafRow)) : null), [lines, ready]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const maxShare = Math.max(0.0001, ...cov.sources.map((s) => s.share));
 
@@ -45,10 +46,10 @@ export default function RateCoverage({ lines, rates, prio, lookback, onAddDonor,
             <div key={s.source} className="rounded-xl border border-line px-3 py-2" style={{ borderLeft: `4px solid ${sourceColorVar(s.source)}` }}>
               <SourceBadge source={s.source} />
               <div className="mt-1.5 text-xs text-muted">Components with a rate</div>
-              <div className="num text-lg font-extrabold">{ready ? s.components.toLocaleString('en-IN') : '…'}</div>
+              <div className="num text-lg font-semibold">{ready ? s.components.toLocaleString('en-IN') : '…'}</div>
               <div className="mt-1 text-xs text-muted">Leaf rows using it</div>
               <div className="flex items-center gap-2">
-                <span className="num text-sm font-bold">{(s.share * 100).toFixed(1)}%</span>
+                <span className="num text-sm font-semibold">{(s.share * 100).toFixed(1)}%</span>
                 <span className="text-2xs text-faint">({s.usedLeaf})</span>
                 <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full" style={{ width: `${(s.share / maxShare) * 100}%`, background: sourceColorVar(s.source) }} /></span>
               </div>
@@ -102,7 +103,7 @@ export default function RateCoverage({ lines, rates, prio, lookback, onAddDonor,
         ) : (
           <div className="scroll-thin max-h-80 overflow-auto">
             <table className="w-full text-xs">
-              <thead className="sticky top-0 bg-panel text-[11px] font-bold uppercase tracking-wide text-faint">
+              <thead className="sticky top-0 bg-panel text-[11px] font-semibold tracking-wide text-faint">
                 <tr><th className="px-2 py-1 text-left">Component</th><th className="px-2 py-1 text-left">Header · plant</th><th className="px-2 py-1 text-left">Used</th><th className="px-2 py-1 text-right">Sources found</th><th className="px-2 py-1 text-left">Not in priority (rate / pc INR)</th></tr>
               </thead>
               <tbody>

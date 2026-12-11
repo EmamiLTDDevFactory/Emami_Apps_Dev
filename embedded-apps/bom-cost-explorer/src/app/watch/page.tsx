@@ -12,9 +12,9 @@ export default function Page() {
   return (
     <div className="grid min-h-screen place-items-center bg-bg p-4">
       <div className="max-w-md rounded-2xl border border-line bg-panel p-7 text-center shadow-card">
-        <h1 className="text-lg font-extrabold">Cost watch is not enabled</h1>
+        <h1 className="text-lg font-semibold">Cost watch is not enabled</h1>
         <p className="mt-1 text-sm text-muted">This build was made without AI_ENABLED and WATCH_ENABLED.</p>
-        <a href={`${BASE_PATH}/`} className="mt-5 inline-flex rounded-xl bg-gradient-to-br from-accent to-accent-deep px-5 py-2 text-sm font-bold text-white">Back to BOM costing</a>
+        <a href={`${BASE_PATH}/`} className="mt-5 inline-flex rounded-xl bg-accent px-5 py-2 text-sm font-semibold text-white">Back to BOM costing</a>
       </div>
     </div>
   );

@@ -10,6 +10,10 @@ export interface WacRow {
   VarpSel: string; VarpCmap: string; VarpCon: string; VarpAvg: string;
   FlagSel: WacFlag; FlagCmap: WacFlag; FlagCon: WacFlag; FlagAvg: WacFlag;
   Status: string; Msg: string;
+  /** conversion split per piece and activity quantity per piece (EDSK9B0EU6); absent / '' until SAP is updated. UtilState X = quantities worked out, L = too many orders */
+  ActMach?: string; ActLab?: string; ActPow?: string; ActStm?: string; ActCvel?: string; ActOth?: string;
+  QpcMach?: string; QpcLab?: string; QpcPow?: string; QpcStm?: string; QpcCvel?: string;
+  UMach?: string; ULab?: string; UPow?: string; UStm?: string; UCvel?: string; UtilState?: string;
 }
 
 export interface WacCompareRow {

@@ -20,7 +20,7 @@ export default function Approvals() {
     <div className="space-y-4" data-testid="my-approvals">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-xl font-extrabold tracking-tight">My approvals</h2>
+          <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">My approvals</h2>
           <p className="text-sm text-muted">Access requests, changes and transports waiting for your decision. You never see requests you raised or are implementing.</p>
         </div>
         <Button onClick={load} aria-label="Refresh"><RefreshCw size={14} /></Button>

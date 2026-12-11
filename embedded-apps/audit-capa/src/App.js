@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router-dom";
 // import Navbar from "./components/layout/Navbar";
 import AppRoutes from "./routes/AppRoutes";
 import { MessageProvider } from "./context/MessageContext";
+import AssistantChat from "./components/common/AssistantChat";
 // import { Box } from "@mui/material";
 // import Login from "./pages/Login";
 
@@ -105,6 +106,7 @@ function App() {
           > */}
       <MessageProvider>
         <AppRoutes />
+        <AssistantChat />
       </MessageProvider>
       {/* </Box> */}
       {/* </Box> */}

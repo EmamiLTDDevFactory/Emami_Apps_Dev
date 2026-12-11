@@ -97,7 +97,7 @@ async function findOrCreateContact(r) {
 
 const CREATE_FIELDS = ['type', 'category', 'function', 'region', 'salesOrg', 'state', 'depot', 'distributorCode', 'distributorName', 'asmName',
     'depotCoordinator', 'callSubject', 'callerName', 'callerContactNumber', 'mrUid', 'mobileNo', 'alternateMobileNo', 'l2Agent', 'helpdeskAnalysis',
-    'rcaSolution', 'groupId', 'agentId', 'priority', 'tags', 'impact', 'urgency', 'recordClass'];
+    'rcaSolution', 'groupId', 'agentId', 'priority', 'tags', 'impact', 'urgency', 'recordClass', 'item'];
 const LONG_TEXT_FIELDS = ['helpdeskAnalysis', 'rcaSolution'];
 const V7_CREATE_FIELDS = ['impact', 'urgency', 'recordClass'];
 
@@ -146,8 +146,14 @@ async function refTag(t) {
 async function createTicket(input) {
     const contact = await findOrCreateContact(input.requester);
     const f = Object.fromEntries(Object.entries(input.fields ?? {}).filter(([k, v]) => CREATE_FIELDS.includes(k) && v !== undefined && v !== '' && v !== null));
-    const cls = await classificationFor(input);
+    let cls = await classificationFor(input);
     if (!cls) for (const k of V7_CREATE_FIELDS) delete f[k]; // columns not there before migration 7.2
+    // 7.16 intake: no category given -> the intake classifier's, when sure enough (lib/intake.js); before severity,
+    // priority, routing, SLA and the acknowledgement, so all of them follow it.
+    const intake = await require('./intake').forNewTicket(input, cls, f);
+    if (intake?.cls) cls = intake.cls;
+    if (intake) Object.assign(f, intake.fields);
+    if (!require('./intake').enabled()) delete f.item;
     let severity = await severityFor(f.category ?? null, f.function ?? null, cls?.workspaceId ?? null);
     let matrixPriority = null;
     if (cls && f.priority === undefined) {
@@ -178,6 +184,7 @@ async function createTicket(input) {
         ...f,
         ...v7,
         priority: f.priority ?? matrixPriority ?? await severityPriority(severity),
+        ...(intake?.meta ?? {}),
         lastActivityBy: String(input.actorName ?? input.requester.name ?? '').slice(0, 200) || null,
         lastActivityDetail: input.source ?? 'Email',
     };
@@ -199,6 +206,11 @@ async function createTicket(input) {
 
     // Round-robin after routing, then SLA (routing may set the group). v7: no rule matched -> the desk's default group.
     let routed = (await pool.query('SELECT * FROM samadhan.tickets WHERE id = $1', [id])).rows[0];
+    // 7.16 intake: no rule routed it -> the resolver group the similar past tickets went to (when sure enough).
+    if (!routed.groupId && intake?.groupId && (await pool.query(`SELECT 1 FROM samadhan.groups WHERE id = $1 AND ("workspaceId" IS NULL OR "workspaceId" = $2)`, [intake.groupId, routed.workspaceId])).rows.length) {
+        await pool.query('UPDATE samadhan.tickets SET "groupId" = $2 WHERE id = $1', [id, intake.groupId]);
+        routed = { ...routed, groupId: intake.groupId };
+    }
     if (!routed.groupId && routed.workspaceId) {
         const desk = (await catalog()).wsById.get(routed.workspaceId);
         if (desk?.defaultGroupId) {
@@ -213,10 +225,18 @@ async function createTicket(input) {
     if (input.it && typeof input.it === 'object') await require('./it').saveIt(id, input.it);
     // v7 Phase 8: programme details given with the ticket (defect severity sets the priority).
     if (input.program && typeof input.program === 'object') await require('./program').saveProgram(id, input.program, input.actorAgentId ? { id: input.actorAgentId } : null);
-    // v7 Phase 7: Urgent + Production outside Secondary Sales becomes a major incident.
-    await require('./problem').autoMajor(id);
+    // ITSM support model (7.11): the support vendor (given, or the current vendor of the ticket's desk) and a legacy number.
+    await require('./itsm').afterCreate(id, input);
+    // v7 Phase 7: Urgent + Production outside Secondary Sales becomes a major incident (not for tickets moved from
+    // another tool - `quiet` - which were already handled there).
+    if (!input.quiet) await require('./problem').autoMajor(id);
+    // 2026-12-06: the local classifier was not sure -> Claude's low-cost second opinion, after the ticket is saved
+    // (never delays the requester; lib/aiIntake.js decides whether a paid call is needed at all).
+    if (!input.quiet && !f.category && intake && intake.meta?.categoryConfidence !== undefined) {
+        setImmediate(() => { require('./aiIntake').secondOpinion(id).catch(() => {}); });
+    }
     // v7 Phase 9: a new Urgent ticket outside Secondary Sales -> Teams card (when the Teams integration is on).
-    if (data.priority === 4 && cls && (await catalog()).wsById.get(cls.workspaceId)?.key !== 'SEC_SALES') {
+    if (!input.quiet && data.priority === 4 && cls && (await catalog()).wsById.get(cls.workspaceId)?.key !== 'SEC_SALES') {
         const { loadTicket } = require('./notify');
         loadTicket(id).then((tt) => require('./integrations').teamsNotify('urgent', tt, tt.subject)).catch(() => {});
     }
@@ -232,6 +252,8 @@ async function createTicket(input) {
     await touchActivity(id, 'created', data.lastActivityBy, data.lastActivityDetail, createdAt);
 
     const t = await loadTicket(id);
+    // A ticket moved from another tool (migration import) is created silently: no acknowledgement, no assignment mails.
+    if (input.quiet) return t;
     // Acknowledgement: always for email; for other channels when asked (portal, an agent logging it on someone's behalf).
     if (t.source === 'Email' || input.notifyRequester) await emailRequester(t, 'requester.ticket_received');
     if (t.groupId) await notifyAgents(t, 'agent.assigned_group', 'group');
@@ -247,11 +269,16 @@ async function createTicket(input) {
 
 async function updateTicket(id, patch, actorAgentId, opts = {}) {
     const before = await loadTicket(id);
-    const changed = Object.keys(patch).filter((k) => PATCHABLE.includes(k) && JSON.stringify(patch[k] ?? null) !== JSON.stringify(before[k] ?? null));
+    const intakeOn = require('./intake').enabled();
+    const changed = Object.keys(patch).filter((k) => PATCHABLE.includes(k) && (k !== 'item' || intakeOn) && JSON.stringify(patch[k] ?? null) !== JSON.stringify(before[k] ?? null));
     if (!changed.length) return before;
+    // 7.16: a person setting the category / sub-category / item makes it the confirmed classification (the intake
+    // classifier learns from it on its next rebuild).
+    const classified = intakeOn && ['category', 'function', 'item'].some((k) => changed.includes(k));
 
     const data = {};
     for (const k of changed) data[k] = patch[k];
+    if (classified && actorAgentId) { data.categorySource = 'manual'; data.categoryConfidence = null; }
     const now = new Date();
 
     // v7 Phase 3: the workspace follows the application; a manual change is the final classification (and teaches the
@@ -358,6 +385,8 @@ async function updateTicket(id, patch, actorAgentId, opts = {}) {
     // v7 Phase 7: priority raised to Urgent in Production -> major incident; a resolved problem tells its incidents' agents.
     if (changed.includes('priority')) await require('./problem').autoMajor(id);
     if (changed.includes('statusId') && t.isResolved && !before.isResolved) await require('./problem').afterProblemResolved(t).catch((e) => console.error('[samadhan] problem resolved:', e.message));
+    // 2026-12-06: resolving a parent resolves its open children with the parent's resolution (lib/family.js).
+    if (changed.includes('statusId') && t.isResolved && !before.isResolved && !t.parentId) await require('./family').afterParentResolved(t, actorAgentId).catch((e) => console.error('[samadhan] resolve children:', e.message));
     if (!opts.skipAutomations) await runRules('ON_UPDATE', id, changed);
     return t;
 }

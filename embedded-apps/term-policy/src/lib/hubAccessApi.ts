@@ -26,8 +26,8 @@ interface AccessMeResponse {
   apps?: Array<{ appId: string; role: string }>;
 }
 
-/** This email's role for the Term Policy app specifically, per the hub's Manage Access grant.
- * Fails closed to 'User' (least privilege) on any error, missing data, or unrecognized role, same
+/** This email's role for the Term Policy app specifically, per the hub's Manage Access grant. Fails
+ * closed to 'User' (least privilege) on any error, missing data, or unrecognized role, same
  * convention as the hub's own authorizedUsers.js isAuthorized() and every sibling app's own
  * fetch*Role() helper. */
 export async function fetchTermPolicyRole(email: string): Promise<TermPolicyRole> {

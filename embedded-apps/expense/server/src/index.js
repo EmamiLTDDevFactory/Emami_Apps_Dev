@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import Anthropic from '@anthropic-ai/sdk';
+import claimsRouter from './routes/claims.js';
 import sharp from 'sharp';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, readFileSync, unlinkSync } from 'node:fs';
@@ -227,9 +228,13 @@ app.post('/api/expense/extract-document', async (req, res) => {
   // since Claude reads them natively at full resolution and GLM converts them to an image first.
   const processedData = isImage ? await upscaleIfSmall(data) : data;
 
-  if (EXTRACTION_PROVIDER === 'groq' && GROQ_API_KEY && isImage) {
+  if (EXTRACTION_PROVIDER === 'groq' && GROQ_API_KEY && (isImage || isPdf)) {
     try {
-      return res.json(await extractWithGroq(mimeType, processedData));
+      // Groq's vision endpoint doesn't take PDFs either - convert the same way GLM does (first page
+      // only, via pdftoppm) before sending it on, instead of letting PDFs skip straight to Claude.
+      const groqMime = isPdf ? 'image/png' : mimeType;
+      const groqData = isPdf ? await upscaleIfSmall(pdfToImageBase64(data)) : processedData;
+      return res.json(await extractWithGroq(groqMime, groqData));
     } catch (err) {
       console.error('[extract-document] Groq failed, falling back to Claude:', err.message);
     }
@@ -251,8 +256,18 @@ app.post('/api/expense/extract-document', async (req, res) => {
   }
 });
 
+app.use('/api/expense', claimsRouter);
+
 app.get('/api/expense/health', (req, res) => {
   res.json({ ok: true, extractionConfigured: !!anthropic });
+});
+
+// Catches next(err) calls from the routes above (e.g. a network failure reaching SAP) - without
+// this, Express's default handler returns an HTML error page, which the frontend's JSON-only error
+// handling can't parse.
+app.use((err, req, res, next) => {
+  console.error('[expense-server] unhandled error:', err?.message || err);
+  res.status(500).json({ error: 'Unexpected server error.' });
 });
 
 app.listen(PORT, () => {

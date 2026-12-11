@@ -62,7 +62,12 @@ async function runMigrations() {
             ALTER TABLE emami_apps.authorized_user_apps
                 ADD COLUMN IF NOT EXISTS depot text
         `);
-        console.log('[postgres] Manage Access schema up to date (is_active, role, depot).');
+        // Optional screen-level scope of a grant (see appTiles.js): NULL = all the role's screens, else the allowed tile ids.
+        await pool.query(`
+            ALTER TABLE emami_apps.authorized_user_apps
+                ADD COLUMN IF NOT EXISTS tiles text[]
+        `);
+        console.log('[postgres] Manage Access schema up to date (is_active, role, depot, tiles).');
     } catch (err) {
         console.error('[postgres] Migration failed:', err.message);
     }
@@ -232,7 +237,8 @@ async function runMigrations() {
         await pool.query(`
             ALTER TABLE emami_apps.authorized_users
                 ADD COLUMN IF NOT EXISTS first_name text,
-                ADD COLUMN IF NOT EXISTS last_name text
+                ADD COLUMN IF NOT EXISTS last_name text,
+                ADD COLUMN IF NOT EXISTS department text
         `);
         console.log('[postgres] Admin-set name schema up to date (authorized_users.first_name/last_name).');
     } catch (err) {
@@ -264,6 +270,13 @@ async function runMigrations() {
         await pool.query(`
             CREATE INDEX IF NOT EXISTS access_change_history_occurred_at_idx
                 ON emami_apps.access_change_history (occurred_at DESC)
+        `);
+        // Incident (Access Request) a grant came from — see accessRequests.js.
+        await pool.query(`
+            ALTER TABLE emami_apps.access_change_history
+                ADD COLUMN IF NOT EXISTS incident_id bigint,
+                ADD COLUMN IF NOT EXISTS incident_ref text,
+                ADD COLUMN IF NOT EXISTS incident_note text
         `);
         console.log('[postgres] Access change history schema up to date (emami_apps.access_change_history).');
     } catch (err) {

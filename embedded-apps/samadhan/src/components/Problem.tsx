@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { AlertOctagon, BookMarked, CheckCircle2, ExternalLink, GitMerge, Link2, Megaphone, Pencil, Save, Siren, Unlink, Video } from 'lucide-react';
-import { createProblemFrom, declareMajor, linkProblem, majorUpdate, saveKnownError, savePir, standDownMajor } from '@/lib/api';
+import { createProblemFrom, declareMajor, linkProblem, majorNotice, majorUpdate, saveKnownError, savePir, saveMajorNotice, standDownMajor } from '@/lib/api';
 import { useSamadhan } from '@/lib/context';
 import { fmtDateTime, relative } from '@/lib/format';
 import type { KnownError, LinkedIncident, Pir, ProblemRef, Ticket } from '@/lib/types';
@@ -55,6 +55,49 @@ export function MajorIncidentBanner({ ticket: t, reload }: { ticket: Ticket; rel
         </div>
       )}
       {error && <div className="mt-2"><Notice onClose={() => setError('')}>{error}</Notice></div>}
+      <RequesterNotice ticketId={t.id} canEdit={can('ticket.declareMajor')} />
+    </div>
+  );
+}
+
+/** 2026-12-05: one plain sentence shown to requesters in self-service ("known issue") while the major incident is open. */
+function RequesterNotice({ ticketId, canEdit }: { ticketId: number; canEdit: boolean }) {
+  const [notice, setNotice] = useState<{ text: string; at: string; by: string | null } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { majorNotice(ticketId).then(setNotice).catch(() => setNotice(null)); }, [ticketId]);
+  const save = async (value: string) => {
+    setBusy(true);
+    setError('');
+    try { setNotice(await saveMajorNotice(ticketId, value)); setEditing(false); } catch (e) { setError(errText(e)); } finally { setBusy(false); }
+  };
+  if (!notice && !canEdit) return null;
+  return (
+    <div className="mt-2 rounded-xl border border-bad/20 bg-panel/70 p-2.5 text-xs" data-testid="major-requester-notice">
+      <div className="flex flex-wrap items-center gap-2">
+        <b>Notice for requesters</b>
+        <span className="text-muted">{notice ? `shown in self-service since ${relative(notice.at)}${notice.by ? ` (${notice.by})` : ''}` : 'not shown - end users may raise duplicate tickets'}</span>
+        {canEdit && !editing && (
+          <span className="ml-auto flex gap-1.5">
+            <Button size="sm" onClick={() => { setText(notice?.text ?? ''); setEditing(true); }}><Pencil size={12} /> {notice ? 'Edit' : 'Tell requesters'}</Button>
+            {notice && <Button size="sm" disabled={busy} onClick={() => save('')}>Remove</Button>}
+          </span>
+        )}
+      </div>
+      {notice && !editing && <p className="mt-1 font-semibold">{notice.text}</p>}
+      {editing && (
+        <div className="mt-2 space-y-2">
+          <input className={inputCls} value={text} onChange={(e) => setText(e.target.value)} maxLength={300} aria-label="Notice for requesters"
+            placeholder="Plain words, no internal details - e.g. SAP is slow for all users since 10:00. We are working on it." />
+          <div className="flex gap-1.5">
+            <Button size="sm" variant="primary" disabled={busy || text.trim().length < 10} onClick={() => save(text)}>{busy ? <Spinner /> : <Megaphone size={12} />} Show to requesters</Button>
+            <Button size="sm" onClick={() => setEditing(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {error && <div className="mt-2"><Notice onClose={() => setError('')}>{error}</Notice></div>}
     </div>
   );
 }
@@ -71,7 +114,7 @@ export function DeclareMajorButton({ ticket: t, reload }: { ticket: Ticket; relo
     <>
       <button type="button" className="text-2xs font-bold text-faint hover:text-bad" onClick={() => setOpen(true)} data-testid="declare-major"><AlertOctagon size={11} className="mr-0.5 inline" />Declare major incident</button>
       <Modal open={open} onClose={() => setOpen(false)} title="Declare a major incident">
-        <div className="space-y-3 p-4">
+        <div className="space-y-3">
           <p className="text-sm text-muted">The desk leads and the team are alerted, a stakeholder update is due every 30 minutes, and a post-incident review is needed before it is resolved.</p>
           <Field label="Bridge link" hint="Teams / Meet link for the war room"><input className={inputCls} value={bridge} onChange={(e) => setBridge(e.target.value)} placeholder="https://" /></Field>
           <Field label="What is happening"><textarea rows={3} className={textareaCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
@@ -110,7 +153,7 @@ export function PirCard({ ticket: t, pir, reload }: { ticket: Ticket; pir: Pir |
   };
   const missing = t.isMajorIncident && (!pir?.summary || !pir?.rootCause);
   return (
-    <Card title="Post-incident review" sub={pir?.reviewedAt ? `Reviewed by ${pir.reviewedBy} · ${fmtDateTime(pir.reviewedAt)}` : missing ? 'Needed before this major incident is resolved' : 'What happened, why, and what changes'}
+    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5">Post-incident review</span>} sub={pir?.reviewedAt ? `Reviewed by ${pir.reviewedBy} · ${fmtDateTime(pir.reviewedAt)}` : missing ? 'Needed before this major incident is resolved' : 'What happened, why, and what changes'}
       actions={edit && !editing && <Button size="sm" onClick={() => setEditing(true)}><Pencil size={13} /> {pir ? 'Edit' : 'Write'}</Button>}>
       <div data-testid="pir-card" className="space-y-2 text-xs">
         {missing && !editing && <Notice tone="warn">Summary and root cause are required before resolving.</Notice>}
@@ -162,7 +205,7 @@ export function ProblemCard({ ticket: t, problem, incidents, knownError, reload 
   };
   if (t.recordClass === 'PROBLEM') {
     return (
-      <Card title="Problem / known error" sub={knownError?.knownError ? 'Known error - the workaround is in the KEDB' : knownError?.status ?? 'Under investigation'}
+      <Card title={<span className="inline-flex flex-wrap items-center gap-1.5">Problem / known error</span>} sub={knownError?.knownError ? 'Known error - the workaround is in the KEDB' : knownError?.status ?? 'Under investigation'}
         actions={manage && !editing && <Button size="sm" onClick={() => setEditing(true)}><Pencil size={13} /> Edit</Button>}>
         <div className="space-y-2 text-xs" data-testid="problem-card">
           {error && <Notice onClose={() => setError('')}>{error}</Notice>}
@@ -203,7 +246,7 @@ export function ProblemCard({ ticket: t, problem, incidents, knownError, reload 
     );
   }
   return (
-    <Card title="Problem" sub={problem ? 'This incident is part of a known problem' : 'Recurring? Link it to a problem'}>
+    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5">Problem</span>} sub={problem ? 'This incident is part of a known problem' : 'Recurring? Link it to a problem'}>
       <div className="space-y-2 text-xs" data-testid="problem-card">
         {error && <Notice onClose={() => setError('')}>{error}</Notice>}
         {problem ? (

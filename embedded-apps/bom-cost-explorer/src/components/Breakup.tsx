@@ -10,7 +10,7 @@ export const CATEGORY_COLOR: Record<CostCategory, string> = { RM: '#2a78d6', PER
 
 export function CategoryBadge({ c }: { c: CostCategory }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-ink">
+    <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-[10px] font-semibold tracking-wide text-ink">
       <span className="h-2 w-2 rounded-full" style={{ background: CATEGORY_COLOR[c] }} aria-hidden />
       {CATEGORY_LABEL[c]}
     </span>
@@ -28,7 +28,7 @@ const Delta = ({ d, pct }: { d: HeaderPerPiece['delta']; pct: HeaderPerPiece['de
 export function PerPieceImpact({ items, plantNames, simOn }: { items: HeaderPerPiece[]; plantNames: Record<string, string>; simOn: boolean }) {
   return (
     <table className="w-full text-[13px]">
-      <thead className="sticky top-0 bg-panel text-[11px] font-bold uppercase tracking-wide text-faint">
+      <thead className="sticky top-0 bg-panel text-[11px] font-semibold tracking-wide text-faint">
         <tr>
           <th className="px-3 py-2 text-left">Plant</th>
           <th className="py-2 text-left">Header</th>
@@ -40,7 +40,7 @@ export function PerPieceImpact({ items, plantNames, simOn }: { items: HeaderPerP
       <tbody>
         {items.map((h) => (
           <tr key={h.key} className="border-t border-line/70">
-            <td className="px-3 py-1.5"><span className="font-mono text-xs font-bold">{h.plant}</span> <span className="text-xs text-muted">{plantNames[h.plant]}</span></td>
+            <td className="px-3 py-1.5"><span className="font-mono text-xs font-semibold">{h.plant}</span> <span className="text-xs text-muted">{plantNames[h.plant]}</span></td>
             <td className="py-1.5"><span className="font-mono text-xs">{h.head}</span> <span className="text-xs text-muted">{h.text}</span></td>
             <td className="num py-1.5 text-right">{fmtNum(h.base.TOTAL, 4)}</td>
             <td className="num py-1.5 text-right"><span className={cx(!h.delta.isZero() && 'sim-val font-semibold')}>{fmtNum(h.sim.TOTAL, 4)}</span></td>
@@ -59,7 +59,7 @@ export function AcrossPlants({ items, plantNames, simOn }: { items: HeaderPerPie
   return (
     <div className="scroll-thin overflow-x-auto">
       <table className="w-full text-[13px]">
-        <thead className="text-[11px] font-bold uppercase tracking-wide text-faint">
+        <thead className="text-[11px] font-semibold tracking-wide text-faint">
           <tr>
             <th className="px-3 py-2 text-left">Header · INR per 1 PC</th>
             {plants.map((p) => (
@@ -75,7 +75,7 @@ export function AcrossPlants({ items, plantNames, simOn }: { items: HeaderPerPie
               {plants.map((p) => {
                 const c = r.cells[p];
                 return (
-                  <td key={p} className={cx('num px-2 py-1.5 text-right', r.cheapest === p && 'bg-good/10 font-bold text-good')}>
+                  <td key={p} className={cx('num px-2 py-1.5 text-right', r.cheapest === p && 'bg-good/10 font-semibold text-good')}>
                     {c ? (
                       <>
                         <span className={cx(simOn && !c.delta.isZero() && r.cheapest !== p && 'sim-val')}>{fmtNum(c.sim.TOTAL, 4)}</span>
@@ -85,7 +85,7 @@ export function AcrossPlants({ items, plantNames, simOn }: { items: HeaderPerPie
                   </td>
                 );
               })}
-              <td className="px-3 py-1.5 font-mono text-xs font-bold">{r.cheapest ?? '—'}</td>
+              <td className="px-3 py-1.5 font-mono text-xs font-semibold">{r.cheapest ?? '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -107,7 +107,7 @@ export function BreakupTable({ items, plantNames, simOn }: { items: HeaderPerPie
       </div>
       <div className="scroll-thin overflow-x-auto">
         <table className="w-full text-[13px]">
-          <thead className="text-[11px] font-bold uppercase tracking-wide text-faint">
+          <thead className="text-[11px] font-semibold tracking-wide text-faint">
             <tr>
               <th className="px-3 py-2 text-left">Plant · Header</th>
               {CATEGORIES.map((c) => <th key={c} className="px-2 py-2 text-right">{CATEGORY_LABEL[c]}</th>)}
@@ -119,13 +119,13 @@ export function BreakupTable({ items, plantNames, simOn }: { items: HeaderPerPie
             {items.map((h) => (
               <tr key={h.key} className="border-t border-line/70 align-top">
                 <td className="px-3 py-1.5">
-                  <span className="font-mono text-xs font-bold">{h.plant}</span> <span className="font-mono text-xs">{h.head}</span>
+                  <span className="font-mono text-xs font-semibold">{h.plant}</span> <span className="font-mono text-xs">{h.head}</span>
                   <span className="block truncate text-xs text-muted" title={`${plantNames[h.plant] ?? ''} · ${h.text}`}>{h.text}</span>
                 </td>
                 {[...CATEGORIES, 'TOTAL' as const].map((c) => {
                   const changed = simOn && !h.sim[c].eq(h.base[c]);
                   return (
-                    <td key={c} className={cx('num px-2 py-1.5 text-right', c === 'TOTAL' && 'font-bold')}>
+                    <td key={c} className={cx('num px-2 py-1.5 text-right', c === 'TOTAL' && 'font-semibold')}>
                       <span className={cx(changed && 'sim-val')}>{fmtNum(h.sim[c], 4)}</span>
                       {changed && <span className="block text-[10.5px] font-normal text-faint">{fmtNum(h.base[c], 4)}</span>}
                       {c !== 'TOTAL' && !h.sim.TOTAL.isZero() && <span className="block text-[10.5px] font-normal text-faint">{fmtPct(h.sim[c].div(h.sim.TOTAL).times(100), 1)}</span>}

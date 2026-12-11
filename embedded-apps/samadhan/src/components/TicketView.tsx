@@ -1,13 +1,13 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import DOMPurify from 'dompurify';
-import { ArrowRightLeft, Clock, Forward, Lock, Mail, MessageCircle, MessageSquare, Pencil, Phone, PhoneIncoming, PhoneOutgoing, Reply, Save, Send, User, Zap } from 'lucide-react';
+import { ArrowRightLeft, Clock, Forward, Lock, Mail, MessageCircle, MessageSquare, Pencil, Phone, PhoneIncoming, PhoneOutgoing, Reply, Save, Send, Sparkles, User, Zap } from 'lucide-react';
 import { addMessage, addTimeLog, classifyTicket, getTicket, updateTicket } from '@/lib/api';
 import { CLASSIFICATION_LABEL, RECORD_CLASS_LABEL, appById, groupsFor, matrixPriority, needsReview, refOf, statusesFor, usesImpactUrgency, workspaceById, wsTone } from '@/lib/workspaces';
 import { appOptions } from './Tickets';
 import { useSamadhan } from '@/lib/context';
 import { ACTION_LABEL, fmtDateTime, fmtMins, fmtSecs, htmlToText, relative } from '@/lib/format';
-import { EDITABLE_FIELDS, type ActivityItem, type CallLog, type Conversation, type Ticket, type TicketDetail } from '@/lib/types';
+import { EDITABLE_FIELDS, type ActivityItem, type AiSuggestion, type CallLog, type Conversation, type Ticket, type TicketDetail } from '@/lib/types';
 import { ActivityLine, PriorityPill, SeverityPill, SlaBadge, StatusPill } from './badges';
 import { CallPanel } from './Calls';
 import { MyCannedButton } from './MyCanned';
@@ -22,6 +22,7 @@ import { ItCard } from './ItDetails';
 import { ApprovalsCard, ChangeCard, TransportsCard } from './Change';
 import { DeclareMajorButton, MajorIncidentBanner, PirCard, ProblemCard } from './Problem';
 import { ProgramCard } from './Program';
+import { CiCard, IncidentLifecycle, SupportCard } from './Itsm';
 import { sizeOf } from '@/lib/files';
 
 /**
@@ -63,7 +64,7 @@ function safeHtml(html: string, loadRemoteImages: boolean): { html: string; bloc
 const KIND_STYLE: Record<Conversation['kind'], { box: string; label: string; icon: typeof Mail }> = {
   INCOMING: { box: 'border-line bg-panel', label: 'Requester', icon: Mail },
   REPLY: { box: 'border-accent/25 bg-accent/[0.04]', label: 'Reply', icon: Reply },
-  NOTE: { box: 'border-warn/30 bg-[#FFF8E6]', label: 'Private note', icon: Lock },
+  NOTE: { box: 'border-warn/30 bg-warn/[0.07]', label: 'Private note', icon: Lock },
   FORWARD: { box: 'border-line bg-sunken', label: 'Forwarded', icon: Forward },
 };
 
@@ -80,6 +81,8 @@ const toForm = (t: Ticket): Editable => ({
   // v7 Phase 3
   applicationId: t.applicationId ? String(t.applicationId) : '',
   recordClass: t.recordClass ?? '',
+  // 7.16: the third classification level (Category > Sub-category > Item).
+  item: t.item ?? '',
   impact: t.impact ? String(t.impact) : '',
   urgency: t.urgency ? String(t.urgency) : '',
 });
@@ -103,10 +106,19 @@ export default function TicketView({ id }: { id: number }) {
   return <TicketScreen data={data} reload={load} />;
 }
 
+/** 2026-12-03: what the conversation shows - everything, or one kind of entry (field changes = the activity log only). */
+type ShowKind = 'all' | 'replies' | 'notes' | 'calls' | 'changes';
+const SHOW_TABS: { id: ShowKind; label: string }[] = [
+  { id: 'all', label: 'All' }, { id: 'replies', label: 'Replies' }, { id: 'notes', label: 'Internal' }, { id: 'calls', label: 'Calls' }, { id: 'changes', label: 'Field changes' },
+];
+
 function TicketScreen({ data, reload }: { data: TicketDetail; reload: () => Promise<void> }) {
   const { ticket: t } = data;
-  const { meta } = useSamadhan();
+  const { meta, rememberTicket } = useSamadhan();
   const [replying, setReplying] = useState(false);
+  const [show, setShow] = useState<ShowKind>('all');
+  // 2026-12-03: the Go to menu lists the last tickets opened.
+  useEffect(() => { rememberTicket(t.id, t.subject); }, [t.id, t.subject, rememberTicket]);
   // v7 Phase 4: SAP details for the SAP / S/4 desks (or whenever some exist); external references outside Secondary Sales.
   const deskKey = workspaceById(meta, t.workspaceId)?.key;
   const showSap = deskKey === 'SAP' || deskKey === 'S4_PROGRAM' || !!data.sap;
@@ -130,15 +142,22 @@ function TicketScreen({ data, reload }: { data: TicketDetail; reload: () => Prom
       {meta.options['presence.enabled'] !== false && <PresenceBar ticketId={t.id} replying={replying} />}
       <MajorIncidentBanner ticket={t} reload={reload} />
       <TicketHeader ticket={t} reload={reload} />
+      {data.aiSuggestion && !data.aiSuggestion.applied && !t.category && <AiSuggestionCard ticket={t} s={data.aiSuggestion} reload={reload} />}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-4">
-          <Thread data={data} />
-          <Composer ticket={t} reload={reload} onTyping={setReplying} />
-          <ActivityLog items={data.activities} />
+          <div className="flex flex-wrap items-center gap-2" data-testid="activity-filter">
+            <span className="text-2xs font-bold uppercase tracking-wide text-muted">Show</span>
+            <Tabs label="Show" tabs={SHOW_TABS} value={show} onChange={setShow} />
+          </div>
+          {show !== 'changes' && <Thread data={data} show={show} />}
+          <Composer ticket={t} reload={reload} onTyping={setReplying} openChildren={data.children.length} />
+          {(show === 'all' || show === 'changes') && <ActivityLog items={data.activities} />}
         </div>
         <div className="space-y-4">
           <TicketAssist ticket={t} reload={reload} />
           <Properties ticket={t} reload={reload} />
+          <SupportCard ticket={t} reload={reload} />
+          <CiCard ticketId={t.id} />
           {showSap && <SapCard ticketId={t.id} sap={data.sap} reload={reload} />}
           {showProgram && <ProgramCard ticketId={t.id} program={data.program} isDefect={t.recordClass === 'DEFECT'} reload={reload} />}
           {showPir && <PirCard ticket={t} pir={data.pir} reload={reload} />}
@@ -197,8 +216,59 @@ function ClassificationHint({ ticket: t, reload }: Props & { reload: () => Promi
   );
 }
 
+/**
+ * 2026-12-06: Claude's second opinion on the category, for a ticket the local classifier was not sure about (it waits in
+ * Needs classification). One click applies it (and teaches the local classifier, as any confirmed category does).
+ */
+function AiSuggestionCard({ ticket: t, s, reload }: Props & { s: AiSuggestion; reload: () => Promise<void> }) {
+  const { can } = useSamadhan();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!can('ticket.edit')) return null;
+  const apply = async () => {
+    setBusy(true);
+    setError('');
+    try { await updateTicket(t.id, { category: s.category, ...(s.subCategory ? { function: s.subCategory } : {}) }); await reload(); } catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2 text-[13px]" data-testid="ai-suggestion">
+      <Sparkles size={14} className="shrink-0 text-accent" />
+      <span><span className="font-semibold">AI suggests:</span> {s.category}{s.subCategory ? ` › ${s.subCategory}` : ''}</span>
+      <Pill tone={s.confidence === 'high' ? 'good' : s.confidence === 'medium' ? 'warn' : 'neutral'}>{s.confidence} confidence</Pill>
+      {s.reason && <span className="text-2xs text-muted">{s.reason}</span>}
+      <Button size="sm" variant="primary" disabled={busy} onClick={apply}>{busy ? <Spinner /> : null} Use this</Button>
+      {error && <span className="text-2xs text-bad">{error}</span>}
+    </div>
+  );
+}
+
+/** 2026-12-05: share of the SLA time used (wall clock minus paused time; reaches 100% exactly at the due time). */
+function SlaBar({ label, start, due, doneAt, pausedMins, violated }: { label: string; start: string; due: string | null; doneAt: string | null; pausedMins: number; violated: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { if (doneAt) return; const id = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(id); }, [doneAt]);
+  if (!due) return null;
+  const s = new Date(start).getTime();
+  const total = new Date(due).getTime() - s;
+  if (!(total > 0)) return null;
+  const end = doneAt ? new Date(doneAt).getTime() : now;
+  const pct = Math.max(0, Math.round(((end - s - (doneAt ? 0 : pausedMins * 60_000)) / total) * 100));
+  const tone = violated || pct >= 100 ? 'bg-bad' : pct >= 75 ? 'bg-warn' : 'bg-good';
+  return (
+    <div className="min-w-0" data-testid="sla-bar" title={`${label}: ${pct}% of the time used${doneAt ? ' (met)' : ''}`}>
+      <div className="flex justify-between text-[10px] font-bold text-muted"><span>{label}</span><span className="num">{doneAt ? (violated ? 'late' : 'met') : `${Math.min(pct, 999)}%`}</span></div>
+      <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-sunken"><div className={cx('h-full rounded-full transition-all', tone)} style={{ width: `${Math.min(pct, 100)}%` }} /></div>
+    </div>
+  );
+}
+
 function TicketHeader({ ticket: t, reload }: Props & { reload: () => Promise<void> }) {
-  const { meta, can } = useSamadhan();
+  const { me, meta, can } = useSamadhan();
+  const [assigning, setAssigning] = useState(false);
+  // 2026-12-05 "Assign to me": one click instead of opening the Assignee field.
+  const assignToMe = async () => {
+    setAssigning(true);
+    try { await updateTicket(t.id, { agentId: me.id, expectedUpdatedAt: t.updatedAt }); await reload(); } catch (e) { setError(e instanceof Error ? e.message : 'Could not assign.'); } finally { setAssigning(false); }
+  };
   const toggleConfidential = async () => {
     if (!window.confirm(t.confidential ? 'Make this ticket visible to everyone in the desk again?' : 'Mark this ticket confidential? Only people allowed to see confidential tickets will find it.')) return;
     try { await updateTicket(t.id, { confidential: !t.confidential, expectedUpdatedAt: t.updatedAt }); await reload(); } catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); }
@@ -218,13 +288,14 @@ function TicketHeader({ ticket: t, reload }: Props & { reload: () => Promise<voi
   return (
     <Card bodyClass="p-4">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-[16rem]">
           <div className="flex flex-wrap items-center gap-2 text-2xs text-muted">
             <span className="num font-bold" data-testid="ticket-header-ref">{refOf(meta, t)}</span>
             {t.applicationName && <span className={cx('rounded-md border px-1.5 py-0.5 font-bold', wsTone(workspaceById(meta, t.workspaceId)))}>{t.applicationName}</span>}
             <span>· {t.source}</span>
             <span title={fmtDateTime(t.createdAt)}>· created {relative(t.createdAt)}</span>
-            {t.escalatedAt && <Pill tone="bad">Escalated</Pill>}
+            {t.escalatedAt && <Pill tone="bad">Escalated{t.escalationLevel ? ` · L${t.escalationLevel}` : ''}</Pill>}
+            {t.legacyRef && <Pill title="Ticket number in the old tool (moved by the ticket migration)">Old no. {t.legacyRef}</Pill>}
             {t.confidential && <span data-testid="confidential-pill"><Pill tone="bad" title="Only people allowed to see confidential tickets can open this one"><Lock size={11} className="mr-0.5 inline" />Confidential</Pill></span>}
             {workspaceById(meta, t.workspaceId)?.key && workspaceById(meta, t.workspaceId)?.key !== 'SEC_SALES' && <DeclareMajorButton ticket={t} reload={reload} />}
             {can('ticket.setConfidential') && (
@@ -233,21 +304,24 @@ function TicketHeader({ ticket: t, reload }: Props & { reload: () => Promise<voi
           </div>
           <ActivityLine t={t} className="mt-1" />
           {editing ? (
-            <div className="mt-1 flex gap-2">
-              <input className={inputCls} value={subject} onChange={(e) => setSubject(e.target.value)} aria-label="Subject" autoFocus />
+            <div className="mt-1 flex flex-wrap gap-2">
+              <input className={cx(inputCls, 'min-w-0 flex-1 basis-full sm:basis-auto')} value={subject} onChange={(e) => setSubject(e.target.value)} aria-label="Subject" autoFocus />
               <Button variant="primary" onClick={save} disabled={!subject.trim()}>Save</Button>
               <Button onClick={() => { setEditing(false); setSubject(t.subject); }}>Cancel</Button>
             </div>
           ) : (
             <h2 className="mt-0.5 flex items-start gap-2 text-lg font-extrabold leading-snug tracking-tight">
               <span className="min-w-0">{t.subject}</span>
-              <button type="button" onClick={() => setEditing(true)} className="mt-1 shrink-0 text-faint hover:text-accent" aria-label="Edit subject"><Pencil size={14} /></button>
+              <button type="button" onClick={() => setEditing(true)} className="-mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-faint hover:bg-sunken hover:text-accent" aria-label="Edit subject"><Pencil size={14} /></button>
             </h2>
           )}
           {error && <div className="mt-2"><Notice onClose={() => setError('')}>{error}</Notice></div>}
           <ClassificationHint ticket={t} reload={reload} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {t.agentId !== me.id && !t.isClosed && can('ticket.edit') && can('ticket.assign') && (
+            <Button size="sm" disabled={assigning} onClick={assignToMe} data-testid="assign-to-me">{assigning ? <Spinner /> : <User size={13} />} Assign to me</Button>
+          )}
           <SeverityPill severity={t.severity} />
           <PriorityPill priority={t.priority} />
           <StatusPill t={t} />
@@ -259,17 +333,27 @@ function TicketHeader({ ticket: t, reload }: Props & { reload: () => Promise<voi
         <div><div className="font-bold uppercase tracking-wide text-muted">Resolution due</div><span className={cx('num font-semibold', t.resViolated && 'text-bad')}>{fmtDateTime(t.resolutionDueAt)}</span></div>
         <div><div className="font-bold uppercase tracking-wide text-muted">{t.resolvedAt ? 'Resolved' : 'SLA paused so far'}</div><span className="num font-semibold">{t.resolvedAt ? fmtDateTime(t.resolvedAt) : fmtMins(t.slaPausedMins)}</span></div>
       </div>
+      {(t.firstResponseDueAt || t.resolutionDueAt) && (
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <SlaBar label="First response" start={t.createdAt} due={t.firstResponseDueAt} doneAt={t.firstRespondedAt} pausedMins={t.slaPausedMins ?? 0} violated={Boolean(t.frViolated)} />
+          <SlaBar label="Resolution" start={t.createdAt} due={t.resolutionDueAt} doneAt={t.resolvedAt} pausedMins={t.slaPausedMins ?? 0} violated={Boolean(t.resViolated)} />
+        </div>
+      )}
+      <IncidentLifecycle ticket={t} />
     </Card>
   );
 }
 
-function Thread({ data }: { data: TicketDetail }) {
-  const { ticket: t, conversations, calls } = data;
+function Thread({ data, show = 'all' }: { data: TicketDetail; show?: ShowKind }) {
+  const { ticket: t } = data;
+  // 2026-12-03 filter: replies = the conversation with the requester (in, out, forwards); notes = private notes only.
+  const conversations = data.conversations.filter((c) => show === 'all' || (show === 'notes' ? c.kind === 'NOTE' : show === 'replies' && c.kind !== 'NOTE'));
+  const calls = show === 'all' || show === 'calls' ? data.calls : [];
   // v7: files per message (portal uploads have no message of their own: they go with the description).
   const files = data.attachments ?? [];
   const filesOf = (convId: number | null) => files.filter((a) => (convId === null ? a.conversationId === null && a.channel === 'portal' : a.conversationId === convId));
   // Tickets created from email already carry the first message as an INCOMING conversation.
-  const showDescription = !conversations.some((c) => c.kind === 'INCOMING') && t.description;
+  const showDescription = (show === 'all' || show === 'replies') && !data.conversations.some((c) => c.kind === 'INCOMING') && t.description;
   // Messages and phone calls in one timeline.
   const entries = [
     ...conversations.map((c) => ({ at: c.createdAt, key: `m${c.id}`, c, call: null as CallLog | null })),
@@ -296,7 +380,7 @@ function Thread({ data }: { data: TicketDetail }) {
           footer={<Paperclips files={filesOf(e.c.id)} ticketId={t.id} />}
         />
       )))}
-      {!showDescription && entries.length === 0 && <p className="text-sm text-muted">No messages yet.</p>}
+      {!showDescription && entries.length === 0 && <p className="text-sm text-muted">{show === 'all' ? 'No messages yet.' : 'Nothing of this kind on the ticket.'}</p>}
     </div>
   );
 }
@@ -351,7 +435,9 @@ function Message({ kind, who, sub, at, html, whatsapp, footer }: { kind: Convers
   );
 }
 
-function Composer({ ticket: t, reload, onTyping }: Props & { reload: () => Promise<void>; onTyping: (typing: boolean) => void }) {
+function Composer({ ticket: t, reload, onTyping, openChildren = 0 }: Props & { reload: () => Promise<void>; onTyping: (typing: boolean) => void; openChildren?: number }) {
+  // 2026-12-06: on a parent, one reply can go to every child ticket's requester (mass outage notice).
+  const [toChildren, setToChildren] = useState(true);
   const { me, meta, mailEnabled, whatsappEnabled, attachments, can } = useSamadhan();
   const lim = attachments?.limits;
   const withFiles = Boolean(attachments?.enabled) && can('attachment.upload');
@@ -434,7 +520,7 @@ function Composer({ ticket: t, reload, onTyping }: Props & { reload: () => Promi
         if (up.errors.length) throw new Error(`Nothing was sent - ${up.errors.join(' · ')}`);
         attachmentIds = up.saved.map((a) => a.id);
       }
-      const delivery = await addMessage(t.id, { kind, text, attachmentIds, ...(statusAfter ? { statusAfter: Number(statusAfter) } : {}), ...(kind === 'FORWARD' ? { to, cc } : kind === 'REPLY' && cc && !viaWhatsApp ? { cc } : {}) });
+      const delivery = await addMessage(t.id, { kind, text, attachmentIds, ...(statusAfter ? { statusAfter: Number(statusAfter) } : {}), ...(kind === 'FORWARD' ? { to, cc } : kind === 'REPLY' && cc && !viaWhatsApp ? { cc } : {}), ...(kind === 'REPLY' && openChildren > 0 && toChildren ? { toChildren: true } : {}) });
       setStatusAfter('');
       setText('');
       tray.clear();
@@ -505,6 +591,7 @@ function Composer({ ticket: t, reload, onTyping }: Props & { reload: () => Promi
           </div>
         )}
         {kind === 'REPLY' && !viaWhatsApp && <input className={inputCls} value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc (optional)" aria-label="Cc" />}
+        {kind === 'NOTE' && <p className="mb-1 flex items-center gap-1 text-2xs font-semibold text-warn"><Lock size={12} /> Private note - the requester will not see this</p>}
         <textarea
           ref={area}
           rows={6}
@@ -513,7 +600,7 @@ function Composer({ ticket: t, reload, onTyping }: Props & { reload: () => Promi
           onKeyDown={onKey}
           onPaste={withFiles && !viaWhatsApp ? tray.onPaste : undefined}
           placeholder={kind === 'NOTE' ? 'Only agents see private notes.' : 'Write your message. Type /code then Tab to insert a canned response.'}
-          className={cx(textareaCls, kind === 'NOTE' && 'bg-[#FFFBEF]')}
+          className={cx(textareaCls, kind === 'NOTE' && 'bg-warn/[0.05]')}
           aria-label="Message"
         />
         {withFiles && !viaWhatsApp && (
@@ -523,6 +610,12 @@ function Composer({ ticket: t, reload, onTyping }: Props & { reload: () => Promi
               : `or drop / paste a screenshot · max ${lim?.agent.perFileMb ?? 10} MB each`} />
         )}
         {msg && <Notice tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Notice>}
+        {kind === 'REPLY' && openChildren > 0 && (
+          <label className="flex items-center gap-2 rounded-lg bg-accent/5 px-2.5 py-1.5 text-2xs font-semibold" data-testid="reply-to-children">
+            <input type="checkbox" checked={toChildren} onChange={(e) => setToChildren(e.target.checked)} className="accent-[rgb(var(--accent))]" />
+            Also send this reply to the requesters of the {openChildren} child ticket{openChildren > 1 ? 's' : ''} (each on their own ticket; closed ones are skipped)
+          </label>
+        )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <select aria-label="Then set status" value={statusAfter} onChange={(e) => setStatusAfter(e.target.value)} className={cx('h-9 max-w-[240px] text-xs', inputBase)} title="Change the status in the same step (required fields are checked first)">
             <option value="">Keep status ({t.statusName})</option>
@@ -560,6 +653,7 @@ function Properties({ ticket: t, reload }: Props & { reload: () => Promise<void>
       if (k === 'statusId' || k === 'priority' || k === 'applicationId') patch[k] = Number(v);
       else if (k === 'groupId' || k === 'agentId' || k === 'impact' || k === 'urgency') patch[k] = v ? Number(v) : null;
       else if (k === 'tags') patch.tags = v.split(',').map((x) => x.trim()).filter(Boolean);
+      else if (k === 'item') patch.item = v || null;
       else patch[k] = v;
     }
     setBusy(true);
@@ -584,7 +678,7 @@ function Properties({ ticket: t, reload }: Props & { reload: () => Promise<void>
   const fromMatrix = matrixPriority(meta, wsId, Number(form.impact) || null, Number(form.urgency) || null);
   const hasApps = (meta.applications?.length ?? 0) > 0;
   return (
-    <Card title="Properties" sub={matrix ? 'Priority follows Impact × Urgency' : 'Severity and priority follow Category → Function'} actions={changed.length > 0 && <Pill tone="warn">{changed.length} unsaved</Pill>}>
+    <Card title={<span className="inline-flex flex-wrap items-center gap-1.5">Properties</span>} sub={matrix ? 'Priority follows Impact × Urgency' : 'Severity and priority follow Category → Function'} actions={changed.length > 0 && <Pill tone="warn">{changed.length} unsaved</Pill>}>
       <div className="space-y-3">
         {hasApps && (
           <div className="grid grid-cols-2 gap-3">

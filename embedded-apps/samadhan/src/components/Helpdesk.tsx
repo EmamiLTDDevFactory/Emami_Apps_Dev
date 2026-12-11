@@ -61,7 +61,7 @@ export default function Helpdesk() {
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-2">
       <div>
-        <h2 className="text-xl font-extrabold tracking-tight">Helpdesk dashboard</h2>
+        <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">Helpdesk dashboard</h2>
         <p className="text-sm text-muted">Ticket counts by region, status, type and source - click a bar to open those tickets</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">

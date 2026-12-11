@@ -65,22 +65,34 @@ export default function TicketFields({ values, onChange, required = true, compac
     const req = required && f.required;
     if (f.type === 'nested') {
       const node = tree.find((c) => c.value === values.category);
+      // 7.16: a third level (Item) when the chosen sub-category has items (e.g. Infra & IT: Hardware > Laptop > Battery).
+      const items = node?.items?.[values.function ?? ''] ?? [];
+      const hasItems = tree.some((c) => c.items && Object.keys(c.items).length);
       return (
-        <div key={f.key} className={cx('grid gap-3', compact ? 'grid-cols-1' : 'sm:col-span-2 sm:grid-cols-2')}>
+        <div key={f.key} className={cx('grid gap-3', compact ? 'grid-cols-1' : hasItems ? 'sm:col-span-2 sm:grid-cols-3' : 'sm:col-span-2 sm:grid-cols-2')}>
           <Field label={workspaceKey && workspaceKey !== 'SEC_SALES' ? labels.category : f.label} required={req}>
             {tree.length ? (
-              <ChoiceSelect label={workspaceKey && workspaceKey !== 'SEC_SALES' ? labels.category : f.label} value={values.category ?? ''} choices={tree.map((c) => c.value)} onChange={(c) => onChange({ category: c, function: '' })} />
+              <ChoiceSelect label={workspaceKey && workspaceKey !== 'SEC_SALES' ? labels.category : f.label} value={values.category ?? ''} choices={tree.map((c) => c.value)} onChange={(c) => onChange({ category: c, function: '', item: '' })} />
             ) : (
               <input className={inputCls} value={values.category ?? ''} onChange={(e) => onChange({ category: e.target.value })} />
             )}
           </Field>
           <Field label={labels.function} required={req}>
             {node && node.children.length ? (
-              <ChoiceSelect label={labels.function} value={values.function ?? ''} choices={node.children} onChange={(fn) => onChange({ function: fn })} />
+              <ChoiceSelect label={labels.function} value={values.function ?? ''} choices={node.children} onChange={(fn) => onChange({ function: fn, item: '' })} />
             ) : (
               <input className={inputCls} value={values.function ?? ''} onChange={(e) => onChange({ function: e.target.value })} placeholder={values.category ? 'No functions listed - type one' : 'Pick a category first'} />
             )}
           </Field>
+          {hasItems && (
+            <Field label="Item">
+              {items.length ? (
+                <ChoiceSelect label="Item" value={values.item ?? ''} choices={items} onChange={(it) => onChange({ item: it })} />
+              ) : (
+                <input className={inputCls} value={values.item ?? ''} disabled={!values.function} onChange={(e) => onChange({ item: e.target.value })} placeholder={values.function ? 'Optional' : 'Pick a sub-category first'} />
+              )}
+            </Field>
+          )}
         </div>
       );
     }

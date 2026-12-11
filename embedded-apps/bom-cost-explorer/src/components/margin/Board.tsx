@@ -14,14 +14,14 @@ import { Button, Empty, Pill, Spinner, Stat, cx, inputCls } from '../ui';
 import { fmtMs, fmtNum } from '@/lib/format';
 import { buildMarginFilter } from '@/lib/margin/filter';
 import { useElapsed, useMarginRun } from '@/lib/margin/run';
-import { toMarginQuery } from '@/lib/margin/selection';
+import { liveSelectionErrors, toMarginQuery } from '@/lib/margin/selection';
 import { SCENARIO_LABEL, type MarginRow, type Scenario } from '@/lib/margin/types';
 import { COLUMNS, EROSION_WORD, IMPACT_WORD, NO_FILTERS, SEVERITY_WORD, VARIANCE_WORD, countBy, defaultHidden, directionOf, filterRows, filtersActive, hasAmt, headerGroups, rowKey, rowNote, scenarioCells, severityOf, sortRows, statusWord, varianceCells, type BoardFilters, type ColKey, type Direction, type SortDir } from '@/lib/margin/boardView';
 import { downloadBoard } from '@/lib/margin/boardExport';
 import { intersectPlants } from '@/lib/wac/view';
 import { loadSapConfig } from '@/lib/sap/config';
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted whitespace-nowrap';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted whitespace-nowrap';
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
 const NA = <span className="text-faint" title="No value from SAP">n/a</span>;
@@ -51,7 +51,7 @@ function Cell({ r, k }: { r: MarginRow; k: ColKey }) {
       const note = rowNote(r);
       return (
         <div className="min-w-[14rem]">
-          <span className="font-mono font-bold">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span> <span className="text-2xs text-faint">· {r.Werks}</span>
+          <span className="font-mono font-semibold">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span> <span className="text-2xs text-faint">· {r.Werks}</span>
           {note && <div className={cx('mt-0.5 flex items-start gap-1 text-2xs', r.Status ? 'text-warn' : 'text-muted')}>{r.Status ? <AlertTriangle size={11} className="mt-px shrink-0" aria-hidden /> : <Info size={11} className="mt-px shrink-0" aria-hidden />}<span className="min-w-0 break-words">{note}</span></div>}
         </div>
       );
@@ -93,7 +93,7 @@ function Screen({ email }: { email: string }) {
   const start = () => {
     const e: typeof errors = {};
     const q = toMarginQuery(sel);
-    if (sel.source === 'L' && !sel.materials.length && !sel.prodha.trim() && !sel.brand.trim()) e.materials = 'Pick at least one finished good (or a product hierarchy or brand).';
+    Object.assign(e, liveSelectionErrors(sel));
     if (sel.priceSrc === 'O' && !sel.vkorg.length) e.areas = 'Pick at least one sales organisation (load the sales areas first).';
     let plantsOk = sel.plants;
     if (sel.plants.length && plants.length) { plantsOk = intersectPlants(sel.plants, plants.map((p) => p.Werks)); if (!plantsOk.length) e.plants = 'None of these plants is available to you in SAP.'; }
@@ -118,7 +118,7 @@ function Screen({ email }: { email: string }) {
     await downloadBoard(shown, [
       ['Report', 'Margin board: selling price against Standard, Actual, Budget and Current cost, as SAP computed them (per selling unit)'], ['SAP system', system], ['Run at', runAt?.toLocaleString('en-IN') ?? ''],
       ['Finished goods', q.materials?.length ? q.materials.join(', ') : 'by hierarchy / brand / plant'], ['Plants', (q.plants ?? []).join(', ') || 'all'],
-      ['Price source', q.priceSrc === 'O' ? `Latest sales order (sales org ${(q.vkorg ?? []).join(', ') || 'all'}, ${q.soDays ?? ''} days)` : `Uploaded prices${q.market ? `, market ${q.market}` : ''}${q.channel ? `, channel ${q.channel}` : ''}`],
+      ['Price source', `Latest sales order (sales org ${(q.vkorg ?? []).join(', ') || 'all'}, ${q.soDays ?? ''} days)`],
       ['Data', q.source === 'S' ? 'Snapshot' : 'Live'], ['Freight', q.inclFrt ? 'included' : 'not included'], ['Price date', q.priceDate || 'today'],
       ['Rows exported', String(shown.length)], ['Rows loaded', String(all.length)], ['Note', 'n/a = SAP has no value for that scenario. Positive variance / erosion = cost up / remaining amount down; positive annual impact = loss, negative = saving.'],
     ]);
@@ -131,7 +131,7 @@ function Screen({ email }: { email: string }) {
       {state.q && state.total > 1 && (
         <div className="flex flex-col gap-1" aria-live="polite">
           <div className="flex items-center justify-between text-xs text-muted"><span>{state.running ? 'Costing batch' : 'Batches'} <b>{Math.min(state.doneCount + (state.running ? 1 : 0), state.total)}</b> of {state.total} (25 finished goods each)</span><span>{state.doneCount} done</span></div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={state.total} aria-valuenow={state.doneCount} aria-label="Live batches done"><div className="h-full bg-accent transition-all" style={{ width: `${(state.doneCount / state.total) * 100}%` }} /></div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={state.total} aria-valuenow={state.doneCount} aria-label="Live batches done"><div className="h-full bg-accent transition-colors" style={{ width: `${(state.doneCount / state.total) * 100}%` }} /></div>
         </div>
       )}
       {state.running && state.doneCount === 0 && <p className="flex items-center gap-2 text-sm text-muted"><Spinner className="h-4 w-4" /> {sel.source === 'L' ? 'Live costing in SAP' : 'Reading the snapshot'}… {fmtMs(elapsed)}</p>}
@@ -152,12 +152,12 @@ function Screen({ email }: { email: string }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input className={cx(inputCls, 'w-64')} placeholder="Search finished good, plant, market…" aria-label="Search rows" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
-            <label className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-muted">Alert
+            <label className="flex items-center gap-1 text-xs font-semibold tracking-wide text-muted">Alert
               <select className="rounded-lg border border-line bg-panel px-2 py-1 text-sm normal-case" value={filters.severity} onChange={(e) => setFilters({ ...filters, severity: e.target.value as BoardFilters['severity'] })}>
                 <option value="all">All</option><option value="H">High</option><option value="M">Medium</option><option value="L">Low</option><option value="none">No alert</option>
               </select>
             </label>
-            <label className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-muted">Status
+            <label className="flex items-center gap-1 text-xs font-semibold tracking-wide text-muted">Status
               <select className="rounded-lg border border-line bg-panel px-2 py-1 text-sm normal-case" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value as BoardFilters['status'] })}>
                 <option value="all">All</option><option value="ok">OK</option><option value="P">No price</option><option value="S">No standard cost</option><option value="C">No current cost</option>
               </select>
@@ -180,12 +180,12 @@ function Screen({ email }: { email: string }) {
             <div className="overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
               <table className="w-full text-sm">
                 <thead className="bg-sunken">
-                  <tr><th className="w-6" />{groups.map((g) => <th key={g.group} colSpan={g.span} className="border-l border-line/60 px-2.5 py-1 text-center text-2xs font-extrabold uppercase tracking-wide text-ink">{g.group}</th>)}</tr>
+                  <tr><th className="w-6" />{groups.map((g) => <th key={g.group} colSpan={g.span} className="border-l border-line/60 px-2.5 py-1 text-center text-2xs font-semibold tracking-wide text-ink">{g.group}</th>)}</tr>
                   <tr>
                     <th />
                     {visible.map((c) => (
                       <th key={c.key} scope="col" aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={cx(th, c.numeric && 'text-right')}>
-                        <button type="button" className="inline-flex items-center gap-1 font-bold uppercase tracking-wide hover:text-ink" onClick={() => onSort(c.key)}>{c.label}{sort.key === c.key ? <span aria-hidden>{sort.dir === 'asc' ? '▲' : '▼'}</span> : null}</button>
+                        <button type="button" className="inline-flex items-center gap-1 font-semibold tracking-wide hover:text-ink" onClick={() => onSort(c.key)}>{c.label}{sort.key === c.key ? <span aria-hidden>{sort.dir === 'asc' ? '▲' : '▼'}</span> : null}</button>
                       </th>
                     ))}
                   </tr>

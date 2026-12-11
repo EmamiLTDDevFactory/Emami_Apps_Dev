@@ -20,7 +20,7 @@ import type { WacCompRow, WacCompareRow, WacDocRow, WacRow, WacSource } from '@/
 
 type Tab = 'comparison' | 'components' | 'documents';
 const inr = (v: string, dp = 4) => (dec(v) === null ? '—' : fmtNum(v, dp, 'INR'));
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -132,7 +132,7 @@ function Components({ rows }: { rows: WacCompRow[] }) {
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {(['RM', 'PM', 'PERF'] as const).map((g) => (
-          <button key={g} type="button" aria-pressed={grp.has(g)} onClick={() => toggle(g)} className={cx('rounded-full border px-3 py-1 text-xs font-bold', grp.has(g) ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted')}>{GROUP_LABEL[g]}</button>
+          <button key={g} type="button" aria-pressed={grp.has(g)} onClick={() => toggle(g)} className={cx('rounded-full border px-3 py-1 text-xs font-semibold', grp.has(g) ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted')}>{GROUP_LABEL[g]}</button>
         ))}
         <input aria-label="Search components" className={cx(inputCls, 'w-56')} placeholder="Search component…" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="text-xs text-faint">{shown.length} of {rows.length} components, largest variance first. Variances are against the selected rate.</span>
@@ -147,7 +147,7 @@ function Components({ rows }: { rows: WacCompRow[] }) {
           <tbody>
             {shown.map((c) => (
               <tr key={c.Rowid} className="border-t border-line/60">
-                <td className={td}><span className="font-mono font-bold text-accent">{c.Idnrk}</span> <span className="text-muted">{c.CompTxt}</span></td>
+                <td className={td}><span className="font-mono font-semibold text-accent">{c.Idnrk}</span> <span className="text-muted">{c.CompTxt}</span></td>
                 <td className={td}>{GROUP_LABEL[c.Grp]}</td><td className={td}>{c.Mtart}</td><td className={td}>{c.SrcSel || '—'}</td><td className={td}>{c.Uom}</td>
                 <td className={tdN}>{fmtNum(c.QtyPu, 4, 'X')}</td>
                 <td className={tdN}>{inr(c.RateSel, 6)}</td>{showCmap && <td className={tdN}>{inr(c.RateCmap, 6)}</td>}{showCon && <td className={tdN}>{inr(c.RateCon, 6)}</td>}{showAvg && <td className={tdN}>{inr(c.RateAvg, 6)}</td>}
@@ -179,9 +179,9 @@ function Documents({ rows }: { rows: WacDocRow[] }) {
               <tr key={d.Rowid} className="border-t border-line/60">
                 <td className={cx(td, 'font-mono')}>{d.Mblnr}/{d.Mjahr}</td><td className={td}>{d.Budat ? fmtDate(d.Budat) : '—'}</td><td className={td}>{d.Charg || '—'}</td><td className={cx(td, 'font-mono')}>{d.Aufnr || '—'}</td>
                 <td className={td}>{d.Via === 'SUBCONTRACTING' ? 'Subcontracting' : d.Via === 'PROD_ORDER' ? 'Process order' : d.Via}</td>
-                <td className={cx(tdN, rev && 'font-bold text-bad')}>{fmtQty(d.Qty)} {d.Uom}{rev && <span className="ml-1 text-2xs uppercase">↩ reversal</span>}</td>
+                <td className={cx(tdN, rev && 'font-semibold text-bad')}>{fmtQty(d.Qty)} {d.Uom}{rev && <span className="ml-1 text-2xs">↩ reversal</span>}</td>
                 <td className={tdN}>{inr(d.Rm, 2)}</td><td className={tdN}>{inr(d.Pm, 2)}</td><td className={tdN}>{inr(d.Perf, 2)}</td><td className={tdN}>{inr(d.Conv, 2)}</td><td className={tdN}>{inr(d.Landed, 2)}</td>
-                <td className={cx(tdN, d.Rows > 1 && 'font-bold text-warn')} title={d.Rows > 1 ? 'Several PO-cost rows in this document' : undefined}>{d.Rows}{d.Rows > 1 && <span className="sr-only"> (several)</span>}</td>
+                <td className={cx(tdN, d.Rows > 1 && 'font-semibold text-warn')} title={d.Rows > 1 ? 'Several PO-cost rows in this document' : undefined}>{d.Rows}{d.Rows > 1 && <span className="sr-only"> (several)</span>}</td>
               </tr>
             );
           })}

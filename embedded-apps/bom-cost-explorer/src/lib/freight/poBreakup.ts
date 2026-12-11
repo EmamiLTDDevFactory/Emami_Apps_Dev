@@ -4,13 +4,14 @@
  * opening it never calls SAP. The name breakup.ts is taken (freight break-up of a cost line by condition type).
  *
  * Quantity and amount follow poLines (lib/freight/analysis.ts postingFigures): INR = document amount x FxInr (1 when missing), an amount
- * counts only together with a positive quantity, a credit posting keeps its quantity. Subtotal rate = sum of amounts / sum of quantities
+ * and quantity are signed by the side (Standard: Dr minus, Actual: Cr minus). Subtotal rate = sum of amounts / sum of quantities
  * (never an average of the row rates).
  */
 import { D, ZERO, type Decimal } from '../cost/decimal';
 import type { FreightRow } from '../sap/fields';
 import type { XCol } from '../client/export';
 import { drCr, postingFigures, postingTypeText, type Side } from './analysis';
+import { migoExportCols, type MigoRow } from './migo';
 
 const tx = (v: string | null | undefined) => String(v ?? '').trim();
 const day = (v: string | null | undefined) => String(v ?? '').slice(0, 10);
@@ -36,6 +37,8 @@ export interface BreakupItem {
   vendorName: string;
   transporter: string;
   reference: string;
+  /** goods receipt (EKBE Vgabe 1): document / fiscal year are the material document (MBLNR / MJAHR) */
+  isGr?: boolean;
 }
 export interface Subtotal { qty: Decimal; amount: Decimal; /** sum amount / sum quantity; null when the quantity is 0 */ rate: Decimal | null; count: number }
 export interface PoLineBreakup {
@@ -52,8 +55,8 @@ export interface PoLineBreakup {
 
 const sub = (items: BreakupItem[]): Subtotal => {
   const qty = items.reduce((a, i) => a.plus(i.qty), ZERO);
-  // the subtotal of a side is the ABSOLUTE of its net (S minus H), the same figure as on the PO line
-  const amount = items.reduce((a, i) => a.plus(i.amount), ZERO).abs();
+  // the subtotal of a side is its signed net, the same figure as on the PO line
+  const amount = items.reduce((a, i) => a.plus(i.amount), ZERO);
   return { qty, amount, rate: qty.gt(0) ? amount.div(qty) : null, count: items.length };
 };
 
@@ -70,7 +73,7 @@ export function poLineBreakup(rows: FreightRow[], key: PoLineKey): PoLineBreakup
     items.push({
       key: `${i}`, side: f.side, typeText: postingTypeText(r.Vgabe), postingDate: day(r.Cpudt), document: tx(r.Belnr), fiscalYear: tx(r.Gjahr), item: tx(r.Buzei),
       drCr: drCr(r.Shkzg), qty: f.qty, amount: f.amount, rate: f.qty.gt(0) ? f.amount.div(f.qty) : null, isMaxDate: !!r.IsMaxDate,
-      vendor: tx(r.Lifnr), vendorName: tx(r.Name1), transporter: tx(r.Ztmode), reference: tx(r.Xblnr),
+      vendor: tx(r.Lifnr), vendorName: tx(r.Name1), transporter: tx(r.Ztmode), reference: tx(r.Xblnr), isGr: tx(r.Vgabe) === '1',
     });
   });
   items.sort((a, b) => Number(b.side === 'actual') - Number(a.side === 'actual') || b.postingDate.localeCompare(a.postingDate) || a.document.localeCompare(b.document));
@@ -81,7 +84,7 @@ export function poLineBreakup(rows: FreightRow[], key: PoLineKey): PoLineBreakup
 }
 
 /** Rows of the Excel / CSV export: every posting, then the Actual total, Standard total and Variance rows. */
-export function breakupSheet(b: PoLineBreakup): { cols: XCol[]; count: number } {
+export function breakupSheet(b: PoLineBreakup, migo?: Map<string, MigoRow> | null): { cols: XCol[]; count: number } {
   type Line = { side: string; type: string; date: string; doc: string; fy: string; item: string; dc: string; qty: Decimal | null; amount: Decimal | null; rate: Decimal | null; max: string; vendor: string; transporter: string; reference: string };
   const lines: Line[] = b.items.map((i) => ({
     side: i.side === 'actual' ? 'Actual' : 'Standard', type: i.typeText, date: i.postingDate, doc: i.document, fy: i.fiscalYear, item: i.item, dc: i.drCr, qty: i.qty, amount: i.amount, rate: i.rate,
@@ -106,6 +109,8 @@ export function breakupSheet(b: PoLineBreakup): { cols: XCol[]; count: number } 
       { header: 'Vendor', width: 30, get: (i) => lines[i].vendor },
       { header: 'Transporter', width: 12, get: (i) => lines[i].transporter },
       { header: 'Reference', width: 16, get: (i) => lines[i].reference },
+      // MIGO details (MigoDtlSet) of the goods-receipt postings, only when they were read
+      ...migoExportCols(migo, (i) => (b.items[i]?.isGr ? b.items[i].document : ''), (i) => (b.items[i]?.isGr ? b.items[i].fiscalYear : '')),
     ],
   };
 }

@@ -100,7 +100,7 @@ export default function BudgetScreen({ email, role, onRun, onOpenApprovals }: { 
     setRunQ(snap); onRun(snap); setEditing(false); setOpen(null);
     if (force) invalidate(CTX);
     setProgress('');
-    void startRun(snap, CTX, email, force, (w, i, n) => setProgress(`Plant ${w} (${i + 1} of ${n})`));
+    void startRun(snap, CTX, email, force, (done, n, w) => setProgress(`${done} of ${n} plants done (last: ${w})`));
   };
 
   // Excel: the summary plus the split of every FG shown (one SAP split call per FG, those already loaded come from memory), a header vs split sheet and,
@@ -135,7 +135,7 @@ export default function BudgetScreen({ email, role, onRun, onOpenApprovals }: { 
         {editing && <BudgetForm q={form} onChange={patch} errors={errors} plants={plantsState} canInitiate={canInit} />}
         {errors._ && <p className="mt-2 text-sm text-bad" role="alert">{errors._}</p>}
         <div className={cx('flex flex-wrap items-center gap-2', editing && 'mt-3')}>
-          <Button variant="primary" onClick={() => run(false)} disabled={running}><Play size={14} /> Run in SAP</Button>
+          <Button variant="run" onClick={() => run(false)} disabled={running}><Play size={14} /> Run in SAP</Button>
           {running && <Button variant="danger" onClick={() => stop(CTX)}><Square size={13} /> Stop</Button>}
           {running && <span className="flex items-center gap-2 text-sm text-muted"><Spinner /> {progress || 'Waiting for SAP…'}</span>}
           {!running && entry?.status === 'done' && <span className="text-xs text-muted">{rows.length} lines · {fmtMs(entry.ms)} in SAP</span>}
@@ -225,7 +225,7 @@ function InitiateModal({ open, onClose, q, rows, email, onOpenApprovals }: { ope
         <div className="flex flex-col gap-3 text-sm">
           {blocked && <p className="rounded-xl border border-warn/40 bg-warn/10 px-3 py-2" role="alert">{INITIATE_BLOCKED}</p>}
           <p>SAP saves the <b>{rows.length}</b> lines of the run you are looking at ({ids.length} plant run{ids.length === 1 ? '' : 's'}: {q.plants.join(', ')}) as a new version. The browser sends only the run references, never an amount.</p>
-          <label className="flex flex-col gap-1 text-xs font-bold text-muted">Remarks (shown to the approver)
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">Remarks (shown to the approver)
             <input className={inputCls} maxLength={100} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
           </label>
           <p className="text-2xs text-faint">A run stays available in SAP for a limited time. If SAP says it is no longer available, run again.</p>

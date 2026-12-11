@@ -40,6 +40,16 @@ const CREATED = [
   { value: '12h', label: 'Last 12 hours' }, { value: '24h', label: 'Last 24 hours' }, { value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' },
   { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }, { value: '2months', label: 'Last 2 months' }, { value: '6months', label: 'Last 6 months' },
 ];
+// 2026-12-05: names for the active-filter chips above the list.
+const FILTER_LABEL: Partial<Record<keyof TicketQuery, string>> = {
+  statusId: 'Status', priority: 'Priority', severity: 'Severity', groupId: 'Group', agentId: 'Agent', source: 'Source', type: 'Type', category: 'Category',
+  region: 'Region', state: 'State', depot: 'Depot', salesOrg: 'Sales Org', l2Agent: 'L2 Agent', asmName: 'ASM', activity: 'Last activity', due: 'Due',
+  resDue: 'Resolution due', frDue: 'First response due', tag: 'Tag', created: 'Created', from: 'From', to: 'To', requesterId: 'Requester', companyId: 'Company',
+  hasAttachments: 'Attachments', applicationId: 'Application', recordClass: 'Record class', sapSystem: 'SAP system', tcode: 'T-code', environment: 'Environment',
+  externalSystem: 'External case', confidential: 'Confidential', layer: 'Layer', platform: 'Platform', hosting: 'Hosting', majorIncident: 'Major incidents',
+  problemId: 'Problem', hasOpenApproval: 'Approvals', transportStatus: 'Transport', changeType: 'Change type', testCycle: 'Test cycle', phase: 'Phase',
+  defectSeverity: 'Defect severity', retestStatus: 'Retest',
+};
 const DUE = [{ value: 'overdue', label: 'Overdue' }, { value: 'today', label: 'Today' }, { value: 'tomorrow', label: 'Tomorrow' }, { value: 'next8h', label: 'Next 8 hours' }];
 const SORTS = [
   { value: 'created', label: 'Newest first' }, { value: 'created_asc', label: 'Oldest first' }, { value: 'activity', label: 'Latest activity' },
@@ -71,6 +81,8 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
   const [search, setSearch] = useState(preset.q ?? '');
   const [rows, setRows] = useState<TicketRow[] | null>(null);
   const [total, setTotal] = useState(0);
+  // The server counts a list up to 10,000 ("10,000+" beyond that) instead of counting lakhs of rows on every load.
+  const [capped, setCapped] = useState(false);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [views, setViews] = useState<SavedView[]>([]);
   const [savedId, setSavedId] = useState<number | null>(null);
@@ -88,6 +100,7 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
       const [list, c, v] = await Promise.all([listTickets({ ...query, ...(ws ? { workspaceId: String(ws.id) } : {}), pageSize }), getCounts(), getViews()]);
       setRows(list.items);
       setTotal(list.total);
+      setCapped(!!list.totalCapped);
       setCounts(c);
       setViews(v);
       setError('');
@@ -218,15 +231,15 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
           <Button size="md" onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
             <Filter size={14} /> Filters{activeFilters.length > 0 && <span className="num rounded-md bg-accent/15 px-1.5 text-2xs text-accent">{activeFilters.length}</span>}
           </Button>
-          <Button size="md" onClick={() => setDialog('save')} title="Save these filters as a view"><Bookmark size={14} /> <span className="hidden xl:inline">Save view</span></Button>
-          {canExport && <Button size="md" onClick={() => setDialog('export')} title="Export the tickets in this list"><Download size={14} /> <span className="hidden xl:inline">Export</span></Button>}
+          <Button size="md" onClick={() => setDialog('save')} title="Save these filters as a view"><Bookmark size={14} /> <span className="hidden sm:inline">Save view</span></Button>
+          {canExport && <Button size="md" onClick={() => setDialog('export')} title="Export the tickets in this list"><Download size={14} /> <span className="hidden sm:inline">Export</span></Button>}
           <Button size="md" onClick={load} disabled={busy} aria-label="Refresh"><RefreshCw size={14} className={busy ? 'animate-spin' : ''} /></Button>
         </div>
       </div>
 
       {showFilters && (
         <Card bodyClass="p-3">
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-6">
             <MultiSelect label="Status" values={many('statusId')} onChange={setMany('statusId')} options={statusesFor(meta, ws?.id).map((s) => ({ value: String(s.id), label: s.name }))} />
             <MultiSelect label="Priority" values={many('priority')} onChange={setMany('priority')} options={Object.entries(meta.priorities).reverse().map(([k, l]) => ({ value: k, label: l }))} />
             <MultiSelect label="Severity" values={many('severity')} onChange={setMany('severity')} options={[{ value: 'FATAL', label: 'Fatal' }, { value: 'SERIOUS', label: 'Serious' }, { value: 'NORMAL', label: 'Normal' }]} />
@@ -286,6 +299,34 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
         </Card>
       )}
 
+      {activeFilters.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="filter-chips">
+          {activeFilters.map((k) => {
+            const raw = String(query[k]);
+            const names = raw.split(',').map((v) => {
+              if (k === 'statusId') return meta.statuses.find((x) => String(x.id) === v)?.name ?? v;
+              if (k === 'groupId') return v === 'none' ? 'No group' : meta.groups.find((x) => String(x.id) === v)?.name ?? v;
+              if (k === 'agentId') return v === 'me' ? 'Me' : v === 'none' ? 'Unassigned' : meta.agents.find((x) => String(x.id) === v)?.name ?? v;
+              if (k === 'priority') return meta.priorities[v as unknown as keyof typeof meta.priorities] ?? v;
+              if (k === 'applicationId') return appOptions(meta, true).find((o) => o.value === v)?.label ?? v;
+              if (k === 'recordClass') return (RECORD_CLASS_LABEL as Record<string, string>)[v] ?? v;
+              if (k === 'resDue' || k === 'frDue') return DUE.find((d) => d.value === v)?.label ?? v;
+              if (k === 'created') return CREATED.find((d) => d.value === v)?.label ?? v;
+              if (k === 'activity') return ACTIVITY_LABEL[v as keyof typeof ACTIVITY_LABEL] ?? v;
+              return v === '1' ? 'Yes' : v;
+            });
+            const text = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
+            return (
+              <span key={k} className="inline-flex max-w-full items-center gap-1 rounded-full border border-accent/30 bg-accent/5 py-0.5 pl-2.5 pr-1 text-2xs" title={names.join(', ')}>
+                <span className="font-bold text-muted">{FILTER_LABEL[k] ?? k}:</span><span className="truncate font-semibold">{text}</span>
+                <button type="button" onClick={() => set({ [k]: undefined } as TicketQuery)} aria-label={`Remove filter ${FILTER_LABEL[k] ?? k}`} className="rounded-full p-0.5 text-muted hover:bg-accent/15 hover:text-ink"><X size={11} /></button>
+              </span>
+            );
+          })}
+          {activeFilters.length > 1 && <button type="button" onClick={() => set(Object.fromEntries(FILTER_KEYS.map((k) => [k, undefined])))} className="text-2xs font-bold text-accent hover:underline">Clear all</button>}
+        </div>
+      )}
+
       {error && <Notice onClose={() => setError('')}>{error}</Notice>}
       {info && <Notice tone="good" onClose={() => setInfo('')}>{info}</Notice>}
 
@@ -295,7 +336,12 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
         {!rows ? (
           <div className="p-4"><Skeleton /></div>
         ) : rows.length === 0 ? (
-          <Empty title="No tickets here" icon={Inbox}>{view === 'trash' ? 'The trash is empty.' : view === 'spam' ? 'No spam.' : 'Try another view, or clear the filters.'}</Empty>
+          <Empty title="No tickets here" icon={Inbox}>
+            {view === 'trash' ? 'The trash is empty.' : view === 'spam' ? 'No spam.' : activeFilters.length ? 'No ticket matches these filters.' : 'Try another view.'}
+            {view !== 'trash' && view !== 'spam' && activeFilters.length > 0 && (
+              <div className="mt-3"><Button size="sm" onClick={() => set(Object.fromEntries(FILTER_KEYS.map((k) => [k, undefined])))}><X size={13} /> Clear filters</Button></div>
+            )}
+          </Empty>
         ) : (
           <>
             <div className="flex items-center gap-2 border-b border-line px-4 py-1.5 text-2xs text-muted">
@@ -342,7 +388,7 @@ export default function Tickets({ preset }: { preset: TicketQuery }) {
         )}
         {rows && total > 0 && (
           <div className="flex items-center justify-between border-t border-line px-4 py-2 text-2xs text-muted">
-            <span className="num">{fmtNum((query.page! - 1) * pageSize + 1)}–{fmtNum(Math.min(total, query.page! * pageSize))} of {fmtNum(total)}</span>
+            <span className="num">{fmtNum((query.page! - 1) * pageSize + 1)}–{fmtNum(Math.min(total, query.page! * pageSize))} of {fmtNum(total)}{capped ? '+' : ''}</span>
             <div className="flex items-center gap-1">
               <Button size="sm" variant="ghost" disabled={query.page! <= 1} onClick={() => set({ page: query.page! - 1 })} aria-label="Previous page"><ChevronLeft size={14} /></Button>
               <span className="num">Page {query.page} of {pages}</span>
@@ -369,7 +415,7 @@ function BulkBar({ count, view, busy, onAction, onMerge, isAdmin }: {
   const n = `${count} ticket${count === 1 ? '' : 's'}`;
   if (view === 'trash') {
     return (
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2">
+      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-panel px-3 py-2 shadow-card ring-1 ring-accent/20">
         <span className="text-xs font-bold text-accent">{n} selected</span>
         <Button size="sm" disabled={busy} onClick={() => onAction('restore')}><RotateCcw size={13} /> Restore</Button>
         {isAdmin && <Button size="sm" variant="danger" disabled={busy} onClick={() => onAction('purge', undefined, `Delete ${n} for good? This cannot be undone.`)}><Trash2 size={13} /> Delete forever</Button>}
@@ -383,7 +429,7 @@ function BulkBar({ count, view, busy, onAction, onMerge, isAdmin }: {
     </select>
   );
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2">
+    <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-panel px-3 py-2 shadow-card ring-1 ring-accent/20">
       <span className="text-xs font-bold text-accent">{n} selected</span>
       {pick('Assign', [{ value: 'me', label: 'Me' }, { value: '', label: '' }, ...meta.agents.filter((a) => a.active).map((a) => ({ value: String(a.id), label: a.name }))].filter((o) => o.value !== ''), (v) => onAction('update', { agentId: v }))}
       {pick('Group', meta.groups.map((g) => ({ value: String(g.id), label: g.name })), (v) => onAction('update', { groupId: Number(v) }))}
@@ -423,7 +469,7 @@ function SaveViewDialog({ open, onClose, query, canShare, onSaved }: { open: boo
   };
   return (
     <Modal open={open} onClose={onClose} title="Save view">
-      <div className="space-y-3 p-4">
+      <div className="space-y-3">
         <p className="text-xs text-muted">Saves the current view, filters, search and sort under a name.</p>
         <Field label="Name" required><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={inputCls} placeholder="e.g. Kolkata depot - sync issues" /></Field>
         {canShare && (
@@ -471,7 +517,7 @@ function ExportDialog({ open, onClose, query, total, title }: { open: boolean; o
   };
   return (
     <Modal open={open} onClose={onClose} title="Export tickets" width={620}>
-      <div className="space-y-3 p-4">
+      <div className="space-y-3">
         <p className="text-xs text-muted">Exports the <b>{fmtNum(total)}</b> tickets in &quot;{title}&quot; with the current filters (up to 5,000) as an Excel file.</p>
         <div className="flex gap-3 text-2xs font-bold"><button type="button" className="text-accent hover:underline" onClick={() => setCols(all)}>Select all</button><button type="button" className="text-accent hover:underline" onClick={() => setCols([])}>Clear</button></div>
         <div className="grid max-h-80 grid-cols-2 gap-1 overflow-y-auto sm:grid-cols-3">
@@ -495,7 +541,7 @@ function MergeDialog({ open, onClose, ids, rows, onMerge }: { open: boolean; onC
   const list = rows.filter((r) => ids.includes(r.id));
   return (
     <Modal open={open} onClose={onClose} title="Merge tickets">
-      <div className="space-y-3 p-4">
+      <div className="space-y-3">
         <p className="text-xs text-muted">Pick the primary ticket. The others are closed, and their conversations, calls, time logs and watchers move to it. Later email replies to them land on the primary ticket.</p>
         <div className="space-y-1">
           {list.map((r) => (

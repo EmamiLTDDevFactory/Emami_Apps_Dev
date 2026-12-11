@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
    unless the test lists it as expected.
 */
 type Persona = { email: string; token: string };
-type Data = { admin: Persona; sup: Persona; agent: Persona; ticketId: number; ticketSubject: string; csatToken: string; api: string };
+type Data = { admin: Persona; sup: Persona; agent: Persona; requester?: Persona; ticketId: number; ticketSubject: string; csatToken: string; api: string };
 const data: Data = JSON.parse(process.env.E2E_DATA || 'null');
 if (!data) throw new Error('E2E_DATA is not set - run the tests through the gate (backend/samadhan/tests/gate.js).');
 
@@ -33,15 +33,45 @@ async function signIn(page: Page, who: Persona) {
   }, [who.token, who.email]);
 }
 
+// The section menu (2026-12-01 top navigation; 2026-12-06 all screens as buttons, Control / Govern are group labels).
 async function nav(page: Page) {
-  const isMobile = (page.viewportSize()?.width ?? 1000) < 1024;
-  if (isMobile) await page.getByRole('button', { name: 'Open menu' }).click();
-  return page.getByRole('navigation', { name: 'Sections' });
+  const n = page.getByRole('navigation', { name: 'Sections' });
+  // The menu exists once the app has loaded: wait for it (count() below does not wait).
+  await expect(n.getByRole('button', { name: 'Back' })).toBeVisible({ timeout: 15_000 });
+  return n;
+}
+
+/** How many entries for `label` the person can reach: the buttons plus both drop-down menus (opened, then closed). */
+async function entries(page: Page, label: string) {
+  const n = await nav(page);
+  const re = new RegExp(`^${label}\\b`);
+  let count = await n.getByRole('button', { name: re }).count();
+  for (const g of ['Control', 'Govern']) {
+    const m = n.getByRole('button', { name: g, exact: true });
+    if (!(await m.count())) continue;
+    await m.click();
+    count += await page.getByRole('menuitem', { name: re }).count();
+    await page.keyboard.press('Escape');
+  }
+  return count;
 }
 
 async function openScreen(page: Page, label: string) {
   const n = await nav(page);
-  await n.getByRole('button', { name: new RegExp(`^${label}`) }).first().click();
+  const re = new RegExp(`^${label}`);
+  const direct = n.getByRole('button', { name: re }).first();
+  if (await direct.count()) {
+    await direct.click();
+  } else {
+    for (const g of ['Control', 'Govern']) {
+      const m = n.getByRole('button', { name: g, exact: true });
+      if (!(await m.count())) continue;
+      await m.click();
+      const item = page.getByRole('menuitem', { name: re }).first();
+      if (await item.count()) { await item.click(); break; }
+      await page.keyboard.press('Escape');
+    }
+  }
   await page.waitForLoadState('networkidle');
 }
 
@@ -56,9 +86,7 @@ for (const [persona, visible, hidden] of [
     await page.goto('/apps/samadhan/');
     // The first load after the test servers start can take longer than 5 s on a busy PC (seen in 3 gate runs).
     await expect(page.getByRole('navigation', { name: 'Sections' }).or(page.getByRole('button', { name: 'Open menu' })).first()).toBeVisible({ timeout: 15_000 });
-    const n = await nav(page);
-    for (const label of hidden) await expect(n.getByRole('button', { name: new RegExp(`^${label}\\b`) })).toHaveCount(0);
-    if ((page.viewportSize()?.width ?? 1000) < 1024) await page.getByRole('button', { name: 'Close menu' }).click();
+    for (const label of hidden) expect(await entries(page, label), label).toBe(0);
     for (const label of visible) await openScreen(page, label);
     await expect(page.locator('body')).not.toContainText(/se[t]u\b/i);
     expect(problems).toEqual([]);
@@ -93,6 +121,36 @@ test('route fallback: a fresh tab loads when /api/samadhan is missing on the web
   expect(problems.filter((p) => !/404/.test(p))).toEqual([]);
 });
 
+// 2026-12-05 self-service redesign: an employee (Requester role) raises a request and follows it - desktop and 360 px.
+test('self-service: raise a request, follow it, find it in My tickets', async ({ page }) => {
+  test.skip(!data.requester, 'no Requester persona in E2E_DATA');
+  const problems = watch(page, [403]);
+  await signIn(page, data.requester!);
+  await page.goto('/apps/samadhan/');
+  await expect(page.getByTestId('self-service')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: /how can we help/i })).toBeVisible();
+  await page.getByTestId('self-INCIDENT').click();
+  const subject = `Printer on 3rd floor jams ${test.info().project.name}`;
+  await page.getByLabel(/In a few words/).fill(subject);
+  await page.getByLabel(/^Details/).fill('Every second page since Monday.');
+  await page.getByTestId('self-submit').click();
+  await expect(page.getByTestId('self-raised')).toBeVisible();
+  await page.getByRole('button', { name: /Follow this request/ }).click();
+  await expect(page.getByTestId('self-ticket')).toContainText(subject);
+  await expect(page.getByTestId('self-stepper')).toContainText('Raised');
+  await page.getByTestId('self-reply').fill('One more detail: it is the HP printer.');
+  await page.getByRole('button', { name: /^Send$/ }).click();
+  await expect(page.getByTestId('self-ticket')).toContainText('HP printer');
+  await page.getByRole('button', { name: /My tickets/ }).first().click();
+  await page.getByTestId('self-tickets-search').fill('Printer on 3rd floor');
+  await expect(page.getByTestId('self-tickets')).toContainText(subject);
+  // Nothing wider than the screen (360 px project).
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  // The app's first call (/me) answers 403 for a Requester by design; the browser logs it as a console error.
+  expect(problems.filter((p) => !/403/.test(p))).toEqual([]);
+});
+
 test('portal (no sign-in): raise a ticket, then check its status', async ({ page }) => {
   const problems = watch(page);
   await page.goto('/apps/samadhan/portal/');
@@ -124,8 +182,8 @@ test('an Agent cannot use Admin: no menu entry, and the Admin API answers 403', 
   const problems = watch(page);
   await signIn(page, data.agent);
   await page.goto('/apps/samadhan/');
-  const n = await nav(page);
-  await expect(n.getByRole('button', { name: /^Admin\b/ })).toHaveCount(0);
+  await expect(await nav(page)).toBeVisible({ timeout: 15_000 });
+  expect(await entries(page, 'Admin')).toBe(0);
   for (const base of [data.api]) {
     const r = await request.get(`${base}/admin/agents`, { headers: { Authorization: `Bearer ${data.agent.token}` } });
     expect(r.status(), base).toBe(403);
@@ -261,6 +319,8 @@ test('new ticket: the application comes first and decides the reference', async 
   await page.goto('/apps/samadhan/?screen=new');
   const picker = page.getByTestId('application-picker');
   await expect(picker).toBeVisible();
+  // The last-used app is preselected (the chooser opens folded): Change reopens it.
+  if (await page.getByTestId('app-change').isVisible()) await page.getByTestId('app-change').click();
   await picker.getByRole('textbox', { name: 'Search applications' }).fill('msfa');
   await picker.getByRole('radio', { name: /mSFA App/ }).first().click();
   await page.getByLabel(/Requester name/).fill('E2E Caller');
@@ -299,7 +359,6 @@ test('Admin: service desks on shows the desk switcher; the new Admin tabs load',
     await desks.getByRole('checkbox', { name: 'SAP & Primary Sales enabled' }).check();
     await desks.getByRole('checkbox', { name: 'Service desks on' }).check();
     await expect(desks.getByText('Service desks are ON')).toBeVisible();
-    if ((page.viewportSize()?.width ?? 1000) < 1024) await page.getByRole('button', { name: 'Open menu' }).click();
     const switcher = page.getByTestId('workspace-switcher');
     await expect(switcher.getByRole('radio', { name: 'SAP & Primary Sales' })).toBeVisible();
     await switcher.getByRole('radio', { name: 'SAP & Primary Sales' }).click();
@@ -375,7 +434,7 @@ test('IT desks: app details on the ticket, portal application picker', async ({ 
     const picker = page.getByTestId('portal-app-picker');
     await expect(picker).toBeVisible();
     await picker.getByLabel('Search applications').fill('network');
-    await picker.getByRole('button', { name: /Network/ }).first().click();
+    await picker.getByRole('radio', { name: /Network/ }).first().click();
     await expect(page.getByLabel('What is it about?')).toContainText('Cyber Security');
     await expect(page.getByLabel('Distributor (DB) code')).toHaveCount(0);
   } finally {
@@ -515,5 +574,107 @@ test('Admin > Integrations (all off) and the SAP / change / infra analytics', as
     if (sapWs) await api(data.admin, 'PUT', `/admin/workspaces/${sapWs.id}`, { enabled: false });
     await api(data.admin, 'PUT', '/me/preferences', { workspace: null });
   }
+  expect(problems).toEqual([]);
+});
+
+// ---------- ITSM support model (migration 7.11) ----------
+test('ITSM: support model, ticket migration templates, support & escalation card, vendor scorecard', async ({ page }) => {
+  test.setTimeout(240_000); // may wait out one rate-limit window
+  // The Admin persona may have used its writes-per-minute in the tests before: wait out the window once (429).
+  const write = async (method: string, path: string, body?: unknown) => {
+    let r = await api(data.admin, method, path, body);
+    if (r.status === 429) { await new Promise((ok) => setTimeout(ok, 61_000)); r = await api(data.admin, method, path, body); }
+    expect(r.status, `${method} ${path}: ${JSON.stringify(r.body)}`).toBeLessThan(300);
+    return r;
+  };
+  const problems = watch(page);
+  await signIn(page, data.admin);
+  const ws = await api(data.admin, 'GET', '/admin/workspaces');
+  const infra = ws.body?.workspaces?.find((w: { key: string }) => w.key === 'INFRA_IT');
+  const euc = ws.body?.applications?.find((a: { code: string }) => a.code === 'EUC');
+  try {
+    await page.goto('/apps/samadhan/?screen=admin');
+    await page.getByRole('tab', { name: 'Support model' }).click();
+    const box = page.getByTestId('admin-support-model');
+    await expect(box).toContainText('Escalation matrix');
+    await expect(page.getByTestId('support-vendorId')).toContainText('Allied Digital Services');
+    await expect(page.getByTestId('support-hyperscalerId')).toContainText('Microsoft Azure');
+    await page.getByRole('tab', { name: 'Ticket migration' }).click();
+    await expect(page.getByTestId('migration-itsm')).toContainText('Download template');
+    await expect(page.getByTestId('migration-sales')).toContainText('Upload');
+    await expect(page.getByTestId('migration-sales-prefix')).toHaveValue('FD-');
+    await expect(page.getByTestId('migration-itsm-cutoff')).toBeVisible();
+    await expect(page.getByTestId('migration-plan')).toContainText('Show the 7 steps');
+    await expect(page.getByTestId('migration-batches')).toBeVisible();
+    await write('PUT', `/admin/workspaces/${infra.id}`, { enabled: true });
+    await write('PUT', '/admin/workspaces/flag', { enabled: true });
+    const body = {
+      subject: `Laptop fan noise ${test.info().project.name}`, requesterName: 'E2E Requester', requesterEmail: 'e2e.req@test.samadhan.local', applicationId: euc.id, category: 'End-user IT', function: 'Laptop / Desktop', impact: 4, urgency: 3,
+    };
+    // The Admin persona may have used its writes-per-minute in the tests before: wait out the window once (Retry-After).
+    const made = await write('POST', '/tickets', body);
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    await page.goto(`/apps/samadhan/?ticket=${made.body.ticket.id}`);
+    await expect(page.getByTestId('support-card')).toContainText('Support vendor');
+    await expect(page.getByTestId('support-vendor')).toHaveValue(String(made.body.ticket.supportPartnerId));
+    await expect(page.getByTestId('incident-lifecycle')).toContainText('Categorised');
+    await page.goto('/apps/samadhan/?screen=analytics');
+    await page.getByRole('tab', { name: 'Support vendors' }).click();
+    await expect(page.getByTestId('vendor-scorecard')).toContainText('Allied Digital Services');
+  } finally {
+    await write('PUT', '/admin/workspaces/flag', { enabled: false });
+    if (infra) await write('PUT', `/admin/workspaces/${infra.id}`, { enabled: false });
+    await write('PUT', '/me/preferences', { workspace: null });
+  }
+  expect(problems).toEqual([]);
+});
+
+test('Service overview, CMDB and the menu groups', async ({ page }) => {
+  const problems = watch(page);
+  await signIn(page, data.admin);
+  await page.goto('/apps/samadhan/?screen=itsm');
+  await expect(page.getByRole('navigation', { name: 'Sections' }).or(page.getByRole('button', { name: 'Open menu' })).first()).toBeVisible({ timeout: 15_000 });
+  // 2026-12-06: Control and Govern are group labels; their screens are buttons in the row (no drop-down to open).
+  for (const g of ['Control', 'Govern']) await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('group', { name: g })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Assets & CMDB/ })).toBeVisible();
+  // "+ New" offers the record types; picking one opens New ticket with that type chosen.
+  await page.getByTestId('new-menu').getByRole('button').click();
+  for (const t of [/^Incident/, /^Service request/, /^Problem/, /^Change request/]) await expect(page.getByRole('menuitem', { name: t })).toBeVisible();
+  await page.getByRole('menuitem', { name: /^Problem/ }).click();
+  await expect(page.getByTestId('need-PROBLEM')).toHaveAttribute('aria-checked', 'true');
+  // 2026-12-07: "What would you like to log?" -> "Which app or area?" -> "Pick a request" opens by itself.
+  await page.getByTestId('need-SERVICE_REQUEST').click();
+  await expect(page.getByTestId('catalog-hint')).toBeVisible();
+  const appCard = page.getByTestId('application-picker');
+  const issueCard = page.getByText('Requester and issue', { exact: true });
+  expect((await appCard.boundingBox())!.y).toBeLessThan((await issueCard.boundingBox())!.y);
+  await appCard.getByLabel('Search applications').fill('MSFA');
+  await appCard.getByRole('radio', { name: /MSFA/ }).first().click();
+  // 2026-12-08: the chooser folds to one line "Area > App" with Change.
+  await expect(page.getByTestId('app-change')).toBeVisible();
+  await expect(page.getByText('Pick a request', { exact: true })).toBeVisible();
+  await expect(page.getByText('New app user / device mapping').first()).toBeVisible();
+  await expect(page.getByTestId('catalog-hint')).toHaveCount(0);
+  await page.goto('/apps/samadhan/?screen=itsm');
+  const ov = page.getByTestId('itsm-overview');
+  await expect(ov).toContainText('Incident Management');
+  await expect(ov).toContainText('Problem Management');
+  await expect(ov).toContainText('Service Configuration Management (CMDB)');
+  await expect(ov).toContainText('Workflows');
+  await page.goto('/apps/samadhan/?screen=cmdb');
+  const list = page.getByTestId('cmdb');
+  await expect(list).toContainText('APP-');
+  await list.locator('tbody tr').first().click();
+  await expect(page.getByTestId('ci-detail')).toContainText('History');
+  // 2026-12-06 asset management (7.17): custody panel in the drawer, Who has what and Reports tabs.
+  await expect(page.getByTestId('handover')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: /Who has what/ }).click();
+  await expect(page.getByTestId('asset-people')).toBeVisible();
+  await page.getByRole('tab', { name: 'Reports' }).click();
+  await expect(page.getByTestId('asset-reports')).toContainText('Handover register');
+  await page.goto(`/apps/samadhan/?ticket=${data.ticketId}`);
+  await expect(page.getByTestId('ci-card')).toBeVisible();
+  await expect(page.locator('[data-itsm]')).toHaveCount(0); // no ITSM labels on the screens
   expect(problems).toEqual([]);
 });

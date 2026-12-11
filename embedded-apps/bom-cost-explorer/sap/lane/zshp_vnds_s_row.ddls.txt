@@ -1,0 +1,20 @@
+@EndUserText.label : 'Costing Cockpit: lane dashboard vendor row'
+@AbapCatalog.enhancementCategory : #NOT_EXTENSIBLE
+define type zshp_vnds_s_row {
+  ship_month    : abap.char(6);
+  lane_type     : abap.char(7);
+  business      : abap.char(6);
+  vendor        : abap.char(10);
+  vendor_text   : abap.char(35);
+  waers         : waers;
+  shipments     : abap.dec(11,0);
+  cartons       : abap.dec(17,3);
+  freight       : abap.dec(17,2);
+  act_days_ctn  : abap.dec(17,3);
+  act_days_base : abap.dec(17,3);
+  ontime_ctn    : abap.dec(17,3);
+  ontime_base   : abap.dec(17,3);
+  wt_kg         : abap.dec(17,3);
+  vol_fill      : abap.dec(17,3);
+  truck_vol     : abap.dec(17,3);
+}

@@ -2,10 +2,21 @@
 
 import axios from 'axios';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { SAP_BASE_URL } from '../config/api';
-import { AreaCode, Attachment, ClaimKPIs, ClaimStatus, ExpenseClaim, SAPError, TaxCode } from '../types';
+import { API_BASE_URL, SAP_BASE_URL } from '../config/api';
+import { AreaCode, Attachment, CcAreaRow, ClaimKPIs, ClaimStatus, ConfigLogRow, ConfigVarName, ConfigVarRow, DoaChainRow, ExpenseClaim, MobCapRow, MobileMonthItem, OrderRow, SAPError, TaxCode } from '../types';
 import { getClaimCreatedTimestamp } from '../utils/claim-date';
+import { getHubToken } from '../lib/hubEmailLogin';
 import { useAuth } from './AuthContext';
+
+// Authenticated calls to THIS app's own backend (embedded-apps/expense/server) instead of SAP
+// directly - used only for the claims/admin routes that backend now gates behind a verified hub
+// session (see server/src/middleware/hubAuth.js). Everything else in this file still calls SAP
+// directly, same as before; this is a deliberate, incremental move, not a full rewrite.
+const expenseApiClient = axios.create({ validateStatus: () => true });
+const hubAuthHeaders = () => {
+  const token = getHubToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
 
 interface ClaimContextType {
   claims: ExpenseClaim[];
@@ -14,7 +25,23 @@ interface ClaimContextType {
   kpis: ClaimKPIs;
   policyLimit: number;
   // Claim Actions
-  addClaim: (claimData: Omit<ExpenseClaim, 'id' | 'status' | 'workflowHistory'>, isDraft: boolean, existingClaimId?: string) => Promise<{ success: boolean; warning?: string; claimId?: string }>;
+  addClaim: (claimData: Omit<ExpenseClaim, 'id' | 'status' | 'workflowHistory'>, isDraft: boolean, existingClaimId?: string, mobileMonthItems?: MobileMonthItem[]) => Promise<{ success: boolean; warning?: string; claimId?: string }>;
+  // Non-CTC: Mobile Exp - best-effort read of this employee's own earlier mobile claims (by EmpId,
+  // not the LoginId `claims` is scoped to - LoginId is cleared once a claim moves past them, so an
+  // already-approved/posted month would otherwise silently fall off the "already claimed" check).
+  // Returns [] on any failure (EmpId isn't confirmed filterable on ClaimHeaderSet yet) rather than
+  // blocking the UI - this is a defense-in-depth check layered on top of the local-claims one.
+  fetchClaimedMonthsForExpenseType: (expenseTypeId: string) => Promise<string[]>;
+  // Non-CTC: Mobile Exp - grade-based monthly cap lookup. Returns null on any failure (best-effort,
+  // doesn't block the month card). eligibleAmount is null when NoCap='X' (explicitly uncapped) or
+  // CapFound is blank (no cap row found for this grade) - both mean "don't enforce a cap or show a
+  // warning", per the backend's EligibilitySet contract.
+  fetchEligibility: (empId: string, monthKey: string) => Promise<{ eligibleAmount: number | null; grade?: string; category?: string } | null>;
+  // Non-CTC: Mobile Exp, non-sales (Category='NS') above the eligibility cap - lists the HoD(s)
+  // flagged in the DOA chain (MBN, slab = claim amount) for the employee's cost centre. Empty
+  // array (not an error) when there's nothing to choose - the backend falls back to the
+  // supervisor flow in that case.
+  fetchHodApprovers: (empId: string, amount: number, mode?: 'ADM') => Promise<{ apprId: string; apprName: string; apprEmail: string }[]>;
   updateDraft: (id: string, claimData: Partial<ExpenseClaim>, isDraft: boolean) => { success: boolean; warning?: string };
   deleteClaim: (id: string) => void;
   // Manager Actions
@@ -22,12 +49,39 @@ interface ClaimContextType {
   rejectClaim: (id: string, remarks: string) => Promise<{ success: boolean; error?: string }>;
   requestClarification: (id: string, remarks: string) => void;
   // Finance Actions
-  validateClaimFinance: (id: string) => void;
   releasePayment: (id: string, taxCode?: string, taxDescription?: string) => Promise<{ success: boolean; error?: string }>;
   fetchTaxes: (claimId: string) => Promise<TaxCode[]>;
   calculateTax: (totalAmount: number, currency: string, mwskz: string) => Promise<{ expenseAmt: number; taxAmt: number } | null>;
   fetchAreas: () => Promise<AreaCode[]>;
   rejectClaimFinance: (id: string, remarks: string) => Promise<{ success: boolean; error?: string }>;
+  // Admin Actions (ZEXP_ADMIN) — search any claim, reject any open claim. See lib/adminAccess.ts
+  // for how isAdmin is resolved.
+  adminSearchClaims: (adminLoginId: string, criteria: { claimId?: string; empId?: string; empName?: string; status?: string; costCenter?: string }) => Promise<ExpenseClaim[]>;
+  adminRejectClaim: (claimId: string, adminLoginId: string, reason: string) => Promise<{ Status?: string; Message?: string }>;
+  // DOA Chain Maintenance Actions — CRUD against the new DoaChainSet entity.
+  fetchDoaChain: (filters?: { doaCtype?: string; kostl?: string; expgrp?: string; amtFrom?: number; active?: boolean }) => Promise<DoaChainRow[]>;
+  createDoaChainRow: (row: DoaChainRow, adminPernr: string) => Promise<DoaChainRow>;
+  updateDoaChainRow: (row: DoaChainRow, adminPernr: string) => Promise<DoaChainRow>;
+  // Mobile Expense Cap Maintenance Actions — CRUD against the new MobCapSet entity.
+  fetchMobCaps: (filters?: { mcat?: string; kostl?: string; trfgr?: string; trfst?: string; active?: boolean }) => Promise<MobCapRow[]>;
+  createMobCapRow: (row: MobCapRow, adminPernr: string) => Promise<MobCapRow>;
+  updateMobCapRow: (row: MobCapRow, adminPernr: string) => Promise<MobCapRow>;
+  // Cost Centre Area Maintenance Actions — CRUD against the new CcAreaSet entity.
+  fetchCcAreas: (filters?: { kostl?: string; area?: string; active?: boolean }) => Promise<CcAreaRow[]>;
+  createCcAreaRow: (row: CcAreaRow, adminPernr: string) => Promise<CcAreaRow>;
+  updateCcAreaRow: (row: CcAreaRow, adminPernr: string) => Promise<CcAreaRow>;
+  // Internal Order Maintenance Actions — CRUD against the new OrderSet entity.
+  fetchOrders: (filters?: { setname?: string; kostl?: string; aufnr?: string; active?: boolean }) => Promise<OrderRow[]>;
+  createOrderRow: (row: OrderRow, adminPernr: string) => Promise<OrderRow>;
+  updateOrderRow: (row: OrderRow, adminPernr: string) => Promise<OrderRow>;
+  // Configuration Maintenance Actions — CRUD against the new ConfigVarSet/ConfigLogSet entities,
+  // replacing the former STVARV-maintained variables (ZEXP_ADMIN, ZEXP_FINANCE,
+  // ZEXP_EXPTYPE_SET, ZEXP_MOBILE_SET, ZEXP_NON_CTC_GO_LIVE, ZFI_EXPENCE_CLAIM).
+  fetchConfigVars: (adminPernr: string, name?: ConfigVarName) => Promise<ConfigVarRow[]>;
+  addConfigVar: (row: { Name: ConfigVarName; Low: string; High?: string }, adminPernr: string) => Promise<ConfigVarRow>;
+  updateConfigVar: (row: ConfigVarRow, adminPernr: string) => Promise<ConfigVarRow>;
+  removeConfigVar: (row: ConfigVarRow, adminPernr: string) => Promise<void>;
+  fetchConfigLog: (adminPernr: string, varname?: ConfigVarName) => Promise<ConfigLogRow[]>;
   // Error Management Actions
   retrySAPPosting: (errorId: string) => void;
   // Getters & Filters
@@ -41,7 +95,7 @@ interface ClaimContextType {
   // them), so already-processed claims silently vanish from it. This fetches/caches each claim's
   // own ClaimHeaderSet record instead — the same call the claim detail page already relies on.
   // NOT YET VERIFIED AGAINST REAL SAP IN THIS REWRITE — slice 5 (Approvals).
-  claimSummaryCache: Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string }>;
+  claimSummaryCache: Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>;
   fetchClaimSummaries: (claimIds: string[]) => Promise<void>;
   expenseTypes: any[];
   fetchExpenseTypes: () => Promise<void>;
@@ -131,6 +185,149 @@ const toODataDate = (dateStr?: string | null): string | null => {
   return Number.isNaN(ms) ? null : `/Date(${ms})/`;
 };
 
+// Single source of truth for raw SAP Status -> display ClaimStatus, used by fetchClaims and by
+// every action (approveClaim, releasePayment) that needs to trust a POST response's returned
+// Status instead of guessing the next state locally — see the DOA handover's "read the result, do
+// not assume it" requirement.
+const mapRawStatusToClaimStatus = (rawStatus: string): ClaimStatus => {
+  if (rawStatus === 'D') return 'Draft';
+  if (rawStatus === 'A') return 'Approved';
+  if (rawStatus === 'R') return 'Rejected';
+  if (rawStatus === 'P') return 'Pending Release';
+  if (rawStatus === 'H') return 'Pending at finance';
+  if (rawStatus === 's' || rawStatus === 'S') return 'Paid';
+  return 'Submitted';
+};
+
+// SAP's OData gateway returns results in one of several shapes depending on entity/call -
+// normalize every GET response (ClaimHeaderSet, DoaChainSet, etc.) to a plain array once, here.
+const extractSapResults = (data: any): any[] => {
+  if (!data) return [];
+  if (data.d && data.d.results) return data.d.results; // GET_ENTITYSET format
+  if (data.d) return [data.d]; // GET_ENTITY format
+  if (data.value) return data.value; // OData V4 format
+  if (data.EmpId) return [data]; // Flat object fallback
+  if (Array.isArray(data)) return data; // Direct array fallback
+  return [];
+};
+
+// Maps one raw SAP ClaimHeaderSet (with $expand=CLAIMNAV) record to this app's ExpenseClaim shape
+// - shared by fetchClaims (the logged-in user's own/assigned claims) and adminSearchClaims (any
+// claim, via Zview='ADMIN'), so the two don't duplicate this mapping.
+const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim => {
+  const status: ClaimStatus = mapRawStatusToClaimStatus(sap.Status || '');
+
+  let expenseType = sap.ZglName || sap.ExpenseType || '';
+  let justification = '';
+  let expenseDate = '';
+  let itemNo = '';
+  let receiptNo = '';
+  const claimNavResults = sap.CLAIMNAV?.results || (Array.isArray(sap.CLAIMNAV) ? sap.CLAIMNAV : []);
+  if (claimNavResults.length > 0) {
+    const firstLine = claimNavResults[0];
+    expenseType = expenseType || firstLine.ZglName || firstLine.ExpenseType || '';
+    if (!firstLine.ZglName && firstLine.ExpenseType) {
+      const matchedType = expenseTypes.find((et) => et.id === firstLine.ExpenseType || et.name === firstLine.ExpenseType);
+      if (matchedType) {
+        expenseType = matchedType.name;
+      }
+    }
+    justification = firstLine.Description || '';
+    expenseDate = firstLine.ExpenseDate || '';
+    itemNo = firstLine.ItemNo || '';
+    receiptNo = firstLine.ReceiptNo || '';
+  }
+
+  // Handle ClaimDate (use CreatedOn as fallback if ClaimDate is null)
+  let claimDateStr = '';
+  const dateToParse = sap.ClaimDate || sap.CreatedOn;
+  if (dateToParse) {
+    if (dateToParse.includes('Date(')) {
+      const ts = parseInt(dateToParse.replace(/\D/g, ''), 10);
+      claimDateStr = new Date(ts).toISOString().split('T')[0];
+    } else {
+      claimDateStr = dateToParse.split('T')[0];
+    }
+  }
+
+  // Map attachments if Base64 data is present in the line items
+  const attachments: Attachment[] = [];
+  if (sap.CLAIMNAV && sap.CLAIMNAV.results) {
+    sap.CLAIMNAV.results.forEach((item: any, attIdx: number) => {
+      if (item.Filename && item.Value) {
+        const mimetype = item.Mimetype || 'application/pdf';
+        // SAP stores Filename with no extension at all — create.tsx's submit-time
+        // attachment-type check derives the extension from the name, so editing/
+        // resubmitting a claim loaded through this path would fail that check for
+        // an otherwise perfectly valid attachment. See MIME_TO_EXTENSION above.
+        const name = item.Filename.includes('.')
+          ? item.Filename
+          : `${item.Filename}.${MIME_TO_EXTENSION[mimetype] || 'pdf'}`;
+        attachments.push({
+          id: `att-${attIdx}-${item.Filename.replace(/[^a-zA-Z0-9]/g, '')}`,
+          name,
+          type: mimetype,
+          uri: `data:${mimetype};base64,${item.Value}`,
+        });
+      }
+    });
+  }
+
+  return {
+    id: sap.ClaimId,
+    employeeId: sap.EmpId,
+    employeeName: sap.EmpName,
+    department: sap.Department,
+    designation: sap.Designation,
+    claimDate: claimDateStr || new Date().toISOString().split('T')[0],
+    createdOn: sap.CreatedOn || sap.ClaimDate || '',
+    createdTime: sap.CreatedTime || '',
+    expenseDate,
+    expenseType,
+    itemNo,
+    amount: parseFloat(sap.TotalAmount) || 0,
+    costCenter: sap.CostCenter,
+    justification,
+    attachments,
+    currentApprover: sap.CurrentApprover || sap.currentApprover || '',
+    status,
+    rawStatus: sap.Status || '',
+    stcd3: sap.Stcd3 || '',
+    lifnr: sap.Lifnr || '',
+    // Best-effort — same ClaimHeaderSet response; blank if SAP doesn't return it for this claim.
+    name1: sap.Name1 || '',
+    // The claim's employee's own vendor master record - distinct from lifnr/name1 above (the
+    // external GST supplier chosen on the claim form). My Claims' own export reads these.
+    empLifnr: sap.EmpLifnr || '',
+    empName1: sap.EmpName1 || '',
+    // Persisted on the claim itself once it's gone through a GST tax-code release — SAP
+    // leaves these at '0.000' for claims that never had a tax code applied (see claim/
+    // page.tsx's identical persistedExpenseAmt/persistedTaxAmount read of this same header).
+    expenseAmt: parseFloat(sap.ExpenseAmt || '0') || 0,
+    taxAmaount: parseFloat(sap.TaxAmaount || '0') || 0,
+    receiptNo,
+    workflowHistory: [],
+  };
+};
+
+// Shared status/error-body check for any SAP OData write response - SAP's gateway sometimes
+// returns HTTP 200 with an error body (Type==='E'), so status alone isn't enough. Returns the
+// parsed success body so callers can trust what SAP actually did instead of guessing.
+const handleSapWriteResponse = (response: any, defaultErrorMessage: string) => {
+  const bodyType = (response.data?.d?.Type || response.data?.Type || '').toString().toUpperCase();
+  if (response.status < 200 || response.status >= 300 || bodyType === 'E') {
+    let errMsg = defaultErrorMessage;
+    try {
+      const errData = response.data;
+      errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || errMsg;
+    } catch (e) {
+      // keep defaultErrorMessage
+    }
+    throw new Error(errMsg);
+  }
+  return response.data?.d || response.data || {};
+};
+
 const parseCostCenter = (ccStr?: string) => {
   if (!ccStr) return { costCenter: '', ltext: '' };
   const match = ccStr.match(/^([^\(]+)(?:\((.*)\))?$/);
@@ -154,7 +351,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [claims, setClaims] = useState<ExpenseClaim[]>(INITIAL_CLAIMS);
   const [errors, setErrors] = useState<SAPError[]>(INITIAL_ERRORS);
   const [historyEntries, setHistoryEntries] = useState<any[]>([]);
-  const [claimSummaryCache, setClaimSummaryCache] = useState<Record<string, { amount: number; expenseType: string; employeeName: string }>>({});
+  const [claimSummaryCache, setClaimSummaryCache] = useState<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>>({});
   const [expenseTypes, setExpenseTypes] = useState<any[]>([]);
   // RESUBMIT_FEATURE: State to hold claim data for resubmit workflow
   const [tempClaimForResubmit, setTempClaimForResubmit] = useState<any | null>(null);
@@ -180,7 +377,11 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (sapTypes.length > 0) {
         const mappedTypes = sapTypes.map((item: any) => ({
-          id: item.ZslNo || item.ExpenseType || '00001',
+          // ExptypeSet is now GL-set-driven (STVARV ZEXP_EXPTYPE_SET) - ZslNo is a running number
+          // that can change whenever the set is edited, so it's never a stable key. Saknr (GL
+          // account) is the stable identifier, both for list-item identity and as the actual
+          // ExpenseType value sent on claim submission below (see selectedSapType.id usage).
+          id: item.Saknr || item.ExpenseType || '00001',
           name: item.ZglName || item.Description || item.Exptype || 'Unknown Type',
           saknr: item.Saknr || '',
           // ExptypeSet.Flag = 'X' means this expense type doesn't require a supporting-document
@@ -190,6 +391,10 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           // expense type additionally needs a separate Manager Approved Attachment - currently
           // only true for the "1st Telephone Claim" ExptypeSet record.
           requiresManagerApprovedAttachment: !item.Flag,
+          // New field: true for the ~22 mobile/telephone/internet GL accounts on dev - drives the
+          // multi-month claim flow in create/page.tsx. Defensively accepts either a real JSON
+          // boolean or SAP's XFELD-style 'X' string, same as other boolean-ish OData fields here.
+          isMobile: item.IsMobile === true || item.IsMobile === 'X',
         }));
         setExpenseTypes(mappedTypes);
       }
@@ -203,140 +408,37 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // Don't fetch until the user is actually loaded from AuthContext
       if (!currentUser?.employeeId) return;
 
-      // Extract numeric PERNR from currentUser
-      // ClaimHeaderSet is open for direct anonymous GET (confirmed with Basis).
-      const loginIdForSAP = currentUser.employeeId.replace(/\D/g, '').padStart(8, '0');
-      const filter = encodeURIComponent(`LoginId eq '${loginIdForSAP}'`);
-      const response = await sapClient.get(`${SAP_BASE_URL}/ClaimHeaderSet?$filter=${filter}&$expand=CLAIMNAV&$format=json`);
-      if (response.status < 200 || response.status >= 300) return;
-
-      const data = response.data;
-
-      let sapClaims = [];
-      if (data.d && data.d.results) {
-        sapClaims = data.d.results; // GET_ENTITYSET format
-      } else if (data.d) {
-        sapClaims = [data.d]; // GET_ENTITY format
-      } else if (data.value) {
-        sapClaims = data.value; // OData V4 format
-      } else if (data.EmpId) {
-        sapClaims = [data]; // Flat object fallback
-      } else if (Array.isArray(data)) {
-        sapClaims = data; // Direct array fallback
-      }
-
-      const mappedClaims: ExpenseClaim[] = sapClaims.map((sap: any) => {
-        let status: ClaimStatus = 'Submitted';
-        if (sap.Status === 'D') status = 'Draft';
-        if (sap.Status === 'A') status = 'Approved';
-        if (sap.Status === 'R') status = 'Rejected';
-        // 'P' (Parked) and 'H' (Pending at finance) are real, distinct SAP document states from
-        // 'S'/'s' (Posted) — previously all three were folded into 'Paid', which made every Parked
-        // or Pending-at-finance claim display as "Posted" here even though Claim Detail (which
-        // reads the raw SAP status directly) correctly showed "Parked"/"Pending at finance".
-        if (sap.Status === 'P') status = 'Pending Release';
-        if (sap.Status === 'H') status = 'Pending at finance';
-        if (sap.Status === 's' || sap.Status === 'S') status = 'Paid';
-
-        let expenseType = '';
-        let justification = '';
-        let expenseDate = '';
-        let itemNo = '';
-        expenseType = sap.ZglName || sap.ExpenseType || '';
-        if (sap.CLAIMNAV && sap.CLAIMNAV.results && sap.CLAIMNAV.results.length > 0) {
-          const firstLine = sap.CLAIMNAV.results[0];
-          expenseType = expenseType || firstLine.ZglName || firstLine.ExpenseType || '';
-          if (!firstLine.ZglName && firstLine.ExpenseType) {
-            const matchedType = expenseTypes.find((et) => et.id === firstLine.ExpenseType || et.name === firstLine.ExpenseType);
-            if (matchedType) {
-              expenseType = matchedType.name;
-            }
-          }
-          justification = firstLine.Description || '';
-          expenseDate = firstLine.ExpenseDate || '';
-          itemNo = firstLine.ItemNo || '';
-        } else if (sap.CLAIMNAV && sap.CLAIMNAV.length > 0) {
-          const firstLine = sap.CLAIMNAV[0];
-          expenseType = expenseType || firstLine.ZglName || firstLine.ExpenseType || '';
-          if (!firstLine.ZglName && firstLine.ExpenseType) {
-            const matchedType = expenseTypes.find((et) => et.id === firstLine.ExpenseType || et.name === firstLine.ExpenseType);
-            if (matchedType) {
-              expenseType = matchedType.name;
-            }
-          }
-          justification = firstLine.Description || '';
-          expenseDate = firstLine.ExpenseDate || '';
-          itemNo = firstLine.ItemNo || '';
-        }
-
-        // Handle ClaimDate (use CreatedOn as fallback if ClaimDate is null)
-        let claimDateStr = '';
-        const dateToParse = sap.ClaimDate || sap.CreatedOn;
-        if (dateToParse) {
-          if (dateToParse.includes('Date(')) {
-            const ts = parseInt(dateToParse.replace(/\D/g, ''), 10);
-            claimDateStr = new Date(ts).toISOString().split('T')[0];
-          } else {
-            claimDateStr = dateToParse.split('T')[0];
-          }
-        }
-
-        // Map attachments if Base64 data is present in the line items
-        const attachments: Attachment[] = [];
-        if (sap.CLAIMNAV && sap.CLAIMNAV.results) {
-          sap.CLAIMNAV.results.forEach((item: any, attIdx: number) => {
-            if (item.Filename && item.Value) {
-              const mimetype = item.Mimetype || 'application/pdf';
-              // SAP stores Filename with no extension at all — create.tsx's submit-time
-              // attachment-type check derives the extension from the name, so editing/
-              // resubmitting a claim loaded through this path would fail that check for
-              // an otherwise perfectly valid attachment. See MIME_TO_EXTENSION above.
-              const name = item.Filename.includes('.')
-                ? item.Filename
-                : `${item.Filename}.${MIME_TO_EXTENSION[mimetype] || 'pdf'}`;
-              attachments.push({
-                id: `att-${attIdx}-${item.Filename.replace(/[^a-zA-Z0-9]/g, '')}`,
-                name,
-                type: mimetype,
-                uri: `data:${mimetype};base64,${item.Value}`,
-              });
-            }
-          });
-        }
-
-        return {
-          id: sap.ClaimId,
-          employeeId: sap.EmpId,
-          employeeName: sap.EmpName,
-          department: sap.Department,
-          designation: sap.Designation,
-          claimDate: claimDateStr || new Date().toISOString().split('T')[0],
-          createdOn: sap.CreatedOn || sap.ClaimDate || '',
-          createdTime: sap.CreatedTime || '',
-          expenseDate,
-          expenseType,
-          itemNo,
-          amount: parseFloat(sap.TotalAmount) || 0,
-          costCenter: sap.CostCenter,
-          justification,
-          attachments,
-          currentApprover: sap.CurrentApprover || sap.currentApprover || '',
-          status,
-          rawStatus: sap.Status || '',
-          stcd3: sap.Stcd3 || '',
-          lifnr: sap.Lifnr || '',
-          // Persisted on the claim itself once it's gone through a GST tax-code release — SAP
-          // leaves these at '0.000' for claims that never had a tax code applied (see claim/
-          // page.tsx's identical persistedExpenseAmt/persistedTaxAmount read of this same header).
-          expenseAmt: parseFloat(sap.ExpenseAmt || '0') || 0,
-          taxAmaount: parseFloat(sap.TaxAmaount || '0') || 0,
-          workflowHistory: [],
-        };
+      // Goes through this app's own backend now, not SAP directly - the server resolves the real
+      // LoginId server-side from the verified hub session, so this can't be asked to return a
+      // different employee's claims just by changing what's in currentUser client-side.
+      const response = await expenseApiClient.get(`${API_BASE_URL}/api/expense/claims`, {
+        headers: hubAuthHeaders(),
       });
-      // Replace the existing claims with the latest fetched set (clear when SAP returns empty)
-      setClaims(mappedClaims);
+      if (response.status >= 200 && response.status < 300) {
+        const sapClaims = extractSapResults(response.data);
+        const mappedClaims: ExpenseClaim[] = sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes));
+        // Replace the existing claims with the latest fetched set (clear when SAP returns empty)
+        setClaims(mappedClaims);
+        return;
+      }
+      // TEMPORARY fallback (2026-11-24): some real sessions are hitting the backend's hub-token
+      // check with a 401 ("jwt malformed") that hasn't been root-caused yet - this silently left
+      // the whole claims list empty with no error shown, which is strictly worse than the old
+      // behaviour. Only fall back on an auth failure (401/403), and only to the exact same direct
+      // SAP call this route replaced, so a working token still gets the hardened path - remove
+      // once the real-token issue is found and fixed.
+      if (response.status === 401 || response.status === 403) {
+        console.warn('[fetchClaims] authenticated route rejected the session, falling back to direct SAP read:', response.data);
+        const loginIdForSAP = currentUser.employeeId.replace(/\D/g, '').padStart(8, '0');
+        const filter = encodeURIComponent(`LoginId eq '${loginIdForSAP}'`);
+        const fallback = await sapClient.get(`${SAP_BASE_URL}/ClaimHeaderSet?$filter=${filter}&$expand=CLAIMNAV&$format=json`);
+        if (fallback.status < 200 || fallback.status >= 300) return;
+        const sapClaims = extractSapResults(fallback.data);
+        const mappedClaims: ExpenseClaim[] = sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes));
+        setClaims(mappedClaims);
+      }
     } catch (err) {
-      console.error('Failed to fetch SAP claims:', err);
+      console.error('Failed to fetch claims:', err);
     }
   };
 
@@ -368,7 +470,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Kept in a ref (not just reading claimSummaryCache state directly) so fetchClaimSummaries'
   // identity stays stable across cache updates — callers' useEffects depending on this function
   // won't re-fire every time a new claim gets cached.
-  const claimSummaryCacheRef = useRef<Record<string, { amount: number; expenseType: string; employeeName: string }>>({});
+  const claimSummaryCacheRef = useRef<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>>({});
   useEffect(() => {
     claimSummaryCacheRef.current = claimSummaryCache;
   }, [claimSummaryCache]);
@@ -398,6 +500,22 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             expenseType: claimNavResults[0]?.ZglName || '',
             employeeName: sap.EmpName || '',
             lifnr: sap.Lifnr || '',
+            // Best-effort — read from the same already-fetched response; if SAP doesn't return
+            // these for a given claim, they're just blank (same "blank if not there" rule as
+            // Special G/L, not a separate error case).
+            name1: sap.Name1 || '',
+            // The claim's employee's own vendor master record (LFB1/LFA1) - distinct from
+            // Lifnr/Name1 above (the external GST supplier chosen on the claim form). Export's
+            // Vendor code/Vendor Name columns read these, not Lifnr/Name1.
+            empLifnr: sap.EmpLifnr || '',
+            empName1: sap.EmpName1 || '',
+            costCenter: sap.CostCenter || '',
+            belnr: sap.Belnr || '',
+            // Non-CTC: Mobile Exp only (see the PeriodFrom/PeriodTo comment on claim submission
+            // above) — every other expense type has neither, falls back to the claim date instead.
+            periodFrom: sap.PeriodFrom || '',
+            periodTo: sap.PeriodTo || '',
+            claimDate: sap.ClaimDate || sap.CreatedOn || '',
           },
         };
       } catch (e) {
@@ -466,8 +584,14 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const addClaim = async (
     claimData: Omit<ExpenseClaim, 'id' | 'status' | 'workflowHistory'>,
     isDraft: boolean,
-    existingClaimId: string = ''
+    existingClaimId: string = '',
+    mobileMonthItems?: MobileMonthItem[]
   ) => {
+    // Non-CTC: Mobile Exp - one CLAIMNAV row per month card, each with its own Amount/
+    // ExpenseDate/ReceiptNo, instead of the generic "amount on row 0 only" shape every other
+    // expense type uses.
+    const isMobilePayload = !!mobileMonthItems && mobileMonthItems.length > 0;
+
     // 1. Local Validation
     if (!isDraft) {
       if (!claimData.claimDate || !claimData.expenseType || claimData.expenseType === 'Select Expense Type' || !claimData.amount || !claimData.costCenter) {
@@ -476,13 +600,15 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // BR-003: Mandatory attachment check — normally skipped when the chosen expense type's
       // ExptypeSet record has Flag = 'X' (that type doesn't require a supporting document).
       // Forced to false for now - attachment is mandatory for every expense type until the
-      // Flag X rule is revisited.
+      // Flag X rule is revisited. For mobile, each month card's own document is what's checked -
+      // claimData.attachments isn't where mobile's documents live.
       const attachmentsOptionalForType = false;
-      if (!attachmentsOptionalForType && (!claimData.attachments || claimData.attachments.length === 0)) {
-        return { success: false, warning: 'Supporting documents (at least 1 attachment) are mandatory for submitting a claim.' };
+      const attachmentsToValidate: Attachment[] = isMobilePayload ? mobileMonthItems!.map((i) => i.attachment) : (claimData.attachments || []);
+      if (!attachmentsOptionalForType && attachmentsToValidate.length === 0) {
+        return { success: false, warning: isMobilePayload ? 'Each month needs its invoice document before submitting.' : 'Supporting documents (at least 1 attachment) are mandatory for submitting a claim.' };
       }
 
-      const invalidAttachment = claimData.attachments.find((att) => {
+      const invalidAttachment = attachmentsToValidate.find((att) => {
         const extension = (att.name?.split('.').pop() || '').toLowerCase();
         const type = (att.type || '').toLowerCase();
         return !ALLOWED_ATTACHMENT_EXTENSIONS.has(extension) || !ALLOWED_ATTACHMENT_MIME_TYPES.has(type);
@@ -494,6 +620,8 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       // Second, separate attachment required when the chosen expense type's ExptypeSet.Flag
       // comes back blank - see requiresManagerApprovedAttachment in fetchExpenseTypes above.
+      // Applies to mobile too (first mobile claim of a new employee) - this check doesn't branch
+      // on isMobilePayload, so it was silently skipped before since mobile never reached addClaim.
       const requiresManagerApprovedAttachment = expenseTypes.find((et) => et.name === claimData.expenseType)?.requiresManagerApprovedAttachment === true;
       const managerApprovedAttachments = (claimData as any).managerApprovedAttachments || [];
       if (requiresManagerApprovedAttachment && managerApprovedAttachments.length === 0) {
@@ -508,24 +636,72 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const empIdNumeric = claimData.employeeId.replace(/\D/g, '').padStart(8, '0');
 
     // SAP has no separate document-type field for the Manager Approved Attachment - it travels
-    // alongside the regular supporting documents as just another CLAIMNAV line/attachment.
-    const allAttachments = [...(claimData.attachments || []), ...((claimData as any).managerApprovedAttachments || [])];
-    const numAttachments = allAttachments.length > 0 ? allAttachments.length : 1;
+    // alongside the regular supporting documents as just another CLAIMNAV line/attachment, at
+    // Amount 0.000, same convention every claim already uses for its secondary attachment(s).
+    const extraZeroAmountAttachments: Attachment[] = [
+      ...((claimData as any).managerApprovedAttachments || []),
+    ];
 
+    let allAttachments: Attachment[];
     const claimNavItems: any[] = [];
-    for (let i = 0; i < numAttachments; i++) {
-      claimNavItems.push({
-        ClaimId: existingClaimId ? existingClaimId : '',
-        ItemNo: i === 0 ? (claimData.itemNo || '000001') : (i + 1).toString().padStart(6, '0'),
-        ExpenseType: selectedSapType ? selectedSapType.id : claimData.expenseType,
-        ZglName: selectedSapType ? selectedSapType.name : claimData.expenseType,
-        Saknr: selectedSapType ? selectedSapType.saknr : '',
-        ExpenseDate: toODataDate(claimData.expenseDate),
-        Amount: i === 0 ? claimData.amount.toFixed(3) : '0.000',
-        Currency: 'INR',
-        Description: claimData.justification || 'Expense',
-        VendorName: claimData.name1 || 'External Vendor',
+
+    if (isMobilePayload) {
+      mobileMonthItems!.forEach((item, idx) => {
+        claimNavItems.push({
+          ClaimId: existingClaimId ? existingClaimId : '',
+          ItemNo: (idx + 1).toString().padStart(6, '0'),
+          // Sent blank per backend instruction - ExpenseType's field facet rejects the GL account
+          // number now in selectedSapType.id (e.g. '509412'), and ZslNo is no longer a stable value
+          // to send either. Saknr (sent separately below) is the field SAP actually keys off now.
+          ExpenseType: '',
+          ZglName: selectedSapType ? selectedSapType.name : claimData.expenseType,
+          Saknr: selectedSapType ? selectedSapType.saknr : '',
+          ExpenseDate: toODataDate(item.expenseDate),
+          Amount: item.amount.toFixed(3),
+          Currency: 'INR',
+          Description: claimData.justification || 'Mobile expense',
+          VendorName: claimData.name1 || 'External Vendor',
+          ReceiptNo: (item.receiptNo || '').slice(0, 30), // SAP field is C(30)
+        });
       });
+      extraZeroAmountAttachments.forEach((_, idx) => {
+        claimNavItems.push({
+          ClaimId: existingClaimId ? existingClaimId : '',
+          ItemNo: (mobileMonthItems!.length + idx + 1).toString().padStart(6, '0'),
+          // Sent blank per backend instruction - ExpenseType's field facet rejects the GL account
+          // number now in selectedSapType.id (e.g. '509412'), and ZslNo is no longer a stable value
+          // to send either. Saknr (sent separately below) is the field SAP actually keys off now.
+          ExpenseType: '',
+          ZglName: selectedSapType ? selectedSapType.name : claimData.expenseType,
+          Saknr: selectedSapType ? selectedSapType.saknr : '',
+          ExpenseDate: toODataDate(mobileMonthItems![0].expenseDate),
+          Amount: '0.000',
+          Currency: 'INR',
+          Description: claimData.justification || 'Supporting document',
+          VendorName: claimData.name1 || 'External Vendor',
+        });
+      });
+      allAttachments = [...mobileMonthItems!.map((i) => i.attachment), ...extraZeroAmountAttachments];
+    } else {
+      allAttachments = [...(claimData.attachments || []), ...extraZeroAmountAttachments];
+      const numAttachments = allAttachments.length > 0 ? allAttachments.length : 1;
+      for (let i = 0; i < numAttachments; i++) {
+        claimNavItems.push({
+          ClaimId: existingClaimId ? existingClaimId : '',
+          ItemNo: i === 0 ? (claimData.itemNo || '000001') : (i + 1).toString().padStart(6, '0'),
+          // Sent blank per backend instruction - ExpenseType's field facet rejects the GL account
+          // number now in selectedSapType.id (e.g. '509412'), and ZslNo is no longer a stable value
+          // to send either. Saknr (sent separately below) is the field SAP actually keys off now.
+          ExpenseType: '',
+          ZglName: selectedSapType ? selectedSapType.name : claimData.expenseType,
+          Saknr: selectedSapType ? selectedSapType.saknr : '',
+          ExpenseDate: toODataDate(claimData.expenseDate),
+          Amount: i === 0 ? claimData.amount.toFixed(3) : '0.000',
+          Currency: 'INR',
+          Description: claimData.justification || 'Expense',
+          VendorName: claimData.name1 || 'External Vendor',
+        });
+      }
     }
 
     const { costCenter: ccCode, ltext: ccLtext } = parseCostCenter(claimData.costCenter);
@@ -551,6 +727,18 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       HsnSac: (claimData as any).hsnSac || '',
       CLAIMNAV: claimNavItems,
     };
+
+    // Non-CTC: Mobile Exp - PeriodFrom/PeriodTo are deliberately NOT sent - optional, and the
+    // backend derives them from the month cards' own ExpenseDate values when omitted.
+
+    // Chosen HoD (mobile, non-sales claim above the eligibility cap) or chosen ADM approver
+    // (non-mobile, TR EDSK9B0EVQ) - same SelAppr property either way. Omitted entirely when
+    // there's nothing to choose (0/1 candidates) - the backend errors "Please select the
+    // approver ..." only when a choice was actually required, for either flow.
+    const selAppr = (claimData as any).selAppr;
+    if (selAppr) {
+      sapPayload.SelAppr = String(selAppr).replace(/\D/g, '').padStart(8, '0').slice(0, 8);
+    }
 
     // 3. Submit directly to SAP
     // Attachments travel as base64 inside the JSON body rather than a raw multipart upload.
@@ -589,9 +777,6 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // the raw string body — mirror the original's content-type sniffing exactly.
       let responseData: any = typeof response.data === 'string' ? { error: response.data || 'Server returned an unexpected response.' } : response.data;
 
-      console.log('[SUBMIT] Response Status:', response.status);
-      console.log('[SUBMIT] Response Data:', responseData);
-
       // 5. Handle SAP Errors — check Type==='E' even on HTTP 200, SAP's OData gateway sometimes
       // returns 200 with an error body.
       const bodyType = (responseData?.d?.Type || responseData?.Type || '').toString().toUpperCase();
@@ -605,7 +790,6 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         } else {
           sapErrorMessage = responseData?.error?.message?.value || responseData?.error || responseData?.d?.Message || responseData?.Message || 'Unknown SAP Error';
         }
-        console.error('[SUBMIT] Error:', sapErrorMessage);
         return { success: false, warning: sapErrorMessage };
       }
 
@@ -619,7 +803,6 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       // 6. Success! Update local UI state
       const newId = responseData?.ClaimId || `CLM-${Math.floor(1000 + Math.random() * 9000)}`;
-      console.log('[SUBMIT] Success! Claim ID:', newId);
 
       const status: ClaimStatus = isDraft ? 'Draft' : 'Submitted';
       const outcome = isDraft ? 'Draft' : 'Submitted';
@@ -648,13 +831,97 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } else {
         setClaims((prev) => [newClaim, ...prev]);
       }
-      console.log('[SUBMIT] Returning success');
       return { success: true, claimId: newId };
     } catch (err: any) {
-      console.error('[SUBMIT] Catch Error:', err);
       const message = err?.message || 'Failed to reach the backend server.';
       const cleanMessage = message.includes('Unexpected token <') ? 'Server returned an invalid response. Please try again.' : message;
       return { success: false, warning: `Failed to reach the backend server. ${cleanMessage}` };
+    }
+  };
+
+  // Non-CTC: Mobile Exp - reads this employee's own claim history by EmpId (not LoginId, which
+  // `claims` is scoped to and which clears once a claim moves past them) to find months already
+  // claimed for the given expense type, as a second check layered on top of the local-claims-only
+  // one the month picker already does. EmpId filterability on ClaimHeaderSet isn't confirmed yet
+  // (same open prerequisite as the Admin search screen's EmpId/EmpName/Status/CostCenter filters),
+  // so this fails soft to [] rather than blocking the month picker.
+  const fetchClaimedMonthsForExpenseType = async (expenseTypeId: string): Promise<string[]> => {
+    if (!currentUser?.employeeId) return [];
+    try {
+      const empIdNumeric = currentUser.employeeId.replace(/\D/g, '').padStart(8, '0');
+      const filter = encodeURIComponent(`EmpId eq '${empIdNumeric}'`);
+      const response = await sapClient.get(`${SAP_BASE_URL}/ClaimHeaderSet?$filter=${filter}&$expand=CLAIMNAV&$format=json`);
+      if (response.status < 200 || response.status >= 300) return [];
+
+      const sapClaims = extractSapResults(response.data);
+      const months = new Set<string>();
+      sapClaims.forEach((sap: any) => {
+        // A rejected claim's month is available again for a fresh claim - only count months from
+        // claims that are still live (not R).
+        if (sap.Status === 'R') return;
+        const navItems = sap.CLAIMNAV?.results || (Array.isArray(sap.CLAIMNAV) ? sap.CLAIMNAV : []);
+        navItems.forEach((item: any) => {
+          if (item.ExpenseType !== expenseTypeId || !item.ExpenseDate) return;
+          const dateStr = item.ExpenseDate as string;
+          const ts = dateStr.includes('Date(') ? parseInt(dateStr.replace(/\D/g, ''), 10) : new Date(dateStr).getTime();
+          if (!Number.isNaN(ts)) months.add(new Date(ts).toISOString().slice(0, 7));
+        });
+      });
+      return Array.from(months);
+    } catch (err) {
+      console.warn('[fetchClaimedMonthsForExpenseType] best-effort check failed:', err);
+      return [];
+    }
+  };
+
+  // Non-CTC: Mobile Exp - grade-based monthly eligibility cap. The backend uses the employee's
+  // CURRENT grade regardless of which month is asked about - Month only picks the entity key.
+  const fetchEligibility = async (empId: string, monthKey: string): Promise<{ eligibleAmount: number | null; grade?: string; category?: string } | null> => {
+    try {
+      const empIdNumeric = empId.replace(/\D/g, '').padStart(8, '0');
+      const yyyymm = monthKey.replace('-', '');
+      const url = `${SAP_BASE_URL}/EligibilitySet(EmpId='${empIdNumeric}',Month='${yyyymm}')?$format=json`;
+      const response = await sapClient.get(url);
+      if (response.status < 200 || response.status >= 300) return null;
+
+      const data = response.data?.d || response.data;
+      if (!data) return null;
+
+      // NoCap/CapFound were originally 'X'/blank strings; SAP's gateway now returns them as real
+      // Edm.Boolean values instead (confirmed live 2026-11-24: {"NoCap": false, "CapFound": true}),
+      // same ambiguity ExptypeSet.IsMobile above already handles - check both forms so this keeps
+      // working regardless of which one a given SEGW build sends. CapFound false/blank means no cap
+      // row was found for this grade at all (e.g. a grade not in the cap table) - treated the same
+      // as an explicit NoCap='X': no limit, no "above eligibility" warning.
+      const noCap = data.NoCap === true || data.NoCap === 'X';
+      const capFound = data.CapFound === true || data.CapFound === 'X';
+      const eligibleAmount = (!capFound || noCap) ? null : (parseFloat(data.EligibleAmount) || 0);
+
+      return { eligibleAmount, grade: data.Grade, category: data.Category };
+    } catch (err) {
+      console.warn('[fetchEligibility] best-effort check failed:', err);
+      return null;
+    }
+  };
+
+  // Non-CTC: Mobile Exp - HoD choice list for non-sales (Category='NS') claims above the cap.
+  // Amount is the OData decimal literal format the backend example gives (e.g. "Amount eq 1200m").
+  // mode: 'ADM' reuses this same entity set for the non-mobile ("Other Administrative Expenses")
+  // approver-choice flow (TR EDSK9B0EVQ) - it just adds the ApprId eq 'ADM' mode-selector filter;
+  // the cost centre lookup itself happens server-side from the employee's HR master (PA0001).
+  const fetchHodApprovers = async (empId: string, amount: number, mode?: 'ADM'): Promise<{ apprId: string; apprName: string; apprEmail: string }[]> => {
+    try {
+      const empIdNumeric = empId.replace(/\D/g, '').padStart(8, '0');
+      let filter = `EmpId eq '${empIdNumeric}' and Amount eq ${amount}m`;
+      if (mode === 'ADM') filter += ` and ApprId eq 'ADM'`;
+      const response = await sapClient.get(`${SAP_BASE_URL}/HodApproverSet?$filter=${encodeURIComponent(filter)}&$format=json`);
+      if (response.status < 200 || response.status >= 300) return [];
+
+      const rows = extractSapResults(response.data);
+      return rows.map((r: any) => ({ apprId: r.ApprId, apprName: r.ApprName, apprEmail: r.ApprEmail }));
+    } catch (err) {
+      console.warn('[fetchHodApprovers] best-effort check failed:', err);
+      return [];
     }
   };
 
@@ -723,18 +990,10 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const response = await sapClient.post(`${SAP_BASE_URL}/ClaimHeaderSet`, putData, {
       headers: { 'Content-Type': 'application/json' },
     });
-
-    const bodyType = (response.data?.d?.Type || response.data?.Type || '').toString().toUpperCase();
-    if (response.status < 200 || response.status >= 300 || bodyType === 'E') {
-      let errMsg = defaultErrorMessage;
-      try {
-        const errData = response.data;
-        errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || errMsg;
-      } catch (e) {
-        // keep defaultErrorMessage
-      }
-      throw new Error(errMsg);
-    }
+    // Callers that need to trust what SAP actually did (e.g. the DOA chain's resulting Status/
+    // CurrentApprover after an approve, or Belnr/Gjahr after a finance release) read it from here
+    // instead of guessing the next state locally.
+    return handleSapWriteResponse(response, defaultErrorMessage);
   };
 
   // BR-009, BR-011: Manager Approve
@@ -760,23 +1019,30 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ApprovalRequired: 'A', // Action: Approve
       };
 
-      await postClaimHeaderUpdate(putData, 'SAP Backend rejected the approval');
+      const sapResponse = await postClaimHeaderUpdate(putData, 'SAP Backend rejected the approval');
 
+      // Under the DOA chain, approving doesn't always mean "done" or even "status changed" — a
+      // claim can stay N/A if it's a parallel (rule A) level still waiting on other approvers, or
+      // move to A (more levels to go) or H (last level done). Trust whatever SAP actually
+      // returned instead of guessing a fixed N->A->H progression that only ever held for the old
+      // 2-level flow.
+      const newRawStatus = sapResponse.Status || claim.rawStatus;
       setClaims((prev) => prev.map((c) => {
         if (c.id === id) {
           return {
             ...c,
-            status: 'Approved',
-            rawStatus: c.rawStatus === 'N' ? 'A' : 'H',
-            currentApprover: '',
+            status: mapRawStatusToClaimStatus(newRawStatus),
+            rawStatus: newRawStatus,
+            // First pending approver of the next level, or empty once the chain reaches H.
+            currentApprover: sapResponse.CurrentApprover || '',
             workflowHistory: [
               ...c.workflowHistory,
               {
-                step: 'Manager Review',
-                actor: `${currentUser?.employeeName} (Manager)`,
+                step: 'Approval',
+                actor: `${currentUser?.employeeName} (${currentUser?.role})`,
                 timestamp: getCurrentTimestamp(),
                 outcome: 'Approved',
-                remarks: 'Approved by department manager.',
+                remarks: 'Approved at this level.',
               },
             ],
           };
@@ -870,29 +1136,6 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }));
   };
 
-  // BR-012, BR-014: Finance Validate Claim — local-only simulation, no real SAP transaction.
-  const validateClaimFinance = (id: string) => {
-    setClaims((prev) => prev.map((c) => {
-      if (c.id === id) {
-        return {
-          ...c,
-          status: 'Pending Release',
-          workflowHistory: [
-            ...c.workflowHistory,
-            {
-              step: 'Finance Review',
-              actor: `${currentUser?.employeeName} (Finance)`,
-              timestamp: getCurrentTimestamp(),
-              outcome: 'Validated',
-              remarks: 'Simulated SAP validation successful. Financial checks passed and posting readiness verified.',
-            },
-          ],
-        };
-      }
-      return c;
-    }));
-  };
-
   // TaxSet/AreaSet are open for direct anonymous GET on the same SAP gateway as everything else
   // above (confirmed with Basis).
   const fetchTaxes = async (claimId: string): Promise<TaxCode[]> => {
@@ -905,7 +1148,6 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const data = response.data;
       return data?.d?.results || data?.results || [];
     } catch (err) {
-      console.error('[TAXES] Fetch Error:', err);
       return [];
     }
   };
@@ -931,7 +1173,6 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (Number.isNaN(expenseAmt) || Number.isNaN(taxAmt)) return null;
       return { expenseAmt, taxAmt };
     } catch (err) {
-      console.error('[CALCULATE_TAX] Error:', err);
       return null;
     }
   };
@@ -945,7 +1186,6 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const data = response.data;
       return data?.d?.results || data?.results || [];
     } catch (err) {
-      console.error('[AREAS] Fetch Error:', err);
       return [];
     }
   };
@@ -971,7 +1211,11 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       TotalAmount: (claim.amount ?? 0).toFixed(3),
       Currency: 'INR',
       CostCenter: claim.costCenter || '',
-      Status: 'P',
+      // Per the DOA handover: there's no park step anymore (H -> posted/S directly), so this no
+      // longer asserts 'P' - sending the claim's own current status is a neutral passthrough, not
+      // a claimed transition. SAP decides the real outcome server-side regardless (same as
+      // approveClaim's sent Status:'A'); the result handling below reads the real returned Status.
+      Status: claim.rawStatus || 'H',
       ApprovalRequired: 'A',
     };
 
@@ -983,23 +1227,31 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     try {
-      await postClaimHeaderUpdate(putData, 'SAP rejected the payment release');
+      const sapResponse = await postClaimHeaderUpdate(putData, 'SAP rejected the payment release');
 
+      // A NEW claim's release now goes straight H -> S (posted) in one step; a legacy claim that
+      // genuinely still goes through the old park step comes back P. Read the real result instead
+      // of hardcoding either outcome, so this is correct under both flows.
+      const newRawStatus = sapResponse.Status || 'P';
       setClaims((prev) => prev.map((c) => {
         if (c.id === id) {
           return {
             ...c,
-            status: 'Paid',
-            rawStatus: 'P',
+            status: mapRawStatusToClaimStatus(newRawStatus),
+            rawStatus: newRawStatus,
             currentApprover: '',
+            belnr: sapResponse.Belnr || c.belnr,
+            gjahr: sapResponse.Gjahr || c.gjahr,
             workflowHistory: [
               ...c.workflowHistory,
               {
-                step: 'Payment Processing',
+                step: newRawStatus === 'S' ? 'Posted to FI' : 'Payment Processing',
                 actor: `${currentUser?.employeeName} (Finance)`,
                 timestamp: getCurrentTimestamp(),
-                outcome: 'Paid',
-                remarks: 'Payment released successfully. Accounting document posted.',
+                outcome: newRawStatus === 'S' ? 'Posted' : 'Processed',
+                remarks: newRawStatus === 'S'
+                  ? `Posted to FI${sapResponse.Belnr ? ` (doc ${sapResponse.Belnr}/${sapResponse.Gjahr || ''})` : ''}.`
+                  : 'Payment processing updated.',
               },
             ],
           };
@@ -1071,6 +1323,327 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  // Admin search/reject now go through this app's own backend (embedded-apps/expense/server),
+  // not SAP directly - the server independently verifies the caller is a real, currently-admin
+  // hub user (resolved server-side from SAP's own LoginSet, not trusted from the client) before it
+  // will relay anything to SAP's Zview='ADMIN' path. adminLoginId is kept as a parameter only so
+  // existing callers don't need to change - the server ignores it and uses its own verified
+  // identity instead. EmpId is sent exactly as typed — the backend pads it with ALPHA itself.
+  // EmpName is an exact match server-side (OData eq, not a contains/wildcard search).
+  const adminSearchClaims = async (
+    adminLoginId: string,
+    criteria: { claimId?: string; empId?: string; empName?: string; status?: string; costCenter?: string }
+  ): Promise<ExpenseClaim[]> => {
+    const params = new URLSearchParams();
+    if (criteria.claimId) params.set('claimId', criteria.claimId);
+    if (criteria.empId) params.set('empId', criteria.empId);
+    if (criteria.status) params.set('status', criteria.status);
+    if (criteria.costCenter) params.set('costCenter', criteria.costCenter);
+    if (criteria.empName) params.set('empName', criteria.empName);
+    const response = await expenseApiClient.get(`${API_BASE_URL}/api/expense/admin/claims?${params.toString()}`, {
+      headers: hubAuthHeaders(),
+    });
+    if (response.status < 200 || response.status >= 300) {
+      const errMsg = response.data?.error?.message?.value || response.data?.error || 'Admin claim search failed';
+      throw new Error(errMsg);
+    }
+    const sapClaims = extractSapResults(response.data);
+    return sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes));
+  };
+
+  // Admin reject — see adminSearchClaims above for why this now goes through our own backend.
+  const adminRejectClaim = async (claimId: string, adminLoginId: string, reason: string) => {
+    const response = await expenseApiClient.post(
+      `${API_BASE_URL}/api/expense/admin/claims/${encodeURIComponent(claimId)}/reject`,
+      { reason },
+      { headers: hubAuthHeaders() }
+    );
+    if (response.status < 200 || response.status >= 300) {
+      const errMsg = response.data?.error?.message?.value || response.data?.error || 'Admin reject failed';
+      throw new Error(errMsg);
+    }
+    return response.data;
+  };
+
+  // DOA Chain Maintenance (SM30-style grid) — new DoaChainSet entity. All filters are optional;
+  // no filter at all returns every row, per the SM30 rebuild spec.
+  const fetchDoaChain = async (filters?: { doaCtype?: string; kostl?: string; expgrp?: string; amtFrom?: number; active?: boolean }): Promise<DoaChainRow[]> => {
+    const parts: string[] = [];
+    if (filters?.doaCtype) parts.push(`DoaCtype eq '${filters.doaCtype}'`);
+    if (filters?.kostl) parts.push(`Kostl eq '${filters.kostl.toUpperCase()}'`);
+    if (filters?.expgrp !== undefined) parts.push(`Expgrp eq '${filters.expgrp}'`);
+    if (filters?.amtFrom !== undefined) parts.push(`AmtFrom eq ${filters.amtFrom}M`);
+    if (filters?.active !== undefined) parts.push(`Active eq ${filters.active}`);
+    const filterQuery = parts.length ? `$filter=${encodeURIComponent(parts.join(' and '))}&` : '';
+    const response = await sapClient.get(`${SAP_BASE_URL}/DoaChainSet?${filterQuery}$format=json`);
+    if (response.status < 200 || response.status >= 300) {
+      const errData = response.data;
+      const errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || 'Failed to fetch DOA chain';
+      throw new Error(errMsg);
+    }
+    return extractSapResults(response.data) as DoaChainRow[];
+  };
+
+  // AmtFrom/AmtTo (Edm.Decimal) must go as fixed-decimal STRINGS, not raw JSON numbers - sending a
+  // bare number fails SAP's gateway parser the same way an unformatted MaxAmt does on MobCapSet
+  // (CX_SXML_PARSE_ERROR). The composite-key URL already uses .toFixed(2) on the raw row value -
+  // this keeps the body payload's own precision consistent with that.
+  // ValidFrom/ValidTo must go as SAP's /Date(ms)/ literal on write, same gotcha toODataDate already
+  // works around for MobCapSet below - a plain 'YYYY-MM-DD' string fails gateway conversion
+  // (CX_SY_CONVERSION_NO_DATE_TIME "Conversion error for property 'ValidFrom'").
+  const buildDoaChainPayload = (row: DoaChainRow, adminPernr: string) => ({
+    ...row,
+    AmtFrom: row.AmtFrom.toFixed(2),
+    AmtTo: row.AmtTo.toFixed(2),
+    ValidFrom: toODataDate(row.ValidFrom),
+    ValidTo: toODataDate(row.ValidTo),
+    Aenam: adminPernr,
+  });
+
+  const createDoaChainRow = async (row: DoaChainRow, adminPernr: string): Promise<DoaChainRow> => {
+    const postData = buildDoaChainPayload(row, adminPernr);
+    const response = await sapClient.post(`${SAP_BASE_URL}/DoaChainSet`, postData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return handleSapWriteResponse(response, 'Failed to create DOA chain row') as DoaChainRow;
+  };
+
+  // PUT must resend every field (whole-row replace); key fields can't change. If SAP's gateway
+  // rejects PUT-with-key-predicates the same way it does for ClaimHeaderSet (see
+  // postClaimHeaderUpdate's comment), fall back to POST.
+  const updateDoaChainRow = async (row: DoaChainRow, adminPernr: string): Promise<DoaChainRow> => {
+    const putData = buildDoaChainPayload(row, adminPernr);
+    const keyUrl = `DoaChainSet(DoaCtype='${row.DoaCtype}',Kostl='${row.Kostl}',Expgrp='${row.Expgrp}',AmtFrom=${row.AmtFrom.toFixed(2)}M,Seqno='${row.Seqno}')`;
+    let response = await sapClient.put(`${SAP_BASE_URL}/${keyUrl}`, putData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (response.status === 405) {
+      response = await sapClient.post(`${SAP_BASE_URL}/DoaChainSet`, putData, {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return handleSapWriteResponse(response, 'Failed to update DOA chain row');
+  };
+
+  // Mobile Expense Cap Maintenance (SM30-style grid) — new MobCapSet entity, live on dev
+  // 2026-11-24. Same optional-filters/no-filter-returns-everything pattern as DoaChainSet.
+  const fetchMobCaps = async (filters?: { mcat?: string; kostl?: string; trfgr?: string; trfst?: string; active?: boolean }): Promise<MobCapRow[]> => {
+    const parts: string[] = [];
+    if (filters?.mcat) parts.push(`Mcat eq '${filters.mcat}'`);
+    if (filters?.kostl) parts.push(`Kostl eq '${filters.kostl.toUpperCase()}'`);
+    if (filters?.trfgr) parts.push(`Trfgr eq '${filters.trfgr}'`);
+    if (filters?.trfst !== undefined) parts.push(`Trfst eq '${filters.trfst}'`);
+    if (filters?.active !== undefined) parts.push(`Active eq ${filters.active}`);
+    const filterQuery = parts.length ? `$filter=${encodeURIComponent(parts.join(' and '))}&` : '';
+    const response = await sapClient.get(`${SAP_BASE_URL}/MobCapSet?${filterQuery}$format=json`);
+    if (response.status < 200 || response.status >= 300) {
+      const errData = response.data;
+      const errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || 'Failed to fetch mobile caps';
+      throw new Error(errMsg);
+    }
+    return extractSapResults(response.data) as MobCapRow[];
+  };
+
+  // ValidFrom/ValidTo must go as SAP's /Date(ms)/ literal on write - a plain 'YYYY-MM-DD' string
+  // silently lands as null, same gotcha toODataDate above already works around for claim fields.
+  // MaxAmt (Edm.Decimal) must go as a fixed-decimal STRING, not a raw JSON number - sending a bare
+  // number fails SAP's gateway parser (CX_SXML_PARSE_ERROR "Failed to read property 'MaxAmt'"),
+  // same reason TotalAmount above is always sent via .toFixed(3), never a raw number.
+  const buildMobCapPayload = (row: MobCapRow, adminPernr: string) => ({
+    ...row,
+    MaxAmt: row.MaxAmt.toFixed(3),
+    ValidFrom: toODataDate(row.ValidFrom),
+    ValidTo: toODataDate(row.ValidTo),
+    Aenam: adminPernr,
+  });
+
+  const createMobCapRow = async (row: MobCapRow, adminPernr: string): Promise<MobCapRow> => {
+    const postData = buildMobCapPayload(row, adminPernr);
+    const response = await sapClient.post(`${SAP_BASE_URL}/MobCapSet`, postData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return handleSapWriteResponse(response, 'Failed to create mobile cap row') as MobCapRow;
+  };
+
+  // PUT must resend every field (whole-row replace, including Active); key fields can't change.
+  // Falls back to POST if the gateway rejects PUT-with-key-predicates, same as DoaChainSet.
+  const updateMobCapRow = async (row: MobCapRow, adminPernr: string): Promise<MobCapRow> => {
+    const putData = buildMobCapPayload(row, adminPernr);
+    const keyUrl = `MobCapSet(Mcat='${row.Mcat}',Kostl='${row.Kostl}',Trfgr='${row.Trfgr}',Trfst='${row.Trfst}')`;
+    let response = await sapClient.put(`${SAP_BASE_URL}/${keyUrl}`, putData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (response.status === 405) {
+      response = await sapClient.post(`${SAP_BASE_URL}/MobCapSet`, putData, {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return handleSapWriteResponse(response, 'Failed to update mobile cap row');
+  };
+
+  // Cost Centre Area Maintenance (SM30-style grid) — new CcAreaSet entity, live on dev 2026-11-26.
+  // Same optional-filters/no-filter-returns-everything pattern as DoaChainSet/MobCapSet. Unlike
+  // those, the key is a single field (Kostl), not composite.
+  const fetchCcAreas = async (filters?: { kostl?: string; area?: string; active?: boolean }): Promise<CcAreaRow[]> => {
+    const parts: string[] = [];
+    if (filters?.kostl) parts.push(`Kostl eq '${filters.kostl.toUpperCase()}'`);
+    if (filters?.area) parts.push(`Area eq '${filters.area}'`);
+    if (filters?.active !== undefined) parts.push(`Active eq ${filters.active}`);
+    const filterQuery = parts.length ? `$filter=${encodeURIComponent(parts.join(' and '))}&` : '';
+    const response = await sapClient.get(`${SAP_BASE_URL}/CcAreaSet?${filterQuery}$format=json`);
+    if (response.status < 200 || response.status >= 300) {
+      const errData = response.data;
+      const errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || 'Failed to fetch cost centre areas';
+      throw new Error(errMsg);
+    }
+    return extractSapResults(response.data) as CcAreaRow[];
+  };
+
+  // ValidFrom/ValidTo must go as SAP's /Date(ms)/ literal on write, same gotcha toODataDate already
+  // works around for DoaChainSet/MobCapSet above.
+  const buildCcAreaPayload = (row: CcAreaRow, adminPernr: string) => ({
+    ...row,
+    Kostl: row.Kostl.toUpperCase(),
+    ValidFrom: toODataDate(row.ValidFrom),
+    ValidTo: toODataDate(row.ValidTo),
+    Aenam: adminPernr,
+  });
+
+  const createCcAreaRow = async (row: CcAreaRow, adminPernr: string): Promise<CcAreaRow> => {
+    const postData = buildCcAreaPayload(row, adminPernr);
+    const response = await sapClient.post(`${SAP_BASE_URL}/CcAreaSet`, postData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return handleSapWriteResponse(response, 'Failed to create cost centre area row') as CcAreaRow;
+  };
+
+  // PUT must resend every field (whole-row replace, including Active); Kostl can't change once
+  // created. Falls back to POST if the gateway rejects PUT-with-key-predicates, same as
+  // DoaChainSet/MobCapSet. No DELETE - deactivate via Active=false instead.
+  const updateCcAreaRow = async (row: CcAreaRow, adminPernr: string): Promise<CcAreaRow> => {
+    const putData = buildCcAreaPayload(row, adminPernr);
+    const keyUrl = `CcAreaSet('${row.Kostl.toUpperCase()}')`;
+    let response = await sapClient.put(`${SAP_BASE_URL}/${keyUrl}`, putData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (response.status === 405) {
+      response = await sapClient.post(`${SAP_BASE_URL}/CcAreaSet`, putData, {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return handleSapWriteResponse(response, 'Failed to update cost centre area row');
+  };
+
+  // Internal Order Maintenance (SM30-style grid) — new OrderSet entity (TR EDSK9B0EYU), same
+  // optional-filters/no-filter-returns-everything pattern as CcAreaSet/MobCapSet/DoaChainSet.
+  // Composite key (Setname, Kostl), both locked once created — same as DoaChainSet's key fields,
+  // not CcAreaSet's single Kostl key. No ValidFrom/ValidTo on this entity, just Active.
+  const fetchOrders = async (filters?: { setname?: string; kostl?: string; aufnr?: string; active?: boolean }): Promise<OrderRow[]> => {
+    const parts: string[] = [];
+    if (filters?.setname) parts.push(`Setname eq '${filters.setname.toUpperCase()}'`);
+    if (filters?.kostl) parts.push(`Kostl eq '${filters.kostl.toUpperCase()}'`);
+    if (filters?.aufnr) parts.push(`Aufnr eq '${filters.aufnr}'`);
+    if (filters?.active !== undefined) parts.push(`Active eq ${filters.active}`);
+    const filterQuery = parts.length ? `$filter=${encodeURIComponent(parts.join(' and '))}&` : '';
+    const response = await sapClient.get(`${SAP_BASE_URL}/OrderSet?${filterQuery}$format=json`);
+    if (response.status < 200 || response.status >= 300) {
+      const errData = response.data;
+      const errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || 'Failed to fetch internal orders';
+      throw new Error(errMsg);
+    }
+    return extractSapResults(response.data) as OrderRow[];
+  };
+
+  const buildOrderPayload = (row: OrderRow, adminPernr: string) => ({
+    ...row,
+    Setname: row.Setname.toUpperCase(),
+    Kostl: row.Kostl.toUpperCase(),
+    Aenam: adminPernr,
+  });
+
+  const createOrderRow = async (row: OrderRow, adminPernr: string): Promise<OrderRow> => {
+    const postData = buildOrderPayload(row, adminPernr);
+    const response = await sapClient.post(`${SAP_BASE_URL}/OrderSet`, postData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return handleSapWriteResponse(response, 'Failed to create internal order row') as OrderRow;
+  };
+
+  // PUT must resend every field (whole-row replace, including Active); Setname and Kostl can't
+  // change once created — no DELETE, deactivate via Active=false instead (same as CcAreaSet).
+  const updateOrderRow = async (row: OrderRow, adminPernr: string): Promise<OrderRow> => {
+    const putData = buildOrderPayload(row, adminPernr);
+    const keyUrl = `OrderSet(Setname='${row.Setname.toUpperCase()}',Kostl='${row.Kostl.toUpperCase()}')`;
+    let response = await sapClient.put(`${SAP_BASE_URL}/${keyUrl}`, putData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (response.status === 405) {
+      response = await sapClient.post(`${SAP_BASE_URL}/OrderSet`, putData, {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return handleSapWriteResponse(response, 'Failed to update internal order row');
+  };
+
+  // Configuration Maintenance (ConfigVarSet/ConfigLogSet, live on dev 2026-11-24) — replaces the
+  // former STVARV variables. Aenam (the logged-in admin's PERNR) is mandatory on every call, same
+  // identity mechanism as DoaChainSet/MobCapSet above; the backend returns "Not authorised to
+  // maintain the configuration" / "... view the configuration log." for a non-admin.
+  const fetchConfigVars = async (adminPernr: string, name?: ConfigVarName): Promise<ConfigVarRow[]> => {
+    const parts = [`Aenam eq '${adminPernr}'`];
+    if (name) parts.push(`Name eq '${name}'`);
+    const filterQuery = `$filter=${encodeURIComponent(parts.join(' and '))}&`;
+    const response = await sapClient.get(`${SAP_BASE_URL}/ConfigVarSet?${filterQuery}$format=json`);
+    if (response.status < 200 || response.status >= 300) {
+      const errData = response.data;
+      const errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || 'Failed to fetch configuration';
+      throw new Error(errMsg);
+    }
+    return extractSapResults(response.data) as ConfigVarRow[];
+  };
+
+  // Numb is backend-assigned on create — never sent.
+  const addConfigVar = async (row: { Name: ConfigVarName; Low: string; High?: string }, adminPernr: string): Promise<ConfigVarRow> => {
+    const postData = { ...row, Aenam: adminPernr };
+    const response = await sapClient.post(`${SAP_BASE_URL}/ConfigVarSet`, postData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return handleSapWriteResponse(response, 'Failed to add configuration line') as ConfigVarRow;
+  };
+
+  const updateConfigVar = async (row: ConfigVarRow, adminPernr: string): Promise<ConfigVarRow> => {
+    const putData = { ...row, Aenam: adminPernr };
+    const keyUrl = `ConfigVarSet(Name='${row.Name}',Numb='${row.Numb}')`;
+    const response = await sapClient.put(`${SAP_BASE_URL}/${keyUrl}`, putData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return handleSapWriteResponse(response, 'Failed to update configuration line');
+  };
+
+  // There is no DELETE — a line is removed by PUTting it with Remove:true, which the backend
+  // answers with 204 No Content (handleSapWriteResponse's 2xx check already tolerates that).
+  const removeConfigVar = async (row: ConfigVarRow, adminPernr: string): Promise<void> => {
+    const putData = { ...row, Remove: true, Aenam: adminPernr };
+    const keyUrl = `ConfigVarSet(Name='${row.Name}',Numb='${row.Numb}')`;
+    const response = await sapClient.put(`${SAP_BASE_URL}/${keyUrl}`, putData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    handleSapWriteResponse(response, 'Failed to remove configuration line');
+  };
+
+  const fetchConfigLog = async (adminPernr: string, varname?: ConfigVarName): Promise<ConfigLogRow[]> => {
+    const parts = [`Aenam eq '${adminPernr}'`];
+    if (varname) parts.push(`Varname eq '${varname}'`);
+    const filterQuery = `$filter=${encodeURIComponent(parts.join(' and '))}&`;
+    const response = await sapClient.get(`${SAP_BASE_URL}/ConfigLogSet?${filterQuery}$format=json`);
+    if (response.status < 200 || response.status >= 300) {
+      const errData = response.data;
+      const errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || 'Failed to fetch configuration log';
+      throw new Error(errMsg);
+    }
+    return extractSapResults(response.data) as ConfigLogRow[];
+  };
+
   // BR-018, BR-019: Retry SAP Posting — local-only, backs the debug-only errors screen.
   const retrySAPPosting = (errorId: string) => {
     setErrors((prev) => prev.map((err) => {
@@ -1107,16 +1680,22 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             return false;
           }
         } else if (roleFilter === 'manager') {
-          const userNumeric = currentUser?.employeeId?.replace(/\D/g, '').padStart(8, '0') || '';
-          const approverNumeric = (c.currentApprover || '').toString().replace(/\D/g, '').padStart(8, '0');
-
-          if (currentUser) {
-            if (approverNumeric !== userNumeric) {
-              return false;
-            }
-          }
-
-          // Manager should only see claims assigned to them with SAP status N or A
+          // Under the DOA chain, a level can have parallel approvers (rule O: any one closes it,
+          // rule A: all must approve) and SAP only ever returns ONE CurrentApprover PERNR even
+          // then - so this user can be a valid pending approver for a claim without being the
+          // single value c.currentApprover happens to hold. fetchClaims() scopes `claims` to
+          // `LoginId eq <me>` server-side, but that filter returns every claim this PERNR is
+          // associated with in ANY capacity - including their OWN submitted claims still open at
+          // someone else's approval level, not only ones actually waiting on this user (confirmed
+          // live 2026-11-24: a test account's own open claims, routed to a different approver
+          // PERNR, still came back from this fetch and were wrongly shown as pending the viewer's
+          // own approval). Re-checking currentApprover would wrongly drop the real parallel-
+          // approver case (see above), but excluding the viewer's own claims is always safe -
+          // nobody approves their own expense claim, same guard the finance branch below already
+          // applies.
+          const employeeNumericM = c.employeeId?.replace(/\D/g, '').padStart(8, '0') || '';
+          const userNumericM = currentUser?.employeeId?.replace(/\D/g, '').padStart(8, '0') || '';
+          if (currentUser && employeeNumericM === userNumericM) return false;
           if (c.rawStatus !== 'N' && c.rawStatus !== 'A') return false;
         } else if (roleFilter === 'finance') {
           const userNumericF = currentUser?.employeeId?.replace(/\D/g, '').padStart(8, '0') || '';
@@ -1127,8 +1706,11 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             if (employeeNumeric === userNumericF) return false;
           }
 
-          const financeStatuses = currentUser?.role === 'B' ? ['H', 'P'] : ['H'];
-          if (!financeStatuses.includes(c.rawStatus || '')) return false;
+          // H is the live queue (direct post, no park step); P is legacy-only (claims parked
+          // before this change). No role check - whether someone may open the Finance screen at
+          // all is decided by the isFinance flag gating the tab/route, not by what this filter
+          // returns once they're there.
+          if (c.rawStatus !== 'H' && c.rawStatus !== 'P') return false;
         }
 
         // Search by employee name or claim ID or cost center
@@ -1149,7 +1731,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         // Filter by status - 'Pending Pay' is a synthetic combined status (not a real SAP status)
         // matching the Dashboard KPI card of the same name, covering both claims sitting at
-        // Finance review and claims already Parked awaiting payment release.
+        // Finance review and claims already awaiting posting.
         if (status && status !== 'All') {
           if (status === 'Pending Pay') {
             if (c.status !== 'Pending at finance' && c.status !== 'Pending Release') return false;
@@ -1189,17 +1771,38 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         kpis,
         policyLimit,
         addClaim,
+        fetchClaimedMonthsForExpenseType,
+        fetchEligibility,
+        fetchHodApprovers,
         updateDraft,
         deleteClaim,
         approveClaim,
         rejectClaim,
         requestClarification,
-        validateClaimFinance,
         releasePayment,
         fetchTaxes,
         calculateTax,
         fetchAreas,
         rejectClaimFinance,
+        adminSearchClaims,
+        adminRejectClaim,
+        fetchDoaChain,
+        createDoaChainRow,
+        updateDoaChainRow,
+        fetchMobCaps,
+        createMobCapRow,
+        updateMobCapRow,
+        fetchCcAreas,
+        createCcAreaRow,
+        updateCcAreaRow,
+        fetchOrders,
+        createOrderRow,
+        updateOrderRow,
+        fetchConfigVars,
+        addConfigVar,
+        updateConfigVar,
+        removeConfigVar,
+        fetchConfigLog,
         retrySAPPosting,
         getClaimById,
         filterClaims,

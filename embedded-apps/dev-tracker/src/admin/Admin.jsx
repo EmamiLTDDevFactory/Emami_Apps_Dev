@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Sidebar from '../shared/Sidebar.jsx';
 import Topbar from '../shared/Topbar.jsx';
 import { useDevTrackerSession } from '../shared/useDevTrackerSession.js';
-import { apiMasterData, apiMasterDataCreate, apiMasterDataUpdate, getCurrentUserEmail } from '../shared/api.js';
+import { apiMasterData, apiMasterDataCreate, apiMasterDataUpdate, apiMasterDataDelete, getCurrentUserEmail } from '../shared/api.js';
 import { groupMasterData } from '../shared/masterData.js';
 import { hexToSoft } from '../shared/utils.js';
 import { CATEGORIES } from '../shared/constants.js';
@@ -17,6 +17,9 @@ function noop() {}
 export default function Admin() {
   const [rows, setRows] = useState([]);
   const [error, setError] = useState(null);
+  // Delete pop-up: { row, blocked } — blocked when assignments still use the value.
+  const [deleting, setDeleting] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [addingCategory, setAddingCategory] = useState(null);
   const [addValue, setAddValue] = useState('');
   const [addColor, setAddColor] = useState('#3e7cb1');
@@ -51,6 +54,27 @@ export default function Admin() {
       loadMasterData();
     } catch (e) {
       setError(e.message);
+    }
+  }
+
+  function askDelete(row) {
+    setError(null);
+    setDeleting({ row, blocked: row.usedCount > 0, message: '' });
+  }
+
+  async function confirmDelete() {
+    const { row } = deleting;
+    setDeleteBusy(true);
+    try {
+      await apiMasterDataDelete(row.id, email);
+      setDeleting(null);
+      loadMasterData();
+    } catch (e) {
+      // The server re-checks usage (someone may have assigned it since this page loaded).
+      setDeleting({ row, blocked: true, message: e.message });
+      loadMasterData();
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -140,6 +164,9 @@ export default function Admin() {
           ) : (
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
           )}
+        </button>
+        <button className="chip-toggle chip-delete" title="Delete" aria-label={`Delete ${row.value}`} onClick={() => askDelete(row)}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
         </button>
       </span>
     );
@@ -251,6 +278,28 @@ export default function Admin() {
         })}
         </div>
       </main>
+      {deleting && (
+        <div className="md-modal-backdrop" onClick={() => !deleteBusy && setDeleting(null)}>
+          <div className="md-modal" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            {deleting.blocked ? (
+              <>
+                <h3>Can’t delete “{deleting.row.value}”</h3>
+                <p>{deleting.message || `“${deleting.row.value}” is assigned to ${deleting.row.usedCount} ${deleting.row.category === 'requestingFunction' ? 'assignment / change request' : 'assignment'}${deleting.row.usedCount === 1 ? '' : 's'}. Reassign them first, or deactivate the value to keep it on past items but hide it from new entries.`}</p>
+                <div className="md-modal-actions"><button className="btn primary" autoFocus onClick={() => setDeleting(null)}>OK</button></div>
+              </>
+            ) : (
+              <>
+                <h3>Delete “{deleting.row.value}”?</h3>
+                <p>No assignment uses this value. Deleting it removes it from Master Data permanently.</p>
+                <div className="md-modal-actions">
+                  <button className="btn" onClick={() => setDeleting(null)} disabled={deleteBusy}>Cancel</button>
+                  <button className="btn danger" autoFocus onClick={confirmDelete} disabled={deleteBusy}>{deleteBusy ? 'Deleting…' : 'Delete'}</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

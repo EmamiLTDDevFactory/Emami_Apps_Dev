@@ -4,14 +4,32 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { FormEvent, ReactNode, useState } from 'react';
 import { useMdm } from '@/lib/store';
-import { DOMAINS, SETUP_PATH, SETUP_TCODE, resolveTcode } from '@/lib/tcodes';
-import { USERS } from '@/lib/workflowConfig';
-import { DOMAIN_ICONS, IconHome, IconMenu, IconRefresh, IconTree } from './icons';
+import { CRS_PATH, CRS_TCODE, DOMAINS, SETUP_PATH, SETUP_TCODE, resolveTcode } from '@/lib/tcodes';
+import { DOMAIN_ICONS, IconBuilding, IconChart, IconCheck, IconClock, IconGrid, IconHome, IconLayers, IconMenu, IconTree } from './icons';
+
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
+
+const ADMIN_LINKS = [
+  { href: '/admin/dashboard', label: 'Tracking Details', tcode: 'MDM_DB', Icon: IconChart },
+  { href: '/admin/worklist', label: 'Work Inbox', tcode: 'UWL', Icon: IconClock },
+  { href: '/admin/workflow', label: 'Workflow maintenance', tcode: 'ROLE_MAIN', Icon: IconLayers },
+  // the master maintenance screens sit behind ONE side-pane entry (tiles page); their own routes only name the page in the top bar
+  { href: '/admin/maintenance', label: 'Master maintenance', tcode: 'MDM_MAINT', Icon: IconGrid },
+  { href: '/admin/rules', label: 'Rules maintenance', tcode: 'MDM_CONFIG', Icon: IconTree, maint: true },
+  { href: '/admin/ph-masters', label: 'Hierarchy masters', tcode: 'MDM_PHM', Icon: IconCheck, maint: true },
+  { href: '/admin/div-vertical', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid, maint: true },
+  { href: '/admin/vert-sorg', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid, maint: true },
+  { href: '/admin/vsorg-dc', label: 'Division - Vertical - Sales org - Channel', tcode: 'MDM_DIVBV', Icon: IconGrid, maint: true },
+  { href: '/admin/desc-rules', label: 'Description rule', tcode: 'MDM_DESCR', Icon: IconTree, maint: true },
+  { href: '/admin/plant-map', label: 'Plant maintenance', tcode: 'MDM_PLANT', Icon: IconBuilding, maint: true },
+  { href: '/admin/view-fields', label: 'View field visibility', tcode: 'MDM_VWFLD', Icon: IconLayers, maint: true },
+] as { href: string; label: string; tcode: string; Icon: typeof IconGrid; maint?: boolean }[];
+const isMaintPath = (p: string) => ADMIN_LINKS.some((a) => a.maint && p.startsWith(a.href));
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, setUserId, message, notify, clearMessage, waiting, resetDemo } = useMdm();
+  const { user, sessionState, sessionError, retrySession, message, notify, clearMessage, waiting } = useMdm();
   const [cmd, setCmd] = useState('');
   const [navOpen, setNavOpen] = useState(false);
 
@@ -29,30 +47,46 @@ export default function AppShell({ children }: { children: ReactNode }) {
     setNavOpen(false);
   }
 
-  const initials = user.name.split(' ').map((p) => p[0]).join('');
-  const role = user.level === null ? 'Initiator' : `Level ${user.level} · ${user.department}`;
+  const adminHit = ADMIN_LINKS.find((a) => pathname.startsWith(a.href));
+  const domainHit = DOMAINS.find((d) => pathname.startsWith(`/master/${d.id}`));
+  const pageTitle = adminHit ? adminHit.label : pathname.startsWith(CRS_PATH) ? 'CRS Product Grouping' : pathname.startsWith(SETUP_PATH) ? 'Product Hierarchy' : domainHit ? domainHit.label : 'Master Data Management';
+  const pageSub = adminHit ? `Administration · ${adminHit.tcode}` : pathname.startsWith(CRS_PATH) ? CRS_TCODE : pathname.startsWith(SETUP_PATH) ? SETUP_TCODE : domainHit ? domainHit.tcode : '';
+  const PageIcon = adminHit ? adminHit.Icon : pathname.startsWith(CRS_PATH) ? IconGrid : pathname.startsWith(SETUP_PATH) ? IconTree : domainHit ? (DOMAIN_ICONS[domainHit.id] ?? IconHome) : IconHome;
+  const initials = user.name.split(' ').filter(Boolean).map((p) => p[0]).join('').slice(0, 3) || '?';
+  const role = sessionState === 'loading' ? 'Signing in…' : sessionState === 'error' ? 'Not connected' : user.department || user.roles.join(', ') || 'Signed in';
 
   return (
     <div className="shell">
       <nav className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Master data objects">
-        <Link href="/" className="brand" onClick={() => setNavOpen(false)}>
-          <span className="brand-mark" aria-hidden>M</span>
-          <span className="brand-text">
-            <span className="brand-name">Master Data</span>
-            <span className="brand-sub">Governance portal</span>
-          </span>
-        </Link>
+        <div className="brand">
+          <button type="button" className="nav-close" onClick={() => setNavOpen(false)} aria-label="Close menu">×</button>
+          <a href="/" className="brand-logo" title="Back to Emami Apps" aria-label="Back to Emami Apps">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`${BASE}/emami-apps-logo.png`} alt="Emami Apps" width={150} height={124} />
+          </a>
+          <Link href="/" className="brand-text" onClick={() => setNavOpen(false)}>
+            <span className="brand-name">Master Data Management</span>
+          </Link>
+        </div>
 
-        <div className="nav-scroll">
+        <div className="nav-home">
           <Link href="/" className={`nav-item ${pathname === '/' ? 'active' : ''}`} onClick={() => setNavOpen(false)}>
             <span className="nav-icon"><IconHome /></span>
-            <span className="nav-label">Overview</span>
+            <span className="nav-label">Home</span>
           </Link>
+        </div>
+
+        <div className="nav-scroll">
           <div className="nav-group">Master data objects</div>
           <Link href={SETUP_PATH} className={`nav-item ${pathname.startsWith(SETUP_PATH) ? 'active' : ''}`} onClick={() => setNavOpen(false)}>
             <span className="nav-icon"><IconTree /></span>
-            <span className="nav-label">Product Hierarchy &amp; CRS</span>
+            <span className="nav-label">Product Hierarchy</span>
             <span className="nav-tcode">{SETUP_TCODE}</span>
+          </Link>
+          <Link href={CRS_PATH} className={`nav-item ${pathname.startsWith(CRS_PATH) ? 'active' : ''}`} onClick={() => setNavOpen(false)}>
+            <span className="nav-icon"><IconLayers /></span>
+            <span className="nav-label">CRS Product Grouping</span>
+            <span className="nav-tcode">{CRS_TCODE}</span>
           </Link>
           {DOMAINS.map((d) => {
             const active = pathname.startsWith(`/master/${d.id}`);
@@ -67,60 +101,63 @@ export default function AppShell({ children }: { children: ReactNode }) {
               </Link>
             );
           })}
+          <div className="nav-group">Administration</div>
+          {ADMIN_LINKS.filter((a) => !a.maint).map((a) => (
+            <Link key={a.href} href={a.href} className={`nav-item ${pathname.startsWith(a.href) || (a.href === '/admin/maintenance' && isMaintPath(pathname)) ? 'active' : ''}`} onClick={() => setNavOpen(false)}>
+              <span className="nav-icon"><a.Icon /></span>
+              <span className="nav-label">{a.label}</span>
+              <span className="nav-tcode">{a.tcode}</span>
+            </Link>
+          ))}
         </div>
 
         <div className="nav-foot">
           <div className="user-card">
             <span className="avatar" aria-hidden>{initials}</span>
             <span className="user-text">
-              <strong>{user.name}</strong>
+              <strong>{user.name || (sessionState === 'error' ? 'Unknown user' : '…')}</strong>
               <small>{role}</small>
             </span>
           </div>
-          <button className="nav-reset" onClick={resetDemo}><IconRefresh size={15} /> Reset demo data</button>
         </div>
       </nav>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden />}
 
       <div className="shell-main">
         <header className="topbar">
-          <button className="nav-toggle" onClick={() => setNavOpen((o) => !o)} aria-label="Toggle navigation" aria-expanded={navOpen}><IconMenu /></button>
-          <form className="tcode" onSubmit={runTcode} role="search">
-            <label htmlFor="tcode-input" className="sr-only">Transaction code</label>
-            <span className="tcode-prefix" aria-hidden>/n</span>
-            <input
-              id="tcode-input"
-              value={cmd}
-              onChange={(e) => setCmd(e.target.value)}
-              placeholder="Enter t-code, e.g. ZMDM_M"
-              spellCheck={false}
-              autoComplete="off"
-            />
-            <button type="submit" className="tcode-go" aria-label="Run transaction">Go</button>
-          </form>
-          <div className="topbar-right">
-            <label className="role-switch">
-              <span className="role-switch-label">Acting as</span>
-              <select value={user.id} onChange={(e) => setUserId(e.target.value)} aria-label="Signed in as (demo user switch)">
-                <optgroup label="Initiator">
-                  {USERS.filter((u) => u.level === null).map((u) => (
-                    <option key={u.id} value={u.id}>{u.name} – Initiator</option>
-                  ))}
-                </optgroup>
-                <optgroup label="Workflow levels">
-                  {USERS.filter((u) => u.level !== null).map((u) => (
-                    <option key={u.id} value={u.id}>L{u.level} {u.department} – {u.name}</option>
-                  ))}
-                </optgroup>
-              </select>
-            </label>
-            <span className="avatar avatar-top" title={user.name}>{initials}</span>
+          <div aria-hidden className="banner-line" />
+          <div className="banner">
+            <button className="nav-toggle" onClick={() => setNavOpen((o) => !o)} aria-label="Toggle navigation" aria-expanded={navOpen}><IconMenu /></button>
+            <span className="banner-icon" aria-hidden><PageIcon size={20} /></span>
+            <div className="banner-title">
+              <h1>{pageTitle}</h1>
+              {pageSub && <p>{pageSub}</p>}
+            </div>
+            <form className="tcode" onSubmit={runTcode} role="search">
+              <label htmlFor="tcode-input" className="sr-only">Transaction code</label>
+              <span className="tcode-prefix" aria-hidden>/n</span>
+              <input
+                id="tcode-input"
+                value={cmd}
+                onChange={(e) => setCmd(e.target.value)}
+                placeholder="T-code, e.g. ZMDM_M"
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <button type="submit" className="tcode-go" aria-label="Run transaction">Go</button>
+            </form>
+            <div className="topbar-right">
+              <span className="user-chip" title={user.name}><span className="avatar avatar-top" aria-hidden>{initials}</span><span className="user-chip-name">{user.name}</span></span>
+            </div>
           </div>
         </header>
 
-        <main className="main">{children}</main>
+        <main className="main">
+          {isMaintPath(pathname) && <p style={{ margin: '0 0 10px' }}><Link href="/admin/maintenance" className="btn btn-ghost btn-sm">← Master maintenance</Link></p>}
+          {children}
+        </main>
 
-        <footer className={`statusbar ${message ? `status-${message.type}` : ''}`} role="status" aria-live="polite">
+        <footer className={`statusbar ${message ? `status-${message.type}` : sessionState === 'error' ? 'status-error' : ''}`} role="status" aria-live="polite">
           {message ? (
             <>
               <span className="status-icon" aria-hidden>{message.type === 'success' ? '✓' : message.type === 'error' ? '✕' : message.type === 'warning' ? '!' : 'i'}</span>
@@ -128,7 +165,15 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <button className="status-close" onClick={clearMessage} aria-label="Dismiss message">×</button>
             </>
           ) : (
-            <span className="status-text muted"><span className="status-dot" aria-hidden /> Ready – signed in as {user.name} ({role})</span>
+            sessionState === 'error' ? (
+              <>
+                <span className="status-icon" aria-hidden>✕</span>
+                <span className="status-text">SAP is not reachable: {sessionError}</span>
+                <button className="status-close" onClick={retrySession} aria-label="Try again" title="Try again">↻</button>
+              </>
+            ) : (
+              <span className="status-text muted"><span className="status-dot" aria-hidden /> {sessionState === 'loading' ? 'Connecting to SAP…' : `Connected to SAP – signed in as ${user.name} (${role})`}</span>
+            )
           )}
         </footer>
       </div>

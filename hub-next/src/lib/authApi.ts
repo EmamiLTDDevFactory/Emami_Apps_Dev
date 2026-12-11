@@ -19,8 +19,9 @@ const ACCESS_API_URL = process.env.NEXT_PUBLIC_ACCESS_API_URL || AUTH_API_URL;
 /** Full-page navigation target for "Sign in with Microsoft" — not an XHR call. Microsoft sign-in
  * is SAML 2.0 (backend/saml-sso.js), configured via the "Configure SSO" screen rather than
  * hardcoded — this redirects into that flow, which itself redirects on to Microsoft. */
-export function getMicrosoftSignInUrl(): string {
-  return `${AUTH_API_URL}/hub-auth/saml/login`;
+export function getMicrosoftSignInUrl(email?: string): string {
+  // The email is only an optional Entra login_hint (backend ignores it unless enabled/well-formed).
+  return `${AUTH_API_URL}/hub-auth/saml/login${email ? `?email=${encodeURIComponent(email)}` : ''}`;
 }
 
 /** Full-page navigation target for ending a Microsoft-SSO session's Entra ID side too (SAML

@@ -15,7 +15,15 @@ import { getPersistedTaxSplit } from '../../utils/claim-tax-split';
 import { formatCurrency } from '../../utils/currency';
 import { buildHistoryExcelHtml } from '../../utils/history-excel';
 import { formatSapErrorMessage } from '../../utils/sap-error';
-import { Banner, Button, Card, Chip, EmptyState, MessageModal, type MessageModalState, Modal, Spinner } from '../../components/ui';
+import { Banner, Button, Card, Chip, DateField, EmptyState, MessageModal, type MessageModalState, Modal, Select, Spinner } from '../../components/ui';
+
+const MONTH_OPTIONS = [
+  { value: '', label: 'All months' },
+  { value: '01', label: 'January' }, { value: '02', label: 'February' }, { value: '03', label: 'March' },
+  { value: '04', label: 'April' }, { value: '05', label: 'May' }, { value: '06', label: 'June' },
+  { value: '07', label: 'July' }, { value: '08', label: 'August' }, { value: '09', label: 'September' },
+  { value: '10', label: 'October' }, { value: '11', label: 'November' }, { value: '12', label: 'December' },
+];
 
 const formatHistoryDate = (value?: string) => {
   if (!value) return '';
@@ -52,8 +60,14 @@ const TAX_RESULTS_LIMIT = 50;
 
 export default function FinancePage() {
   const router = useRouter();
-  const { filterClaims, validateClaimFinance, releasePayment, fetchTaxes, calculateTax, rejectClaimFinance, claims, fetchClaims, fetchHistorySet, historyEntries, claimSummaryCache, fetchClaimSummaries } = useClaim();
+  const { filterClaims, releasePayment, fetchTaxes, calculateTax, rejectClaimFinance, claims, fetchClaims, fetchHistorySet, historyEntries, claimSummaryCache, fetchClaimSummaries } = useClaim();
   const { currentUser } = useAuth();
+
+  // A typed URL shouldn't open this screen for someone without the Finance capability - the
+  // backend refuses the actions anyway, but bouncing here avoids showing an empty/broken screen.
+  useEffect(() => {
+    if (!currentUser?.isFinance) router.push('/');
+  }, [currentUser?.isFinance, router]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [screenMessage, setScreenMessage] = useState<{ title: string; message: string; type: 'success' | 'error' } | null>(null);
@@ -100,7 +114,9 @@ export default function FinancePage() {
   const financeNumeric = normalizeId(currentUser?.employeeId);
   const financeHistoryEntries = historyEntries || [];
 
-  const financeStatusesForCount = currentUser?.role === 'B' ? ['H', 'P'] : ['H'];
+  // H is the live queue (direct post, no park step); P is legacy-only. Always both now - isFinance
+  // gates whether this screen is reachable at all, not which statuses count once someone's here.
+  const financeStatusesForCount = ['H', 'P'];
   const financeApprovedCount = financeHistoryEntries.filter((e: any) => (e.Action || '').toUpperCase() === 'APPROVE').length;
   const financePendingCount = claims.filter((c) => financeStatusesForCount.includes(c.rawStatus || '') && normalizeId(c.employeeId) !== financeNumeric).length;
   const financeRejectedCount = financeHistoryEntries.filter((e: any) => (e.Action || '').toUpperCase() === 'REJECT').length;
@@ -114,9 +130,21 @@ export default function FinancePage() {
   ];
 
   const financeClaims = filterClaims('finance', searchQuery);
-  const isBulkReleaseUser = currentUser?.role === 'B';
+  // isFinance (not role === 'B') gates bulk release now - independent capability flag from SAP's
+  // LoginSet, since one person can hold any combination of manager/finance/admin.
+  const isBulkReleaseUser = !!currentUser?.isFinance;
+  // Legacy-only - a claim parked (P) before direct H->S posting existed. Still drives the
+  // "Pending Release" display label specifically, since H has its own correct label already
+  // ("Pending at finance") that shouldn't be overridden.
   const isBPendingRelease = (claim: ExpenseClaim) => isBulkReleaseUser && claim.rawStatus === 'P';
-  const bulkReleaseClaims = financeClaims.filter((c) => c.status === 'Pending Release' || isBPendingRelease(c));
+  // The normal queue is H (direct post, no park step), with legacy P still possible for claims
+  // parked before this change. A GST (has a GSTIN/stcd3) claim in H still needs a tax code picked
+  // before posting - bulk release sends none, so those are excluded here and released one by one
+  // through handleRelease's modal instead. A GST claim in legacy P already has its tax stored, so
+  // it's still bulk-eligible.
+  const isBBulkEligible = (claim: ExpenseClaim) =>
+    isBulkReleaseUser && (claim.rawStatus === 'P' || (claim.rawStatus === 'H' && !claim.stcd3));
+  const bulkReleaseClaims = financeClaims.filter((c) => isBBulkEligible(c));
   const allBulkSelected = bulkReleaseClaims.length > 0 && bulkReleaseClaims.every((c) => selectedClaimIds.includes(c.id));
 
   // Purely informational Expense/Tax split shown directly on each GST pending card, so Finance
@@ -189,6 +217,24 @@ export default function FinancePage() {
       })
     : statFilteredHistoryItems;
 
+  // Month + date-range filters, on top of the year chip (already server-side scoped) — client-side,
+  // same as the search filter above, since every entry already carries its own ActionDate.
+  const [selectedMonth, setSelectedMonth] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const monthDateMatchedHistoryItems = useMemo(() => {
+    if (!selectedMonth && !dateFrom && !dateTo) return searchMatchedHistoryItems;
+    return searchMatchedHistoryItems.filter((entry: any) => {
+      const ts = getActionTimestamp(entry);
+      if (!ts) return false; // can't confirm a match against an undated entry — excluded, not kept
+      const d = new Date(ts);
+      if (selectedMonth && String(d.getUTCMonth() + 1).padStart(2, '0') !== selectedMonth) return false;
+      if (dateFrom && d.getTime() < new Date(dateFrom).getTime()) return false;
+      if (dateTo && d.getTime() > new Date(dateTo).getTime() + 86400000 - 1) return false; // inclusive of the whole "to" day
+      return true;
+    });
+  }, [searchMatchedHistoryItems, selectedMonth, dateFrom, dateTo]);
+
   const visibleFiscalYears = useMemo(
     () => [selectedFiscalYear - 2, selectedFiscalYear - 1, selectedFiscalYear, selectedFiscalYear + 1, selectedFiscalYear + 2],
     [selectedFiscalYear]
@@ -196,7 +242,7 @@ export default function FinancePage() {
 
   // historyEntries is already scoped to selectedFiscalYear server-side (see fetchHistorySet) — no
   // further client-side year filtering needed here.
-  const filteredHistoryItems = searchMatchedHistoryItems;
+  const filteredHistoryItems = monthDateMatchedHistoryItems;
 
   // Groups the (already year-scoped) history list by expense category — Setname is SAP's internal
   // category code (e.g. "EMA_CONEXP"), Descript its human-readable label (e.g. "Conveyance
@@ -228,7 +274,8 @@ export default function FinancePage() {
       setMessageModal({ title: 'Export Excel', message: 'There are no claims to export for the current filters.', type: 'error' });
       return;
     }
-    const html = buildHistoryExcelHtml(entriesToExport, claimSummaryCache);
+    const generatedBy = currentUser ? `${currentUser.employeeId} / ${currentUser.employeeName}` : '';
+    const html = buildHistoryExcelHtml(entriesToExport, claimSummaryCache, generatedBy);
     const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -247,26 +294,14 @@ export default function FinancePage() {
     setScreenMessage({ title: title || (type === 'error' ? 'Action Failed' : 'Success'), message, type });
   };
 
-  const handleValidate = (id: string) => {
-    setMessageModal({
-      title: 'Simulate SAP Financial Validation',
-      message: `Run simulated SAP compliance checks and verify posting readiness for claim ${displayClaimNumber(id)}?`,
-      cancelLabel: 'Cancel',
-      confirmLabel: 'Validate Claim',
-      onConfirm: () => {
-        setMessageModal(null);
-        validateClaimFinance(id);
-        showScreenMessage(`Claim ${displayClaimNumber(id)} passed financial checks. Status changed to Parked.`, 'success');
-      },
-    });
-  };
-
-  // 'B' (Top Level) never picks a tax code here — Finance already selected and sent it to SAP on
-  // their own earlier release call, so asking again at B's final posting step is redundant and
-  // was blocking B from posting. B always goes straight to the simple confirm below.
+  // The old park-then-release flow had a PARK user pick the tax code before parking, then a POST
+  // user post without being asked again - skipping the modal for role B relied on that already-
+  // chosen code existing. Every finance user is a POST user now and H -> S is the only step, so
+  // skipping it here would post a GST claim with no tax code at all. Only legacy P claims (parked
+  // under the old flow) already have the tax stored and can skip straight to the confirm below.
   const handleRelease = async (id: string) => {
     const claim = claims.find((c) => c.id === id);
-    if (claim && claim.stcd3 && currentUser?.role !== 'B') {
+    if (claim && claim.stcd3 && claim.rawStatus === 'H') {
       setReleaseConfirmClaimId(id);
       setTaxModalVisible(true);
       setTaxLoading(true);
@@ -323,7 +358,9 @@ export default function FinancePage() {
     closeReleaseConfirm();
     const result = await releasePayment(id, taxCodeToSend || undefined, taxDescriptionToSend || undefined);
     if (!result.success) {
-      showScreenMessage(formatSapErrorMessage(result.error), 'error', 'Payment Release Failed');
+      // Shown verbatim, not reworded - if FI refuses the posting, the claim stays H and the DOA
+      // handover requires the raw FI message to reach the user unchanged.
+      showScreenMessage(result.error || 'Unknown error', 'error', 'Payment Release Failed');
       return;
     }
     await refreshHistoryStats();
@@ -430,6 +467,16 @@ export default function FinancePage() {
                 </Chip>
               ))}
             </div>
+            <Select value={selectedMonth} onChange={setSelectedMonth} options={MONTH_OPTIONS} className="!h-8 !w-[140px] !py-1 text-xs" />
+            <span className="text-xs font-semibold text-inkSoft">From</span>
+            <DateField label="From date" value={dateFrom} onChange={setDateFrom} className="!h-8 !w-[140px] !py-1 text-xs" />
+            <span className="text-xs font-semibold text-inkSoft">To</span>
+            <DateField label="To date" value={dateTo} onChange={setDateTo} className="!h-8 !w-[140px] !py-1 text-xs" />
+            {(selectedMonth || dateFrom || dateTo) && (
+              <Chip tone="neutral" icon={X} onClick={() => { setSelectedMonth(''); setDateFrom(''); setDateTo(''); }}>
+                Clear month/date
+              </Chip>
+            )}
           </div>
         )}
         {isBulkReleaseUser && bulkReleaseClaims.length > 0 && (
@@ -540,7 +587,7 @@ export default function FinancePage() {
         <div className="flex flex-col gap-3">
           {financeClaims.map((claim) => (
             <div key={claim.id} className="card flex items-stretch gap-0 overflow-hidden !p-0">
-              {isBulkReleaseUser && (claim.status === 'Pending Release' || isBPendingRelease(claim)) && (
+              {isBulkReleaseUser && isBBulkEligible(claim) && (
                 <button type="button" onClick={() => toggleClaimSelection(claim.id)} className="flex items-center justify-center border-r border-line bg-appBg px-4">
                   {selectedClaimIds.includes(claim.id) ? <CheckSquare size={20} className="text-brand" /> : <Square size={20} className="text-inkFaint" />}
                 </button>
@@ -583,15 +630,13 @@ export default function FinancePage() {
                   })()}
                 </button>
                 <div className="border-t border-line bg-appBg p-2">
-                  {claim.status === 'Approved' ? (
-                    <Button variant="secondary" className="w-full" icon={ShieldCheck} onClick={() => handleValidate(claim.id)}>Validate Claim (SAP Check)</Button>
-                  ) : claim.status === 'Paid' ? (
+                  {claim.status === 'Paid' ? (
                     <div className="flex items-center justify-center gap-1.5 rounded-lg border border-greenBg bg-greenBg py-2 text-sm font-bold text-green">
                       <CheckCircle2 size={18} /> Payment already released
                     </div>
                   ) : (
                     <div className="flex gap-2">
-                      <Button variant="success" className="flex-1" icon={IndianRupee} onClick={() => handleRelease(claim.id)}>Release Payment (SAP Pay)</Button>
+                      <Button variant="success" className="flex-1" icon={IndianRupee} onClick={() => handleRelease(claim.id)}>Claim Posting</Button>
                       <Button variant="danger" className="flex-1" onClick={() => handleReject(claim.id)}>Reject Claim</Button>
                     </div>
                   )}

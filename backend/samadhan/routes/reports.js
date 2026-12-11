@@ -6,13 +6,15 @@ const { businessMinutesBetween, loadCalendar } = require('../lib/businessHours')
 const { audit, fail, istDayStart, stripTags, wrap } = require('../lib/util');
 const { LIST_COLUMNS, LIST_FROM } = require('../lib/queries');
 const { liveFor } = require('../lib/ticketQuery');
+const { cached } = require('../lib/sharedCache');
+const { ACTIVE, OPEN: OPEN_SET, enabled: openSetOn } = require('../lib/openSet');
 
 const router = express.Router();
 
 // ---------- Routes: board, dashboard, reports ----------
 
 router.get('/board', wrap(async (req, res) => {
-    const where = ['NOT s."isClosed"', liveFor(req)];
+    const where = [`NOT s."isClosed"${ACTIVE()}`, liveFor(req)];
     const params = [];
     if (req.query.mine === '1') { params.push(req.agent.id); where.push(`t."agentId" = $${params.length}`); }
     if (req.query.groupId) { params.push(Number(req.query.groupId)); where.push(`t."groupId" = $${params.length}`); }
@@ -26,79 +28,116 @@ router.get('/board', wrap(async (req, res) => {
     res.json({ success: true, items: rows });
 }));
 
-router.get('/dashboard', wrap(async (req, res) => {
-    const today = istDayStart(0);
-    const yesterday = istDayStart(-1);
-    const [counts, byStatus, bySeverity, received, resolvedToday, frToday, resolvedWithDue, byAgent, byGroup, recent, csat] = await Promise.all([
+/**
+ * The queue-wide part of the dashboard for one data scope (the scope is in `live`): one pass over the tickets that are
+ * not closed (counts, statuses, severities, groups and per-agent open counts all come from it) plus index range reads
+ * for today's and yesterday's arrivals, responses and resolutions. Kept in the shared cache (lib/sharedCache.js), so
+ * everyone with the same scope shares one database run until a ticket changes.
+ */
+async function dashboardShared(live, today, yesterday) {
+    const [open, statuses, groups, received, resolved, frToday, recent, csat] = await Promise.all([
         pool.query(
-            `SELECT count(*) FILTER (WHERE NOT s."isResolved")::int AS open,
-                    count(*) FILTER (WHERE NOT s."isResolved" AND t."agentId" IS NULL)::int AS unassigned,
-                    count(*) FILTER (WHERE NOT s."isResolved" AND (t."resolutionDueAt" < now() OR (t."firstRespondedAt" IS NULL AND t."firstResponseDueAt" < now())))::int AS overdue,
-                    count(*) FILTER (WHERE NOT s."isResolved" AND t."resolutionDueAt" BETWEEN now() AND now() + interval '4 hours')::int AS "dueSoon",
-                    count(*) FILTER (WHERE s."pausesSla" AND NOT s."isResolved")::int AS "onHold",
-                    count(*) FILTER (WHERE t."agentId" = $1 AND NOT s."isClosed")::int AS mine,
-                    count(*) FILTER (WHERE NOT s."isResolved" AND t."resolutionDueAt" >= date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'
+            `SELECT t."statusId", t.severity, t."groupId", t."agentId", s."isResolved" AS res, s."pausesSla" AS paused, count(*)::int AS n,
+                    count(*) FILTER (WHERE t."resolutionDueAt" < now() OR (t."firstRespondedAt" IS NULL AND t."firstResponseDueAt" < now()))::int AS overdue,
+                    count(*) FILTER (WHERE t."resolutionDueAt" BETWEEN now() AND now() + interval '4 hours')::int AS "dueSoon",
+                    count(*) FILTER (WHERE t."resolutionDueAt" >= date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'
                                      AND t."resolutionDueAt" < date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata' + interval '1 day')::int AS "dueToday"
-             FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE ${liveFor(req)}`,
-            [req.agent.id],
+             FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"
+             WHERE ${live} AND (NOT s."isResolved" OR NOT s."isClosed")${openSetOn() ? ' AND t."isActive"' : ''} GROUP BY 1, 2, 3, 4, 5, 6`,
         ),
-        pool.query(
-            `SELECT s.id, s.name, count(t.id)::int AS n FROM samadhan.ticket_statuses s
-             LEFT JOIN samadhan.tickets t ON t."statusId" = s.id AND ${liveFor(req)} WHERE NOT s."isClosed" GROUP BY s.id ORDER BY s.position`,
-        ),
-        pool.query(
-            `SELECT t.severity, count(*)::int AS n FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"
-             WHERE NOT s."isResolved" AND ${liveFor(req)} GROUP BY t.severity`,
-        ),
-        pool.query(`SELECT "createdAt" FROM samadhan.tickets t WHERE "createdAt" >= $1 AND ${liveFor(req)}`, [yesterday]),
-        pool.query(`SELECT count(*)::int AS n FROM samadhan.tickets t WHERE "resolvedAt" >= $1 AND ${liveFor(req)}`, [today]),
-        pool.query(`SELECT "createdAt", "firstRespondedAt" FROM samadhan.tickets t WHERE "firstRespondedAt" >= $1 AND ${liveFor(req)}`, [today]),
-        pool.query(`SELECT "resolvedAt", "resolutionDueAt" FROM samadhan.tickets t WHERE "resolvedAt" >= $1 AND "resolutionDueAt" IS NOT NULL AND ${liveFor(req)}`, [today]),
-        pool.query(
-            `SELECT a.id, a.name, a.availability, count(t.id)::int AS open
-             FROM samadhan.agents a
-             LEFT JOIN samadhan.tickets t ON t."agentId" = a.id AND t."statusId" IN (SELECT id FROM samadhan.ticket_statuses WHERE NOT "isResolved") AND ${liveFor(req)}
-             WHERE a.active GROUP BY a.id ORDER BY open DESC, a.name LIMIT 20`,
-        ),
-        // Unresolved tickets per group and status (Freshdesk "Unresolved tickets by group").
-        pool.query(
-            `SELECT coalesce(g.name, 'No group') AS "group", t."groupId", s.id AS "statusId", count(*)::int AS n
-             FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" LEFT JOIN samadhan.groups g ON g.id = t."groupId"
-             WHERE NOT s."isResolved" AND ${liveFor(req)} GROUP BY 1, 2, 3`,
-        ),
+        pool.query('SELECT id, name FROM samadhan.ticket_statuses WHERE NOT "isClosed" ORDER BY position'),
+        pool.query('SELECT id, name FROM samadhan.groups'),
+        pool.query(`SELECT "createdAt" FROM samadhan.tickets t WHERE "createdAt" >= $1 AND ${live}`, [yesterday]),
+        pool.query(`SELECT "resolvedAt", "resolutionDueAt" FROM samadhan.tickets t WHERE "resolvedAt" >= $1 AND ${live}`, [today]),
+        pool.query(`SELECT "createdAt", "firstRespondedAt" FROM samadhan.tickets t WHERE "firstRespondedAt" >= $1 AND ${live}`, [today]),
+        // Recent activity on the tickets this person may see (the data scope applies here too).
         pool.query(
             `SELECT ac.id, ac."ticketId", ac.action, ac.details, ac."createdAt", a.name AS "actorName", t.subject
              FROM samadhan.activities ac JOIN samadhan.tickets t ON t.id = ac."ticketId" LEFT JOIN samadhan.agents a ON a.id = ac."actorAgentId"
-             WHERE ac."createdAt" > now() - interval '3 days' AND ac.action <> 'automation' ORDER BY ac."createdAt" DESC, ac.id DESC LIMIT 25`,
+             WHERE ac."createdAt" > now() - interval '3 days' AND ac.action <> 'automation' AND ${live} ORDER BY ac."createdAt" DESC, ac.id DESC LIMIT 25`,
         ),
         pool.query(`SELECT rating, count(*)::int AS n FROM samadhan.csat_responses WHERE "createdAt" > now() - interval '30 days' GROUP BY rating`),
     ]);
-    const hours = Array.from({ length: 24 }, (_, h) => ({ hour: h, today: 0, yesterday: 0 }));
-    for (const r of received.rows) {
-        const isToday = r.createdAt >= today;
-        const h = Math.floor((r.createdAt.getTime() - (isToday ? today : yesterday).getTime()) / 3_600_000);
-        if (h >= 0 && h < 24) hours[h][isToday ? 'today' : 'yesterday']++;
+    const unres = open.rows.filter((r) => !r.res);
+    const sum = (rows, k = 'n') => rows.reduce((a, r) => a + r[k], 0);
+    const perAgent = new Map();
+    for (const r of unres) if (r.agentId !== null) perAgent.set(r.agentId, (perAgent.get(r.agentId) ?? 0) + r.n);
+    const groupName = new Map(groups.rows.map((g) => [g.id, g.name]));
+    const byGroup = new Map();
+    for (const r of unres) {
+        const k = `${r.groupId}|${r.statusId}`;
+        const g = byGroup.get(k) ?? { group: groupName.get(r.groupId) ?? 'No group', groupId: r.groupId, statusId: r.statusId, n: 0 };
+        g.n += r.n;
+        byGroup.set(k, g);
     }
     const cal = await loadCalendar();
     const frMins = frToday.rows.map((t) => businessMinutesBetween(t.createdAt, t.firstRespondedAt, cal));
-    const within = resolvedWithDue.rows.filter((t) => t.resolvedAt <= t.resolutionDueAt).length;
-    res.json({
-        success: true,
-        counts: counts.rows[0],
-        byStatus: byStatus.rows,
-        bySeverity: Object.fromEntries(SEVERITIES.map((s) => [s, bySeverity.rows.find((r) => r.severity === s)?.n ?? 0])),
-        byAgent: byAgent.rows,
-        byGroup: byGroup.rows,
+    const withDue = resolved.rows.filter((t) => t.resolutionDueAt !== null);
+    return {
+        counts: {
+            open: sum(unres),
+            unassigned: sum(unres.filter((r) => r.agentId === null)),
+            overdue: sum(unres, 'overdue'),
+            dueSoon: sum(unres, 'dueSoon'),
+            onHold: sum(unres.filter((r) => r.paused)),
+            dueToday: sum(unres, 'dueToday'),
+        },
+        byStatus: statuses.rows.map((st) => ({ id: st.id, name: st.name, n: sum(open.rows.filter((r) => r.statusId === st.id)) })),
+        bySeverity: Object.fromEntries(SEVERITIES.map((sv) => [sv, sum(unres.filter((r) => r.severity === sv))])),
+        perAgent: [...perAgent.entries()],
+        byGroup: [...byGroup.values()],
         recent: recent.rows,
         csat: Object.fromEntries([1, 2, 3].map((r) => [r, csat.rows.find((x) => x.rating === r)?.n ?? 0])),
+        received: received.rows.map((r) => r.createdAt.getTime()),
+        resolvedToday: resolved.rows.length,
+        avgFirstResponseMins: frMins.length ? Math.round(frMins.reduce((a, b) => a + b, 0) / frMins.length) : null,
+        resolutionWithinSlaPct: withDue.length ? Math.round((withDue.filter((t) => t.resolvedAt <= t.resolutionDueAt).length * 100) / withDue.length) : null,
+    };
+}
+
+router.get('/dashboard', wrap(async (req, res) => {
+    const today = istDayStart(0);
+    const yesterday = istDayStart(-1);
+    const live = liveFor(req);
+    // Shared by everyone with the same scope; only "mine" and the agent list (names, availability) are read per request.
+    const shared = await cached(`dashboard|${today.toISOString()}|${live}`, req, () => dashboardShared(live, today, yesterday));
+    const [mine, byAgent] = await Promise.all([
+        pool.query(
+            `SELECT count(*)::int AS n FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId"
+             WHERE t."agentId" = $1 AND NOT s."isClosed"${ACTIVE()} AND ${live}`,
+            [req.agent.id],
+        ),
+        pool.query(
+            `SELECT a.id, a.name, a.availability, COALESCE(c.n, 0)::int AS open
+             FROM samadhan.agents a LEFT JOIN unnest($1::int[], $2::int[]) AS c(id, n) ON c.id = a.id
+             WHERE a.active ORDER BY open DESC, a.name LIMIT 20`,
+            [shared.perAgent.map((x) => x[0]), shared.perAgent.map((x) => x[1])],
+        ),
+    ]);
+    const hours = Array.from({ length: 24 }, (_, h) => ({ hour: h, today: 0, yesterday: 0 }));
+    for (const at of shared.received) {
+        const isToday = at >= today.getTime();
+        const h = Math.floor((at - (isToday ? today : yesterday).getTime()) / 3_600_000);
+        if (h >= 0 && h < 24) hours[h][isToday ? 'today' : 'yesterday']++;
+    }
+    const c = shared.counts;
+    res.json({
+        success: true,
+        counts: { open: c.open, unassigned: c.unassigned, overdue: c.overdue, dueSoon: c.dueSoon, onHold: c.onHold, mine: mine.rows[0].n, dueToday: c.dueToday },
+        byStatus: shared.byStatus,
+        bySeverity: shared.bySeverity,
+        byAgent: byAgent.rows,
+        byGroup: shared.byGroup,
+        recent: shared.recent,
+        csat: shared.csat,
         trends: {
             hours,
             hourNow: Math.floor((Date.now() - today.getTime()) / 3_600_000),
-            receivedToday: received.rows.filter((r) => r.createdAt >= today).length,
-            receivedYesterday: received.rows.filter((r) => r.createdAt < today).length,
-            resolvedToday: resolvedToday.rows[0].n,
-            avgFirstResponseMins: frMins.length ? Math.round(frMins.reduce((a, b) => a + b, 0) / frMins.length) : null,
-            resolutionWithinSlaPct: resolvedWithDue.rows.length ? Math.round((within * 100) / resolvedWithDue.rows.length) : null,
+            receivedToday: shared.received.filter((at) => at >= today.getTime()).length,
+            receivedYesterday: shared.received.filter((at) => at < today.getTime()).length,
+            resolvedToday: shared.resolvedToday,
+            avgFirstResponseMins: shared.avgFirstResponseMins,
+            resolutionWithinSlaPct: shared.resolutionWithinSlaPct,
         },
     });
 }));
@@ -111,15 +150,23 @@ router.get('/dashboard', wrap(async (req, res) => {
 router.get('/dashboard/overview', wrap(async (req, res) => {
     const days = [7, 14, 30, 60].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
     const IST_DAY = `date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata')`;
-    const OPEN = `JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE ${liveFor(req)} AND NOT s."isResolved"`;
-    const [backlog, ageing, sla, csat, leaders, regionStatus, categories, sources, risk, hourly] = await Promise.all([
+    const OPEN = `JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE ${liveFor(req)} AND NOT s."isResolved"${OPEN_SET()}`;
+    const [backlog, ageing, sla, csat, leaders, regionStatus, categories, sources, risk, hourly] = await cached(`overview|${days}|${istDayStart(0).toISOString()}|${liveFor(req)}`, req, () => Promise.all([
+        // One pass over the tickets that touch the window (created before its end and not resolved before its start),
+        // counted per day in memory - was three correlated sub-queries per day (90 table scans for 30 days).
         pool.query(
-            `SELECT to_char(d, 'YYYY-MM-DD') AS day,
-                    (SELECT count(*)::int FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."createdAt" < (d + interval '1 day') AT TIME ZONE 'Asia/Kolkata'
-                        AND (t."resolvedAt" IS NULL OR t."resolvedAt" >= (d + interval '1 day') AT TIME ZONE 'Asia/Kolkata')) AS open,
-                    (SELECT count(*)::int FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."createdAt" >= d AT TIME ZONE 'Asia/Kolkata' AND t."createdAt" < (d + interval '1 day') AT TIME ZONE 'Asia/Kolkata') AS created,
-                    (SELECT count(*)::int FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."resolvedAt" >= d AT TIME ZONE 'Asia/Kolkata' AND t."resolvedAt" < (d + interval '1 day') AT TIME ZONE 'Asia/Kolkata') AS resolved
-             FROM generate_series(${IST_DAY} - make_interval(days => $1 - 1), ${IST_DAY}, interval '1 day') AS d ORDER BY d`,
+            `WITH days AS (
+                 SELECT d, d AT TIME ZONE 'Asia/Kolkata' AS lo, (d + interval '1 day') AT TIME ZONE 'Asia/Kolkata' AS hi
+                 FROM generate_series(${IST_DAY} - make_interval(days => $1 - 1), ${IST_DAY}, interval '1 day') AS d),
+             x AS MATERIALIZED (
+                 SELECT t."createdAt" AS c, t."resolvedAt" AS r FROM samadhan.tickets t
+                 WHERE ${liveFor(req)} AND t."createdAt" < (SELECT max(hi) FROM days)
+                   AND (t."resolvedAt" IS NULL OR t."resolvedAt" >= (SELECT min(lo) FROM days)))
+             SELECT to_char(days.d, 'YYYY-MM-DD') AS day,
+                    count(x.c) FILTER (WHERE x.c < days.hi AND (x.r IS NULL OR x.r >= days.hi))::int AS open,
+                    count(x.c) FILTER (WHERE x.c >= days.lo AND x.c < days.hi)::int AS created,
+                    count(x.c) FILTER (WHERE x.r >= days.lo AND x.r < days.hi)::int AS resolved
+             FROM days LEFT JOIN x ON true GROUP BY days.d ORDER BY days.d`,
             [days],
         ),
         pool.query(
@@ -129,24 +176,31 @@ router.get('/dashboard/overview', wrap(async (req, res) => {
              FROM samadhan.tickets t ${OPEN} GROUP BY 1, 2`,
         ),
         pool.query(
-            `SELECT count(*) FILTER (WHERE t."firstRespondedAt" >= now() - make_interval(days => $1))::int AS responded,
-                    count(*) FILTER (WHERE t."firstRespondedAt" >= now() - make_interval(days => $1) AND NOT t."frViolated" AND (t."firstResponseDueAt" IS NULL OR t."firstRespondedAt" <= t."firstResponseDueAt"))::int AS "respondedInSla",
-                    count(*) FILTER (WHERE t."resolvedAt" >= now() - make_interval(days => $1))::int AS resolved,
-                    count(*) FILTER (WHERE t."resolvedAt" >= now() - make_interval(days => $1) AND NOT t."resViolated" AND (t."resolutionDueAt" IS NULL OR t."resolvedAt" <= t."resolutionDueAt"))::int AS "resolvedInSla",
-                    count(*) FILTER (WHERE NOT s."isResolved" AND (t."resolutionDueAt" < now() OR (t."firstRespondedAt" IS NULL AND t."firstResponseDueAt" < now())))::int AS overdue,
-                    count(*) FILTER (WHERE NOT s."isResolved")::int AS open
-             FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE ${liveFor(req)}`,
+            // Three index-friendly parts (first responses in the period, resolutions in the period, open tickets)
+            // instead of one pass over every ticket ever logged; same numbers.
+            `SELECT r.responded, r."respondedInSla", v.resolved, v."resolvedInSla", o.overdue, o.open FROM
+               (SELECT count(*)::int AS responded,
+                       count(*) FILTER (WHERE NOT t."frViolated" AND (t."firstResponseDueAt" IS NULL OR t."firstRespondedAt" <= t."firstResponseDueAt"))::int AS "respondedInSla"
+                FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."firstRespondedAt" >= now() - make_interval(days => $1)) r,
+               (SELECT count(*)::int AS resolved,
+                       count(*) FILTER (WHERE NOT t."resViolated" AND (t."resolutionDueAt" IS NULL OR t."resolvedAt" <= t."resolutionDueAt"))::int AS "resolvedInSla"
+                FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."resolvedAt" >= now() - make_interval(days => $1)) v,
+               (SELECT count(*) FILTER (WHERE t."resolutionDueAt" < now() OR (t."firstRespondedAt" IS NULL AND t."firstResponseDueAt" < now()))::int AS overdue, count(*)::int AS open
+                FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE ${liveFor(req)} AND NOT s."isResolved"${OPEN_SET()}) o`,
             [days],
         ),
         pool.query(`SELECT rating, count(*)::int AS n FROM samadhan.csat_responses WHERE "createdAt" >= now() - make_interval(days => $1) GROUP BY rating`, [days]),
         pool.query(
-            `SELECT a.id, a.name, a.availability,
-                    count(t.id) FILTER (WHERE t."resolvedAt" >= now() - interval '7 days')::int AS resolved,
-                    count(t.id) FILTER (WHERE t."resolvedAt" IS NULL)::int AS open,
-                    round(avg(extract(epoch FROM t."firstRespondedAt" - t."createdAt") / 60) FILTER (WHERE t."firstRespondedAt" >= now() - interval '7 days'))::int AS "avgFirstResponseMins",
-                    (SELECT round(100.0 * count(*) FILTER (WHERE r.rating = 3) / NULLIF(count(*), 0)) FROM samadhan.csat_responses r WHERE r."agentId" = a.id AND r."createdAt" >= now() - interval '30 days')::int AS "csatPct"
-             FROM samadhan.agents a LEFT JOIN samadhan.tickets t ON t."agentId" = a.id AND ${liveFor(req)}
-             WHERE a.active GROUP BY a.id HAVING count(t.id) > 0 ORDER BY resolved DESC, open DESC LIMIT 10`,
+            // Three small index reads per agent set (open, resolved in 7 days, first responses in 7 days) instead of one
+            // join over every ticket; same numbers, same agents (those with any of the three).
+            `SELECT a.id, a.name, a.availability, COALESCE(r.n, 0)::int AS resolved, COALESCE(o.n, 0)::int AS open, f.mins AS "avgFirstResponseMins",
+                    (SELECT round(100.0 * count(*) FILTER (WHERE cr.rating = 3) / NULLIF(count(*), 0)) FROM samadhan.csat_responses cr WHERE cr."agentId" = a.id AND cr."createdAt" >= now() - interval '30 days')::int AS "csatPct"
+             FROM samadhan.agents a
+             LEFT JOIN (SELECT t."agentId", count(*) AS n FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."resolvedAt" >= now() - interval '7 days' GROUP BY 1) r ON r."agentId" = a.id
+             LEFT JOIN (SELECT t."agentId", count(*) AS n FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."resolvedAt" IS NULL GROUP BY 1) o ON o."agentId" = a.id
+             LEFT JOIN (SELECT t."agentId", round(avg(extract(epoch FROM t."firstRespondedAt" - t."createdAt") / 60))::int AS mins FROM samadhan.tickets t
+                        WHERE ${liveFor(req)} AND t."firstRespondedAt" >= now() - interval '7 days' GROUP BY 1) f ON f."agentId" = a.id
+             WHERE a.active AND (r.n > 0 OR o.n > 0 OR f."agentId" IS NOT NULL) ORDER BY resolved DESC, open DESC LIMIT 10`,
         ),
         pool.query(`SELECT coalesce(nullif(t.region, ''), 'None') AS region, s.id AS "statusId", s.name AS status, count(*)::int AS n FROM samadhan.tickets t ${OPEN} GROUP BY 1, 2, 3`),
         pool.query(`SELECT coalesce(nullif(t.category, ''), 'Uncategorised') AS name, count(*)::int AS value FROM samadhan.tickets t ${OPEN} GROUP BY 1 ORDER BY 2 DESC LIMIT 12`),
@@ -154,7 +208,7 @@ router.get('/dashboard/overview', wrap(async (req, res) => {
         pool.query(
             `SELECT t.id, t.subject, t.severity, t.priority, t."resolutionDueAt", t."firstResponseDueAt", t."firstRespondedAt", a.name AS "agentName", s.name AS "statusName", t."applicationId"
              FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" LEFT JOIN samadhan.agents a ON a.id = t."agentId"
-             WHERE ${liveFor(req)} AND NOT s."isResolved" AND NOT s."pausesSla"
+             WHERE ${liveFor(req)} AND NOT s."isResolved"${OPEN_SET()} AND NOT s."pausesSla"
                AND (t."resolutionDueAt" < now() + interval '2 hours' OR (t."firstRespondedAt" IS NULL AND t."firstResponseDueAt" < now() + interval '2 hours'))
              ORDER BY LEAST(t."resolutionDueAt", CASE WHEN t."firstRespondedAt" IS NULL THEN t."firstResponseDueAt" END) LIMIT 12`,
         ),
@@ -164,7 +218,7 @@ router.get('/dashboard/overview', wrap(async (req, res) => {
                     round(count(*) FILTER (WHERE t."createdAt" < ${IST_DAY} AT TIME ZONE 'Asia/Kolkata') / 7.0, 1)::float AS avg
              FROM samadhan.tickets t WHERE ${liveFor(req)} AND t."createdAt" >= (${IST_DAY} - interval '7 days') AT TIME ZONE 'Asia/Kolkata' GROUP BY 1 ORDER BY 1`,
         ),
-    ]);
+    ]).then((rs) => rs.map((r) => ({ rows: r.rows }))));
     const s = sla.rows[0];
     const pct = (n, d) => (d ? Math.round((n * 1000) / d) / 10 : null);
     const c = Object.fromEntries([1, 2, 3].map((r) => [r, csat.rows.find((x) => x.rating === r)?.n ?? 0]));
@@ -198,23 +252,35 @@ router.get('/dashboard/breakdown', wrap(async (req, res) => {
     if (req.query.groupId) { params.push(Number(req.query.groupId) || 0); extra = ` AND t."groupId" = $${params.length}`; }
     extra += appFilters(req.query, params);
     const base = `FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" WHERE ${liveFor(req)} AND t."createdAt" >= now() - make_interval(days => $1)${extra}`;
-    const by = (expr, onlyOpen = false, limit = 15) => pool.query(
-        `SELECT coalesce(nullif(${expr}::text, ''), 'None') AS name, count(*)::int AS value ${base}${onlyOpen ? ' AND NOT s."isResolved"' : ''}
-         GROUP BY 1 ORDER BY value DESC LIMIT ${limit}`,
-        params,
-    );
-    const appName = '(SELECT ba.name FROM samadhan.applications ba WHERE ba.id = t."applicationId")';
-    const [totals, region, status, type, source, category, depot, state, critical, application] = await Promise.all([
-        pool.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE NOT s."isResolved")::int AS unresolved ${base}`, params),
-        by('t.region'), by('s.name'), by('t.type'), by('t.source'),
-        by('t.category', true, 12), by('t.depot', true, 12), by('t.state', false, 15),
+    // One pass over the period's tickets (narrow columns, held in memory) and every breakdown counted from that copy -
+    // was ten separate passes over the same rows.
+    const DIMS = [['region', 't.region', false, 15], ['status', 's.name', false, 15], ['type', 't.type', false, 15], ['source', 't.source', false, 15],
+        ['category', 't.category', true, 12], ['depot', 't.depot', true, 12], ['state', 't.state', false, 15], ['app', 't."applicationId"', false, 15]];
+    const [counts, critical, apps] = await cached(`breakdown|${extra}|${JSON.stringify(params)}|${liveFor(req)}`, req, () => Promise.all([
+        pool.query(
+            `WITH w AS MATERIALIZED (SELECT ${DIMS.map(([k, e]) => `${e} AS "${k}"`).join(', ')}, s."isResolved" AS res ${base})
+             SELECT '' AS dim, '' AS name, count(*)::int AS value, count(*) FILTER (WHERE NOT res)::int AS unresolved FROM w
+             ${DIMS.map(([k, , open]) => `UNION ALL SELECT '${k}', coalesce(nullif("${k}"::text, ''), 'None'), count(*)::int, 0 FROM w${open ? ' WHERE NOT res' : ''} GROUP BY 2`).join('\n             ')}`,
+            params,
+        ),
         pool.query(
             `SELECT t.id, t.subject, t.severity, s.name AS "statusName", t."createdAt", t."applicationId" ${base} AND NOT s."isResolved" AND t.severity IN ('FATAL', 'SERIOUS')
              ORDER BY t.severity, t."createdAt" LIMIT 25`,
             params,
         ),
-        by(appName, false, 15).catch((e) => { if (e.code === '42P01' || e.code === '42703') return { rows: [] }; throw e; }),
-    ]);
+        require('../lib/workspaces').catalog(),
+    ]).then(([c, k, cat]) => [{ rows: c.rows }, { rows: k.rows }, [...(cat.byId?.values() ?? [])].map((a) => [a.id, a.name])]));
+    const appNames = new Map(apps);
+    const dim = (k) => {
+        const [, , , limit] = DIMS.find((d) => d[0] === k);
+        let rows = counts.rows.filter((r) => r.dim === k).map((r) => ({ name: r.name, value: r.value }));
+        // Applications by name (several ids can never share one, so the counts need no merging).
+        if (k === 'app') rows = rows.map((r) => ({ name: r.name === 'None' ? 'None' : appNames.get(Number(r.name)) ?? 'None', value: r.value }));
+        return rows.sort((a, b) => b.value - a.value).slice(0, limit);
+    };
+    const all = counts.rows.find((r) => r.dim === '') ?? { value: 0, unresolved: 0 };
+    const totals = { rows: [{ total: all.value, unresolved: all.unresolved }] };
+    const [region, status, type, source, category, depot, state, application] = ['region', 'status', 'type', 'source', 'category', 'depot', 'state', 'app'].map((k) => ({ rows: dim(k) }));
     const statusIds = (await pool.query('SELECT id, name FROM samadhan.ticket_statuses')).rows;
     res.json({
         success: true, days, totals: totals.rows[0],
@@ -384,14 +450,20 @@ router.get('/reports/daily', wrap(async (req, res) => {
     if (!req.can('screen.reports')) throw fail(403, 'Supervisors and admins only.');
     const { from, to } = req.query;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(to || '')) throw fail(400, 'Give from and to as YYYY-MM-DD.');
+    // Bounded (VAPT, memory of the shared backend): a valid range of at most a year, and a row ceiling.
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+    if (!Number.isFinite(days) || days < 0) throw fail(400, 'The from date must be on or before the to date.');
+    if (days > 366) throw fail(400, 'Choose a range of one year or less.');
+    const maxRows = Math.max(20000, Number(await require('../lib/config').option('export.maxRows')) || 0);
     const { rows } = await pool.query(
         `SELECT t.*, s.name AS "statusName", a.name AS "agentName", a.active AS "agentActive", c.name AS "requesterName",
                 c.mobile AS "requesterMobile", c.phone AS "requesterPhone", c.email AS "requesterEmail"
          FROM samadhan.tickets t JOIN samadhan.ticket_statuses s ON s.id = t."statusId" JOIN samadhan.contacts c ON c.id = t."requesterId"
          LEFT JOIN samadhan.agents a ON a.id = t."agentId"
-         WHERE t."createdAt" BETWEEN $1::timestamptz AND $2::timestamptz AND ${liveFor(req)} ORDER BY t.id`,
+         WHERE t."createdAt" BETWEEN $1::timestamptz AND $2::timestamptz AND ${liveFor(req)} ORDER BY t.id LIMIT ${maxRows + 1}`,
         [`${from}T00:00:00+05:30`, `${to}T23:59:59.999+05:30`],
     );
+    if (rows.length > maxRows) throw fail(400, `More than ${maxRows.toLocaleString('en-IN')} tickets in this range. Choose a shorter range and download again.`);
     // v7 Phase 3: optional columns appended last (?extra=Reference,Application,Workspace); the default 36 are unchanged.
     const EXTRA = { Reference: (t, a) => (a ? `${a.code}-${t.id}` : String(t.id)), Application: (t, a) => a?.name ?? '', Workspace: (t, a) => a?.workspaceKey ?? '' };
     const extra = String(req.query.extra || '').split(',').map((c) => c.trim()).filter((c) => EXTRA[c]);

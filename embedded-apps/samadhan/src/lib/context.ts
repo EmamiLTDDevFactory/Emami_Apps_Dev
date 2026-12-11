@@ -4,7 +4,7 @@ import type { TicketQuery } from './api';
 import type { Scope } from './permissions';
 import type { AgentPrefs, AttachmentsInfo, Me, Meta } from './types';
 
-export type Screen = 'dashboard' | 'tickets' | 'board' | 'new' | 'reports' | 'admin' | 'ticket' | 'helpdesk' | 'analytics' | 'contacts' | 'solutions' | 'approvals' | 'calendar' | 'registers' | 'programme';
+export type Screen = 'dashboard' | 'tickets' | 'board' | 'new' | 'reports' | 'admin' | 'ticket' | 'helpdesk' | 'analytics' | 'contacts' | 'solutions' | 'approvals' | 'calendar' | 'registers' | 'programme' | 'itsm' | 'cmdb' | 'portal' | 'access';
 
 export interface Samadhan {
   me: Me;
@@ -38,6 +38,9 @@ export interface Samadhan {
   setWorkspace: (key: string) => void;
   /** Remember an application as recently used (New ticket shows recent ones first). */
   rememberApp: (applicationId: number) => void;
+  /** 2026-12-03: remember a ticket as recently viewed (Go to menu), and star / unstar a screen. */
+  rememberTicket: (id: number, subject: string) => void;
+  toggleFavScreen: (s: Screen) => void;
 }
 
 export type NewTicketPreset = { parentId?: number; [key: string]: string | number | undefined };

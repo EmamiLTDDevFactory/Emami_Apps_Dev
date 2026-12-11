@@ -9,7 +9,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useClaim } from '../../context/ClaimContext';
 import { formatCurrency } from '../../utils/currency';
 import { displayClaimNumber } from '../../utils/claim-number';
-import { formatSapErrorMessage } from '../../utils/sap-error';
 import { MIME_TO_EXTENSION } from '../../lib/attachmentCompression';
 import { Banner, Button, LoadingBlock, MessageModal, type MessageModalState, Modal, Spinner } from '../../components/ui';
 
@@ -72,25 +71,40 @@ const getStatusLabel = (status?: string) => {
     case 'A': return 'Approved';
     case 'R': case 'REJECT': case 'REJECTED': return 'Rejected';
     case 'N': case 'SUBMIT': case 'RESUBMIT': return 'Submitted';
-    case 'H': return 'HOD Approval';
+    case 'H': return 'Pending at Finance';
     case 'C': return 'Created';
     default: return status || 'Unknown';
   }
 };
 
+// DOA chain: a claim now has 1-to-n approval levels (L1, L2, L3, ...) instead of always exactly
+// two, plus EMPLOYEE/FINANCE/ADMIN action rows in HistorySet. Unrecognized values degrade to the
+// raw value itself rather than a wrong hardcoded label, since "expect small contract differences"
+// is an explicit caveat from the DOA handover.
 const getActionLevelLabel = (level?: string) => {
-  switch ((level || '').toUpperCase()) {
-    case 'L1': return 'Manager Approval';
-    case 'L2': return 'HOD Approval';
-    default: return 'Employee Action';
-  }
+  const normalized = (level || '').toString().toUpperCase();
+  if (normalized === 'EMPLOYEE') return 'Employee Action';
+  if (normalized === 'FINANCE') return 'Finance Action';
+  if (normalized === 'ADMIN') return 'Admin Action';
+  if (normalized === 'SYSTEM') return 'System Action';
+  const levelMatch = normalized.match(/^L(\d+)$/);
+  if (levelMatch) return `Level ${levelMatch[1]} Approval`;
+  return normalized || 'Action';
 };
 
 const getEntryDisplayLabel = (entry: any) => {
   const status = (entry?.Status || '').toString().toUpperCase();
   const action = (entry?.Action || '').toString().toUpperCase();
+  // An admin reassigning a DOA approver writes this row with the claim's real status (N/A), so
+  // without this check first it falls through to the plain "Submitted"/"Approved" status label
+  // below and loses the fact that an admin change happened, not a normal workflow step.
+  if (action === 'APPROVER CHANGED') return 'Approver Changed';
+  // The automated grade-vs-cap check mobile claims go through on submit/resubmit writes its own
+  // row (Status still N, the claim's real status) - without this it fell through to the plain
+  // status label below and showed as a second, duplicate-looking "Submitted" card.
+  if (action === 'MOBILE CHECK') return 'Mobile Eligibility Check';
   if (status === 'S') return 'Posted';
-  if (status === 'P') return 'Parked';
+  if (status === 'P') return 'Awaiting Posting';
   if (status === 'H') return 'Pending at finance';
   if (action === 'APPROVE') return 'Approved';
   if (action === 'REJECT') return 'Rejected';
@@ -105,10 +119,12 @@ const getEntryDisplayLabel = (entry: any) => {
 const STATUS_PALETTE: Record<string, { bg: string; border: string; text: string }> = {
   approved: { bg: '#D1FAE5', border: '#10B981', text: '#065F46' },
   posted: { bg: '#D1FAE5', border: '#10B981', text: '#065F46' },
-  parked: { bg: '#E0F2FE', border: '#0284C7', text: '#0369A1' },
+  'awaiting posting': { bg: '#E0F2FE', border: '#0284C7', text: '#0369A1' },
   'pending at finance': { bg: '#FEF3C7', border: '#D97706', text: '#B45309' },
   submitted: { bg: '#DBEAFE', border: '#1D4ED8', text: '#1E3A8A' },
   rejected: { bg: '#FEE2E2', border: '#EF4444', text: '#B91C1C' },
+  'approver changed': { bg: '#F3F4F6', border: '#6B7280', text: '#374151' },
+  'mobile eligibility check': { bg: '#EDE9FE', border: '#7C3AED', text: '#5B21B6' },
 };
 const getStatusPalette = (status: string) => STATUS_PALETTE[(status || '').trim().toLowerCase()] || { bg: '#FFFFFF', border: '#E2E8F0', text: '#111827' };
 
@@ -119,13 +135,13 @@ function ClaimDetailInner() {
   const claimId = searchParams.get('id') || '';
   const router = useRouter();
   const { currentUser } = useAuth();
-  const { setTempClaimForResubmit, approveClaim, rejectClaim, releasePayment, rejectClaimFinance, fetchTaxes, calculateTax, fetchClaims } = useClaim();
+  const { setTempClaimForResubmit, approveClaim, rejectClaim, releasePayment, rejectClaimFinance, adminRejectClaim, fetchTaxes, calculateTax, fetchClaims } = useClaim();
 
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
   const [actionModalVisible, setActionModalVisible] = useState(false);
   const [actionRemarks, setActionRemarks] = useState('');
-  const [actionMode, setActionMode] = useState<'manager-reject' | 'finance-reject' | ''>('');
+  const [actionMode, setActionMode] = useState<'manager-reject' | 'finance-reject' | 'admin-reject' | ''>('');
   const [taxModalVisible, setTaxModalVisible] = useState(false);
   const [availableTaxes, setAvailableTaxes] = useState<any[]>([]);
   const [selectedTaxCode, setSelectedTaxCode] = useState('');
@@ -179,30 +195,31 @@ function ClaimDetailInner() {
 
   const normalizedHeaderStatus = (header.Status || '').toString().toUpperCase();
   const currentUserId = (currentUser?.employeeId || '').toString().replace(/\D/g, '').padStart(8, '0');
-  const claimApproverId = (header.CurrentApprover || '').toString().replace(/\D/g, '').padStart(8, '0');
-  const isManagerRole = currentUser?.role === 'manager';
-  const isFinanceRole = currentUser?.role === 'finance' || currentUser?.role === 'B';
-  const isTopLevelPending = currentUser?.role === 'B' && normalizedHeaderStatus === 'P';
   const claimRaiserId = (header.EmpId || '').toString().replace(/\D/g, '').padStart(8, '0');
   const isOwnClaim = !!currentUserId && claimRaiserId === currentUserId;
 
-  // Approve/Reject is for the ONE manager the claim is actually routed to. This must stay a full
-  // AND, not an OR — an OR previously let any manager approve claims they themselves had raised,
-  // because the status check alone satisfied the condition. See ClaimContext.tsx/plan notes.
+  // Independent capability flags from SAP's LoginSet (live 2026-11-25) - gate on these directly,
+  // not on currentUser.role (B/F overwrite M, so a manager who is also finance-POST used to lose
+  // manager actions entirely under the old single-role model).
   //
-  // Status check includes 'A'/'APPROVED' alongside 'N'/'SUBMITTED' to cover a second-level (L2)
-  // approver: ClaimContext's own pending-claims list filter already treats rawStatus 'N' OR 'A' as
-  // "needs this manager's action" (a claim moves to 'A' once an L1 manager approves, then waits on
-  // whichever manager CurrentApprover names next) — this page's own check was missing the 'A' case,
-  // so an L2 approver saw their Approve/Reject buttons in the Approvals list but not here on the
-  // claim's own detail page. claimApproverId === currentUserId still gates this to the one manager
-  // SAP actually routed it to, exactly as before.
-  const showManagerActions =
-    isManagerRole &&
-    !isOwnClaim &&
-    claimApproverId === currentUserId &&
-    (normalizedHeaderStatus === 'N' || normalizedHeaderStatus === 'SUBMITTED' || normalizedHeaderStatus === 'A' || normalizedHeaderStatus === 'APPROVED');
-  const showFinanceActions = isFinanceRole && (normalizedHeaderStatus === 'A' || normalizedHeaderStatus === 'APPROVED' || normalizedHeaderStatus === 'H' || normalizedHeaderStatus === 'PENDING RELEASE' || isTopLevelPending);
+  // Under the DOA chain, a level can have parallel approvers (rule O: any one closes it, rule A:
+  // all must approve), and SAP only ever returns ONE CurrentApprover PERNR even then - so this
+  // user can be a valid pending approver without being the single value header.CurrentApprover
+  // holds. Gating on that equality (as this used to) wrongly hid the buttons from a valid
+  // parallel approver. The backend itself now refuses an out-of-turn approve per the DOA
+  // handover, so that's the real enforcement layer — this page's job is just to not offer the
+  // buttons on a claim that's already closed (status outside N/A) or on the claimant's own claim.
+  const showManagerActions = !!currentUser?.isManager && !isOwnClaim && (normalizedHeaderStatus === 'N' || normalizedHeaderStatus === 'A');
+  // H is the live queue (direct post, no park step); P is legacy-only (claims parked before this
+  // change).
+  const showFinanceActions = !!currentUser?.isFinance && !isOwnClaim && (normalizedHeaderStatus === 'H' || normalizedHeaderStatus === 'P');
+  // Admin can reject any open claim (N/A/H) regardless of whose it is or whether they're in the
+  // approval chain - excludes S/P (an FI document already exists) and R (already rejected), per
+  // the DOA handover's admin section. Also excludes the admin's own claim - the backend refuses
+  // that with "Admin cannot reject own claim" regardless, so hide the button rather than let the
+  // admin hit that error. No role check needed on the read side; this just gates the button's
+  // visibility.
+  const showAdminReject = !!currentUser?.isAdmin && !isOwnClaim && (normalizedHeaderStatus === 'N' || normalizedHeaderStatus === 'A' || normalizedHeaderStatus === 'H');
 
   const EXCEL_MIME_TYPES = ['application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 
@@ -256,13 +273,15 @@ function ClaimDetailInner() {
     setActionModalVisible(true);
   };
 
-  // Role B (top-level/Boss) must skip the tax-code modal just like Finance's own list already
-  // does — previously Claim Detail asked role B to pick a tax code again even though Finance's
-  // list correctly released GSTIN claims for role B without it. Authorized fix, same guard now
-  // used in both places.
+  // The old park-then-release flow had a PARK user pick the tax code before parking, then a POST
+  // user post without being asked again - skipping the modal for role B relied on that already-
+  // chosen code existing. Every finance user is a POST user now and H -> S is the only step, so
+  // skipping it here would post a GST claim with no tax code at all. Only a legacy P claim (parked
+  // under the old flow) already has the tax stored and can skip straight to the confirm below -
+  // same rule finance/page.tsx's handleRelease uses.
   const handleFinanceRelease = async () => {
     const hasGstin = header.Stcd3 || header.Lifnr;
-    if (hasGstin && currentUser?.role !== 'B') {
+    if (hasGstin && normalizedHeaderStatus === 'H') {
       setTaxModalVisible(true);
       setTaxLoading(true);
       setTaxDropdownOpen(true);
@@ -285,7 +304,9 @@ function ClaimDetailInner() {
     setTaxSearch('');
     setAvailableTaxes([]);
     if (!result.success) {
-      setScreenMessage({ title: 'Payment Release Failed', message: formatSapErrorMessage(result.error), type: 'error' });
+      // Shown verbatim, not reworded - if FI refuses the posting, the claim stays H and the
+      // DOA handover requires the raw FI message to reach the user unchanged.
+      setScreenMessage({ title: 'Payment Release Failed', message: result.error || 'Unknown error', type: 'error' });
       return;
     }
     await loadClaim();
@@ -316,9 +337,29 @@ function ClaimDetailInner() {
     setActionModalVisible(true);
   };
 
+  const handleOpenAdminReject = () => {
+    setActionMode('admin-reject');
+    setActionRemarks('');
+    setActionModalVisible(true);
+  };
+
   const handleConfirmReject = async () => {
     const remarks = actionRemarks.trim();
     if (!remarks) { setMessageModal({ title: 'Validation Error', message: 'Rejection remarks are mandatory.', type: 'error' }); return; }
+    if (actionMode === 'admin-reject') {
+      try {
+        const sapResponse = await adminRejectClaim(claimId, currentUser?.employeeId || '', remarks);
+        setActionModalVisible(false);
+        await loadClaim();
+        fetchClaims();
+        setMessageModal({ title: 'Success', message: sapResponse?.Message || `Claim ${displayClaimNumber(claimId)} has been rejected successfully.`, type: 'success' });
+      } catch (err: any) {
+        // Shown verbatim - the DOA handover's admin business-error table (e.g. "Claim is already
+        // posted in FI (document ...) - cannot reject") should reach the admin unmodified.
+        setMessageModal({ title: 'Rejection Failed', message: err?.message || 'Failed to reject claim.', type: 'error' });
+      }
+      return;
+    }
     const result = actionMode === 'finance-reject' ? await rejectClaimFinance(claimId, remarks) : await rejectClaim(claimId, remarks);
     if (!result.success) { setMessageModal({ title: 'Rejection Failed', message: result.error || 'Failed to reject claim.', type: 'error' }); return; }
     setActionModalVisible(false);
@@ -333,7 +374,7 @@ function ClaimDetailInner() {
     header.Status === 'N' ? 'Submitted' :
     header.Status === 'C' ? 'Created' :
     header.Status === 'H' ? 'Pending at Finance' :
-    header.Status === 'P' ? 'Parked' :
+    header.Status === 'P' ? 'Awaiting Posting' :
     header.Status === 'S' ? 'Posted' : header.Status;
 
   const claimOwner = currentUser && currentUser.employeeId === header.EmpId;
@@ -343,11 +384,30 @@ function ClaimDetailInner() {
   lines.forEach((ln: any) => {
     const type = ln.ZglName || ln.ExpenseType || 'Other';
     const desc = ln.Description || '';
-    const existing = groupedLines.find((g) => g.type === type && g.desc === desc);
     // Both fields are required, not just one - ln.Value also doubles as the amount fallback
     // below, so an OR here falsely flagged ordinary no-attachment lines as having one (see
     // create.tsx's resubmit-load and ClaimContext.tsx's claim mapping, which already require both).
     const attachment = (ln.Filename && ln.Value) ? { Filename: ln.Filename, Value: ln.Value, Mimetype: ln.Mimetype, ClaimId: ln.ClaimId, ItemNo: ln.ItemNo } : null;
+
+    // Mobile Exp: one CLAIMNAV line per month, identified by PeriodFrom. These never merge with
+    // each other even when type/description match (every month's line shares the same expense
+    // type) - each is its own card. The backend writes the claim TOTAL into every line's Amount,
+    // so a 3-month claim would show that total three times if Amount were used here; BillAmt is
+    // each month's own real amount.
+    if (ln.PeriodFrom) {
+      groupedLines.push({
+        type, desc,
+        amount: parseFloat(ln.BillAmt || 0),
+        status: ln.Status, rejReason: ln.RejReason,
+        attachments: attachment ? [attachment] : [],
+        date: ln.ExpenseDate || null,
+        periodFrom: ln.PeriodFrom, periodTo: ln.PeriodTo || null,
+        receiptNo: ln.ReceiptNo || null,
+      });
+      return;
+    }
+
+    const existing = groupedLines.find((g) => !g.periodFrom && g.type === type && g.desc === desc);
     if (existing) {
       if (attachment) existing.attachments.push(attachment);
       existing.amount += parseFloat(ln.Amount || ln.Value || 0);
@@ -410,6 +470,10 @@ function ClaimDetailInner() {
           <div><p className="text-2xs font-bold text-inkSoft">Designation</p><p className="text-sm font-extrabold text-ink">{header.Designation || '-'}</p></div>
           {postingDoc && <div><p className="text-2xs font-bold text-inkSoft">Document Number</p><p className="text-sm font-extrabold text-ink">{postingDoc}</p></div>}
           {fiscalYear && <div><p className="text-2xs font-bold text-inkSoft">Financial Year</p><p className="text-sm font-extrabold text-ink">{fiscalYear}</p></div>}
+          {/* Non-CTC: Mobile Exp - PeriodFrom/PeriodTo/ApprNote are real header fields now; both
+              period dates come back null for non-mobile claims, so only render when present. */}
+          {header.PeriodFrom && <div><p className="text-2xs font-bold text-inkSoft">Claim Period From</p><p className="text-sm font-extrabold text-ink">{formatDate(header.PeriodFrom)}</p></div>}
+          {header.PeriodTo && <div><p className="text-2xs font-bold text-inkSoft">Claim Period To</p><p className="text-sm font-extrabold text-ink">{formatDate(header.PeriodTo)}</p></div>}
           {hasPersistedTaxSplit && (
             <>
               <div><p className="text-2xs font-bold text-inkSoft">Expense Amount</p><p className="text-sm font-extrabold text-ink">₹{formatCurrency(persistedExpenseAmt)}</p></div>
@@ -417,6 +481,12 @@ function ClaimDetailInner() {
             </>
           )}
         </div>
+        {header.ApprNote && (
+          <div className="mt-3">
+            <p className="text-2xs font-semibold text-inkSoft">Approval Note</p>
+            <p className="mt-0.5 text-sm font-semibold text-ink">{header.ApprNote}</p>
+          </div>
+        )}
         {(header.Status === 'R' || String(header.Status).toLowerCase() === 'rejected') && header.RejReason && (
           <div className="mt-3">
             <p className="text-2xs font-semibold text-inkSoft">Rejection Reason</p>
@@ -425,7 +495,7 @@ function ClaimDetailInner() {
         )}
       </div>
 
-      {(showManagerActions || showFinanceActions) && (
+      {(showManagerActions || showFinanceActions || showAdminReject) && (
         <div className="card flex flex-col gap-2 p-4">
           {showManagerActions && (
             <div className="flex gap-2">
@@ -437,6 +507,11 @@ function ClaimDetailInner() {
             <div className="flex gap-2">
               <Button variant="danger" className="flex-1" onClick={handleOpenFinanceReject}>Reject</Button>
               <Button variant="primary" className="flex-1" onClick={handleFinanceRelease}>Release Payment</Button>
+            </div>
+          )}
+          {showAdminReject && (
+            <div className="flex gap-2">
+              <Button variant="danger" className="flex-1" onClick={handleOpenAdminReject}>Admin Reject</Button>
             </div>
           )}
         </div>
@@ -457,6 +532,11 @@ function ClaimDetailInner() {
           <div key={idx} className="rounded-lg border p-3" style={{ backgroundColor: palette.bg, borderColor: palette.border }}>
             <p className="font-bold text-ink">{ln.type}</p>
             <p className="mt-2 text-sm text-inkSoft">{ln.desc}</p>
+            {ln.periodFrom && (
+              <p className="mt-1 text-xs font-semibold text-ink">Period: {formatDate(ln.periodFrom)}{ln.periodTo ? ` to ${formatDate(ln.periodTo)}` : ''}</p>
+            )}
+            {ln.periodFrom && <p className="mt-1 text-sm font-extrabold text-ink">₹{formatCurrency(ln.amount)}</p>}
+            {ln.receiptNo && <p className="mt-1 text-xs text-inkFaint">Invoice No: {ln.receiptNo}</p>}
             {ln.date && <p className="mt-1 text-xs text-inkFaint">Date: {formatDate(ln.date)}</p>}
             {canEdit && ln.rejReason && <p className="mt-1 text-sm font-semibold text-red">{ln.rejReason}</p>}
             {ln.attachments?.length > 0 && (
@@ -484,22 +564,34 @@ function ClaimDetailInner() {
           const nextApproverName = (entry.NextApproverName || '').toString().trim();
           const nextApproverValue = (entry.NextApprover || '').toString().trim();
           const shouldShowNextApprover = nextApproverName !== '' || (nextApproverValue !== '' && nextApproverValue !== '00000000');
+          const isApproverChanged = (entry.Action || '').toString().toUpperCase() === 'APPROVER CHANGED';
+          // Non-CTC Mobile Exp: backend writes "Claim Amount Rs X is higher than eligibility
+          // Amount Rs Y. Need Approval" into the history row's Remarks when a claim needed DOA
+          // approval for exceeding the grade's eligibility cap - the approver needs to see this
+          // called out, not buried as a plain remark line like any other.
+          const isEligibilityException = /higher than eligibility/i.test(entry.Remarks || '');
           return (
             <div key={idx} className="rounded-lg border p-3" style={{ backgroundColor: palette.bg, borderColor: palette.border }}>
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="text-sm font-bold text-inkSoft">{formatDate(entry.ActionDate)} • {formatTime(entry.ActionTime)}</p>
                   <p className="mt-0.5 text-sm font-semibold text-ink">{entry.ActionByName || entry.ActionBy || 'Unknown'}</p>
-                  <p className="mt-0.5 text-xs text-inkSoft">{entry.Action || getStatusLabel(entry.Status)} • {getActionLevelLabel(entry.ActionLevel)}</p>
+                  {getActionLevelLabel(entry.ActionLevel) !== 'Employee Action' && (
+                    <p className="mt-0.5 text-xs text-inkSoft">{entry.Action || getStatusLabel(entry.Status)} • {getActionLevelLabel(entry.ActionLevel)}</p>
+                  )}
                 </div>
                 <span className="shrink-0 rounded-full px-2.5 py-1 text-2xs font-bold text-white" style={{ backgroundColor: palette.border }}>{entryStatus}</span>
               </div>
               {shouldShowNextApprover && (
-                <p className="mt-2 text-xs"><span className="font-bold text-inkSoft">Next Approver: </span><span className="text-ink">{nextApproverName || nextApproverValue}</span></p>
+                <p className="mt-2 text-xs"><span className="font-bold text-inkSoft">{isApproverChanged ? 'New approver: ' : 'Next Approver: '}</span><span className="text-ink">{nextApproverName || nextApproverValue}</span></p>
               )}
-              {entry.Remarks && (
+              {entry.Remarks && isEligibilityException ? (
+                <div className="mt-2">
+                  <Banner type="warn">{entry.Remarks}</Banner>
+                </div>
+              ) : entry.Remarks ? (
                 <p className="mt-2 text-xs"><span className="font-bold text-inkSoft">Remarks: </span><span className="text-ink">{entry.Remarks}</span></p>
-              )}
+              ) : null}
             </div>
           );
         })

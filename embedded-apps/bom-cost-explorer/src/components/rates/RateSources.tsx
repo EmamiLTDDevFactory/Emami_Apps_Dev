@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { FileSpreadsheet, RefreshCw } from 'lucide-react';
 import type { CostLine } from '@/lib/sap/fields';
+import { isLeafRow } from '@/lib/cost/tree';
 import type { CostQuery } from '@/lib/query/schema';
 import type { RatesState } from '@/lib/rates/useRateOptions';
 import { buildSourcesModel, type SourceOptionRow } from '@/lib/rates/sources';
@@ -140,8 +141,8 @@ export default function RateSources({ rows, rates, query, onOpenRow, prio }: { r
   const scrollRef = useRef<HTMLDivElement>(null);
   const v = useVirtualizer({ count: items.length, getScrollElement: () => scrollRef.current, estimateSize: (i) => (items[i]?.kind === 'block' ? 40 : ROW_H), overscan: 20 });
 
-  const srcCounts = useMemo(() => rows.filter((r) => !r.HasChild?.trim()).map((r) => r.SrcCount || 0), [rows]);
-  const integrity = useMemo(() => (rates.status === 'ready' ? ratesIntegrity(rows.filter((r) => !r.HasChild?.trim())) : null), [rates.status, rows]);
+  const srcCounts = useMemo(() => rows.filter(isLeafRow).map((r) => r.SrcCount || 0), [rows]);
+  const integrity = useMemo(() => (rates.status === 'ready' ? ratesIntegrity(rows.filter(isLeafRow)) : null), [rates.status, rows]);
 
   if (rates.status === 'idle' || rates.status === 'loading') {
     return <div className="p-4"><p className="mb-3 text-sm text-muted">Loading rate options from SAP…</p><Skeleton rows={10} /></div>;
@@ -157,7 +158,7 @@ export default function RateSources({ rows, rates, query, onOpenRow, prio }: { r
               ? `The costing and SAP's selected rate are complete. SAP reports ${multi.toLocaleString('en-IN')} component(s) with more than one rate source (see "n sources" on each line).`
               : rates.note}
           </p>
-          <button type="button" onClick={rates.retest} className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-accent hover:underline">
+          <button type="button" onClick={rates.retest} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline">
             <RefreshCw size={12} /> Re-test
           </button>
         </div>
@@ -214,7 +215,7 @@ export default function RateSources({ rows, rates, query, onOpenRow, prio }: { r
             }
             if (it.kind === 'head') {
               return (
-                <div key={vi.key} style={style} className="flex items-center bg-sunken text-2xs font-bold uppercase tracking-wide text-muted">
+                <div key={vi.key} style={style} className="th-grid flex items-center text-2xs font-semibold tracking-wide">
                   {colsFor(it.source).map((c) => <div key={c.id} style={{ width: c.width }} className={cx('px-2', c.right && 'text-right')}>{c.label}</div>)}
                   <div className="w-[120px] px-2">Mark</div>
                 </div>
@@ -225,14 +226,14 @@ export default function RateSources({ rows, rates, query, onOpenRow, prio }: { r
               <div
                 key={vi.key}
                 style={style}
-                className={cx('flex cursor-pointer items-center border-t border-line text-[13px] hover:bg-sunken/70', r.used && 'font-bold')}
+                className={cx('flex cursor-pointer items-center border-t border-line text-[13px] hover:bg-sunken/70', r.used && 'font-semibold')}
                 onClick={() => onOpenRow?.(r.lineIdx)}
                 title={r.used ? 'Rate SAP used for this component' : undefined}
               >
                 {colsFor(r.opt.Source).map((c) => <div key={c.id} style={{ width: c.width }} className={cx('truncate px-2', c.right && 'text-right')}>{c.cell(r)}</div>)}
                 <div className="flex w-[120px] gap-1 px-2 text-2xs">
-                  {r.used && <span className="rounded bg-accent/10 px-1.5 py-px font-bold text-accent">USED</span>}
-                  {r.cheapest && <span className="rounded bg-good/15 px-1.5 py-px font-bold text-good">CHEAPEST</span>}
+                  {r.used && <span className="rounded bg-accent/10 px-1.5 py-px font-semibold text-accent">USED</span>}
+                  {r.cheapest && <span className="rounded bg-good/15 px-1.5 py-px font-semibold text-good">CHEAPEST</span>}
                 </div>
               </div>
             );
@@ -247,8 +248,8 @@ export default function RateSources({ rows, rates, query, onOpenRow, prio }: { r
 function Summary({ label, value, tone, sim }: { label: string; value: string; tone?: 'good'; sim?: boolean }) {
   return (
     <div className="rounded-xl border border-line bg-panel px-3 py-1.5">
-      <div className="flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-faint">{label}{sim && <SimTag />}</div>
-      <div className={cx('num text-sm font-extrabold', tone === 'good' && 'text-good')}>{value} <span className="text-2xs font-semibold text-muted">INR</span></div>
+      <div className="flex items-center gap-1 text-[10px] font-semibold tracking-[0.12em] text-faint">{label}{sim && <SimTag />}</div>
+      <div className={cx('num text-sm font-semibold', tone === 'good' && 'text-good')}>{value} <span className="text-2xs font-semibold text-muted">INR</span></div>
     </div>
   );
 }

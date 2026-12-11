@@ -52,11 +52,11 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Ra
     let meta = (await call(A1, 'GET', '/meta')).body;
     const app = (code) => meta.applications.find((a) => a.code === code);
     check(meta.workspaces.length === 5 && meta.workspaces.filter((w) => w.available).map((w) => w.key).join() === 'SEC_SALES', 'meta: 5 workspaces, only SEC_SALES available', meta.workspaces.map((w) => [w.key, w.available]));
-    check(meta.applications.length === 31 && ['RMSFA', 'CDMS', 'SCB2B', 'SCB2C', 'SCSUP', 'MSFA', 'SS', 'SAP', 'NET'].every((c) => app(c)), 'meta: 31 applications incl. RMSFA, CDMS and the Salescode.AI apps');
+    check(meta.applications.length === 34 && ['RMSFA', 'CDMS', 'SCB2B', 'SCB2C', 'SCSUP', 'MSFA', 'SS', 'SAP', 'NET', 'EOMER', 'EORUR', 'EOD2R'].every((c) => app(c)), 'meta: 34 applications incl. RMSFA, CDMS and the Emami One apps (3 added by 7.13)', meta.applications.length);
     check(app('SCB2B').workspaceKey === 'SEC_SALES' && app('SCB2C').workspaceKey === 'SEC_SALES' && app('B2B').active === false && app('B2C').active === false && app('S4H').active === false,
-        'B2B / B2C are Salescode.AI apps in Secondary Sales; in-house B2B / B2C and S4H inactive');
-    check(app('MSFA').vendor === 'Arteria' && app('SUP').vendor === 'Arteria' && app('MR').vendor === 'Salescode.AI' && app('SCSUP').name === 'Supervisor App (Salescode.AI)',
-        'vendors: Arteria today, Salescode.AI going forward', [app('MSFA').vendor, app('MR').vendor]);
+        'B2B / B2C are Emami One apps in Secondary Sales; in-house B2B / B2C and S4H inactive');
+    check(app('MSFA').vendor === 'Arteria' && app('SUP').vendor === 'Arteria' && app('MR').vendor === 'Emami One' && app('SCSUP').name === 'Emami One - Supervisor',
+        'vendors: Arteria today, Emami One (was Salescode.AI) going forward', [app('MSFA').vendor, app('MR').vendor]);
     check(meta.workspaces.find((w) => w.key === 'SAP').name === 'SAP & Primary Sales', 'SAP desk covers primary sales');
     check(meta.byWorkspace && meta.byWorkspace.SEC_SALES && meta.byWorkspace.SAP && meta.recordClasses.includes('INCIDENT') && meta.priorityMatrix.length === 64, 'meta: byWorkspace, record classes, 4 x 16 matrix cells');
     check(meta.options['workspaces.enabled'] === false && Array.isArray(meta.fields) && Array.isArray(meta.categoryTree), 'meta: flag off; top-level fields / categoryTree kept');
@@ -276,7 +276,7 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Ra
     r = await call(SUP, 'GET', `/analytics?days=7&applicationId=${app('DMS').id}`);
     check(r.body.totals.created >= 4 && r.body.byApplication.length === 1 && r.body.byApplication[0].code === 'DMS', 'analytics: application filter');
     r = await call(A1, 'GET', '/dashboard/breakdown?days=7');
-    check(r.status === 200 && r.body.application.some((x) => x.name === 'DMS (Salescode.AI)'), 'dashboard breakdown: by application');
+    check(r.status === 200 && r.body.application.some((x) => x.name === 'Emami One - DMS'), 'dashboard breakdown: by application');
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
     r = await call(SUP, 'GET', `/reports/daily?from=${today}&to=${today}`);
     check(r.status === 200 && r.body.columns.length === 36 && r.body.rows.every((x) => x.length === 36), 'daily report default: 36 columns, unchanged');

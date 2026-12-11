@@ -83,7 +83,7 @@ export default function BomCostingPanel({ matnr, werks, uom, defaultQty, plants:
   return (
     <div className="flex min-h-[50vh] flex-col gap-3">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-2xs font-bold uppercase tracking-wide text-muted">Cost for quantity ({uom || 'unit'})
+        <label className="flex flex-col gap-1 text-2xs font-semibold tracking-wide text-muted">Cost for quantity ({uom || 'unit'})
           <input className={cx(inputCls, 'w-40')} inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} aria-label="Quantity to cost" />
         </label>
         <Button size="sm" onClick={() => load(qty)} disabled={state.status === 'loading'}><Play size={13} /> Cost again</Button>
@@ -108,13 +108,13 @@ export default function BomCostingPanel({ matnr, werks, uom, defaultQty, plants:
           {rateOptionsReady && scen && (
             <div className="mt-3 grid gap-4 lg:grid-cols-[320px_1fr]">
               <div>
-                <p className="mb-1 text-2xs font-bold uppercase tracking-wide text-muted">Your priority order</p>
+                <p className="mb-1 text-2xs font-semibold tracking-wide text-muted">Your priority order</p>
                 <PriorityList value={settings.prio} onChange={(v) => setSettings({ ...settings, pick: 'priority', prio: v as SimSettings['prio'] })} all={RATE_SOURCES} />
                 <p className="mt-1 text-2xs text-muted">{settings.prio.map(sourceLabel).join(' > ')}. The first source that has a rate on a line is used; lines without it keep SAP&apos;s pick.</p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead><tr className="text-2xs font-bold uppercase tracking-wide text-muted"><th className="py-1 text-left">Scenario</th><th className="py-1 text-right">Total (INR)</th><th className="py-1 text-right">Per {uom || 'unit'}</th><th className="py-1 text-right">vs SAP</th><th className="py-1 text-right">Re-picked lines</th><th className="py-1 text-right">No rate</th><th className="py-1"><span className="sr-only">Show</span></th></tr></thead>
+                  <thead><tr className="text-2xs font-semibold tracking-wide text-muted"><th className="py-1 text-left">Scenario</th><th className="py-1 text-right">Total (INR)</th><th className="py-1 text-right">Per {uom || 'unit'}</th><th className="py-1 text-right">vs SAP</th><th className="py-1 text-right">Re-picked lines</th><th className="py-1 text-right">No rate</th><th className="py-1"><span className="sr-only">Show</span></th></tr></thead>
                   <tbody>
                     {scen.map((x, i) => {
                       const sc = scenarios(settings.prio)[i];

@@ -13,6 +13,7 @@ import { fmtNum, fmtPct, fmtQty, fmtRate, fmtSigned } from '@/lib/format';
 import { PriorityList } from './Pickers';
 import { Button, Card, cx, inputBase, inputCls, SimTag, Stat } from './ui';
 import { Tornado } from './charts';
+import CogmSim from './CogmSim';
 import { sourceLabel } from '@/lib/rates/sourceLabel';
 
 function Pct({ label, value, onChange, id }: { label: string; value: number; onChange: (v: number) => void; id: string }) {
@@ -90,9 +91,11 @@ export default function Simulator({
           <Button size="sm" disabled={!active} onClick={() => onChange({ ...EMPTY_SIM, prio: settings.prio })}><RotateCcw size={13} /> Reset all</Button>
         </div>
 
+        <CogmSim rows={rows} sim={sim} explQty={explQty} qtyMult={settings.qtyMult || 1} />
+
         <ComponentRates rows={rows} settings={settings} onChange={onChange} plantNames={plantNames} />
 
-        <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="flex w-full items-center justify-between rounded-2xl border border-line bg-panel px-4 py-3 text-sm font-bold shadow-card hover:bg-sunken">
+        <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="flex w-full items-center justify-between rounded-2xl border border-line bg-panel px-4 py-3 text-sm font-semibold shadow-card hover:bg-sunken">
           More what-ifs: rate source, % by source, freight, FX, quantity, overrides
           <ChevronDown size={16} className={cx('transition-transform', more && 'rotate-180')} />
         </button>
@@ -274,7 +277,7 @@ function ComponentRates({ rows, settings, onChange, plantNames }: { rows: CostLi
 
   return (
     <Card
-      title={<>Component rates {changed > 0 && <span className="ml-1 rounded-full bg-sim/10 px-2 py-0.5 text-[11px] font-bold text-sim">{changed} changed</span>}</>}
+      title={<>Component rates {changed > 0 && <span className="ml-1 rounded-full bg-sim/10 px-2 py-0.5 text-[11px] font-semibold text-sim">{changed} changed</span>}</>}
       actions={changed > 0 && <Button size="sm" onClick={() => onChange({ ...settings, compPct: {} })}><RotateCcw size={12} /> Reset</Button>}
       bodyClass="p-0"
     >
@@ -285,7 +288,7 @@ function ComponentRates({ rows, settings, onChange, plantNames }: { rows: CostLi
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {(['ALL', ...CATEGORIES] as const).map((c) => (
-            <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)} className={cx('rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition', cat === c ? 'border-accent bg-accent text-white' : 'border-line bg-panel text-muted hover:text-ink')}>
+            <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)} className={cx('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition', cat === c ? 'border-accent bg-accent text-white' : 'border-line bg-panel text-muted hover:text-ink')}>
               {c === 'ALL' ? `All ${all.length}` : `${CATEGORY_LABEL[c]} ${counts[c] ?? 0}`}
             </button>
           ))}
@@ -326,15 +329,15 @@ function CompRow({ c, value, onPct, plantName }: { c: ComponentRate; value: numb
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-xs font-bold">{c.comp}</span>
+            <span className="font-mono text-xs font-semibold">{c.comp}</span>
             <CategoryBadge c={c.category} />
-            <span className="rounded bg-sunken px-1.5 text-[10px] font-bold text-muted" title={plantName}>{c.plant}</span>
+            <span className="rounded bg-sunken px-1.5 text-[10px] font-semibold text-muted" title={plantName}>{c.plant}</span>
           </div>
           <p className="truncate text-xs text-muted" title={c.text}>{c.text}</p>
         </div>
         <div className="shrink-0 text-right">
-          <p className="num text-xs text-muted">SAP {c.noRate ? <span className="font-bold text-bad">no rate</span> : <>{fmtRate(base)} <span className="text-faint">INR/{c.uom}</span></>}</p>
-          {value !== 0 && <p className="num text-xs font-bold text-sim">→ {fmtRate(newRate)}</p>}
+          <p className="num text-xs text-muted">SAP {c.noRate ? <span className="font-semibold text-bad">no rate</span> : <>{fmtRate(base)} <span className="text-faint">INR/{c.uom}</span></>}</p>
+          {value !== 0 && <p className="num text-xs font-semibold text-sim">→ {fmtRate(newRate)}</p>}
         </div>
       </div>
       <div className="mt-1.5 grid grid-cols-[1fr_auto_auto] items-center gap-2">

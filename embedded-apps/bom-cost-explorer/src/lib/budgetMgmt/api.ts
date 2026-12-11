@@ -63,7 +63,7 @@ const srcDtl = (r: Record<string, unknown>): BudRateSrcDtlRow => ({
 const basePrc = (r: Record<string, unknown>): BasePrcRow => ({
   Rowid: num(r.Rowid), Matnr: str(r.Matnr), Ebeln: str(r.Ebeln), Ebelp: str(r.Ebelp), Podate: dateText(r.Podate), Vendor: str(r.Vendor), Plant: str(r.Plant), Matdesc: str(r.Matdesc), Baseunit: str(r.Baseunit),
   Qtybase: num(r.Qtybase), Doccurr: str(r.Doccurr), Valuedoc: num(r.Valuedoc), Localcurr: str(r.Localcurr), Valuelocal: num(r.Valuelocal), Valuegroup: num(r.Valuegroup),
-  Wtdavglocal: num(r.Wtdavglocal), Wtdavggroup: num(r.Wtdavggroup), Rowtype: str(r.Rowtype),
+  Wtdavglocal: num(r.Wtdavglocal), Wtdavggroup: num(r.Wtdavggroup), Rowtype: str(r.Rowtype), Vendname: str(r.Vendname).trim(),
 });
 export const srcDtlFilter = (matnr: string, bukrs: string, land1: string) => [`Matnr eq ${odataString(padMatnr(matnr))}`, `Bukrs eq ${odataString(bukrs || DEFAULT_BUKRS)}`, `Land1 eq ${odataString(land1)}`].join(' and ');
 
@@ -89,7 +89,8 @@ export const fetchRates = (f: RateFilter, opts: SapGetOptions = {}) => read(BUD_
 
 export const fetchRateSrcDtl = (matnr: string, bukrs: string, land1: string, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.SRCDTL, srcDtlFilter(matnr, bukrs, land1), srcDtl, opts);
 
-export const fetchBasePrcDet = (matnr: string, bukrs: string, land1: string, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.BASEDET, srcDtlFilter(matnr, bukrs, land1), basePrc, opts);
+/** `basis` 'MIRO' = the average built on the invoice (MIRO) lines (invoiced quantity and amount, credit memos negative); default = goods receipts (MIGO). */
+export const fetchBasePrcDet = (matnr: string, bukrs: string, land1: string, opts: SapGetOptions = {}, basis: 'MIGO' | 'MIRO' = 'MIGO') => read(BUD_MGMT_SET.BASEDET, basis === 'MIRO' ? `${srcDtlFilter(matnr, bukrs, land1)} and Basis eq 'MIRO'` : srcDtlFilter(matnr, bukrs, land1), basePrc, opts);
 
 /** FrtDtlSet: every freight condition type of a material in a country for the history window (no company code: SAP does not need it). HistFrom / HistTo are Edm.DateTime. */
 export const FRT_TOTAL_COND = 'TOTA';

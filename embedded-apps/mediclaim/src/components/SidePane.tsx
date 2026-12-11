@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { HeartPulse, History, ClipboardList, CalendarClock, ShieldBan, Download, ArrowLeft, X } from 'lucide-react';
+import { HeartPulse, History, ClipboardList, CalendarClock, ShieldBan, Download, IndianRupee, CalendarRange, Users, ArrowLeft, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { nameFromEmail } from '../lib/hubEmailLogin';
 import { goBack } from '../lib/goBack';
@@ -15,14 +15,18 @@ const BASE_PATH = '/apps/mediclaim';
 
 const NAV_ITEMS = [
   { href: '/', label: 'My Mediclaim', icon: HeartPulse },
-  { href: '/last-year/', label: 'Last year application', icon: History },
+  { href: '/last-year/', label: 'Application History', icon: History },
 ];
 // Admin menu: roles come from SAP (ContextSet.IsAuthUser / IsHrAdmin), not from the hub's Admin role.
 const AUTH_NAV_ITEMS = [{ href: '/admin/', label: 'Policies', icon: ClipboardList }];
-const HR_NAV_ITEMS = [
+const HR_NAV_ITEMS = [{ href: '/admin/download/', label: 'HR download', icon: Download }];
+// Maintenance: HR admin in SAP or Admin in the hub
+const MAINT_NAV_ITEMS = [
   { href: '/admin/cutoff/', label: 'Cut-off date & insurer mail', icon: CalendarClock },
   { href: '/admin/blocked/', label: 'Blocked employees', icon: ShieldBan },
-  { href: '/admin/download/', label: 'HR download', icon: Download },
+  { href: '/admin/rates/', label: 'Premium rates', icon: IndianRupee },
+  { href: '/admin/periods/', label: 'Policy periods', icon: CalendarRange },
+  { href: '/admin/users/', label: 'Authorised users', icon: Users },
 ];
 
 export default function SidePane({
@@ -35,8 +39,8 @@ export default function SidePane({
   isWideScreen: boolean;
 }) {
   const pathname = usePathname();
-  const { email, ctx, canAdmin, isHrAdmin } = useApp();
-  const items = [...NAV_ITEMS, ...(canAdmin ? AUTH_NAV_ITEMS : []), ...(isHrAdmin ? HR_NAV_ITEMS : [])];
+  const { email, ctx, canAdmin, isHrAdmin, canMaintain } = useApp();
+  const items = [...NAV_ITEMS, ...(canAdmin ? AUTH_NAV_ITEMS : []), ...(canMaintain ? MAINT_NAV_ITEMS : []), ...(isHrAdmin ? HR_NAV_ITEMS : [])];
 
   const paneClasses = isWideScreen
     ? 'relative w-56 shrink-0'

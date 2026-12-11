@@ -20,7 +20,7 @@ const dash = <span className="text-faint">—</span>;
 interface SCol extends ColChoice { right?: boolean; cell: (r: BudgetSplitRow, c: RateBasisComp | undefined) => ReactNode }
 const f = (key: string, label: string, group: string, k: keyof BudgetSplitRow, o: { dp?: number; right?: boolean; mono?: boolean } = {}): SCol => ({ key, label, group, right: o.right ?? o.dp !== undefined, cell: (r) => (o.dp !== undefined ? num(String(r[k] ?? ''), o.dp) : o.mono ? <span className="font-mono text-xs">{String(r[k] ?? '')}</span> : String(r[k] ?? '')) });
 const COLS: SCol[] = [
-  { key: 'grp', label: 'Group', group: 'Component', cell: (r) => { const b = bucketOf(r); return <span className="rounded-full px-2 py-0.5 text-2xs font-bold text-white" style={{ background: BUCKET_COLOR[b] }} title={BUCKET_HINT[b]}>{BUCKET_LABEL[b]}</span>; } },
+  { key: 'grp', label: 'Group', group: 'Component', cell: (r) => { const b = bucketOf(r); return <span className="rounded-full px-2 py-0.5 text-2xs font-semibold text-white" style={{ background: BUCKET_COLOR[b] }} title={BUCKET_HINT[b]}>{BUCKET_LABEL[b]}</span>; } },
   { key: 'item', label: 'Component', group: 'Component', cell: (r) => <span className="font-mono text-xs" style={{ paddingLeft: Math.max(0, r.Stufe - 1) * 14 }}>{r.ItemCode}</span> },
   f('desc', 'Description', 'Component', 'ItemDesc'), f('type', 'Type', 'Component', 'Mtart'), f('origin', 'Origin', 'Component', 'Hrkft'), f('ct', 'C/T', 'Component', 'Erskz'), f('alt', 'Alt BOM', 'Component', 'Stlal'), f('vendor', 'Vendor', 'Component', 'Name1'),
   f('qty', 'Qty (incl. scrap)', 'Quantity', 'Menge', { dp: 6 }), f('unit', 'Unit', 'Quantity', 'Meins'), f('pu', 'Price unit', 'Quantity', 'Epein', { dp: 0 }),
@@ -86,7 +86,7 @@ export default function BudgetAllSplits({ q, fgs, email, ctx, onOpen }: { q: Bud
       {!items.length ? <Empty title="No finished goods">Run the selection first, or clear the search.</Empty> : (
         <div className="scroll-thin max-h-[62vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card">
           <table className="w-full border-separate border-spacing-0 text-[13px]">
-            <thead><tr className="text-left text-2xs font-extrabold uppercase text-muted">
+            <thead><tr className="text-left text-2xs font-semibold text-muted">
               {cols.map((c) => <th key={c.key} scope="col" className={cx('sticky top-0 z-10 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2', c.right && 'text-right')}>{c.label}</th>)}
             </tr></thead>
             <tbody>
@@ -102,8 +102,8 @@ export default function BudgetAllSplits({ q, fgs, email, ctx, onOpen }: { q: Bud
                     <td colSpan={span} className="sticky left-0 border-b border-t border-line px-2.5 py-2">
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                         <button type="button" aria-expanded={!closed} aria-label={closed ? 'Expand' : 'Collapse'} onClick={() => toggleShut(k)} className="text-accent">{closed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}</button>
-                        <button type="button" onClick={() => onOpen(fg)} className="font-mono text-xs font-bold text-accent hover:underline" title="Open the split of this FG">{fg.Matnr} · {fg.Werks}</button>
-                        <span className="font-bold">{fg.Maktx}</span>
+                        <button type="button" onClick={() => onOpen(fg)} className="font-mono text-xs font-semibold text-accent hover:underline" title="Open the split of this FG">{fg.Matnr} · {fg.Werks}</button>
+                        <span className="font-semibold">{fg.Maktx}</span>
                         <span className="text-xs text-muted">Budget <b className="num text-ink">{fmtNum(fg.CostPerpc1, 4, 'X')}</b> / pc</span>
                         {SPLIT_BUCKETS.map((b) => (
                           <span key={b} className="text-xs text-muted" title={`Header B-${BUCKET_LABEL[b]} against the split rows of this group`}>

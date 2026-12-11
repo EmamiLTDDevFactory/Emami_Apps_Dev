@@ -26,7 +26,7 @@ import type { FreightRun } from '@/lib/freight/breakup';
 const BreakupDialog = dynamic(() => import('./FreightBreakup'), { ssr: false });
 
 const FREIGHT_DAYS = 180;
-const th = 'px-3 py-2 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-3 py-2 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-3 py-2 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -73,7 +73,7 @@ export default function FreightCompare() {
   return (
     <PlanFrame active="freight">
       <div>
-        <h1 className="text-lg font-extrabold">Freight comparison</h1>
+        <h1 className="text-lg font-semibold">Freight comparison</h1>
         <p className="text-xs text-muted">Actual vs standard freight per finished good and plant, in INR per piece, with the break-up by cost category, component and freight condition.</p>
       </div>
 
@@ -95,7 +95,7 @@ export default function FreightCompare() {
           {runner.status === 'running' ? (
             <Button type="button" variant="ghost" onClick={runner.cancel}><Square size={14} /> Cancel ({fmtMs(runner.elapsed)})</Button>
           ) : (
-            <Button type="button" onClick={start}><Play size={14} /> Compare freight</Button>
+            <Button type="button" variant="run" onClick={start}><Play size={14} /> Compare freight</Button>
           )}
           <span className="text-xs text-faint">Costs the selection twice in SAP, once with actual and once with standard freight.</span>
         </div>
@@ -179,10 +179,10 @@ function Results({ data, stale, ran }: { data: Compared; stale: boolean; ran: { 
                 <tr className="cursor-pointer border-t border-line/60 hover:bg-accent/5" onClick={() => toggle(r.key)}>
                   <td className={td}><button type="button" aria-expanded={open.has(r.key)} aria-label={`Break-up of ${r.fg}`} className="text-muted">{open.has(r.key) ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button></td>
                   <td className={cx(td, 'font-mono')}>{r.plant}</td>
-                  <td className={td}><span className="font-mono font-bold text-accent">{r.fg}</span> <span className="text-muted">{r.text}</span></td>
+                  <td className={td}><span className="font-mono font-semibold text-accent">{r.fg}</span> <span className="text-muted">{r.text}</span></td>
                   <td className={tdN}>{inr(r.actual)}</td>
                   <td className={tdN}>{inr(r.standard)}</td>
-                  <td className={cx(tdN, 'font-bold', tone(r.delta))}>{fmtSigned(r.delta)}</td>
+                  <td className={cx(tdN, 'font-semibold', tone(r.delta))}>{fmtSigned(r.delta)}</td>
                   <td className={cx(tdN, tone(r.delta))}>{fmtPct(r.deltaPct)}</td>
                   <td className={tdN}>{r.actualPctOfCost ? fmtPct(r.actualPctOfCost) : '—'}</td>
                 </tr>
@@ -204,24 +204,24 @@ function Breakup({ row }: { row: FreightCompareRow }) {
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <p className="mb-1 text-2xs font-bold uppercase tracking-wide text-muted">By cost category</p>
+        <p className="mb-1 text-2xs font-semibold tracking-wide text-muted">By cost category</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {CATEGORIES.map((c) => {
             const v = row.byCategory[c];
             const d = v.actual.minus(v.standard);
             return (
               <div key={c} className="rounded-xl border border-line bg-panel px-3 py-2">
-                <div className="text-2xs font-semibold uppercase tracking-wide text-muted">{CATEGORY_LABEL[c]}</div>
-                <div className="num text-sm"><span className="font-bold">{inr(v.actual)}</span> <span className="text-faint">actual</span></div>
-                <div className="num text-sm"><span className="font-bold">{inr(v.standard)}</span> <span className="text-faint">standard</span></div>
-                <div className={cx('num text-xs font-bold', tone(d))}>{fmtSigned(d)}</div>
+                <div className="text-2xs font-semibold tracking-wide text-muted">{CATEGORY_LABEL[c]}</div>
+                <div className="num text-sm"><span className="font-semibold">{inr(v.actual)}</span> <span className="text-faint">actual</span></div>
+                <div className="num text-sm"><span className="font-semibold">{inr(v.standard)}</span> <span className="text-faint">standard</span></div>
+                <div className={cx('num text-xs font-semibold', tone(d))}>{fmtSigned(d)}</div>
               </div>
             );
           })}
         </div>
       </div>
       <div>
-        <p className="mb-1 text-2xs font-bold uppercase tracking-wide text-muted">By component <span className="font-normal normal-case text-faint">· click a freight value for its condition-type break-up</span></p>
+        <p className="mb-1 text-2xs font-semibold tracking-wide text-muted">By component <span className="font-normal normal-case text-faint">· click a freight value for its condition-type break-up</span></p>
         {row.components.length ? (
           <div className="overflow-x-auto rounded-xl border border-line bg-panel">
             <table className="w-full text-sm">
@@ -229,12 +229,12 @@ function Breakup({ row }: { row: FreightCompareRow }) {
               <tbody>
                 {row.components.map((c) => (
                   <tr key={c.key} className="border-t border-line/60">
-                    <td className={td}><span className="font-mono font-bold">{c.idnrk}</span> <span className="text-muted">{c.text}</span></td>
+                    <td className={td}><span className="font-mono font-semibold">{c.idnrk}</span> <span className="text-muted">{c.text}</span></td>
                     <td className={td}>{CATEGORY_LABEL[c.category]}</td>
                     <td className={cx(td, 'font-mono')}>{c.werks}</td>
                     <td className={tdN}><button type="button" aria-label={`Freight break-up of ${c.idnrk}`} className="decoration-dotted underline-offset-2 hover:underline" onClick={() => setDlg(c)}>{inr(c.actual)}</button></td>
                     <td className={tdN}>{inr(c.standard)}</td>
-                    <td className={cx(tdN, 'font-bold', tone(c.delta))}>{fmtSigned(c.delta)}</td>
+                    <td className={cx(tdN, 'font-semibold', tone(c.delta))}>{fmtSigned(c.delta)}</td>
                     <td className={td}>{c.actualSrc ? <Pill tone={c.actualSrc === 'ACTUAL' ? 'good' : 'neutral'} title={c.actualSrc === 'STANDARD' ? 'No actual PO freight found: SAP used standard freight' : undefined}>{c.actualSrc}</Pill> : '—'}</td>
                   </tr>
                 ))}

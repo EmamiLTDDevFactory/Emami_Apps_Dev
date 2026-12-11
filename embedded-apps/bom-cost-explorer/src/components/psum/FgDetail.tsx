@@ -9,6 +9,7 @@ import { X } from 'lucide-react';
 import BomCostingPanel from '../costline/BomCostingPanel';
 import { Button, Spinner, Stat, Tabs } from '../ui';
 import { fmtNum } from '@/lib/format';
+import { useHierNames } from '@/lib/client/useHierNames';
 import type { PlantRow } from '@/lib/sap/fields';
 import { dec } from '@/lib/wac/view';
 import { fmtVarPct } from '@/lib/wac/view';
@@ -18,18 +19,19 @@ import type { WacCompRow } from '@/lib/wac/types';
 import { COST_LABEL, fgComponentTotals, fgComponents, sharePct, type FgValue, type PlantTotals } from '@/lib/psum/view';
 
 type Tab = 'summary' | 'comps' | 'bom';
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
 const NA = <span className="text-faint" title="No value from SAP">n/a</span>;
 const GRP: Record<string, string> = { RM: 'RM', PM: 'PM', PERF: 'Perfume' };
-const MIX = { rm: '#4F3FD6', pm: '#0e9fb5', perf: '#C2185B', conv: '#eda100', other: '#8B8FA3' } as const;
+const MIX = { rm: '#4338CA', pm: '#0e9fb5', perf: '#C2185B', conv: '#eda100', other: '#8B8FA3' } as const;
 const amt = (v: string, dp = 4) => (dec(v) === null ? NA : fmtNum(v, dp, 'INR'));
 
 export default function FgDetail({ v, period, totals, plants, loadedComps, onClose }: {
   v: FgValue; period: { dateFrom: string; dateTo: string }; totals: PlantTotals; plants: PlantRow[]; loadedComps: WacCompRow[]; onClose: () => void;
 }) {
+  const hn = useHierNames();
   const [tab, setTab] = useState<Tab>('summary');
   const r = v.row;
   const ref = useRef<HTMLDivElement>(null);
@@ -47,12 +49,12 @@ export default function FgDetail({ v, period, totals, plants, loadedComps, onClo
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 no-print" role="dialog" aria-modal="true" aria-label={`Costing of ${r.Matnr}`}>
-      <div className="absolute inset-0 bg-plum-deep/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-ink/50" onClick={onClose} />
       <div ref={ref} tabIndex={-1} className="relative flex h-[92vh] w-full max-w-7xl animate-slideUp flex-col rounded-2xl border border-line bg-panel shadow-pop outline-none">
         <div className="flex items-start gap-3 border-b border-line px-5 py-3">
           <div className="min-w-0">
-            <div className="text-lg font-extrabold"><span className="font-mono">{r.Matnr}</span> <span className="font-semibold">{r.Maktx}</span></div>
-            <div className="text-xs text-muted">Plant {r.Werks}{plantName ? ` · ${plantName}` : ''} · {period.dateFrom} to {period.dateTo}{r.Zbrand ? ` · brand ${r.Zbrand}` : ''}{r.Prodha ? ` · product ${r.Prodha}` : ''}</div>
+            <div className="text-lg font-semibold"><span className="font-mono">{r.Matnr}</span> <span className="font-semibold">{r.Maktx}</span></div>
+            <div className="text-xs text-muted">Plant {r.Werks}{plantName ? ` · ${plantName}` : ''} · {period.dateFrom} to {period.dateTo}{r.Zbrand ? ` · brand ${hn.brand(r.Zbrand)}` : ''}{r.Prodha ? ` · product ${hn.product(r.Prodha)}` : ''}</div>
           </div>
           <Button size="sm" variant="ghost" onClick={onClose} className="ml-auto shrink-0" aria-label="Close"><X size={15} /> Close</Button>
         </div>
@@ -80,7 +82,7 @@ export default function FgDetail({ v, period, totals, plants, loadedComps, onClo
                     {([['rm', r.ActRm], ['pm', r.ActPm], ['perf', r.ActPerf], ['conv', r.ActConv]] as const).map(([k, unit]) => (
                       <tr key={k} className="border-t border-line/60"><td className={td}><span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: MIX[k] }} aria-hidden />{COST_LABEL[k]}</td><td className={tdN}>{amt(unit)}</td><td className={tdN}>{fmtNum(v[k], 0, 'INR')}</td><td className={tdN}>{(sharePct(v[k], v.landed)?.toFixed(1) ?? '—')} %</td></tr>
                     ))}
-                    <tr className="border-t-2 border-line bg-sunken font-bold"><td className={td}>Total (landed)</td><td className={tdN}>{amt(r.ActLanded)}</td><td className={tdN}>{fmtNum(v.landed, 0, 'INR')}</td><td className={tdN}>100 %</td></tr>
+                    <tr className="border-t-2 border-line bg-sunken font-semibold"><td className={td}>Total (landed)</td><td className={tdN}>{amt(r.ActLanded)}</td><td className={tdN}>{fmtNum(v.landed, 0, 'INR')}</td><td className={tdN}>100 %</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -128,7 +130,7 @@ function ComponentsTab({ v, period, loaded }: { v: FgValue; period: { dateFrom: 
               return (
                 <tr key={`${c.Idnrk}|${c.Rowid}`} className="border-t border-line/60">
                   <td className={td}>{GRP[c.Grp] ?? c.Grp}</td>
-                  <td className={td}><span className="font-mono font-bold">{c.Idnrk}</span> <span className="text-muted">{c.CompTxt}</span></td>
+                  <td className={td}><span className="font-mono font-semibold">{c.Idnrk}</span> <span className="text-muted">{c.CompTxt}</span></td>
                   <td className={tdN}>{fmtNum(c.QtyPu, 4, 'X')} {c.Uom}</td><td className={td}>{c.SrcSel || NA}</td>
                   <td className={tdN}>{amt(c.RateSel)}</td><td className={tdN}>{amt(c.CostSel)}</td>
                   <td className={tdN}>{cost ? fmtNum(cost.times(v.qty), 0, 'INR') : NA}</td>

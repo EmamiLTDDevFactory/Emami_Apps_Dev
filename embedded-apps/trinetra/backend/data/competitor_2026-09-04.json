@@ -1,0 +1,57 @@
+{
+  "tile_id": "competitor",
+  "generated_at": "2026-09-04T09:00:00.000Z",
+  "items": [
+    {
+      "id": "2741620e-3701-4c58-bee1-c9c03bc4068f",
+      "tile_id": "competitor",
+      "brand_id": "kesh_king",
+      "brand_name": "Kesh King",
+      "event_type": "product launch",
+      "source": "Trade press",
+      "source_url": "https://tradebrains.in/marico-how-old-fmcg-giant-is-trying-to-become-young-again-and-reach-20000-cr-in-revenue/",
+      "event_date": "2026-06",
+      "summary": "Marico expands its hair-cleansing product line with a new ayurvedic shampoo variant, June 2026.",
+      "query": "Marico new product launch India",
+      "matched_on": ["known_competitors", "category", "sub_category"],
+      "match_reasoning": "Marico is explicitly named in Kesh King's known_competitors field (as entering hair cleansing in 2026), and the new ayurvedic shampoo directly overlaps Kesh King's Haircare category and Ayurvedic Hair Oil & Shampoo sub-category.",
+      "severity": "High",
+      "why": "The competitor is explicitly named in known_competitors, the category overlap is direct (ayurvedic shampoo vs. Kesh King's own ayurvedic hair oil & shampoo line), and Kesh King is a Tier 1 revenue brand — all three severity criteria point to High.",
+      "created_at": "2026-09-04T09:00:00.000Z"
+    },
+    {
+      "id": "1c1764dd-fb76-4630-b391-6835d7d7ee84",
+      "tile_id": "competitor",
+      "brand_id": "vasocare",
+      "brand_name": "Vasocare",
+      "event_type": "product launch",
+      "source": "Trade press",
+      "source_url": "https://www.hul.co.in",
+      "event_date": "2026-07",
+      "summary": "HUL relaunches Vaseline body lotion with an updated formulation, refreshed packaging, and a national ad campaign.",
+      "query": "HUL new launch personal care India",
+      "matched_on": ["known_competitors", "category"],
+      "match_reasoning": "HUL's Vaseline is explicitly named in Vasocare's known_competitors field, and body lotion is a direct category overlap with Vasocare's own product line.",
+      "severity": "Medium",
+      "why": "The competitor is named and the category overlap is direct, but Vasocare is a Tier 3 revenue brand, which pulls the overall severity down from High to Medium.",
+      "created_at": "2026-09-04T09:00:00.000Z"
+    },
+    {
+      "id": "1db65b29-ef64-46d4-bf5b-7eda7a67a34d",
+      "tile_id": "competitor",
+      "brand_id": "boroplus",
+      "brand_name": "BoroPlus",
+      "event_type": "product launch",
+      "source": "Trade press",
+      "source_url": "https://himalayawellness.in",
+      "event_date": "2026-08",
+      "summary": "Himalaya launches a limited-edition winter care cream variant in select modern trade stores only, with no broad marketing push.",
+      "query": "Himalaya new product launch India",
+      "matched_on": ["known_competitors", "category"],
+      "match_reasoning": "Himalaya is explicitly named in BoroPlus's known_competitors field, and the winter care cream overlaps BoroPlus's Antiseptic Cream & Lotion category.",
+      "severity": "Low",
+      "why": "Although the competitor is named and category overlaps, the launch itself is limited to select stores with no broad marketing push, so the near-term competitive threat is minimal despite BoroPlus being a Tier 1 brand.",
+      "created_at": "2026-09-04T09:00:00.000Z"
+    }
+  ]
+}

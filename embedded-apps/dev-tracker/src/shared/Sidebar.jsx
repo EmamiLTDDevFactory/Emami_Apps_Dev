@@ -33,6 +33,7 @@ const NAV = [
   { key: 'qaSupport', label: 'QA Support', href: () => ROUTES.qaSupport, icon: ShieldIcon, color: '#16A34A' },
   { key: 'importCenter', label: 'Import Center', href: () => ROUTES.importCenter, icon: UploadCloudIcon, color: '#0891B2', adminOnly: true },
   { key: 'changeLog', label: 'Change Log', href: () => ROUTES.changeLog, icon: ClockIcon, color: '#EA580C' },
+  { key: 'workLog', label: 'Work Log', href: () => ROUTES.workLog, icon: ClipboardIcon, color: '#0D9488', adminOnly: true },
   { key: 'settings', label: 'Settings', href: () => ROUTES.settings, icon: SettingsIcon, color: '#F59E0B', trailing: true },
 ];
 

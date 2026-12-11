@@ -18,7 +18,7 @@ const A_MODES: { v: AMode; label: string }[] = [{ v: 'S', label: 'Selected rate'
 const modeOf = (f: RateEdit): AMode => (f.overrideRate.trim() !== '' ? 'M' : f.adjType === 'P' ? 'P' : f.adjType === 'A' ? 'A' : 'S');
 
 const Line = ({ k, v, strong }: { k: string; v: React.ReactNode; strong?: boolean }) => (
-  <div className="flex items-baseline justify-between gap-4 text-xs"><span className="text-muted">{k}</span><span className={cx('num', strong && 'text-sm font-extrabold')}>{v}</span></div>
+  <div className="flex items-baseline justify-between gap-4 text-xs"><span className="text-muted">{k}</span><span className={cx('num', strong && 'text-sm font-semibold')}>{v}</span></div>
 );
 
 export default function RateEditPanel({ r, form, setForm, errs, prio, onEnter, fallback, dtl, lpMode, setLpMode, frtLines }: { r: BudRateRow; form: RateEdit; setForm: (f: RateEdit) => void; errs: Errors<keyof RateEdit>; prio: readonly string[]; onEnter?: () => void; fallback?: { source: string; rate: number; freight: number }; dtl?: BudRateSrcDtlRow[]; lpMode?: LastPriceMode; setLpMode?: (m: LastPriceMode) => void; frtLines?: { cond: string; rate: number }[] }) {
@@ -53,7 +53,7 @@ export default function RateEditPanel({ r, form, setForm, errs, prio, onEnter, f
         {cat === 'A' ? (
           <>
             <fieldset className="mb-3">
-              <legend className="mb-1 text-xs font-bold text-muted">Basic rate — Category A (one way at a time)</legend>
+              <legend className="mb-1 text-xs font-semibold text-muted">Basic rate — Category A (one way at a time)</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-1">{A_MODES.map((m) => <label key={m.v} className="flex items-center gap-1.5 text-sm"><input type="radio" name="amode" checked={aMode === m.v} onChange={() => setMode(m.v)} />{m.label}</label>)}</div>
             </fieldset>
             <div className="grid gap-3 md:grid-cols-3">
@@ -72,9 +72,9 @@ export default function RateEditPanel({ r, form, setForm, errs, prio, onEnter, f
 
         {cat === 'B' && (
           <div className="mt-3 rounded-xl border border-line bg-panel px-3 py-2 text-xs">
-            <p className="font-bold">Rate source priority: {prio.map(sourceLabel).join(' › ')}</p>
+            <p className="font-semibold">Rate source priority: {prio.map(sourceLabel).join(' › ')}</p>
             {!dtl ? <Spinner /> : pick ? (
-              <p className="mt-1">First valid source: <SourceChip src={sourceLabel(pick.source)} /> <span className="num font-bold">{fmtNum(pick.rate, 2)}</span>
+              <p className="mt-1">First valid source: <SourceChip src={sourceLabel(pick.source)} /> <span className="num font-semibold">{fmtNum(pick.rate, 2)}</span>
                 {srcCode(r.RateSrc) !== pick.source && <span className="text-warn"> — SAP selected {sourceLabel(r.RateSrc)} ({fmtNum(base, 2)}).</span>}
                 {' '}<button type="button" className="font-semibold text-accent underline" onClick={() => setForm({ adjType: 'N', adjValue: '', overrideRate: String(pick.rate), overrideRsn: `Rate source priority: ${sourceLabel(pick.source)}` })}>Use as override rate</button></p>
             ) : <p className="mt-1 text-muted">Neither Contract nor Info record has a price{abp ? ' — the avg base price is used as the fallback' : ''}.</p>}
@@ -86,11 +86,11 @@ export default function RateEditPanel({ r, form, setForm, errs, prio, onEnter, f
           return (
             <div className="mt-3 rounded-xl border border-line bg-panel px-3 py-2 text-xs">
               <div className="flex flex-wrap items-center gap-3">
-                <p className="font-bold">Avg base price / last price</p>
+                <p className="font-semibold">Avg base price / last price</p>
                 {setLpMode && <label className="flex items-center gap-1.5">Last price from <select className="rounded border border-line bg-panel px-1 py-0.5" value={lpMode} onChange={(e) => setLpMode(e.target.value as LastPriceMode)}>{LAST_PRICE_MODES.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}</select></label>}
               </div>
-              <p className="mt-1">Avg base price: <span className="num font-bold">{ab ? fmtNum(ab.RatePc, 2) : '—'}</span>{ab && <> <button type="button" className="font-semibold text-accent underline" onClick={() => useAs(ab.RatePc, 'Average base price')}>Use as override rate</button></>}</p>
-              <p className="mt-0.5">Last price: <span className="num font-bold">{lp ? fmtNum(lp.row.RatePc, 2) : '—'}</span>{lp && <> <SourceChip src={lp.row.RateSrc} /> {lp.row.Vendor && <span className="text-muted">{lp.row.Vendor} {lp.row.Vendname}</span>} <button type="button" className="font-semibold text-accent underline" onClick={() => useAs(lp.row.RatePc, `Last price: ${sourceLabel(lp.source)}`)}>Use as override rate</button></>}</p>
+              <p className="mt-1">Avg base price: <span className="num font-semibold">{ab ? fmtNum(ab.RatePc, 2) : '—'}</span>{ab && <> <button type="button" className="font-semibold text-accent underline" onClick={() => useAs(ab.RatePc, 'Average base price')}>Use as override rate</button></>}</p>
+              <p className="mt-0.5">Last price: <span className="num font-semibold">{lp ? fmtNum(lp.row.RatePc, 2) : '—'}</span>{lp && <> <SourceChip src={lp.row.RateSrc} /> {lp.row.Vendor && <span className="text-muted">{lp.row.Vendor} {lp.row.Vendname}</span>} <button type="button" className="font-semibold text-accent underline" onClick={() => useAs(lp.row.RatePc, `Last price: ${sourceLabel(lp.source)}`)}>Use as override rate</button></>}</p>
             </div>
           );
         })()}
@@ -98,7 +98,7 @@ export default function RateEditPanel({ r, form, setForm, errs, prio, onEnter, f
       </div>
 
       <div className="rounded-xl border border-line bg-panel px-3 py-2">
-        <p className="mb-1 text-xs font-bold">Budgeted rate preview</p>
+        <p className="mb-1 text-xs font-semibold">Budgeted rate preview</p>
         <div className="flex flex-col gap-0.5">
           <Line k={`Source rate (${sourceLabel(srcName) || '—'})${useFb ? ' *' : ''}`} v={fmtNum(base, 2)} />
           <Line k="Avg base price" v={!dtl ? '…' : abp ? fmtNum(abp.RatePc, 2) : '—'} />

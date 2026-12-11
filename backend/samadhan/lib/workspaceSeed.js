@@ -91,7 +91,7 @@ function backfillCode(type, category) {
     if (c.startsWith('rural msfa')) return 'RMSFA';
     if (c.startsWith('cdms')) return 'CDMS';
     if (c === 'mr expense') return 'MR';
-    if (c.startsWith('salescode')) return 'DMS';
+    if (c.startsWith('salescode') || c.startsWith('emami one')) return 'DMS';
     return 'SS';
 }
 // The same rule in SQL, for the one UPDATE that backfills every ticket (t = the tickets alias).
@@ -106,4 +106,28 @@ ${Object.entries(TYPE_MAP).map(([k, v]) => `    WHEN '${k}' THEN '${v}'`).join('
         ELSE 'SS' END
 END`;
 
-module.exports = { SEC_SALES_DESC, SAP_DESC, WORKSPACES, APPLICATIONS, RECORD_CLASSES, CLASSIFICATION_SOURCES, MATRIX, IMPACTS, URGENCIES, matrixPriority, backfillCode, BACKFILL_SQL, TYPE_MAP };
+// Emami One (migration 7.13-emami-one, 2026-11-30): the Salescode.AI apps are now called Emami One - same codes, so
+// references (DMS-100123 ...) do not change. [code, seeded name, new name, new aliases]. Renamed only while the
+// name is still the seeded one (an Admin's own name stays).
+const EMAMI_ONE_RENAMES = [
+    ['DMS', 'DMS (Salescode.AI)', 'Emami One - DMS', ['emami one dms', 'emami one - dms', 'eo dms']],
+    ['SCB2B', 'B2B App (Salescode.AI)', 'Emami One Market - B2B', ['emami one market', 'emami one market b2b', 'eo market']],
+    ['SCSUP', 'Supervisor App (Salescode.AI)', 'Emami One - Supervisor', ['emami one supervisor', 'eo supervisor']],
+    ['MR', 'SFA App (Salescode.AI)', 'Emami One - SFA', ['emami one sfa', 'eo sfa']],
+    ['SCB2C', 'B2C App (Salescode.AI)', 'Emami One - B2C', ['emami one b2c', 'eo b2c']],
+];
+// Emami One apps with no earlier Salescode.AI app: [code, name, aliases (mail classification keywords, lower case)].
+const EMAMI_ONE_APPS = [
+    ['EOMER', 'Emami One - Merchandising', ['emami one merchandising', 'eo merchandising']],
+    ['EORUR', 'Emami One - Rural', ['emami one rural', 'eo rural']],
+    ['EOD2R', 'Emami One - D2R', ['emami one d2r', 'eo d2r', 'd2r', 'direct to retail']],
+];
+// SalesCode dropdown values (Freshdesk-era Type / Category / L2 agent ...) become Emami One values (7.13).
+const emamiOneValue = (v) => {
+    const s = String(v ?? '').trim();
+    if (/^sales ?code b2b app$/i.test(s)) return 'Emami One Market B2B App';
+    return /^sales ?code(\.ai)?\b/i.test(s) ? s.replace(/^sales ?code(\.ai)?/i, 'Emami One') : null;
+};
+const EMAMI_ONE_DESC = 'Secondary sales apps: Arteria (mSFA, Supervisor) today, Emami One (SFA, Supervisor, DMS, Market B2B, B2C, Merchandising, Rural, D2R) going forward.';
+
+module.exports = { EMAMI_ONE_APPS, EMAMI_ONE_DESC, EMAMI_ONE_RENAMES, emamiOneValue, SEC_SALES_DESC, SAP_DESC, WORKSPACES, APPLICATIONS, RECORD_CLASSES, CLASSIFICATION_SOURCES, MATRIX, IMPACTS, URGENCIES, matrixPriority, backfillCode, BACKFILL_SQL, TYPE_MAP };

@@ -27,13 +27,13 @@ export default function RateCompare({ rows, prio, onOpenRow }: { rows: CostLine[
         <WhatIfCard title="Cheapest source per component" sap={cheap.sapTotal} sim={cheap.simTotal} changed={cheap.changed} />
         <WhatIfCard title={`Re-pick by priority: ${prioLabel(whatPrio)}`} sap={repick.sapTotal} sim={repick.simTotal} changed={repick.changed} />
         <div>
-          <p className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-faint">What-if priority (not sent to SAP)</p>
+          <p className="mb-1 text-[10px] font-semibold tracking-[0.12em] text-faint">What-if priority (not sent to SAP)</p>
           <SourcePriorityEditor value={whatPrio} onChange={setWhatPrio} compact />
         </div>
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-auto">
         <table className="w-full text-xs">
-          <thead className="sticky top-0 z-10 bg-panel text-[11px] font-bold uppercase tracking-wide text-faint">
+          <thead className="sticky top-0 z-10 bg-panel text-[11px] font-semibold tracking-wide text-faint">
             <tr>
               <th className="px-2 py-1.5 text-left">Component</th>
               <th className="px-2 py-1.5 text-left">Header · plant</th>
@@ -55,7 +55,7 @@ export default function RateCompare({ rows, prio, onOpenRow }: { rows: CostLine[
                   {ALL_RATE_SOURCES.map((s) => {
                     const v = m.cells[s];
                     return (
-                      <td key={s} className={cx('num whitespace-nowrap px-2 py-1 text-right', v && min && v.eq(min) && 'font-bold text-good', s === m.line.SelSource && 'underline decoration-dotted')}>
+                      <td key={s} className={cx('num whitespace-nowrap px-2 py-1 text-right', v && min && v.eq(min) && 'font-semibold text-good', s === m.line.SelSource && 'underline decoration-dotted')}>
                         {v ? fmtRate(v) : prio.includes(s) ? <span className="rounded bg-sunken px-1.5 text-faint">none</span> : <span className="text-faint">—</span>}
                       </td>
                     );
@@ -76,11 +76,11 @@ function WhatIfCard({ title, sap: a, sim: s, changed }: { title: string; sap: De
   const d = s.minus(a);
   return (
     <div className="rounded-xl border border-line px-3 py-2">
-      <p className="truncate text-[10px] font-extrabold uppercase tracking-[0.12em] text-faint" title={title}>{title}</p>
+      <p className="truncate text-[10px] font-semibold tracking-[0.12em] text-faint" title={title}>{title}</p>
       <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
         <span className="text-xs text-muted">SAP <b className="num text-ink">{fmtNum(a, 2)}</b></span>
         <span className="flex items-center gap-1 text-xs"><SimTag /> <b className="num sim-val text-sm">{fmtNum(s, 2)}</b></span>
-        <span className={cx('num text-xs font-bold', d.lt(0) ? 'text-good' : d.gt(0) ? 'text-bad' : 'text-muted')}>{fmtSigned(d, 2)} INR</span>
+        <span className={cx('num text-xs font-semibold', d.lt(0) ? 'text-good' : d.gt(0) ? 'text-bad' : 'text-muted')}>{fmtSigned(d, 2)} INR</span>
       </div>
       <p className="mt-0.5 text-2xs text-faint">{changed} component{changed === 1 ? '' : 's'} would change source · leaf rows only</p>
     </div>

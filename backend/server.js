@@ -40,11 +40,20 @@ const FRONTEND_ORIGINS = (process.env.FRONTEND_ORIGIN || 'http://localhost:8081'
 // PUT added for Dev Tracker's item-edit route (devTracker.js) — same class of gap as the
 // DELETE/PATCH one above, additive only, doesn't change any existing route's behavior.
 app.use(cors({ origin: FRONTEND_ORIGINS, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }));
+// CAPEX Portal documents (DocXferSet) need more headroom than the 6mb global default below: SAP
+// caps a file at DOC_MAX_MB (10), and base64 + JSON field overhead adds roughly another third on
+// top of that (see lib/documents.ts / capex.js's own comments). A route-level express.json() can't
+// raise the limit once the global parser below has already consumed the body, so this one is
+// mounted first, scoped to just this path, ahead of the catch-all — every other route's effective
+// limit is unchanged (still whatever the global default below allows).
+app.use('/api/me/capex', express.json({ limit: '16mb' }));
+// CRS product grouping attaches one document of up to 10 MB (base64 in JSON): same headroom, only for the initiate route
+app.use('/api/me/mm-mdm-ph/crs/requests', express.json({ limit: '16mb' }));
 // 6mb (not the old 2mb) because this now also covers userProfile.js's profile-photo upload — a
 // 512x512 image encoded as a base64 data URI, plus JSON/base64 overhead, needs more headroom than
 // the earlier 2mb ceiling (itself raised from 10kb for saml-sso.js's metadata upload). Once this
 // global parser has consumed the body, a route-level express.json() can't raise the limit again
-// (body-parser skips re-parsing a body it already parsed).
+// (body-parser skips re-parsing a body it already parsed) — see the capex-specific exemption above.
 app.use(express.json({ limit: '6mb' }));
 
 const apiRouter = express.Router();
@@ -74,6 +83,10 @@ try {
     const samadhan = require('./samadhan');
     apiRouter.use('/samadhan', samadhan);
     if (samadhan.TRANSPORT_PATH) apiRouter.use(samadhan.TRANSPORT_PATH, samadhan);
+    // Samadhan only: a malformed or oversized JSON body on a Samadhan path gets a short JSON error, not the Express
+    // stack page (errors skip routers, so this is app-level and limited to Samadhan's own paths).
+    app.use('/api/samadhan', samadhan.errorHandler);
+    if (samadhan.TRANSPORT_PATH) app.use('/api' + samadhan.TRANSPORT_PATH, samadhan.errorHandler);
 } catch (err) {
     console.error('[samadhan] failed to load, Samadhan is unavailable:', err.message);
     apiRouter.use('/samadhan', (req, res) => res.status(503).json({ success: false, error: 'Samadhan is temporarily unavailable.' }));
@@ -83,14 +96,40 @@ try {
 apiRouter.use('/me/notifications', require('./notifications').router);
 // Daily cost watch (Costing Cockpit): rides the existing nginx /api/me rule; see costWatch.js.
 apiRouter.use('/me/cost-watch', require('./costWatch'));
+// Freight MIS mail (Costing Cockpit > Freight analysis > MIS): sent only when the person presses Send; see freightMis.js.
+apiRouter.use('/me/freight-mis', require('./freightMis'));
+// Daily Variance check mail (Costing Cockpit > Variance check): 09:00 IST job + rule maintenance; see povarMail.js.
+apiRouter.use('/me/povar-mail', require('./povarMail'));
+// Diesel retail prices of the metros from PPAC, monthly average (Freight analysis > MIS); see dieselRates.js.
+apiRouter.use('/me/diesel-rates', require('./dieselRates'));
+// Road km between the MIGO From / To places (Freight analysis > PO view), OpenStreetMap, cached; see routeDistance.js.
+apiRouter.use('/me/route-distance', require('./routeDistance'));
+// Costing Cockpit AI proxy (Groq / Groq, key on the server); rides /api/me. See cockpitAi.js.
+apiRouter.use('/me/cockpit-ai', require('./cockpitAi'));
 // Cascade Pricing -> SAP ZMM_CASCADE_SRV (server side; the app is static). Rides /api/me; see cascadePricing.js.
 apiRouter.use('/me/cascade-pricing', require('./cascadePricing'));
+// Order to Cash (JAVIS-style PO -> SO -> delivery -> cash) -> SAP ZSD_O2C_SRV + Groq PO reading. Rides /api/me; see orderToCash.js.
+apiRouter.use('/me/order-to-cash', require('./orderToCash'));
+// CAPEX Portal (Fiori ZCAPEX_PORTAL -> Emami Apps) -> SAP ZCAPEX_PORTAL_SRV; identity travels as zcpxmail/zcpxkey. Rides /api/me; see capex.js.
+apiRouter.use('/me/capex', require('./capex'));
 // Material master requests -> SAP ZMM_MDM_SRV (server side; the app is static). Rides /api/me; see mmMdm.js.
 apiRouter.use('/me/mm-mdm', require('./mmMdm'));
+// MDM admin screens (rules, workflow maintenance, worklist, dashboard) -> SAP AdminCallSet. See mmMdmAdmin.js.
+apiRouter.use('/me/mm-mdm-admin', require('./mmMdmAdmin'));
 // Product hierarchy read side -> SAP ZMDM_PH_SRV (server side). See mmMdmPh.js.
 apiRouter.use('/me/mm-mdm-ph', require('./mmMdmPh'));
 // Auditee Response (replaces WD ZAUDIT_TOOL) -> SAP ZIT_MSD_TOOL_INTERNAL_AUDIT_SRV (server side). Rides /api/me; see auditeeResponse.js.
 apiRouter.use('/me/auditee', require('./auditeeResponse'));
+// SmarTruck TMS (rebuild of Instavans SmarTruck Shipper) -> own rules in tmsEngine.js, SAP ZTMS_SRV in tmsSap.js. Rides /api/me; see tms.js.
+apiRouter.use('/me/smartruck-tms', require('./tms'));
+// Publicity Expenses (ATL / BTL MIS) -> SAP CDS ZC_ATLBTL_EXP_SUMMARY / _DETAIL, read-only. Rides /api/me; see publicityExpenses/.
+// If it ever failed to load, only its routes answer 503.
+try {
+    apiRouter.use('/me/publicity-expenses', require('./publicityExpenses'));
+} catch (err) {
+    console.error('[publicity-expenses] failed to load:', err.message);
+    apiRouter.use('/me/publicity-expenses', (req, res) => res.status(503).json({ success: false, error: 'Marketing Spend Analysis is temporarily unavailable.' }));
+}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** First and last name from a request body — both required, trimmed, single-spaced, max 60 chars. */
@@ -101,7 +140,11 @@ function parsePersonName(body) {
     if (!firstName || !lastName) return { error: 'First name and last name are both required.' };
     if (firstName.length > 60 || lastName.length > 60) return { error: 'Names can be at most 60 characters.' };
     if (/[<>]/.test(firstName + lastName)) return { error: 'Names cannot contain < or >.' };
-    return { firstName, lastName };
+    // Department is optional — free text, trimmed, max 80 chars.
+    const department = clean(body?.department);
+    if (department.length > 80) return { error: 'Department can be at most 80 characters.' };
+    if (/[<>]/.test(department)) return { error: 'Department cannot contain < or >.' };
+    return { firstName, lastName, department: department || null };
 }
 
 /** Guards every route that lists users or changes anyone's access. These used to trust whatever
@@ -167,7 +210,8 @@ async function requireAccessManager(req, res, next) {
  * (fm-po-deviation) has no Admin/User distinction — everyone granted access gets the single
  * 'User' role. Costing Cockpit (bom-cost-explorer) adds Planner: may upload and edit production plans
  * (Admin may too; SAP's own authority check still applies). */
-const VALID_ROLES_BY_APP = { 'audit-capa': ['CQA', 'Depot', 'View'], 'payment-tracking': ['User', 'Admin', 'Finance', 'Super Admin'], 'fm-po-deviation': ['User'], 'bom-cost-explorer': ['User', 'Admin', 'Planner'], 'samadhan': ['Agent', 'Supervisor', 'Admin'] };
+const VALID_ROLES_BY_APP = { 'audit-capa': ['CQA', 'Depot', 'View'], 'payment-tracking': ['User', 'Admin', 'Finance', 'Super Admin'], 'fm-po-deviation': ['User'], 'bom-cost-explorer': ['User', 'Admin', 'Planner'], 'samadhan': ['Agent', 'Supervisor', 'Admin', 'Requester'] };
+const { APP_TILES, normalizeTiles } = require('./appTiles');
 const DEFAULT_VALID_ROLES = ['User', 'Admin'];
 function validRolesForApp(appId) {
     return VALID_ROLES_BY_APP[appId] || DEFAULT_VALID_ROLES;
@@ -177,7 +221,9 @@ function validRolesForApp(appId) {
  * employee-facing forms (Mediclaim/Term Policy) everyone in the company is expected to be able to
  * use the moment they're added to the hub; Admin access on top of this default still has to be
  * granted explicitly through Manage Access, same as any other app. */
-const DEFAULT_GRANTED_APPS = ['mediclaim', 'term-policy'];
+// Auto-assignment of Mediclaim / Term Policy to new users is STOPPED (2026-12-11): access is granted per user in Manage Access
+// or through an Access Request. Kept as an (empty) list so the code paths below stay unchanged; existing grants are not touched.
+const DEFAULT_GRANTED_APPS = [];
 /** Apps open to EVERY active signed-in hub user without a Manage Access grant: GET /access/me reports them as granted ('User'),
  * so their tiles render unlocked for everyone; the app's own backend checks only the session (see auditeeResponse.js).
  * An explicit grant (e.g. Admin) still wins. */
@@ -221,15 +267,16 @@ apiRouter.get('/access/users', requireAccessManagerOrInternal, async (req, res) 
                    au.pre_registered_mobile,
                    au.first_name,
                    au.last_name,
+                   au.department,
                    u.mobile AS profile_mobile,
                    COALESCE(
-                       json_agg(json_build_object('appId', a.app_id, 'role', a.role, 'depot', a.depot)) FILTER (WHERE a.app_id IS NOT NULL),
+                       json_agg(json_build_object('appId', a.app_id, 'role', a.role, 'depot', a.depot, 'tiles', a.tiles)) FILTER (WHERE a.app_id IS NOT NULL),
                        '[]'
                    ) AS apps
             FROM emami_apps.authorized_users au
             LEFT JOIN emami_apps.authorized_user_apps a ON a.email = au.email
             LEFT JOIN emami_apps.users u ON u.email = au.email
-            GROUP BY au.email, au.is_active, au.access_level, au.pre_registered_mobile, au.first_name, au.last_name, u.mobile, au.created_at
+            GROUP BY au.email, au.is_active, au.access_level, au.pre_registered_mobile, au.first_name, au.last_name, au.department, u.mobile, au.created_at
             ORDER BY au.created_at ASC
         `);
         res.json({
@@ -244,6 +291,7 @@ apiRouter.get('/access/users', requireAccessManagerOrInternal, async (req, res) 
                 mobile: r.profile_mobile || r.pre_registered_mobile || null,
                 firstName: r.first_name || null,
                 lastName: r.last_name || null,
+                department: r.department || null,
                 apps: r.apps,
             })),
         });
@@ -493,6 +541,8 @@ apiRouter.get('/me/activity', async (req, res) => {
  * Scoped through the same `scope` (active authorized users) as /admin/overview's own app_opens
  * CTE, so an app's total doesn't get inflated by opens from someone who's since been deactivated
  * or removed. */
+require('./departmentUsage').register(apiRouter, { requireAccessManager });
+
 apiRouter.get('/admin/apps', requireAccessManager, async (req, res) => {
     try {
         const { rows } = await pool.query(`
@@ -575,6 +625,9 @@ apiRouter.get('/admin/app/:appId/users', requireAccessManager, async (req, res) 
  * this backend. An email with no row here (shouldn't happen for anyone who made it past login, but
  * defends against a stale/deleted account) comes back as the least-privileged Viewer with no apps.
  */
+/** Screens each app's grant can be limited to (appTiles.js) — drives the Manage Access picker. Any signed-in caller. */
+apiRouter.get('/access/app-tiles', (req, res) => res.json({ success: true, apps: APP_TILES }));
+
 apiRouter.get('/access/me', async (req, res) => {
     const email = String(req.query?.email || '').trim().toLowerCase();
     if (!email) {
@@ -584,7 +637,7 @@ apiRouter.get('/access/me', async (req, res) => {
         const { rows } = await pool.query(
             `SELECT au.access_level,
                     COALESCE(
-                        json_agg(json_build_object('appId', a.app_id, 'role', a.role)) FILTER (WHERE a.app_id IS NOT NULL),
+                        json_agg(json_build_object('appId', a.app_id, 'role', a.role, 'tiles', a.tiles)) FILTER (WHERE a.app_id IS NOT NULL),
                         '[]'
                     ) AS apps
              FROM emami_apps.authorized_users au
@@ -624,7 +677,7 @@ apiRouter.post('/access/users', requireAccessManager, async (req, res) => {
     if (names.error) {
         return res.status(400).json({ success: false, error: names.error });
     }
-    const { firstName, lastName } = names;
+    const { firstName, lastName, department } = names;
     let mobile = null;
     if (req.body?.mobile) {
         mobile = normalizeIndianMobile(req.body.mobile);
@@ -634,11 +687,11 @@ apiRouter.post('/access/users', requireAccessManager, async (req, res) => {
     }
     try {
         const { rows } = await pool.query(
-            `INSERT INTO emami_apps.authorized_users (email, pre_registered_mobile, first_name, last_name)
-             VALUES ($1, $2, $3, $4)
+            `INSERT INTO emami_apps.authorized_users (email, pre_registered_mobile, first_name, last_name, department)
+             VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (email) DO NOTHING
              RETURNING email, access_level`,
-            [email, mobile, firstName, lastName]
+            [email, mobile, firstName, lastName, department]
         );
         if (rows.length === 0) {
             return res.status(409).json({ success: false, error: 'This email already has access.' });
@@ -654,9 +707,9 @@ apiRouter.post('/access/users', requireAccessManager, async (req, res) => {
         // Someone removed and re-added keeps their old emami_apps.users row — give it the new name too.
         await pool.query('UPDATE emami_apps.users SET name = $2 WHERE email = $1', [email, `${firstName} ${lastName}`]);
         invalidatePeopleDirectory();
-        recordAccessChange({ targetEmail: email, changedBy: actingEmail, changeType: 'USER_ADDED', newValue: [`${firstName} ${lastName}`, mobile ? `mobile: ${mobile}` : null].filter(Boolean).join(', ') });
+        recordAccessChange({ targetEmail: email, changedBy: actingEmail, changeType: 'USER_ADDED', newValue: [`${firstName} ${lastName}`, department ? `department: ${department}` : null, mobile ? `mobile: ${mobile}` : null].filter(Boolean).join(', ') });
         const apps = DEFAULT_GRANTED_APPS.map((appId) => ({ appId, role: 'User' }));
-        res.json({ success: true, email, isActive: true, accessLevel: rows[0].access_level, firstName, lastName, apps });
+        res.json({ success: true, email, isActive: true, accessLevel: rows[0].access_level, firstName, lastName, department, apps });
     } catch (err) {
         console.error('[access] Failed to add authorized user:', err.message);
         res.status(500).json({ success: false, error: 'Could not add this user.' });
@@ -839,17 +892,23 @@ apiRouter.post('/access/users/:email/apps/:appId', requireAccessManager, async (
     if (!validRoles.includes(role)) {
         return res.status(400).json({ success: false, error: `Role must be one of: ${validRoles.join(', ')}.` });
     }
+    // Optional screen scope: a list limits, null clears, and leaving the field out keeps what is saved (bulk role changes
+    // never send it) as long as the role itself is unchanged.
+    const tilesSent = req.body && Object.prototype.hasOwnProperty.call(req.body, 'tiles');
+    const scope = tilesSent ? normalizeTiles(appId, req.body.tiles) : { ok: true, tiles: null };
+    if (!scope.ok) return res.status(400).json({ success: false, error: scope.error });
     const email = req.params.email.toLowerCase();
     try {
         const { rows: [before] } = await pool.query(
-            'SELECT role FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = $2',
+            'SELECT role, tiles FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = $2',
             [email, appId]
         );
+        if (!tilesSent) scope.tiles = before && before.role === role ? before.tiles || null : null;
         await pool.query(
-            `INSERT INTO emami_apps.authorized_user_apps (email, app_id, role, depot)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (email, app_id) DO UPDATE SET role = EXCLUDED.role, depot = EXCLUDED.depot`,
-            [email, appId, role, depot]
+            `INSERT INTO emami_apps.authorized_user_apps (email, app_id, role, depot, tiles)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (email, app_id) DO UPDATE SET role = EXCLUDED.role, depot = EXCLUDED.depot, tiles = EXCLUDED.tiles`,
+            [email, appId, role, depot, scope.tiles]
         );
         // Audit & CAPA maintains its own separate Postgres-backed role table, historically only
         // ever updated by hand — push this grant through so it takes effect immediately. See
@@ -859,17 +918,14 @@ apiRouter.post('/access/users/:email/apps/:appId', requireAccessManager, async (
                 console.error('[access] Could not sync Audit & CAPA role for', email, ':', err.message);
             });
         }
-        if (before?.role !== role) {
-            recordAccessChange({
-                targetEmail: email,
-                changedBy: actingEmail,
-                changeType: 'APP_ROLE',
-                appId,
-                oldValue: before?.role || null,
-                newValue: role,
-            });
+        // One history row for a role and/or screen-scope change; the scope rides along in the value text.
+        const label = (r, t) => (r ? (Array.isArray(t) ? `${r} (limited to: ${t.join(', ')})` : r) : null);
+        const oldLabel = label(before?.role, before?.tiles);
+        const newLabel = label(role, scope.tiles);
+        if (oldLabel !== newLabel) {
+            recordAccessChange({ targetEmail: email, changedBy: actingEmail, changeType: 'APP_ROLE', appId, oldValue: oldLabel, newValue: newLabel });
         }
-        res.json({ success: true, role, depot });
+        res.json({ success: true, role, depot, tiles: scope.tiles });
     } catch (err) {
         if (err.code === '23503') {
             return res.status(404).json({ success: false, error: 'That user is not authorized.' });
@@ -933,8 +989,29 @@ apiRouter.get('/access/history', requireAccessManager, async (req, res) => {
 apiRouter.use(require('./appStages').appStagesRouter(requireAccessManager));
 // CCB roles (Change Control) are assigned from the Admin Center: GET/PUT /access/users/:email/ccb-roles.
 apiRouter.use(require('./changeControl').ccbRolesAdminRouter(requireAccessManager));
+// Access Requests: self-service tickets for app/role authorization (signed-in users, and people who cannot sign in at all, from the
+// login page). A Super Admin approves or rejects each app-role line and an approval grants it automatically. See accessRequests.js.
+apiRouter.use(require('./accessRequests').accessRequestsRouter({ requireAccessManager, validRolesForApp, defaultGrantedApps: DEFAULT_GRANTED_APPS }));
+
+// DB Dashboard (Super Admin / Admin): Postgres health, size per app, optimisation findings, server + load balancer, PRD and DEV. See dbMonitor.js.
+apiRouter.use(require('./dbMonitor').dbMonitorRouter(requireAccessManager));
 
 apiRouter.get('/health', (req, res) => res.json({ success: true }));
+
+// Last-resort error handler (VAPT Nov 2026). Without it, an error no route caught (most often a
+// malformed or oversized JSON body rejected by express.json above) fell through to Express's default
+// handler, which, with NODE_ENV unset on the servers, answered with an HTML page containing the full
+// stack trace and server file paths. Same status code as before (400 bad JSON, 413 too large, else
+// 500), now with a generic JSON body; the detail goes to the server log only. Routes that already
+// send their own errors are unaffected.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+    const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+    console.error(`[server] ${req.method} ${req.originalUrl} -> ${status}:`, err?.stack || err);
+    if (res.headersSent) return next(err);
+    const error = status === 413 ? 'Request too large.' : status < 500 ? 'Bad request.' : 'Internal server error.';
+    res.status(status).json({ success: false, error });
+});
 
 if (require.main === module) {
     app.listen(port, () => {

@@ -34,6 +34,7 @@ export default defineConfig({
         resourceUtilization: resolve(__dirname, 'resource-utilization/index.html'),
         qaSupport: resolve(__dirname, 'qa-support/index.html'),
         changeLog: resolve(__dirname, 'change-log/index.html'),
+        workLog: resolve(__dirname, 'work-log/index.html'),
         importCenter: resolve(__dirname, 'import-center/index.html'),
         settings: resolve(__dirname, 'settings/index.html'),
         ccbOverview: resolve(__dirname, 'ccb/index.html'),

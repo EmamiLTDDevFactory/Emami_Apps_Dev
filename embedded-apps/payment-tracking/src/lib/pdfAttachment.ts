@@ -12,7 +12,7 @@
 // to a <canvas> has no native-mobile equivalent here) — native just rejects an oversized file.
 export const MAX_ATTACHMENT_BYTES = 70 * 1024;
 
-const PDFJS_VERSION = '3.11.174';
+const PDFJS_VERSION = '4.10.38';
 
 /** Reads a picked attachment (blob:/file:/data: uri — same call shape on web and native via
  * expo-document-picker) into a plain base64 string, so it can travel as JSON text rather than a
@@ -78,7 +78,8 @@ const RENDER_SCALES = [1.5, 1.0, 0.75, 0.5];
 const JPEG_QUALITIES = [0.7, 0.5, 0.35, 0.2];
 
 async function renderPageCanvases(pdfjsLib: any, bytes: Uint8Array, scale: number): Promise<HTMLCanvasElement[]> {
-  const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+  // pdf.js >= 4.2.67 fixes CVE-2024-4367; isEvalSupported: false stays as defence in depth.
+  const pdf = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
   const canvases: HTMLCanvasElement[] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
@@ -123,10 +124,10 @@ async function buildPdfFromCanvases(PDFDocument: any, canvases: HTMLCanvasElemen
  * user for a smaller file rather than silently shipping something over the limit. */
 export async function compressPdfToMaxBytes(bytes: Uint8Array, maxBytes: number): Promise<Uint8Array | null> {
   const [pdfjsLib, pdfLib] = await Promise.all([
-    import('pdfjs-dist/legacy/build/pdf'),
+    import('pdfjs-dist/legacy/build/pdf.mjs'),
     import('pdf-lib'),
   ]);
-  (pdfjsLib as any).GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${PDFJS_VERSION}/legacy/build/pdf.worker.min.js`;
+  (pdfjsLib as any).GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${PDFJS_VERSION}/legacy/build/pdf.worker.min.mjs`;
 
   let smallest: Uint8Array | null = null;
   for (const scale of RENDER_SCALES) {

@@ -14,6 +14,8 @@ import { fmtNum, fmtQty } from '@/lib/format';
 import type { ColKey, SortDir, WacCol } from '@/lib/wac/columns';
 import type { WacFilterInput } from '@/lib/wac/filter';
 import type { WacRow } from '@/lib/wac/types';
+import { useMgmt } from '@/lib/client/useHierNames';
+import { mgmtBrand, mgmtProduct, mgmtSku } from '@/lib/client/mgmtNames';
 import { dec, flagOf, reconWarn, rowKey, type SelectionTotal } from '@/lib/wac/view';
 
 const inr = (v: string) => (dec(v) === null ? '—' : fmtNum(v, 4, 'INR'));
@@ -21,18 +23,19 @@ const ACTUAL: Partial<Record<ColKey, 'rm' | 'pm' | 'perf' | 'mat' | 'conv' | 'la
 const ACT_FIELD = { rm: 'ActRm', pm: 'ActPm', perf: 'ActPerf', mat: 'ActMat', conv: 'ActConv', landed: 'ActLanded' } as const;
 
 function Cell({ col, r, reconPct }: { col: WacCol; r: WacRow; reconPct: number }) {
+  const mg = useMgmt(); // management names, display only (the hierarchy code of the row carries brand / product / size)
   switch (col.key) {
     case 'fg':
       return (
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate"><span className="font-mono font-bold text-accent">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span></span>
+          <span className="min-w-0 truncate"><span className="font-mono font-semibold text-accent">{r.Matnr}</span> <span className="text-muted">{r.Maktx}</span></span>
           {r.Status === 'D' && <span title="Some documents have several PO-cost rows: check the PO utility view" aria-label="Some documents have several PO-cost rows" role="img" className="shrink-0 text-warn"><AlertTriangle size={13} /></span>}
           {reconWarn(r, reconPct) && <span title={`Landed cost does not reconcile with material plus conversion (difference ${fmtNum(r.ActRecon, 4, 'INR')} per unit)`} aria-label={`Reconciliation difference ${r.ActRecon}`} role="img" className="shrink-0 text-warn"><Scale size={13} /></span>}
         </span>
       );
     case 'plant': return <span className="font-mono">{r.Werks}</span>;
-    case 'brand': return <>{r.Zbrand || '—'}</>;
-    case 'prodha': return <span className="font-mono text-xs">{r.Prodha || '—'}</span>;
+    case 'brand': { const n = mgmtBrand(mg, r.Zbrand) ?? mgmtBrand(mg, r.Prodha); return <>{n ? `${n}${r.Zbrand ? ` (${r.Zbrand})` : ''}` : r.Zbrand || '—'}</>; }
+    case 'prodha': { const n = mgmtProduct(mg, r.Prodha), k = mgmtSku(mg, r.Prodha); return <span className={n ? 'text-xs' : 'font-mono text-xs'} title={k ? `${k} (${r.Prodha})` : undefined}>{n ? `${k ?? n} (${r.Prodha})` : r.Prodha || '—'}</span>; }
     case 'crs': return <span className="truncate text-xs" title={`${r.Zskugrcodecrs} - ${r.Zskugroupcrs}`}>{[r.Zskugrcodecrs, r.Zskugroupcrs].filter(Boolean).join(' - ') || '—'}</span>;
     case 'qty': return <span className="num">{fmtQty(r.Qty)} <span className="text-muted">{r.Uom}</span></span>;
     case 'docs': return <span className="num">{r.Docs} / {r.Batches}</span>;
@@ -70,7 +73,7 @@ export default function WacTable({ rows, cols, sort, onSort, open, onToggle, run
   return (
     <div ref={parent} className="max-h-[72vh] overflow-auto rounded-2xl border border-line bg-panel shadow-card" role="table" aria-label="Actual cost per finished good and plant" aria-rowcount={rows.length + 1}>
       <div style={{ minWidth: width }}>
-        <div role="row" className="sticky top-0 z-10 grid items-center border-b border-line bg-sunken text-2xs font-bold uppercase tracking-wide text-muted" style={{ gridTemplateColumns: grid }}>
+        <div role="row" className="th-grid sticky top-0 z-10 grid items-center border-b border-line text-2xs font-semibold tracking-wide" style={{ gridTemplateColumns: grid }}>
           <span role="columnheader" className="px-2"><span className="sr-only">Expand</span></span>
           {cols.map((c) => (
             <button key={c.key} type="button" role="columnheader" aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} onClick={() => onSort(c.key)}
@@ -98,7 +101,7 @@ export default function WacTable({ rows, cols, sort, onSort, open, onToggle, run
           })}
         </div>
         {total && (
-          <div role="row" className="sticky bottom-0 z-10 grid items-center border-t-2 border-line bg-sunken py-2 text-sm font-bold" style={{ gridTemplateColumns: grid }}>
+          <div role="row" className="sticky bottom-0 z-10 grid items-center border-t-2 border-line bg-sunken py-2 text-sm font-semibold" style={{ gridTemplateColumns: grid }}>
             <span />
             {cols.map((c) => (
               <div key={c.key} role="cell" className={cx('min-w-0 px-2', c.num && 'text-right')}>

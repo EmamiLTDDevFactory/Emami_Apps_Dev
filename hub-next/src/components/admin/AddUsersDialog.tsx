@@ -22,7 +22,7 @@ function mergeAppGrants(defaults: UserAppGrant[] | undefined, explicit: UserAppG
 function parseBulkEmails(text: string): string[] {
   return Array.from(new Set(text.split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean)));
 }
-type PersonName = { firstName: string; lastName: string };
+type PersonName = { firstName: string; lastName: string; department?: string };
 const capitalise = (w: string) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : '');
 /** A starting guess from the email (rahul.sharma@… → Rahul / Sharma) — the admin checks and corrects it. */
 function guessName(email: string): PersonName {
@@ -30,7 +30,7 @@ function guessName(email: string): PersonName {
   return { firstName: capitalise(parts[0] || ''), lastName: parts.slice(1).map(capitalise).join(' ') };
 }
 const nameComplete = (n: PersonName) => !!n.firstName.trim() && !!n.lastName.trim();
-const cleanName = (n: PersonName): PersonName => ({ firstName: n.firstName.replace(/\s+/g, ' ').trim(), lastName: n.lastName.replace(/\s+/g, ' ').trim() });
+const cleanName = (n: PersonName): PersonName => ({ firstName: n.firstName.replace(/\s+/g, ' ').trim(), lastName: n.lastName.replace(/\s+/g, ' ').trim(), department: (n.department || '').replace(/\s+/g, ' ').trim() });
 
 function normalizeIndianMobile(raw: string): string | null {
   let digits = raw.replace(/\D/g, '');
@@ -57,6 +57,7 @@ export default function AddUsersDialog({
   const [email, setEmail] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [department, setDepartment] = useState('');
   const [bulkNames, setBulkNames] = useState<Record<string, PersonName>>({});
   const [mobile, setMobile] = useState('');
   const [bulkText, setBulkText] = useState('');
@@ -92,7 +93,7 @@ export default function AddUsersDialog({
 
   const submitSingle = async () => {
     const value = email.trim().toLowerCase();
-    const names = cleanName({ firstName, lastName });
+    const names = cleanName({ firstName, lastName, department });
     if (!nameComplete(names)) return setError('Enter both the first name and the last name.');
     if (!EMAIL_RE.test(value)) return setError('Enter a valid email address.');
     if (existingEmails.has(value)) return setError('This email already has access.');
@@ -190,6 +191,13 @@ export default function AddUsersDialog({
                 </div>
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={labelStyle}>Department <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500 }}>(optional)</span></span>
+                <div className="ac-input" style={inputWrapStyle}>
+                  <UserRound size={14} color={colors.inkSoft} />
+                  <input maxLength={80} value={department} onChange={(e) => { setDepartment(e.target.value); setError(''); }} placeholder="Supply Chain" style={inputStyle} />
+                </div>
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={labelStyle}>Work email <span style={{ color: '#E11D48' }}>*</span></span>
                 <div className="ac-input" style={inputWrapStyle}>
                   <Mail size={14} color={colors.inkSoft} />
@@ -238,6 +246,7 @@ export default function AddUsersDialog({
                           <span style={{ flex: '1 1 180px', minWidth: 0, fontSize: 12, fontFamily: fonts.sansMedium, fontWeight: fontWeights.sansMedium, color: colors.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={e}>{e}</span>
                           <div className="ac-input" style={cell}><input aria-label={`First name for ${e}`} maxLength={60} value={n.firstName} onChange={(ev) => setBulkName(e, { firstName: ev.target.value })} placeholder="First name" style={inputStyle} /></div>
                           <div className="ac-input" style={cell}><input aria-label={`Last name for ${e}`} maxLength={60} value={n.lastName} onChange={(ev) => setBulkName(e, { lastName: ev.target.value })} placeholder="Last name" style={inputStyle} /></div>
+                          <div className="ac-input" style={cell}><input aria-label={`Department for ${e}`} maxLength={80} value={n.department || ''} onChange={(ev) => setBulkName(e, { department: ev.target.value })} placeholder="Department" style={inputStyle} /></div>
                         </div>
                       );
                     })}

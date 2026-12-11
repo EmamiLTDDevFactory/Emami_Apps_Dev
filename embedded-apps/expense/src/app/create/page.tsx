@@ -1,10 +1,10 @@
 'use client';
 
 import axios from 'axios';
-import { Check, CheckCircle2, ChevronDown, CloudUpload, Download, Eye, FileText, Info, Send, Trash2, X } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, CloudUpload, Download, Eye, FileText, Send, Trash2, X } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { Banner, Button, Card, Chip, Field, Input, InfoField, MessageModal, type MessageModalState, Modal, Spinner, TextArea, YesNo } from '../../components/ui';
+import { Banner, Button, Card, Chip, Field, Input, InfoField, MessageModal, type MessageModalState, Modal, Select, Spinner, TextArea, YesNo } from '../../components/ui';
 import { API_BASE_URL, SAP_BASE_URL } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { useClaim } from '../../context/ClaimContext';
@@ -12,21 +12,15 @@ import {
   ALLOWED_ATTACHMENT_EXTENSIONS,
   ALLOWED_ATTACHMENT_LABEL,
   ALLOWED_ATTACHMENT_MIME_TYPES,
-  compressAttachmentImage,
-  getPerFileTargetBytes,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENT_LABEL,
   MIME_TO_EXTENSION,
-  SAFE_COMBINED_RAW_ATTACHMENT_BYTES,
 } from '../../lib/attachmentCompression';
 import { getDocumentAsync } from '../../lib/documentPicker';
-import { ensurePdfAttachmentUnderLimit } from '../../lib/pdfAttachment';
-import { Attachment } from '../../types';
+import { displayClaimNumber } from '../../utils/claim-number';
+import { Attachment, MobileMonthItem } from '../../types';
 
 const COST_CENTERS = ['CC-SA', 'CC-ENG-GLOBAL', 'CC-MARKETING-UK', 'CC-FINANCE-HQ', 'CC-IT-INFRA'];
-
-// Real measured ceiling (see attachmentCompression.ts), not a generic file-size cap — showing an
-// honest number here instead of a made-up "30 MB" that the real gateway would reject long before.
-const MAX_ATTACHMENTS_TOTAL_BYTES = SAFE_COMBINED_RAW_ATTACHMENT_BYTES;
-const MAX_ATTACHMENTS_TOTAL_LABEL = `${Math.round(SAFE_COMBINED_RAW_ATTACHMENT_BYTES / 1024)} KB`;
 
 const EXCEL_MIME_TYPES = ['application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 
@@ -34,13 +28,6 @@ const EXCEL_MIME_TYPES = ['application/vnd.ms-excel', 'application/vnd.openxmlfo
 // document-extraction result, so a bad OCR read on a non-GST receipt can't force someone into
 // the GST flow (Region/HSN fields) for a value that isn't actually a real GSTIN.
 const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-
-// Non-CTC: Mobile Exp — the multi-month claim flow only turns on for this exact SAP expense
-// type (confirmed against SAP's live ExptypeSet, ZslNo 00073). "1st Telephone Claim" is kept as
-// an alias since it may be the same type surfaced differently for an employee's first claim
-// (SAP returns it per-LoginId, not as a static catalog row — unverified against a real
-// employee login, so both names are honored here rather than guessing which one is shown).
-const MOBILE_EXPENSE_TYPE_NAMES = new Set(['TELE & COMM-TELEPHONE CHARGES-MOBILE PHONE', '1st Telephone Claim']);
 
 // "2026-08" -> "August 2026". Used for month keys throughout the multi-month flow below.
 const formatMonthLabel = (monthKey: string) => {
@@ -66,16 +53,31 @@ const getPeriodPickerOptions = () => {
 type MonthClaimEntry = {
   attachment: Attachment | null;
   claimAmount: string;
-  // Eligible Amount is grade-table-driven (not built yet — see RoutingBadge below). Left in the
-  // shape now so wiring it in later doesn't require touching every call site again.
+  // Eligible Amount is grade-table-driven (EligibilitySet). Null means either "not fetched yet"
+  // or "no cap to enforce" (NoCap='X' or CapFound blank) - eligibilityChecked disambiguates the two
+  // for display purposes.
   eligibleAmount: number | null;
+  // True once the EligibilitySet call has returned (success or fail) for this month - lets the UI
+  // show "No Cap" instead of the "Auto-fetched..." placeholder once a real answer has come back.
+  eligibilityChecked: boolean;
+  // Eligibility's Category field - 'NS' = non-sales (HoD pick-list routing above the cap),
+  // 'SC'/'SH'/'SM'/'SE'/'SG' = sales channels (straight to L1 supervisor, no choice). Same value
+  // expected on every month card for one employee, since it's a property of the employee's cost
+  // centre, not the month.
+  category: string | null;
   // Set once OCR reads the invoice's own printed date off this card's document and it doesn't
   // fall inside this card's month — e.g. an August invoice dropped into the July card. Informational
   // only (doesn't block anything); the card's period stays whatever slot the user put it in.
   dateMismatchWarning: string | null;
   // OCR-read invoice/bill number, shown read-only on the card for reference back to the document.
   invoiceNumber: string | null;
+  // Set right after upload when this card's invoice/bill number already belongs to one of this
+  // employee's own existing claims - shown immediately, same as dateMismatchWarning, instead of
+  // only being caught at Submit time.
+  duplicateInvoiceWarning: string | null;
 };
+
+const BLANK_MONTH_ENTRY: MonthClaimEntry = { attachment: null, claimAmount: '', eligibleAmount: null, eligibilityChecked: false, category: null, dateMismatchWarning: null, invoiceNumber: null, duplicateInvoiceWarning: null };
 
 const blobToBase64 = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -112,7 +114,7 @@ function CreateClaimInner() {
   const searchParams = useSearchParams();
   const { currentUser } = useAuth() as { currentUser: any };
   const editingClaimId = searchParams.get('claimId') || '';
-  const { addClaim, policyLimit, expenseTypes, fetchExpenseTypes, getClaimById, tempClaimForResubmit, setTempClaimForResubmit, claims, fetchAreas, fetchClaims } = useClaim();
+  const { addClaim, policyLimit, expenseTypes, fetchExpenseTypes, getClaimById, tempClaimForResubmit, setTempClaimForResubmit, claims, fetchAreas, fetchClaims, fetchClaimedMonthsForExpenseType, fetchEligibility, fetchHodApprovers } = useClaim();
 
   useEffect(() => {
     fetchExpenseTypes();
@@ -122,6 +124,7 @@ function CreateClaimInner() {
   const dynamicExpenseTypes = expenseTypes.map((et, index) => ({
     id: et.id || `${et.name}-${index}`,
     name: et.name,
+    saknr: et.saknr,
   }));
   const [typeSearch, setTypeSearch] = useState('');
   const filteredExpenseTypes = dynamicExpenseTypes.filter((type) => type.name.toLowerCase().includes(typeSearch.toLowerCase()));
@@ -183,6 +186,14 @@ function CreateClaimInner() {
   // but no HSN was readable from the document" - the user must key it in manually at that point.
   const [documentExtractionLoading, setDocumentExtractionLoading] = useState(false);
   const [documentExtractionError, setDocumentExtractionError] = useState('');
+  // Invoice number read from the Original Expense Document (non-mobile/ADM flow) - already
+  // returned by the same extraction endpoint the mobile flow uses, just not captured here until
+  // now. Used to warn when this invoice was already used on one of this employee's own claims.
+  const [extractedInvoiceNumber, setExtractedInvoiceNumber] = useState('');
+  // Shown immediately under the Original Expense Document, right after upload - same idea as the
+  // mobile flow's per-month duplicateInvoiceWarning, just kept separate here since this flow has
+  // one document instead of one per month.
+  const [duplicateInvoiceError, setDuplicateInvoiceError] = useState('');
   // Which attachment section (if any) is currently picking/compressing a file - there was no
   // visual feedback during this step before, so a large file (especially a PDF needing heavy
   // compression) made the UI look stuck/broken for however long that silently took.
@@ -198,19 +209,9 @@ function CreateClaimInner() {
   // with originalExpenseDocument into one `attachments` array at submit time (see handleSubmit) so
   // ClaimContext/SAP still see exactly the same single list they always have - no backend changes.
   const [supportingDocuments, setSupportingDocuments] = useState<Attachment[]>([]);
-  // Pristine, pre-compression source for every attachment picked THIS session (keyed by attachment
-  // id) — the only way to recompress an already-added file to a tighter shared target when a new
-  // attachment arrives, without compounding quality loss by re-encoding an already-compressed copy.
-  // Attachments loaded from an existing claim (resubmit) have no entry here — there's no original
-  // file to re-derive, so their already-fixed size is treated as a sunk cost against the shared
-  // budget instead.
-  const [originalExpenseDocumentSources, setOriginalExpenseDocumentSources] = useState<Record<string, { uri: string; mimeType: string }>>({});
-  const [supportingDocumentSources, setSupportingDocumentSources] = useState<Record<string, { uri: string; mimeType: string }>>({});
   // Second, separate attachment required when the selected expense type's ExptypeSet.Flag comes
-  // back blank (not 'X') - see requiresManagerApprovedAttachment below. Shares the same combined
-  // size budget as the two lists above (see pickAttachmentInto).
+  // back blank (not 'X') - see requiresManagerApprovedAttachment below.
   const [managerApprovedAttachments, setManagerApprovedAttachments] = useState<Attachment[]>([]);
-  const [managerApprovedOriginalSources, setManagerApprovedOriginalSources] = useState<Record<string, { uri: string; mimeType: string }>>({});
 
   // Non-CTC: Mobile Exp — multi-month claim state. Independent of the shared attachment-budget
   // system above: each month's document is its own claim line with its own amount, not folded
@@ -228,9 +229,16 @@ function CreateClaimInner() {
   const [monthClaims, setMonthClaims] = useState<Record<string, MonthClaimEntry>>({});
   const [monthPickingKey, setMonthPickingKey] = useState<string | null>(null);
   const [monthExtractingKey, setMonthExtractingKey] = useState<string | null>(null);
-  const [financeDocument, setFinanceDocument] = useState<Attachment[]>([]);
-  const [pickingFinanceDocument, setPickingFinanceDocument] = useState(false);
-  const [approvalNotes, setApprovalNotes] = useState('');
+  // Non-CTC: Mobile Exp, non-sales (Category='B') above the eligibility cap - HoD choice list.
+  const [hodApprovers, setHodApprovers] = useState<{ apprId: string; apprName: string; apprEmail: string }[]>([]);
+  const [selectedHodApprId, setSelectedHodApprId] = useState('');
+  const [hodLoading, setHodLoading] = useState(false);
+  // Non-mobile (ADM / "Other Administrative Expenses") - approver choice when the first DOA level
+  // with 2+ rule-O approvers applies to this amount (TR EDSK9B0EVQ). Same HodApproverSet lookup as
+  // the mobile flow above, with an ApprId eq 'ADM' mode filter.
+  const [admApprovers, setAdmApprovers] = useState<{ apprId: string; apprName: string; apprEmail: string }[]>([]);
+  const [selectedAdmApprId, setSelectedAdmApprId] = useState('');
+  const [admLoading, setAdmLoading] = useState(false);
   const normalizedGstin = gstinInput.replace(/\s+/g, '').toUpperCase();
   const [amountError, setAmountError] = useState('');
   const [messageModal, setMessageModal] = useState<MessageModalState>(null);
@@ -275,13 +283,12 @@ function CreateClaimInner() {
     setHsnAutoFillMissing(false);
     setDocumentExtractionLoading(false);
     setDocumentExtractionError('');
+    setExtractedInvoiceNumber('');
+    setDuplicateInvoiceError('');
     setJustification('');
     setOriginalExpenseDocument([]);
-    setOriginalExpenseDocumentSources({});
     setSupportingDocuments([]);
-    setSupportingDocumentSources({});
     setManagerApprovedAttachments([]);
-    setManagerApprovedOriginalSources({});
     setPreviewAttachment(null);
     setPreviewModalVisible(false);
     setExcelPreview(null);
@@ -290,8 +297,8 @@ function CreateClaimInner() {
     setExistingClaimId('');
     setSelectedMonths(['']);
     setMonthClaims({});
-    setFinanceDocument([]);
-    setApprovalNotes('');
+    setHodApprovers([]);
+    setSelectedHodApprId('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser, expenseTypes]);
 
@@ -318,11 +325,62 @@ function CreateClaimInner() {
     }
   };
 
+  // "/Date(ms)/" or plain ISO -> "YYYY-MM-DD". Mirrors the inline parsing already used below for
+  // claimDateStr/expenseDateStr, factored out here since rebuilding mobile month cards (PeriodFrom)
+  // needs the same thing.
+  const parseSapDateToIso = (value: any): string => {
+    if (!value) return '';
+    const str = String(value);
+    if (str.includes('Date(')) {
+      const ts = parseInt(str.replace(/\D/g, ''), 10);
+      return new Date(ts).toISOString().split('T')[0];
+    }
+    return str.split('T')[0];
+  };
+
+  // One CLAIMNAV line -> one Attachment, same shape/extension-recovery as the combined
+  // attachmentList below - factored out so a mobile line's single attachment can reuse it too.
+  const mapLineToAttachment = (item: any, key: string): Attachment | null => {
+    if (!item.Filename || !item.Value) return null;
+    const mimetype = item.Mimetype || 'application/pdf';
+    const name = item.Filename.includes('.')
+      ? item.Filename
+      : `${item.Filename}.${MIME_TO_EXTENSION[mimetype] || 'pdf'}`;
+    const sizeBytes = item.Value ? Math.floor((item.Value.length * 3) / 4) : 0;
+    return {
+      id: `att-${key}-${Date.now()}-${item.Filename.replace(/[^a-zA-Z0-9]/g, '')}`,
+      name,
+      uri: `data:${mimetype};base64,${item.Value}`,
+      type: mimetype,
+      size: sizeBytes,
+    };
+  };
+
   const mapSAPClaimToFormData = (sapClaim: any) => {
     if (!sapClaim) return null;
 
     const header = sapClaim;
     const lineItems = sapClaim.CLAIMNAV?.results || sapClaim.CLAIMNAV || [];
+
+    // Mobile Exp claims carry one CLAIMNAV line per month (PeriodFrom identifies them - a plain
+    // non-mobile claim's lines never have it); without this, a rejected mobile claim resubmitted
+    // the old way, loaded as one generic line with the header total and the first line's date,
+    // and its month cards were simply gone. BillAmt (not Amount, which the backend overwrites to
+    // the claim total on every line) is each month's own real amount.
+    const mobileLines = lineItems.filter((item: any) => item.PeriodFrom);
+    const mobileMonths: { monthKey: string; entry: MonthClaimEntry }[] | null = mobileLines.length > 0
+      ? mobileLines
+          .map((item: any, index: number) => ({
+            monthKey: parseSapDateToIso(item.PeriodFrom).slice(0, 7),
+            entry: {
+              ...BLANK_MONTH_ENTRY,
+              claimAmount: String(parseFloat(item.BillAmt) || 0),
+              invoiceNumber: item.ReceiptNo || null,
+              attachment: mapLineToAttachment(item, `mob-${index}`),
+            } as MonthClaimEntry,
+          }))
+          .filter((m: { monthKey: string; entry: MonthClaimEntry }) => m.monthKey)
+      : null;
 
     let claimDateStr = '';
     const dateToParse = header.ClaimDate || header.CreatedOn;
@@ -390,6 +448,7 @@ function CreateClaimInner() {
       amount: parseFloat(header.TotalAmount || 0),
       costCenter: header.CostCenter || COST_CENTERS[0],
       attachments: attachmentList,
+      mobileMonths,
     };
   };
 
@@ -436,8 +495,15 @@ function CreateClaimInner() {
         // Expense Document, everything else as Supporting Document(s).
         setOriginalExpenseDocument(formData.attachments.slice(0, 1));
         setSupportingDocuments(formData.attachments.slice(1));
-        setOriginalExpenseDocumentSources({});
-        setSupportingDocumentSources({});
+        // Mobile Exp: restore one month card per CLAIMNAV line that has PeriodFrom, then re-run
+        // the eligibility check for each - a rejected mobile claim previously lost its month cards
+        // entirely on resubmit, loading as a single generic line instead.
+        if (formData.mobileMonths && formData.mobileMonths.length > 0) {
+          const monthKeys = formData.mobileMonths.map((m) => m.monthKey);
+          setSelectedMonths(monthKeys);
+          setMonthClaims(Object.fromEntries(formData.mobileMonths.map((m) => [m.monthKey, m.entry])));
+          monthKeys.forEach((mk) => fetchEligibilityForMonth(mk));
+        }
       }
       return;
     }
@@ -457,8 +523,6 @@ function CreateClaimInner() {
     const loadedAttachments = claim.attachments || [];
     setOriginalExpenseDocument(loadedAttachments.slice(0, 1));
     setSupportingDocuments(loadedAttachments.slice(1));
-    setOriginalExpenseDocumentSources({});
-    setSupportingDocumentSources({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingClaimId, getClaimById, tempClaimForResubmit, expenseTypes]);
 
@@ -535,21 +599,44 @@ function CreateClaimInner() {
   const requiresManagerApprovedAttachment = expenseTypes.find((et: any) => et.name === expenseType)?.requiresManagerApprovedAttachment === true;
 
   // Non-CTC: Mobile Exp — turns on the multi-month flow below in place of the single
-  // date/amount/document fields. Every other expense type is completely unaffected.
-  const isMobileExpense = MOBILE_EXPENSE_TYPE_NAMES.has(expenseType);
+  // date/amount/document fields. Every other expense type is completely unaffected. Driven by
+  // ExptypeSet's own IsMobile flag now (GL-set-driven, ~22 types on dev) rather than matching
+  // specific expense-type names, which stopped being a stable signal once the dropdown moved to
+  // SAP GL sets.
+  const isMobileExpense = !!expenseTypes.find((et) => et.name === expenseType)?.isMobile;
 
-  // Months already claimed for this expense type, from claims the app has already fetched —
-  // no new backend call. Excluded from every slot's picker options below.
+  // Non-CTC: Mobile Exp — the local `claims` list only holds claims currently assigned to this
+  // user (LoginId is cleared once a claim moves past them, e.g. once approved/posted), so an
+  // older already-claimed month would silently stop being excluded here otherwise. This reads the
+  // employee's full claim history by EmpId as a second check - best-effort (fails to [] rather
+  // than blocking the picker if EmpId isn't filterable on this SAP landscape yet).
+  const [sapClaimedMonthKeys, setSapClaimedMonthKeys] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!isMobileExpense) { setSapClaimedMonthKeys(new Set()); return; }
+    const sapTypeId = expenseTypes.find((et: any) => et.name === expenseType)?.id;
+    if (!sapTypeId) return;
+    let cancelled = false;
+    fetchClaimedMonthsForExpenseType(sapTypeId).then((months) => {
+      if (!cancelled) setSapClaimedMonthKeys(new Set(months));
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMobileExpense, expenseType, expenseTypes]);
+
+  // Months already claimed for this expense type - from claims the app has already fetched (no
+  // extra call) merged with the SAP-wide check above.
   const claimedMonthKeys = useMemo(() => {
+    const mobileTypeNames = new Set(expenseTypes.filter((et) => et.isMobile).map((et) => et.name));
     const set = new Set<string>();
     claims.forEach((c: any) => {
-      if (MOBILE_EXPENSE_TYPE_NAMES.has(c.expenseType) && c.expenseDate) {
+      if (mobileTypeNames.has(c.expenseType) && c.expenseDate) {
         set.add(String(c.expenseDate).slice(0, 7));
       }
     });
+    sapClaimedMonthKeys.forEach((mk) => set.add(mk));
     return set;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [claims]);
+  }, [claims, sapClaimedMonthKeys, expenseTypes]);
 
   // The months actually picked across all slots, in slot order - what every card/total below
   // renders from. Empty slots (not yet picked) are filtered out.
@@ -574,13 +661,25 @@ function CreateClaimInner() {
     setSelectedMonths((prev) => (prev.length <= 1 ? [''] : prev.filter((_, i) => i !== slotIndex)));
   };
 
+  // Non-CTC: Mobile Exp - kicks off the grade-based eligibility cap lookup as soon as a month is
+  // picked, so it's usually already back by the time the invoice document is uploaded/OCR'd.
+  const fetchEligibilityForMonth = async (monthKey: string) => {
+    if (!currentUser?.employeeId) return;
+    const result = await fetchEligibility(currentUser.employeeId, monthKey);
+    setMonthClaims((prev) => {
+      const entry = prev[monthKey] || BLANK_MONTH_ENTRY;
+      return { ...prev, [monthKey]: { ...entry, eligibleAmount: result ? result.eligibleAmount : null, eligibilityChecked: true, category: result?.category || null } };
+    });
+  };
+
   const selectMonthForSlot = (slotIndex: number, monthKey: string) => {
     setSelectedMonths((prev) => prev.map((mk, i) => (i === slotIndex ? monthKey : mk)));
     setMonthPickerSlotIndex(null);
+    if (monthKey) fetchEligibilityForMonth(monthKey);
   };
 
   const getMonthEntry = (monthKey: string): MonthClaimEntry =>
-    monthClaims[monthKey] || { attachment: null, claimAmount: '', eligibleAmount: null, dateMismatchWarning: null, invoiceNumber: null };
+    monthClaims[monthKey] || BLANK_MONTH_ENTRY;
 
   // Running totals across every picked month - so the employee sees the overall numbers without
   // manually adding up each card. Null Eligible Amount (not fetched yet) counts as 0, not
@@ -595,6 +694,68 @@ function CreateClaimInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [pickedMonths, monthClaims],
   );
+
+  const anyMonthAboveEligibility = useMemo(
+    () => pickedMonths.some((mk) => {
+      const entry = getMonthEntry(mk);
+      return entry.eligibleAmount != null && (parseFloat(entry.claimAmount) || 0) > entry.eligibleAmount;
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pickedMonths, monthClaims],
+  );
+  // Non-CTC: Mobile Exp - Category is a property of the employee's cost centre (non-sales vs which
+  // sales channel), not the month, but it only arrives via the per-month Eligibility call - any
+  // month card that's already resolved it carries the same value.
+  const employeeCategory = useMemo(
+    () => pickedMonths.map((mk) => getMonthEntry(mk).category).find(Boolean) || null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pickedMonths, monthClaims],
+  );
+  // NS (non-sales) above the cap goes through the HoD pick list; any sales category (SC/SH/SM/
+  // SE/SG) above the cap goes straight to the employee's L1 supervisor instead, no choice offered.
+  const needsHodChoice = isMobileExpense && anyMonthAboveEligibility && employeeCategory === 'NS';
+  const needsL1Notice = isMobileExpense && anyMonthAboveEligibility && !!employeeCategory && employeeCategory !== 'NS';
+
+  // Re-fetches whenever the total claim amount changes, per the backend's "Amount = header
+  // TotalAmount" / "re-fetch when the total amount changes" instructions.
+  useEffect(() => {
+    if (!needsHodChoice || !currentUser?.employeeId || totalClaimAmount <= 0) {
+      setHodApprovers([]);
+      setSelectedHodApprId('');
+      return;
+    }
+    let cancelled = false;
+    setHodLoading(true);
+    fetchHodApprovers(currentUser.employeeId, totalClaimAmount).then((rows) => {
+      if (cancelled) return;
+      setHodApprovers(rows);
+      // A single candidate is auto-selected (no choice needed); 2+ requires the user to pick.
+      setSelectedHodApprId(rows.length === 1 ? rows[0].apprId : '');
+      setHodLoading(false);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsHodChoice, totalClaimAmount]);
+
+  // ADM approver choice: only for non-mobile claims, re-fetched whenever the amount changes.
+  // 0 rows = nothing to choose (single approver, or no multi-approver level for this amount).
+  useEffect(() => {
+    if (isMobileExpense || !currentUser?.employeeId || parsedAmount <= 0) {
+      setAdmApprovers([]);
+      setSelectedAdmApprId('');
+      return;
+    }
+    let cancelled = false;
+    setAdmLoading(true);
+    fetchHodApprovers(currentUser.employeeId, parsedAmount, 'ADM').then((rows) => {
+      if (cancelled) return;
+      setAdmApprovers(rows);
+      setSelectedAdmApprId(rows.length === 1 ? rows[0].apprId : '');
+      setAdmLoading(false);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMobileExpense, parsedAmount]);
 
   // Mirrors extractDocumentDetails above, but for one month card: reads the invoice's amount
   // (auto-fills Claim Amount if the user hasn't typed one yet) and its printed date (checked
@@ -618,7 +779,11 @@ function CreateClaimInner() {
       const { totalAmount, invoiceDate, invoiceNumber } = response.data || {};
 
       setMonthClaims((prev) => {
-        const entry = prev[monthKey] || { attachment: null, claimAmount: '', eligibleAmount: null, dateMismatchWarning: null, invoiceNumber: null };
+        const entry = prev[monthKey] || BLANK_MONTH_ENTRY;
+        // Default Claim Amount to the actual invoice amount, uncapped - only when the user hasn't
+        // already typed a value. The Eligible Amount field (and the "higher than eligibility"
+        // warning below) still shows the grade's cap separately; this auto-fill no longer silently
+        // caps Claim Amount down to it.
         const claimAmount = (!entry.claimAmount && totalAmount && Number(totalAmount) > 0)
           ? Number(totalAmount).toString()
           : entry.claimAmount;
@@ -631,7 +796,10 @@ function CreateClaimInner() {
           }
         }
 
-        return { ...prev, [monthKey]: { ...entry, claimAmount, dateMismatchWarning, invoiceNumber: invoiceNumber || null } };
+        const dupClaimId = findDuplicateInvoiceClaim(invoiceNumber || '');
+        const duplicateInvoiceWarning = dupClaimId ? `This invoice has already been used in claim #${displayClaimNumber(dupClaimId)}.` : null;
+
+        return { ...prev, [monthKey]: { ...entry, claimAmount, dateMismatchWarning, invoiceNumber: invoiceNumber || null, duplicateInvoiceWarning } };
       });
     } catch {
       // Same as the existing single-document flow: a failed read just leaves the fields for the
@@ -656,6 +824,11 @@ function CreateClaimInner() {
         return;
       }
 
+      if ((asset.size || 0) > MAX_ATTACHMENT_BYTES) {
+        setFormError(`This file is larger than ${MAX_ATTACHMENT_LABEL}. Please attach a smaller file.`);
+        return;
+      }
+
       const newAtt: Attachment = { id: `att-${monthKey}-${Date.now()}`, name: asset.name || 'document', uri: asset.uri, size: asset.size || 0, type: mimeType };
       setMonthClaims((prev) => ({ ...prev, [monthKey]: { ...getMonthEntry(monthKey), attachment: newAtt } }));
       extractMonthDocumentDetails(monthKey, newAtt);
@@ -667,50 +840,12 @@ function CreateClaimInner() {
   };
 
   const removeMonthAttachment = (monthKey: string) => {
-    setMonthClaims((prev) => ({ ...prev, [monthKey]: { ...getMonthEntry(monthKey), attachment: null, dateMismatchWarning: null, invoiceNumber: null } }));
+    setMonthClaims((prev) => ({ ...prev, [monthKey]: { ...getMonthEntry(monthKey), attachment: null, dateMismatchWarning: null, invoiceNumber: null, duplicateInvoiceWarning: null } }));
   };
 
   const setMonthClaimAmount = (monthKey: string, value: string) => {
     setMonthClaims((prev) => ({ ...prev, [monthKey]: { ...getMonthEntry(monthKey), claimAmount: value } }));
   };
-
-  const pickFinanceDocument = async () => {
-    if (financeDocument.length >= 1) {
-      setFormError('Remove the current Finance Document before adding another.');
-      return;
-    }
-    setPickingFinanceDocument(true);
-    try {
-      setFormError('');
-      const result = await getDocumentAsync({ multiple: false });
-      if (result.canceled) return;
-      const asset = result.assets[0];
-      if (!asset || !asset.uri) return;
-
-      const mimeType = getMimeTypeForFile(asset.name, asset.mimeType);
-      if (!isAttachmentAllowed(asset.name, mimeType)) {
-        setFormError(`Unsupported attachment type. Allowed file types: ${ALLOWED_ATTACHMENT_LABEL}.`);
-        return;
-      }
-
-      const newAtt: Attachment = { id: `fin-doc-${Date.now()}`, name: asset.name || 'document', uri: asset.uri, size: asset.size || 0, type: mimeType };
-      setFinanceDocument([newAtt]);
-    } catch {
-      setFormError('Unable to add attachment. Please try again with a supported file.');
-    } finally {
-      setPickingFinanceDocument(false);
-    }
-  };
-
-  const removeFinanceDocument = () => setFinanceDocument([]);
-
-  useEffect(() => {
-    if (parsedAmount > 20000) {
-      setAmountError('Amount cannot exceed ₹20,000');
-    } else {
-      setAmountError('');
-    }
-  }, [parsedAmount]);
 
   // Reads GSTIN / HSN / total amount off the first Supporting Document the user uploads, via a
   // backend endpoint that calls Claude's document understanding (not live yet - the backend
@@ -738,7 +873,10 @@ function CreateClaimInner() {
         return;
       }
 
-      const { gstin, hsnSac: extractedHsn, totalAmount } = response.data || {};
+      const { gstin, hsnSac: extractedHsn, totalAmount, invoiceNumber } = response.data || {};
+      setExtractedInvoiceNumber(invoiceNumber || '');
+      const dupClaimId = findDuplicateInvoiceClaim(invoiceNumber || '');
+      setDuplicateInvoiceError(dupClaimId ? `This invoice has already been used in claim #${displayClaimNumber(dupClaimId)}.` : '');
       const normalizedExtractedGstin = (gstin || '').toString().replace(/\s+/g, '').toUpperCase();
       const isRealGstin = GSTIN_PATTERN.test(normalizedExtractedGstin);
 
@@ -768,39 +906,19 @@ function CreateClaimInner() {
 
   // Shared by all three attachment sections (Original Expense Document, Supporting Document, and
   // Manager Approved Attachment) - all three ride in the SAME SAP submission payload (see
-  // handleSubmit's combined `attachments` and ClaimContext's allAttachments), so they share ONE
-  // combined size budget across all lists, not one budget each — independent 70KB budgets per
-  // section would let a claim carry far more than the backend proxy's request-size limit accepts
-  // (confirmed: PayloadTooLargeError).
+  // handleSubmit's combined `attachments` and ClaimContext's allAttachments). No more client-side
+  // compression/recompression: the real SAP gateway's own request-size ceiling (the reason this
+  // used to shrink every attachment) has been raised server-side (2026-12-01) - a flat per-file
+  // reject-over-the-limit is enough now.
   const pickAttachmentInto = async (target: AttachmentSectionKey) => {
     const sections: Record<AttachmentSectionKey, {
       list: Attachment[];
       setList: (updater: Attachment[] | ((prev: Attachment[]) => Attachment[])) => void;
-      sources: Record<string, { uri: string; mimeType: string }>;
-      setSources: (updater: Record<string, { uri: string; mimeType: string }> | ((prev: Record<string, { uri: string; mimeType: string }>) => Record<string, { uri: string; mimeType: string }>)) => void;
       maxFiles: number;
     }> = {
-      original: {
-        list: originalExpenseDocument,
-        setList: setOriginalExpenseDocument,
-        sources: originalExpenseDocumentSources,
-        setSources: setOriginalExpenseDocumentSources,
-        maxFiles: 1,
-      },
-      supporting: {
-        list: supportingDocuments,
-        setList: setSupportingDocuments,
-        sources: supportingDocumentSources,
-        setSources: setSupportingDocumentSources,
-        maxFiles: Infinity,
-      },
-      managerApproved: {
-        list: managerApprovedAttachments,
-        setList: setManagerApprovedAttachments,
-        sources: managerApprovedOriginalSources,
-        setSources: setManagerApprovedOriginalSources,
-        maxFiles: Infinity,
-      },
+      original: { list: originalExpenseDocument, setList: setOriginalExpenseDocument, maxFiles: 1 },
+      supporting: { list: supportingDocuments, setList: setSupportingDocuments, maxFiles: Infinity },
+      managerApproved: { list: managerApprovedAttachments, setList: setManagerApprovedAttachments, maxFiles: Infinity },
     };
 
     const current = sections[target];
@@ -808,13 +926,6 @@ function CreateClaimInner() {
       setFormError('Remove the current document before adding another.');
       return;
     }
-
-    const otherKeys = (Object.keys(sections) as AttachmentSectionKey[]).filter((k) => k !== target);
-    const otherList = otherKeys.flatMap((k) => sections[k].list);
-    const otherSources = otherKeys.reduce(
-      (acc, k) => ({ ...acc, ...sections[k].sources }),
-      {} as Record<string, { uri: string; mimeType: string }>,
-    );
 
     setPickingTarget(target);
     try {
@@ -830,107 +941,13 @@ function CreateClaimInner() {
         return;
       }
 
-      // Images can be safely re-encoded smaller, and a PDF can be re-rasterized smaller —
-      // XLS/XLSX/CSV/TXT can't be shrunk either way and are left exactly as picked.
-      const isRecompressible = attachmentMimeType.startsWith('image/') || attachmentMimeType === 'application/pdf';
-      const newId = `att-${Date.now()}`;
-
-      // Budget math runs across ALL THREE lists combined - everything already on the claim, in
-      // any section, counts against the one shared ceiling.
-      const combinedExisting = [...current.list, ...otherList];
-      const combinedSources = { ...current.sources, ...otherSources };
-
-      // Attachments that can't be (further) shrunk — resubmit-loaded attachments, and any
-      // non-image/PDF file already on the claim — are a fixed cost against the shared budget.
-      // Everything else (image/PDF attachments picked this session) gets re-targeted below.
-      const reservedBytes = combinedExisting.reduce(
-        (sum, a) => (combinedSources[a.id] ? sum : sum + (a.size || 0)),
-        0,
-      );
-      const recompressibleCount = combinedExisting.filter((a) => combinedSources[a.id]).length + (isRecompressible ? 1 : 0);
-      const targetBytes = recompressibleCount > 0 ? getPerFileTargetBytes(recompressibleCount, reservedBytes) : null;
-
-      if (isRecompressible && targetBytes === null) {
-        setFormError('This claim is already close to the safe combined attachment size. Remove an attachment before adding another.');
+      if ((asset.size || 0) > MAX_ATTACHMENT_BYTES) {
+        setFormError(`This file is larger than ${MAX_ATTACHMENT_LABEL}. Please attach a smaller file.`);
         return;
       }
 
-      let finalUri = asset.uri;
-      let finalSize = asset.size || 0;
-      let finalType = attachmentMimeType;
-
-      if (attachmentMimeType.startsWith('image/')) {
-        const compressed = await compressAttachmentImage(asset.uri, targetBytes as number);
-        if (compressed) {
-          finalUri = compressed.uri;
-          finalSize = compressed.size;
-          // Compression always re-encodes as JPEG — the stored Mimetype must say so too.
-          finalType = 'image/jpeg';
-        }
-      } else if (attachmentMimeType === 'application/pdf') {
-        if ((asset.size || 0) > (targetBytes as number)) {
-          const compressed = await ensurePdfAttachmentUnderLimit(asset.uri, targetBytes as number);
-          if (compressed) {
-            finalUri = compressed.uri;
-            finalSize = compressed.size;
-          } else {
-            setFormError('This PDF is too large and could not be compressed enough to upload alongside your other attachments. Please attach a smaller PDF or remove an existing attachment.');
-            return;
-          }
-        }
-      } else if (reservedBytes + finalSize > SAFE_COMBINED_RAW_ATTACHMENT_BYTES) {
-        // XLS/XLSX/CSV/TXT can't be shrunk — reject outright rather than let it blow the real
-        // combined ceiling at submit time.
-        setFormError(`This file is too large to add alongside your other attachments (max ${MAX_ATTACHMENTS_TOTAL_LABEL}). Please use a smaller file or remove an existing attachment.`);
-        return;
-      }
-
-      const newAtt: Attachment = { id: newId, name: asset.name || 'document', uri: finalUri, size: finalSize, type: finalType };
-
-      // Existing session-picked image/PDF attachments — in ANY section — were compressed
-      // against a looser (fewer-attachments) target; re-derive each from its pristine source
-      // against the same tighter target this new attachment uses, so the combined total across
-      // all sections actually stays in budget. Recompressed results are split back into their
-      // original section below.
-      let finalCombined: Attachment[];
-      if (isRecompressible && recompressibleCount > 1) {
-        finalCombined = await Promise.all(
-          combinedExisting.map(async (a) => {
-            const original = combinedSources[a.id];
-            if (!original) return a;
-            if (original.mimeType.startsWith('image/')) {
-              const recompressed = await compressAttachmentImage(original.uri, targetBytes as number);
-              return recompressed ? { ...a, uri: recompressed.uri, size: recompressed.size, type: 'image/jpeg' } : a;
-            }
-            const recompressed = await ensurePdfAttachmentUnderLimit(original.uri, targetBytes as number);
-            return recompressed ? { ...a, uri: recompressed.uri, size: recompressed.size } : a;
-          }),
-        );
-      } else {
-        finalCombined = combinedExisting;
-      }
-
-      // Final safety net against the real combined ceiling, using the actual post-compression
-      // sizes rather than the predicted target — catches any edge case the math above missed.
-      const finalTotal = finalCombined.reduce((sum, a) => sum + (a.size || 0), 0) + finalSize;
-      if (finalTotal > SAFE_COMBINED_RAW_ATTACHMENT_BYTES) {
-        setFormError(`Combined attachment size would exceed the safe upload limit (${MAX_ATTACHMENTS_TOTAL_LABEL}). Please remove an attachment or use a smaller file.`);
-        return;
-      }
-
-      // Split the (possibly recompressed) combined set back into each section's own list by id.
-      otherKeys.forEach((k) => {
-        const ownIds = new Set(sections[k].list.map((a) => a.id));
-        const recompressedForSection = finalCombined.filter((a) => ownIds.has(a.id));
-        if (recompressedForSection.length > 0) sections[k].setList(recompressedForSection);
-      });
-      const thisSectionIds = new Set(current.list.map((a) => a.id));
-      const recompressedThis = finalCombined.filter((a) => thisSectionIds.has(a.id));
-
-      current.setList([...recompressedThis, newAtt]);
-      if (isRecompressible) {
-        current.setSources((prev) => ({ ...prev, [newId]: { uri: asset.uri, mimeType: attachmentMimeType } }));
-      }
+      const newAtt: Attachment = { id: `att-${Date.now()}`, name: asset.name || 'document', uri: asset.uri, size: asset.size || 0, type: attachmentMimeType };
+      current.setList((prev) => [...prev, newAtt]);
 
       // Only the Original Expense Document is a candidate receipt to read GST/HSN/Amount off of -
       // not Supporting Document or the separate Manager Approved Attachment.
@@ -950,54 +967,133 @@ function CreateClaimInner() {
 
   const handleRemoveOriginalExpenseDocument = (id: string) => {
     setOriginalExpenseDocument((prev) => prev.filter((a) => a.id !== id));
-    setOriginalExpenseDocumentSources((prev) => {
-      if (!(id in prev)) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
+    setExtractedInvoiceNumber('');
+    setDuplicateInvoiceError('');
     setFormError('');
   };
 
   const handleRemoveSupportingDocument = (id: string) => {
     setSupportingDocuments((prev) => prev.filter((a) => a.id !== id));
-    setSupportingDocumentSources((prev) => {
-      if (!(id in prev)) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
     setFormError('');
   };
 
   const handleRemoveManagerApprovedAttachment = (id: string) => {
     setManagerApprovedAttachments((prev) => prev.filter((a) => a.id !== id));
-    setManagerApprovedOriginalSources((prev) => {
-      if (!(id in prev)) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
     setFormError('');
   };
 
+  // Warn-and-block when the invoice number just read off this document already belongs to one of
+  // this employee's own existing claims. Blank/unreadable invoice numbers are skipped entirely -
+  // this only ever compares two non-empty values, never blocks on "couldn't tell". Excludes the
+  // claim currently being edited/resubmitted so resubmitting your own claim doesn't flag itself.
+  const findDuplicateInvoiceClaim = (invoiceNumber: string): string | null => {
+    const needle = invoiceNumber.trim();
+    if (!needle) return null;
+    const hit = claims.find((c) => c.id !== existingClaimId && (c.receiptNo || '').trim() === needle);
+    return hit ? hit.id : null;
+  };
+
   const handleSubmit = async (isDraft: boolean) => {
-    // Non-CTC: Mobile Exp — the per-month cards, OCR period/amount, and Finance Document/Approval
-    // Notes fields below are real and testable now. Actual submission to SAP is NOT wired yet:
-    // it needs the grade-eligibility table (to compute Eligible Amount) and the routing decision
-    // (auto-park vs HoD) before it can correctly build one or two CLAIMNAV submissions. Blocking
-    // here rather than sending an incomplete/wrong claim to real SAP.
+    // Non-CTC: Mobile Exp — one CLAIMNAV row per picked month, each with its own document/amount/
+    // receipt number, plus the Finance Document and Approval Notes as extra rows (see
+    // ClaimContext.addClaim's mobileMonthItems branch). Eligible-amount-vs-claim-amount routing
+    // (auto-park vs HoD) is still decided server-side by the DOA chain per the claim total, same
+    // as every other expense type now that the DOA chain is live - no separate client-side routing
+    // decision is needed here.
     if (isMobileExpense) {
-      setFormError('Submission for missed-months Mobile Expense claims is not available yet — the eligibility table and SAP routing are still pending. Everything above is saved as you fill it in; submission will be enabled once those land.');
+      if (pickedMonths.length === 0) {
+        setFormError('Please select at least one month to claim.');
+        return;
+      }
+      const missingDocMonth = pickedMonths.find((mk) => !getMonthEntry(mk).attachment);
+      if (missingDocMonth) {
+        setFormError(`Please add the invoice document for ${formatMonthLabel(missingDocMonth)}.`);
+        return;
+      }
+      const invalidAmountMonth = pickedMonths.find((mk) => !(parseFloat(getMonthEntry(mk).claimAmount) > 0));
+      if (invalidAmountMonth) {
+        setFormError(`Please enter a valid Claim Amount for ${formatMonthLabel(invalidAmountMonth)}.`);
+        return;
+      }
+      const dateMismatchMonth = pickedMonths.find((mk) => getMonthEntry(mk).dateMismatchWarning);
+      if (dateMismatchMonth) {
+        setFormError(getMonthEntry(dateMismatchMonth).dateMismatchWarning || 'The invoice date does not match the claimed month. Please attach the correct document.');
+        return;
+      }
+      const duplicateInvoiceMonth = pickedMonths.find((mk) => findDuplicateInvoiceClaim(getMonthEntry(mk).invoiceNumber || ''));
+      if (duplicateInvoiceMonth) {
+        const dupClaimId = findDuplicateInvoiceClaim(getMonthEntry(duplicateInvoiceMonth).invoiceNumber || '');
+        setFormError(`This invoice has already been used in claim #${displayClaimNumber(dupClaimId!)}.`);
+        return;
+      }
+      if (needsHodChoice && hodApprovers.length >= 2 && !selectedHodApprId) {
+        setFormError('Please select the HoD to send this claim to.');
+        return;
+      }
+      // No HoD maintained for this cost centre - the backend now blocks this claim outright
+      // (it used to silently fall back to the supervisor), so stop it here with a clear reason
+      // instead of letting the user submit into a guaranteed SAP rejection.
+      if (needsHodChoice && !hodLoading && hodApprovers.length === 0) {
+        setFormError('No HoD is maintained for your cost centre - contact Admin.');
+        return;
+      }
+
+      setAmountError('');
+      setFormError('');
+
+      const mobileMonthItems: MobileMonthItem[] = pickedMonths.map((monthKey) => {
+        const entry = getMonthEntry(monthKey);
+        const [y, m] = monthKey.split('-').map(Number);
+        return {
+          expenseDate: `${y}-${String(m).padStart(2, '0')}-01`,
+          amount: parseFloat(entry.claimAmount) || 0,
+          receiptNo: entry.invoiceNumber || undefined,
+          attachment: entry.attachment as Attachment,
+        };
+      });
+
+      const claimData: any = {
+        employeeId: currentUser.employeeId,
+        employeeName: currentUser.employeeName,
+        department: currentUser.department,
+        designation: currentUser.designation,
+        claimDate,
+        expenseType,
+        itemNo,
+        amount: totalClaimAmount,
+        costCenter,
+        justification: justification || 'Mobile Expense - missed months catch-up',
+        // Mobile's documents travel per-month via mobileMonthItems, not this combined list.
+        attachments: [],
+        managerApprovedAttachments,
+        // Chosen HoD (non-sales, 2+ candidates) or the single auto-selected one - undefined when
+        // there's nothing to choose (sales employee, or 0/1 HoD candidates).
+        selAppr: selectedHodApprId || undefined,
+        lifnr: null,
+        name1: null,
+        stcd3: null,
+        bezei: null,
+        hsnSac: null,
+      };
+
+      const result = await addClaim(claimData, isDraft, existingClaimId, mobileMonthItems);
+      if (!result.success) {
+        setFormError(result.warning || 'Unable to submit claim. Please review the form and try again.');
+        return;
+      }
+
+      setSuccessMessage(
+        isDraft
+          ? 'Your expense claim has been saved as a draft.'
+          : 'Your claim has been successfully submitted.'
+      );
+      setSuccessModalVisible(true);
+      fetchClaims();
       return;
     }
 
     if (parsedAmount <= 0) {
       setAmountError('Amount must be greater than 0');
-      return;
-    }
-    if (parsedAmount > 20000) {
-      setAmountError('Amount cannot exceed ₹20,000');
       return;
     }
 
@@ -1026,6 +1122,17 @@ function CreateClaimInner() {
       return;
     }
 
+    const duplicateInvoiceClaimId = findDuplicateInvoiceClaim(extractedInvoiceNumber);
+    if (duplicateInvoiceClaimId) {
+      setFormError(`This invoice has already been used in claim #${displayClaimNumber(duplicateInvoiceClaimId)}.`);
+      return;
+    }
+
+    if (admApprovers.length >= 2 && !selectedAdmApprId) {
+      setFormError('Please select the approver to whom this claim should be sent for approval');
+      return;
+    }
+
     setAmountError('');
     setFormError('');
     const claimData: any = {
@@ -1040,6 +1147,9 @@ function CreateClaimInner() {
       amount: parsedAmount,
       costCenter,
       justification,
+      // ADM approver choice (TR EDSK9B0EVQ) - undefined when there's nothing to choose from
+      // (0 or 1 candidate at the first multi-approver DOA level for this amount).
+      selAppr: selectedAdmApprId || undefined,
       // ClaimContext/SAP still see one single combined list, exactly as before the two-section
       // split - no backend/data-flow changes needed.
       attachments: [...originalExpenseDocument, ...supportingDocuments],
@@ -1103,7 +1213,7 @@ function CreateClaimInner() {
         <h2 className="text-sm font-bold text-ink">Original Expense Document{attachmentOptionalForType ? '' : ' *'}</h2>
         <p className="text-xs text-inkSoft">{attachmentOptionalForType ? 'Optional for this expense type' : 'Mandatory — upload the receipt or invoice for this expense'}</p>
         <p className="text-xs text-inkSoft">Allowed: {ALLOWED_ATTACHMENT_LABEL}</p>
-        <p className="mb-3 text-xs text-inkSoft">Images/PDFs are compressed automatically; combined size after compression: {MAX_ATTACHMENTS_TOTAL_LABEL}</p>
+        <p className="mb-3 text-xs text-inkSoft">Max file size: {MAX_ATTACHMENT_LABEL}</p>
 
         {originalExpenseDocument.map((att) => (
           <div key={att.id} className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2">
@@ -1140,6 +1250,9 @@ function CreateClaimInner() {
         )}
         {documentExtractionError && (
           <p className="mt-2 text-xs font-semibold text-red">{documentExtractionError}</p>
+        )}
+        {duplicateInvoiceError && (
+          <p className="mt-2 text-xs font-semibold text-red">{duplicateInvoiceError}</p>
         )}
       </Card>
       )}
@@ -1272,6 +1385,25 @@ function CreateClaimInner() {
         </Field>
       </Card>
 
+      {/* Non-mobile (ADM / "Other Administrative Expenses") - approver choice when the first DOA
+          level with 2+ rule-O approvers applies to this amount (TR EDSK9B0EVQ). */}
+      {!isMobileExpense && admApprovers.length >= 2 && (
+        <Card className="mb-3">
+          <h2 className="mb-2 text-sm font-bold text-ink">Approval Routing</h2>
+          {admLoading ? (
+            <div className="flex items-center gap-2 text-xs text-inkSoft"><Spinner size={13} /> Checking approvers…</div>
+          ) : (
+            <Field label="Send to approver" required hint="More than one approver can approve this amount - pick one.">
+              <Select
+                value={selectedAdmApprId}
+                onChange={setSelectedAdmApprId}
+                options={[{ value: '', label: 'Select an approver…' }, ...admApprovers.map((a) => ({ value: a.apprId, label: a.apprName }))]}
+              />
+            </Field>
+          )}
+        </Card>
+      )}
+
       {/* Non-CTC: Mobile Exp — one card by default, each with its own document, Eligible/Claim
           Amount; "+ Add Another Month" grows the list for a missed-months catch-up. No From/To
           range - missed months aren't always contiguous, and a single default card means the
@@ -1335,13 +1467,20 @@ function CreateClaimInner() {
                     {entry!.dateMismatchWarning && (
                       <p className="mb-3 text-xs font-semibold text-red">{entry!.dateMismatchWarning}</p>
                     )}
+                    {entry!.duplicateInvoiceWarning && (
+                      <p className="mb-3 text-xs font-semibold text-red">{entry!.duplicateInvoiceWarning}</p>
+                    )}
 
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                       <Field label="Invoice Number">
                         <Input value={entry!.invoiceNumber || ''} placeholder="Auto-fetched from invoice" disabled />
                       </Field>
                       <Field label="Eligible Amount (₹)">
-                        <Input value={entry!.eligibleAmount != null ? String(entry!.eligibleAmount) : ''} placeholder="Auto-fetched from grade table" disabled />
+                        <Input
+                          value={entry!.eligibleAmount != null ? String(entry!.eligibleAmount) : (entry!.eligibilityChecked ? 'No Cap' : '')}
+                          placeholder="Auto-fetched from grade table"
+                          disabled
+                        />
                       </Field>
                       <Field label="Claim Amount (₹)" required>
                         <Input
@@ -1350,12 +1489,11 @@ function CreateClaimInner() {
                           placeholder="0.00"
                           inputMode="decimal"
                         />
-                        {/* Same ₹20,000 per-claim cap the regular single-claim flow enforces (see
-                            parsedAmount above) - each month here is its own claim line, so it gets
-                            the same check individually rather than only on the combined total. */}
-                        {(parseFloat(entry!.claimAmount) || 0) > 20000 && (
+                        {entry!.eligibleAmount != null && (parseFloat(entry!.claimAmount) || 0) > entry!.eligibleAmount && (
                           <div className="mt-2">
-                            <Banner type="error">Amount cannot exceed ₹20,000</Banner>
+                            <Banner type="warn">
+                              Rs {(parseFloat(entry!.claimAmount) || 0).toFixed(2)} is higher than eligibility Rs {entry!.eligibleAmount.toFixed(2)}. Approval needed.
+                            </Banner>
                           </div>
                         )}
                       </Field>
@@ -1390,42 +1528,35 @@ function CreateClaimInner() {
             </Card>
           )}
 
-          {/* Finance Document + Approval Notes - both manual-entry, per the requirement sheet. */}
-          <Card className="mb-3">
-            <h2 className="text-sm font-bold text-ink">Finance Document</h2>
-            <p className="mb-3 text-xs text-inkSoft">Manual input — attach any supporting finance document for this claim</p>
-
-            {financeDocument.length > 0 ? (
-              <div className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2">
-                <FileText size={20} className="shrink-0 text-brand" />
-                <span className="min-w-0 flex-1 truncate text-sm text-ink">{financeDocument[0].name}</span>
-                <button type="button" onClick={() => handlePreviewAttachment(financeDocument[0])} aria-label="View document" className="rounded p-1.5 text-brand hover:bg-cream">
-                  <Eye size={18} />
-                </button>
-                <button type="button" onClick={removeFinanceDocument} aria-label="Remove document" className="rounded p-1.5 text-red hover:bg-redBg">
-                  <Trash2 size={18} />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={pickFinanceDocument}
-                disabled={pickingFinanceDocument}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-brand/40 bg-cream/40 py-3 text-sm font-semibold text-brand hover:bg-cream disabled:opacity-60"
-              >
-                <CloudUpload size={18} /> Add Finance Document
-              </button>
-            )}
-            {pickingFinanceDocument && (
-              <div className="mt-2 flex items-center gap-2 text-xs text-inkSoft"><Spinner size={13} /> Processing document…</div>
-            )}
-
-            <div className="mt-4">
-              <Field label="Approval Notes">
-                <TextArea value={approvalNotes} onChange={(e) => setApprovalNotes(e.target.value)} placeholder="Manual input — any note relevant to approval" />
-              </Field>
-            </div>
-          </Card>
+          {/* Non-CTC: Mobile Exp - HoD choice (non-sales, Category='NS') or an L1-approver notice
+              (sales, Category SC/SH/SM/SE/SG), only once the claim total is above the eligibility
+              cap. */}
+          {needsHodChoice && (
+            <Card className="mb-3">
+              <h2 className="mb-2 text-sm font-bold text-ink">Approval Routing</h2>
+              {hodLoading ? (
+                <div className="flex items-center gap-2 text-xs text-inkSoft"><Spinner size={13} /> Checking HoD approvers…</div>
+              ) : hodApprovers.length === 0 ? (
+                <p className="text-xs font-semibold text-red">No HoD is maintained for your cost centre - contact Admin.</p>
+              ) : hodApprovers.length === 1 ? (
+                <p className="text-sm text-ink">Will be sent to <span className="font-bold">{hodApprovers[0].apprName}</span> for approval.</p>
+              ) : (
+                <Field label="Send to HoD" required hint="More than one HoD can approve this amount - pick one.">
+                  <Select
+                    value={selectedHodApprId}
+                    onChange={setSelectedHodApprId}
+                    options={[{ value: '', label: 'Select an approver…' }, ...hodApprovers.map((a) => ({ value: a.apprId, label: a.apprName }))]}
+                  />
+                </Field>
+              )}
+            </Card>
+          )}
+          {needsL1Notice && (
+            <Card className="mb-3">
+              <h2 className="mb-2 text-sm font-bold text-ink">Approval Routing</h2>
+              <p className="text-sm text-ink">Will go to your L1 approver.</p>
+            </Card>
+          )}
         </>
       )}
 
@@ -1435,7 +1566,7 @@ function CreateClaimInner() {
         <h2 className="text-sm font-bold text-ink">Supporting Document</h2>
         <p className="text-xs text-inkSoft">Optional — upload any other related document</p>
         <p className="text-xs text-inkSoft">Allowed: {ALLOWED_ATTACHMENT_LABEL}</p>
-        <p className="mb-3 text-xs text-inkSoft">Images/PDFs are compressed automatically; combined size after compression: {MAX_ATTACHMENTS_TOTAL_LABEL}</p>
+        <p className="mb-3 text-xs text-inkSoft">Max file size: {MAX_ATTACHMENT_LABEL}</p>
 
         {supportingDocuments.map((att) => (
           <div key={att.id} className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2">
@@ -1470,7 +1601,7 @@ function CreateClaimInner() {
           <p className="mb-3 text-sm font-semibold text-red/60">Manager Approved attachment is mandatory for 1st Telephone Claim</p>
           <h2 className="text-sm font-bold text-ink">Manager Approved Attachment *</h2>
           <p className="text-xs text-inkSoft">Allowed: {ALLOWED_ATTACHMENT_LABEL}</p>
-          <p className="mb-3 text-xs text-inkSoft">Images/PDFs are compressed automatically; combined size after compression: {MAX_ATTACHMENTS_TOTAL_LABEL}</p>
+          <p className="mb-3 text-xs text-inkSoft">Max file size: {MAX_ATTACHMENT_LABEL}</p>
 
           {managerApprovedAttachments.map((att) => (
             <div key={att.id} className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2">
@@ -1501,12 +1632,6 @@ function CreateClaimInner() {
       )}
 
       {/* Actions */}
-      {isMobileExpense && (
-        <div className="mb-3 flex items-start gap-2 rounded-lg border border-border bg-cream/50 px-3 py-2 text-xs text-inkSoft">
-          <Info size={14} className="mt-0.5 shrink-0" />
-          <span>Submission for this missed-months catch-up isn't enabled yet — the grade-eligibility table and SAP routing are still pending. Everything above saves locally as you fill it in.</span>
-        </div>
-      )}
       <div className="flex gap-3">
         <Button variant="secondary" className="flex-1" onClick={() => setCancelConfirmVisible(true)}>
           <X size={18} /> Cancel
@@ -1514,7 +1639,7 @@ function CreateClaimInner() {
         <Button
           variant="primary"
           className="flex-1"
-          disabled={requiresManagerApprovedAttachment && managerApprovedAttachments.length === 0}
+          disabled={(requiresManagerApprovedAttachment && managerApprovedAttachments.length === 0) || (needsHodChoice && !hodLoading && hodApprovers.length === 0) || (admApprovers.length >= 2 && !selectedAdmApprId)}
           onClick={() => handleSubmit(false)}
         >
           <Send size={16} /> Submit Claim
@@ -1535,7 +1660,7 @@ function CreateClaimInner() {
                 onClick={() => { setExpenseType(type.name); setTypeModalVisible(false); }}
                 className="flex w-full items-center justify-between border-b border-line py-2.5 text-left text-sm text-ink last:border-b-0 hover:bg-cream"
               >
-                {type.name}
+                {type.name}{type.saknr ? ` (${type.saknr})` : ''}
                 {expenseType === type.name && <Check size={16} className="text-brand" />}
               </button>
             ))

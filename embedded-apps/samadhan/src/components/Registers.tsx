@@ -35,7 +35,7 @@ export default function Registers() {
   return (
     <div className="space-y-4" data-testid="registers">
       <div>
-        <h2 className="text-xl font-extrabold tracking-tight">Registers</h2>
+        <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">Registers</h2>
         <p className="text-sm text-muted">Audit-ready lists for changes, access, SAP, Infra, Digital and the sales apps. The daily report is unchanged.</p>
       </div>
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Registers">

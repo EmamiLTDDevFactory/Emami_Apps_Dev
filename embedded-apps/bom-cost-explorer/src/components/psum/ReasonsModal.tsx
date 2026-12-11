@@ -13,7 +13,7 @@ import type { WacCompRow } from '@/lib/wac/types';
 import { dec, fmtVarPct, sortComponents } from '@/lib/wac/view';
 import { direction, marginText, type ReportRow } from '@/lib/psum/report';
 
-const th = 'px-2.5 py-1.5 text-left text-2xs font-bold uppercase tracking-wide text-muted';
+const th = 'px-2.5 py-1.5 text-left text-2xs font-semibold tracking-wide text-muted';
 const thN = `${th} text-right`;
 const td = 'px-2.5 py-1.5 align-top';
 const tdN = `${td} num whitespace-nowrap text-right`;
@@ -38,11 +38,11 @@ export default function ReasonsModal({ row, period, onClose }: { row: ReportRow;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 no-print" role="dialog" aria-modal="true" aria-label={`Reasons of the variance of ${fg.Matnr}`}>
-      <div className="absolute inset-0 bg-plum-deep/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-ink/50" onClick={onClose} />
       <div ref={ref} tabIndex={-1} className="relative flex max-h-[90vh] w-full max-w-6xl animate-slideUp flex-col rounded-2xl border border-line bg-panel shadow-pop outline-none">
         <div className="flex items-start gap-3 border-b border-line px-5 py-3">
           <div className="min-w-0">
-            <div className="text-lg font-extrabold"><span className="font-mono">{fg.Matnr}</span> <span className="font-semibold">{fg.Maktx}</span></div>
+            <div className="text-lg font-semibold"><span className="font-mono">{fg.Matnr}</span> <span className="font-semibold">{fg.Maktx}</span></div>
             <div className="text-xs text-muted">Plant {fg.Werks} · COGM per pc {fmtNum(row.cogm, 4, 'INR')} INR{row.sim ? <> · at the chosen rate type {fmtNum(row.sim, 4, 'INR')} INR{row.variance ? <>, variance {row.variance.gt(0) ? '▲ +' : '▼ '}{fmtNum(row.variance, 4, 'INR')}</> : null}</> : null}{row.rSp ? <> · margin on selling price {marginText(row.rSp)}</> : null}</div>
           </div>
           <Button size="sm" variant="ghost" onClick={onClose} className="ml-auto shrink-0" aria-label="Close"><X size={15} /> Close</Button>
@@ -63,9 +63,9 @@ export default function ReasonsModal({ row, period, onClose }: { row: ReportRow;
                       const d = direction(c);
                       return (
                         <tr key={`${c.Idnrk}|${c.Rowid}`} className={d === 'up' ? 'border-t border-line/60 bg-bad/[0.05]' : d === 'down' ? 'border-t border-line/60 bg-good/[0.06]' : 'border-t border-line/60'}>
-                          <td className={td}>{d === 'up' ? <span className="inline-flex items-center gap-1 font-bold text-bad"><ArrowUp size={13} aria-hidden /> Increase</span> : d === 'down' ? <span className="inline-flex items-center gap-1 font-bold text-good"><ArrowDown size={13} aria-hidden /> Decrease</span> : <span className="text-faint">No variance</span>}</td>
+                          <td className={td}>{d === 'up' ? <span className="inline-flex items-center gap-1 font-semibold text-bad"><ArrowUp size={13} aria-hidden /> Increase</span> : d === 'down' ? <span className="inline-flex items-center gap-1 font-semibold text-good"><ArrowDown size={13} aria-hidden /> Decrease</span> : <span className="text-faint">No variance</span>}</td>
                           <td className={td}>{GRP[c.Grp] ?? c.Grp}</td>
-                          <td className={td}><span className="font-mono font-bold">{c.Idnrk}</span> <span className="text-muted">{c.CompTxt}</span></td>
+                          <td className={td}><span className="font-mono font-semibold">{c.Idnrk}</span> <span className="text-muted">{c.CompTxt}</span></td>
                           <td className={tdN}>{fmtNum(c.QtyPu, 4, 'X')} {c.Uom}</td>
                           <td className={tdN}>{dec(c.CostSel) === null ? NA : fmtNum(c.CostSel, 4, 'INR')}</td>
                           <td className={tdN}>{fmtVarPct(c.VarpCmap)}</td><td className={tdN}>{fmtVarPct(c.VarpCon)}</td><td className={tdN}>{fmtVarPct(c.VarpAvg)}</td>

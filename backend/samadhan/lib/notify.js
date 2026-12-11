@@ -4,8 +4,9 @@ const { pool } = require('../db/pool');
 const { APP_URL } = require('../../ccbTeams');
 const { grantAppId } = require('./access');
 const { sendMail } = require('./mail');
-const { deliverable } = require('../constants');
+const { PRIORITIES, deliverable } = require('../constants');
 const { esc, fmtIst, logActivity, stripTags, ticketLink } = require('./util');
+const { RECORD_CLASS_LABEL } = require('./intakeSeed');
 
 // ---------- Templates & notifications ----------
 
@@ -61,6 +62,13 @@ function placeholders(t, extra = {}) {
         'ticket.resolution_due': fmtIst(t.resolutionDueAt),
         'ticket.distributor.code': t.distributorCode ?? '',
         'ticket.distributor.name': t.distributorName ?? '',
+        // 7.16-intake: type, priority, category path, desk and the requester's status link (acknowledgement).
+        'ticket.type': RECORD_CLASS_LABEL[t.recordClass] ?? 'Request',
+        'ticket.type_lower': (RECORD_CLASS_LABEL[t.recordClass] ?? 'request').toLowerCase(),
+        'ticket.priority': PRIORITIES[t.priority] ?? '',
+        'ticket.category': [t.category, t.function, t.item].filter(Boolean).join(' › ') || 'Being reviewed by the service desk',
+        'ticket.desk': t.applicationName ?? '',
+        'ticket.portal_url': `${APP_URL}/apps/samadhan/portal/`,
         helpdesk_name: extra.helpdesk_name ?? 'Emami Service Desk',
         ...extra,
     };
@@ -80,7 +88,9 @@ const fillPlaceholders = (text, t, extra = {}) => render(String(text), placehold
 async function renderTemplate(key, t, extra = {}) {
     const { rows } = await pool.query('SELECT subject, body, enabled FROM samadhan.email_templates WHERE key = $1', [key]);
     if (!rows.length || !rows[0].enabled) return null;
-    const values = placeholders(t, { helpdesk_name: await require('./config').option('general.helpdeskName'), ...extra });
+    // The desk's name for {{ticket.desk}} (catalog() is cached; no desk -> the application name above).
+    const desk = t.workspaceId ? (await require('./workspaces').catalog().catch(() => null))?.wsById?.get(t.workspaceId)?.name : null;
+    const values = placeholders(t, { helpdesk_name: await require('./config').option('general.helpdeskName'), ...(desk ? { 'ticket.desk': desk } : {}), ...extra });
     return { subject: render(rows[0].subject, values, false), html: render(rows[0].body, values, true) };
 }
 

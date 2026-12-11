@@ -53,8 +53,8 @@ function verifiedHubEmail(req) {
     }
 }
 
-const q = (col) => `"${col}"`;
-const sqlList = (arr) => arr.map((v) => `'${v}'`).join(', ');
+const q = (col) => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(col))) throw new Error('Invalid column name'); return `"${col}"`; };
+const sqlList = (arr) => arr.map((v) => `'${String(v).replace(/'/g, "''")}'`).join(', ');
 
 const ROLES = ['IT SPOC', 'Module Lead', 'IT Application Head', 'CCB Secretary', 'CCB Member'];
 // Only IT SPOCs and Module Leads log requests — the IT Application Head reviews them, never raises them.
@@ -706,8 +706,9 @@ async function assertActiveUsers(f, before = {}) {
     for (const [key, label] of [['requestedByEmail', 'Raised by'], ['moduleLeadEmail', 'Module Lead']]) {
         const email = f[key];
         if (!email || email === (before[key] || null)) continue;
+        // "Raised by" is anyone in the organisation directory (Graph); only the Module Lead must be an active Emami Apps user.
         const { rows } = await pool.query('SELECT 1 FROM emami_apps.authorized_users WHERE lower(email) = $1 AND is_active = true', [email]);
-        if (!rows.length) throw new HttpError(400, `${label}: pick an active Emami Apps user from the list.`);
+        if (!rows.length && key !== 'requestedByEmail') throw new HttpError(400, `${label}: pick an active Emami Apps user from the list.`);
         // IT SPOCs log requests; they are never the function's requester or the Module Lead — unless also a Module Lead
         // (same rule for both fields).
         const roles = (await pool.query('SELECT role FROM ccb.roles WHERE email = $1', [email])).rows.map((x) => x.role);

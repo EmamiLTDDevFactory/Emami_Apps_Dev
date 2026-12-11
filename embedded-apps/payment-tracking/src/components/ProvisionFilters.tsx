@@ -3,9 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, SlidersHorizontal, X, XCircle } from 'lucide-react';
 import type { PaymentTrackingRow } from '../lib/paymentTrackingApi';
-import { cx } from './ui';
+import { DateField, cx } from './ui';
 
-type DimensionKey = 'status' | 'costCenter' | 'vendor' | 'glAccount' | 'poCreator' | 'country';
+type DimensionKey = 'status' | 'costCenter' | 'vendor' | 'glAccount' | 'poCreator' | 'country' | 'companyCode' | 'plant';
 
 export interface ProvisionFilterState {
   search: string;
@@ -17,6 +17,12 @@ export interface ProvisionFilterState {
   /** Land1 — client-side only, never sent to SAP (see paymentTrackingApi.ts's header comment on
    * why: the ABAP doesn't honor a Land1 $filter yet, unlike the other dimensions here). */
   country: string[];
+  /** Bukrs / Werks — client-side only; empty lists until SAP exposes them on this entity. */
+  companyCode: string[];
+  plant: string[];
+  /** Budat range, inclusive, 'YYYY-MM-DD' ('' = open). Client-side only; used on the Dashboard. */
+  postingFrom: string;
+  postingTo: string;
 }
 
 export const EMPTY_PROVISION_FILTERS: ProvisionFilterState = {
@@ -27,6 +33,10 @@ export const EMPTY_PROVISION_FILTERS: ProvisionFilterState = {
   glAccount: [],
   poCreator: [],
   country: [],
+  companyCode: [],
+  plant: [],
+  postingFrom: '',
+  postingTo: '',
 };
 
 export function countActiveProvisionFilters(f: ProvisionFilterState): number {
@@ -37,6 +47,10 @@ export function countActiveProvisionFilters(f: ProvisionFilterState): number {
     f.glAccount.length +
     f.poCreator.length +
     f.country.length +
+    f.companyCode.length +
+    f.plant.length +
+    (f.postingFrom ? 1 : 0) +
+    (f.postingTo ? 1 : 0) +
     (f.search.trim() ? 1 : 0)
   );
 }
@@ -53,6 +67,14 @@ export function applyProvisionFilters(rows: PaymentTrackingRow[], f: ProvisionFi
     if (f.glAccount.length && !f.glAccount.includes(r.glAccount)) return false;
     if (f.poCreator.length && !f.poCreator.includes(r.poCreator)) return false;
     if (f.country.length && !f.country.includes(r.country)) return false;
+    if (f.companyCode.length && !f.companyCode.includes(r.companyCode)) return false;
+    if (f.plant.length && !f.plant.includes(r.plant)) return false;
+    if (f.postingFrom || f.postingTo) {
+      // A row with no posting date can't be shown to fall inside a range, so it drops out.
+      if (!r.postingDate) return false;
+      if (f.postingFrom && r.postingDate < f.postingFrom) return false;
+      if (f.postingTo && r.postingDate > f.postingTo) return false;
+    }
     if (q) {
       const haystack = `${r.poNumber} ${r.vendor} ${r.vendorName} ${r.serviceText} ${r.costCenter} ${r.costCenterText} ${r.country}`.toLowerCase();
       if (!haystack.includes(q)) return false;
@@ -88,6 +110,8 @@ const FILTER_DIMENSIONS: { key: DimensionKey; title: string; keyOf: (r: PaymentT
   { key: 'glAccount', title: 'GL Code', keyOf: (r) => r.glAccount, labelOf: (r) => [r.glAccount, r.glAccountText].filter(Boolean).join(' · ') },
   { key: 'poCreator', title: 'PO Creator', keyOf: (r) => r.poCreator, labelOf: (r) => r.poCreator },
   { key: 'country', title: 'Country', keyOf: (r) => r.country, labelOf: (r) => r.country },
+  { key: 'companyCode', title: 'Company Code', keyOf: (r) => r.companyCode, labelOf: (r) => r.companyCode },
+  { key: 'plant', title: 'Plant', keyOf: (r) => r.plant, labelOf: (r) => r.plant },
 ];
 
 /** One dimension's option list (multi-select, with per-value row counts) — the body of that
@@ -168,6 +192,8 @@ interface ProvisionFilterBarProps {
   onChange: (next: ProvisionFilterState) => void;
   /** Row count after filtering, for the "Showing X of Y" line. */
   resultCount: number;
+  /** Adds the Posting Date range (Dashboard only; Provision Details leaves it off). */
+  showPostingDate?: boolean;
 }
 
 /** Filter toolbar shared by Dashboard and Provision Details ("the report") — free-text search plus
@@ -175,7 +201,8 @@ interface ProvisionFilterBarProps {
  * Country) as multi-select lists with counts. Active filters also render as a removable chip row
  * right under the bar so what's narrowing the view is always visible, not hidden inside a closed
  * dropdown. */
-export function ProvisionFilterBar({ rows, value, onChange, resultCount }: ProvisionFilterBarProps) {
+export function ProvisionFilterBar({ rows, value, onChange, resultCount, showPostingDate = false }: ProvisionFilterBarProps) {
+  const hasPostingDates = useMemo(() => rows.some((r) => !!r.postingDate), [rows]);
   // Which dimension's dropdown is open (null = none). Replaces the original's single open/closed
   // "Filters" sheet; the same toggle/clear handlers drive it.
   const [open, setOpen] = useState<DimensionKey | null>(null);
@@ -212,7 +239,7 @@ export function ProvisionFilterBar({ rows, value, onChange, resultCount }: Provi
   };
 
   const clearAllDimensions = () => {
-    onChange({ ...value, status: [], costCenter: [], vendor: [], glAccount: [], poCreator: [], country: [] });
+    onChange({ ...value, status: [], costCenter: [], vendor: [], glAccount: [], poCreator: [], country: [], companyCode: [], plant: [], postingFrom: '', postingTo: '' });
   };
 
   const activeChips: { dimKey: DimensionKey; value: string; label: string }[] = [];
@@ -289,6 +316,17 @@ export function ProvisionFilterBar({ rows, value, onChange, resultCount }: Provi
             </div>
           );
         })}
+        {showPostingDate ? (
+          <div className="flex items-center gap-1" title={hasPostingDates ? undefined : 'SAP is not sending a posting date for these line items yet.'}>
+            <span className="text-2xs font-bold uppercase tracking-[0.06em] text-inkSoft">Posting date</span>
+            <DateField className="!h-[30px] !w-[132px] !text-xs" label="Posting date from" value={value.postingFrom} max={value.postingTo || undefined} disabled={!hasPostingDates} onChange={(v) => onChange({ ...value, postingFrom: v })} />
+            <span className="text-xs text-inkSoft">to</span>
+            <DateField className="!h-[30px] !w-[132px] !text-xs" label="Posting date to" value={value.postingTo} min={value.postingFrom || undefined} disabled={!hasPostingDates} onChange={(v) => onChange({ ...value, postingTo: v })} />
+            {(value.postingFrom || value.postingTo) ? (
+              <button type="button" aria-label="Clear posting date" onClick={() => onChange({ ...value, postingFrom: '', postingTo: '' })} className="text-inkFaint hover:text-ink"><XCircle size={14} /></button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">

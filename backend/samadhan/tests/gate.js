@@ -19,16 +19,19 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const BACKEND = path.join(ROOT, 'backend');
 const FRONT = path.join(ROOT, 'embedded-apps', 'samadhan');
+// Next 15 cannot re-clean an existing .next on a OneDrive folder (readlink EINVAL on .next/diagnostics): start each build from an empty .next.
+// OneDrive may hold a just-written file for a moment (EPERM / EBUSY): retry for up to ~10 s.
+const cleanNext = () => fs.rmSync(path.join(FRONT, '.next'), { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
 const ART = path.join(ROOT, 'docs', 'v7', 'test-artifacts');
 const PG_BIN = process.env.SAMADHAN_PG_BIN || 'C:\\Program Files\\PostgreSQL\\18\\bin';
 const PG_PORT = 55432;
 const API_PORT = 4191;
 const WEB_PORT = 3250;
 const QUICK = process.argv.includes('--quick');
-// --stages=static,unit,db,e2e runs only those parts (db = api,rollback,attach,ws,sap,it,change,problem,program,integrations,compat) (e.g. on a machine short of memory); default: everything.
+// --stages=static,unit,db,e2e runs only those parts (db = api,rollback,attach,ws,sap,it,change,problem,program,integrations,itsm,vapt,compat) (e.g. on a machine short of memory); default: everything.
 const STAGES = ((process.argv.find((a) => a.startsWith('--stages=')) || '').slice(9).split(',').filter(Boolean));
 const want = (s) => !STAGES.length || STAGES.includes(s);
-const DB_PARTS = ['api', 'rollback', 'attach', 'ws', 'sap', 'it', 'change', 'problem', 'program', 'integrations', 'compat'];
+const DB_PARTS = ['api', 'rollback', 'attach', 'ws', 'sap', 'it', 'change', 'problem', 'program', 'integrations', 'itsm', 'vapt', 'compat'];
 const wantDb = (s) => want('db') || STAGES.includes(s);
 const SECRET = crypto.randomBytes(32).toString('hex');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -201,7 +204,9 @@ async function e2e() {
     await startBackend('e2e_test', BACKEND, { FRONTEND_ORIGIN: `http://localhost:${WEB_PORT}` });
     const S = 'samadhan';
     const people = { admin: 'e2e.admin@test.samadhan.local', sup: 'e2e.sup@test.samadhan.local', agent: 'e2e.agent@test.samadhan.local' };
-    for (const [k, role] of [['admin', 'Admin'], ['sup', 'Supervisor'], ['agent', 'Agent']]) psql('e2e_test', `INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ('${people[k]}', 'samadhan', '${role}')`);
+    // 2026-12-05: a Requester (self-service) persona too.
+    people.requester = 'e2e.requester@test.samadhan.local';
+    for (const [k, role] of [['admin', 'Admin'], ['sup', 'Supervisor'], ['agent', 'Agent'], ['requester', 'Requester']]) psql('e2e_test', `INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ('${people[k]}', 'samadhan', '${role}')`);
     const jwt = require(path.join(BACKEND, 'node_modules', 'jsonwebtoken'));
     const tok = (e) => jwt.sign({ email: e }, SECRET, { expiresIn: '2h' });
     const api = `http://localhost:${API_PORT}/api/samadhan`;
@@ -211,8 +216,10 @@ async function e2e() {
     psql('e2e_test', `INSERT INTO ${S}.csat_requests ("ticketId", token) VALUES (${Number(created.ticket.id)}, '${require(path.join(__dirname, '..', 'constants')).csatKey(csatToken)}')`);
     const data = {
         admin: { email: people.admin, token: tok(people.admin) }, sup: { email: people.sup, token: tok(people.sup) }, agent: { email: people.agent, token: tok(people.agent) },
+        requester: { email: people.requester, token: tok(people.requester) },
         ticketId: created.ticket.id, ticketSubject: 'E2E seeded ticket', csatToken, api,
     };
+    cleanNext();
     run('E2E build (API = local test backend)', npm, ['run', 'build'], { cwd: FRONT, env: { NEXT_PUBLIC_SAMADHAN_API_URL: `http://localhost:${API_PORT}/api` } });
     const web = spawn(process.execPath, [path.join(FRONT, 'e2e', 'serve.js'), String(WEB_PORT)], { stdio: 'ignore' });
     await sleep(800);
@@ -245,6 +252,7 @@ async function e2e() {
     if (want('static')) {
     run('frontend typecheck', npm, ['run', 'typecheck'], { cwd: FRONT });
     run('frontend lint (0 errors, warnings <= baseline 2)', npm, ['run', 'lint'], { cwd: FRONT });
+    cleanNext();
     run('frontend build (production settings)', npm, ['run', 'build'], { cwd: FRONT });
     const jsFiles = [];
     (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== 'node_modules') walk(f); } else if (e.name.endsWith('.js')) jsFiles.push(f); } })(path.join(BACKEND, 'samadhan'));
@@ -274,6 +282,54 @@ async function e2e() {
         apiSuite('after migrate down 7.1-auth (no cockpit tables: base roles only)', 'samadhan', 'samadhan_test', 'samadhan');
         await stopBackend(); migrate('samadhan_test', 'up', '7.1-auth'); await startBackend('samadhan_test');
         authzSuite('after migrate up 7.1-auth again', 'samadhan_test', 'samadhan');
+        // 7.14-perf rollback: without the change counter nothing is cached and every answer comes straight from the
+        // database - the same suite must pass; then up again on the used database, and the cockpit suite with the cache.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.14-perf'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.14-perf (no shared cache)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.14-perf'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.14-perf again', 'samadhan_test', 'samadhan');
+        // 7.15-open-set rollback: without the flags every query is the plain status join - the same suite must pass;
+        // then up again (flags back-filled on the used database) and the cockpit suite.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.15-open-set'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.15-open-set (no open working set)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.15-open-set'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.15-open-set again', 'samadhan_test', 'samadhan');
+        // 7.16-intake rollback: no Item level, no category source, the old required fields and acknowledgement - the
+        // suite must pass; then up again on the used database.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.16-intake'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.16-intake (no intake classifier columns)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.16-intake'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.16-intake again', 'samadhan_test', 'samadhan');
+        // 7.17-assets rollback: no handover table and no asset fields - the CMDB keeps working on its 7.12 columns.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.17-assets'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.17-assets (no asset management tables)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.17-assets'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.17-assets again', 'samadhan_test', 'samadhan');
+        // 7.18-ai-portal rollback: no AI log, no partner list, codes / idempotency back in memory or off, menus on their
+        // old keys - the suite must pass; then up again on the used database.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.19-portal-partners'); migrate('samadhan_test', 'down', '7.18-ai-portal'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.18-ai-portal (no AI log / partner list / shared codes)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.18-ai-portal'); migrate('samadhan_test', 'up', '7.19-portal-partners'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.18-ai-portal again', 'samadhan_test', 'samadhan');
+        // 7.19-portal-partners rollback: the partner list without type / name / mobile / distributor code (bulk import
+        // stores email, company and dates only) - the suite must pass; then up again.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.19-portal-partners'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.19-portal-partners (no partner details)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.19-portal-partners'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.19-portal-partners again', 'samadhan_test', 'samadhan');
+        // 7.20-housekeeping rollback: mr_mappings back, default autovacuum / compression, no cache triggers (the cache
+        // then stays off and every read goes to the database) - the suite must pass; then up again.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.20-housekeeping'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.20-housekeeping (no cache notifications)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.20-housekeeping'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.20-housekeeping again', 'samadhan_test', 'samadhan');
         }
         if (wantDb('attach')) {
         // Attachments: 7.1-attachments down and up again on a new database, then the attachment suite (empty file folder).
@@ -290,8 +346,9 @@ async function e2e() {
         // v7 Phase 3: 7.2-workspaces down and up again on a new database (seeds + backfill re-run), then the suite.
         freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
         // Newest first: 7.6 / 7.9 tables reference the workspaces and applications.
-        migrate('samadhan_test', 'down', '7.9-integrations'); migrate('samadhan_test', 'down', '7.6-change'); migrate('samadhan_test', 'down', '7.3-generic'); migrate('samadhan_test', 'down', '7.2-workspaces');
-        migrate('samadhan_test', 'up', '7.2-workspaces'); migrate('samadhan_test', 'up', '7.3-generic'); migrate('samadhan_test', 'up', '7.6-change'); migrate('samadhan_test', 'up', '7.9-integrations');
+        // 7.15 / 7.16 indexes use the desk columns: newest first.
+        migrate('samadhan_test', 'down', '7.17-assets'); migrate('samadhan_test', 'down', '7.16-intake'); migrate('samadhan_test', 'down', '7.15-open-set'); migrate('samadhan_test', 'down', '7.13-emami-one'); migrate('samadhan_test', 'down', '7.12-cmdb'); migrate('samadhan_test', 'down', '7.11-itsm'); migrate('samadhan_test', 'down', '7.9-integrations'); migrate('samadhan_test', 'down', '7.6-change'); migrate('samadhan_test', 'down', '7.3-generic'); migrate('samadhan_test', 'down', '7.2-workspaces');
+        migrate('samadhan_test', 'up', '7.2-workspaces'); migrate('samadhan_test', 'up', '7.3-generic'); migrate('samadhan_test', 'up', '7.6-change'); migrate('samadhan_test', 'up', '7.9-integrations'); migrate('samadhan_test', 'up', '7.11-itsm'); migrate('samadhan_test', 'up', '7.12-cmdb'); migrate('samadhan_test', 'up', '7.13-emami-one'); migrate('samadhan_test', 'up', '7.15-open-set'); migrate('samadhan_test', 'up', '7.16-intake'); migrate('samadhan_test', 'up', '7.17-assets');
         await startBackend('samadhan_test');
         run('Workspaces suite (applications, references, classification, scope)', process.execPath, [path.join(__dirname, 'workspaces.api.test.js')], {
             env: { ...SAFE_ENV, SAMADHAN_TEST_ALLOW: '1', SAMADHAN_TEST_API: `http://localhost:${API_PORT}/api/samadhan`, SAMADHAN_TEST_PG: `postgres://postgres@localhost:${PG_PORT}/samadhan_test` },
@@ -302,7 +359,10 @@ async function e2e() {
         if (wantDb('sap')) {
         // v7 Phase 4: 7.4-sap down and up again on a new database (its seed manifest removed and re-applied), then the SAP suite.
         freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        // 7.15 / 7.16 indexes use the confidential column: newest first.
+        migrate('samadhan_test', 'down', '7.16-intake'); migrate('samadhan_test', 'down', '7.15-open-set');
         migrate('samadhan_test', 'down', '7.4-sap'); migrate('samadhan_test', 'up', '7.4-sap');
+        migrate('samadhan_test', 'up', '7.15-open-set'); migrate('samadhan_test', 'up', '7.16-intake');
         await startBackend('samadhan_test');
         run('SAP suite (SAP details, external refs, masters, confidential, desk routing)', process.execPath, [path.join(__dirname, 'sap.api.test.js')], {
             env: { ...SAFE_ENV, SAMADHAN_TEST_ALLOW: '1', SAMADHAN_TEST_API: `http://localhost:${API_PORT}/api/samadhan`, SAMADHAN_TEST_PG: `postgres://postgres@localhost:${PG_PORT}/samadhan_test` },
@@ -313,7 +373,8 @@ async function e2e() {
         if (wantDb('it')) {
         // v7 Phase 5: 7.5-it down and up again on a new database, then the Digital Apps / Infra & IT suite.
         freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
-        migrate('samadhan_test', 'down', '7.5-it'); migrate('samadhan_test', 'up', '7.5-it');
+        // 7.11 adds Infra cloud categories: take it down first, or 7.5 would see a desk tree and not seed its own.
+        migrate('samadhan_test', 'down', '7.17-assets'); migrate('samadhan_test', 'down', '7.13-emami-one'); migrate('samadhan_test', 'down', '7.12-cmdb'); migrate('samadhan_test', 'down', '7.11-itsm'); migrate('samadhan_test', 'down', '7.5-it'); migrate('samadhan_test', 'up', '7.5-it'); migrate('samadhan_test', 'up', '7.11-itsm'); migrate('samadhan_test', 'up', '7.12-cmdb'); migrate('samadhan_test', 'up', '7.13-emami-one'); migrate('samadhan_test', 'up', '7.17-assets');
         await startBackend('samadhan_test');
         run('IT suite (Digital Apps, Infra & IT, IT details, portal application picker)', process.execPath, [path.join(__dirname, 'it.api.test.js')], {
             env: { ...SAFE_ENV, SAMADHAN_TEST_ALLOW: '1', SAMADHAN_TEST_API: `http://localhost:${API_PORT}/api/samadhan`, SAMADHAN_TEST_PG: `postgres://postgres@localhost:${PG_PORT}/samadhan_test` },
@@ -360,6 +421,26 @@ async function e2e() {
         migrate('samadhan_test', 'down', '7.9-integrations'); migrate('samadhan_test', 'up', '7.9-integrations');
         await startBackend('samadhan_test');
         run('Integrations suite (Cloud ALM, monitoring, Teams, SolMan import, Assist, desk analytics)', process.execPath, [path.join(__dirname, 'integrations.api.test.js')], {
+            env: { ...SAFE_ENV, SAMADHAN_TEST_ALLOW: '1', SAMADHAN_TEST_API: `http://localhost:${API_PORT}/api/samadhan`, SAMADHAN_TEST_PG: `postgres://postgres@localhost:${PG_PORT}/samadhan_test` },
+            expect: (o) => /ALL PASSED/.test(o) && !/^FAIL/m.test(o),
+            detail: (o) => `${(o.match(/^PASS/gm) || []).length} pass, ${(o.match(/^FAIL/gm) || []).length} fail`,
+        });
+        }
+        if (wantDb('itsm')) {
+        // ITSM support model: 7.11-itsm down and up again on a new database, then the suite.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.17-assets'); migrate('samadhan_test', 'down', '7.13-emami-one'); migrate('samadhan_test', 'down', '7.12-cmdb'); migrate('samadhan_test', 'down', '7.11-itsm'); migrate('samadhan_test', 'up', '7.11-itsm'); migrate('samadhan_test', 'up', '7.12-cmdb'); migrate('samadhan_test', 'up', '7.13-emami-one'); migrate('samadhan_test', 'up', '7.17-assets');
+        await startBackend('samadhan_test');
+        run('ITSM suite (vendors, hyperscalers, escalation matrix, scorecard, ticket migration, CMDB, assets, ITSM overview)', process.execPath, [path.join(__dirname, 'itsm.api.test.js')], {
+            env: { ...SAFE_ENV, SAMADHAN_TEST_ALLOW: '1', SAMADHAN_TEST_API: `http://localhost:${API_PORT}/api/samadhan`, SAMADHAN_TEST_PG: `postgres://postgres@localhost:${PG_PORT}/samadhan_test` },
+            expect: (o) => /ALL PASSED/.test(o) && !/^FAIL/m.test(o),
+            detail: (o) => `${(o.match(/^PASS/gm) || []).length} pass, ${(o.match(/^FAIL/gm) || []).length} fail`,
+        });
+        }
+        if (wantDb('vapt')) {
+        // VAPT hardening: headers, error bodies, methods, hostile input, CMDB scope, self-service privacy, demotion.
+        freshDb('samadhan_test'); await startBackend('samadhan_test');
+        run('VAPT suite (headers, errors, methods, input limits, data scope, self-service, access changes)', process.execPath, [path.join(__dirname, 'vapt.api.test.js')], {
             env: { ...SAFE_ENV, SAMADHAN_TEST_ALLOW: '1', SAMADHAN_TEST_API: `http://localhost:${API_PORT}/api/samadhan`, SAMADHAN_TEST_PG: `postgres://postgres@localhost:${PG_PORT}/samadhan_test` },
             expect: (o) => /ALL PASSED/.test(o) && !/^FAIL/m.test(o),
             detail: (o) => `${(o.match(/^PASS/gm) || []).length} pass, ${(o.match(/^FAIL/gm) || []).length} fail`,

@@ -13,7 +13,7 @@ interface Option { value: string; label: string; sub?: string }
 
 /** Multi-select chips with type-ahead (combobox pattern), paste a list to add many. */
 function ChipInput({
-  id, values, onChange, options, loading, onQuery, placeholder, max, single, invalid, describe, emptyText, onOpen, footer,
+  id, values, onChange, options, loading, onQuery, placeholder, max, single, invalid, describe, emptyText, onOpen, footer, parse,
 }: {
   id: string; values: string[]; onChange: (v: string[]) => void; options: Option[]; loading?: boolean; onQuery?: (q: string) => void;
   placeholder?: string; max?: number; single?: boolean; invalid?: boolean; describe?: (v: string) => string | undefined;
@@ -21,7 +21,10 @@ function ChipInput({
   emptyText?: string;
   onOpen?: () => void;
   footer?: string;
+  /** turns typed / pasted text into codes (default: split on blanks, commas, semicolons); the plant picker expands ranges here */
+  parse?: (text: string) => string[];
 }) {
+  const split = parse ?? splitList;
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -72,7 +75,7 @@ function ChipInput({
             const t = e.clipboardData.getData('text');
             if (/[\s,;]/.test(t.trim())) {
               e.preventDefault();
-              add(splitList(t));
+              add(split(t));
             }
           }}
           onKeyDown={(e) => {
@@ -80,7 +83,7 @@ function ChipInput({
             else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
             else if (e.key === 'Enter' || e.key === 'Tab' || e.key === ',') {
               if (open && shown[active] && text) { e.preventDefault(); add([shown[active].value]); }
-              else if (text.trim()) { e.preventDefault(); add(splitList(text)); }
+              else if (text.trim()) { e.preventDefault(); add(split(text)); }
             } else if (e.key === 'Backspace' && !text && values.length) onChange(values.slice(0, -1));
             else if (e.key === 'Escape') setOpen(false);
           }}
@@ -100,7 +103,7 @@ function ChipInput({
               onMouseEnter={() => setActive(i)}
               className={cx('mx-1 flex cursor-pointer items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-sm', i === active && 'bg-accent/10')}
             >
-              <span className="font-mono text-xs font-bold text-accent">{o.value}</span>
+              <span className="font-mono text-xs font-semibold text-accent">{o.value}</span>
               <span className="truncate">{o.label}</span>
               {o.sub && <span className="ml-auto shrink-0 text-2xs text-faint">{o.sub}</span>}
             </li>
@@ -154,31 +157,62 @@ export function MaterialPicker({ id, values, onChange, max, invalid, types, know
   );
 }
 
+/** Plant entries the way the SAP selection screen takes them: a code (UB01), a range (UB01-UB05, UB01:UB05 or UB01 to UB05, both ends included)
+ * or a pattern (UB*). Ranges and patterns are resolved against the plants SAP returned, so the chips and everything downstream stay plain codes. */
+export function expandPlantText(text: string, all: string[]): { codes: string[]; empty: string[] } {
+  const norm = String(text ?? '').toUpperCase().replace(/\s*(?:-|:|\bTO\b)\s*/g, '-');
+  const codes: string[] = [];
+  const empty: string[] = [];
+  for (const tok of norm.split(/[\s,;]+/).filter(Boolean)) {
+    const r = /^([A-Z0-9]+)-([A-Z0-9]+)$/.exec(tok);
+    if (r) {
+      const [lo, hi] = r[1] <= r[2] ? [r[1], r[2]] : [r[2], r[1]];
+      const hit = all.filter((c) => c >= lo && c <= hi);
+      if (hit.length) codes.push(...hit); else empty.push(tok);
+    } else if (tok.includes('*') || tok.includes('?')) {
+      const re = new RegExp('^' + tok.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
+      const hit = all.filter((c) => re.test(c));
+      if (hit.length) codes.push(...hit); else empty.push(tok);
+    } else codes.push(tok);
+  }
+  return { codes: Array.from(new Set(codes)), empty };
+}
+
 export function PlantPicker({ id, values, onChange, state, single, invalid, placeholder }: { id: string; values: string[]; onChange: (v: string[]) => void; state: PlantsState; single?: boolean; invalid?: boolean; placeholder?: string }) {
   const [q, setQ] = useState('');
+  const [note, setNote] = useState('');
   const t = q.trim().toLowerCase();
   const { plants } = state;
   const opts = plants
     .filter((p) => !t || p.Werks.toLowerCase().includes(t) || p.Name1.toLowerCase().includes(t))
     .map((p) => ({ value: p.Werks, label: p.Name1, sub: `${p.Land1} · ${p.Waers}` }));
   const byId = new Map(plants.map((p) => [p.Werks, p]));
+  const parse = (text: string) => {
+    const r = expandPlantText(text, plants.map((p) => p.Werks));
+    setNote(r.empty.length ? (plants.length ? `No plant in ${r.empty.join(', ')}` : `${r.empty.join(', ')}: the plant list is not loaded yet, try again in a moment`) : '');
+    return r.codes;
+  };
   return (
-    <ChipInput
-      id={id}
-      values={values}
-      onChange={(v) => onChange(v.map((x) => x.toUpperCase()))}
-      onQuery={setQ}
-      options={opts}
-      loading={state.loading}
-      // Opening the value help with nothing loaded (first load failed) asks SAP again.
-      onOpen={() => { if (!plants.length && !state.loading) state.reload(); }}
-      emptyText={state.error ? `Could not load plants: ${state.error}` : plants.length ? 'No plant matches' : 'No plants returned by SAP'}
-      footer={opts.length > 100 ? `Showing 100 of ${opts.length} - type to narrow` : undefined}
-      single={single}
-      invalid={invalid}
-      placeholder={placeholder ?? (single ? 'Pick one plant…' : 'Search plant code or name…')}
-      describe={(v) => byId.get(v)?.Name1}
-    />
+    <>
+      <ChipInput
+        id={id}
+        values={values}
+        onChange={(v) => { setNote(''); onChange(v.map((x) => x.toUpperCase())); }}
+        onQuery={setQ}
+        options={opts}
+        loading={state.loading}
+        parse={single ? undefined : parse}
+        // Opening the value help with nothing loaded (first load failed) asks SAP again.
+        onOpen={() => { if (!plants.length && !state.loading) state.reload(); }}
+        emptyText={state.error ? `Could not load plants: ${state.error}` : plants.length ? 'No plant matches' : 'No plants returned by SAP'}
+        footer={opts.length > 100 ? `Showing 100 of ${opts.length} - type to narrow` : undefined}
+        single={single}
+        invalid={invalid}
+        placeholder={placeholder ?? (single ? 'Pick one plant…' : 'Plant, range UB01-UB05 or pattern UB*…')}
+        describe={(v) => byId.get(v)?.Name1}
+      />
+      {note && <p className="mt-1 text-2xs text-bad" role="status">{note}</p>}
+    </>
   );
 }
 
@@ -212,7 +246,7 @@ export function PriorityList({ value, onChange, all }: { value: string[]; onChan
             className={cx('flex cursor-grab items-center gap-2 rounded-xl border border-line bg-panel px-2.5 py-1.5 text-xs shadow-card transition hover:border-accent/40', drag === i && 'opacity-50')}
           >
             <span className="w-4 text-faint" aria-hidden>⋮⋮</span>
-            <span className="grid h-5 w-5 place-items-center rounded-full bg-accent/10 text-[10px] font-extrabold text-accent">{i + 1}</span>
+            <span className="grid h-5 w-5 place-items-center rounded-full bg-accent/10 text-[10px] font-semibold text-accent">{i + 1}</span>
             <span className="h-2 w-2 rounded-sm" style={{ background: `var(--src-${s.toLowerCase().replace('inforec', 'inforec')})` }} aria-hidden />
             <span className="font-semibold">{s}</span>
             <span className="ml-auto flex gap-0.5">

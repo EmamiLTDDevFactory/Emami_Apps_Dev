@@ -24,7 +24,7 @@ function LevelCombo({ label, opts, value, disabled, onPick }: { label: string; o
   const boxRef = useRef<HTMLDivElement>(null);
   const chosen = (opts ?? []).find((o) => o.code === value);
   const needle = text.trim().toLowerCase();
-  const shown = (opts ?? []).filter((o) => !needle || o.code.toLowerCase().includes(needle) || (o.descr ?? '').toLowerCase().includes(needle));
+  const shown = (opts ?? []).filter((o) => !needle || o.code.toLowerCase().includes(needle) || (o.descr ?? '').toLowerCase().includes(needle) || (o.sapDescr ?? '').toLowerCase().includes(needle));
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!boxRef.current?.contains(e.target as Node)) { setOpen(false); setText(''); } };
@@ -34,7 +34,7 @@ function LevelCombo({ label, opts, value, disabled, onPick }: { label: string; o
   const choose = (code: string) => { onPick(code); setOpen(false); setText(''); };
   const off = !opts || disabled;
   return (
-    <div ref={boxRef} className="relative flex min-w-0 flex-1 flex-col gap-1 text-2xs font-semibold uppercase tracking-wide text-muted">
+    <div ref={boxRef} className="relative flex min-w-0 flex-1 flex-col gap-1 text-2xs font-semibold tracking-wide text-muted">
       <label>
         {label}
         <input
@@ -47,8 +47,9 @@ function LevelCombo({ label, opts, value, disabled, onPick }: { label: string; o
           onKeyDown={(e) => { if (e.key === 'Escape') { setOpen(false); setText(''); } else if (e.key === 'Enter' && shown.length === 1) { e.preventDefault(); choose(shown[0].code); } }}
         />
       </label>
+      {!open && chosen && <span className="break-words text-xs font-medium normal-case leading-snug tracking-normal text-ink">{optionLabel(chosen)}</span>}
       {open && !off && (
-        <ul role="listbox" aria-label={`${label} options`} className="scroll-thin absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-auto rounded-lg border border-line bg-panel py-1 text-sm normal-case tracking-normal text-ink shadow-lg">
+        <ul role="listbox" aria-label={`${label} options`} className="scroll-thin absolute left-0 top-full z-20 mt-1 max-h-72 w-max min-w-full max-w-[min(44rem,90vw)] overflow-auto rounded-lg border border-line bg-panel py-1 text-sm normal-case tracking-normal text-ink shadow-lg">
           <li role="option" aria-selected={!value} className="cursor-pointer px-2.5 py-1.5 text-muted hover:bg-accent/5" onMouseDown={(e) => { e.preventDefault(); choose(''); }}>All ({opts?.length ?? 0})</li>
           {shown.map((o) => (
             <li key={o.code} role="option" aria-selected={o.code === value} className={cx('cursor-pointer px-2.5 py-1.5 hover:bg-accent/5', o.code === value && 'bg-accent/10 font-semibold')} onMouseDown={(e) => { e.preventDefault(); choose(o.code); }}>{optionLabel(o)}</li>
@@ -166,7 +167,7 @@ export default function MaterialCascadePicker({ values, onChange, max, werks: we
   return (
     <div className="mt-2 rounded-xl border border-line bg-sunken/40 p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-ink">Pick by Brand → Product → SKU → Material {system && <span className="ml-1 rounded bg-accent/10 px-1.5 py-px text-2xs font-bold text-accent" title="SAP system the lists come from">SAP {system}</span>}</span>
+        <span className="text-xs font-semibold text-ink">Pick by Brand → Product → SKU → Material {system && <span className="ml-1 rounded bg-accent/10 px-1.5 py-px text-2xs font-semibold text-accent" title="SAP system the lists come from">SAP {system}</span>}</span>
         {onClose && <button type="button" className="text-xs text-muted hover:text-ink" onClick={onClose}>Close</button>}
       </div>
 
@@ -178,11 +179,11 @@ export default function MaterialCascadePicker({ values, onChange, max, werks: we
         </div>
       )}
 
-      <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
+      <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(320px,1fr))]">
         {level('Brand', 'brand', blocking ? [] : brands)}
         {level('Product', 'product', blocking ? [] : products)}
         {level('SKU', 'sku', blocking ? [] : skus)}
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-2xs font-semibold uppercase tracking-wide text-muted">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-2xs font-semibold tracking-wide text-muted">
           Material
           <input aria-label="Search materials" className={cx(inputCls, 'normal-case tracking-normal')} placeholder="Search number or text (2+ characters)…" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
@@ -219,7 +220,7 @@ export default function MaterialCascadePicker({ values, onChange, max, werks: we
                 <label key={m.Matnr} role="option" aria-selected={on} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: ROW_H, transform: `translateY(${vi.start}px)` }}
                   className={cx('flex cursor-pointer items-center gap-2 px-2.5 text-sm hover:bg-accent/5', on && 'bg-accent/10')}>
                   <input type="checkbox" checked={on} disabled={!on && !room} onChange={() => toggle(m.Matnr)} />
-                  <span className="shrink-0 font-mono text-xs font-bold text-accent">{m.Matnr}</span>
+                  <span className="shrink-0 font-mono text-xs font-semibold text-accent">{m.Matnr}</span>
                   <span className="min-w-0 truncate">{m.Maktx}</span>
                   <span className="ml-auto shrink-0 text-2xs text-faint">{m.Mtart} · {m.Meins}</span>
                 </label>

@@ -34,7 +34,7 @@ export function PriceCells({ matnr, plant, className, costCurr, std, costValue }
         <div key={i} className="whitespace-nowrap">
           {isUsable(r) ? amount(r[pick], r.Curr, r.Uom) : <Na why={r.Msg || 'No usable order'} />}
           <span className="ml-1 text-2xs text-faint">{segmentChip(r)}</span>
-          {currencyDiffers(r.Curr, costCurr) && <span className="ml-1 rounded bg-warn/15 px-1 text-2xs font-bold text-warn">currency differs</span>}
+          {currencyDiffers(r.Curr, costCurr) && <span className="ml-1 rounded bg-warn/15 px-1 text-2xs font-semibold text-warn">currency differs</span>}
           {pick === 'Sp' && costValue && costCurr && isUsable(r) && (() => { const pct = costPctOfPrice(costValue, costCurr, r.Sp, r.Curr); return pct ? <div className="text-2xs text-muted">cost = {fmtNum(pct, 1, 'X')} % of selling price <span className="text-faint">(computed here)</span></div> : null; })()}
         </div>
       ))}

@@ -18,7 +18,7 @@ const DEPLOYED_APP_ENV = 'qa';
 // off. `next dev` and the tests stay off unless PLAN_MODULE_ENABLED is set.
 const DEPLOYED_PLAN_MODULE = 'true';
 // AI layer (explain change, costing assistant): on for the deployed DEV build so it can be tried; off elsewhere unless
-// AI_ENABLED / NEXT_PUBLIC_AI_ENABLED is set. Each user types their own Claude API key on the AI settings screen.
+// AI_ENABLED / NEXT_PUBLIC_AI_ENABLED is set. Groq is the model: each user types their Groq API key on the AI settings screen, or the hub backend holds one key (NEXT_PUBLIC_AI_BASE_URL + NEXT_PUBLIC_AI_SERVER_KEY, see docs/AI_FEATURES.md).
 const DEPLOYED_AI_ENABLED = 'true';
 // Daily cost watch pages (backend: hub backend /api/me/cost-watch). WATCH_ENABLED / NEXT_PUBLIC_WATCH_ENABLED win.
 const DEPLOYED_WATCH_ENABLED = 'true';
@@ -51,6 +51,10 @@ const DEPLOYED_BUDGET_RATES_ENABLED = 'true';
 const DEPLOYED_BUDGET_RATE_MGMT_ENABLED = 'true';
 // Packing material budget rate (PkgScenSet / PkgItemSet / PkgOvrSet / PkgActionSet, assumed contract, not yet checked against the live $metadata): on for deployed builds; the screen shows SAP's own message until the sets are published. PKG_BUDGET_ENABLED / NEXT_PUBLIC_PKG_BUDGET_ENABLED win.
 const DEPLOYED_PKG_BUDGET_ENABLED = 'true';
+// Costing dashboard (DashMisSet, MIS: COGM budget vs actual by brand): on for deployed builds; the screen shows SAP's own message until the set is published. DASH_ENABLED / NEXT_PUBLIC_DASH_ENABLED win.
+const DEPLOYED_DASH_ENABLED = 'true';
+// Variance check (PoVarSet: ZMM_PCOST order summary + ZMM_COST component breakup, Admin only): on for deployed builds; the screen shows SAP's own message until the set is published. POVAR_ENABLED / NEXT_PUBLIC_POVAR_ENABLED win.
+const DEPLOYED_POVAR_ENABLED = 'true';
 const pick = (k, d = '') => process.env[`NEXT_PUBLIC_${k}`] ?? process.env[k] ?? d;
 const sapEnv = isBuild
   ? {
@@ -62,6 +66,8 @@ const sapEnv = isBuild
 const nextConfig = {
   // The built-in mock SAP only exists in local mock builds (npm run dev:mock / tests).
   webpack(config, { webpack }) {
+    // unzipper >= 0.12 can read from S3 through an optional @aws-sdk/client-s3; exceljs here only writes workbooks, so that source is never used
+    config.resolve.alias = { ...(config.resolve.alias || {}), '@aws-sdk/client-s3': false };
     if (process.env.NEXT_PUBLIC_MOCK_SAP !== 'true') {
       config.plugins.push(new webpack.NormalModuleReplacementPlugin(/[\\/]mock[\\/]sap$/, (r) => { r.request = r.request.replace(/sap$/, 'stub'); }));
     }
@@ -88,6 +94,8 @@ const nextConfig = {
     NEXT_PUBLIC_BUDGET_RATES_ENABLED: pick('BUDGET_RATES_ENABLED') || (isBuild ? DEPLOYED_BUDGET_RATES_ENABLED : 'false'),
     NEXT_PUBLIC_BUDGET_RATE_MGMT_ENABLED: pick('BUDGET_RATE_MGMT_ENABLED') || (isBuild ? DEPLOYED_BUDGET_RATE_MGMT_ENABLED : 'false'),
     NEXT_PUBLIC_PKG_BUDGET_ENABLED: pick('PKG_BUDGET_ENABLED') || (isBuild ? DEPLOYED_PKG_BUDGET_ENABLED : 'false'),
+    NEXT_PUBLIC_DASH_ENABLED: pick('DASH_ENABLED') || (isBuild ? DEPLOYED_DASH_ENABLED : 'false'),
+    NEXT_PUBLIC_POVAR_ENABLED: pick('POVAR_ENABLED') || (isBuild ? DEPLOYED_POVAR_ENABLED : 'false'),
     NEXT_PUBLIC_BUDGET_ENABLED: pick('BUDGET_ENABLED') || (isBuild ? DEPLOYED_BUDGET_ENABLED : 'false'),
     NEXT_PUBLIC_PSUM_ENABLED: pick('PSUM_ENABLED') || (isBuild ? DEPLOYED_PSUM_ENABLED : 'false'),
     NEXT_PUBLIC_PLANT_WIDE_ENABLED: pick('PLANT_WIDE_ENABLED') || (isBuild ? DEPLOYED_PLANT_WIDE_ENABLED : 'false'),

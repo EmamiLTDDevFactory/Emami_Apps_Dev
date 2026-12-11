@@ -17,9 +17,10 @@ import { fetchWac } from '@/lib/wac/service';
 import type { XCol } from '@/lib/client/export';
 import type { BudgetSummaryRow } from '@/lib/budget/types';
 import { type Decimal } from '@/lib/cost/decimal';
+import { useMgmt } from '@/lib/client/useHierNames';
 
 const safe = <T,>(f: () => T): T | null => { try { return f(); } catch { return null; } };
-const th = 'sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2 text-right text-2xs font-extrabold uppercase text-muted';
+const th = 'sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2 text-right text-2xs font-semibold text-muted';
 const td = 'num border-b border-line/60 px-2.5 py-1.5 text-right';
 const v = (d: Decimal | null, dp = 4) => (d ? fmtNum(d, dp, 'X') : <span className="text-faint">—</span>);
 const num = (d: Decimal | null, dp = 4) => (d ? Number(d.toFixed(dp)) : null);
@@ -58,7 +59,8 @@ export default function BudgetHierarchy({ runQ, email }: { runQ: BudgetQuery | n
     } catch (e) { setLy({ status: 'error', error: e instanceof Error ? e.message : 'Could not read last year from SAP.' }); }
   };
 
-  const groups = useMemo(() => (names && links ? rollup(rows, links, names, level, ly.data) : []), [rows, names, links, level, ly.data]);
+  const mgmt = useMgmt();
+  const groups = useMemo(() => (names && links ? rollup(rows, links, names, level, ly.data, mgmt) : []), [rows, names, links, level, ly.data, mgmt]);
   const shown = useMemo(() => { const t = q.trim().toLowerCase(); return t ? groups.filter((g) => `${g.name} ${g.code} ${g.brand} ${g.product}`.toLowerCase().includes(t)) : groups; }, [groups, q]);
   const withLy = ly.status === 'ready';
 
@@ -87,8 +89,8 @@ export default function BudgetHierarchy({ runQ, email }: { runQ: BudgetQuery | n
         <Segmented<HierLevelKey> size="sm" label="Level" value={level} onChange={setLevel} options={(Object.keys(LEVEL_LABEL) as HierLevelKey[]).map((k) => ({ value: k, label: LEVEL_LABEL[k] }))} />
         <input className={cx(inputCls, 'w-56')} placeholder="Search name or code" aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="flex-1" />
-        <label className="text-2xs font-bold text-muted">Last year from <input type="date" className={cx(inputCls, 'ml-1 w-36')} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-2xs font-bold text-muted">to <input type="date" className={cx(inputCls, 'ml-1 w-36')} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="text-2xs font-semibold text-muted">Last year from <input type="date" className={cx(inputCls, 'ml-1 w-36')} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="text-2xs font-semibold text-muted">to <input type="date" className={cx(inputCls, 'ml-1 w-36')} value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <Button size="sm" variant="primary" disabled={ly.status === 'loading' || !from || !to} onClick={() => void loadLy()}><History size={13} /> {withLy ? 'Reload' : 'Compare with'} last year</Button>
       </div>
       <p className="mb-2 text-2xs text-muted">Averages are simple averages of the latest FG of each CRS SKU, plant, material type, scheme and year (in INR per pc); plan qty and plan cost are totals. Last year = produced-quantity weighted actual average per CRS SKU, plant and material type (the scheme is not in that data); the variance compares budget with last year on the FGs that were produced last year.</p>
@@ -99,8 +101,8 @@ export default function BudgetHierarchy({ runQ, email }: { runQ: BudgetQuery | n
         <div className="scroll-thin max-h-[62vh] overflow-auto rounded-2xl border border-line">
           <table className="w-full border-separate border-spacing-0 text-[13px]">
             <thead><tr>
-              <th className={cx(th, 'text-left')}>{LEVEL_LABEL[level]}</th>
-              {level !== 'brand' && <th className={cx(th, 'text-left')}>Brand</th>}{level === 'sku' && <th className={cx(th, 'text-left')}>Product</th>}
+              <th className={cx(th, '!text-left')}>{LEVEL_LABEL[level]}</th>
+              {level !== 'brand' && <th className={cx(th, '!text-left')}>Brand</th>}{level === 'sku' && <th className={cx(th, '!text-left')}>Product</th>}
               {['FGs', 'Plan qty', 'Plan cost', 'Budget / pc', 'B-RM', 'B-PM', 'B-Perfume', 'Projected', 'Actual', ...(withLy ? ['LY RM', 'LY PM', 'LY perfume', 'LY material', 'Variance', 'Var %'] : [])].map((h) => <th key={h} className={th}>{h}</th>)}
             </tr></thead>
             <tbody>{shown.map((g: HierGroup) => (

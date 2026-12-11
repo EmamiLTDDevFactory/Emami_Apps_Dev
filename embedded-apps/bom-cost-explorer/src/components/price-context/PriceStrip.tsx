@@ -29,7 +29,7 @@ export function StdCostCell({ matnr, plant, known, costCurr }: { matnr: string; 
   const { header, loading, error } = useStdCost(matnr, plant, want && !known);
   const v = known ?? (header ? { value: header.TotalUnit, curr: header.Curr } : null);
   if (v && hasPrice(v.value)) {
-    return <span className="inline-flex items-center gap-1">{amount(v.value, v.curr)}{currencyDiffers(v.curr, costCurr) && <span className="rounded bg-warn/15 px-1 text-2xs font-bold text-warn">currency differs</span>}</span>;
+    return <span className="inline-flex items-center gap-1">{amount(v.value, v.curr)}{currencyDiffers(v.curr, costCurr) && <span className="rounded bg-warn/15 px-1 text-2xs font-semibold text-warn">currency differs</span>}</span>;
   }
   if (!plant) return <Na why="Standard cost needs a plant" />;
   if (loading) return <span className="text-xs text-muted">loading…</span>;
@@ -42,9 +42,9 @@ function Chips({ r, costCurr }: { r: SoPriceRow; costCurr?: string }) {
   const stale = isStale(r);
   return (
     <span className="inline-flex flex-wrap items-center gap-1" title={stripTitle(r)}>
-      <span className="rounded-full bg-accent/10 px-1.5 py-px text-2xs font-bold text-accent">{segmentChip(r) || 'order'}</span>
-      {r.Audat && <span className={cx('rounded-full px-1.5 py-px text-2xs font-bold', stale ? 'bg-warn/15 text-warn' : 'bg-good/10 text-good')}>{fmtDate(r.Audat)} · {r.DaysOld} d{stale && <span className="sr-only"> (stale)</span>}</span>}
-      {currencyDiffers(r.Curr, costCurr) && <span className="rounded bg-warn/15 px-1 text-2xs font-bold text-warn">currency differs</span>}
+      <span className="rounded-full bg-accent/10 px-1.5 py-px text-2xs font-semibold text-accent">{segmentChip(r) || 'order'}</span>
+      {r.Audat && <span className={cx('rounded-full px-1.5 py-px text-2xs font-semibold', stale ? 'bg-warn/15 text-warn' : 'bg-good/10 text-good')}>{fmtDate(r.Audat)} · {r.DaysOld} d{stale && <span className="sr-only"> (stale)</span>}</span>}
+      {currencyDiffers(r.Curr, costCurr) && <span className="rounded bg-warn/15 px-1 text-2xs font-semibold text-warn">currency differs</span>}
       {r.NSkip > 0 && <span className="text-2xs text-warn" title={`${r.NSkip} order(s) skipped`}>skip {r.NSkip}</span>}
     </span>
   );
@@ -62,23 +62,23 @@ export default function PriceStrip({ matnr, plant, costCurr, std, compact }: { m
   const shown = open || compact === false ? rows : rows.slice(0, 2);
   return (
     <div className="flex flex-wrap items-start gap-x-4 gap-y-1 rounded-lg border border-line bg-sunken/50 px-2.5 py-1.5 text-xs" aria-label={`Price context of ${matnr}`}>
-      <span className="flex items-center gap-1.5"><b className="text-2xs uppercase tracking-wide text-muted">Standard</b><StdCostCell matnr={matnr} plant={p} known={std} costCurr={costCurr} /></span>
+      <span className="flex items-center gap-1.5"><b className="text-2xs tracking-wide text-muted">Standard</b><StdCostCell matnr={matnr} plant={p} known={std} costCurr={costCurr} /></span>
       {st === 'loading' && <span className="text-muted">loading prices…</span>}
       {st === 'error' && <span className="inline-flex items-center gap-1 text-bad"><AlertTriangle size={12} aria-hidden /> {pc.error}</span>}
       {st === 'none' && <span className="text-faint">No MRP / selling price: no sales order found for this context</span>}
       {shown.map((r, i) => (
         <span key={`${r.Vkorg}|${r.Vtweg}|${r.Auart}|${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-          <span className="flex items-center gap-1"><b className="text-2xs uppercase tracking-wide text-muted">MRP</b>{isUsable(r) ? amount(r.Mrp, r.Curr, r.Uom) : <Na why={r.Msg || 'No usable order'} />}</span>
-          <span className="flex items-center gap-1"><b className="text-2xs uppercase tracking-wide text-muted">Selling price</b>{isUsable(r) ? amount(r.Sp, r.Curr, r.Uom) : <Na why={r.Msg || 'No usable order'} />}</span>
+          <span className="flex items-center gap-1"><b className="text-2xs tracking-wide text-muted">MRP</b>{isUsable(r) ? amount(r.Mrp, r.Curr, r.Uom) : <Na why={r.Msg || 'No usable order'} />}</span>
+          <span className="flex items-center gap-1"><b className="text-2xs tracking-wide text-muted">Selling price</b>{isUsable(r) ? amount(r.Sp, r.Curr, r.Uom) : <Na why={r.Msg || 'No usable order'} />}</span>
           <Chips r={r} costCurr={costCurr} />
         </span>
       ))}
       {cmp && COGM_SO_ENABLED && (
         <div className="basis-full"><CompareWithCost materials={[matnr]} plants={p ? [p] : undefined} selection={{ vkorg: state.vkorg, vtweg: state.vtweg, segment: state.segment, daysBack: state.days, auart: state.auart, pstyv: state.pstyv, kdgrp: state.kdgrp, kunnr: state.kunnr }} /></div>
       )}
-      {COGM_SO_ENABLED && rows.length > 0 && <button type="button" aria-expanded={cmp} onClick={() => setCmp(!cmp)} className="text-2xs font-bold text-accent underline">{cmp ? 'Hide cost comparison' : 'Compare with cost (SAP)'}</button>}
+      {COGM_SO_ENABLED && rows.length > 0 && <button type="button" aria-expanded={cmp} onClick={() => setCmp(!cmp)} className="text-2xs font-semibold text-accent underline">{cmp ? 'Hide cost comparison' : 'Compare with cost (SAP)'}</button>}
       {rows.length > 2 && compact !== false && (
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex items-center gap-0.5 text-2xs font-bold text-accent"><ChevronDown size={11} className={cx(open && 'rotate-180')} aria-hidden />{open ? 'fewer' : `+${rows.length - 2} more`}</button>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex items-center gap-0.5 text-2xs font-semibold text-accent"><ChevronDown size={11} className={cx(open && 'rotate-180')} aria-hidden />{open ? 'fewer' : `+${rows.length - 2} more`}</button>
       )}
     </div>
   );

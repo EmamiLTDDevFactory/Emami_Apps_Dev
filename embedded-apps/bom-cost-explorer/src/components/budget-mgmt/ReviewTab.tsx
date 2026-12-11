@@ -117,13 +117,13 @@ export default function ReviewTab({ segment, setSegment, gjahr, email }: { segme
               {loading ? <SkeletonRows cols={14} /> : (
                 <tbody>{shown.map((r, i) => { const bu = rateBreakup(r, prio); return (
                   <Fragment key={`${r.Matnr}|${r.Werks}|${r.ValidFrom}`}>
-                  {(i === 0 || shown[i - 1].Matcat !== r.Matcat) && <tr className={bandClass(r.Matcat)}><td colSpan={14} className="px-3 py-1.5 text-xs font-extrabold">Category {r.Matcat || '—'} <span className="ml-1 font-semibold opacity-80">· {shown.filter((x) => x.Matcat === r.Matcat).length} rows</span></td></tr>}
+                  {(i === 0 || shown[i - 1].Matcat !== r.Matcat) && <tr className={bandClass(r.Matcat)}><td colSpan={14} className="px-3 py-1.5 text-xs font-semibold">Category {r.Matcat || '—'} <span className="ml-1 font-semibold opacity-80">· {shown.filter((x) => x.Matcat === r.Matcat).length} rows</span></td></tr>}
                   <tr className="bm-row border-b border-line/60">
                     <td className={cx(td, 'num')}>{stripZeros(r.Matnr)}</td><td className={td}>{r.Werks}</td><td className={td}><CatBadge cat={r.Matcat} /></td><td className={td}><SegmentBadge segment={perfume.segmentOf(r.Matnr)} /></td><td className={td}><SourceChip src={r.RateSrc} /></td>
                     <td className={cx(td, 'num text-right')}>{fmtNum(r.DerivedRate, 4)}</td>
-                    <td className="min-w-64 px-2 py-1.5 text-2xs"><div className="font-bold">{bu.rule}</div><div className="num text-muted">{bu.steps.map((x) => `${x.k} ${fmtNum(x.v, 3)}`).join(' → ')}</div></td>
+                    <td className="min-w-64 px-2 py-1.5 text-2xs"><div className="font-semibold">{bu.rule}</div><div className="num text-muted">{bu.steps.map((x) => `${x.k} ${fmtNum(x.v, 3)}`).join(' → ')}</div></td>
                     <td className={cx(td, 'num text-right')}>{r.OverrideRate ? fmtNum(r.OverrideRate, 4) : '—'}</td>
-                    <td className={cx(td, 'num text-right')} title={r.FrtLines.length ? `Freight line items: ${freightText(r.FrtLines)}` : undefined}>{fmtNum(r.FrtTotal, 4)}</td><td className={cx(td, 'num text-right font-extrabold')}>{fmtNum(r.LandedRate, 4)} {r.LandedCurr}</td><td className={td}><StatusBadge status={r.ApprStatus} /></td>
+                    <td className={cx(td, 'num text-right')} title={r.FrtLines.length ? `Freight line items: ${freightText(r.FrtLines)}` : undefined}>{fmtNum(r.FrtTotal, 4)}</td><td className={cx(td, 'num text-right font-semibold')}>{fmtNum(r.LandedRate, 4)} {r.LandedCurr}</td><td className={td}><StatusBadge status={r.ApprStatus} /></td>
                     <td className={td}>{r.SubmittedBy ? `${r.SubmittedBy} ${showDate(r.SubmittedOn)}` : '—'}</td><td className={td}>{r.ApprovedBy ? `${r.ApprovedBy} ${showDate(r.ApprovedOn)}` : '—'}</td>
                     <td className={td}>{r.RejectedBy ? `${r.RejectedBy}${r.RejectionRsn ? ` — ${r.RejectionRsn}` : ''}` : '—'}</td>
                   </tr></Fragment>); })}</tbody>

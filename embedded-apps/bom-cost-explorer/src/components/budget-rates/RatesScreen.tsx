@@ -64,8 +64,8 @@ export default function RatesScreen() {
   const tile = (t: Tab, icon: React.ReactNode, title: string, hint: string) => (
     <button type="button" onClick={() => setTab(t)} aria-pressed={tab === t}
       className={cx('flex items-center gap-3 rounded-2xl border px-4 py-3 text-left shadow-card transition', tab === t ? 'border-accent bg-accent/10' : 'border-line bg-panel hover:bg-sunken')}>
-      <span className="grid h-9 w-9 place-items-center rounded-lg bg-gradient-to-br from-accent to-accent-deep text-white">{icon}</span>
-      <span><span className="block text-sm font-bold">{title}</span><span className="block text-2xs text-muted">{hint}</span></span>
+      <span className="grid h-9 w-9 place-items-center rounded-lg bg-accent text-white">{icon}</span>
+      <span><span className="block text-sm font-semibold">{title}</span><span className="block text-2xs text-muted">{hint}</span></span>
     </button>
   );
 
@@ -74,8 +74,8 @@ export default function RatesScreen() {
       <div className={cx('grid gap-3', showCosting ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
         {showCosting && (
           <a href={`${BASE_PATH}/budget-cost/`} className="flex items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-left shadow-card transition hover:bg-sunken">
-            <span className="grid h-9 w-9 place-items-center rounded-lg bg-gradient-to-br from-accent to-accent-deep text-white"><Calculator size={18} /></span>
-            <span><span className="block text-sm font-bold">Budget costing</span><span className="block text-2xs text-muted">Run, hierarchy, checklist, approvals</span></span>
+            <span className="grid h-9 w-9 place-items-center rounded-lg bg-accent text-white"><Calculator size={18} /></span>
+            <span><span className="block text-sm font-semibold">Budget costing</span><span className="block text-2xs text-muted">Run, hierarchy, checklist, approvals</span></span>
           </a>
         )}
         {tile('analysis', <BarChart3 size={18} />, 'Analysis', 'Read component rates from SAP')}

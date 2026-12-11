@@ -28,7 +28,8 @@ export default function NewScenarioDrawer({ open, busy, error, onClose, onCreate
   return (
     <Drawer open={open} onClose={onClose} title="New scenario" width={520} trapFocus>
       <form className="flex flex-col gap-3" onSubmit={submit} noValidate>
-        <p className="rounded-xl bg-sunken px-3 py-2 text-xs text-muted">Plant <b>HO00</b> / Purchasing org <b>CPD</b></p>
+        <p className="rounded-xl bg-sunken px-3 py-2 text-xs text-muted">Purchasing org <b>CPD</b>. ZBUD materials and BOMs are read in plant <b>HO00</b>.</p>
+        <Field label="Plant" hint="Leave blank for all plants. The material list comes from the last 12 months of purchase history (as in Raw Material)" error={errs.werks}>{(id) => <input id={id} maxLength={4} className={cx(inputCls, 'uppercase', errs.werks && 'border-bad')} value={f.werks} onChange={(e) => set('werks', e.target.value)} />}</Field>
         <Field label="Description *" error={errs.descr}>{(id) => <input id={id} className={cx(inputCls, errs.descr && 'border-bad')} value={f.descr} onChange={(e) => set('descr', e.target.value)} />}</Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Validity from *" error={errs.validFrom}>{(id) => <input id={id} type="date" className={cx(inputCls, errs.validFrom && 'border-bad')} value={f.validFrom} onChange={(e) => set('validFrom', e.target.value)} />}</Field>
@@ -52,7 +53,7 @@ export default function NewScenarioDrawer({ open, busy, error, onClose, onCreate
           <ol className="flex flex-wrap items-center gap-1.5" aria-label="Rate source priority">
             {f.prio.map((p, i) => (
               <li key={p} draggable onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag !== null) move(drag, i); setDrag(null); }}
-                className={cx('flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-2xs font-bold ring-1 ring-line', SRC_META[p] ?? 'bg-sunken')}>
+                className={cx('flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-2xs font-semibold ring-1 ring-line', SRC_META[p] ?? 'bg-sunken')}>
                 <GripVertical size={12} className="cursor-grab opacity-60" aria-hidden />
                 <span>{i + 1}. {p}</span>
                 <button type="button" aria-label={`Move ${p} earlier`} disabled={i === 0} className="rounded p-0.5 disabled:opacity-30" onClick={() => move(i, i - 1)}><ArrowLeft size={11} /></button>

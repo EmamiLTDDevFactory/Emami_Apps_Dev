@@ -428,4 +428,4 @@ async function dashboardInsights({ refresh = false } = {}) {
     });
 }
 
-module.exports = { dashboardInsights, ruleCategory, ticketInsights };
+module.exports = { categoryTree, dashboardInsights, ruleCategory, ticketInsights };

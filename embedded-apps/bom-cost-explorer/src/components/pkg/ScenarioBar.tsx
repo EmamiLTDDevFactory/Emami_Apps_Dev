@@ -37,13 +37,13 @@ export default function ScenarioBar({ scens, scen, pending, onSelect, onNew, onA
           <StatusChip status={scen.Status} />
           <Pill tone="accent">v{scen.BudgetVersion}</Pill>
           <span className="font-semibold text-ink">{scen.Descr}</span>
-          <span>Plant {scen.Werks}</span>
+          <span>Plant {scen.Werks || 'All'}</span>
           <span>{showDate(scen.ValidFrom)} to {showDate(scen.ValidTo)}</span>
           <span>FY {scen.BudgetYear}</span>
           <span>Key date {showDate(scen.KeyDate)}</span>
           <span className="inline-flex items-center gap-1" title="Rate source priority">
             {scen.Prio.split(/[\s,>]+/).filter(Boolean).map((p, i, a) => (
-              <span key={p} className="inline-flex items-center gap-1"><span className={`rounded px-1 py-0.5 text-2xs font-bold ${SRC_META[p] ?? 'bg-sunken'}`}>{p}</span>{i < a.length - 1 && '›'}</span>
+              <span key={p} className="inline-flex items-center gap-1"><span className={`rounded px-1 py-0.5 text-2xs font-semibold ${SRC_META[p] ?? 'bg-sunken'}`}>{p}</span>{i < a.length - 1 && '›'}</span>
             ))}
           </span>
           {scen.Norm === 'X' && <Pill tone="neutral">Normalise % ON</Pill>}

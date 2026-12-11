@@ -10,7 +10,7 @@ import { Button, cx, inputBase } from '../ui';
 import type { CostQuery } from '@/lib/query/schema';
 import type { CostResult } from '@/lib/client/api';
 import { ask, newConversation, type AskResult } from '@/lib/ai/assistant';
-import { getApiKey, getModels } from '@/lib/ai/config';
+import { getApiKey, getModels, hasAiAccess } from '@/lib/ai/config';
 import { makeClient } from '@/lib/ai/gateway';
 import { audit } from '@/lib/ai/guard';
 import type { ToolContext } from '@/lib/ai/tools/registry';
@@ -40,7 +40,7 @@ export default function AssistantPanel({ open, onClose, onSettings, current, sys
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [msgs, progress, confirm]);
   useEffect(() => { if (!busy) return; const t = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(t); }, [busy]);
   useEffect(() => () => abort.current?.abort(), []);
-  const hasKey = !!getApiKey();
+  const hasKey = hasAiAccess();
   const known = new Set(current?.result.rows.flatMap((r) => [r.Idnrk, r.Headmat]) ?? []);
 
   async function send() {
@@ -70,7 +70,7 @@ export default function AssistantPanel({ open, onClose, onSettings, current, sys
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
         <Bot size={18} className="text-accent" />
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-bold">Costing assistant</div>
+          <div className="text-sm font-semibold">Costing assistant</div>
           <div className="truncate text-2xs text-muted">{current ? `On screen: ${current.query.materials.slice(0, 3).join(', ') || 'all FGs'} · plant ${current.query.plants.join(', ')} · qty ${current.query.explQty} · ${current.query.prio.join('>')} · SAP ${system}` : `No costing on screen · SAP ${system}`}</div>
         </div>
         <button type="button" aria-label="AI settings" onClick={onSettings} className="rounded p-1.5 text-muted hover:bg-sunken"><Settings size={15} /></button>
@@ -86,7 +86,7 @@ export default function AssistantPanel({ open, onClose, onSettings, current, sys
                 <li key={x}><button type="button" className="text-left text-accent hover:underline" onClick={() => setQ(x)}>{x}</button></li>
               ))}
             </ul>
-            {!hasKey && <p className="mt-3 rounded-lg border border-warn/40 bg-warn/[0.07] px-3 py-2 text-ink">Add your Claude API key in <button type="button" className="font-semibold text-accent underline" onClick={onSettings}>AI settings</button> to start.</p>}
+            {!hasKey && <p className="mt-3 rounded-lg border border-warn/40 bg-warn/[0.07] px-3 py-2 text-ink">Add your Groq API key in <button type="button" className="font-semibold text-accent underline" onClick={onSettings}>AI settings</button> to start.</p>}
           </div>
         )}
         {msgs.map((m, i) => m.role === 'user' ? (
@@ -104,7 +104,7 @@ export default function AssistantPanel({ open, onClose, onSettings, current, sys
         )}
         {confirm && (
           <div className="mb-3 rounded-xl border border-accent/40 bg-accent/[0.05] p-3 text-xs">
-            <div className="mb-1 font-bold text-ink">Run SAP {confirm.tool === 'compare_plants' ? 'plant comparison' : 'costing'}?</div>
+            <div className="mb-1 font-semibold text-ink">Run SAP {confirm.tool === 'compare_plants' ? 'plant comparison' : 'costing'}?</div>
             <div>Materials {confirm.materials.join(', ')} · plant {confirm.plant} · qty {confirm.qty}</div>
             <div className="text-muted">Priority {confirm.prio} · donor {confirm.donor} · look-back {confirm.lookback} days · SAP {system}</div>
             <div className="mt-2 flex gap-2"><Button size="sm" variant="primary" onClick={() => answerConfirm(true)}>Run</Button><Button size="sm" onClick={() => answerConfirm(false)}>Cancel</Button></div>
@@ -115,7 +115,7 @@ export default function AssistantPanel({ open, onClose, onSettings, current, sys
 
       <div className="border-t border-line p-3">
         <div className="flex gap-2">
-          <textarea aria-label="Ask a question" rows={2} className={cx(inputBase, 'min-h-[44px] flex-1 resize-none py-2 text-sm')} placeholder={hasKey ? 'Ask about this costing…' : 'Add a Claude API key in AI settings first'} value={q}
+          <textarea aria-label="Ask a question" rows={2} className={cx(inputBase, 'min-h-[44px] flex-1 resize-none py-2 text-sm')} placeholder={hasKey ? 'Ask about this costing…' : 'Add a Groq API key in AI settings first'} value={q}
             onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} disabled={busy} />
           <Button variant="primary" aria-label="Send" disabled={busy || !q.trim()} onClick={() => void send()}><Send size={15} /></Button>
         </div>
