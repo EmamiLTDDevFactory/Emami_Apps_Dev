@@ -269,24 +269,24 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
 
       {timesheet && (
         <>
-          {actionable && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber/40 bg-amberBg px-4 py-3">
-              <p className="text-sm text-ink">
-                You can correct <span className="font-semibold">Clock In</span>, <span className="font-semibold">Clock Out</span>, <span className="font-semibold">Task</span> and{' '}
-                <span className="font-semibold">Task Description</span> before approving. Hours update automatically.
-                {changedCount > 0 && (
-                  <span className="ml-1 font-semibold text-amber">
-                    {changedCount} change{changedCount === 1 ? '' : 's'} - not saved yet.
-                  </span>
-                )}
-              </p>
-              <button type="button" onClick={saveTimes} disabled={changedCount === 0 || savingTimes} className="btn-primary disabled:cursor-not-allowed disabled:bg-none disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none">
-                {savingTimes ? 'Saving…' : 'Save changes'}
-              </button>
-            </div>
-          )}
-
           <TimesheetGrid
+            headerTop={
+              actionable ? (
+                <div className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 ${changedCount > 0 ? 'bg-amberBg' : 'bg-appBg'}`}>
+                  <p className="text-sm text-ink">
+                    Edit times, tasks or descriptions before approving.
+                    {changedCount > 0 && (
+                      <span className="ml-1 font-semibold text-amber">
+                        {changedCount} change{changedCount === 1 ? '' : 's'} not saved yet.
+                      </span>
+                    )}
+                  </p>
+                  <button type="button" onClick={saveTimes} disabled={changedCount === 0 || savingTimes} className="btn-primary px-3 py-1.5 disabled:cursor-not-allowed disabled:bg-none disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none">
+                    {savingTimes ? 'Saving…' : 'Save changes'}
+                  </button>
+                </div>
+              ) : undefined
+            }
             userId={userId}
             tasks={tasks}
             monthStartDate={month}
