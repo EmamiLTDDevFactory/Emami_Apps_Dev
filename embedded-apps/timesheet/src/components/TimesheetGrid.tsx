@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LogIn, LogOut, MapPin, X, Check, Plus } from 'lucide-react';
 import {
   formatDayNum,
@@ -261,6 +261,8 @@ interface TimesheetGridProps {
   tasksEditable?: boolean;
   workingDayOverrides?: Set<string>;
   onEntriesChange?: (entries: AnyRecord[], totals: AnyRecord) => void;
+  // Manager review: content for the top strip of the summary card (hint text + Save changes).
+  headerTop?: ReactNode;
   // Manager review: how many past days are still blank / under 8h (updates as days are regularised).
   onFlaggedChange?: (flagged: { blank: number; short: number }) => void;
   // Fired right after the manager regularises days, so the page can save them in the same step.
@@ -270,7 +272,7 @@ interface TimesheetGridProps {
 }
 
 const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }, TimesheetGridProps>(function TimesheetGrid(
-  { userId, tasks, monthStartDate, initialEntries, readOnly, timesEditable, tasksEditable, workingDayOverrides, onEntriesChange, onFlaggedChange, onRegularised, onAutosave, autosaveDelay = 700 },
+  { userId, tasks, monthStartDate, initialEntries, readOnly, timesEditable, tasksEditable, workingDayOverrides, onEntriesChange, headerTop, onFlaggedChange, onRegularised, onAutosave, autosaveDelay = 700 },
   ref
 ) {
   const days = useMemo(() => monthDays(monthStartDate).map((d) => toISODate(d)), [monthStartDate]);
@@ -758,22 +760,25 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
       )}
 
       {timesEditable && (
-        <div className="mb-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-semibold text-ink">Month summary</span>
-            <span className="text-red">Missing {countKind(wasFlags, 'blank')}</span>
-            <span className="text-amber">Short {countKind(wasFlags, 'short')}</span>
-            <span className="text-inkSoft">Shortfall {fmtHours(shortfallOf(wasFlags))}</span>
+        <div className="mb-3 overflow-hidden rounded-xl border border-border bg-white shadow-card">
+          {headerTop}
+          <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 first:border-t-0">
+            {[
+              { label: 'Missing', value: String(countKind(wasFlags, 'blank')), hot: countKind(wasFlags, 'blank') > 0, cls: 'border-red/30 bg-redBg text-red' },
+              { label: 'Short', value: String(countKind(wasFlags, 'short')), hot: countKind(wasFlags, 'short') > 0, cls: 'border-amber/30 bg-amberBg text-amber' },
+              { label: 'Shortfall', value: fmtHours(shortfallOf(wasFlags)), hot: false, cls: '' },
+            ].map((t) => (
+              <div key={t.label} className={`min-w-[88px] rounded-lg border px-3 py-1.5 text-center ${t.hot ? t.cls : 'border-border bg-appBg text-inkSoft'}`}>
+                <div className="text-lg font-bold leading-tight">{t.value}</div>
+                <div className="text-[11px] font-medium uppercase tracking-wide">{t.label}</div>
+              </div>
+            ))}
+            <div className="text-xs text-inkSoft">
+              After regularising: <span className="font-semibold text-ink">{nowBlank}</span> missing, <span className="font-semibold text-ink">{nowShort}</span> short
+              {wasFlags.length > 0 && nowFlags.length === 0 && <span className="ml-1 font-medium text-green">- all fixed</span>}
+            </div>
           </div>
-          <div className="mt-0.5 text-xs text-inkSoft">
-            After regularising: {nowBlank} missing, {nowShort} short
-            {wasFlags.length > 0 && nowFlags.length === 0 && <span className="ml-1 font-medium text-green">- all fixed</span>}
-          </div>
-        </div>
-      )}
-
-      {timesEditable && (
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-appBg/60 px-4 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-3 text-inkSoft">
             <span className="font-medium text-ink">Show only:</span>
             <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterBlank ? 'border-red bg-redBg text-red' : 'border-border bg-white text-inkSoft'}`}>
@@ -800,6 +805,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           >
             Regularise ({pickedDates.length}) · {STANDARD_IN}-{STANDARD_OUT}
           </button>
+          </div>
         </div>
       )}
       {confirmRegularise && (
