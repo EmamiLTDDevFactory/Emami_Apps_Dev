@@ -280,7 +280,7 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
                   </span>
                 )}
               </p>
-              <button type="button" onClick={saveTimes} disabled={changedCount === 0 || savingTimes} className="btn-ghost disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" onClick={saveTimes} disabled={changedCount === 0 || savingTimes} className="btn-primary disabled:cursor-not-allowed disabled:bg-none disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none">
                 {savingTimes ? 'Saving…' : 'Save changes'}
               </button>
             </div>
