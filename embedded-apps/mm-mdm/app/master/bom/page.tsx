@@ -9,7 +9,7 @@ export default function Page() {
   return (
     <div className="bom-landing">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="bom-watermark" src={`${BASE}/emami-logo.jpg`} alt="" aria-hidden draggable={false} />
+      <img className="bom-watermark" src={`${BASE}/emami-new-logo.avif`} alt="" aria-hidden draggable={false} />
       <h1 className="bom-landing-title">BOM - Initial</h1>
       <div className="bom-tiles">
         {BOM_TABS.map((t, i) => {
