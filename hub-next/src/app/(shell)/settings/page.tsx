@@ -24,7 +24,6 @@ import {
   AdminStyles, AppIcon, EmptyState, Skeleton, Spinner, StatusDot,
   cardStyle, chipStyle, inputStyle, inputWrapStyle, labelStyle, sectionSubStyle, sectionTitleStyle, secondaryBtnStyle, timeAgo,
 } from '../../../components/admin/adminShared';
-import { openUrl } from '../../../lib/openUrl';
 
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const PHOTO_SIZE = 512;
@@ -153,7 +152,7 @@ export default function ProfilePage() {
   const openApp = (app: AppItem) => {
     if (!roleByApp.has(app.id)) return;
     if (userEmail) logEvent(userEmail, 'APP_OPEN', app.id);
-    if (app.url) openUrl(app.url);
+    if (app.url) window.location.assign(app.url);
     else router.push(`/apps/${app.id}`);
   };
 

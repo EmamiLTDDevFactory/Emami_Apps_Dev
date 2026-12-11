@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck } from 'lucide-react';
 import { colors, fonts, fontWeights, radii, shadows } from '../theme/tokens';
 import { fetchNotifications, markNotificationsRead, type HubNotification } from '../lib/notificationsApi';
-import { openUrl } from '../lib/openUrl';
 
 const KIND_COLOR: Record<string, string> = { good: colors.green, bad: '#C2362B', action: colors.uat, info: colors.rust };
 const POLL_MS = 60_000;
@@ -54,7 +53,7 @@ export default function NotificationBell() {
       setItems((list) => list.map((x) => (x.id === n.id ? { ...x, readAt: new Date().toISOString() } : x)));
       setUnread((u) => Math.max(0, u - 1));
     }
-    if (n.link) openUrl(n.link);
+    if (n.link) window.location.href = n.link;
   };
 
   const markAll = () => {

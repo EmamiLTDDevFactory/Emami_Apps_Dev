@@ -20,7 +20,6 @@ import StageBadge from '../../components/StageBadge';
 import { useAppStages } from '../../context/AppStagesContext';
 import { useSearch } from '../../context/SearchContext';
 import { openCommandPalette } from '../../components/CommandPalette';
-import { openUrl } from '../../lib/openUrl';
 
 /** A Home card (category or Recently Used), styled after the reference Emami Apps home screen:
  * white card, pale accent-tinted icon chip, bold name, one-line description, and a lock (no
@@ -148,7 +147,7 @@ export default function HomePage() {
     if (userEmail) logEvent(userEmail, 'APP_OPEN', app.id);
     if (app.url) {
       // Same tab: browser Back returns to the hub.
-      openUrl(app.url);
+      window.location.assign(app.url);
       return;
     }
     router.push(`/apps/${app.id}`);

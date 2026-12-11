@@ -142,15 +142,6 @@
       'transition:opacity .15s,width .15s,top .2s;text-decoration:none;';
     a.addEventListener('mouseenter', function () { a.style.opacity = '1'; a.style.width = (HOME_W + 6) + 'px'; });
     a.addEventListener('mouseleave', function () { a.style.opacity = '0.8'; a.style.width = HOME_W + 'px'; });
-    // Retry a stalled trip home, like pressing Enter in the address bar (see hub-next/src/lib/openUrl.ts).
-    a.addEventListener('click', function (e) {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      var go = function () { window.location.assign('/'); };
-      go();
-      var timers = [window.setTimeout(go, 5000), window.setTimeout(go, 12000)];
-      window.addEventListener('pagehide', function () { timers.forEach(window.clearTimeout); }, { once: true });
-    });
     document.body.appendChild(a);
     homeBtn = a;
 

@@ -49,12 +49,6 @@ export const viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={montserrat.variable}>
-      <head>
-        {/* Plain script, loaded before the app's own code: reloads the page if one of the app's code
-            files fails to load, instead of leaving the "Application error" screen. */}
-        {/* eslint-disable-next-line @next/next/no-sync-scripts */}
-        <script src="/chunk-recover.js" />
-      </head>
       <body>
         <Providers>{children}</Providers>
       </body>

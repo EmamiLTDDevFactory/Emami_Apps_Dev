@@ -8,7 +8,6 @@ import { useUnlockedAppIds } from '../../../hooks/useAppAccess';
 import { useAuth } from '../../../context/AuthContext';
 import { logEvent } from '../../../lib/authApi';
 import { colors, fonts, fontWeights, radii, appColor } from '../../../theme/tokens';
-import { openUrl } from '../../../lib/openUrl';
 
 /** Swap these for the team's real channels — kept as one block so they're easy to find and change. */
 const SUPPORT_EMAIL = 'indranil.banerjee@emamigroup.com';
@@ -144,7 +143,7 @@ export default function HelpPage() {
     if (userEmail) logEvent(userEmail, 'APP_OPEN', appId);
     const url = APPS.find((a) => a.id === appId)?.url;
     if (url) {
-      openUrl(url);
+      window.location.assign(url);
       return;
     }
     router.push(`/apps/${appId}`);

@@ -10,7 +10,6 @@ import { getAdminOverview } from '../adminApi';
 import { setAppStage, type StoredStage } from '../appStagesApi';
 import { logEvent } from '../authApi';
 import { AUDIT_CAPA_APP_ID, roleOptionsFor } from '../../components/admin/adminShared';
-import { openUrl } from '../openUrl';
 
 type Tool = Anthropic.Beta.BetaTool;
 
@@ -187,7 +186,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       }
       if (ctx.userEmail) logEvent(ctx.userEmail, 'APP_OPEN', app.id);
       // Leave a moment for the spoken reply to start before the page changes.
-      window.setTimeout(() => (app.url ? openUrl(app.url) : ctx.navigate(`/apps/${app.id}`)), 1200);
+      window.setTimeout(() => (app.url ? window.location.assign(app.url) : ctx.navigate(`/apps/${app.id}`)), 1200);
       return ok({ opened: app.name });
     }
 
