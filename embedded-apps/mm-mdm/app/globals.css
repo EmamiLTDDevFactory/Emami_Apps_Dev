@@ -2506,16 +2506,21 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .ph-heading-underline { display: block; width: 64px; height: 4px; margin-top: 12px; border-radius: 4px; background: #6425E8; }
 /* Stacked-layers illustration: plain 2D offset "slabs" (not a real 3D transform) - lighter weight,
    renders identically everywhere, and reads the same way as the reference at this size. */
-.ph-illustration { position: relative; width: 170px; height: 150px; flex: none; }
-.ph-orbit { position: absolute; top: 0; left: 10px; width: 150px; height: 150px; border: 1px dashed rgba(100, 37, 232, 0.25); border-radius: 50%; }
+/* Height trimmed to the stack's own extent (was 150px, leaving dead space above the top slab that
+   pushed the whole illustration visually above the pill when centred against the shorter text
+   block) - now its vertical middle lines up with the heading row instead. */
+.ph-illustration { position: relative; width: 170px; height: 126px; flex: none; }
+.ph-orbit { position: absolute; top: -8px; left: 14px; width: 142px; height: 142px; border: 1px dashed rgba(100, 37, 232, 0.25); border-radius: 50%; }
 .ph-dot { position: absolute; width: 6px; height: 6px; border-radius: 50%; }
-.ph-dot-1 { top: 18px; right: 6px; background: #6425E8; }
-.ph-dot-2 { bottom: 30px; left: 2px; background: #C9B6FF; }
+.ph-dot-1 { top: -3px; right: 8px; background: #6425E8; }
+.ph-dot-2 { bottom: 26px; left: -4px; background: #C9B6FF; }
 .ph-slab { position: absolute; border-radius: 16px; box-shadow: 0 10px 20px -10px rgba(16, 22, 56, 0.25); }
-.ph-slab-3 { width: 150px; height: 46px; left: 10px; bottom: 0; background: linear-gradient(135deg, #ffffff, #EEE6FF); }
-.ph-slab-2 { width: 120px; height: 42px; left: 25px; bottom: 28px; background: linear-gradient(135deg, #EEE6FF, #C9B6FF); border-radius: 14px; }
+/* A tinted (not white-to-lavender) gradient and its own faint border - sharing an end colour with
+   slab-2 right at the seam made this bottom layer blend away instead of reading as its own layer. */
+.ph-slab-3 { width: 150px; height: 44px; left: 10px; bottom: 0; background: linear-gradient(135deg, #F8F6FF, #DCCBFF); border: 1px solid rgba(100, 37, 232, 0.1); }
+.ph-slab-2 { width: 120px; height: 42px; left: 25px; bottom: 32px; background: linear-gradient(135deg, #EEE6FF, #C9B6FF); border-radius: 14px; }
 .ph-slab-1 {
-  width: 64px; height: 64px; left: 53px; bottom: 56px; border-radius: 18px; display: grid; place-items: center; color: #fff;
+  width: 64px; height: 64px; left: 53px; bottom: 60px; border-radius: 18px; display: grid; place-items: center; color: #fff;
   background: linear-gradient(135deg, #8a4bff, #6425E8); box-shadow: 0 12px 24px -8px rgba(100, 37, 232, 0.45);
 }
 .ph-cards { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 36px; }
