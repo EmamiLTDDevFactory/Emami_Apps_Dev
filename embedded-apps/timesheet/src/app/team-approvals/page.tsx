@@ -272,7 +272,7 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
           <TimesheetGrid
             headerTop={
               actionable ? (
-                <div className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 ${changedCount > 0 ? 'bg-amberBg' : 'bg-appBg'}`}>
+                <div className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 ${changedCount > 0 ? 'bg-amberBg' : 'bg-[#F7F6FD]'}`}>
                   <p className="text-sm text-ink">
                     Edit times, tasks or descriptions before approving.
                     {changedCount > 0 && (
