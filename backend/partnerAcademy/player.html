@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Emami Partner Academy - Player</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0F1230; font-family: Manrope, Inter, -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff; }
+  #frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+  #vwrap { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #05061A; }
+  #vwrap video { max-width: 100%; max-height: 100%; width: 100%; height: 100%; background: #000; }
+  #vbar { position: fixed; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.12); display: none; }
+  #vbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #F97316, #6D4BD8); }
+  #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; font-size: 15px; line-height: 1.5; }
+  #msg b { display: block; font-size: 18px; margin-bottom: 6px; }
+  .spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.2); border-top-color: #F97316; animation: s 0.9s linear infinite; margin: 0 auto 14px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  #toast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(15,18,48,0.92); padding: 8px 14px; border-radius: 10px; font-size: 13px; display: none; z-index: 5; }
+</style>
+</head>
+<body>
+<div id="msg"><div><div class="spin"></div>Loading your module…</div></div>
+<iframe id="frame" title="Course content" allow="autoplay; fullscreen" allowfullscreen style="display:none"></iframe>
+<div id="vwrap"><video id="video" controls playsinline controlsList="nodownload" preload="metadata"></video></div>
+<div id="vbar"><i></i></div>
+<div id="toast"></div>
+<script>
+/*
+ * Emami Partner Academy player. Served by the Emami Apps backend from the SAME origin as the unpacked course files
+ * (…/content/<launch token>/f/…), because a SCORM course looks for window.API (SCORM 1.2) or window.API_1484_11
+ * (SCORM 2004) on its parent window. The academy page (emamiapps.in) frames this player and only gets plain status
+ * messages back through postMessage. Progress is saved to the backend with the launch token, which is bound to one
+ * learner and one module and expires; a preview token records nothing.
+ */
+(function () {
+  'use strict';
+  var STATE = null;
+  var data = {};          // every cmi value the course set (flat keys)
+  var dirty = false;
+  var initialized = false;
+  var finished = false;
+  var lastErr = '0';
+  var activeSince = Date.now();
+  var pendingSec = 0;
+  var commitTimer = null;
+  var hidden = false;
+  var parentOrigin = '*';
+  var ALLOWED_PARENT = /^https:\/\/([a-z0-9-]+\.)*emamiapps\.in$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+  function $(id) { return document.getElementById(id); }
+  function show(html) { $('msg').style.display = 'flex'; $('msg').innerHTML = html; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function toast(t) { var el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(function () { el.style.display = 'none'; }, 2500); }
+  function post(msg) { try { if (window.parent && window.parent !== window) window.parent.postMessage(msg, parentOrigin); } catch (e) { /* ignore */ } }
+
+  function tickTime() {
+    var now = Date.now();
+    if (!hidden) pendingSec += (now - activeSince) / 1000;
+    activeSince = now;
+  }
+
+  // ------------------------------------------------------------ save
+  function payload(finish) {
+    tickTime();
+    var sec = Math.round(pendingSec);
+    return { cmi: data, sessionSec: sec, finish: !!finish };
+  }
+  function commit(finish, beacon) {
+    if (!STATE) return Promise.resolve();
+    if (STATE.preview) { dirty = false; return Promise.resolve(); }
+    var body = payload(finish);
+    var sent = body.sessionSec;
+    dirty = false;
+    if (beacon && navigator.sendBeacon) {
+      try {
+        if (navigator.sendBeacon('commit', new Blob([JSON.stringify(body)], { type: 'text/plain' }))) { pendingSec -= sent; return Promise.resolve(); }
+      } catch (e) { /* fall through */ }
+    }
+    return fetch('commit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true, credentials: 'omit' })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ('Save failed (' + r.status + ')')); return j; }); })
+      .then(function (j) {
+        pendingSec = Math.max(0, pendingSec - sent);
+        post({ type: 'pa:progress', status: j.status, score: j.score, courseDone: j.courseDone || [] });
+        return j;
+      })
+      .catch(function (e) { dirty = true; toast('Could not save progress, will retry: ' + e.message); });
+  }
+  function scheduleCommit() {
+    dirty = true;
+    clearTimeout(commitTimer);
+    commitTimer = setTimeout(function () { if (dirty) commit(false); }, 4000);
+  }
+  setInterval(function () { if (dirty || pendingSec > 60) commit(false); }, 30000);
+  document.addEventListener('visibilitychange', function () {
+    tickTime();
+    hidden = document.visibilityState === 'hidden';
+    if (hidden) commit(false, true);
+  });
+  window.addEventListener('pagehide', function () { if (!finished) commit(false, true); });
+  window.addEventListener('message', function (e) {
+    if (!ALLOWED_PARENT.test(e.origin)) return;
+    parentOrigin = e.origin;
+    if (e.data && e.data.type === 'pa:exit') {
+      var p = STATE && STATE.type === 'video' ? saveVideo(true) : (initialized && !finished ? commit(false) : (dirty ? commit(false) : Promise.resolve()));
+      Promise.resolve(p).then(function () { post({ type: 'pa:closed' }); });
+    }
+  });
+
+  // ------------------------------------------------------------ SCORM data model
+  function is12() { return STATE.version !== '2004'; }
+  function count(prefix) {
+    var max = -1;
+    var re = new RegExp('^' + prefix.replace(/\./g, '\\.') + '\\.(\\d+)\\.');
+    for (var k in data) { var m = re.exec(k); if (m) max = Math.max(max, Number(m[1])); }
+    return max + 1;
+  }
+  function getValue(k) {
+    lastErr = '0';
+    k = String(k || '');
+    var v12 = {
+      'cmi.core._children': 'student_id,student_name,lesson_location,credit,lesson_status,entry,score,total_time,lesson_mode,exit,session_time',
+      'cmi.core.score._children': 'raw,min,max',
+      'cmi.core.student_id': STATE.learnerId,
+      'cmi.core.student_name': STATE.learnerName12,
+      'cmi.core.credit': STATE.preview ? 'no-credit' : 'credit',
+      'cmi.core.lesson_mode': STATE.preview ? 'browse' : 'normal',
+      'cmi.core.entry': STATE.resume ? 'resume' : 'ab-initio',
+      'cmi.core.total_time': STATE.totalTime12,
+      'cmi.student_data._children': 'mastery_score,max_time_allowed,time_limit_action',
+      'cmi.student_data.mastery_score': STATE.mastery == null ? '' : String(STATE.mastery),
+      'cmi.launch_data': STATE.launchData || '',
+      'cmi.interactions._children': 'id,objectives,time,type,correct_responses,weighting,student_response,result,latency',
+      'cmi.objectives._children': 'id,score,status',
+      'cmi._version': '3.4'
+    };
+    var v04 = {
+      'cmi._version': '1.0',
+      'cmi.learner_id': STATE.learnerId,
+      'cmi.learner_name': STATE.learnerName,
+      'cmi.credit': STATE.preview ? 'no-credit' : 'credit',
+      'cmi.mode': STATE.preview ? 'browse' : 'normal',
+      'cmi.entry': STATE.resume ? 'resume' : 'ab-initio',
+      'cmi.total_time': STATE.totalTime04,
+      'cmi.launch_data': STATE.launchData || '',
+      'cmi.scaled_passing_score': STATE.mastery == null ? '' : String(STATE.mastery / 100),
+      'cmi.completion_threshold': '',
+      'cmi.interactions._children': 'id,type,objectives,timestamp,correct_responses,weighting,learner_response,result,latency,description',
+      'cmi.objectives._children': 'id,score,success_status,completion_status,progress_measure,description',
+      'cmi.score._children': 'scaled,raw,min,max',
+      'cmi.learner_preference._children': 'audio_level,language,delivery_speed,audio_captioning'
+    };
+    var fixed = is12() ? v12 : v04;
+    if (Object.prototype.hasOwnProperty.call(fixed, k)) return fixed[k];
+    if (/\.interactions\._count$/.test(k)) return String(count('cmi.interactions'));
+    if (/\.objectives\._count$/.test(k) && /^cmi\.objectives/.test(k)) return String(count('cmi.objectives'));
+    var m = /^(cmi\.(?:interactions|objectives)\.\d+\.(?:objectives|correct_responses))\._count$/.exec(k);
+    if (m) return String(count(m[1]));
+    if (Object.prototype.hasOwnProperty.call(data, k)) return data[k];
+    if (k === 'cmi.core.lesson_status') return 'not attempted';
+    if (k === 'cmi.completion_status') return 'unknown';
+    if (k === 'cmi.success_status') return 'unknown';
+    if (k === 'adl.nav.request_valid.continue' || k === 'adl.nav.request_valid.previous') return 'unknown';
+    return '';
+  }
+  function setValue(k, v) {
+    lastErr = '0';
+    k = String(k || '');
+    v = v == null ? '' : String(v);
+    if (!/^(cmi|adl)\./.test(k) || /\._(children|count|version)$/.test(k)) { lastErr = is12() ? '201' : '351'; return 'false'; }
+    if (v.length > 64000) v = v.slice(0, 64000);
+    if (data[k] === v) return 'true';
+    data[k] = v;
+    if (k === 'adl.nav.request') return 'true';
+    scheduleCommit();
+    if (/lesson_status|completion_status|success_status|score\.(raw|scaled)/.test(k)) post({ type: 'pa:activity' });
+    return 'true';
+  }
+
+  function api12() {
+    return {
+      LMSInitialize: function () { initialized = true; lastErr = '0'; post({ type: 'pa:started' }); return 'true'; },
+      LMSFinish: function () { finished = true; commit(true).then(function () { post({ type: 'pa:finished' }); }); return 'true'; },
+      LMSGetValue: getValue,
+      LMSSetValue: setValue,
+      LMSCommit: function () { commit(false); return 'true'; },
+      LMSGetLastError: function () { return lastErr; },
+      LMSGetErrorString: function (c) { return { '0': 'No error', '101': 'General exception', '201': 'Invalid argument error', '301': 'Not initialized', '401': 'Not implemented error' }[String(c)] || 'Unknown error'; },
+      LMSGetDiagnostic: function () { return ''; }
+    };
+  }
+  function api04() {
+    return {
+      Initialize: function () { initialized = true; lastErr = '0'; post({ type: 'pa:started' }); return 'true'; },
+      Terminate: function () {
+        finished = true;
+        var nav = data['adl.nav.request'] || '';
+        commit(true).then(function () { post({ type: 'pa:finished', nav: nav }); });
+        return 'true';
+      },
+      GetValue: getValue,
+      SetValue: setValue,
+      Commit: function () { commit(false); return 'true'; },
+      GetLastError: function () { return lastErr; },
+      GetErrorString: function (c) { return { '0': 'No error', '101': 'General exception', '351': 'General set failure', '401': 'Undefined data model element' }[String(c)] || 'Unknown error'; },
+      GetDiagnostic: function () { return ''; }
+    };
+  }
+
+  // ------------------------------------------------------------ video
+  var vMax = 0; var vDur = 0; var vLastSave = 0;
+  function vPct() { return vDur ? Math.min(100, (vMax / vDur) * 100) : 0; }
+  function saveVideo(force) {
+    var v = $('video');
+    if (!STATE || STATE.preview) return Promise.resolve();
+    var now = Date.now();
+    if (!force && now - vLastSave < 15000) return Promise.resolve();
+    vLastSave = now;
+    data = { 'video.pos': String(Math.floor(v.currentTime || 0)), 'video.max': String(Math.round(vPct() * 10) / 10), 'video.dur': String(Math.round(vDur)) };
+    return commit(false);
+  }
+  function startVideo() {
+    var v = $('video');
+    $('vwrap').style.display = 'flex';
+    $('vbar').style.display = 'block';
+    $('msg').style.display = 'none';
+    var saved = STATE.cmi || {};
+    var startAt = Number(saved['video.pos'] || 0);
+    var savedPct = Number(saved['video.max'] || 0);
+    v.src = 'f/' + STATE.launch.split('/').map(encodeURIComponent).join('/');
+    v.addEventListener('loadedmetadata', function () {
+      vDur = v.duration || 0;
+      vMax = Math.max(vMax, (savedPct / 100) * vDur);
+      if (startAt > 3 && startAt < vDur - 3) { v.currentTime = startAt; toast('Resuming where you left off'); }
+      post({ type: 'pa:started' });
+    });
+    v.addEventListener('timeupdate', function () {
+      if (STATE.noSkip && v.currentTime > vMax + 2.5) { v.currentTime = vMax; toast('Skipping ahead is turned off for this video'); return; }
+      if (v.currentTime > vMax && !v.seeking) vMax = v.currentTime;
+      $('vbar').firstChild.style.width = vPct() + '%';
+      saveVideo(false);
+    });
+    v.addEventListener('pause', function () { saveVideo(true); });
+    v.addEventListener('ended', function () { vMax = vDur; saveVideo(true).then(function () { post({ type: 'pa:finished' }); }); });
+    v.addEventListener('error', function () { show('<div><b>The video could not be played.</b>Your browser may not support this format. Try Chrome or Edge.</div>'); });
+  }
+
+  // ------------------------------------------------------------ start
+  fetch('state', { credentials: 'omit', cache: 'no-store' })
+    .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('Could not open the module (' + r.status + ')')); return j; }); })
+    .then(function (s) {
+      STATE = s;
+      data = {};
+      var stored = s.cmi || {};
+      if (s.type === 'video') { startVideo(); return; }
+      // restore what the course needs to resume: location, suspend data, status, score
+      for (var k in stored) if (Object.prototype.hasOwnProperty.call(stored, k)) data[k] = stored[k];
+      if (is12()) { window.API = api12(); } else { window.API_1484_11 = api04(); }
+      var f = $('frame');
+      f.style.display = 'block';
+      f.addEventListener('load', function () { $('msg').style.display = 'none'; });
+      f.src = 'f/' + s.launch.split('#')[0].split('?')[0].split('/').map(encodeURIComponent).join('/') + (s.launch.indexOf('?') >= 0 ? '?' + s.launch.split('?')[1] : '');
+      if (s.preview) toast('Preview mode: nothing is recorded');
+    })
+    .catch(function (e) { show('<div><b>This module could not be opened.</b>' + esc(e.message) + '<br><br>Close the player and try again from My Learning.</div>'); post({ type: 'pa:error', error: e.message }); });
+})();
+</script>
+</body>
+</html>

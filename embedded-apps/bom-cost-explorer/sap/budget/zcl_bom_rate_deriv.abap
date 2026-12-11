@@ -308,19 +308,24 @@ CLASS ZCL_BOM_RATE_DERIV IMPLEMENTATION.
     "═══════════════════════════════════════════════════
     LOOP AT lt_deduped INTO ls_raw.
       CLEAR: lv_rate, lv_rate_inr.
-      IF ls_raw-actqty <> 0.
-        lv_rate = ls_raw-actamt / ls_raw-actqty.
-      ELSEIF ls_raw-stdqty <> 0.
-        lv_rate = ls_raw-stdamt / ls_raw-stdqty.
-      ELSE.
-        CONTINUE.
-      ENDIF.
+      "(11.12.2026) a delivery line with a tiny quantity gives a rate beyond the field (CX_SY_CONVERSION_OVERFLOW): skip that line, not the run
+      TRY.
+          IF ls_raw-actqty <> 0.
+            lv_rate = ls_raw-actamt / ls_raw-actqty.
+          ELSEIF ls_raw-stdqty <> 0.
+            lv_rate = ls_raw-stdamt / ls_raw-stdqty.
+          ELSE.
+            CONTINUE.
+          ENDIF.
 
-      lv_rate_inr = lv_rate *
-        mo_util->get_fx_factor(
-          iv_from  = ls_raw-currency
-          iv_to    = mo_util->mv_group_curr
-          iv_werks = ls_raw-werks ).
+          lv_rate_inr = lv_rate *
+            mo_util->get_fx_factor(
+              iv_from  = ls_raw-currency
+              iv_to    = mo_util->mv_group_curr
+              iv_werks = ls_raw-werks ).
+        CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
+          CONTINUE.
+      ENDTRY.
 
       READ TABLE lt_agg ASSIGNING FIELD-SYMBOL(<a>)
         WITH TABLE KEY condtype = ls_raw-condtype.
@@ -565,7 +570,11 @@ CLASS ZCL_BOM_RATE_DERIV IMPLEMENTATION.
       rs_rate-src_curr      = is_hist-currency.
       rs_rate-src_cond      = 'MAP'.
       rs_rate-price_unit    = 1.
-      rs_rate-derived_rate  = is_hist-avg_rate * lv_cmap_fx.
+      TRY.
+          rs_rate-derived_rate = is_hist-avg_rate * lv_cmap_fx.
+        CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
+          CLEAR rs_rate-derived_rate.
+      ENDTRY.
       rs_rate-derived_curr  = mo_util->mv_group_curr.
       rs_rate-adj_type      = 'N'.
       rs_rate-adj_value     = 0.
@@ -2136,7 +2145,12 @@ CLASS ZCL_BOM_RATE_DERIV IMPLEMENTATION.
     "        and compute avg rate from country totals
     LOOP AT lt_ctry ASSIGNING <c>.
       IF <c>-ctry_netqty <> 0.
-        <c>-ctry_avg_rate = <c>-ctry_netval / <c>-ctry_netqty.
+        "(11.12.2026) a tiny net quantity gives a rate beyond the field (CX_SY_CONVERSION_OVERFLOW): no average for that material, not a dump
+        TRY.
+            <c>-ctry_avg_rate = <c>-ctry_netval / <c>-ctry_netqty.
+          CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
+            CLEAR <c>-ctry_avg_rate.
+        ENDTRY.
       ENDIF.
       "Classification based on country total value — this is the correct level
       <c>-matcat = classify_material( <c>-ctry_netval ).
@@ -2236,8 +2250,12 @@ CLASS ZCL_BOM_RATE_DERIV IMPLEMENTATION.
       IF sy-subrc <> 0.
         INSERT VALUE #( matnr = <n>-matnr werks = <n>-werks ) INTO TABLE lt_map ASSIGNING <mp>.
       ENDIF.
-      <mp>-qty = <mp>-qty + <n>-qty.
-      <mp>-val = <mp>-val + ls_mbew-verpr / lv_peinh * <n>-qty.
+      TRY.
+          <mp>-val = <mp>-val + ls_mbew-verpr / lv_peinh * <n>-qty.
+          <mp>-qty = <mp>-qty + <n>-qty.
+        CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
+          CONTINUE.
+      ENDTRY.
     ENDLOOP.
 
     LOOP AT lt_map INTO DATA(ls_mp) WHERE qty > 0.
@@ -2263,7 +2281,11 @@ CLASS ZCL_BOM_RATE_DERIV IMPLEMENTATION.
       ls_out-net_qty    = 0.                       "nil procured quantity
       ls_out-net_value  = 0.
       ls_out-currency   = ls_cc-waers.
-      ls_out-avg_rate   = ls_mp-val / ls_mp-qty.  "moving average price
+      TRY.
+          ls_out-avg_rate = ls_mp-val / ls_mp-qty.  "moving average price
+        CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
+          CLEAR ls_out-avg_rate.
+      ENDTRY.
       ls_out-ctry_value = 0.
       ls_out-matcat     = classify_material( 0 ).
       ls_out-bukrs      = ls_cc-bukrs.
@@ -2444,4 +2466,3 @@ CLASS ZCL_BOM_RATE_DERIV IMPLEMENTATION.
     ENDLOOP.
   ENDMETHOD.
 ENDCLASS.
-
