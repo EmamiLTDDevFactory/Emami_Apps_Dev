@@ -28,7 +28,8 @@ export const MATERIAL_TYPES = ['ROH', 'PKGN', 'VERP', 'WIP', 'FRT2'] as const;
 export interface HistoryFilter { land1: string; gjahr: string; histFrom: string; histTo: string; catAFrom: string; catBFrom: string; mtart?: string[] }
 export interface RateFilter { gjahr: string; land1: string; status: string; matnr?: string[]; werks?: string[] }
 export interface RateEdit { adjType: AdjType; adjValue: string; overrideRate: string; overrideRsn: string }
-export interface ActionPayload { action: RateAction; gjahr: string; land1: string; matnrCsv: string; werksCsv: string; reason: string; email: string }
+export interface ActionPayload { action: RateAction; gjahr: string; land1: string; matnrCsv: string; werksCsv: string; reason: string; email: string;
+  /** APPROVE only: valid from / valid to (ISO yyyy-mm-dd) and year typed in at the approval; they are what ZCOMPONENT / ZCOMPONENT_N get */ validFrom?: string; validTo?: string; approveYear?: string }
 export interface ActionResult { RowsActed: number; Message: string }
 
 /** History rows of one material in one country, summed over its plants (SAP returns one row per plant). */

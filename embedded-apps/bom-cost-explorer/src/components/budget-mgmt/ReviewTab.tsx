@@ -18,6 +18,8 @@ export default function ReviewTab({ segment, setSegment, gjahr, email }: { segme
   const [plants, setPlants] = useState('');
   const [reason, setReason] = useState('');
   const [rejecting, setRejecting] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [ap, setAp] = useState({ validFrom: '', validTo: '', year: '' });
   const [errs, setErrs] = useState<{ email?: string; reason?: string; gjahr?: string; land1?: string }>({});
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState('');
@@ -38,8 +40,10 @@ export default function ReviewTab({ segment, setSegment, gjahr, email }: { segme
   }
 
   async function act(action: RateAction) {
-    const p = { action, gjahr: year, land1, matnrCsv: csvList(mats).join(','), werksCsv: csvList(plants).join(','), reason, email };
-    const e = validateAction(p);
+    const p = { action, gjahr: year, land1, matnrCsv: csvList(mats).join(','), werksCsv: csvList(plants).join(','), reason, email,
+      ...(action === 'APPROVE' ? { validFrom: ap.validFrom, validTo: ap.validTo, approveYear: ap.year } : {}) };
+    const e: { email?: string; reason?: string; gjahr?: string; land1?: string } = validateAction(p);
+    if (action === 'APPROVE' && (!ap.validFrom || !ap.validTo || ap.validTo < ap.validFrom || !/^\d{4}$/.test(ap.year))) e.reason = 'Enter Valid from, Valid to (not before it) and a 4-digit year to approve';
     setErrs(e);
     if (Object.keys(e).length) return;
     if (!p.matnrCsv && !p.werksCsv && !window.confirm(`${action} ALL ${ACTION_FROM[action].from === 'D' ? 'draft' : 'matching'} rates of ${land1} ${year} (no material or plant given)?`)) return;
@@ -47,7 +51,7 @@ export default function ReviewTab({ segment, setSegment, gjahr, email }: { segme
     try {
       const r = await postAction(p);
       setOk(`${r.RowsActed} records ${DONE[action]} successfully${r.Message ? ` — ${r.Message}` : ''}`);
-      setRejecting(false); setReason('');
+      setRejecting(false); setApproving(false); setReason('');
       await loadReview();
     } catch (x) { setErr(errorText(x)); }
     setBusy(false);
@@ -82,11 +86,31 @@ export default function ReviewTab({ segment, setSegment, gjahr, email }: { segme
         <div className="mt-3 grid gap-2 sm:grid-cols-4">
           {buttons.map(({ a, label, hint, icon: Icon }) => (
             <Button key={a} variant={a === 'APPROVE' ? 'primary' : a === 'REJECT' ? 'danger' : 'secondary'} disabled={busy} className="h-12 flex-col gap-0"
-              onClick={() => (a === 'REJECT' ? (setRejecting(true), setErrs({})) : void act(a))}>
+              onClick={() => {
+                if (a === 'REJECT') { setRejecting(true); setApproving(false); setErrs({}); return; }
+                if (a === 'APPROVE') {
+                  const f = rows?.[0]?.ValidFrom ?? '';
+                  setAp((v) => ({ validFrom: v.validFrom || (/^\d{8}$/.test(f) ? `${f.slice(0, 4)}-${f.slice(4, 6)}-${f.slice(6)}` : ''), validTo: v.validTo, year: v.year || year }));
+                  setApproving(true); setRejecting(false); setErrs({}); return;
+                }
+                void act(a);
+              }}>
               <span className="flex items-center gap-1.5">{busy ? <Spinner /> : <Icon size={14} />} {label}</span><span className="text-2xs font-normal opacity-70">({hint})</span>
             </Button>
           ))}
         </div>
+        {approving && (
+          <div className="mt-3 flex flex-col gap-2 rounded-xl border border-line p-3">
+            <p className="text-xs text-muted">Saved to ZCOMPONENT (India, every plant the material is extended in) or ZCOMPONENT_N (other countries).</p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Field label="Valid from">{(id) => <input id={id} type="date" className={inputCls} value={ap.validFrom} onChange={(e) => setAp({ ...ap, validFrom: e.target.value })} />}</Field>
+              <Field label="Valid to">{(id) => <input id={id} type="date" className={inputCls} value={ap.validTo} onChange={(e) => setAp({ ...ap, validTo: e.target.value })} />}</Field>
+              <Field label="Year">{(id) => <input id={id} className={inputCls} inputMode="numeric" maxLength={4} value={ap.year} onChange={(e) => setAp({ ...ap, year: e.target.value })} />}</Field>
+            </div>
+            {errs.reason && <p className="text-xs text-bad">{errs.reason}</p>}
+            <div className="flex gap-2"><Button variant="primary" size="sm" disabled={busy} onClick={() => void act('APPROVE')}>Confirm Approve</Button><Button size="sm" disabled={busy} onClick={() => setApproving(false)}>Cancel</Button></div>
+          </div>
+        )}
         {rejecting && (
           <div className="mt-3 flex flex-col gap-2 rounded-xl border border-line p-3">
             <Field label="Reason" error={errs.reason}>{(id) => <input id={id} className={cx(inputCls, errs.reason && 'border-bad')} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />}</Field>
