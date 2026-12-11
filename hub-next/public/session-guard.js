@@ -71,12 +71,29 @@
 
   // Home button back to the Emami Apps home screen: a slim tab on the page's left edge.
   // It never sits on top of the app's own controls: before settling it looks at what is under it,
-  // and if that is a button, link or field (an app's own Back or Home button, a menu) it moves down
+  // and if that is a button, link, field, text or icon (an app's own Back button, its title) it moves down
   // the left edge to the first clear spot. It re-checks when the window resizes or the page changes.
   // Not inside frames (an app shown in another page, a SCORM player) - only on the page itself.
   var HOME_W = 24, HOME_H = 32;
   var CLICKABLE = 'a,button,input,select,textarea,label,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[onclick]';
   var homeBtn = null, placeTimer = 0;
+
+  // Text, icons and pictures count as taken too (an app's title must not be covered), not only controls.
+  var MEDIA = { IMG: 1, SVG: 1, CANVAS: 1, VIDEO: 1, PICTURE: 1, IFRAME: 1 };
+  function hasContentAt(el, x, y) {
+    if (MEDIA[el.tagName.toUpperCase()] || (el.closest && el.closest('svg'))) return true;
+    var range = document.createRange();
+    for (var n = el.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType !== 3 || !/\S/.test(n.nodeValue)) continue;
+      range.selectNodeContents(n);
+      var rects = range.getClientRects();
+      for (var r = 0; r < rects.length; r++) {
+        var b = rects[r];
+        if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return true;
+      }
+    }
+    return false;
+  }
 
   function spotIsClear(top) {
     var xs = [1, HOME_W / 2, HOME_W + 4];
@@ -88,6 +105,7 @@
           var el = stack[k];
           if (el === homeBtn || homeBtn.contains(el)) continue;
           if (el.closest && el.closest(CLICKABLE)) return false;
+          if (hasContentAt(el, xs[i], ys[j])) return false;
           break; // only the topmost app element matters
         }
       }
