@@ -99,3 +99,26 @@ export async function getBomF4(name: BomF4Name, params: { plant?: string; usage?
   if (!res.ok) throw new BomApiError((body as { error?: string } | null)?.error || `The list answered HTTP ${res.status}.`, res.status);
   return Array.isArray(body) ? (body as { key: string; text: string }[]).map((o) => ({ value: o.key, label: o.text })) : [];
 }
+
+export interface BomCreateResult { ok: boolean; type: string; message: string; alternative: string; material: string; plant: string; usage: string }
+
+/**
+ * Creates the bill of material (GET <api>/me/mm-mdm/bom/create -> SAP CreateSelSet(Usage, Material, Plant)). This GET creates the BOM in SAP.
+ * SAP answers with a message type and text: type E / A (error) comes back with ok = false, S / W / I with ok = true. Brand and the external
+ * material group are not sent. A failed call (gateway, network) throws BomApiError.
+ */
+export async function createBom(p: { material: string; plant: string; usage: string }): Promise<BomCreateResult> {
+  const q = Object.entries(p).map(([k, v]) => `${k}=${encodeURIComponent(v.trim())}`).join('&');
+  let res: Response;
+  try {
+    res = await fetch(`${hubApiRoot()}/me/mm-mdm/bom/create?${q}`, { method: 'GET', headers: { Authorization: `Bearer ${hubToken()}` }, cache: 'no-store' });
+  } catch {
+    throw new BomApiError('The Bill of Materials service could not be reached. Check your connection and try again.', 0);
+  }
+  const text = await res.text();
+  let body: unknown = null;
+  try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+  if (res.status === 404) throw new BomApiError('Creating a BOM is not available yet.', 404);
+  if (!res.ok) throw new BomApiError((body as { error?: string } | null)?.error || `The Bill of Materials service answered HTTP ${res.status}.`, res.status);
+  return body as BomCreateResult;
+}
