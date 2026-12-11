@@ -335,7 +335,7 @@ const toBomRow = (o) => ({
 
 /**
  * F4 lists of the BOM service: material (MaterialF4Set: Matnr, Werks, Maktx), plant (PlantF4Set: Werks, Name1), usage (UsageF4Set: Stlan, Antxt)
- * and BOM number (BomNoF4Set: Matnr, Werks, Stlan, Stlnr). The lists can be narrowed with the plant, the usage and (BOM numbers) the material.
+ * and BOM number (BomNoF4Set: Matnr, Werks, Stlan, Stlnr). The lists can be narrowed with the plant, the usage and the material (a material list narrowed to one material gives its description).
  * SAP reads a material number in its 18-digit form, so the material is padded with zeros when it is all digits.
  */
 const BOM_F4 = {
@@ -357,7 +357,7 @@ function bomF4Url(name, q = {}) {
     const f = [];
     if ((name === 'material' || name === 'bomno') && plant) f.push(`Werks eq ${enc(plant)}`);
     if (name === 'bomno' && usage) f.push(`Stlan eq ${enc(usage)}`);
-    if (name === 'bomno' && material) f.push(`Matnr eq ${enc(padMatnr(material))}`);
+    if ((name === 'material' || name === 'bomno') && material) f.push(`Matnr eq ${enc(padMatnr(material))}`);
     return f.length ? `${cfg.set}?$filter=${encodeURIComponent(f.join(' and '))}` : cfg.set;
 }
 /** F4 rows -> [{ key, text }] (a value listed once): the code that goes into the field and the text shown beside it in the list */

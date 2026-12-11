@@ -284,6 +284,8 @@ test('BOM F4 lists: the set of each, narrowed by plant / usage / material (mater
         "BomNoF4Set?$filter=Werks%20eq%20'UN13'%20and%20Stlan%20eq%20'1'%20and%20Matnr%20eq%20'000000000100000025'",
     );
     assert.equal(bomF4Url('bomno', { material: 'PML-1' }), "BomNoF4Set?$filter=Matnr%20eq%20'PML-1'");
+    assert.equal(bomF4Url('material', { material: '100000016', plant: 'UN02' }), "MaterialF4Set?$filter=Werks%20eq%20'UN02'%20and%20Matnr%20eq%20'000000000100000016'");
+    assert.equal(bomF4Url('plant', { material: '100000016' }), 'PlantF4Set');
     assert.throws(() => bomF4Url('other', {}), /Unknown list/);
     assert.throws(() => bomF4Url('bomno', { plant: 'UN013' }), /too long/);
     assert.throws(() => bomF4Url('bomno', { usage: '12' }), /too long/);
