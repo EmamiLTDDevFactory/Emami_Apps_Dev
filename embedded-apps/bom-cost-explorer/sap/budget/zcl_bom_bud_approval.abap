@@ -773,52 +773,53 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
 
 
   METHOD frt_core.
-    TYPES: BEGIN OF ty_fr, matnr TYPE matnr, werks TYPE werks_d, condtype TYPE kschl, podate TYPE dats, currency TYPE waers,
-             actamt TYPE p LENGTH 13 DECIMALS 2, actqty TYPE p LENGTH 13 DECIMALS 3,
-             stdamt TYPE p LENGTH 13 DECIMALS 2, stdqty TYPE p LENGTH 13 DECIMALS 3, END OF ty_fr,
+    "(11.12.2026) the same method as the Delivery Charges of the History screen (FrtDtlSet), but per plant: for each condition type the total ACTUAL amount
+    " divided by the total ACTUAL quantity of every delivery-cost line of the plant in the window (lines without quantity skipped), the plant total = the sum
+    " of all its condition types. Group currency at the plant's rate. Excluded plants are flagged (excl) and never counted.
+    TYPES: BEGIN OF ty_fr, matnr TYPE matnr, werks TYPE werks_d, condtype TYPE kschl, currency TYPE waers,
+             actamt TYPE p LENGTH 13 DECIMALS 2, actqty TYPE p LENGTH 13 DECIMALS 3, END OF ty_fr,
+           BEGIN OF ty_ag, matnr TYPE matnr, werks TYPE werks_d, condtype TYPE kschl,
+             amt TYPE p LENGTH 16 DECIMALS 4, qty TYPE p LENGTH 15 DECIMALS 3, END OF ty_ag,
            BEGIN OF ty_fx, key TYPE string, fx TYPE p LENGTH 13 DECIMALS 6, END OF ty_fx.
     DATA: lt_fr  TYPE STANDARD TABLE OF ty_fr WITH DEFAULT KEY,
+          lt_ag  TYPE SORTED TABLE OF ty_ag WITH UNIQUE KEY matnr werks condtype,
           lt_fx  TYPE HASHED TABLE OF ty_fx WITH UNIQUE KEY key,
           lt_out TYPE SORTED TABLE OF zbom_s_frt_plnt WITH UNIQUE KEY matnr werks,
-          lv_rate TYPE p LENGTH 13 DECIMALS 6, lv_fx TYPE p LENGTH 13 DECIMALS 6, lv_n TYPE i, lv_last TYPE string,
+          lv_rate TYPE p LENGTH 13 DECIMALS 6, lv_fx TYPE p LENGTH 13 DECIMALS 6,
           lo_util TYPE REF TO zcl_mm_bom_cost_util.
     CHECK it_m IS NOT INITIAL.
     TRY.
         lo_util = NEW zcl_mm_bom_cost_util( ).
-        SELECT matnr, werks, condtype, podate, currency, actamt, actqty, stdamt, stdqty
+        SELECT matnr, werks, condtype, currency, actamt, actqty
           FROM zi_bud_freight_latest( p_date_from = @iv_from, p_date_to = @iv_to )
           FOR ALL ENTRIES IN @it_m WHERE matnr = @it_m-table_line
           INTO CORRESPONDING FIELDS OF TABLE @lt_fr.
-        SORT lt_fr BY matnr werks condtype podate DESCENDING.
-        DELETE ADJACENT DUPLICATES FROM lt_fr COMPARING matnr werks condtype.
+        DELETE lt_fr WHERE actqty = 0.
         LOOP AT lt_fr ASSIGNING FIELD-SYMBOL(<f>).
+          DATA(lv_key) = |{ <f>-currency }{ <f>-werks }|.
+          READ TABLE lt_fx ASSIGNING FIELD-SYMBOL(<x>) WITH TABLE KEY key = lv_key.
+          IF sy-subrc <> 0.
+            lv_fx = lo_util->get_fx_factor( iv_from = <f>-currency iv_to = lo_util->mv_group_curr iv_werks = <f>-werks ).
+            INSERT VALUE #( key = lv_key fx = lv_fx ) INTO TABLE lt_fx ASSIGNING <x>.
+          ENDIF.
+          READ TABLE lt_ag ASSIGNING FIELD-SYMBOL(<g>) WITH TABLE KEY matnr = <f>-matnr werks = <f>-werks condtype = <f>-condtype.
+          IF sy-subrc <> 0.
+            INSERT VALUE #( matnr = <f>-matnr werks = <f>-werks condtype = <f>-condtype ) INTO TABLE lt_ag ASSIGNING <g>.
+          ENDIF.
+          <g>-amt = <g>-amt + <f>-actamt * <x>-fx.
+          <g>-qty = <g>-qty + <f>-actqty.
+        ENDLOOP.
+        LOOP AT lt_ag ASSIGNING <g> WHERE qty > 0.
           TRY.
-              IF <f>-actqty <> 0.
-                lv_rate = <f>-actamt / <f>-actqty.
-              ELSEIF <f>-stdqty <> 0.
-                lv_rate = <f>-stdamt / <f>-stdqty.
-              ELSE.
-                CONTINUE.
-              ENDIF.
-              DATA(lv_key) = |{ <f>-currency }{ <f>-werks }|.
-              READ TABLE lt_fx ASSIGNING FIELD-SYMBOL(<x>) WITH TABLE KEY key = lv_key.
+              lv_rate = <g>-amt / <g>-qty.
+              READ TABLE lt_out ASSIGNING FIELD-SYMBOL(<t>) WITH TABLE KEY matnr = <g>-matnr werks = <g>-werks.
               IF sy-subrc <> 0.
-                lv_fx = lo_util->get_fx_factor( iv_from = <f>-currency iv_to = lo_util->mv_group_curr iv_werks = <f>-werks ).
-                INSERT VALUE #( key = lv_key fx = lv_fx ) INTO TABLE lt_fx ASSIGNING <x>.
-              ENDIF.
-              lv_rate = lv_rate * <x>-fx.
-              DATA(lv_pk) = |{ <f>-matnr }{ <f>-werks }|.
-              IF lv_pk <> lv_last. lv_last = lv_pk. lv_n = 0. ENDIF.
-              lv_n = lv_n + 1.
-              IF lv_n > 4. CONTINUE. ENDIF.
-              READ TABLE lt_out ASSIGNING FIELD-SYMBOL(<t>) WITH TABLE KEY matnr = <f>-matnr werks = <f>-werks.
-              IF sy-subrc <> 0.
-                INSERT VALUE #( matnr = <f>-matnr werks = <f>-werks curr = lo_util->mv_group_curr
-                                excl = COND #( WHEN is_excluded_plant( <f>-werks ) = abap_true THEN 'X' ELSE space ) ) INTO TABLE lt_out ASSIGNING <t>.
+                INSERT VALUE #( matnr = <g>-matnr werks = <g>-werks curr = lo_util->mv_group_curr
+                                excl = COND #( WHEN is_excluded_plant( <g>-werks ) = abap_true THEN 'X' ELSE space ) ) INTO TABLE lt_out ASSIGNING <t>.
               ENDIF.
               <t>-total = <t>-total + lv_rate.
-              <t>-conds = COND #( WHEN <t>-conds IS INITIAL THEN |{ <f>-condtype } { lv_rate DECIMALS = 2 }|
-                                  ELSE |{ <t>-conds }; { <f>-condtype } { lv_rate DECIMALS = 2 }| ).
+              <t>-conds = COND #( WHEN <t>-conds IS INITIAL THEN |{ <g>-condtype } { lv_rate DECIMALS = 2 }|
+                                  ELSE |{ <t>-conds }; { <g>-condtype } { lv_rate DECIMALS = 2 }| ).
             CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
               CONTINUE.
           ENDTRY.
