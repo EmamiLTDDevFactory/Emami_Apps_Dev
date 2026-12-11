@@ -886,7 +886,11 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
     SELECT matnr, meins FROM mara FOR ALL ENTRIES IN @lt_m WHERE matnr = @lt_m-table_line INTO CORRESPONDING FIELDS OF TABLE @lt_mu.
 
     "each plant's own delivery charge (same method as the plant-wise delivery charge view of the History screen); excluded plants never count
-    DATA(lt_frp) = frt_core( it_m = lt_m iv_from = CONV dats( sy-datum - 365 ) iv_to = sy-datum ).
+    "(the window is the History window of the rates' budget year: 01.04.(year - 1) to 31.03.(year), as the History screen and Generate use)
+    DATA(lv_hy) = CONV i( it_rows[ 1 ]-gjahr ).
+    DATA(lv_hf) = CONV dats( |{ lv_hy - 1 }0401| ).
+    DATA(lv_ht) = CONV dats( |{ lv_hy }0331| ).
+    DATA(lt_frp) = frt_core( it_m = lt_m iv_from = lv_hf iv_to = lv_ht ).
     LOOP AT lt_frp ASSIGNING FIELD-SYMBOL(<fp>) WHERE excl = space.
       INSERT VALUE #( matnr = <fp>-matnr werks = <fp>-werks total = <fp>-total ) INTO TABLE lt_ft.
     ENDLOOP.
