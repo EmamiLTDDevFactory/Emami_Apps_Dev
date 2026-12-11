@@ -789,13 +789,14 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               <input type="checkbox" checked={filterShort} onChange={(e) => setFilterShort(e.target.checked)} className="h-3.5 w-3.5 accent-rust" />
               Under {STANDARD_DAY_HOURS}h ({nowShort})
             </label>
-            {selectableDates.length > 0 && (
-              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-ink">
-                <input type="checkbox" checked={pickedDates.length === selectableDates.length} onChange={togglePickAll} className="h-4 w-4 accent-rust" />
-                Select all ({selectableDates.length})
-              </label>
-            )}
           </div>
+          <div className="flex items-center gap-3">
+          {selectableDates.length > 0 && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-ink">
+              <input type="checkbox" checked={pickedDates.length === selectableDates.length} onChange={togglePickAll} className="h-4 w-4 accent-rust" />
+              Select all ({selectableDates.length})
+            </label>
+          )}
           <button
             type="button"
             onClick={() => setConfirmRegularise(true)}
@@ -805,6 +806,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           >
             Regularise ({pickedDates.length}) · {STANDARD_IN}-{STANDARD_OUT}
           </button>
+          </div>
           </div>
         </div>
       )}
