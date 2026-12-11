@@ -174,12 +174,12 @@ export const fetchCompPreview = (f: CompPreviewFilter, opts: SapGetOptions = {})
  * `items` are MATNR~DERIVED~SOURCE~DELIVERYCHARGES (delivery charges empty = unchanged); SAP takes them in MatnrCsv, up to ~1900 characters per call.
  */
 /**
- * Off until the SAVEDRAFT action is imported on the SAP system in use: an SAP without it would treat the unknown action like a status change
- * (transport with ZCL_BOM_BUD_APPROVAL save_draft_values). Set NEXT_PUBLIC_BUDGET_SAVEDRAFT=1 at build time once it is there.
+ * On for deployed builds (next.config.mjs); NEXT_PUBLIC_BUDGET_SAVEDRAFT=0 switches it off. The call sends WerksCsv 'ZZZZ' (no such plant): an SAP without the SAVEDRAFT action
+ * would read the unknown action as a status change, and with that plant it matches no rate row, so nothing changes there.
  */
 export const SAVEDRAFT_ENABLED = process.env.NEXT_PUBLIC_BUDGET_SAVEDRAFT === '1';
 export async function postSaveDraft(land1: string, gjahr: string, items: string[], email: string, opts: SapGetOptions = {}): Promise<ActionResult> {
-  const r = await sapWrite('POST', BUD_MGMT_SET.ACTION, { Action: 'SAVEDRAFT', Gjahr: gjahr, Land1: land1, MatnrCsv: items.join(';'), WerksCsv: '', Reason: '', Email: email.trim().toLowerCase() }, { timeoutMs: SAP_MAX_TIMEOUT_MS, ...opts });
+  const r = await sapWrite('POST', BUD_MGMT_SET.ACTION, { Action: 'SAVEDRAFT', Gjahr: gjahr, Land1: land1, MatnrCsv: items.join(';'), WerksCsv: 'ZZZZ', Reason: '', Email: email.trim().toLowerCase() }, { timeoutMs: SAP_MAX_TIMEOUT_MS, ...opts });
   const d = ((r.body as { d?: Record<string, unknown> } | null)?.d ?? r.body ?? {}) as Record<string, unknown>;
   return { RowsActed: num(d.RowsActed), Message: str(d.Message) };
 }
