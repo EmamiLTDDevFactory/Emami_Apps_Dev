@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef } from 'react';
-import { LayoutGrid, Grid3x3, Lock, ArrowRight } from 'lucide-react';
+import { LayoutGrid, Grid3x3, Lock, ArrowRight, SearchX } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import DashboardHero from '../../components/DashboardHero';
 import { useAuth } from '../../context/AuthContext';
@@ -18,6 +18,8 @@ import { useTiltHover } from '../../hooks/useTiltHover';
 import type { AppItem, AppStage, CategoryFilter } from '../../types';
 import StageBadge from '../../components/StageBadge';
 import { useAppStages } from '../../context/AppStagesContext';
+import { useSearch } from '../../context/SearchContext';
+import { openCommandPalette } from '../../components/CommandPalette';
 
 /** A Home card (category or Recently Used), styled after the reference Emami Apps home screen:
  * white card, pale accent-tinted icon chip, bold name, one-line description, and a lock (no
@@ -129,6 +131,7 @@ export default function HomePage() {
   const unlockedAppIds = useUnlockedAppIds();
   const { stageOf } = useAppStages();
   const recent = useRecentApps();
+  const { searchValue } = useSearch();
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Wider cards on desktop only. useIsWideScreen is >=768px and reports false until the real
@@ -169,10 +172,86 @@ export default function HomePage() {
 
   const visibleRecent = recent.filter((r) => unlockedAppIds.has(r.id));
 
+  // Header search on Home: every typed word must appear in the app's name, description or category.
+  // Apps you can open come first; categories match on their name or description.
+  const words = searchValue.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const searching = words.length > 0;
+  const matches = (text: string) => words.every((w) => text.toLowerCase().includes(w));
+  const appHits = searching
+    ? APPS.filter((a) => matches(`${a.name} ${a.desc} ${a.cat}`))
+        .sort((a, b) => Number(unlockedAppIds.has(b.id)) - Number(unlockedAppIds.has(a.id)) || a.name.localeCompare(b.name))
+    : [];
+  const categoryHits = searching
+    ? CATEGORIES.filter((c) => c !== 'All' && matches(`${c} ${CATEGORY_DESCRIPTIONS[c] || ''}`) && APPS.some((a) => a.cat === c && unlockedAppIds.has(a.id)))
+    : [];
+  const sectionTitle = { fontSize: 17, fontFamily: fonts.sansBold, fontWeight: fontWeights.sansBold, color: colors.ink, marginTop: 0, marginBottom: 14 } as const;
+
   return (
     <div onScroll={onScroll} style={{ height: '100%', overflowY: 'auto', padding: 16, paddingBottom: 40 }}>
       <DashboardHero name={profile?.name || userEmail || ''} />
 
+      {searching ? (
+        <>
+          <p style={sectionTitle}>
+            Results for “{searchValue.trim()}”
+            <span style={{ fontFamily: fonts.sansRegular, fontWeight: 400, fontSize: 13, color: colors.inkSoft, marginLeft: 8 }}>{appHits.length + categoryHits.length} found</span>
+          </p>
+          {!appHits.length && !categoryHits.length && (
+            <div style={{ background: colors.white, borderRadius: radii.lg, padding: '36px 20px', textAlign: 'center', color: colors.inkSoft, fontSize: 14, fontFamily: fonts.sansRegular }}>
+              <SearchX size={26} color={colors.rust} style={{ marginBottom: 8 }} />
+              <div style={{ color: colors.ink, fontFamily: fonts.sansBold, fontWeight: fontWeights.sansBold, fontSize: 15, marginBottom: 4 }}>No apps match “{searchValue.trim()}”</div>
+              Try an app name, a department such as Finance, or{' '}
+              <button type="button" onClick={openCommandPalette} style={{ border: 'none', background: 'none', padding: 0, color: colors.rust, cursor: 'pointer', fontSize: 14, textDecoration: 'underline' }}>quick search</button> for pages and admin.
+            </div>
+          )}
+          {appHits.length > 0 && (
+            <>
+              <p style={{ ...sectionTitle, fontSize: 14, color: colors.inkSoft }}>Apps</p>
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${tileMin}px, 1fr))`, gap: tileGap, marginBottom: 24 }}>
+                {appHits.map((app) => {
+                  const locked = !unlockedAppIds.has(app.id);
+                  return (
+                    <HoverTile
+                      key={app.id}
+                      compact={!isWide}
+                      accent={appColor(app.id) || catColor(app.cat)}
+                      locked={locked}
+                      onClick={() => openApp(app)}
+                      icon={app.icon}
+                      name={app.name}
+                      subtitle={locked ? 'No access yet · request it in Access Requests' : app.desc}
+                      stage={stageOf(app.id)}
+                      ariaLabel={locked ? `${app.name}, locked — no access yet` : `Open ${app.name}`}
+                      title={app.name}
+                    />
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {categoryHits.length > 0 && (
+            <>
+              <p style={{ ...sectionTitle, fontSize: 14, color: colors.inkSoft }}>Categories</p>
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${tileMin}px, 1fr))`, gap: tileGap, marginBottom: 24 }}>
+                {categoryHits.map((c) => (
+                  <HoverTile
+                    key={c}
+                    compact={!isWide}
+                    accent={catColor(c)}
+                    onClick={() => openCategory(c)}
+                    icon={CATEGORY_ICONS[c] || Grid3x3}
+                    iconFit={categoryIconFit(c)}
+                    name={c}
+                    subtitle={CATEGORY_DESCRIPTIONS[c] || ''}
+                    ariaLabel={`Open ${c} applications`}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      ) : (
+      <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
         <div style={{ width: 40, height: 40, borderRadius: radii.lg, backgroundColor: categoryTint(colors.rust), display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
           <LayoutGrid size={19} color={colors.rust} strokeWidth={1.8} />
@@ -231,6 +310,8 @@ export default function HomePage() {
             })}
           </div>
         </>
+      )}
+      </>
       )}
     </div>
   );
