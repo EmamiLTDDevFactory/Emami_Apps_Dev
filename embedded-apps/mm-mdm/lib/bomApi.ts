@@ -119,6 +119,11 @@ export async function createBom(p: { material: string; plant: string; usage: str
   let body: unknown = null;
   try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (res.status === 404) throw new BomApiError('Creating a BOM is not available yet.', 404);
-  if (!res.ok) throw new BomApiError((body as { error?: string } | null)?.error || `The Bill of Materials service answered HTTP ${res.status}.`, res.status);
+  if (!res.ok) {
+    // everything SAP / the hub said, one message per line (the error dialog keeps the line breaks)
+    const b = body as { error?: string; messages?: { message?: string }[] } | null;
+    const all = Array.isArray(b?.messages) ? b!.messages!.map((m) => String(m.message ?? '').trim()).filter(Boolean) : [];
+    throw new BomApiError([...new Set(all.length ? all : [b?.error || `The Bill of Materials service answered HTTP ${res.status}.`])].join('\n'), res.status);
+  }
   return body as BomCreateResult;
 }
