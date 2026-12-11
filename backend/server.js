@@ -122,6 +122,14 @@ apiRouter.use('/me/mm-mdm-ph', require('./mmMdmPh'));
 apiRouter.use('/me/auditee', require('./auditeeResponse'));
 // SmarTruck TMS (rebuild of Instavans SmarTruck Shipper) -> own rules in tmsEngine.js, SAP ZTMS_SRV in tmsSap.js. Rides /api/me; see tms.js.
 apiRouter.use('/me/smartruck-tms', require('./tms'));
+// Emami Partner Academy (LMS for partner staff not in HRMS: SCORM / video courses, OTP sign-in for learners, hub admins).
+// Rides /api/me; see partnerAcademy/index.js. If it ever failed to load, only its routes answer 503.
+try {
+    apiRouter.use('/me/partner-academy', require('./partnerAcademy'));
+} catch (err) {
+    console.error('[partner-academy] failed to load:', err.message);
+    apiRouter.use('/me/partner-academy', (req, res) => res.status(503).json({ error: 'Emami Partner Academy is temporarily unavailable.' }));
+}
 // Publicity Expenses (ATL / BTL MIS) -> SAP CDS ZC_ATLBTL_EXP_SUMMARY / _DETAIL, read-only. Rides /api/me; see publicityExpenses/.
 // If it ever failed to load, only its routes answer 503.
 try {
@@ -210,7 +218,7 @@ async function requireAccessManager(req, res, next) {
  * (fm-po-deviation) has no Admin/User distinction — everyone granted access gets the single
  * 'User' role. Costing Cockpit (bom-cost-explorer) adds Planner: may upload and edit production plans
  * (Admin may too; SAP's own authority check still applies). */
-const VALID_ROLES_BY_APP = { 'audit-capa': ['CQA', 'Depot', 'View'], 'payment-tracking': ['User', 'Admin', 'Finance', 'Super Admin'], 'fm-po-deviation': ['User'], 'bom-cost-explorer': ['User', 'Admin', 'Planner'], 'samadhan': ['Agent', 'Supervisor', 'Admin', 'Requester'] };
+const VALID_ROLES_BY_APP = { 'audit-capa': ['CQA', 'Depot', 'View'], 'payment-tracking': ['User', 'Admin', 'Finance', 'Super Admin'], 'fm-po-deviation': ['User'], 'bom-cost-explorer': ['User', 'Admin', 'Planner'], 'samadhan': ['Agent', 'Supervisor', 'Admin', 'Requester'], 'partner-academy': ['Super Admin', 'Admin', 'View'] };
 const { APP_TILES, normalizeTiles } = require('./appTiles');
 const DEFAULT_VALID_ROLES = ['User', 'Admin'];
 function validRolesForApp(appId) {
