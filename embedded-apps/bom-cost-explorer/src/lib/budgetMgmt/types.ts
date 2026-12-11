@@ -70,3 +70,11 @@ export interface FrtDtlRow { cond: string; totalAmt: number; totalQty: number; a
 /** Raw Material (Budget Rate Preparation) is split in two: Perfume = material type ROH with material group 106, everything else is Raw Material. */
 export type Segment = 'Raw Material' | 'Perfume';
 export const SEGMENTS: Segment[] = ['Raw Material', 'Perfume'];
+
+/** One row of what an approval saves to ZCOMPONENT (India) or ZCOMPONENT_N (other countries): one per material and plant (BudCompPrevSet, read only). */
+export interface CompPreviewRow {
+  Matnr: string; Maktx: string; Land1: string; Tabname: string; Werks: string; Gjahr: string; ValidFrom: string; ValidTo: string;
+  Basic: number; Freight: number; Landed: number; Epein: number; Waers: string; Meins: string;
+  /** HO = consolidated material-level charge (HO00), OWN = the plant's own delivery charge, AVG = no own charge, consolidated charge used */
+  FrtSrc: string; ApprStatus: string;
+}

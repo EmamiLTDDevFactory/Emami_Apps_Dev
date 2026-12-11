@@ -9,6 +9,19 @@ CLASS zcl_bom_bud_approval DEFINITION
              message    TYPE c LENGTH 200,
            END OF ty_result.
 
+    TYPES ty_t_prev TYPE STANDARD TABLE OF zbom_s_comp_prev WITH DEFAULT KEY.
+
+    "! (11.12.2026) what an approval saves to ZCOMPONENT (India) / ZCOMPONENT_N (other countries), per material and plant, without saving it
+    CLASS-METHODS preview
+      IMPORTING iv_gjahr     TYPE gjahr
+                iv_land1     TYPE land1
+                iv_status    TYPE c
+                iv_matnr_csv TYPE string OPTIONAL
+                iv_from      TYPE dats OPTIONAL
+                iv_to        TYPE dats OPTIONAL
+                iv_year      TYPE gjahr OPTIONAL
+      RETURNING VALUE(rt)    TYPE ty_t_prev.
+
     CLASS-METHODS execute
       IMPORTING is_action        TYPE zbom_s_bud_action
       RETURNING VALUE(rs_result) TYPE ty_result.
@@ -39,6 +52,13 @@ CLASS zcl_bom_bud_approval DEFINITION
       RETURNING VALUE(rs_result) TYPE ty_result.
 
     "! (11.12.2026) approved rate to ZCOMPONENT (India, one row per plant the material is extended in) or ZCOMPONENT_N (other countries)
+    CLASS-METHODS build_rows
+      IMPORTING it_rows  TYPE ty_t_rate
+                iv_from  TYPE dats OPTIONAL
+                iv_to    TYPE dats OPTIONAL
+                iv_gjahr TYPE gjahr OPTIONAL
+      RETURNING VALUE(rt) TYPE ty_t_prev.
+
     CLASS-METHODS publish_rates
       IMPORTING it_rows  TYPE ty_t_rate
                 iv_from  TYPE dats OPTIONAL
@@ -660,87 +680,187 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
     ENDIF.
   ENDMETHOD.
 
-  METHOD publish_rates.
-    DATA: lt_w   TYPE STANDARD TABLE OF werks_d WITH DEFAULT KEY,
-          ls_in  TYPE zcomponent,
-          ls_n   TYPE zcomponent_n,
-          lv_txt TYPE maktx,
-          lv_mei TYPE meins,
-          lv_eps TYPE i,
-          lv_frt TYPE zbom_bud_rate-frt_total,
-          lo_der TYPE REF TO zcl_bom_rate_deriv.
-    LOOP AT it_rows ASSIGNING FIELD-SYMBOL(<r>) WHERE appr_status = 'A'.
-      DATA(lv_from) = COND dats( WHEN iv_from IS NOT INITIAL AND iv_to IS NOT INITIAL THEN iv_from ELSE <r>-valid_from ).
-      DATA(lv_to)   = COND dats( WHEN iv_from IS NOT INITIAL AND iv_to IS NOT INITIAL THEN iv_to ELSE <r>-valid_to ).
+  METHOD build_rows.
+    "(11.12.2026) the rows an approval saves, one per material and plant (also used for the preview in the app):
+    " ZCOMPONENT-BASIC = budget Derived rate (same for every plant), FREIGHT = delivery charges: the plant's own where it has one,
+    " else the consolidated material-level charge (FRT_TOTAL); India also plant HO00 (consolidated). Freight / landed only with a basic rate.
+    TYPES: BEGIN OF ty_pl, matnr TYPE matnr, werks TYPE werks_d, land1 TYPE land1, END OF ty_pl,
+           BEGIN OF ty_fr, matnr TYPE matnr, werks TYPE werks_d, condtype TYPE kschl, podate TYPE dats, currency TYPE waers,
+             actamt TYPE p LENGTH 13 DECIMALS 2, actqty TYPE p LENGTH 13 DECIMALS 3,
+             stdamt TYPE p LENGTH 13 DECIMALS 2, stdqty TYPE p LENGTH 13 DECIMALS 3, END OF ty_fr,
+           BEGIN OF ty_ft, matnr TYPE matnr, werks TYPE werks_d, total TYPE p LENGTH 13 DECIMALS 6, END OF ty_ft,
+           BEGIN OF ty_tx, matnr TYPE matnr, maktx TYPE maktx, END OF ty_tx,
+           BEGIN OF ty_mu, matnr TYPE matnr, meins TYPE meins, END OF ty_mu,
+           BEGIN OF ty_fx, key TYPE string, fx TYPE p LENGTH 13 DECIMALS 6, END OF ty_fx.
+    DATA: lt_m  TYPE STANDARD TABLE OF matnr WITH DEFAULT KEY,
+          lt_pl TYPE SORTED TABLE OF ty_pl WITH NON-UNIQUE KEY matnr,
+          lt_fr TYPE STANDARD TABLE OF ty_fr WITH DEFAULT KEY,
+          lt_ft TYPE HASHED TABLE OF ty_ft WITH UNIQUE KEY matnr werks,
+          lt_tx TYPE HASHED TABLE OF ty_tx WITH UNIQUE KEY matnr,
+          lt_mu TYPE HASHED TABLE OF ty_mu WITH UNIQUE KEY matnr,
+          lt_fx TYPE HASHED TABLE OF ty_fx WITH UNIQUE KEY key,
+          lv_from TYPE dats, lv_to TYPE dats, lv_rate TYPE p LENGTH 13 DECIMALS 6, lv_fx TYPE p LENGTH 13 DECIMALS 6,
+          lv_n TYPE i, lv_last TYPE string, ls_ft TYPE ty_ft, lo_util TYPE REF TO zcl_mm_bom_cost_util.
+    CHECK it_rows IS NOT INITIAL.
+    LOOP AT it_rows ASSIGNING FIELD-SYMBOL(<q>).
+      APPEND <q>-matnr TO lt_m.
+    ENDLOOP.
+    SORT lt_m. DELETE ADJACENT DUPLICATES FROM lt_m.
+
+    SELECT m~matnr, m~werks, w~land1 FROM marc AS m INNER JOIN t001w AS w ON w~werks = m~werks
+      FOR ALL ENTRIES IN @lt_m WHERE m~matnr = @lt_m-table_line AND m~lvorm = @space
+      INTO CORRESPONDING FIELDS OF TABLE @lt_pl.
+    SELECT matnr, maktx FROM makt FOR ALL ENTRIES IN @lt_m WHERE matnr = @lt_m-table_line AND spras = 'E' INTO CORRESPONDING FIELDS OF TABLE @lt_tx.
+    SELECT matnr, meins FROM mara FOR ALL ENTRIES IN @lt_m WHERE matnr = @lt_m-table_line INTO CORRESPONDING FIELDS OF TABLE @lt_mu.
+
+    "each plant's own delivery charge: latest rate per condition type, 12 months, group currency (as the delivery charges of the rate)
+    lv_to = sy-datum. lv_from = lv_to - 365.
+    TRY.
+        lo_util = NEW zcl_mm_bom_cost_util( ).
+        SELECT matnr, werks, condtype, podate, currency, actamt, actqty, stdamt, stdqty
+          FROM zi_bud_freight_latest( p_date_from = @lv_from, p_date_to = @lv_to )
+          FOR ALL ENTRIES IN @lt_m WHERE matnr = @lt_m-table_line
+          INTO CORRESPONDING FIELDS OF TABLE @lt_fr.
+        DELETE lt_fr WHERE werks = 'KOSM' OR werks = 'HEMA' OR werks = 'UN01' OR werks = 'UN03' OR werks = 'UN04' OR werks = 'UN05' OR werks = 'UN06'.
+        SORT lt_fr BY matnr werks condtype podate DESCENDING.
+        DELETE ADJACENT DUPLICATES FROM lt_fr COMPARING matnr werks condtype.
+        LOOP AT lt_fr ASSIGNING FIELD-SYMBOL(<f>).
+          TRY.
+              IF <f>-actqty <> 0.
+                lv_rate = <f>-actamt / <f>-actqty.
+              ELSEIF <f>-stdqty <> 0.
+                lv_rate = <f>-stdamt / <f>-stdqty.
+              ELSE.
+                CONTINUE.
+              ENDIF.
+              DATA(lv_key) = |{ <f>-currency }{ <f>-werks }|.
+              READ TABLE lt_fx ASSIGNING FIELD-SYMBOL(<x>) WITH TABLE KEY key = lv_key.
+              IF sy-subrc <> 0.
+                lv_fx = lo_util->get_fx_factor( iv_from = <f>-currency iv_to = lo_util->mv_group_curr iv_werks = <f>-werks ).
+                INSERT VALUE #( key = lv_key fx = lv_fx ) INTO TABLE lt_fx ASSIGNING <x>.
+              ENDIF.
+              lv_rate = lv_rate * <x>-fx.
+              DATA(lv_pk) = |{ <f>-matnr }{ <f>-werks }|.
+              IF lv_pk <> lv_last. lv_last = lv_pk. lv_n = 0. ENDIF.
+              lv_n = lv_n + 1.
+              IF lv_n > 4. CONTINUE. ENDIF.
+              READ TABLE lt_ft ASSIGNING FIELD-SYMBOL(<t>) WITH TABLE KEY matnr = <f>-matnr werks = <f>-werks.
+              IF sy-subrc <> 0.
+                CLEAR ls_ft. ls_ft-matnr = <f>-matnr. ls_ft-werks = <f>-werks.
+                INSERT ls_ft INTO TABLE lt_ft ASSIGNING <t>.
+              ENDIF.
+              <t>-total = <t>-total + lv_rate.
+            CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
+              CONTINUE.
+          ENDTRY.
+        ENDLOOP.
+      CATCH cx_root.
+        CLEAR lt_ft.
+    ENDTRY.
+
+    LOOP AT it_rows ASSIGNING FIELD-SYMBOL(<r>).
+      DATA(lv_fdt) = COND dats( WHEN iv_from IS NOT INITIAL AND iv_to IS NOT INITIAL THEN iv_from ELSE <r>-valid_from ).
+      DATA(lv_tdt) = COND dats( WHEN iv_from IS NOT INITIAL AND iv_to IS NOT INITIAL THEN iv_to ELSE <r>-valid_to ).
       DATA(lv_year) = COND gjahr( WHEN iv_gjahr IS NOT INITIAL THEN iv_gjahr ELSE <r>-gjahr ).
-      CLEAR: lt_w, lv_txt, lv_mei.
-      "plants of the rate's country where the material is extended (not flagged for deletion)
-      SELECT m~werks FROM marc AS m INNER JOIN t001w AS w ON w~werks = m~werks
-        WHERE m~matnr = @<r>-matnr AND w~land1 = @<r>-land1 AND m~lvorm = @space
-        INTO TABLE @lt_w.
-      "(11.12.2026) India: plant HO00 gets the rate too (even if the material is not extended there)
-      IF <r>-land1 = 'IN'. APPEND 'HO00' TO lt_w. ENDIF.
-      IF lt_w IS INITIAL. CONTINUE. ENDIF.
-      SORT lt_w. DELETE ADJACENT DUPLICATES FROM lt_w.
-      SELECT SINGLE maktx FROM makt WHERE matnr = @<r>-matnr AND spras = 'E' INTO @lv_txt.
-      lv_mei = <r>-base_uom.
-      IF lv_mei IS INITIAL. SELECT SINGLE meins FROM mara WHERE matnr = @<r>-matnr INTO @lv_mei. ENDIF.
-      lv_eps = <r>-price_unit.
-      IF lv_eps = 0. lv_eps = 1. ENDIF.
-      "(11.12.2026) ZCOMPONENT-BASIC = the budget Derived rate (same for every plant of the material); FREIGHT = Delivery charges
       DATA(lv_basic) = <r>-derived_rate.
       DATA(lv_waers) = <r>-derived_curr.
       IF lv_waers IS INITIAL. lv_waers = <r>-final_curr. ENDIF.
       IF lv_waers IS INITIAL. lv_waers = 'INR'. ENDIF.
+      DATA(lv_txt) = VALUE maktx( ).
+      READ TABLE lt_tx ASSIGNING FIELD-SYMBOL(<tx>) WITH TABLE KEY matnr = <r>-matnr.
+      IF sy-subrc = 0. lv_txt = <tx>-maktx. ENDIF.
+      DATA(lv_mei) = CONV meins( <r>-base_uom ).
+      IF lv_mei IS INITIAL.
+        READ TABLE lt_mu ASSIGNING FIELD-SYMBOL(<mu>) WITH TABLE KEY matnr = <r>-matnr.
+        IF sy-subrc = 0. lv_mei = <mu>-meins. ENDIF.
+      ENDIF.
+      DATA(lv_eps) = CONV i( <r>-price_unit ).
+      IF lv_eps = 0. lv_eps = 1. ENDIF.
+
+      DATA lt_w TYPE STANDARD TABLE OF werks_d WITH DEFAULT KEY.
+      CLEAR lt_w.
+      LOOP AT lt_pl ASSIGNING FIELD-SYMBOL(<p>) WHERE matnr = <r>-matnr AND land1 = <r>-land1.
+        APPEND <p>-werks TO lt_w.
+      ENDLOOP.
+      IF <r>-land1 = 'IN'. APPEND 'HO00' TO lt_w. ENDIF.
+      SORT lt_w. DELETE ADJACENT DUPLICATES FROM lt_w.
 
       LOOP AT lt_w INTO DATA(lv_werks).
-        "(11.12.2026) freight = delivery charges: the plant's own charge where it has one, else the overall average of the rate row (HO00 always the average)
-        lv_frt = <r>-frt_total.
-        IF lv_werks <> 'HO00' AND lv_basic <> 0.
-          TRY.
-              IF lo_der IS NOT BOUND.
-                lo_der = NEW zcl_bom_rate_deriv( is_sel = VALUE #( land1 = <r>-land1 gjahr = lv_year ) io_util = NEW zcl_mm_bom_cost_util( ) ).
-              ENDIF.
-              DATA(ls_pf) = <r>.
-              CLEAR: ls_pf-frt_total, ls_pf-landed_rate.
-              lo_der->attach_freight( EXPORTING iv_matnr = <r>-matnr iv_werks = lv_werks iv_rate_src = <r>-rate_src CHANGING cs_rate = ls_pf ).
-              IF ls_pf-frt_total > 0. lv_frt = ls_pf-frt_total. ENDIF.
-            CATCH cx_root.
-          ENDTRY.
-        ENDIF.
-        IF <r>-land1 = 'IN'.
-          CLEAR ls_in.
-          SELECT SINGLE * FROM zcomponent WHERE matnr = @<r>-matnr AND werks = @lv_werks
-            AND gjahr = @lv_year AND valid_from = @lv_from INTO @ls_in.
-          IF sy-subrc <> 0.
-            CLEAR ls_in.
-            ls_in-matnr = <r>-matnr. ls_in-werks = lv_werks. ls_in-gjahr = lv_year. ls_in-valid_from = lv_from.
-            ls_in-erdat = sy-datum. ls_in-ernam = sy-uname. ls_in-erzet = sy-uzeit.
-          ELSE.
-            ls_in-chgdate = sy-datum. ls_in-chgtime = sy-uzeit. ls_in-chguser = sy-uname.
+        DATA(ls_o) = VALUE zbom_s_comp_prev( ).
+        ls_o-matnr = <r>-matnr. ls_o-maktx = lv_txt. ls_o-land1 = <r>-land1. ls_o-werks = lv_werks. ls_o-gjahr = lv_year.
+        ls_o-tabname = COND #( WHEN <r>-land1 = 'IN' THEN 'ZCOMPONENT' ELSE 'ZCOMPONENT_N' ).
+        ls_o-valid_from = lv_fdt. ls_o-valid_to = lv_tdt. ls_o-tgt_year = lv_year.
+        ls_o-basic = lv_basic. ls_o-epein = lv_eps. ls_o-waers = lv_waers. ls_o-meins = lv_mei. ls_o-appr_status = <r>-appr_status.
+        IF lv_basic <> 0.
+          DATA(lv_frt) = <r>-frt_total.
+          ls_o-frt_src = COND #( WHEN lv_werks = 'HO00' THEN 'HO' ELSE 'AVG' ).
+          IF lv_werks <> 'HO00'.
+            READ TABLE lt_ft ASSIGNING <t> WITH TABLE KEY matnr = <r>-matnr werks = lv_werks.
+            IF sy-subrc = 0 AND <t>-total > 0. lv_frt = <t>-total. ls_o-frt_src = 'OWN'. ENDIF.
           ENDIF.
-          ls_in-valid_to = lv_to. ls_in-category = 'A'. ls_in-maktx = lv_txt. ls_in-meins = lv_mei.
-          ls_in-epein = lv_eps. ls_in-waers = lv_waers. ls_in-basic = lv_basic. ls_in-total = lv_basic.
-          ls_in-buduom = lv_mei.
-          "freight and landed only when the basic rate is not blank
-          IF lv_basic <> 0. ls_in-freight = lv_frt. ls_in-landed = lv_basic + lv_frt. ENDIF.
-          MODIFY zcomponent FROM @ls_in.
-        ELSE.
-          CLEAR ls_n.
-          SELECT SINGLE * FROM zcomponent_n WHERE matnr = @<r>-matnr AND werks = @lv_werks AND gjahr = @lv_year
-            AND valid_from = @lv_from AND valid_to = @lv_to AND land1 = @<r>-land1 AND ayu_cos = 'A' INTO @ls_n.
-          IF sy-subrc <> 0.
-            CLEAR ls_n.
-            ls_n-matnr = <r>-matnr. ls_n-werks = lv_werks. ls_n-gjahr = lv_year. ls_n-valid_from = lv_from.
-            ls_n-valid_to = lv_to. ls_n-land1 = <r>-land1. ls_n-ayu_cos = 'A'.
-          ENDIF.
-          ls_n-category = 'A'. ls_n-maktx = lv_txt. ls_n-meins = lv_mei. ls_n-epein = lv_eps. ls_n-waers = lv_waers.
-          ls_n-b_rate = lv_basic. ls_n-b_uom = lv_mei.
-          IF lv_basic <> 0. ls_n-freight = lv_frt. ls_n-landed = lv_basic + lv_frt. ENDIF.
-          ls_n-erdat = sy-datum. ls_n-ernam = sy-uname. ls_n-ertim = sy-uzeit.
-          MODIFY zcomponent_n FROM @ls_n.
+          ls_o-freight = lv_frt. ls_o-landed = lv_basic + lv_frt.
         ENDIF.
+        APPEND ls_o TO rt.
       ENDLOOP.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD preview.
+    DATA: lt_rows TYPE ty_t_rate, lt_matnr TYPE zif_mm_bom_cost_types=>ty_r_matnr.
+    IF iv_matnr_csv IS NOT INITIAL.
+      lt_matnr = build_matnr_range( CONV char2000( iv_matnr_csv ) ).
+    ENDIF.
+    IF lt_matnr IS INITIAL. APPEND VALUE #( sign = 'I' option = 'NE' low = '' ) TO lt_matnr. ENDIF.
+    SELECT * FROM zbom_bud_rate
+      WHERE gjahr = @iv_gjahr AND land1 = @iv_land1 AND appr_status = @iv_status AND matnr IN @lt_matnr
+      INTO TABLE @lt_rows.
+    rt = build_rows( it_rows = lt_rows iv_from = iv_from iv_to = iv_to iv_gjahr = iv_year ).
+  ENDMETHOD.
+
+
+  METHOD publish_rates.
+    DATA: ls_in TYPE zcomponent, ls_n TYPE zcomponent_n, lt_a TYPE ty_t_rate.
+    LOOP AT it_rows ASSIGNING FIELD-SYMBOL(<a>) WHERE appr_status = 'A'.
+      APPEND <a> TO lt_a.
+    ENDLOOP.
+    DATA(lt_p) = build_rows( it_rows = lt_a iv_from = iv_from iv_to = iv_to iv_gjahr = iv_gjahr ).
+    LOOP AT lt_p INTO DATA(ls_p).
+      DATA(lv_from) = CONV dats( ls_p-valid_from ).
+      DATA(lv_to)   = CONV dats( ls_p-valid_to ).
+      DATA(lv_year) = CONV gjahr( ls_p-gjahr ).
+      IF ls_p-tabname = 'ZCOMPONENT'.
+        CLEAR ls_in.
+        SELECT SINGLE * FROM zcomponent WHERE matnr = @ls_p-matnr AND werks = @ls_p-werks
+          AND gjahr = @lv_year AND valid_from = @lv_from INTO @ls_in.
+        IF sy-subrc <> 0.
+          CLEAR ls_in.
+          ls_in-matnr = ls_p-matnr. ls_in-werks = ls_p-werks. ls_in-gjahr = lv_year. ls_in-valid_from = lv_from.
+          ls_in-erdat = sy-datum. ls_in-ernam = sy-uname. ls_in-erzet = sy-uzeit.
+        ELSE.
+          ls_in-chgdate = sy-datum. ls_in-chgtime = sy-uzeit. ls_in-chguser = sy-uname.
+        ENDIF.
+        ls_in-valid_to = lv_to. ls_in-category = 'A'. ls_in-maktx = ls_p-maktx. ls_in-meins = ls_p-meins.
+        ls_in-epein = ls_p-epein. ls_in-waers = ls_p-waers. ls_in-basic = ls_p-basic. ls_in-total = ls_p-basic.
+        ls_in-buduom = ls_p-meins.
+        "freight and landed only when the basic rate is not blank
+        IF ls_p-basic <> 0. ls_in-freight = ls_p-freight. ls_in-landed = ls_p-landed. ENDIF.
+        MODIFY zcomponent FROM @ls_in.
+      ELSE.
+        CLEAR ls_n.
+        SELECT SINGLE * FROM zcomponent_n WHERE matnr = @ls_p-matnr AND werks = @ls_p-werks AND gjahr = @lv_year
+          AND valid_from = @lv_from AND valid_to = @lv_to AND land1 = @ls_p-land1 AND ayu_cos = 'A' INTO @ls_n.
+        IF sy-subrc <> 0.
+          CLEAR ls_n.
+          ls_n-matnr = ls_p-matnr. ls_n-werks = ls_p-werks. ls_n-gjahr = lv_year. ls_n-valid_from = lv_from.
+          ls_n-valid_to = lv_to. ls_n-land1 = ls_p-land1. ls_n-ayu_cos = 'A'.
+        ENDIF.
+        ls_n-category = 'A'. ls_n-maktx = ls_p-maktx. ls_n-meins = ls_p-meins. ls_n-epein = ls_p-epein. ls_n-waers = ls_p-waers.
+        ls_n-b_rate = ls_p-basic. ls_n-b_uom = ls_p-meins.
+        IF ls_p-basic <> 0. ls_n-freight = ls_p-freight. ls_n-landed = ls_p-landed. ENDIF.
+        ls_n-erdat = sy-datum. ls_n-ernam = sy-uname. ls_n-ertim = sy-uzeit.
+        MODIFY zcomponent_n FROM @ls_n.
+      ENDIF.
     ENDLOOP.
   ENDMETHOD.
 
