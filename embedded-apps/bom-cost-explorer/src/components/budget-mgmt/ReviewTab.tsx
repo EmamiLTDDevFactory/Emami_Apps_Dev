@@ -7,6 +7,7 @@ import { fetchRates, postAction } from '@/lib/budgetMgmt/api';
 import { ACTION_FROM, csvList, rateBreakup, readBPriority, rowMatches, type ColFilters, freightText, showDate, stripZeros, validateAction } from '@/lib/budgetMgmt/rules';
 import { COUNTRIES, STATUS_LABEL, type BudRateRow, type RateAction } from '@/lib/budgetMgmt/types';
 import { fmtNum } from '@/lib/format';
+import CompPreview from './CompPreview';
 
 const DONE: Record<RateAction, string> = { SUBMIT: 'SUBMITTED', APPROVE: 'APPROVED', REJECT: 'REJECTED', REVISE: 'REVISED' };
 
@@ -156,6 +157,10 @@ export default function ReviewTab({ segment, setSegment, gjahr, email }: { segme
           </div>
         )}
       </Panel>
+
+      {/* the rows an approval saves to ZCOMPONENT / ZCOMPONENT_N: validity and year as typed in the Approve panel */}
+      <CompPreview gjahr={year} land1={land1} status={status} matnrs={mats}
+        from={approving ? ap.validFrom : undefined} to={approving ? ap.validTo : undefined} year={approving && /^\d{4}$/.test(ap.year) ? ap.year : undefined} reloadKey={rows?.length ?? 0} />
     </div>
   );
 }

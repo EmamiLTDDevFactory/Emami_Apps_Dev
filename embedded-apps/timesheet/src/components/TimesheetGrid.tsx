@@ -764,9 +764,9 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           {headerTop}
           <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 first:border-t-0">
             {[
-              { label: 'Missing', value: String(countKind(wasFlags, 'blank')), hot: countKind(wasFlags, 'blank') > 0, cls: 'border-red/30 bg-redBg text-red' },
-              { label: 'Short', value: String(countKind(wasFlags, 'short')), hot: countKind(wasFlags, 'short') > 0, cls: 'border-amber/30 bg-amberBg text-amber' },
-              { label: 'Shortfall', value: fmtHours(shortfallOf(wasFlags)), hot: false, cls: '' },
+              { label: 'Blank days', value: String(countKind(wasFlags, 'blank')), hot: countKind(wasFlags, 'blank') > 0, cls: 'border-red/30 bg-redBg text-red' },
+              { label: 'Under 8h', value: String(countKind(wasFlags, 'short')), hot: countKind(wasFlags, 'short') > 0, cls: 'border-amber/30 bg-amberBg text-amber' },
+              { label: 'Hours short', value: fmtHours(shortfallOf(wasFlags)), hot: false, cls: '' },
             ].map((t) => (
               <div key={t.label} className={`min-w-[88px] rounded-lg border px-3 py-1.5 text-center ${t.hot ? t.cls : 'border-border bg-appBg text-inkSoft'}`}>
                 <div className="text-lg font-bold leading-tight">{t.value}</div>
@@ -774,7 +774,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               </div>
             ))}
             <div className="text-xs text-inkSoft">
-              After regularising: <span className="font-semibold text-ink">{nowBlank}</span> missing, <span className="font-semibold text-ink">{nowShort}</span> short
+              After regularising: <span className="font-semibold text-ink">{nowBlank}</span> blank, <span className="font-semibold text-ink">{nowShort}</span> under {STANDARD_DAY_HOURS}h
               {wasFlags.length > 0 && nowFlags.length === 0 && <span className="ml-1 font-medium text-green">- all fixed</span>}
             </div>
           </div>
@@ -783,19 +783,20 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
             <span className="font-medium text-ink">Show only:</span>
             <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterBlank ? 'border-red bg-redBg text-red' : 'border-border bg-white text-inkSoft'}`}>
               <input type="checkbox" checked={filterBlank} onChange={(e) => setFilterBlank(e.target.checked)} className="h-3.5 w-3.5 accent-rust" />
-              Missing day ({nowBlank})
+              Blank days ({nowBlank})
             </label>
             <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterShort ? 'border-amber bg-amberBg text-amber' : 'border-border bg-white text-inkSoft'}`}>
               <input type="checkbox" checked={filterShort} onChange={(e) => setFilterShort(e.target.checked)} className="h-3.5 w-3.5 accent-rust" />
               Under {STANDARD_DAY_HOURS}h ({nowShort})
             </label>
-            {selectableDates.length > 0 && (
-              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-ink">
-                <input type="checkbox" checked={pickedDates.length === selectableDates.length} onChange={togglePickAll} className="h-4 w-4 accent-rust" />
-                Select all ({selectableDates.length})
-              </label>
-            )}
           </div>
+          <div className="flex items-center gap-3">
+          {selectableDates.length > 0 && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-ink">
+              <input type="checkbox" checked={pickedDates.length === selectableDates.length} onChange={togglePickAll} className="h-4 w-4 accent-rust" />
+              Select all ({selectableDates.length})
+            </label>
+          )}
           <button
             type="button"
             onClick={() => setConfirmRegularise(true)}
@@ -806,12 +807,13 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
             Regularise ({pickedDates.length}) · {STANDARD_IN}-{STANDARD_OUT}
           </button>
           </div>
+          </div>
         </div>
       )}
       {confirmRegularise && (
         <ConfirmDialog
           title="Regularise selected days?"
-          message={`${pickedBlank} missing and ${pickedShort} short day${pickedShort === 1 ? '' : 's'} will be set to ${STANDARD_IN} - ${STANDARD_OUT} (${STANDARD_DAY_HOURS}h)${onRegularised ? ' and saved.' : '. Click Save changes afterwards to keep them.'}`}
+          message={`${pickedBlank} blank and ${pickedShort} under-${STANDARD_DAY_HOURS}h day${pickedBlank + pickedShort === 1 ? '' : 's'} will be set to ${STANDARD_IN} - ${STANDARD_OUT} (${STANDARD_DAY_HOURS}h)${onRegularised ? ' and saved.' : '. Click Save changes afterwards to keep them.'}`}
           confirmLabel={onRegularised ? 'Regularise & save' : 'Regularise'}
           onConfirm={regulariseDays}
           onCancel={() => setConfirmRegularise(false)}

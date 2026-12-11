@@ -331,7 +331,7 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
           {confirmApprove && (
             <ConfirmDialog
               title="Approve with unresolved days?"
-              message={`${flagged.blank} missing and ${flagged.short} short day${flagged.short === 1 ? '' : 's'} not regularised. Approve anyway?`}
+              message={`${flagged.blank} blank and ${flagged.short} under-8h day${flagged.blank + flagged.short === 1 ? '' : 's'} not regularised. Approve anyway?`}
               confirmLabel="Approve anyway"
               onConfirm={handleApprove}
               onCancel={() => setConfirmApprove(false)}
