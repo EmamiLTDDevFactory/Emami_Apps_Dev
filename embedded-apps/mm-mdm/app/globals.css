@@ -2487,8 +2487,8 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 /* Bill of materials landing: the Emami logo (a picture with a transparent background) as a large, faint watermark behind the heading and tiles */
 .bom-landing { position: relative; isolation: isolate; overflow: hidden; }
 .bom-watermark {
-  position: absolute; left: 50%; top: 50%; width: min(1000px, 94%); max-height: 100%; height: auto; object-fit: contain; transform: translate(-50%, -50%); z-index: -1;
-  opacity: 0.13; pointer-events: none; user-select: none;
+  position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; object-fit: contain; transform: translate(-50%, -50%); z-index: -1;
+  opacity: 0.16; pointer-events: none; user-select: none;
 }
 /* Product Hierarchy landing: hero (pill + heading + stacked-layers illustration) then two wide
    cards below. Page background is deliberately left as the app's own --bg, not the reference's
@@ -2550,3 +2550,8 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .bom-row-new .bom-desc-field input { background: var(--subtle); color: var(--ink-2); font-size: 13px; text-overflow: ellipsis; cursor: default; }
 .bom-row-new .bom-desc-field input:focus { box-shadow: none; border-color: var(--line); }
 .bom-new-actions { display: flex; align-items: center; gap: 8px; }
+/* the tiles let the watermark show through, so the whole logo and "emami GROUP" read behind them */
+.bom-tile-green { background: color-mix(in srgb, var(--ok-soft) 74%, transparent); }
+.bom-tile-blue { background: color-mix(in srgb, var(--accent-soft) 74%, transparent); }
+.bom-tile-orange { background: color-mix(in srgb, var(--orange-soft) 74%, transparent); }
+.bom-tile-violet { background: color-mix(in srgb, var(--violet-soft) 74%, transparent); }
