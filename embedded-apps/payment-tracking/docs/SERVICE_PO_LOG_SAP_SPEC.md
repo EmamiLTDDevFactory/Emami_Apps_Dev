@@ -23,10 +23,16 @@ FILENAME, BUKRS, LIFNR, WAERS, NETWR (PO net value), ITEM_CNT. Release state is 
   (a PO with no strategy counts as released); a PO missing from EKKO shows `U` / "PO not found".
 - Dates/times are strings: Erdat `YYYYMMDD`, Erzet `HHMMSS`; Netwr `1234.50`.
 
+## PO copy PDF — entity set `ZPoCopySet` (transport EDSK9B0F1N)
+`GET ZPoCopySet?$filter=Ebeln eq '...'` returns one row `{Ebeln, Mimetype, Value (PDF, base64)}`, or none when SAP prints
+nothing. It calls the public `PRINT_FORM` of `ZCL_ZFMPODEVIATION_DPC_EXT` (the PO Approval form: draft until released, final
+after), so PO Approval's own service is untouched. Needed because that service's filtered `PrintformSet` read is an empty
+stub, its keyed read 500s as JSON, and `$value` is blocked by the Azure proxy. Verified on EDS for a service PO and a
+released PO.
+
 ## Still open on SAP
 - **Not yet verified end to end:** the write path (`LOG_SERVICE_PO` via a real upload). Syntax-checked and the read
   path is verified with test rows (removed). Run one real upload on EDS and check the row appears.
-- Draft copy needs no change (reads `PrintformSet` on `ZFMPODEVIATION_SRV`); confirm it renders for an unreleased PO.
 - Dashboard Posting Date: `Budat` is on `ZProvisionTrackSet` (added in SEGW as non-nullable, which made every row fail
   with a 500). Fixed: `MPC_EXT` makes it nullable and `zprovisiontracks_get_entityset` fills it with the latest GR /
   service-entry posting date of the item (EKBE). Items with neither yet (status 01) have no posting date, so a date
