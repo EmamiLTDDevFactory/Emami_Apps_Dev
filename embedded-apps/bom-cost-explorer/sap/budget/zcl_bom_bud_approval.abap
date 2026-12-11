@@ -687,13 +687,16 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
       IF lv_mei IS INITIAL. SELECT SINGLE meins FROM mara WHERE matnr = @<r>-matnr INTO @lv_mei. ENDIF.
       lv_eps = <r>-price_unit.
       IF lv_eps = 0. lv_eps = 1. ENDIF.
-      DATA(lv_waers) = <r>-final_curr.
+      "(11.12.2026) ZCOMPONENT-BASIC = the budget Derived rate (same for every plant of the material); FREIGHT = Delivery charges
+      DATA(lv_basic) = <r>-derived_rate.
+      DATA(lv_waers) = <r>-derived_curr.
+      IF lv_waers IS INITIAL. lv_waers = <r>-final_curr. ENDIF.
       IF lv_waers IS INITIAL. lv_waers = 'INR'. ENDIF.
 
       LOOP AT lt_w INTO DATA(lv_werks).
         "(11.12.2026) freight = delivery charges: the plant's own charge where it has one, else the overall average of the rate row (HO00 always the average)
         lv_frt = <r>-frt_total.
-        IF lv_werks <> 'HO00' AND <r>-final_basic <> 0.
+        IF lv_werks <> 'HO00' AND lv_basic <> 0.
           TRY.
               IF lo_der IS NOT BOUND.
                 lo_der = NEW zcl_bom_rate_deriv( is_sel = VALUE #( land1 = <r>-land1 gjahr = lv_year ) io_util = NEW zcl_mm_bom_cost_util( ) ).
@@ -717,10 +720,10 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
             ls_in-chgdate = sy-datum. ls_in-chgtime = sy-uzeit. ls_in-chguser = sy-uname.
           ENDIF.
           ls_in-valid_to = lv_to. ls_in-category = 'A'. ls_in-maktx = lv_txt. ls_in-meins = lv_mei.
-          ls_in-epein = lv_eps. ls_in-waers = lv_waers. ls_in-basic = <r>-final_basic. ls_in-total = <r>-final_basic.
+          ls_in-epein = lv_eps. ls_in-waers = lv_waers. ls_in-basic = lv_basic. ls_in-total = lv_basic.
           ls_in-buduom = lv_mei.
           "freight and landed only when the basic rate is not blank
-          IF <r>-final_basic <> 0. ls_in-freight = lv_frt. ls_in-landed = <r>-final_basic + lv_frt. ENDIF.
+          IF lv_basic <> 0. ls_in-freight = lv_frt. ls_in-landed = lv_basic + lv_frt. ENDIF.
           MODIFY zcomponent FROM @ls_in.
         ELSE.
           CLEAR ls_n.
@@ -732,8 +735,8 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
             ls_n-valid_to = lv_to. ls_n-land1 = <r>-land1. ls_n-ayu_cos = 'A'.
           ENDIF.
           ls_n-category = 'A'. ls_n-maktx = lv_txt. ls_n-meins = lv_mei. ls_n-epein = lv_eps. ls_n-waers = lv_waers.
-          ls_n-b_rate = <r>-final_basic. ls_n-b_uom = lv_mei.
-          IF <r>-final_basic <> 0. ls_n-freight = lv_frt. ls_n-landed = <r>-final_basic + lv_frt. ENDIF.
+          ls_n-b_rate = lv_basic. ls_n-b_uom = lv_mei.
+          IF lv_basic <> 0. ls_n-freight = lv_frt. ls_n-landed = lv_basic + lv_frt. ENDIF.
           ls_n-erdat = sy-datum. ls_n-ernam = sy-uname. ls_n-ertim = sy-uzeit.
           MODIFY zcomponent_n FROM @ls_n.
         ENDIF.
