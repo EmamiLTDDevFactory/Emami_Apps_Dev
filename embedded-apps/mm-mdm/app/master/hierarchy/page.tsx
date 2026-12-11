@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { IconCheck, IconChevronRight, IconLayers, IconTree } from '@/components/icons';
 
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
+
 const CARDS: { href: string; label: string; color: 'purple' | 'green'; Icon: typeof IconTree }[] = [
   { href: '/master/hierarchy/create', label: 'Product Hierarchy Creation', color: 'purple', Icon: IconTree },
   { href: '/admin/ph-masters', label: 'Hierarchy Masters', color: 'green', Icon: IconCheck },
@@ -16,14 +18,8 @@ export default function Page() {
           <h1 className="ph-heading"><span className="ph-heading-dark">Product</span> <span className="ph-heading-accent">Hierarchy</span></h1>
           <span className="ph-heading-underline" aria-hidden />
         </div>
-        <div className="ph-illustration" aria-hidden>
-          <span className="ph-orbit" />
-          <span className="ph-dot ph-dot-1" />
-          <span className="ph-dot ph-dot-2" />
-          <span className="ph-slab ph-slab-3" />
-          <span className="ph-slab ph-slab-2" />
-          <span className="ph-slab ph-slab-1"><IconLayers size={18} /></span>
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="ph-illustration" src={`${BASE}/ph-hierarchy-illustration.png`} alt="" aria-hidden draggable={false} />
       </div>
       <div className="ph-cards">
         {CARDS.map((c) => (
