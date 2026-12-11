@@ -198,6 +198,10 @@ CLASS zcl_pkg_budget_calc DEFINITION
 
     DATA mv_email TYPE ad_smtpadr .
     DATA ms_act TYPE zpkg_s_action .
+    "! (11.12.2026) validity and year typed in at the final approval: what is written to ZCOMPONENT / ZCOMPONENT_N
+    DATA mv_w_from TYPE dats .
+    DATA mv_w_to TYPE dats .
+    DATA mv_w_gjahr TYPE gjahr .
     DATA ms_s TYPE zpkg_bud_scen .
     DATA mt_dec TYPE HASHED TABLE OF ty_dec WITH UNIQUE KEY waers .
     DATA mt_fx TYPE HASHED TABLE OF ty_fx WITH UNIQUE KEY waers .
@@ -1420,6 +1424,16 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
     load_scen( ).
     IF ms_s-status = 'D'. err( 'Recalculate the scenario before finalising' ). ENDIF.
     chk_status( 'CS' ).
+    " (11.12.2026) valid from / valid to / year are typed in by the user at the final approval (year in DESCR, validity in VALID_FROM / VALID_TO);
+    " without input the scenario's own values are used as before
+    mv_w_from = ms_s-valid_from. mv_w_to = ms_s-valid_to. mv_w_gjahr = ms_s-gjahr.
+    IF ms_act-valid_from IS NOT INITIAL OR ms_act-valid_to IS NOT INITIAL.
+      IF ms_act-valid_from IS INITIAL OR ms_act-valid_to IS INITIAL. err( 'Enter both Valid from and Valid to' ). ENDIF.
+      IF ms_act-valid_to < ms_act-valid_from. err( 'Valid to is before Valid from' ). ENDIF.
+      mv_w_from = ms_act-valid_from. mv_w_to = ms_act-valid_to. mv_w_gjahr = fy( ms_act-valid_from ).
+    ENDIF.
+    DATA(lv_ry) = condense( CONV string( ms_act-descr ) ).
+    IF lv_ry CO '0123456789' AND strlen( lv_ry ) = 4. mv_w_gjahr = lv_ry. ENDIF.
 
     items_load( EXPORTING iv_id = ms_s-scen_id IMPORTING et_it = lt_it ).
     LOOP AT lt_it ASSIGNING <h> WHERE idnrk IS INITIAL.
@@ -1509,17 +1523,17 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
     lv_landed = is_h-budget_rate.
     IF is_h-landed_curr = is_h-waers AND is_h-landed_rate > 0. lv_landed = is_h-landed_rate. ENDIF.
     SELECT SINGLE * FROM zcomponent INTO ls
-      WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = ms_s-gjahr AND valid_from = ms_s-valid_from.
+      WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr AND valid_from = mv_w_from.
     IF sy-subrc = 0.
-      UPDATE zcomponent SET valid_to = ms_s-valid_to category = 'A' maktx = is_h-maktx
+      UPDATE zcomponent SET valid_to = mv_w_to category = 'A' maktx = is_h-maktx
              meins = is_h-meins epein = is_h-peinh waers = is_h-waers
              basic = is_h-budget_rate total = is_h-budget_rate landed = lv_landed
              buduom = is_h-meins chgdate = sy-datum chgtime = sy-uzeit chguser = sy-uname
-        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = ms_s-gjahr AND valid_from = ms_s-valid_from.
+        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr AND valid_from = mv_w_from.
     ELSE.
       CLEAR ls.
-      ls-matnr = is_h-matnr. ls-werks = is_h-werks. ls-gjahr = ms_s-gjahr.
-      ls-valid_from = ms_s-valid_from. ls-valid_to = ms_s-valid_to. ls-category = 'A'.
+      ls-matnr = is_h-matnr. ls-werks = is_h-werks. ls-gjahr = mv_w_gjahr.
+      ls-valid_from = mv_w_from. ls-valid_to = mv_w_to. ls-category = 'A'.
       ls-maktx = is_h-maktx. ls-meins = is_h-meins. ls-epein = is_h-peinh. ls-waers = is_h-waers.
       ls-basic = is_h-budget_rate. ls-total = is_h-budget_rate. ls-landed = lv_landed.
       ls-buduom = is_h-meins.
@@ -1535,18 +1549,18 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
     lv_landed = is_h-budget_rate.
     IF is_h-landed_curr = is_h-waers AND is_h-landed_rate > 0. lv_landed = is_h-landed_rate. ENDIF.
     SELECT SINGLE * FROM zcomponent_n INTO ls
-      WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = ms_s-gjahr
-        AND valid_from = ms_s-valid_from AND valid_to = ms_s-valid_to AND land1 = iv_land AND ayu_cos = 'A'.
+      WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr
+        AND valid_from = mv_w_from AND valid_to = mv_w_to AND land1 = iv_land AND ayu_cos = 'A'.
     IF sy-subrc = 0.
       UPDATE zcomponent_n SET category = 'A' maktx = is_h-maktx meins = is_h-meins epein = is_h-peinh
              waers = is_h-waers b_rate = is_h-budget_rate landed = lv_landed b_uom = is_h-meins
              erdat = sy-datum ernam = sy-uname ertim = sy-uzeit
-        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = ms_s-gjahr
-          AND valid_from = ms_s-valid_from AND valid_to = ms_s-valid_to AND land1 = iv_land AND ayu_cos = 'A'.
+        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr
+          AND valid_from = mv_w_from AND valid_to = mv_w_to AND land1 = iv_land AND ayu_cos = 'A'.
     ELSE.
       CLEAR ls.
-      ls-matnr = is_h-matnr. ls-werks = is_h-werks. ls-gjahr = ms_s-gjahr.
-      ls-valid_from = ms_s-valid_from. ls-valid_to = ms_s-valid_to. ls-land1 = iv_land. ls-ayu_cos = 'A'.
+      ls-matnr = is_h-matnr. ls-werks = is_h-werks. ls-gjahr = mv_w_gjahr.
+      ls-valid_from = mv_w_from. ls-valid_to = mv_w_to. ls-land1 = iv_land. ls-ayu_cos = 'A'.
       ls-category = 'A'. ls-maktx = is_h-maktx. ls-meins = is_h-meins. ls-epein = is_h-peinh.
       ls-waers = is_h-waers. ls-b_rate = is_h-budget_rate. ls-landed = lv_landed.
       ls-b_uom = is_h-meins.

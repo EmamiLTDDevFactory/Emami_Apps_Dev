@@ -121,7 +121,9 @@ export async function patchRate(r: BudRateRow, e: RateEdit, opts: SapGetOptions 
 export function actionBody(p: ActionPayload) {
   return {
     Action: p.action, Gjahr: p.gjahr, Land1: p.land1, MatnrCsv: p.matnrCsv, WerksCsv: p.werksCsv,
-    Reason: p.action === 'REJECT' ? p.reason.trim() : '', Email: p.email.trim().toLowerCase(),
+    // APPROVE: Valid from / Valid to travel in HistFrom / HistTo and the year in Reason (the action entity has no own properties for them); SAP saves them to ZCOMPONENT / ZCOMPONENT_N
+    Reason: p.action === 'REJECT' ? p.reason.trim() : p.action === 'APPROVE' ? (p.approveYear ?? '') : '', Email: p.email.trim().toLowerCase(),
+    ...(p.action === 'APPROVE' && p.validFrom && p.validTo ? { HistFrom: msDate(p.validFrom), HistTo: msDate(p.validTo) } : {}),
   };
 }
 

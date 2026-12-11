@@ -133,11 +133,11 @@ export default function PkgScreen() {
     if (alive.current) setPending('');
   }
 
-  async function finalise() {
+  async function finalise(v: { validFrom: string; validTo: string; year: string }) {
     if (!scen) return;
     setPending('FINALIZE'); setFin((f) => ({ ...f, error: '' }));
     try {
-      const r = await postAction({ action: 'FINALIZE', scenId: scen.ScenId }, email);
+      const r = await postAction({ action: 'FINALIZE', scenId: scen.ScenId, validFrom: v.validFrom, validTo: v.validTo, descr: v.year }, email);
       setFin({ open: true, result: r, error: '' });
       await refresh();
       say({ kind: 'ok', text: r.Msg || 'Scenario finalised' });
@@ -219,7 +219,7 @@ export default function PkgScreen() {
       </div>
 
       <NewScenarioDrawer open={drawer} busy={pending === 'CREATE'} error={drawerErr} onClose={() => setDrawer(false)} onCreate={(b) => void create(b)} />
-      <FinaliseDialog open={fin.open} scen={scen} groups={groups} busy={pending === 'FINALIZE'} result={fin.result} error={fin.error} onClose={() => setFin({ open: false, result: null, error: '' })} onConfirm={() => void finalise()} />
+      <FinaliseDialog open={fin.open} scen={scen} groups={groups} busy={pending === 'FINALIZE'} result={fin.result} error={fin.error} onClose={() => setFin({ open: false, result: null, error: '' })} onConfirm={(v) => void finalise(v)} />
       <Modal open={!!confirm} onClose={() => setConfirm(null)} title={confirm?.title ?? ''} footer={<><Button onClick={() => setConfirm(null)}>Cancel</Button><Button variant="primary" onClick={() => { const c = confirm; setConfirm(null); c?.run(); }}>{confirm?.yes}</Button></>}>
         <p className="text-sm">{confirm?.text}</p>
       </Modal>

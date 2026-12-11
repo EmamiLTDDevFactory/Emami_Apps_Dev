@@ -40,7 +40,10 @@ CLASS zcl_bom_bud_approval DEFINITION
 
     "! (11.12.2026) approved rate to ZCOMPONENT (India, one row per plant the material is extended in) or ZCOMPONENT_N (other countries)
     CLASS-METHODS publish_rates
-      IMPORTING it_rows TYPE ty_t_rate.
+      IMPORTING it_rows  TYPE ty_t_rate
+                iv_from  TYPE dats OPTIONAL
+                iv_to    TYPE dats OPTIONAL
+                iv_gjahr TYPE gjahr OPTIONAL.
 
 ENDCLASS.
 
@@ -203,7 +206,11 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
       ENDIF.
       "(11.12.2026) approved: the rate also goes to ZCOMPONENT / ZCOMPONENT_N for the plants the material is extended in
       IF sy-subrc = 0 AND is_action-action = 'APPROVE'.
-        publish_rates( lt_rows ).
+        "valid from / valid to (HIST_FROM / HIST_TO) and year (REASON) typed in at the approval; none = the rate row's own values
+        DATA lv_py TYPE gjahr.
+        DATA(lv_ry) = condense( CONV string( is_action-reason ) ).
+        IF lv_ry CO '0123456789' AND strlen( lv_ry ) = 4. lv_py = lv_ry. ENDIF.
+        publish_rates( it_rows = lt_rows iv_from = is_action-hist_from iv_to = is_action-hist_to iv_gjahr = lv_py ).
       ENDIF.
     ENDIF.
 
@@ -655,6 +662,9 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
           lv_mei TYPE meins,
           lv_eps TYPE i.
     LOOP AT it_rows ASSIGNING FIELD-SYMBOL(<r>) WHERE appr_status = 'A'.
+      DATA(lv_from) = COND dats( WHEN iv_from IS NOT INITIAL AND iv_to IS NOT INITIAL THEN iv_from ELSE <r>-valid_from ).
+      DATA(lv_to)   = COND dats( WHEN iv_from IS NOT INITIAL AND iv_to IS NOT INITIAL THEN iv_to ELSE <r>-valid_to ).
+      DATA(lv_year) = COND gjahr( WHEN iv_gjahr IS NOT INITIAL THEN iv_gjahr ELSE <r>-gjahr ).
       CLEAR: lt_w, lv_txt, lv_mei.
       "plants of the rate's country where the material is extended (not flagged for deletion)
       SELECT m~werks FROM marc AS m INNER JOIN t001w AS w ON w~werks = m~werks
@@ -676,26 +686,26 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
         IF <r>-land1 = 'IN'.
           CLEAR ls_in.
           SELECT SINGLE * FROM zcomponent WHERE matnr = @<r>-matnr AND werks = @lv_werks
-            AND gjahr = @<r>-gjahr AND valid_from = @<r>-valid_from INTO @ls_in.
+            AND gjahr = @lv_year AND valid_from = @lv_from INTO @ls_in.
           IF sy-subrc <> 0.
             CLEAR ls_in.
-            ls_in-matnr = <r>-matnr. ls_in-werks = lv_werks. ls_in-gjahr = <r>-gjahr. ls_in-valid_from = <r>-valid_from.
+            ls_in-matnr = <r>-matnr. ls_in-werks = lv_werks. ls_in-gjahr = lv_year. ls_in-valid_from = lv_from.
             ls_in-erdat = sy-datum. ls_in-ernam = sy-uname. ls_in-erzet = sy-uzeit.
           ELSE.
             ls_in-chgdate = sy-datum. ls_in-chgtime = sy-uzeit. ls_in-chguser = sy-uname.
           ENDIF.
-          ls_in-valid_to = <r>-valid_to. ls_in-category = 'A'. ls_in-maktx = lv_txt. ls_in-meins = lv_mei.
+          ls_in-valid_to = lv_to. ls_in-category = 'A'. ls_in-maktx = lv_txt. ls_in-meins = lv_mei.
           ls_in-epein = lv_eps. ls_in-waers = lv_waers. ls_in-basic = <r>-final_basic. ls_in-total = <r>-final_basic.
           ls_in-freight = <r>-frt_total. ls_in-landed = lv_landed. ls_in-buduom = lv_mei.
           MODIFY zcomponent FROM @ls_in.
         ELSE.
           CLEAR ls_n.
-          SELECT SINGLE * FROM zcomponent_n WHERE matnr = @<r>-matnr AND werks = @lv_werks AND gjahr = @<r>-gjahr
-            AND valid_from = @<r>-valid_from AND valid_to = @<r>-valid_to AND land1 = @<r>-land1 AND ayu_cos = 'A' INTO @ls_n.
+          SELECT SINGLE * FROM zcomponent_n WHERE matnr = @<r>-matnr AND werks = @lv_werks AND gjahr = @lv_year
+            AND valid_from = @lv_from AND valid_to = @lv_to AND land1 = @<r>-land1 AND ayu_cos = 'A' INTO @ls_n.
           IF sy-subrc <> 0.
             CLEAR ls_n.
-            ls_n-matnr = <r>-matnr. ls_n-werks = lv_werks. ls_n-gjahr = <r>-gjahr. ls_n-valid_from = <r>-valid_from.
-            ls_n-valid_to = <r>-valid_to. ls_n-land1 = <r>-land1. ls_n-ayu_cos = 'A'.
+            ls_n-matnr = <r>-matnr. ls_n-werks = lv_werks. ls_n-gjahr = lv_year. ls_n-valid_from = lv_from.
+            ls_n-valid_to = lv_to. ls_n-land1 = <r>-land1. ls_n-ayu_cos = 'A'.
           ENDIF.
           ls_n-category = 'A'. ls_n-maktx = lv_txt. ls_n-meins = lv_mei. ls_n-epein = lv_eps. ls_n-waers = lv_waers.
           ls_n-b_rate = <r>-final_basic. ls_n-freight = <r>-frt_total. ls_n-landed = lv_landed. ls_n-b_uom = lv_mei.
