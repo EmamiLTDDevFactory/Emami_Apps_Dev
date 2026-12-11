@@ -40,7 +40,7 @@ const DONE_STATUSES = ['Completed', 'Cancelled'];
 // Column names are camelCase to match the JSON the frontend already sends —
 // Postgres folds unquoted identifiers to lowercase, so every reference to
 // these columns must be double-quoted to preserve the exact case.
-const q = (col) => `"${col}"`;
+const q = (col) => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(col))) throw new Error('Invalid column name'); return `"${col}"`; };
 
 function normalize(body, fields = FIELDS) {
     const row = {};

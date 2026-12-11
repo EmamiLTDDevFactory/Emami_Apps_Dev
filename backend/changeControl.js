@@ -53,8 +53,8 @@ function verifiedHubEmail(req) {
     }
 }
 
-const q = (col) => `"${col}"`;
-const sqlList = (arr) => arr.map((v) => `'${v}'`).join(', ');
+const q = (col) => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(col))) throw new Error('Invalid column name'); return `"${col}"`; };
+const sqlList = (arr) => arr.map((v) => `'${String(v).replace(/'/g, "''")}'`).join(', ');
 
 const ROLES = ['IT SPOC', 'Module Lead', 'IT Application Head', 'CCB Secretary', 'CCB Member'];
 // Only IT SPOCs and Module Leads log requests — the IT Application Head reviews them, never raises them.
