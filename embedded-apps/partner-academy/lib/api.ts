@@ -1,4 +1,5 @@
 import type { Activity, AdminMe, AssignmentRow, Bootstrap, Config, LearnerHome, Launch, Master, PublicConfig } from './types';
+import type { Analytics, Announcement, LearnerContent, LessonContent, Level, QuizContent, QuizResult } from './types';
 
 /**
  * The academy's only way to its data: the Emami Apps backend (backend/partnerAcademy, <api>/me/partner-academy).
@@ -137,3 +138,39 @@ export const outbox = () => call<{ id: number; to_addr: string; cc: string | nul
 export const auditLog = () => call<{ id: number; at: string; actor: string; action: string; target: string | null; detail: Record<string, unknown> }[]>('/admin/audit');
 export type ModuleReportRow = { learnerId: string; name: string; email: string; orgId: string | null; courseId: string; course: string; no: number; module: string; type: string; status: string; score: number | null; totalSec: number; launches: number; firstLaunch: string | null; lastAccess: string | null; completedAt: string | null };
 export const moduleReport = () => call<ModuleReportRow[]>('/admin/module-report');
+
+// ---------------- pro: native content, catalog, gamification, announcements, analytics, demo
+export const coverUrl = (cover: string | null | undefined) => (cover ? `${apiBase()}${cover}` : '');
+export const learnerContent = (courseId: string, moduleId: string, auth: Auth = 'learner') =>
+  call<LearnerContent>(`/learner/content?courseId=${encodeURIComponent(courseId)}&moduleId=${encodeURIComponent(moduleId)}`, { auth });
+export const completeModule = (courseId: string, moduleId: string, sec: number, auth: Auth = 'learner') =>
+  call<{ status: string; courseDone: string[]; preview: boolean }>('/learner/complete', { method: 'POST', body: { courseId, moduleId, sec }, auth });
+export const submitQuiz = (courseId: string, moduleId: string, answers: Record<string, string[]>, sec: number, auth: Auth = 'learner') =>
+  call<QuizResult>('/learner/quiz', { method: 'POST', body: { courseId, moduleId, answers, sec }, auth });
+export const enroll = (courseId: string, auth: Auth = 'learner') => call<{ ok: boolean }>('/learner/enroll', { method: 'POST', body: { courseId }, auth });
+export const rateCourse = (courseId: string, stars: number, comment: string, auth: Auth = 'learner') =>
+  call<{ ok: boolean }>('/learner/rate', { method: 'POST', body: { courseId, stars, comment }, auth });
+
+export const createNativeModule = (b: { type: 'lesson' | 'quiz'; title: string; description: string; durationMin: number | null; content: LessonContent | QuizContent }) =>
+  call<{ id: string }>('/admin/modules/native', { method: 'POST', body: b });
+export const saveModuleContent = (id: string, b: { title: string; description: string; durationMin: number | null; content: LessonContent | QuizContent }) =>
+  call<{ ok: boolean; rev: number }>(`/admin/modules/${encodeURIComponent(id)}/content`, { method: 'PUT', body: b });
+export const saveCourseMeta = (id: string, b: { catalog: boolean; objectives: string[]; level: Level | null }) =>
+  call<{ ok: boolean }>(`/admin/courses/${encodeURIComponent(id)}/meta`, { method: 'PUT', body: b });
+export async function uploadCover(courseId: string, file: File) {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Choose a PNG, JPG or WebP image.');
+  if (file.size > 3 * 1024 * 1024) throw new Error('The image must be 3 MB or smaller.');
+  const res = await fetch(`${apiBase()}/admin/courses/${encodeURIComponent(courseId)}/cover`, {
+    method: 'PUT', headers: { Authorization: `Bearer ${hubToken()}`, 'Content-Type': file.type }, body: file,
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((j as { error?: string }).error || `Upload failed (${res.status}).`);
+  return j as { cover: string };
+}
+export const removeCover = (courseId: string) => call<{ ok: boolean }>(`/admin/courses/${encodeURIComponent(courseId)}/cover`, { method: 'DELETE' });
+export const announcements = () => call<Announcement[]>('/admin/announcements');
+export const saveAnnouncement = (b: Partial<Announcement> & { title: string; body: string }) => call<{ id: string }>('/admin/announcements', { method: 'POST', body: b });
+export const deleteAnnouncement = (id: string) => call<{ ok: boolean }>(`/admin/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const analytics = () => call<Analytics>('/admin/analytics');
+export const seedDemo = () => call<{ learners: number; courses: number; modules: number }>('/admin/demo/seed', { method: 'POST', body: {} });
+export const clearDemo = () => call<{ removed: number }>('/admin/demo/clear', { method: 'POST', body: {} });

@@ -12,7 +12,7 @@ import { AssignModal } from './Assignments';
 type Tab = 'all' | 'active' | 'pending' | 'inactive';
 const STATUS_TONE = { active: 'green', inactive: 'slate', pending: 'amber', rejected: 'red' } as const;
 
-export default function Learners({ arg }: { arg?: string }) {
+export default function Learners({ arg, nonce }: { arg?: string; nonce?: number }) {
   const d = useData();
   const { toast, confirm } = useUi();
   const { boot, rows, maps } = d;
@@ -25,7 +25,12 @@ export default function Learners({ arg }: { arg?: string }) {
   const [importing, setImporting] = useState(false);
   const [assignIds, setAssignIds] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (arg === 'pending') setTab('pending'); }, [arg]);
+  useEffect(() => {
+    if (arg === 'pending') setTab('pending');
+    else if (arg === 'new' && d.me.canEdit) setEdit('new');
+    else if (arg === 'import' && d.me.canEdit) setImporting(true);
+    else if (arg?.startsWith('learner:')) { const l = boot.learners.find((x) => x.id === arg.slice(8)); if (l) setEdit(l); }
+  }, [arg, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stats = useMemo(() => {
     const m = new Map<string, { n: number; done: number; over: number }>();
