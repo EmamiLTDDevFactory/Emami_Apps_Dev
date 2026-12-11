@@ -760,9 +760,9 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
       )}
 
       {timesEditable && (
-        <div className="mb-3 overflow-hidden rounded-xl border border-border bg-white shadow-card">
+        <div className="mb-3 overflow-hidden rounded-xl2 border border-[#CFCAEA] bg-white shadow-card">
           {headerTop}
-          <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 first:border-t-0">
+          <div className="flex flex-wrap items-center gap-3 border-t border-[#E2DFF3] px-4 py-3 first:border-t-0">
             {[
               { label: 'Blank days', value: String(countKind(wasFlags, 'blank')), hot: countKind(wasFlags, 'blank') > 0, cls: 'border-red/30 bg-redBg text-red' },
               { label: 'Under 8h', value: String(countKind(wasFlags, 'short')), hot: countKind(wasFlags, 'short') > 0, cls: 'border-amber/30 bg-amberBg text-amber' },
@@ -778,7 +778,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               {wasFlags.length > 0 && nowFlags.length === 0 && <span className="ml-1 font-medium text-green">- all fixed</span>}
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-appBg/60 px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2DFF3] bg-[#F7F6FD] px-4 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-3 text-inkSoft">
             <span className="font-medium text-ink">Show only:</span>
             <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterBlank ? 'border-red bg-redBg text-red' : 'border-border bg-white text-inkSoft'}`}>
