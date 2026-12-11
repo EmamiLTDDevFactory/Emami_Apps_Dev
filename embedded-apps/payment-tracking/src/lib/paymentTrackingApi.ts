@@ -1349,22 +1349,18 @@ export async function fetchServicePoLog(email: string): Promise<ServicePoLogRow[
 }
 
 // ---------------------------------------------------------------------------------------------
-// PO draft copy — the same printform the PO Approval app (fm-po-deviation) shows, read from that
-// app's own service. Same host, different service path, so a separate client. Filtered
-// GetEntitySet on purpose: $value is blocked by the Azure proxy and the keyed GetEntity 500s (see
-// fm-po-deviation's sapClient.ts fetchPrintformPdf for the history); do not "simplify" it.
+// PO copy (draft or final PDF) — the same printform the PO Approval app shows, served by this
+// service as ZPoCopySet (Ebeln filter in, base64 PDF in Value). It calls PO Approval's own form
+// routine on the SAP side, so nothing in that service changed. A filtered GetEntitySet on purpose:
+// $value is blocked by the Azure proxy and a keyed GetEntity of a media entity 500s as JSON (see
+// fm-po-deviation's sapClient.ts for the history).
 // ---------------------------------------------------------------------------------------------
-const PO_DRAFT_BASE_URL = SAP_BASE_URL.replace(/\/[^/]+$/, '/ZFMPODEVIATION_SRV');
-const poDraftClient = axios.create({
-  baseURL: PO_DRAFT_BASE_URL,
-  headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-});
 
-/** PDF draft copy of a PO as a Blob, or null when SAP has no printform for it. Other failures
- * re-throw so the caller can tell "nothing to show" from a real error. */
+/** PDF copy of a PO as a Blob, or null when SAP has no printform for it. Other failures re-throw
+ * so the caller can tell "nothing to show" from a real error. */
 export async function fetchPoDraftPdf(poNumber: string): Promise<Blob | null> {
   try {
-    const { data } = await poDraftClient.get('/PrintformSet', {
+    const { data } = await sapClient.get('/ZPoCopySet', {
       params: { '$format': 'json', '$filter': `Ebeln eq '${poNumber.replace(/'/g, "''")}'` },
     });
     const entity = data?.d?.results?.[0];

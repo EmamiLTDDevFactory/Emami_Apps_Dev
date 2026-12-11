@@ -22,6 +22,7 @@ import {
   Banner, Button, Card, CardTitle, Chip, DateField, EmptyState, Field, InfoField, Input, LoadingBlock,
   Modal, PageHeader, Spinner, TableWrap, TextArea, YesNo, cx,
 } from '../../components/ui';
+import { PoCopyButton } from '../../components/PoDraft';
 
 // Matches the hub's own useIsWideScreen breakpoint and this app's layout copy of this
 // constant — a compact desktop layout kicks in at the same viewport width the side pane docks at.
@@ -433,7 +434,7 @@ export default function AdminUpcomingProvision() {
                 <tr className={cx(state.submitted && 'opacity-70')}>
                   <td className={cx(state.error && 'border-b-0')}>{!state.submitted && selectBox(row)}</td>
                   <td className={cx('max-w-[200px]', state.error && 'border-b-0')}>
-                    <p className="code whitespace-nowrap">{row.poNumber} · {row.poItemNo}</p>
+                    <p className="code whitespace-nowrap">{row.poNumber} · {row.poItemNo}<PoCopyButton ebeln={row.poNumber} /></p>
                     {row.materialDesc ? <p className="truncate text-xs text-inkSoft" title={row.materialDesc}>{row.materialDesc}</p> : null}
                   </td>
                   <td className={cx('max-w-[180px]', state.error && 'border-b-0')}>
@@ -523,7 +524,7 @@ export default function AdminUpcomingProvision() {
             <div className="flex flex-wrap items-center gap-1.5">
               {!state.submitted && selectBox(row)}
               <div className="min-w-0 flex-1">
-                <p className="code text-ink">PO {row.poNumber} · Item {row.poItemNo}</p>
+                <p className="code text-ink">PO {row.poNumber} · Item {row.poItemNo}<PoCopyButton ebeln={row.poNumber} /></p>
                 {row.materialDesc ? <p className="truncate text-xs text-inkSoft">{row.materialDesc}</p> : null}
               </div>
               {quotationBtn(row)}

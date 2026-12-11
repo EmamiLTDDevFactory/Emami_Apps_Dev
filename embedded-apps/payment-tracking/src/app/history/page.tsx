@@ -29,6 +29,7 @@ import { groupLogTrails, trailKey, type LogTrail } from '../../lib/provisionLogT
 import {
   Banner, Button, Card, Chip, DateField, EmptyState, InfoField, Input, LoadingBlock, Modal, PageHeader, Spinner, TableWrap, cx, type Tone,
 } from '../../components/ui';
+import { PoCopyButton } from '../../components/PoDraft';
 
 /** Per-row action state for the 'AS' (SES Created) rows' Reverse SES / Mail for P2P buttons —
  * mirrors Pending Approval's RowState, plus the four invoice fields Admin can edit before Mail for
@@ -863,7 +864,7 @@ export default function PaymentTrackingHistory() {
                           <tr className={cx('cursor-pointer', v.hasMessages && '[&>td]:border-b-0')} onClick={(e) => openRowTrail(e, row)} title="Click to see the full audit trail">
                             {anyEditable && <td>{v.checkbox}</td>}
                             <td className="whitespace-nowrap">
-                              <p className="code">{row.poNumber || '—'} · {row.poItemNo || '—'}</p>
+                              <p className="code">{row.poNumber || '—'} · {row.poItemNo || '—'}<PoCopyButton ebeln={row.poNumber} /></p>
                               {row.vendorName ? <p className="max-w-[180px] truncate text-2xs text-inkSoft" title={row.vendorName}>{row.vendorName}</p> : null}
                             </td>
                             <td><StatusBadge status={row.zstatus} text={row.zstatusText} /></td>
@@ -909,7 +910,7 @@ export default function PaymentTrackingHistory() {
                       <div className="flex flex-wrap items-center gap-1.5">
                         {v.checkbox}
                         <div className="min-w-0 flex-1">
-                          <p className="code text-ink">PO {row.poNumber || '—'} · Item {row.poItemNo || '—'}</p>
+                          <p className="code text-ink">PO {row.poNumber || '—'} · Item {row.poItemNo || '—'}<PoCopyButton ebeln={row.poNumber} /></p>
                           {row.vendorName ? <p className="truncate text-2xs text-inkSoft">{row.vendorName}</p> : null}
                         </div>
                         {v.attachment}

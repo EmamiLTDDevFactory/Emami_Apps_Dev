@@ -26,6 +26,14 @@ CLASS zcl_zmm_po_followup_mpc_ext DEFINITION
       END OF ts_srvpolog,
       tt_srvpolog TYPE STANDARD TABLE OF ts_srvpolog WITH EMPTY KEY.
 
+    TYPES:
+      BEGIN OF ts_pocopy,
+        ebeln    TYPE c LENGTH 10,
+        mimetype TYPE c LENGTH 30,
+        value    TYPE xstring,
+      END OF ts_pocopy,
+      tt_pocopy TYPE STANDARD TABLE OF ts_pocopy WITH EMPTY KEY.
+
     METHODS define REDEFINITION.
 
   PROTECTED SECTION.
@@ -72,6 +80,23 @@ CLASS ZCL_ZMM_PO_FOLLOWUP_MPC_EXT IMPLEMENTATION.
     prop( io_type = lo_t iv_name = 'ItemCnt' iv_len = 5 ).
     prop( io_type = lo_t iv_name = 'RelState' iv_len = 1 ).
     prop( io_type = lo_t iv_name = 'RelTxt' iv_len = 20 ).
+
+    "PO copy (the PO Approval printform, draft or final as SAP prints it): read with Ebeln eq '...', Value = PDF
+    lo_t = model->create_entity_type( iv_entity_type_name = 'ZPoCopy' iv_def_entity_set = abap_false ).
+    lo_t->bind_structure( iv_structure_name = 'ZCL_ZMM_PO_FOLLOWUP_MPC_EXT=>TS_POCOPY' ).
+    lo_s = lo_t->create_entity_set( 'ZPoCopySet' ).
+    lo_s->set_creatable( abap_false ).  lo_s->set_updatable( abap_false ).  lo_s->set_deletable( abap_false ).
+    lo_s->set_pageable( abap_false ).  lo_s->set_addressable( abap_true ).  lo_s->set_has_ftxt_search( abap_false ).
+    lo_s->set_subscribable( abap_false ).  lo_s->set_filter_required( abap_false ).
+    prop( io_type = lo_t iv_name = 'Ebeln' iv_len = 10 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'Mimetype' iv_len = 30 ).
+    DATA(lo_v) = lo_t->create_property( iv_property_name = 'Value' iv_abap_fieldname = 'VALUE' ).
+    lo_v->set_type_edm_binary( ).
+    lo_v->set_creatable( abap_false ).
+    lo_v->set_updatable( abap_false ).
+    lo_v->set_sortable( abap_false ).
+    lo_v->set_nullable( abap_true ).
+    lo_v->set_filterable( abap_false ).
   ENDMETHOD.
 
 

@@ -1451,11 +1451,26 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
     LOOP AT lt_h ASSIGNING <h>.
       SELECT SINGLE land1 FROM t001w INTO lv_land WHERE werks = <h>-werks.
       IF sy-subrc <> 0. lv_land = 'IN'. ENDIF.
-      IF lv_land = 'IN'.
-        write_in( <h> ).  lv_n1 = lv_n1 + 1.
-      ELSE.
-        write_n( is_h = <h> iv_land = lv_land ). lv_n2 = lv_n2 + 1.
-      ENDIF.
+      " (11.12.2026) the rate goes to the row's own plant and to every other plant of that country the material is extended in
+      " (a plant that has its own row for the material in this scenario keeps that row's rate)
+      DATA: lt_pl TYPE STANDARD TABLE OF werks_d WITH DEFAULT KEY, ls_w TYPE ty_it.
+      CLEAR lt_pl. APPEND <h>-werks TO lt_pl.
+      SELECT m~werks FROM marc AS m INNER JOIN t001w AS w ON w~werks = m~werks
+        WHERE m~matnr = @<h>-matnr AND w~land1 = @lv_land AND m~lvorm = @space
+        INTO TABLE @DATA(lt_ex).
+      LOOP AT lt_ex INTO DATA(lv_ex).
+        READ TABLE lt_h TRANSPORTING NO FIELDS WITH KEY matnr = <h>-matnr werks = lv_ex-werks.
+        IF sy-subrc <> 0. APPEND lv_ex-werks TO lt_pl. ENDIF.
+      ENDLOOP.
+      SORT lt_pl. DELETE ADJACENT DUPLICATES FROM lt_pl.
+      LOOP AT lt_pl INTO DATA(lv_pw).
+        ls_w = <h>. ls_w-werks = lv_pw.
+        IF lv_land = 'IN'.
+          write_in( ls_w ).  lv_n1 = lv_n1 + 1.
+        ELSE.
+          write_n( is_h = ls_w iv_land = lv_land ). lv_n2 = lv_n2 + 1.
+        ENDIF.
+      ENDLOOP.
       UPDATE zpkg_bud_item SET written_key = 'X'
         WHERE scen_id = ms_s-scen_id AND matnr = <h>-matnr AND werks = <h>-werks AND component_matnr = space.
     ENDLOOP.

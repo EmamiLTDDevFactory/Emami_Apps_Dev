@@ -9,6 +9,7 @@ import StatusBadge from '../../components/StatusBadge';
 import TimesheetGrid from '../../components/TimesheetGrid';
 import ApprovalQueueTable from '../../components/ApprovalQueueTable';
 import BackButton from '../../components/BackButton';
+import ConfirmDialog from '../../components/ConfirmDialog';
 import MonthSelector from '../../components/MonthSelector';
 import { currentMonthStartIso, formatDayNum, formatMonthLabel, hoursBetween, parseISODate } from '../../utils/date';
 import { computeTotals, expectedMonthlyHours, getDisplayStatus, isOverdue, MAX_HOURS_PER_DAY } from '../../utils/timesheet';
@@ -127,6 +128,9 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
   // the days whose times changed.
   const [gridEntries, setGridEntries] = useState<any[] | null>(null);
   const [savingTimes, setSavingTimes] = useState(false);
+  const [flagged, setFlagged] = useState({ blank: 0, short: 0 });
+  const [pendingSave, setPendingSave] = useState(false);
+  const [confirmApprove, setConfirmApprove] = useState(false);
 
   const changedTimes = useMemo(() => {
     if (!timesheet || !gridEntries) return {};
@@ -188,7 +192,24 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
     }
   }
 
+  // Regularise & save: the grid reports the regularised days via gridEntries a render later, so
+  // wait until the changes show up, then save them.
+  useEffect(() => {
+    if (pendingSave && changedCount > 0) {
+      setPendingSave(false);
+      saveTimes();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSave, changedCount]);
+
+  // Approve button: warn (never block) if blank / short days are still left.
+  function requestApprove() {
+    if (flagged.blank + flagged.short > 0) setConfirmApprove(true);
+    else handleApprove();
+  }
+
   async function handleApprove() {
+    setConfirmApprove(false);
     if (!(await saveTimes())) return;
     approveTimesheet(timesheet.id, comment);
     showToast(`Approved ${user.name}'s timesheet.`, 'success');
@@ -274,6 +295,8 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
             timesEditable={!!actionable}
             tasksEditable={!!actionable}
             onEntriesChange={(entries) => setGridEntries(entries)}
+            onFlaggedChange={setFlagged}
+            onRegularised={() => setPendingSave(true)}
             workingDayOverrides={workingDayOverridesSet}
           />
 
@@ -295,7 +318,7 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
               />
               {error && <p className="text-sm text-red">{error}</p>}
               <div className="flex flex-wrap gap-3 pt-1">
-                <button type="button" onClick={handleApprove} disabled={savingTimes} className="btn-success disabled:opacity-50">
+                <button type="button" onClick={requestApprove} disabled={savingTimes} className="btn-success disabled:opacity-50">
                   Approve
                 </button>
                 <button type="button" onClick={handleReject} className="btn-danger">
@@ -303,6 +326,16 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
                 </button>
               </div>
             </div>
+          )}
+
+          {confirmApprove && (
+            <ConfirmDialog
+              title="Approve with unresolved days?"
+              message={`${flagged.blank} missing and ${flagged.short} short day${flagged.short === 1 ? '' : 's'} not regularised. Approve anyway?`}
+              confirmLabel="Approve anyway"
+              onConfirm={handleApprove}
+              onCancel={() => setConfirmApprove(false)}
+            />
           )}
 
           {!actionable && timesheet.managerComment && (
