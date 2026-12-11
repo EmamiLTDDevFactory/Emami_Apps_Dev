@@ -2490,6 +2490,22 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
   position: absolute; left: 50%; top: 50%; width: min(1000px, 94%); max-height: 100%; height: auto; object-fit: contain; transform: translate(-50%, -50%); z-index: -1;
   opacity: 0.13; pointer-events: none; user-select: none;
 }
+/* Product Hierarchy landing: same centred big-tile pattern as the BOM landing page above. */
+.ph-landing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; min-height: calc(100vh - 190px); }
+.ph-landing-title {
+  position: relative; margin: 0; padding-bottom: 14px; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); text-align: center;
+}
+.ph-landing-title::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 56px; height: 4px; margin-left: -28px; border-radius: 4px; background: var(--grad); }
+.ph-tiles { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; align-items: center; gap: 20px; }
+.ph-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; width: 220px; min-height: 190px; padding: 24px 16px; text-align: center;
+  border: 1px solid; border-radius: var(--radius-lg); font-size: 16px; font-weight: 600; box-shadow: var(--shadow-sm); transition: transform 0.15s, box-shadow 0.15s;
+}
+.ph-tile:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
+.ph-tile-icon { width: 80px; height: 80px; border-radius: 24px; display: grid; place-items: center; background: #fff; box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.25), var(--shadow-sm); transition: transform 0.2s; }
+.ph-tile:hover .ph-tile-icon { transform: scale(1.08) rotate(-3deg); }
+.ph-tile-blue { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
+.ph-tile-green { color: var(--ok); background: var(--ok-soft); border-color: #bfe8d3; }
 .vh-filters.vh-filters-one { grid-template-columns: 1fr; }
 /* Bill of materials search: the date boxes are as tall and as round as the F4 boxes beside them, so the whole row lines up */
 .bom-row .bom-dates input[type='date'] { height: 38px; padding: 0 10px; font-size: 13px; border-radius: var(--radius); }
