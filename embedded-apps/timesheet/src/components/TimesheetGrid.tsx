@@ -653,8 +653,11 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
   // Manager review: a PAST working day (not today, leave, public holiday, weekly off or future)
   // with no hours is "blank", and one under 8h is "short". Only these get the tint + tick box.
   function exceptionOf(map: DayMap, dateIso: string): { kind: 'blank' | 'short'; hours: number } | null {
-    if (!timesEditable || dateIso >= todayIso) return null;
+    // Future days never count. Today counts only once the employee has clocked out (the day is
+    // finished / submitted); a day still in progress isn't flagged.
+    if (!timesEditable || dateIso > todayIso) return null;
     const row = map[dateIso];
+    if (dateIso === todayIso && !row?.outTime) return null;
     if (row?.leaveType || isOffDay(parseISODate(dateIso), workingDayOverrides)) return null;
     const h = row ? hoursBetween(row.inTime, row.outTime) : 0;
     if (h === 0) return { kind: 'blank', hours: 0 };
