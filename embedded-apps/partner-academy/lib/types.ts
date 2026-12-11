@@ -135,3 +135,11 @@ export interface QuizResult {
 }
 
 export type Tone = 'ok' | 'error' | 'info';
+
+export type AdminRole = 'Super Admin' | 'Admin' | 'View';
+export interface RoleMember { email: string; name: string; department: string; active: boolean; role: AdminRole | null; grantedRole: AdminRole | null;
+  /** Emami Apps Super Admin: always Super Admin here, changed only in Emami Apps Admin Center */
+  platform: boolean; lastLogin: string | null; photo: string | null; changedBy: string | null; changedAt: string | null }
+export interface RoleChange { email: string; by: string | null; from: string | null; to: string | null; at: string }
+export interface RolesData { members: RoleMember[]; history: RoleChange[]; roles: AdminRole[] }
+export interface RoleCandidate { email: string; name: string; department: string }
