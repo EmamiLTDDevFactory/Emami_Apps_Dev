@@ -1483,6 +1483,8 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
         APPEND INITIAL LINE TO lt_ex ASSIGNING FIELD-SYMBOL(<ex>). <ex>-werks = 'HO00'.
       ENDIF.
       LOOP AT lt_ex INTO DATA(lv_ex).
+        "(11.12.2026) plants left out of the average base price / delivery charge calculations get no rate here either (HO00 stays)
+        IF zcl_bom_bud_approval=>is_excluded_plant( lv_ex-werks ) = abap_true. CONTINUE. ENDIF.
         READ TABLE lt_h TRANSPORTING NO FIELDS WITH KEY matnr = <h>-matnr werks = lv_ex-werks.
         IF sy-subrc <> 0. APPEND lv_ex-werks TO lt_pl. ENDIF.
       ENDLOOP.
