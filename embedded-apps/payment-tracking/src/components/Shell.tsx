@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   ArrowLeft, Menu, X, User, CalendarDays, LayoutGrid, Layers, CalendarRange, Wrench, CalendarClock,
-  CheckCheck, History, AlertCircle, type LucideIcon,
+  CheckCheck, History, AlertCircle, ClipboardList, type LucideIcon,
 } from 'lucide-react';
 import { getHubEmail, hasHubSession, nameFromEmail } from '../lib/hubEmailLogin';
 import { ScreenHistoryTracker, useScreenBack } from '../lib/screenHistory';
@@ -35,6 +35,7 @@ const ADMIN_NAV: NavItem[] = [
 ];
 const FINANCE_NAV: NavItem[] = [
   { href: '/po-creation/', label: 'Purchase Order Creation and Details', hint: 'Upload and review POs', icon: Wrench },
+  { href: '/created-pos/', label: 'Created POs', hint: 'Released and unreleased', icon: ClipboardList },
   { href: '/admin-upcoming/', label: 'Upcoming Provision (All Vendors)', hint: 'Confirm deliveries for vendors', icon: CalendarClock },
   { href: '/pending-approval/', label: 'Pending Approval', hint: 'Approve or send back', icon: CheckCheck },
   { href: '/history/', label: 'Submission History', hint: 'Latest status, full audit trail', icon: History },
