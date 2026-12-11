@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { BomF4Name, getBomF4 } from '@/lib/bomApi';
-import { IconArrowRight, IconX } from '../icons';
+import { IconArrowRight, IconChevronDown, IconX } from '../icons';
 import BomF4Field from './BomF4Field';
 
 interface Key { material: string; plant: string; usage: string; extMatlGroup: string }
@@ -58,6 +58,8 @@ export default function BomNew() {
   const { notify } = useMdm();
   const [d, setD] = useState<Key>({ material: '', plant: '', usage: '', extMatlGroup: '' });
   const [tried, setTried] = useState(false);
+  // the card can be folded away; the entered values stay as chips and can be edited again
+  const [open, setOpen] = useState(true);
   const set = (k: keyof Key) => (v: string) => setD((x) => ({ ...x, [k]: v }));
   const missing = (k: keyof Key) => !d[k].trim();
   const done = REQUIRED.filter((f) => !missing(f.key)).length;
@@ -73,6 +75,11 @@ export default function BomNew() {
   };
   const descOf = (k: 'material' | 'plant' | 'usage') => (picked[k] && picked[k]!.code === d[k] ? picked[k]!.text : looked[k]);
 
+  const summary = [
+    d.material.trim() && `Material ${d.material.trim()}`, d.plant.trim() && `Plant ${d.plant.trim()}`, d.usage.trim() && `Usage ${d.usage.trim()}`,
+    d.extMatlGroup.trim() && `Ext. Material Group ${d.extMatlGroup.trim()}`,
+  ].filter(Boolean) as string[];
+
   function create() {
     setTried(true);
     if (done < REQUIRED.length) return;
@@ -82,38 +89,50 @@ export default function BomNew() {
 
   return (
     <>
-      <section className="card nr-card">
+      <section className={`card nr-card ${open ? '' : 'bom-find-collapsed'}`}>
         <div className="section-head">
           <span className="section-num" aria-hidden>2</span>
           <div className="section-head-text">
-            <h3>New BOM request: key data</h3>
-            <p className="muted">Choose the header material, the plant and the BOM usage. Type a code, or press F4 / the search button to pick from the list. The BOM details (components and quantities) follow in the next step.</p>
+            <h3>
+              <button type="button" className="bom-find-toggle" aria-expanded={open} aria-controls="bom-new-form" onClick={() => setOpen((o) => !o)}>
+                New BOM request: key data
+                <span className={`bom-chevron ${open ? '' : 'is-closed'}`} aria-hidden><IconChevronDown size={16} /></span>
+                <span className="sr-only">{open ? ' – collapse' : ' – expand to change the key data'}</span>
+              </button>
+            </h3>
+            {!open && (
+              <p className="bom-summary">
+                {summary.length ? summary.map((t) => <span key={t} className="pill">{t}</span>) : <span className="muted">No key data entered</span>}
+              </p>
+            )}
           </div>
           <span className={`section-badge ${done === REQUIRED.length ? 'is-done' : ''}`}>
             {done === REQUIRED.length ? 'Complete' : `${done} of ${REQUIRED.length}`}
             <span className="section-badge-bar"><span style={{ width: `${pct}%` }} /></span>
           </span>
         </div>
-        <div className="bom-row bom-row-new">
-          <BomF4Field id="k-material" label="Material" tech="MATNR" value={d.material} onChange={set('material')} required error={err('material')}
-            load={() => getBomF4('material', { plant: d.plant })} onPick={pick('material')} />
-          <DescField id="k-material-desc" label="Material Desc." value={descOf('material')} />
-          <BomF4Field id="k-plant" label="Plant" tech="WERKS" value={d.plant} onChange={set('plant')} required error={err('plant')}
-            load={() => getBomF4('plant')} onPick={pick('plant')} />
-          <DescField id="k-plant-desc" label="Plant Desc." value={descOf('plant')} />
-          <BomF4Field id="k-usage" label="Usage" tech="STLAN" value={d.usage} onChange={set('usage')} required error={err('usage')}
-            load={() => getBomF4('usage')} onPick={pick('usage')} />
-          <DescField id="k-usage-desc" label="Usage Desc." value={descOf('usage')} />
-          <div className="field">
-            <label htmlFor="k-extwg" className="field-label">Ext. Material Group<span className="tech">EXTWG</span></label>
-            <input id="k-extwg" value={d.extMatlGroup} onChange={(e) => set('extMatlGroup')(e.target.value.toUpperCase())} spellCheck={false} autoComplete="off" maxLength={18} />
+        <div id="bom-new-form" hidden={!open}>
+          <div className="bom-row bom-row-new">
+            <BomF4Field id="k-material" label="Material" tech="MATNR" value={d.material} onChange={set('material')} required error={err('material')}
+              load={() => getBomF4('material', { plant: d.plant })} onPick={pick('material')} />
+            <DescField id="k-material-desc" label="Material Desc." value={descOf('material')} />
+            <BomF4Field id="k-plant" label="Plant" tech="WERKS" value={d.plant} onChange={set('plant')} required error={err('plant')}
+              load={() => getBomF4('plant')} onPick={pick('plant')} />
+            <DescField id="k-plant-desc" label="Plant Desc." value={descOf('plant')} />
+            <BomF4Field id="k-usage" label="Usage" tech="STLAN" value={d.usage} onChange={set('usage')} required error={err('usage')}
+              load={() => getBomF4('usage')} onPick={pick('usage')} />
+            <DescField id="k-usage-desc" label="Usage Desc." value={descOf('usage')} />
+            <div className="field">
+              <label htmlFor="k-extwg" className="field-label">Ext. Material Group<span className="tech">EXTWG</span></label>
+              <input id="k-extwg" value={d.extMatlGroup} onChange={(e) => set('extMatlGroup')(e.target.value.toUpperCase())} spellCheck={false} autoComplete="off" maxLength={18} />
+            </div>
+            <div className="bom-go bom-new-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => router.push('/master/bom/search')}><IconX size={14} /> Cancel</button>
+              <button type="button" className="btn btn-primary" onClick={create}>Create <IconArrowRight size={15} /></button>
+            </div>
           </div>
-          <div className="bom-go bom-new-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => router.push('/master/bom/search')}><IconX size={14} /> Cancel</button>
-            <button type="button" className="btn btn-primary" onClick={create}>Create <IconArrowRight size={15} /></button>
-          </div>
+          {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage first.</p></div>}
         </div>
-        {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage first.</p></div>}
       </section>
     </>
   );
