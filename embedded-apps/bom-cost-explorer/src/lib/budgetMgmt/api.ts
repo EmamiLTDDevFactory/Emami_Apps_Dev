@@ -168,3 +168,20 @@ export const compPreviewFilter = (f: CompPreviewFilter) => [
   f.year ? `TgtYear eq ${odataString(f.year)}` : null,
 ].filter(Boolean).join(' and ');
 export const fetchCompPreview = (f: CompPreviewFilter, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.COMPPREV, compPreviewFilter(f), compPrev, opts);
+
+/**
+ * SAVEDRAFT: the derived rate and delivery charges the History screen computed, written to the draft rows SAP generated (status D / V).
+ * `items` are MATNR~DERIVED~SOURCE~DELIVERYCHARGES (delivery charges empty = unchanged); SAP takes them in MatnrCsv, up to ~1900 characters per call.
+ */
+export async function postSaveDraft(land1: string, gjahr: string, items: string[], email: string, opts: SapGetOptions = {}): Promise<ActionResult> {
+  const r = await sapWrite('POST', BUD_MGMT_SET.ACTION, { Action: 'SAVEDRAFT', Gjahr: gjahr, Land1: land1, MatnrCsv: items.join(';'), WerksCsv: '', Reason: '', Email: email.trim().toLowerCase() }, { timeoutMs: SAP_MAX_TIMEOUT_MS, ...opts });
+  const d = ((r.body as { d?: Record<string, unknown> } | null)?.d ?? r.body ?? {}) as Record<string, unknown>;
+  return { RowsActed: num(d.RowsActed), Message: str(d.Message) };
+}
+/** Items split into calls that fit MatnrCsv (2000 characters). */
+export function chunkDraftItems(items: string[], max = 1900): string[][] {
+  const out: string[][] = []; let cur: string[] = []; let len = 0;
+  for (const it of items) { if (cur.length && len + it.length + 1 > max) { out.push(cur); cur = []; len = 0; } cur.push(it); len += it.length + 1; }
+  if (cur.length) out.push(cur);
+  return out;
+}

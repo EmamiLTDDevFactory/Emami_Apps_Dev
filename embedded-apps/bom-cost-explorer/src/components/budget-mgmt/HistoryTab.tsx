@@ -10,9 +10,9 @@ import { HIST_COLS, clearHistLayout, readHistLayout, writeHistLayout } from '@/l
 import { exportTable, type XCol } from '@/lib/client/export';
 import { Button, Field, Spinner, cx, inputCls } from '../ui';
 import { CatBadge, ErrorBox, Panel, StatTile, bandClass, FilterRow, SegmentBadge, SegmentChips, type SegmentFilter, NO_RECORDS, OkBox, SkeletonRows, SourceChip, errorText, td, th } from './shared';
-import { fetchBasePrcDet, fetchFrtDtl, fetchHistory, fetchRateSrcDtl, fetchRates, postGenerate } from '@/lib/budgetMgmt/api';
+import { fetchBasePrcDet, fetchFrtDtl, fetchHistory, fetchRateSrcDtl, fetchRates, postGenerate, postSaveDraft, chunkDraftItems } from '@/lib/budgetMgmt/api';
 import { COUNTRIES, MATERIAL_TYPES, type BudHistRow, type BudRateRow, type BudRateSrcDtlRow, LAST_PRICE_MODES, type LastPriceMode, type HistoryFilter } from '@/lib/budgetMgmt/types';
-import { basePrcBreakup, basePrcInWindow, withWindowBase, frtBreakup, csvList, CATBASIS_KEY, BASIS_KEY, LASTP_KEY, landedRate, rowMatches, type ColFilters, freightText, RATE_BASES, avgBasePrice, lastPrice, type RateBasis, defaultHistWindow, filterHistory, groupHistory, historyBreakup, projectedValue, readBPriority, showDate, sortByCountryTotal, stripZeros, validateHistory, type Errors } from '@/lib/budgetMgmt/rules';
+import { padMatnr, basePrcBreakup, basePrcInWindow, withWindowBase, frtBreakup, csvList, CATBASIS_KEY, BASIS_KEY, LASTP_KEY, landedRate, rowMatches, type ColFilters, freightText, RATE_BASES, avgBasePrice, lastPrice, type RateBasis, defaultHistWindow, filterHistory, groupHistory, historyBreakup, projectedValue, readBPriority, showDate, sortByCountryTotal, stripZeros, validateHistory, type Errors } from '@/lib/budgetMgmt/rules';
 import { fmtNum } from '@/lib/format';
 
 /** Rupees as lakhs (1 lakh = 100,000). */
@@ -58,10 +58,29 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
   const [pasteMsg, setPasteMsg] = useState('');
   async function generate(only: string[] = []) {
     if (!email) return setGenErr('Your sign-in email is not available yet - please retry in a moment');
+    // The derived rate and delivery charges saved on the drafts are the ones this screen shows: they need every price read first.
+    const targets = only.length ? groups.filter((g) => only.includes(g.Matnr)) : groups;
+    const pending = targets.filter((g) => !(dKey(g) in dtl) || !(dKey(g) in frt)).length;
+    if (pending > 0) return setGenErr(`Prices are still being read (${pending} of ${targets.length} materials to go): the draft rates take the derived rate and delivery charges shown here, please wait for "Reading prices" to finish.`);
     const what = only.length ? `${only.length} selected material${only.length === 1 ? '' : 's'}` : 'every material of this history';
-    if (!window.confirm(`Generate draft rates for ${what} (${f.land1} ${f.gjahr})? SAP classifies each material (A / B / C), derives the basic rate and freight and saves a draft row for each.`)) return;
+    if (!window.confirm(`Generate draft rates for ${what} (${f.land1} ${f.gjahr})? SAP classifies each material (A / B / C) and saves a draft row for each; the derived rate and delivery charges shown on this screen are then saved on them.`)) return;
     setGenBusy(true); setGenErr('');
-    try { const r = await postGenerate(f, email, only); onGenerated({ land1: f.land1, gjahr: f.gjahr, message: `${r.RowsActed} draft rates generated${r.Message ? ` — ${r.Message}` : ''}` }); }
+    try {
+      const r = await postGenerate(f, email, only);
+      const items = targets.map((g) => {
+        const dd = dtl[dKey(g)]; const rows2 = Array.isArray(dd) ? dd : null;
+        const bu = rows2 && !g.MapOnly ? historyBreakup(g.Matcat, rows2, prio, effOf(g).mode) : null;
+        const derived = g.MapOnly ? g.AvgRate : bu ? bu.derived : null;
+        const fx = frt[dKey(g)]; const total = !g.MapOnly && fx && 'total' in fx ? fx.total : null;
+        if (!derived || derived <= 0) return null;
+        return `${padMatnr(g.Matnr)}~${derived}~${g.MapOnly ? 'CMAP' : (bu?.pick?.RateSrc ?? '').trim()}~${total == null ? '' : total}`;
+      }).filter((x): x is string => !!x);
+      let saved = 0; let failed = 0;
+      const chunks = chunkDraftItems(items); let next = 0;
+      const worker = async () => { while (next < chunks.length) { const c = chunks[next++]; try { saved += (await postSaveDraft(f.land1, f.gjahr, c, email)).RowsActed; } catch { failed += c.length; } } };
+      await Promise.all([worker(), worker(), worker()]);
+      onGenerated({ land1: f.land1, gjahr: f.gjahr, message: `${r.RowsActed} draft rates generated${r.Message ? ` — ${r.Message}` : ''}; derived rate and delivery charges of this screen saved for ${saved} material${saved === 1 ? '' : 's'}${failed ? `, ${failed} could not be saved` : ''}` });
+    }
     catch (x) { setGenErr(errorText(x)); }
     setGenBusy(false);
   }
