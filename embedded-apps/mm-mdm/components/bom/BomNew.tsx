@@ -2,14 +2,15 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { useMdm } from '@/lib/store';
-import { BomF4Name, getBomF4 } from '@/lib/bomApi';
+import { BomApiError, BomCreateResult, BomF4Name, createBom, getBomF4 } from '@/lib/bomApi';
 import { IconArrowRight, IconChevronDown, IconX } from '../icons';
+import ErrorModal from '../setup/ErrorModal';
+import SuccessModal from '../setup/SuccessModal';
 import BomF4Field from './BomF4Field';
 
 interface Key { material: string; plant: string; usage: string; extMatlGroup: string; brand: string }
 const REQUIRED: { key: keyof Key; label: string }[] = [
-  { key: 'material', label: 'Material' }, { key: 'plant', label: 'Plant' }, { key: 'usage', label: 'Usage' }, { key: 'brand', label: 'Brand' },
+  { key: 'material', label: 'Material' }, { key: 'plant', label: 'Plant' }, { key: 'usage', label: 'Usage' },
 ];
 
 // Plant and usage lists are small and the same for everyone: read once, then reused for every description lookup
@@ -56,7 +57,6 @@ function DescField({ id, label, value }: { id: string; label: string; value: str
 /** Step 2: key data of a new BOM request as a form: header material, plant, BOM usage (each with its description beside it) and the optional external material group */
 export default function BomNew() {
   const router = useRouter();
-  const { notify } = useMdm();
   const [d, setD] = useState<Key>({ material: '', plant: '', usage: '', extMatlGroup: '', brand: '' });
   const [tried, setTried] = useState(false);
   // the card can be folded away; the entered values stay as chips and can be edited again
@@ -81,11 +81,27 @@ export default function BomNew() {
     d.extMatlGroup.trim() && `Ext. Material Group ${d.extMatlGroup.trim()}`, d.brand.trim() && `Brand ${d.brand.trim()}`,
   ].filter(Boolean) as string[];
 
-  function create() {
+  // SAP's answer: an error opens the error dialog (the form stays as it is), a success opens the confirmation, and OK goes on to the next page
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [created, setCreated] = useState<BomCreateResult | null>(null);
+
+  async function create() {
     setTried(true);
-    if (done < REQUIRED.length) return;
-    // The BOM details step (components and quantities) comes with the SAP service
-    notify('warning', 'The BOM details step is not available yet. Nothing was created.');
+    if (done < REQUIRED.length || busy) return;
+    setBusy(true);
+    try {
+      const r = await createBom({ material: d.material, plant: d.plant, usage: d.usage });
+      if (r.ok) setCreated(r); else setFailure(r.message);
+    } catch (e) {
+      setFailure(e instanceof BomApiError ? e.message : 'The BOM could not be created.');
+    } finally { setBusy(false); }
+  }
+
+  function next() {
+    if (!created) return;
+    const q = new URLSearchParams({ material: created.material || d.material.trim(), plant: created.plant || d.plant.trim(), usage: created.usage || d.usage.trim(), alternative: created.alternative });
+    router.push(`/master/bom/details?${q.toString()}`);
   }
 
   return (
@@ -136,20 +152,21 @@ export default function BomNew() {
               </div>
             </div>
             <div className="bom-form-row">
-              <div className={`field ${err('brand') ? 'field-error' : ''}`}>
-                <label htmlFor="k-brand" className="field-label">Brand<span className="req">*</span><span className="tech">BRAND</span></label>
-                <input id="k-brand" value={d.brand} onChange={(e) => set('brand')(e.target.value)} spellCheck={false} autoComplete="off" maxLength={30} aria-invalid={!!err('brand')} />
-                {err('brand') && <small className="err">{err('brand')}</small>}
+              <div className="field">
+                <label htmlFor="k-brand" className="field-label">Brand<span className="tech">BRAND</span></label>
+                <input id="k-brand" value={d.brand} onChange={(e) => set('brand')(e.target.value)} spellCheck={false} autoComplete="off" maxLength={10} />
               </div>
             </div>
             <div className="bom-form-actions">
               <button type="button" className="btn btn-ghost" onClick={() => router.push('/master/bom/search')}><IconX size={14} /> Cancel</button>
-              <button type="button" className="btn btn-primary" onClick={create}>Create <IconArrowRight size={15} /></button>
+              <button type="button" className="btn btn-primary" onClick={() => void create()} disabled={busy}>{busy ? 'Creating…' : <>Create <IconArrowRight size={15} /></>}</button>
             </div>
           </div>
-          {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage and Brand first.</p></div>}
+          {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage first.</p></div>}
         </div>
       </section>
+      {failure && <ErrorModal title="BOM could not be created" message={failure} onClose={() => setFailure('')} />}
+      {created && <SuccessModal title="BOM created" message={[created.message, created.alternative && `Alternative ${created.alternative}`].filter(Boolean).join(' · ')} onClose={next} />}
     </>
   );
 }

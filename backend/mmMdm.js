@@ -8,6 +8,7 @@
      GET  /requests/:id   PUT /requests/:id (save draft)  DELETE /requests/:id (delete draft)
      POST /requests/:id/{validate|submit|approve|sendback|reject|forward}
      GET  /bom/search?usage&plant&material&bomNumber&validFrom&validTo   Bill of materials: BOMSearchSet(six keys)?$expand=NAV_SearchToList -> rows
+     GET  /bom/create?usage&material&plant   Create the BOM: CreateSelSet(Usage,Material,Plant) -> { ok, type (MsgType), message, alternative }
      GET  /bom/f4/{material|plant|usage|bomno}?plant&usage&material   F4 lists of the BOM service (MaterialF4Set, PlantF4Set, UsageF4Set, BomNoF4Set) -> [{ key, text }]
      GET  /fieldcontrol?type&level     GET /valuehelp/:name?...     POST /duplicates   POST /description   GET /hsn?text
 
@@ -378,6 +379,33 @@ function toBomF4(name, rows) {
     return out;
 }
 
+/**
+ * Create BOM (the Create button): GET CreateSelSet(Usage='1',Material='100000016',Plant='UN02'). The three values are the keys; the material goes as typed;
+ * Brand and Ext. Material Group are not sent. This GET CREATES the bill of material in SAP, and SAP answers in MsgType / Message
+ * (E error, A abort, W warning, I information, S success), which is what the screen shows.
+ */
+function bomCreateUrl(q = {}) {
+    const val = (v, max) => {
+        const t = String(v ?? '').trim();
+        if (t.length > max || /[\u0000-\u001f]/.test(t)) throw new sap.SapError('A value is too long or has invalid characters.', 400);
+        return t;
+    };
+    const usage = val(q.usage, 1), material = val(q.material, 18), plant = val(q.plant, 4);
+    if (!usage || !material || !plant) throw new sap.SapError('Material, Plant and Usage are required.', 400);
+    return `CreateSelSet(Usage=${enc(usage)},Material=${enc(material)},Plant=${enc(plant)})`;
+}
+/** SAP's answer of the create call -> { ok, type, message, ... }: ok only for success, warning and information (an error or abort, or no answer, is not ok) */
+function toBomCreateResult(json, q = {}) {
+    const o = (json && json.d) || {};
+    const type = String(o.MsgType ?? '').trim().toUpperCase();
+    const ok = ['S', 'W', 'I'].includes(type);
+    const message = String(o.Message ?? '').trim() || (ok ? '' : 'SAP returned no message.');
+    return {
+        ok, type, message,
+        alternative: noZeros(o.Alternative), material: String(o.Material ?? q.material ?? '').trim(), plant: String(o.Plant ?? q.plant ?? '').trim(), usage: String(o.Usage ?? q.usage ?? '').trim(),
+    };
+}
+
 const service = {
     async session(c) {
         const o = fnSingle(await sap.odata.fn(c, FN.session, {}));
@@ -408,6 +436,10 @@ const service = {
     /** Bills of material matching the criteria (BOMSearchSet with the six keys, rows from NAV_SearchToList) */
     async searchBoms(c, q = {}) {
         return bomNavRows(await sap.getFrom(c, bomBase(), bomUrl(q))).map(toBomRow);
+    },
+    /** Creates the bill of material (GET CreateSelSet with Usage, Material, Plant) and returns SAP's message type and text. No retry: a repeat could create twice. */
+    async bomCreate(c, q = {}) {
+        return toBomCreateResult(await sap.getFrom(c, bomBase(), bomCreateUrl(q)), q);
     },
     /** F4 list of the BOM screen (GET <F4 set>): material, plant, usage or bomno, narrowed by the plant / usage / material given */
     async bomF4(c, name, q = {}) {
@@ -602,6 +634,7 @@ router.get('/bom/f4/:name', handle('bom-f4', (req) => {
     const one = (k) => (typeof req.query[k] === 'string' ? req.query[k] : '');
     return service.bomF4(req.caller, String(req.params.name), { plant: one('plant'), usage: one('usage'), material: one('material') });
 }));
+router.get('/bom/create', handle('bom-create', (req) => service.bomCreate(req.caller, bomQuery(req.query))));
 router.get('/bom/search', handle('bom-search', (req) => service.searchBoms(req.caller, bomQuery(req.query))));
 router.get('/posted/:matnr/scope', handle('scope', (req) => service.scope(req.caller, matnrOf(req.params.matnr))));
 router.post('/change', handle('change-start', async (req) => ({ __status: 201, body: await service.startChange(req.caller, { ...(req.body || {}), matnr: matnrOf((req.body || {}).matnr) }) })));
@@ -660,4 +693,4 @@ router.post('/description', handle('description', (req) => service.buildDescript
 router.get('/hsn', handle('hsn', (req) => service.relatedHsn(req.caller, String(req.query.text || ''))));
 
 module.exports = router;
-module.exports._test = { bomF4Url, toBomF4, bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
+module.exports._test = { bomCreateUrl, toBomCreateResult, bomF4Url, toBomF4, bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
