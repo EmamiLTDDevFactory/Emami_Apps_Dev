@@ -1209,8 +1209,11 @@ function sapErrorText(err: any, fallback: string): string {
 
 function uuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const buf = new Uint8Array(32);
+  crypto.getRandomValues(buf);
+  let i = 0;
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
+    const r = buf[i++] & 15;
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
   });
 }

@@ -149,7 +149,7 @@ router.get('/', async (req, res) => {
         const where = `email = $1 AND ($2::text IS NULL OR app_id = $2) AND created_at > now() - interval '90 days'`;
         const [items, unread] = await Promise.all([
             pool.query(`SELECT id, app_id AS "appId", kind, title, body, link, created_at AS "createdAt", read_at AS "readAt"
-                          FROM emami_apps.notifications WHERE ${where} ORDER BY created_at DESC LIMIT ${limit}`, params),
+                          FROM emami_apps.notifications WHERE ${where} ORDER BY created_at DESC LIMIT $3`, [...params, limit]),
             pool.query(`SELECT COUNT(*)::int AS n FROM emami_apps.notifications WHERE ${where} AND read_at IS NULL`, params),
         ]);
         res.json({ success: true, items: items.rows.map((n) => ({ ...n, appName: APP_NAMES[n.appId] || n.appId })), unread: unread.rows[0].n });
