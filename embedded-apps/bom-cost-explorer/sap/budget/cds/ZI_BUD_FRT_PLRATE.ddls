@@ -1,0 +1,23 @@
+@AbapCatalog.sqlViewName: 'ZVBUDFRTPR'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Budget delivery charge 2: rate per material, plant, condition type'
+define view ZI_BUD_FRT_PLRATE
+  with parameters
+    p_date_from : abap.dats,
+    p_date_to   : abap.dats
+  as select from ZI_BUD_FRT_PLCOND( p_date_from : $parameters.p_date_from,
+                                     p_date_to   : $parameters.p_date_to ) as c
+{
+  key c.Matnr    as Matnr,
+  key c.Werks    as Werks,
+  key c.CondType as CondType,
+  key c.Currency as Currency,
+      c.Lines    as Lines,
+      c.TotAmt   as TotAmt,
+      c.TotQty   as TotQty,
+      /* total actual amount / total actual quantity of the lines that have a quantity, in the document currency */
+      cast( division( c.TotAmt, c.TotQty, 6 ) as abap.dec( 17, 6 ) ) as Rate,
+      /* X = plant left out of the budget delivery charge and ZCOMPONENT */
+      case when c.Werks = 'KOSM' or c.Werks = 'HEMA' or c.Werks = 'UN01' or c.Werks = 'UN03' or c.Werks = 'UN04' or c.Werks = 'UN05' or c.Werks = 'UN06' then 'X' else '' end  as Excluded
+}

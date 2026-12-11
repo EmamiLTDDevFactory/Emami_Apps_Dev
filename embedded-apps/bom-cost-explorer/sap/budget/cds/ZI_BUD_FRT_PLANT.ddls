@@ -1,0 +1,19 @@
+@AbapCatalog.sqlViewName: 'ZVBUDFRTPL'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Budget delivery charge 3: by material and plant (ZCOMPONENT freight)'
+define view ZI_BUD_FRT_PLANT
+  with parameters
+    p_date_from : abap.dats,
+    p_date_to   : abap.dats
+  as select from ZI_BUD_FRT_PLRATE( p_date_from : $parameters.p_date_from,
+                                     p_date_to   : $parameters.p_date_to ) as c
+{
+  key c.Matnr    as Matnr,
+  key c.Werks    as Werks,
+  key c.Currency as Currency,
+      count( * )    as CondTypes,
+      /* the sum of the rates of all condition types of the plant */
+      sum( c.Rate ) as PlantTotal
+}
+group by c.Matnr, c.Werks, c.Currency

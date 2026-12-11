@@ -1,0 +1,18 @@
+@AbapCatalog.sqlViewName: 'ZVBUDFRTTO'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Budget delivery charge 6: by material, all plants (History Delivery Charges)'
+define view ZI_BUD_FRT_TOTAL
+  with parameters
+    p_date_from : abap.dats,
+    p_date_to   : abap.dats
+  as select from ZI_BUD_FRT_OVERALL( p_date_from : $parameters.p_date_from,
+                                     p_date_to   : $parameters.p_date_to ) as c
+{
+  key c.Matnr    as Matnr,
+  key c.Currency as Currency,
+      count( * )    as CondTypes,
+      /* the sum over the condition types of (total amount / total quantity): the Delivery Charges of the History screen */
+      sum( c.Rate ) as DeliveryCharge
+}
+group by c.Matnr, c.Currency
