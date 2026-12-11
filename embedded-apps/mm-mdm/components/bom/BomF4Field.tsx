@@ -9,9 +9,13 @@ import { ValueHelpDialog, VhIcon } from '../ValueHelp';
  * button to open the list. The list is read from SAP when F4 is pressed; when SAP cannot deliver it the error is shown under the field
  * and typing still works.
  */
-export default function BomF4Field({ id, label, tech, value, onChange, load, required, error: fieldError }: {
+export default function BomF4Field({ id, label, tech, value, onChange, load, required, error: fieldError, hideDescSearch, onPick }: {
   id: string; label: string; tech: string; value: string; onChange: (v: string) => void;
   required?: boolean; error?: string;
+  /** The F4 popup has only the code search box (no Description search) */
+  hideDescSearch?: boolean;
+  /** Called when a row of the list is chosen, with its code and its text */
+  onPick?: (value: string, label: string) => void;
   /** Reads the list from SAP (called on every F4) */
   load: () => Promise<Opt[]>;
 }) {
@@ -46,8 +50,8 @@ export default function BomF4Field({ id, label, tech, value, onChange, load, req
       </div>
       {(error || fieldError) && <small className="err">{error || fieldError}</small>}
       {open && (
-        <ValueHelpDialog title={label} options={options} current={value} loading={loading} initialCode={value}
-          onPick={(v) => { setOpen(false); setError(''); onChange(v); }} onClose={() => setOpen(false)} />
+        <ValueHelpDialog title={label} options={options} current={value} loading={loading} initialCode={value} hideDescSearch={hideDescSearch}
+          onPick={(v, l) => { setOpen(false); setError(''); onChange(v); onPick?.(v, l); }} onClose={() => setOpen(false)} />
       )}
     </div>
   );

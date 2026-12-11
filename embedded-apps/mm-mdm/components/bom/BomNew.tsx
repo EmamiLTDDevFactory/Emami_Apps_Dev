@@ -1,27 +1,84 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMdm } from '@/lib/store';
-import { IconArrowRight, IconBom, IconX } from '../icons';
-import BomField from './BomField';
+import { BomF4Name, getBomF4 } from '@/lib/bomApi';
+import { IconArrowRight, IconChevronDown, IconX } from '../icons';
+import BomF4Field from './BomF4Field';
 
 interface Key { material: string; plant: string; usage: string; extMatlGroup: string }
 const REQUIRED: { key: keyof Key; label: string }[] = [
   { key: 'material', label: 'Material' }, { key: 'plant', label: 'Plant' }, { key: 'usage', label: 'Usage' },
 ];
 
-/** Step 2: key data of a new BOM request: header material, plant, BOM usage and (optional) external material group */
+// Plant and usage lists are small and the same for everyone: read once, then reused for every description lookup
+const listCache = new Map<BomF4Name, Promise<{ value: string; label: string }[]>>();
+function cachedList(name: 'plant' | 'usage') {
+  let p = listCache.get(name);
+  if (!p) {
+    p = getBomF4(name);
+    p.catch(() => listCache.delete(name));
+    listCache.set(name, p);
+  }
+  return p;
+}
+
+/** Description of a code that was typed or picked (from the same F4 list, looked up after a short pause; empty when the list does not have it) */
+function useCodeText(name: BomF4Name, code: string, plant = ''): string {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    const c = code.trim().toUpperCase().replace(/^0+(?=.)/, '');
+    if (!c) { setText(''); return undefined; }
+    let alive = true;
+    const t = window.setTimeout(() => {
+      const list = name === 'material' ? getBomF4('material', { material: c, plant }) : cachedList(name as 'plant' | 'usage');
+      list
+        .then((rows) => { if (alive) setText(rows.find((o) => o.value.toUpperCase().replace(/^0+(?=.)/, '') === c)?.label ?? ''); })
+        .catch(() => { if (alive) setText(''); });
+    }, 400);
+    return () => { alive = false; window.clearTimeout(t); };
+  }, [name, code, plant]);
+  return text;
+}
+
+/** A description box beside its code field: filled in from the list, not typed */
+function DescField({ id, label, value }: { id: string; label: string; value: string }) {
+  return (
+    <div className="field bom-desc-field">
+      <label htmlFor={id} className="field-label">{label}</label>
+      <input id={id} value={value} readOnly tabIndex={-1} aria-readonly="true" />
+    </div>
+  );
+}
+
+/** Step 2: key data of a new BOM request: header material, plant, BOM usage and (optional) external material group, all on one line */
 export default function BomNew() {
   const router = useRouter();
   const { notify } = useMdm();
   const [d, setD] = useState<Key>({ material: '', plant: '', usage: '', extMatlGroup: '' });
   const [tried, setTried] = useState(false);
+  // the card can be folded away; the entered values stay as chips and can be edited again
+  const [open, setOpen] = useState(true);
   const set = (k: keyof Key) => (v: string) => setD((x) => ({ ...x, [k]: v }));
   const missing = (k: keyof Key) => !d[k].trim();
   const done = REQUIRED.filter((f) => !missing(f.key)).length;
   const err = (k: keyof Key) => (tried && REQUIRED.some((f) => f.key === k) && missing(k) ? `${REQUIRED.find((f) => f.key === k)!.label} is required` : undefined);
   const pct = (done / REQUIRED.length) * 100;
+  // A row chosen in an F4 list fills its description at once; a typed code is looked up in the list instead
+  const [picked, setPicked] = useState<Partial<Record<'material' | 'plant' | 'usage', { code: string; text: string }>>>({});
+  const pick = (k: 'material' | 'plant' | 'usage') => (code: string, text: string) => setPicked((p) => ({ ...p, [k]: { code, text } }));
+  const looked = {
+    material: useCodeText('material', d.material, d.plant.trim()),
+    plant: useCodeText('plant', d.plant),
+    usage: useCodeText('usage', d.usage),
+  };
+  const descOf = (k: 'material' | 'plant' | 'usage') => (picked[k] && picked[k]!.code === d[k] ? picked[k]!.text : looked[k]);
+
+  const summary = [
+    d.material.trim() && `Material ${d.material.trim()}`, d.plant.trim() && `Plant ${d.plant.trim()}`, d.usage.trim() && `Usage ${d.usage.trim()}`,
+    d.extMatlGroup.trim() && `Ext. Material Group ${d.extMatlGroup.trim()}`,
+  ].filter(Boolean) as string[];
 
   function create() {
     setTried(true);
@@ -32,31 +89,49 @@ export default function BomNew() {
 
   return (
     <>
-      <section className="card nr-card">
+      <section className={`card nr-card ${open ? '' : 'bom-find-collapsed'}`}>
         <div className="section-head">
           <span className="section-num" aria-hidden>2</span>
           <div className="section-head-text">
-            <h3>New BOM request: key data</h3>
-            <p className="muted">Choose the header material, the plant and the BOM usage. Type a code, or press F4 / the search button to pick from the list.</p>
+            <h3>
+              <button type="button" className="bom-find-toggle" aria-expanded={open} aria-controls="bom-new-form" onClick={() => setOpen((o) => !o)}>
+                New BOM request: key data
+                <span className={`bom-chevron ${open ? '' : 'is-closed'}`} aria-hidden><IconChevronDown size={16} /></span>
+                <span className="sr-only">{open ? ' – collapse' : ' – expand to change the key data'}</span>
+              </button>
+            </h3>
+            {!open && (
+              <p className="bom-summary">
+                {summary.length ? summary.map((t) => <span key={t} className="pill">{t}</span>) : <span className="muted">No key data entered</span>}
+              </p>
+            )}
           </div>
           <span className={`section-badge ${done === REQUIRED.length ? 'is-done' : ''}`}>
             {done === REQUIRED.length ? 'Complete' : `${done} of ${REQUIRED.length}`}
             <span className="section-badge-bar"><span style={{ width: `${pct}%` }} /></span>
           </span>
         </div>
-        <div className="grid-form bom-grid-3">
-          <BomField id="k-material" label="Material" tech="MATNR" value={d.material} onChange={set('material')} required error={err('material')} placeholder="Header material of the BOM" />
-          <BomField id="k-plant" label="Plant" tech="WERKS" value={d.plant} onChange={set('plant')} required error={err('plant')} help="WERKS" />
-          <BomField id="k-usage" label="Usage" tech="STLAN" value={d.usage} onChange={set('usage')} required error={err('usage')} help="STLAN" />
-          <BomField id="k-extwg" label="Ext. matl group" tech="EXTWG" value={d.extMatlGroup} onChange={set('extMatlGroup')} help="EXTWG" />
-        </div>
-        {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage first.</p></div>}
-        <div className="bom-actions">
-          <span className="muted small bom-actions-note"><IconBom size={14} /> The BOM details (components and quantities) follow in the next step.</span>
-          <span className="bom-actions-btns">
-            <button type="button" className="btn btn-ghost" onClick={() => router.push('/master/bom/search')}><IconX size={14} /> Cancel</button>
-            <button type="button" className="btn btn-primary" onClick={create}>Create <IconArrowRight size={15} /></button>
-          </span>
+        <div id="bom-new-form" hidden={!open}>
+          <div className="bom-row bom-row-new">
+            <BomF4Field id="k-material" label="Material" tech="MATNR" value={d.material} onChange={set('material')} required error={err('material')}
+              load={() => getBomF4('material', { plant: d.plant })} onPick={pick('material')} />
+            <DescField id="k-material-desc" label="Material Desc." value={descOf('material')} />
+            <BomF4Field id="k-plant" label="Plant" tech="WERKS" value={d.plant} onChange={set('plant')} required error={err('plant')}
+              load={() => getBomF4('plant')} onPick={pick('plant')} />
+            <DescField id="k-plant-desc" label="Plant Desc." value={descOf('plant')} />
+            <BomF4Field id="k-usage" label="Usage" tech="STLAN" value={d.usage} onChange={set('usage')} required error={err('usage')}
+              load={() => getBomF4('usage')} onPick={pick('usage')} />
+            <DescField id="k-usage-desc" label="Usage Desc." value={descOf('usage')} />
+            <div className="field">
+              <label htmlFor="k-extwg" className="field-label">Ext. Material Group<span className="tech">EXTWG</span></label>
+              <input id="k-extwg" value={d.extMatlGroup} onChange={(e) => set('extMatlGroup')(e.target.value.toUpperCase())} spellCheck={false} autoComplete="off" maxLength={18} />
+            </div>
+            <div className="bom-go bom-new-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => router.push('/master/bom/search')}><IconX size={14} /> Cancel</button>
+              <button type="button" className="btn btn-primary" onClick={create}>Create <IconArrowRight size={15} /></button>
+            </div>
+          </div>
+          {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage first.</p></div>}
         </div>
       </section>
     </>

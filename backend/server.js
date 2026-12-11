@@ -221,7 +221,9 @@ function validRolesForApp(appId) {
  * employee-facing forms (Mediclaim/Term Policy) everyone in the company is expected to be able to
  * use the moment they're added to the hub; Admin access on top of this default still has to be
  * granted explicitly through Manage Access, same as any other app. */
-const DEFAULT_GRANTED_APPS = ['mediclaim', 'term-policy'];
+// Auto-assignment of Mediclaim / Term Policy to new users is STOPPED (2026-12-11): access is granted per user in Manage Access
+// or through an Access Request. Kept as an (empty) list so the code paths below stay unchanged; existing grants are not touched.
+const DEFAULT_GRANTED_APPS = [];
 /** Apps open to EVERY active signed-in hub user without a Manage Access grant: GET /access/me reports them as granted ('User'),
  * so their tiles render unlocked for everyone; the app's own backend checks only the session (see auditeeResponse.js).
  * An explicit grant (e.g. Admin) still wins. */

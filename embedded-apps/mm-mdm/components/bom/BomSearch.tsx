@@ -72,11 +72,11 @@ export default function BomSearch() {
         </div>
         <form id="bom-find-form" hidden={!open} onSubmit={(e) => { e.preventDefault(); void run(); }}>
           <div className="bom-row">
-            <BomF4Field id="b-matnr" label="Material" tech="MATNR" value={c.material} onChange={set('material')}
+            <BomF4Field hideDescSearch id="b-matnr" label="Material" tech="MATNR" value={c.material} onChange={set('material')}
               load={() => getBomF4('material', { plant: c.plant })} />
-            <BomF4Field id="b-plant" label="Plant" tech="WERKS" value={c.plant} onChange={set('plant')} required
+            <BomF4Field hideDescSearch id="b-plant" label="Plant" tech="WERKS" value={c.plant} onChange={set('plant')} required
               error={tried && !c.plant.trim() ? 'Plant is required' : undefined} load={() => getBomF4('plant')} />
-            <BomF4Field id="b-usage" label="Usage" tech="STLAN" value={c.usage} onChange={set('usage')} required
+            <BomF4Field hideDescSearch id="b-usage" label="Usage" tech="STLAN" value={c.usage} onChange={set('usage')} required
               error={tried && !c.usage.trim() ? 'Usage is required' : undefined} load={() => getBomF4('usage')} />
             <div className="field bom-dates-field">
               <label htmlFor="b-from" className="field-label">Valid from<span className="tech">DATUV</span></label>
@@ -86,7 +86,7 @@ export default function BomSearch() {
                 <input id="b-to" type="date" value={c.validTo} onChange={(e) => set('validTo')(e.target.value)} aria-label="Valid to" />
               </div>
             </div>
-            <BomF4Field id="b-stlnr" label="BOM No." tech="STLNR" value={c.bomNumber} onChange={set('bomNumber')}
+            <BomF4Field hideDescSearch id="b-stlnr" label="BOM No." tech="STLNR" value={c.bomNumber} onChange={set('bomNumber')}
               load={() => getBomF4('bomno', { plant: c.plant, usage: c.usage, material: c.material })} />
             <div className="bom-go">
               <button type="submit" className="btn btn-primary" disabled={state === 'loading'}>{state === 'loading' ? 'Searching…' : 'Go'}</button>

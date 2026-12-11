@@ -72,6 +72,7 @@ async function initSchema() {
     await pool.query('ALTER TABLE dev_tracker.work_log_events ADD COLUMN IF NOT EXISTS title text');
     // A remark (kind 'update') carries what was true when it was written, so the date-wise log reads as a diary.
     for (const col of ['hours numeric(5,2)', 'env text', 'ref text', 'priority text', 'sap_type text', 'app text']) {
+        if (!/^[a-z_]+ [a-z]+(\(\d+,\d+\))?$/.test(col)) throw new Error('Invalid column definition');
         await pool.query(`ALTER TABLE dev_tracker.work_log_events ADD COLUMN IF NOT EXISTS ${col}`);
     }
     await pool.query(`UPDATE dev_tracker.work_log_events e SET issue_no = w.issue_no, title = w.title

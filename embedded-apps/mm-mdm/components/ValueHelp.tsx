@@ -134,7 +134,7 @@ export function VhIcon() {
 /* Value help dialog ("Select: Material Type")                          */
 /* ------------------------------------------------------------------ */
 
-export function ValueHelpDialog({ title, options, current, currentLabel, blockedReason, loading, initialCode = '', initialDesc = '', onPick, onClose }: {
+export function ValueHelpDialog({ title, options, current, currentLabel, blockedReason, loading, initialCode = '', initialDesc = '', hideDescSearch, onPick, onClose }: {
   title: string;
   options: Opt[];
   current: string;
@@ -145,6 +145,8 @@ export function ValueHelpDialog({ title, options, current, currentLabel, blocked
   /** Pre-filled search (what the user already typed in the field) */
   initialCode?: string;
   initialDesc?: string;
+  /** Only the code can be searched: the Description search box is not shown */
+  hideDescSearch?: boolean;
   onPick: (value: string, label: string) => void;
   onClose: () => void;
 }) {
@@ -175,15 +177,17 @@ export function ValueHelpDialog({ title, options, current, currentLabel, blocked
           <h2 id="vh-title">Select: {title}</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <div className="vh-filters">
+        <div className={`vh-filters ${hideDescSearch ? 'vh-filters-one' : ''}`}>
           <label className="field">
             <span className="field-label">{title}</span>
             <input ref={first} value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false} />
           </label>
-          <label className="field">
-            <span className="field-label">Description</span>
-            <input value={desc} onChange={(e) => setDesc(e.target.value)} />
-          </label>
+          {!hideDescSearch && (
+            <label className="field">
+              <span className="field-label">Description</span>
+              <input value={desc} onChange={(e) => setDesc(e.target.value)} />
+            </label>
+          )}
         </div>
         <h4>Items ({rows.length})</h4>
         <div className="vh-table-wrap">
