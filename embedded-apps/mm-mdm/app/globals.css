@@ -2490,22 +2490,67 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
   position: absolute; left: 50%; top: 62%; height: 86%; width: auto; max-width: 100%; object-fit: contain; transform: translate(-50%, -50%); z-index: -1;
   opacity: 0.19; filter: contrast(1.7); mix-blend-mode: multiply; pointer-events: none; user-select: none;
 }
-/* Product Hierarchy landing: same centred big-tile pattern as the BOM landing page above. */
-.ph-landing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; min-height: calc(100vh - 190px); }
-.ph-landing-title {
-  position: relative; margin: 0; padding-bottom: 14px; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); text-align: center;
+/* Product Hierarchy landing: hero (pill + heading + stacked-layers illustration) then two wide
+   cards below. Page background is deliberately left as the app's own --bg, not the reference's
+   lavender tint - only this page's own hero/card elements use the purple/green design tokens. */
+.ph-landing { max-width: 1040px; margin: 0 auto; padding: 32px 24px 56px; }
+.ph-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.ph-hero-text { min-width: 280px; }
+.ph-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px;
+  background: #EEE6FF; color: #6425E8; font-size: 12.5px; font-weight: 700;
 }
-.ph-landing-title::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 56px; height: 4px; margin-left: -28px; border-radius: 4px; background: var(--grad); }
-.ph-tiles { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; align-items: center; gap: 20px; }
-.ph-tile {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; width: 220px; min-height: 190px; padding: 24px 16px; text-align: center;
-  border: 1px solid; border-radius: var(--radius-lg); font-size: 16px; font-weight: 600; box-shadow: var(--shadow-sm); transition: transform 0.15s, box-shadow 0.15s;
+.ph-heading { margin: 14px 0 0; font-size: 40px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+.ph-heading-dark { color: #101638; }
+.ph-heading-accent { color: #6425E8; }
+.ph-heading-underline { display: block; width: 64px; height: 4px; margin-top: 12px; border-radius: 4px; background: #6425E8; }
+/* Stacked-layers illustration: plain 2D offset "slabs" (not a real 3D transform) - lighter weight,
+   renders identically everywhere, and reads the same way as the reference at this size. */
+.ph-illustration { position: relative; width: 170px; height: 150px; flex: none; }
+.ph-orbit { position: absolute; top: 0; left: 10px; width: 150px; height: 150px; border: 1px dashed rgba(100, 37, 232, 0.25); border-radius: 50%; }
+.ph-dot { position: absolute; width: 6px; height: 6px; border-radius: 50%; }
+.ph-dot-1 { top: 18px; right: 6px; background: #6425E8; }
+.ph-dot-2 { bottom: 30px; left: 2px; background: #C9B6FF; }
+.ph-slab { position: absolute; border-radius: 16px; box-shadow: 0 10px 20px -10px rgba(16, 22, 56, 0.25); }
+.ph-slab-3 { width: 150px; height: 46px; left: 10px; bottom: 0; background: linear-gradient(135deg, #ffffff, #EEE6FF); }
+.ph-slab-2 { width: 120px; height: 42px; left: 25px; bottom: 28px; background: linear-gradient(135deg, #EEE6FF, #C9B6FF); border-radius: 14px; }
+.ph-slab-1 {
+  width: 64px; height: 64px; left: 53px; bottom: 56px; border-radius: 18px; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, #8a4bff, #6425E8); box-shadow: 0 12px 24px -8px rgba(100, 37, 232, 0.45);
 }
-.ph-tile:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
-.ph-tile-icon { width: 80px; height: 80px; border-radius: 24px; display: grid; place-items: center; background: #fff; box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.25), var(--shadow-sm); transition: transform 0.2s; }
-.ph-tile:hover .ph-tile-icon { transform: scale(1.08) rotate(-3deg); }
-.ph-tile-blue { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
-.ph-tile-green { color: var(--ok); background: var(--ok-soft); border-color: #bfe8d3; }
+.ph-cards { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 36px; }
+.ph-card {
+  position: relative; overflow: hidden; flex: 1 1 320px; display: flex; align-items: center; gap: 16px; min-height: 92px;
+  padding: 22px 24px; background: #fff; border-radius: 20px; border: 1.5px solid; text-decoration: none; color: inherit;
+  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
+}
+.ph-card:hover { transform: translateY(-3px); }
+.ph-card-purple { border-color: #DCCBFF; box-shadow: 0 10px 24px -14px rgba(100, 37, 232, 0.35); }
+.ph-card-purple:hover { border-color: #6425E8; box-shadow: 0 16px 30px -12px rgba(100, 37, 232, 0.4); }
+.ph-card-green { border-color: #BFEBD9; box-shadow: 0 10px 24px -14px rgba(8, 184, 121, 0.3); }
+.ph-card-green:hover { border-color: #08B879; box-shadow: 0 16px 30px -12px rgba(8, 184, 121, 0.35); }
+.ph-card-icon { position: relative; z-index: 1; flex: none; width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; }
+.ph-card-purple .ph-card-icon { background: #EEE6FF; color: #6425E8; }
+.ph-card-green .ph-card-icon { background: #E1F9EF; color: #08B879; }
+.ph-card-divider { position: relative; z-index: 1; flex: none; width: 1px; height: 40px; }
+.ph-card-purple .ph-card-divider { background: #E3D7FF; }
+.ph-card-green .ph-card-divider { background: #CFF0E1; }
+.ph-card-title { position: relative; z-index: 1; flex: 1; font-size: 16.5px; font-weight: 700; color: #101638; }
+.ph-card-chevron {
+  position: relative; z-index: 1; flex: none; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center;
+  transition: transform 0.15s;
+}
+.ph-card:hover .ph-card-chevron { transform: translateX(2px); }
+.ph-card-purple .ph-card-chevron { background: #EEE6FF; color: #6425E8; }
+.ph-card-green .ph-card-chevron { background: #E1F9EF; color: #08B879; }
+.ph-card-wave { position: absolute; left: 0; bottom: 0; width: 100%; height: 36px; z-index: 0; pointer-events: none; }
+.ph-card-purple .ph-card-wave path { fill: #F3EEFF; }
+.ph-card-green .ph-card-wave path { fill: #EAFBF3; }
+@media (max-width: 720px) {
+  .ph-illustration { display: none; }
+  .ph-heading { font-size: 32px; }
+  .ph-card { flex: 1 1 100%; }
+}
 .vh-filters.vh-filters-one { grid-template-columns: 1fr; }
 /* Bill of materials search: the date boxes are as tall and as round as the F4 boxes beside them, so the whole row lines up */
 .bom-row .bom-dates input[type='date'] { height: 38px; padding: 0 10px; font-size: 13px; border-radius: var(--radius); }
