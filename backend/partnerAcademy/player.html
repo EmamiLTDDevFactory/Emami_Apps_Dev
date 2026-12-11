@@ -285,7 +285,7 @@
     });
   }
   function logCall(fn, args, ret) {
-    if (!STATE || !STATE.preview) return;
+    if (!STATE || !STATE.preview || !STATE.debug) return;
     insp.calls++;
     if (/Initialize$/.test(fn)) insp.connected = true;
     var a = Array.prototype.slice.call(args || []).map(function (x) { var s = String(x == null ? '' : x); return s.length > 60 ? s.slice(0, 60) + '…' : s; });
@@ -320,7 +320,8 @@
       // restore what the course needs to resume: location, suspend data, status, score
       for (var k in stored) if (Object.prototype.hasOwnProperty.call(stored, k)) data[k] = stored[k];
       var api = is12() ? api12() : api04();
-      if (s.preview) { api = traced(api); startInspector(); }
+      // SCORM API inspector: Super Admin course preview only (the launch token carries the flag, set by the server)
+      if (s.preview && s.debug) { api = traced(api); startInspector(); }
       if (is12()) { window.API = api; } else { window.API_1484_11 = api; }
       var f = $('frame');
       f.style.display = 'block';

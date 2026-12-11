@@ -808,12 +808,12 @@ router.get('/public/cover/:id', wrap(async (req, res) => {
 }));
 
 // ================================================================== PLAYER (launch token in the path)
-function launchToken({ learnerId, moduleId, rev, preview }) {
-    return jwt.sign({ p: 'pa-launch', l: learnerId || null, m: moduleId, r: rev, pv: !!preview }, PA_KEY, { algorithm: 'HS256', expiresIn: '6h' });
+function launchToken({ learnerId, moduleId, rev, preview, debug }) {
+    return jwt.sign({ p: 'pa-launch', l: learnerId || null, m: moduleId, r: rev, pv: !!preview, ...(preview && debug ? { dbg: 1 } : {}) }, PA_KEY, { algorithm: 'HS256', expiresIn: '6h' });
 }
 /** Where the browser opens a file-based module: the SCORM/video player page, or the PDF itself. */
-function launchPath(m, learnerId, preview) {
-    const t = launchToken({ learnerId, moduleId: m.id, rev: m.rev, preview });
+function launchPath(m, learnerId, preview, debug) {
+    const t = launchToken({ learnerId, moduleId: m.id, rev: m.rev, preview, debug });
     return m.type === 'pdf' ? `/content/${t}/f/document.pdf` : `/content/${t}/player`;
 }
 const moduleCache = new Map();
@@ -868,7 +868,7 @@ router.get('/content/:token/state', wrap(async (req, res) => {
     const cfg = await getConfig();
     res.json({
         type: m.type, version: m.version || '1.2', title: m.title, launch: m.launch, mastery: m.mastery === null ? null : Number(m.mastery),
-        noSkip: !!m.no_skip && !p.pv, preview: !!p.pv, learnerId: learner.id, learnerName: learner.name, learnerName12: name12,
+        noSkip: !!m.no_skip && !p.pv, preview: !!p.pv, debug: !!(p.pv && p.dbg), learnerId: learner.id, learnerName: learner.name, learnerName12: name12,
         cmi, resume: !!(cmi['cmi.suspend_data'] || cmi['cmi.core.lesson_location'] || cmi['cmi.location'] || Number(cmi['video.pos'] || 0) > 0),
         totalTime12: fmtTime12(prog?.total_sec || 0), totalTime04: `PT${Math.round(prog?.total_sec || 0)}S`, videoDonePct: cfg.videoDonePct,
     });
@@ -1594,7 +1594,7 @@ admin.post('/preview', wrap(async (req, res) => {
     const m = await moduleById(String(req.body?.moduleId || ''));
     if (!m) throw fail(404, 'Module not found.');
     // lessons and quizzes are previewed in the admin app from bootstrap content
-    res.json({ path: m.type === 'lesson' || m.type === 'quiz' ? '' : launchPath(m, null, true), title: m.title, type: m.type, preview: true });
+    res.json({ path: m.type === 'lesson' || m.type === 'quiz' ? '' : launchPath(m, null, true, req.isSuper), title: m.title, type: m.type, preview: true });
 }));
 
 // ---------------- courses
