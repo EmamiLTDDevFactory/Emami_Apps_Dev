@@ -5,10 +5,10 @@
  */
 import { sapGetCollection, sapWrite, SAP_MAX_TIMEOUT_MS, type SapGetOptions } from '../sap/client';
 import { odataDate, odataString } from '../sap/filter';
-import { MATERIAL_TYPES, type ActionPayload, type ActionResult, type BasePrcRow, type BudHistRow, type BudRateRow, type BudRateSrcDtlRow, type CompPreviewRow, type FreightLine, type FrtDtlRow, type HistoryFilter, type RateEdit, type RateFilter } from './types';
+import { MATERIAL_TYPES, type ActionPayload, type ActionResult, type BasePrcRow, type BudHistRow, type BudRateRow, type BudRateSrcDtlRow, type CompPreviewRow, type FrtPlantRow, type FreightLine, type FrtDtlRow, type HistoryFilter, type RateEdit, type RateFilter } from './types';
 import { amount, dateText, defaultHistWindow, isPerfume, padMatnr, stripZeros } from './rules';
 
-export const BUD_MGMT_SET = { HIST: 'BudHistSet', RATE: 'BudRateSet', SRCDTL: 'BudRateSrcDtlSet', BASEDET: 'BasePrcDetSet', FRTDET: 'FrtDtlSet', ACTION: 'BudRateActionSet', COMPPREV: 'BudCompPrevSet' } as const;
+export const BUD_MGMT_SET = { HIST: 'BudHistSet', RATE: 'BudRateSet', SRCDTL: 'BudRateSrcDtlSet', BASEDET: 'BasePrcDetSet', FRTDET: 'FrtDtlSet', ACTION: 'BudRateActionSet', COMPPREV: 'BudCompPrevSet', FRTPLANT: 'BudFrtPlntSet' } as const;
 
 const num = (v: unknown) => Number(v) || 0;
 const str = (v: unknown) => String(v ?? '');
@@ -190,3 +190,10 @@ export function chunkDraftItems(items: string[], max = 1900): string[][] {
   if (cur.length) out.push(cur);
   return out;
 }
+
+/** BudFrtPlntSet: delivery charges of a material by plant over the history window (HistFrom / HistTo yyyy-mm-dd, or yyyymmdd). */
+const frtPlant = (r: Record<string, unknown>): FrtPlantRow => ({
+  Matnr: str(r.Matnr), Land1: str(r.Land1), Werks: str(r.Werks), Total: num(r.Total), Curr: str(r.Curr).trim(), Conds: str(r.Conds).trim(), Excluded: str(r.Excl).trim().toUpperCase() === 'X',
+});
+export const fetchFrtPlants = (matnr: string, land1: string, histFrom: string, histTo: string, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.FRTPLANT,
+  [`Matnr eq ${odataString(padMatnr(matnr))}`, `Land1 eq ${odataString(land1)}`, `HistFrom eq ${odataString(histFrom.replace(/-/g, ''))}`, `HistTo eq ${odataString(histTo.replace(/-/g, ''))}`].join(' and '), frtPlant, opts);

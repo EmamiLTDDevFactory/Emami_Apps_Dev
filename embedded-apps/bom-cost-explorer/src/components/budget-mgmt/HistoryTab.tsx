@@ -4,6 +4,7 @@ import { FileSpreadsheet, SlidersHorizontal, BarChart3, Truck, ChevronDown, Chev
 import { Wand2 } from 'lucide-react';
 import BasePriceBreakup from './BasePriceBreakup';
 import FreightBreakup from './FreightBreakup';
+import FrtPlants from './FrtPlants';
 import RateSourceDrawer, { type RateSourceTarget } from './RateSourceDrawer';
 import { ListTree } from 'lucide-react';
 import { HIST_COLS, clearHistLayout, readHistLayout, writeHistLayout } from '@/lib/budgetMgmt/columns';
@@ -86,6 +87,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
   }
 
   const [prio] = useState<string[]>(readBPriority);
+  const [frtPl, setFrtPl] = useState<{ matnr: string; land1: string; histFrom: string; histTo: string; overall: number | null; title: string } | null>(null);
   const [frtBk, setFrtBk] = useState<{ matnr: string; land1: string; histFrom: string; histTo: string; finalBasic: number | null; title: string } | null>(null);
   const [breakup, setBreakup] = useState<{ matnr: string; bukrs: string; land1: string; title: string; from: string; to: string } | null>(null);
   const [srcDrawer, setSrcDrawer] = useState<RateSourceTarget | null>(null);
@@ -369,6 +371,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
                                 <p className="text-xs font-semibold">Prices — BudRateSrcDtlSet <span className="font-normal text-muted">(avg base price: material + country; Info record / Contract: material + company code)</span></p>
                                 <Button size="sm" onClick={() => setBreakup({ matnr: g.Matnr, bukrs: g.plants[0]?.Bukrs ?? '', land1: g.Land1 || f.land1, title: g.Maktx, from: win.from, to: win.to })}><BarChart3 size={13} /> Avg base price breakup</Button>
                                 <Button size="sm" onClick={() => { const dd = dtl[dKey(g)]; const bu = Array.isArray(dd) ? historyBreakup(g.Matcat, dd, prio, effOf(g).mode) : null; setFrtBk({ matnr: g.Matnr, land1: g.Land1 || f.land1, histFrom: win.from, histTo: win.to, finalBasic: bu?.derived ?? null, title: g.Maktx }); }}><Truck size={13} /> Freight breakup</Button>
+                                <Button size="sm" onClick={() => { const fx = frt[dKey(g)]; setFrtPl({ matnr: g.Matnr, land1: g.Land1 || f.land1, histFrom: win.from, histTo: win.to, overall: fx && 'total' in fx ? fx.total : null, title: g.Maktx }); }}><Truck size={13} /> Plant-wise delivery charges</Button>
                                 <Button size="sm" variant="primary" onClick={() => openSrc(g, '')}><ListTree size={13} /> Source &amp; freight details</Button>
                               </div>
                               {g.MapOnly && <p className="mb-2 max-w-4xl rounded-lg border border-sim/30 bg-sim/[0.06] px-3 py-2 text-xs"><span className="font-semibold">Moving average price {fmtNum(g.AvgRate, 3)} {g.Currency}/{g.BaseUom}.</span> Not bought in the history window, consumed in process orders (261): procured quantity nil, no last purchase price, no avg base price; this price is the rate taken.</p>}
@@ -405,6 +408,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
       )}
       <RateSourceDrawer target={srcDrawer} onClose={() => setSrcDrawer(null)} onOpenBase={srcDrawer ? () => setBreakup({ matnr: srcDrawer.matnr, bukrs: srcDrawer.bukrs, land1: srcDrawer.land1, title: srcDrawer.maktx, from: win.from, to: win.to }) : undefined} />
       {frtBk && <FreightBreakup {...frtBk} onClose={() => setFrtBk(null)} />}
+      {frtPl && <FrtPlants {...frtPl} onClose={() => setFrtPl(null)} />}
       {breakup && <BasePriceBreakup {...breakup} onClose={() => setBreakup(null)} />}
     </div>
   );

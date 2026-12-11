@@ -78,3 +78,6 @@ export interface CompPreviewRow {
   /** HO = consolidated material-level charge (HO00), OWN = the plant's own delivery charge, AVG = no own charge, consolidated charge used */
   FrtSrc: string; ApprStatus: string;
 }
+
+/** Delivery charges of one material at one plant (BudFrtPlntSet): the sum of the latest rate of each condition type, per unit, as the ZCOMPONENT / ZCOMPONENT_N freight takes it. */
+export interface FrtPlantRow { Matnr: string; Land1: string; Werks: string; Total: number; Curr: string; Conds: string; Excluded: boolean }
