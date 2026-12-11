@@ -25,6 +25,7 @@ import {
   type PoUploadResult,
   type PoUploadResultRow,
 } from '../../lib/paymentTrackingApi';
+import { PoDraftButton, usePoDraft } from '../../components/PoDraft';
 import { exportFailedRowsToCsv } from '../../lib/exportCsv';
 import { ensureAttachmentUnderLimit, readAttachmentAsBase64, MAX_ATTACHMENT_BYTES } from '../../lib/pdfAttachment';
 import { usePaymentTrackingAuth } from '../../context/PaymentTrackingAuthContext';
@@ -310,6 +311,7 @@ function ServicePoUploadSection({ email }: { email: string | null }) {
   const [result, setResult] = useState<PoUploadResult | null>(null);
   const [errorBanner, setErrorBanner] = useState<{ kind: 'timeout' | 'network' | 'sap'; message: string } | null>(null);
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
+  const draft = usePoDraft();
 
   const groups = useMemo(() => (result ? groupByEbeln(result.rows) : []), [result]);
   const previewGroups = useMemo(
@@ -727,6 +729,7 @@ function ServicePoUploadSection({ email }: { email: string | null }) {
             }
           />
           <div className="flex flex-col gap-3">
+            {draft.error && <Banner type="error" onClose={draft.clearError}>{draft.error}</Banner>}
             <Banner type={STATUS_BANNER_TYPE[result.status]}>
               {result.status === 'S'
                 ? `All ${result.totalRows} row${result.totalRows === 1 ? '' : 's'} posted`
@@ -760,7 +763,8 @@ function ServicePoUploadSection({ email }: { email: string | null }) {
                           value={groupTotal != null ? `${first.waers || ''} ${formatAmount(groupTotal)}`.trim() : '—'}
                           valueClassName="num font-extrabold text-ledger"
                         />
-                        <span className="ml-auto">
+                        <span className="ml-auto flex items-center gap-2">
+                          <PoDraftButton ebeln={ebeln} loading={draft.loadingPo === ebeln} onOpen={draft.openDraft} />
                           {errorRows.length === 0 ? (
                             <Chip tone="green" icon={CheckCircle2}>All items posted</Chip>
                           ) : (
@@ -876,6 +880,7 @@ function ServicePoUploadSection({ email }: { email: string | null }) {
           </div>
         </Card>
       )}
+      {draft.draftModal}
     </div>
   );
 }

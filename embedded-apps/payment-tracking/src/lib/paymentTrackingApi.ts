@@ -127,6 +127,10 @@ export interface PaymentTrackingRow {
    * computes the same format client-side for the year picker, so this is mainly for display
    * next to a specific row rather than driving any UI on its own. */
   fiscalYearText: string;
+  /** Budat — posting date of the GR/SES document behind the row, 'YYYY-MM-DD'. Not confirmed live on
+   * ZProvisionTrackSet yet: '' until SAP exposes it (the Dashboard's Posting Date filter then
+   * reports that no row carries one, rather than guessing from another date). */
+  postingDate: string;
 }
 
 function toPaymentTrackingRow(raw: Record<string, any>, index: number): PaymentTrackingRow {
@@ -166,6 +170,7 @@ function toPaymentTrackingRow(raw: Record<string, any>, index: number): PaymentT
     fiscalPeriod: str(raw.Monat),
     fiscalQuarter: str(raw.Quarter),
     fiscalYearText: str(raw.FiscyearTxt),
+    postingDate: parseODataDate(raw.Budat),
   };
 }
 
@@ -1275,4 +1280,99 @@ async function submitSesDocBatch(
   return allFailed(/is invalid/i.test(lastError)
     ? `SAP's ${SES_DOC_ENTITY_SET} has no file list (TOFILES) yet - the SAP team needs to add that navigation property.`
     : lastError);
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Service PO log — every PO the bulk upload creates is written to a custom SAP ECC table by the
+// upload handler (see docs/SERVICE_PO_LOG_SAP_SPEC.md) and read back here through ZSrvPOLogSet on
+// this same service. The entity set and its field names are NOT yet confirmed live: this follows
+// the spec in that document, so until SAP has it the "Created POs" screen shows the gateway's own
+// error instead of rows. Release state is computed by SAP at read time from EKKO (FRGKE/FRGZU),
+// never cached in the log table, so it is always current.
+// ---------------------------------------------------------------------------------------------
+const PO_LOG_ENTITY_SET = 'ZSrvPOLogSet';
+
+export type PoReleaseState = 'R' | 'U';
+
+export interface ServicePoLogRow {
+  poNumber: string; // Ebeln
+  companyCode: string; // Bukrs
+  vendor: string; // Lifnr
+  vendorName: string; // Name1
+  currency: string; // Waers
+  totalValue: string; // Netwr — PO net value, STRING
+  itemCount: number; // ItemCnt
+  createdBy: string; // Email of the app user who ran the upload
+  createdOn: string; // Erdat 'YYYY-MM-DD'
+  createdAt: string; // Erzet 'HH:MM:SS'
+  fileName: string; // Filename of the uploaded workbook
+  uploadGuid: string; // Guid of the upload this PO came from
+  /** 'R' released, 'U' not (yet) released — from EKKO at read time. */
+  releaseState: PoReleaseState;
+  releaseText: string; // RelTxt, e.g. "Released" / "Awaiting release"
+}
+
+function toServicePoLogRow(raw: Record<string, any>): ServicePoLogRow {
+  const str = (v: unknown) => (v != null ? String(v) : '');
+  return {
+    poNumber: str(raw.Ebeln),
+    companyCode: str(raw.Bukrs),
+    vendor: str(raw.Lifnr),
+    vendorName: str(raw.Name1),
+    currency: str(raw.Waers),
+    totalValue: str(raw.Netwr),
+    itemCount: Number(raw.ItemCnt ?? 0),
+    createdBy: str(raw.Email),
+    createdOn: /^\d{8}$/.test(str(raw.Erdat)) ? `${str(raw.Erdat).slice(0, 4)}-${str(raw.Erdat).slice(4, 6)}-${str(raw.Erdat).slice(6, 8)}` : parseODataDate(raw.Erdat),
+    createdAt: parseODataTime(raw.Erzet),
+    fileName: str(raw.Filename),
+    uploadGuid: str(raw.Guid),
+    releaseState: raw.RelState === 'R' ? 'R' : 'U',
+    releaseText: str(raw.RelTxt),
+  };
+}
+
+/** The POs this app has created, newest first, with their live release state. Scoped by the
+ * signed-in user's own login email, like every other read in this file — SAP decides whether that
+ * email sees only its own POs or everyone's. */
+export async function fetchServicePoLog(email: string): Promise<ServicePoLogRow[]> {
+  const { data } = await sapClient.get(`/${PO_LOG_ENTITY_SET}`, {
+    params: { '$format': 'json', '$filter': `Email eq '${email.replace(/'/g, "''")}'` },
+  });
+  const results = data?.d?.results;
+  const rows: ServicePoLogRow[] = Array.isArray(results) ? results.map(toServicePoLogRow) : [];
+  return rows.sort((a, b) => `${b.createdOn} ${b.createdAt}`.localeCompare(`${a.createdOn} ${a.createdAt}`));
+}
+
+// ---------------------------------------------------------------------------------------------
+// PO draft copy — the same printform the PO Approval app (fm-po-deviation) shows, read from that
+// app's own service. Same host, different service path, so a separate client. Filtered
+// GetEntitySet on purpose: $value is blocked by the Azure proxy and the keyed GetEntity 500s (see
+// fm-po-deviation's sapClient.ts fetchPrintformPdf for the history); do not "simplify" it.
+// ---------------------------------------------------------------------------------------------
+const PO_DRAFT_BASE_URL = SAP_BASE_URL.replace(/\/[^/]+$/, '/ZFMPODEVIATION_SRV');
+const poDraftClient = axios.create({
+  baseURL: PO_DRAFT_BASE_URL,
+  headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+});
+
+/** PDF draft copy of a PO as a Blob, or null when SAP has no printform for it. Other failures
+ * re-throw so the caller can tell "nothing to show" from a real error. */
+export async function fetchPoDraftPdf(poNumber: string): Promise<Blob | null> {
+  try {
+    const { data } = await poDraftClient.get('/PrintformSet', {
+      params: { '$format': 'json', '$filter': `Ebeln eq '${poNumber.replace(/'/g, "''")}'` },
+    });
+    const entity = data?.d?.results?.[0];
+    const base64 = entity?.Value;
+    if (!base64) return null;
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type: entity?.Mimetype || 'application/pdf' });
+  } catch (err: any) {
+    if (err?.response?.status === 404) return null;
+    throw err;
+  }
 }
