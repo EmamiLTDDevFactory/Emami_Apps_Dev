@@ -281,6 +281,9 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
   // Manager review: flagged days (blank / under 8h) ticked for regularising, and the confirm popup.
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirmRegularise, setConfirmRegularise] = useState(false);
+  // Manager review filters: show only the missing days and / or only the under-8h days.
+  const [filterBlank, setFilterBlank] = useState(false);
+  const [filterShort, setFilterShort] = useState(false);
   // `${date}_in` or `${date}_out` while that punch's geolocation lookup is in flight.
   const [locatingKey, setLocatingKey] = useState<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -312,6 +315,8 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
     setSaveState('idle');
     setPicked(new Set());
     setConfirmRegularise(false);
+    setFilterBlank(false);
+    setFilterShort(false);
     setBalanceAdjustment(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [monthStartDate, userId]);
@@ -670,7 +675,13 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
     onFlaggedChange?.({ blank: nowBlank, short: nowShort });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nowBlank, nowShort]);
-  const pickedDates = exceptionDates.filter((d) => picked.has(d));
+  const filterOn = filterBlank || filterShort;
+  function showDay(ex: 'blank' | 'short' | null) {
+    return !filterOn || (ex === 'blank' && filterBlank) || (ex === 'short' && filterShort);
+  }
+  // Flagged days currently visible - what "Select all" and Regularise act on.
+  const selectableDates = exceptionDates.filter((d) => showDay(dayException(d)));
+  const pickedDates = selectableDates.filter((d) => picked.has(d));
   const pickedBlank = pickedDates.filter((d) => dayException(d) === 'blank').length;
   const pickedShort = pickedDates.length - pickedBlank;
 
@@ -684,7 +695,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
   }
 
   function togglePickAll() {
-    setPicked(pickedDates.length === exceptionDates.length ? new Set() : new Set(exceptionDates));
+    setPicked(pickedDates.length === selectableDates.length ? new Set() : new Set(selectableDates));
   }
 
   function regulariseDays() {
@@ -764,12 +775,19 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
       {timesEditable && (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-3 text-inkSoft">
-            <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded bg-redBg ring-1 ring-red/40" /> Missing day</span>
-            <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded bg-amberBg ring-1 ring-amber/40" /> Under {STANDARD_DAY_HOURS}h</span>
-            {exceptionDates.length > 0 && (
+            <span className="font-medium text-ink">Show only:</span>
+            <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterBlank ? 'border-red bg-redBg text-red' : 'border-border bg-white text-inkSoft'}`}>
+              <input type="checkbox" checked={filterBlank} onChange={(e) => setFilterBlank(e.target.checked)} className="h-3.5 w-3.5 accent-rust" />
+              Missing day ({nowBlank})
+            </label>
+            <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterShort ? 'border-amber bg-amberBg text-amber' : 'border-border bg-white text-inkSoft'}`}>
+              <input type="checkbox" checked={filterShort} onChange={(e) => setFilterShort(e.target.checked)} className="h-3.5 w-3.5 accent-rust" />
+              Under {STANDARD_DAY_HOURS}h ({nowShort})
+            </label>
+            {selectableDates.length > 0 && (
               <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-ink">
-                <input type="checkbox" checked={pickedDates.length === exceptionDates.length} onChange={togglePickAll} className="h-4 w-4 accent-rust" />
-                Select all ({exceptionDates.length})
+                <input type="checkbox" checked={pickedDates.length === selectableDates.length} onChange={togglePickAll} className="h-4 w-4 accent-rust" />
+                Select all ({selectableDates.length})
               </label>
             )}
           </div>
@@ -778,7 +796,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
             onClick={() => setConfirmRegularise(true)}
             disabled={pickedDates.length === 0}
             title={`Set ticked days to ${STANDARD_IN} - ${STANDARD_OUT}`}
-            className="btn-ghost disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn bg-teal text-white shadow-card hover:bg-teal/90 hover:shadow-cardHover focus-visible:ring-teal disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none"
           >
             Regularise ({pickedDates.length}) · {STANDARD_IN}-{STANDARD_OUT}
           </button>
@@ -848,6 +866,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               const zero = !onLeave && working && hours === 0;
               const over = hours > MAX_HOURS_PER_DAY;
               const exception = dayException(dateIso);
+              if (!showDay(exception)) return null;
               const rowTint = onLeave ? 'bg-tealBg/60' : exception === 'blank' ? 'bg-redBg' : exception === 'short' ? 'bg-amberBg' : tone.row;
               // The one row a daily user actually comes here for - a left accent bar makes it
               // findable at a glance instead of blending into the rest of the month.
@@ -1175,6 +1194,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           const zero = !onLeave && working && hours === 0;
           const over = hours > MAX_HOURS_PER_DAY;
           const exception = dayException(dateIso);
+          if (!showDay(exception)) return null;
           const cardTint = onLeave ? 'bg-tealBg' : exception === 'blank' ? 'bg-redBg' : exception === 'short' ? 'bg-amberBg' : tone.row || 'bg-white';
           const isToday = dateIso === todayIso;
           const locked = !readOnly && !isToday;
