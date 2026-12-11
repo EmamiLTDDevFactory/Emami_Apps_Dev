@@ -5,10 +5,10 @@
  */
 import { sapGetCollection, sapWrite, SAP_MAX_TIMEOUT_MS, type SapGetOptions } from '../sap/client';
 import { odataDate, odataString } from '../sap/filter';
-import { MATERIAL_TYPES, type ActionPayload, type ActionResult, type BasePrcRow, type BudHistRow, type BudRateRow, type BudRateSrcDtlRow, type FreightLine, type FrtDtlRow, type HistoryFilter, type RateEdit, type RateFilter } from './types';
+import { MATERIAL_TYPES, type ActionPayload, type ActionResult, type BasePrcRow, type BudHistRow, type BudRateRow, type BudRateSrcDtlRow, type CompPreviewRow, type FreightLine, type FrtDtlRow, type HistoryFilter, type RateEdit, type RateFilter } from './types';
 import { amount, dateText, defaultHistWindow, isPerfume, padMatnr, stripZeros } from './rules';
 
-export const BUD_MGMT_SET = { HIST: 'BudHistSet', RATE: 'BudRateSet', SRCDTL: 'BudRateSrcDtlSet', BASEDET: 'BasePrcDetSet', FRTDET: 'FrtDtlSet', ACTION: 'BudRateActionSet' } as const;
+export const BUD_MGMT_SET = { HIST: 'BudHistSet', RATE: 'BudRateSet', SRCDTL: 'BudRateSrcDtlSet', BASEDET: 'BasePrcDetSet', FRTDET: 'FrtDtlSet', ACTION: 'BudRateActionSet', COMPPREV: 'BudCompPrevSet' } as const;
 
 const num = (v: unknown) => Number(v) || 0;
 const str = (v: unknown) => String(v ?? '');
@@ -150,3 +150,21 @@ export async function postGenerate(f: HistoryFilter, email: string, matnrs: stri
   const d = ((r.body as { d?: Record<string, unknown> } | null)?.d ?? r.body ?? {}) as Record<string, unknown>;
   return { RowsActed: num(d.RowsActed), Message: str(d.Message) };
 }
+
+/**
+ * BudCompPrevSet: the rows an approval saves to ZCOMPONENT / ZCOMPONENT_N for the rates of one year / country / status, per material and plant
+ * (same SAP logic as the approval). `from` / `to` (yyyy-mm-dd) and `year` override the rate rows' own validity and year, as typed at the approval.
+ */
+const compPrev = (r: Record<string, unknown>): CompPreviewRow => ({
+  Matnr: str(r.Matnr), Maktx: str(r.Maktx), Land1: str(r.Land1), Tabname: str(r.Tabname), Werks: str(r.Werks), Gjahr: str(r.Gjahr),
+  ValidFrom: dateText(r.ValidFrom), ValidTo: dateText(r.ValidTo), Basic: num(r.Basic), Freight: num(r.Freight), Landed: num(r.Landed), Epein: num(r.Epein),
+  Waers: str(r.Waers).trim(), Meins: str(r.Meins).trim(), FrtSrc: str(r.FrtSrc).trim(), ApprStatus: str(r.ApprStatus),
+});
+export interface CompPreviewFilter { gjahr: string; land1: string; status: string; matnr?: string[]; from?: string; to?: string; year?: string }
+export const compPreviewFilter = (f: CompPreviewFilter) => [
+  `Gjahr eq ${odataString(f.gjahr)}`, `Land1 eq ${odataString(f.land1)}`, `ApprStatus eq ${odataString(f.status)}`,
+  or('Matnr', (f.matnr ?? []).map(padMatnr)),
+  f.from && f.to ? `ValidFrom eq ${odataString(f.from.replace(/-/g, ''))}` : null, f.from && f.to ? `ValidTo eq ${odataString(f.to.replace(/-/g, ''))}` : null,
+  f.year ? `TgtYear eq ${odataString(f.year)}` : null,
+].filter(Boolean).join(' and ');
+export const fetchCompPreview = (f: CompPreviewFilter, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.COMPPREV, compPreviewFilter(f), compPrev, opts);
