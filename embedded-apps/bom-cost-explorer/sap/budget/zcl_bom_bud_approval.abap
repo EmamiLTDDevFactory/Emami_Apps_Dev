@@ -15,6 +15,8 @@ CLASS zcl_bom_bud_approval DEFINITION
 
   PRIVATE SECTION.
 
+    TYPES ty_t_rate TYPE STANDARD TABLE OF zbom_bud_rate WITH DEFAULT KEY.
+
     CLASS-METHODS check_auth
       IMPORTING iv_email  TYPE ad_smtpadr
                 iv_action TYPE c
@@ -35,6 +37,10 @@ CLASS zcl_bom_bud_approval DEFINITION
     CLASS-METHODS generate_draft_rates
       IMPORTING is_action        TYPE zbom_s_bud_action
       RETURNING VALUE(rs_result) TYPE ty_result.
+
+    "! (11.12.2026) approved rate to ZCOMPONENT (India, one row per plant the material is extended in) or ZCOMPONENT_N (other countries)
+    CLASS-METHODS publish_rates
+      IMPORTING it_rows TYPE ty_t_rate.
 
 ENDCLASS.
 
@@ -194,6 +200,10 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
       IF sy-subrc <> 0.
 *      RAISE EXCEPTION TYPE zcx_bom_cost
 *        EXPORTING iv_text = 'DB update failed during status transition'.
+      ENDIF.
+      "(11.12.2026) approved: the rate also goes to ZCOMPONENT / ZCOMPONENT_N for the plants the material is extended in
+      IF sy-subrc = 0 AND is_action-action = 'APPROVE'.
+        publish_rates( lt_rows ).
       ENDIF.
     ENDIF.
 
@@ -636,5 +646,64 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
 *                    |Action { iv_action } not allowed for status { iv_cur_status }|.
     ENDIF.
   ENDMETHOD.
-ENDCLASS.
 
+  METHOD publish_rates.
+    DATA: lt_w   TYPE STANDARD TABLE OF werks_d WITH DEFAULT KEY,
+          ls_in  TYPE zcomponent,
+          ls_n   TYPE zcomponent_n,
+          lv_txt TYPE maktx,
+          lv_mei TYPE meins,
+          lv_eps TYPE i.
+    LOOP AT it_rows ASSIGNING FIELD-SYMBOL(<r>) WHERE appr_status = 'A'.
+      CLEAR: lt_w, lv_txt, lv_mei.
+      "plants of the rate's country where the material is extended (not flagged for deletion)
+      SELECT m~werks FROM marc AS m INNER JOIN t001w AS w ON w~werks = m~werks
+        WHERE m~matnr = @<r>-matnr AND w~land1 = @<r>-land1 AND m~lvorm = @space
+        INTO TABLE @lt_w.
+      IF lt_w IS INITIAL. CONTINUE. ENDIF.
+      SORT lt_w. DELETE ADJACENT DUPLICATES FROM lt_w.
+      SELECT SINGLE maktx FROM makt WHERE matnr = @<r>-matnr AND spras = 'E' INTO @lv_txt.
+      lv_mei = <r>-base_uom.
+      IF lv_mei IS INITIAL. SELECT SINGLE meins FROM mara WHERE matnr = @<r>-matnr INTO @lv_mei. ENDIF.
+      lv_eps = <r>-price_unit.
+      IF lv_eps = 0. lv_eps = 1. ENDIF.
+      DATA(lv_landed) = <r>-landed_rate.
+      IF lv_landed = 0. lv_landed = <r>-final_basic. ENDIF.
+      DATA(lv_waers) = <r>-final_curr.
+      IF lv_waers IS INITIAL. lv_waers = 'INR'. ENDIF.
+
+      LOOP AT lt_w INTO DATA(lv_werks).
+        IF <r>-land1 = 'IN'.
+          CLEAR ls_in.
+          SELECT SINGLE * FROM zcomponent WHERE matnr = @<r>-matnr AND werks = @lv_werks
+            AND gjahr = @<r>-gjahr AND valid_from = @<r>-valid_from INTO @ls_in.
+          IF sy-subrc <> 0.
+            CLEAR ls_in.
+            ls_in-matnr = <r>-matnr. ls_in-werks = lv_werks. ls_in-gjahr = <r>-gjahr. ls_in-valid_from = <r>-valid_from.
+            ls_in-erdat = sy-datum. ls_in-ernam = sy-uname. ls_in-erzet = sy-uzeit.
+          ELSE.
+            ls_in-chgdate = sy-datum. ls_in-chgtime = sy-uzeit. ls_in-chguser = sy-uname.
+          ENDIF.
+          ls_in-valid_to = <r>-valid_to. ls_in-category = 'A'. ls_in-maktx = lv_txt. ls_in-meins = lv_mei.
+          ls_in-epein = lv_eps. ls_in-waers = lv_waers. ls_in-basic = <r>-final_basic. ls_in-total = <r>-final_basic.
+          ls_in-freight = <r>-frt_total. ls_in-landed = lv_landed. ls_in-buduom = lv_mei.
+          MODIFY zcomponent FROM @ls_in.
+        ELSE.
+          CLEAR ls_n.
+          SELECT SINGLE * FROM zcomponent_n WHERE matnr = @<r>-matnr AND werks = @lv_werks AND gjahr = @<r>-gjahr
+            AND valid_from = @<r>-valid_from AND valid_to = @<r>-valid_to AND land1 = @<r>-land1 AND ayu_cos = 'A' INTO @ls_n.
+          IF sy-subrc <> 0.
+            CLEAR ls_n.
+            ls_n-matnr = <r>-matnr. ls_n-werks = lv_werks. ls_n-gjahr = <r>-gjahr. ls_n-valid_from = <r>-valid_from.
+            ls_n-valid_to = <r>-valid_to. ls_n-land1 = <r>-land1. ls_n-ayu_cos = 'A'.
+          ENDIF.
+          ls_n-category = 'A'. ls_n-maktx = lv_txt. ls_n-meins = lv_mei. ls_n-epein = lv_eps. ls_n-waers = lv_waers.
+          ls_n-b_rate = <r>-final_basic. ls_n-freight = <r>-frt_total. ls_n-landed = lv_landed. ls_n-b_uom = lv_mei.
+          ls_n-erdat = sy-datum. ls_n-ernam = sy-uname. ls_n-ertim = sy-uzeit.
+          MODIFY zcomponent_n FROM @ls_n.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+  ENDMETHOD.
+
+ENDCLASS.

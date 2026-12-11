@@ -1,5 +1,12 @@
 # Budget rate (RM Budget) SAP classes — copies of what is active on EDS
 
+## 11.12.2026: approved rate also goes to ZCOMPONENT / ZCOMPONENT_N (transport EDSK9B0F1P)
+
+`ZCL_BOM_BUD_APPROVAL=>publish_rates`, called after the APPROVE status update of ZBOM_BUD_RATE (which stays as it was). Per approved rate row:
+India (LAND1 = IN) writes `ZCOMPONENT` for every plant of the country where the material is extended (MARC, not flagged for deletion, T001W-LAND1 = IN); any other country writes `ZCOMPONENT_N` (LAND1, AYU_COS = 'A') for its extended plants.
+Rate = FINAL_BASIC (BASIC / TOTAL, B_RATE), FREIGHT = FRT_TOTAL, LANDED = LANDED_RATE (basic if empty), price unit, UoM, currency, validity from the rate row; category 'A'. MODIFY by table key, so re-approving updates and the other columns stay. No table structure changed. A material extended in no plant of the country gets no row.
+Tested on EDS in a rolled-back run: IN material in 9 plants -> 9 ZCOMPONENT rows; LK material -> 2 ZCOMPONENT_N rows.
+
 Not generated: kept so the app's budget logic and SAP stay readable side by side. Transport **EDSK9B0ERF** (with the CSTB / CSTO exclusion views).
 
 ## 07.12.2026: second weighted average, on the invoices (MIRO) (transport EDSK9B0EX4)
