@@ -7,7 +7,8 @@
  *   - the person has been idle longer than the hub's idle limit (the hub writes it to
  *     emami_apps_idle_limit_ms; 12h when absent).
  * It also records activity in emami_apps_last_activity_at, so time spent inside an app counts as active
- * for the hub's idle clock. Pages opened without a hub session (an app with its own login) are left alone.
+ * for the hub's idle clock, and adds a small home button (top-left) back to the Emami Apps home screen.
+ * Pages opened without a hub session (an app with its own login) are left alone.
  */
 (function () {
   'use strict';
@@ -68,8 +69,29 @@
     if (read(TOKEN)) write(ACTIVITY, String(now));
   }
 
+  // Small home button, top-left of every app page, back to the Emami Apps home screen.
+  // Not inside frames (an app shown in another page, a SCORM player) - only on the page itself.
+  function addHomeButton() {
+    if (window.top !== window.self || document.getElementById('emami-home-btn')) return;
+    var a = document.createElement('a');
+    a.id = 'emami-home-btn';
+    a.href = '/';
+    a.title = 'Emami Apps home';
+    a.setAttribute('aria-label', 'Back to Emami Apps home');
+    a.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>';
+    a.style.cssText = 'position:fixed;top:8px;left:8px;z-index:2147483000;width:30px;height:30px;border-radius:50%;' +
+      'display:flex;align-items:center;justify-content:center;background:#fff;color:#4338CA;' +
+      'border:1px solid rgba(67,56,202,0.25);box-shadow:0 2px 8px rgba(21,17,41,0.18);opacity:0.85;' +
+      'transition:opacity .15s,transform .15s;text-decoration:none;box-sizing:border-box;padding:0;margin:0;';
+    a.addEventListener('mouseenter', function () { a.style.opacity = '1'; a.style.transform = 'scale(1.08)'; });
+    a.addEventListener('mouseleave', function () { a.style.opacity = '0.85'; a.style.transform = 'none'; });
+    document.body.appendChild(a);
+  }
+
   check();
   if (ended) return;
+  if (document.body) addHomeButton();
+  else document.addEventListener('DOMContentLoaded', addHomeButton);
   ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'wheel'].forEach(function (e) {
     window.addEventListener(e, activity, { passive: true });
   });
