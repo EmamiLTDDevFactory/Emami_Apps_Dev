@@ -7,9 +7,9 @@ import { BomF4Name, getBomF4 } from '@/lib/bomApi';
 import { IconArrowRight, IconChevronDown, IconX } from '../icons';
 import BomF4Field from './BomF4Field';
 
-interface Key { material: string; plant: string; usage: string; extMatlGroup: string }
+interface Key { material: string; plant: string; usage: string; extMatlGroup: string; brand: string }
 const REQUIRED: { key: keyof Key; label: string }[] = [
-  { key: 'material', label: 'Material' }, { key: 'plant', label: 'Plant' }, { key: 'usage', label: 'Usage' },
+  { key: 'material', label: 'Material' }, { key: 'plant', label: 'Plant' }, { key: 'usage', label: 'Usage' }, { key: 'brand', label: 'Brand' },
 ];
 
 // Plant and usage lists are small and the same for everyone: read once, then reused for every description lookup
@@ -42,21 +42,22 @@ function useCodeText(name: BomF4Name, code: string, plant = ''): string {
   return text;
 }
 
-/** A description box beside its code field: filled in from the list, not typed */
+/** The description beside a code field: filled in from the list, not typed, and without a label of its own */
 function DescField({ id, label, value }: { id: string; label: string; value: string }) {
   return (
     <div className="field bom-desc-field">
-      <label htmlFor={id} className="field-label">{label}</label>
-      <input id={id} value={value} readOnly tabIndex={-1} aria-readonly="true" />
+      {/* an invisible label keeps the box level with the code input beside it */}
+      <span className="field-label" aria-hidden style={{ visibility: 'hidden' }}>&nbsp;</span>
+      <input id={id} value={value} readOnly tabIndex={-1} aria-readonly="true" aria-label={label} />
     </div>
   );
 }
 
-/** Step 2: key data of a new BOM request: header material, plant, BOM usage and (optional) external material group, all on one line */
+/** Step 2: key data of a new BOM request as a form: header material, plant, BOM usage (each with its description beside it) and the optional external material group */
 export default function BomNew() {
   const router = useRouter();
   const { notify } = useMdm();
-  const [d, setD] = useState<Key>({ material: '', plant: '', usage: '', extMatlGroup: '' });
+  const [d, setD] = useState<Key>({ material: '', plant: '', usage: '', extMatlGroup: '', brand: '' });
   const [tried, setTried] = useState(false);
   // the card can be folded away; the entered values stay as chips and can be edited again
   const [open, setOpen] = useState(true);
@@ -77,7 +78,7 @@ export default function BomNew() {
 
   const summary = [
     d.material.trim() && `Material ${d.material.trim()}`, d.plant.trim() && `Plant ${d.plant.trim()}`, d.usage.trim() && `Usage ${d.usage.trim()}`,
-    d.extMatlGroup.trim() && `Ext. Material Group ${d.extMatlGroup.trim()}`,
+    d.extMatlGroup.trim() && `Ext. Material Group ${d.extMatlGroup.trim()}`, d.brand.trim() && `Brand ${d.brand.trim()}`,
   ].filter(Boolean) as string[];
 
   function create() {
@@ -112,26 +113,41 @@ export default function BomNew() {
           </span>
         </div>
         <div id="bom-new-form" hidden={!open}>
-          <div className="bom-row bom-row-new">
-            <BomF4Field id="k-material" label="Material" tech="MATNR" value={d.material} onChange={set('material')} required error={err('material')}
-              load={() => getBomF4('material', { plant: d.plant })} onPick={pick('material')} />
-            <DescField id="k-material-desc" label="Material Desc." value={descOf('material')} />
-            <BomF4Field id="k-plant" label="Plant" tech="WERKS" value={d.plant} onChange={set('plant')} required error={err('plant')}
-              load={() => getBomF4('plant')} onPick={pick('plant')} />
-            <DescField id="k-plant-desc" label="Plant Desc." value={descOf('plant')} />
-            <BomF4Field id="k-usage" label="Usage" tech="STLAN" value={d.usage} onChange={set('usage')} required error={err('usage')}
-              load={() => getBomF4('usage')} onPick={pick('usage')} />
-            <DescField id="k-usage-desc" label="Usage Desc." value={descOf('usage')} />
-            <div className="field">
-              <label htmlFor="k-extwg" className="field-label">Ext. Material Group<span className="tech">EXTWG</span></label>
-              <input id="k-extwg" value={d.extMatlGroup} onChange={(e) => set('extMatlGroup')(e.target.value.toUpperCase())} spellCheck={false} autoComplete="off" maxLength={18} />
+          <div className="bom-form">
+            <div className="bom-form-row">
+              <BomF4Field id="k-material" label="Material" tech="MATNR" value={d.material} onChange={set('material')} required error={err('material')}
+                load={() => getBomF4('material', { plant: d.plant })} onPick={pick('material')} />
+              <DescField id="k-material-desc" label="Material Desc." value={descOf('material')} />
             </div>
-            <div className="bom-go bom-new-actions">
+            <div className="bom-form-row">
+              <BomF4Field id="k-plant" label="Plant" tech="WERKS" value={d.plant} onChange={set('plant')} required error={err('plant')}
+                load={() => getBomF4('plant')} onPick={pick('plant')} />
+              <DescField id="k-plant-desc" label="Plant Desc." value={descOf('plant')} />
+            </div>
+            <div className="bom-form-row">
+              <BomF4Field id="k-usage" label="Usage" tech="STLAN" value={d.usage} onChange={set('usage')} required error={err('usage')}
+                load={() => getBomF4('usage')} onPick={pick('usage')} />
+              <DescField id="k-usage-desc" label="Usage Desc." value={descOf('usage')} />
+            </div>
+            <div className="bom-form-row">
+              <div className="field">
+                <label htmlFor="k-extwg" className="field-label">Ext. Material Group<span className="tech">EXTWG</span></label>
+                <input id="k-extwg" value={d.extMatlGroup} onChange={(e) => set('extMatlGroup')(e.target.value.toUpperCase())} spellCheck={false} autoComplete="off" maxLength={18} />
+              </div>
+            </div>
+            <div className="bom-form-row">
+              <div className={`field ${err('brand') ? 'field-error' : ''}`}>
+                <label htmlFor="k-brand" className="field-label">Brand<span className="req">*</span><span className="tech">BRAND</span></label>
+                <input id="k-brand" value={d.brand} onChange={(e) => set('brand')(e.target.value)} spellCheck={false} autoComplete="off" maxLength={30} aria-invalid={!!err('brand')} />
+                {err('brand') && <small className="err">{err('brand')}</small>}
+              </div>
+            </div>
+            <div className="bom-form-actions">
               <button type="button" className="btn btn-ghost" onClick={() => router.push('/master/bom/search')}><IconX size={14} /> Cancel</button>
               <button type="button" className="btn btn-primary" onClick={create}>Create <IconArrowRight size={15} /></button>
             </div>
           </div>
-          {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage first.</p></div>}
+          {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage and Brand first.</p></div>}
         </div>
       </section>
     </>

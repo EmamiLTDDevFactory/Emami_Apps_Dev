@@ -2546,12 +2546,15 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .bom-row .bom-dates { gap: 10px; }
 .bom-row .bom-to { line-height: 38px; }
 /* Bill of materials, new request: the key data on one line, with a description box after each code */
-.bom-row-new > .bom-desc-field { flex: 2 1 160px; min-width: 130px; }
-.bom-row-new .bom-desc-field input { background: var(--subtle); color: var(--ink-2); font-size: 13px; text-overflow: ellipsis; cursor: default; }
-.bom-row-new .bom-desc-field input:focus { box-shadow: none; border-color: var(--line); }
-.bom-new-actions { display: flex; align-items: center; gap: 8px; }
+.bom-desc-field input { background: var(--subtle); color: var(--ink-2); font-size: 13px; text-overflow: ellipsis; cursor: default; }
+.bom-desc-field input:focus { box-shadow: none; border-color: var(--line); }
 /* the tiles let the watermark show through, so the whole logo and "emami GROUP" read behind them */
 .bom-tile-green { background: color-mix(in srgb, var(--ok-soft) 74%, transparent); }
 .bom-tile-blue { background: color-mix(in srgb, var(--accent-soft) 74%, transparent); }
 .bom-tile-orange { background: color-mix(in srgb, var(--orange-soft) 74%, transparent); }
 .bom-tile-violet { background: color-mix(in srgb, var(--violet-soft) 74%, transparent); }
+/* Bill of materials, new request: a form, each code with its description beside it, one pair per row */
+.bom-form { display: grid; gap: 12px; max-width: 780px; }
+.bom-form-row { display: grid; grid-template-columns: minmax(200px, 290px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.bom-form-actions { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+@media (max-width: 640px) { .bom-form-row { grid-template-columns: 1fr; } }
