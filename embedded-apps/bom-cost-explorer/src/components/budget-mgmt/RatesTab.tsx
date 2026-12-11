@@ -9,6 +9,7 @@ import { fetchRateSrcDtl, fetchRates, patchRate } from '@/lib/budgetMgmt/api';
 import { COUNTRIES, STATUS_LABEL, type AdjType, type BudRateRow, type BudRateSrcDtlRow, type LastPriceMode, LAST_PRICE_MODES, type RateEdit } from '@/lib/budgetMgmt/types';
 import { CATLASTP_KEY, LASTP_KEY, rowMatches, type ColFilters, freightText, showDate, DEFAULT_B_PRIORITY, adjustRate, avgBasePrice, lastPrice, amount, budgetedBasic, isEditable, freightApplies, historyBreakup, landedRate, rateBreakup, stripZeros, validateEdit, type Errors } from '@/lib/budgetMgmt/rules';
 import { fmtNum } from '@/lib/format';
+import CompPreview from './CompPreview';
 
 const PRIO_KEY = 'bud-mgmt-b-priority';
 const dtlKey = (r: BudRateRow) => `${r.Matnr}|${r.Bukrs || '1000'}|${r.Land1}`;
@@ -301,6 +302,9 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
           </div>
         </Panel>
       )}
+
+      {/* the rates in the layout of ZCOMPONENT / ZCOMPONENT_N, per material and plant (what an approval saves) */}
+      <CompPreview gjahr={year} land1={land1} status={status} reloadKey={rows?.length ?? 0} />
     </div>
   );
 }
