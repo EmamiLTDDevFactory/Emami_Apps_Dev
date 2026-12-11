@@ -660,7 +660,9 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
           ls_n   TYPE zcomponent_n,
           lv_txt TYPE maktx,
           lv_mei TYPE meins,
-          lv_eps TYPE i.
+          lv_eps TYPE i,
+          lv_frt TYPE zbom_bud_rate-frt_total,
+          lo_der TYPE REF TO zcl_bom_rate_deriv.
     LOOP AT it_rows ASSIGNING FIELD-SYMBOL(<r>) WHERE appr_status = 'A'.
       DATA(lv_from) = COND dats( WHEN iv_from IS NOT INITIAL AND iv_to IS NOT INITIAL THEN iv_from ELSE <r>-valid_from ).
       DATA(lv_to)   = COND dats( WHEN iv_from IS NOT INITIAL AND iv_to IS NOT INITIAL THEN iv_to ELSE <r>-valid_to ).
@@ -670,6 +672,8 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
       SELECT m~werks FROM marc AS m INNER JOIN t001w AS w ON w~werks = m~werks
         WHERE m~matnr = @<r>-matnr AND w~land1 = @<r>-land1 AND m~lvorm = @space
         INTO TABLE @lt_w.
+      "(11.12.2026) India: plant HO00 gets the rate too (even if the material is not extended there)
+      IF <r>-land1 = 'IN'. APPEND 'HO00' TO lt_w. ENDIF.
       IF lt_w IS INITIAL. CONTINUE. ENDIF.
       SORT lt_w. DELETE ADJACENT DUPLICATES FROM lt_w.
       SELECT SINGLE maktx FROM makt WHERE matnr = @<r>-matnr AND spras = 'E' INTO @lv_txt.
@@ -677,12 +681,24 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
       IF lv_mei IS INITIAL. SELECT SINGLE meins FROM mara WHERE matnr = @<r>-matnr INTO @lv_mei. ENDIF.
       lv_eps = <r>-price_unit.
       IF lv_eps = 0. lv_eps = 1. ENDIF.
-      DATA(lv_landed) = <r>-landed_rate.
-      IF lv_landed = 0. lv_landed = <r>-final_basic. ENDIF.
       DATA(lv_waers) = <r>-final_curr.
       IF lv_waers IS INITIAL. lv_waers = 'INR'. ENDIF.
 
       LOOP AT lt_w INTO DATA(lv_werks).
+        "(11.12.2026) freight = delivery charges: the plant's own charge where it has one, else the overall average of the rate row (HO00 always the average)
+        lv_frt = <r>-frt_total.
+        IF lv_werks <> 'HO00' AND <r>-final_basic <> 0.
+          TRY.
+              IF lo_der IS NOT BOUND.
+                lo_der = NEW zcl_bom_rate_deriv( is_sel = VALUE #( land1 = <r>-land1 gjahr = lv_year ) io_util = NEW zcl_mm_bom_cost_util( ) ).
+              ENDIF.
+              DATA(ls_pf) = <r>.
+              CLEAR: ls_pf-frt_total, ls_pf-landed_rate.
+              lo_der->attach_freight( EXPORTING iv_matnr = <r>-matnr iv_werks = lv_werks iv_rate_src = <r>-rate_src CHANGING cs_rate = ls_pf ).
+              IF ls_pf-frt_total > 0. lv_frt = ls_pf-frt_total. ENDIF.
+            CATCH cx_root.
+          ENDTRY.
+        ENDIF.
         IF <r>-land1 = 'IN'.
           CLEAR ls_in.
           SELECT SINGLE * FROM zcomponent WHERE matnr = @<r>-matnr AND werks = @lv_werks
@@ -696,7 +712,9 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
           ENDIF.
           ls_in-valid_to = lv_to. ls_in-category = 'A'. ls_in-maktx = lv_txt. ls_in-meins = lv_mei.
           ls_in-epein = lv_eps. ls_in-waers = lv_waers. ls_in-basic = <r>-final_basic. ls_in-total = <r>-final_basic.
-          ls_in-freight = <r>-frt_total. ls_in-landed = lv_landed. ls_in-buduom = lv_mei.
+          ls_in-buduom = lv_mei.
+          "freight and landed only when the basic rate is not blank
+          IF <r>-final_basic <> 0. ls_in-freight = lv_frt. ls_in-landed = <r>-final_basic + lv_frt. ENDIF.
           MODIFY zcomponent FROM @ls_in.
         ELSE.
           CLEAR ls_n.
@@ -708,7 +726,8 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
             ls_n-valid_to = lv_to. ls_n-land1 = <r>-land1. ls_n-ayu_cos = 'A'.
           ENDIF.
           ls_n-category = 'A'. ls_n-maktx = lv_txt. ls_n-meins = lv_mei. ls_n-epein = lv_eps. ls_n-waers = lv_waers.
-          ls_n-b_rate = <r>-final_basic. ls_n-freight = <r>-frt_total. ls_n-landed = lv_landed. ls_n-b_uom = lv_mei.
+          ls_n-b_rate = <r>-final_basic. ls_n-b_uom = lv_mei.
+          IF <r>-final_basic <> 0. ls_n-freight = lv_frt. ls_n-landed = <r>-final_basic + lv_frt. ENDIF.
           ls_n-erdat = sy-datum. ls_n-ernam = sy-uname. ls_n-ertim = sy-uzeit.
           MODIFY zcomponent_n FROM @ls_n.
         ENDIF.
