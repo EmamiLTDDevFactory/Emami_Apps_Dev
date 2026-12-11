@@ -308,19 +308,24 @@ CLASS ZCL_BOM_RATE_DERIV IMPLEMENTATION.
     "═══════════════════════════════════════════════════
     LOOP AT lt_deduped INTO ls_raw.
       CLEAR: lv_rate, lv_rate_inr.
-      IF ls_raw-actqty <> 0.
-        lv_rate = ls_raw-actamt / ls_raw-actqty.
-      ELSEIF ls_raw-stdqty <> 0.
-        lv_rate = ls_raw-stdamt / ls_raw-stdqty.
-      ELSE.
-        CONTINUE.
-      ENDIF.
+      "(11.12.2026) a delivery line with a tiny quantity gives a rate beyond the field (CX_SY_CONVERSION_OVERFLOW): skip that line, not the run
+      TRY.
+          IF ls_raw-actqty <> 0.
+            lv_rate = ls_raw-actamt / ls_raw-actqty.
+          ELSEIF ls_raw-stdqty <> 0.
+            lv_rate = ls_raw-stdamt / ls_raw-stdqty.
+          ELSE.
+            CONTINUE.
+          ENDIF.
 
-      lv_rate_inr = lv_rate *
-        mo_util->get_fx_factor(
-          iv_from  = ls_raw-currency
-          iv_to    = mo_util->mv_group_curr
-          iv_werks = ls_raw-werks ).
+          lv_rate_inr = lv_rate *
+            mo_util->get_fx_factor(
+              iv_from  = ls_raw-currency
+              iv_to    = mo_util->mv_group_curr
+              iv_werks = ls_raw-werks ).
+        CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
+          CONTINUE.
+      ENDTRY.
 
       READ TABLE lt_agg ASSIGNING FIELD-SYMBOL(<a>)
         WITH TABLE KEY condtype = ls_raw-condtype.
@@ -2444,4 +2449,3 @@ CLASS ZCL_BOM_RATE_DERIV IMPLEMENTATION.
     ENDLOOP.
   ENDMETHOD.
 ENDCLASS.
-

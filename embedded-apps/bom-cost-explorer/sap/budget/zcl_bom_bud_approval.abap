@@ -406,6 +406,7 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
     "Generate draft rate for each classified material
     DATA lv_saved   TYPE i.
     DATA lv_failed  TYPE i.
+    DATA lv_first_fail TYPE string.
     DATA lv_skipped TYPE i.
     DATA ls_hist    TYPE zbom_s_bud_hist.
     DATA ls_rate    TYPE zbom_bud_rate.
@@ -504,12 +505,17 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
 
 *  CATCH zcx_bom_cost INTO DATA(lx).
 *    lv_failed = lv_failed + 1.
+        "(11.12.2026) a number that does not fit a field (CX_SY_CONVERSION_OVERFLOW ...) fails that material only; the first one is named in the message
+        CATCH cx_sy_arithmetic_error cx_sy_conversion_error INTO DATA(lx_num).
+          lv_failed = lv_failed + 1.
+          IF lv_first_fail IS INITIAL. lv_first_fail = |{ ls_hist-matnr ALPHA = OUT }: { cl_abap_classdescr=>get_class_name( lx_num ) }|. ENDIF.
       ENDTRY.
     ENDLOOP.
 
     rs_result-rows_acted = lv_saved.
     rs_result-message =
       |GENERATE: { lv_saved } created, { lv_skipped } skipped, { lv_failed } failed|.
+    IF lv_first_fail IS NOT INITIAL. rs_result-message = |{ rs_result-message } (first: { lv_first_fail })|. ENDIF.
 
 
 
