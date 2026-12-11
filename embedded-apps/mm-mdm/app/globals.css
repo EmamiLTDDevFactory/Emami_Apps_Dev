@@ -2484,11 +2484,11 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .bom-filter input { height: 30px; width: 240px; padding: 0 10px 0 30px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font-size: 13px; }
 .bom-filter input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 .bom-filter input:disabled { background: var(--subtle); cursor: not-allowed; }
-/* Bill of materials landing: the Emami logo as a faint watermark behind the heading and tiles (multiply drops the white of the picture) */
+/* Bill of materials landing: the Emami logo (a picture with a transparent background) as a large, faint watermark behind the heading and tiles */
 .bom-landing { position: relative; isolation: isolate; overflow: hidden; }
 .bom-watermark {
-  position: absolute; left: 50%; top: 62%; height: 86%; width: auto; max-width: 100%; object-fit: contain; transform: translate(-50%, -50%); z-index: -1;
-  opacity: 0.19; filter: contrast(1.7); mix-blend-mode: multiply; pointer-events: none; user-select: none;
+  position: absolute; left: 50%; top: 50%; width: min(1000px, 94%); max-height: 100%; height: auto; object-fit: contain; transform: translate(-50%, -50%); z-index: -1;
+  opacity: 0.13; pointer-events: none; user-select: none;
 }
 .vh-filters.vh-filters-one { grid-template-columns: 1fr; }
 /* Bill of materials search: the date boxes are as tall and as round as the F4 boxes beside them, so the whole row lines up */
