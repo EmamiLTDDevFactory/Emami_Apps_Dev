@@ -48,7 +48,14 @@ Actions and in the git pre-push hook, so skipping it only moves the failure late
 - HTML: escape `& < > " '` on every value (print previews included) or DOMPurify; no
   `dangerouslySetInnerHTML` with unsanitised data.
 - No `eval` / `new Function` on data. No secrets in code or committed `.env` files.
-- pdf.js < 4.2.67: `getDocument({ ..., isEvalSupported: false })`.
+- pdf.js: use >= 4.2.67 (CVE-2024-4367). payment-tracking is on 4.10.38 with the worker self-hosted as
+  `public/pdf.worker.min.mjs` (ES module; re-copy it from `node_modules/pdfjs-dist/legacy/build/` on every
+  upgrade, and the server must serve `.mjs` as `text/javascript`). Keep `isEvalSupported: false`.
+- Dynamic SQL identifiers (column lists in INSERT/UPDATE, `ALTER ... ${col}`): validate with
+  `/^[A-Za-z_][A-Za-z0-9_]*$/` (see `q()` in `backend/changeControl.js`, `devTracker.js`), quote-escape
+  anything put into DDL lists (`sqlList`), and bind `LIMIT`/`OFFSET` as parameters.
+- Randomness for ids/tokens: `crypto.randomUUID` / `crypto.getRandomValues` — never `Math.random`, not
+  even in a fallback.
 - Express: keep the final generic-JSON error handler (end of `backend/server.js`), body size limits,
   server-side role checks.
 
@@ -57,3 +64,34 @@ Actions and in the git pre-push hook, so skipping it only moves the failure late
 PRD (`apps-new`) has its own history: apply per-file changes onto `apps-new/main` in a scratch
 worktree, keep PRD's stronger settings where they differ (e.g. axios `^1.20.0`), build every changed
 app there, run the gate with `--changed apps-new/main`, then push only when the user asked for PRD.
+
+## Handling an AsishAI report (lessons from the Dec 2026 revalidation, 77 findings)
+
+Triage before fixing: roughly 60 of 77 were false positives. Open each cited line and decide **Fixed**,
+**False Positive** (with a one-line reason) or **Accepted risk** (build-time only / no fix available).
+Reply document: `docs/VAPT_Revalidation_Dec2026_False_Positives.md` (+ PDF) is the template.
+
+- **"Potential SQL injection" on template literals** is a false positive when every value is a `$n`
+  parameter and only code-owned constants/allow-listed identifiers are interpolated. Still harden the
+  pattern (identifier regex, bound LIMIT) so the scanner stops flagging it.
+- **"Dynamic code execution"** also matches the word `eval` in strings, JSON prose and our own
+  `scripts/vapt-gate.js` rule text — check there is an actual call.
+- **innerHTML / document.write**: confirm each interpolated value goes through `esc()`/`escapeHtml()` or
+  is static config before marking False Positive.
+- **SHA-1/MD5**: only change it when it protects something. If the hash is stored and used as a key
+  (e.g. `cost_watch.run_snapshot.params_hash`), changing it orphans stored data — leave it and explain.
+- **xlsx 0.20.3 from cdn.sheetjs.com is the patched build**; the advisory DB tracks the old npm copy
+  (0.18.5), so it stays flagged → False Positive.
+- **vitest 3 → 4 pulls vite 8** (clears tinypool/vite/@vitest/mocker findings). With Vite 8 add
+  `oxc: { jsx: { runtime: 'automatic' } }` to `vitest.config.ts` if tsconfig has `jsx: preserve`, or
+  `.tsx` tests fail to parse.
+- **Build-time transitives** (e.g. `postcss-selector-parser` under Tailwind 3) are Accepted risk until the
+  parent is upgraded; do not force-override a major.
+- **PRD diverges from DEV**: PRD files (e.g. `backend/*.js` using `verifiedHubEmail` from `sessionAuth`,
+  self-hosted pdf worker) differ. Cherry-pick into the PRD worktree, resolve toward PRD's version, and
+  deploy to the server from the PRD worktree — never copy DEV files over prod. Hash the server file
+  against `apps-new/main` first; if they match, the deploy is exactly your diff.
+- **Backend deploy** (172.17.2.21, VPN): back up each file as `<file>.bak-vapt-dec`, `scp`, `node --check`,
+  `pm2 restart emami-hub-backend-dev`, verify start-up logs and a 401 from the public URL, then prod.
+- Backend test suite has 3 known failing mm-mdm tests (Dec 2026) — compare against a stash before
+  blaming your change.
