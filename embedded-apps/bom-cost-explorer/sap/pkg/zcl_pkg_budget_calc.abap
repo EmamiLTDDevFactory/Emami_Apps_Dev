@@ -361,6 +361,12 @@ CLASS zcl_pkg_budget_calc DEFINITION
     METHODS reopen
       RAISING
         zcx_pkg_bud .
+    METHODS frt_plant
+      IMPORTING
+        !iv_matnr TYPE matnr
+        !iv_werks TYPE werks_d
+      RETURNING
+        VALUE(rv) TYPE ty_val .
     METHODS write_in
       IMPORTING
         !is_h TYPE ty_it
@@ -1472,13 +1478,37 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
       SELECT m~werks FROM marc AS m INNER JOIN t001w AS w ON w~werks = m~werks
         WHERE m~matnr = @<h>-matnr AND w~land1 = @lv_land AND m~lvorm = @space
         INTO TABLE @DATA(lt_ex).
+      "(11.12.2026) India: plant HO00 gets the rate too
+      IF lv_land = 'IN'.
+        APPEND INITIAL LINE TO lt_ex ASSIGNING FIELD-SYMBOL(<ex>). <ex>-werks = 'HO00'.
+      ENDIF.
       LOOP AT lt_ex INTO DATA(lv_ex).
         READ TABLE lt_h TRANSPORTING NO FIELDS WITH KEY matnr = <h>-matnr werks = lv_ex-werks.
         IF sy-subrc <> 0. APPEND lv_ex-werks TO lt_pl. ENDIF.
       ENDLOOP.
       SORT lt_pl. DELETE ADJACENT DUPLICATES FROM lt_pl.
+      " overall average delivery charge of the material = average of the plants' own charges in this scenario
+      DATA: lv_sum TYPE ty_val, lv_cnt TYPE i, lv_avg TYPE ty_val, lv_fr TYPE ty_val.
+      CLEAR: lv_sum, lv_cnt, lv_avg.
+      LOOP AT lt_h ASSIGNING FIELD-SYMBOL(<ho>) WHERE matnr = <h>-matnr AND frt_total > 0.
+        lv_sum = lv_sum + <ho>-frt_total. lv_cnt = lv_cnt + 1.
+      ENDLOOP.
+      IF lv_cnt > 0. lv_avg = lv_sum / lv_cnt. ENDIF.
       LOOP AT lt_pl INTO DATA(lv_pw).
         ls_w = <h>. ls_w-werks = lv_pw.
+        " freight = delivery charges: the plant's own charge where it has one, else the overall average (HO00 always the average)
+        lv_fr = lv_avg.
+        IF lv_pw <> 'HO00'.
+          READ TABLE lt_h ASSIGNING FIELD-SYMBOL(<own>) WITH KEY matnr = <h>-matnr werks = lv_pw.
+          IF sy-subrc = 0.
+            IF <own>-frt_total > 0. lv_fr = <own>-frt_total. ENDIF.
+          ELSE.
+            DATA(lv_pf) = frt_plant( iv_matnr = <h>-matnr iv_werks = lv_pw ).
+            IF lv_pf > 0. lv_fr = lv_pf. ENDIF.
+          ENDIF.
+        ENDIF.
+        ls_w-frt_total = lv_fr.
+        IF ls_w-budget_rate > 0. ls_w-landed_rate = ls_w-group_value + lv_fr * ls_w-peinh. ENDIF.
         IF lv_land = 'IN'.
           write_in( ls_w ).  lv_n1 = lv_n1 + 1.
         ELSE.
@@ -1518,6 +1548,26 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD frt_plant.
+    "(11.12.2026) the plant's own delivery charge of a material: latest rate per condition type, 12 months to the key date, group currency
+    TYPES: BEGIN OF ty_fr, condtype TYPE kschl, podate TYPE dats, currency TYPE waers,
+             actamt TYPE p LENGTH 13 DECIMALS 2, actqty TYPE p LENGTH 13 DECIMALS 3, END OF ty_fr.
+    DATA: lt_f TYPE STANDARD TABLE OF ty_fr, lv_to TYPE dats, lv_from TYPE dats, lv_n TYPE i.
+    lv_to = ms_s-key_date. lv_from = lv_to - 365.
+    SELECT condtype, podate, currency, actamt, actqty
+      FROM zi_bud_freight_latest( p_date_from = @lv_from, p_date_to = @lv_to )
+      WHERE matnr = @iv_matnr AND werks = @iv_werks
+      INTO CORRESPONDING FIELDS OF TABLE @lt_f.
+    DELETE lt_f WHERE actqty = 0.
+    SORT lt_f BY condtype podate DESCENDING.
+    DELETE ADJACENT DUPLICATES FROM lt_f COMPARING condtype.
+    LOOP AT lt_f ASSIGNING FIELD-SYMBOL(<f>).
+      rv = rv + <f>-actamt / <f>-actqty * fx_factor( iv_waers = <f>-currency iv_date = ms_s-key_date ).
+      lv_n = lv_n + 1. IF lv_n >= 4. EXIT. ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD write_in.
     DATA: ls TYPE zcomponent, lv_landed TYPE ty_val.
     lv_landed = is_h-budget_rate.
@@ -1541,6 +1591,11 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
       INSERT zcomponent FROM ls.
     ENDIF.
     IF sy-subrc <> 0. err( |Write to ZCOMPONENT failed for { is_h-matnr }| ). ENDIF.
+    "freight (delivery charges) only when the basic rate is not blank
+    IF is_h-budget_rate <> 0.
+      UPDATE zcomponent SET freight = is_h-frt_total
+        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr AND valid_from = mv_w_from.
+    ENDIF.
   ENDMETHOD.
 
 
@@ -1568,6 +1623,11 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
       INSERT zcomponent_n FROM ls.
     ENDIF.
     IF sy-subrc <> 0. err( |Write to ZCOMPONENT_N failed for { is_h-matnr }| ). ENDIF.
+    IF is_h-budget_rate <> 0.
+      UPDATE zcomponent_n SET freight = is_h-frt_total
+        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr
+          AND valid_from = mv_w_from AND valid_to = mv_w_to AND land1 = iv_land AND ayu_cos = 'A'.
+    ENDIF.
   ENDMETHOD.
 
 ENDCLASS.
