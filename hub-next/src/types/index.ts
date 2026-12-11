@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 
-export type Category = 'CQA' | 'CPD' | 'IT' | 'Supply Chain' | 'IBD' | 'HR' | 'Cross-Function' | 'Packaging' | 'Finance' | 'SD' | 'MSD';
+export type Category = 'CQA' | 'CPD' | 'IT' | 'Supply Chain' | 'IBD' | 'HR' | 'Cross-Function' | 'Packaging' | 'Finance' | 'Sales' | 'MSD';
 
 export type AppStage = 'WIP' | 'IAT' | 'UAT' | 'Controlled Live' | 'Partial Live' | 'Live' | 'UIP';
 

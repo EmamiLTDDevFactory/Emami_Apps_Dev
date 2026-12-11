@@ -42,7 +42,7 @@ export const gradients = {
 // light tint (see categoryTint) with the icon at full hue.
 export const categoryColors: Record<string, string> = {
   Finance: '#8B3DF0', // F & A
-  SD: '#3355E0', // Sales
+  Sales: '#3355E0',
   IBD: '#C2336B',
   'Supply Chain': '#4A9BF0',
   CPD: '#F0922E',

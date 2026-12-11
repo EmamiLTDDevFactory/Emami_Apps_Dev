@@ -9,7 +9,7 @@ import type { AppItem, NavItem, CategoryFilter } from '../types';
 // 'All' first, then every category A-Z (case-insensitive) — sorted here rather than hand-ordered
 // so a newly added category lands in the right place. Every category list in the hub (Home tiles,
 // side pane, filter bar, My Applications) renders from this one array.
-const CATEGORY_NAMES: CategoryFilter[] = ['CQA', 'CPD', 'IT', 'Supply Chain', 'IBD', 'HR', 'Cross-Function', 'Packaging', 'Finance', 'SD', 'MSD'];
+const CATEGORY_NAMES: CategoryFilter[] = ['CQA', 'CPD', 'IT', 'Supply Chain', 'IBD', 'HR', 'Cross-Function', 'Packaging', 'Finance', 'Sales', 'MSD'];
 export const CATEGORIES: CategoryFilter[] = ['All', ...[...CATEGORY_NAMES].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))];
 
 /**
@@ -83,7 +83,7 @@ const RAW_APPS: AppItem[] = [
   { id: 'cashflow-forecast', name: 'CashFlow Intelligence', desc: 'AI-driven 13-week cash flow forecast, risk dashboard and explainability with SAP OData integration.', cat: 'Finance', icon: LineChart, uses: 0 },
   { id: 'journal-anomaly-agent', name: 'Journal Entry & GL Anomaly Agent', desc: 'AI-driven journal entry and GL anomaly monitoring, case management and audit evidence with SAP OData integration.', cat: 'Finance', icon: ScanSearch, uses: 0 },
   { id: 'credit-risk-advisory', name: 'Credit Risk Advisory', desc: 'Credit risk advisory command center — executive KPIs, worklist, Customer 360, portfolio analytics and governed approval workflow with SAP OData integration.', cat: 'Finance', icon: ShieldAlert, uses: 0 },
-  { id: 'salescode', name: 'Salescode', desc: 'SD master and transactional data for Emami products sold through SalesCode.ai.', cat: 'SD', icon: FileSpreadsheet, uses: 0, stage: 'Live' },
+  { id: 'salescode', name: 'Salescode', desc: 'SD master and transactional data for Emami products sold through SalesCode.ai.', cat: 'Sales', icon: FileSpreadsheet, uses: 0, stage: 'Live' },
   { id: 'audit-tool', name: 'Audit Tool', desc: 'MSD internal audit — masters, checklist, audit scheduling and kickoff, observations workflow and MIS reporting on SAP.', cat: 'MSD', icon: FileSearch, uses: 0 },
   { id: 'rate-auction', name: 'Rate Auction', desc: 'Live reverse auction for material and freight rates — vendors bid anonymously, Central Purchase awards and creates the SAP info record or contract.', cat: 'CPD', icon: Gavel, uses: 0, stage: 'WIP' },
   { id: 'bom-cost-explorer', name: 'Costing Cockpit', desc: 'Multi-level BOM costing from SAP by plant — rate sources, freight, budget and coverage, plant comparison, and what-if scenario simulation.', cat: 'CPD', icon: Calculator, uses: 0, stage: 'Live' },
@@ -98,7 +98,7 @@ const RAW_APPS: AppItem[] = [
   { id: 'smartruck-tms', name: 'Logistic Hub', desc: 'Outward transport and freight — indents, transporter allocation and bidding, live trip tracking, ePOD and freight invoicing, connected to SAP.', cat: 'Supply Chain', icon: Route, uses: 0, stage: 'WIP' },
   { id: 'auditee-response', name: 'Auditee Response', desc: 'Answer the internal audit and MIS observations assigned to you and submit your response to the reviewer, with attachments.', cat: 'MSD', icon: MessageSquareReply, uses: 0, stage: 'WIP' },
   { id: 'publicity-expenses', name: 'Marketing Spend Analysis', desc: 'ATL / BTL marketing (A&P) spend analysis from SAP — brand-wise report with G/L drill-down to cost centre and SKU, A&P dashboards, media mix, budget vs actual and reconciliation.', cat: 'Finance', icon: Megaphone, uses: 0, stage: 'WIP' },
-  { id: 'order-to-cash', name: 'Order to Cash', desc: 'Customer POs from PDF, Excel, image or email read by AI, validated in SAP with auto amendment, sales orders created, then back orders, appointments, ASN, GRN, invoices, cash application, deductions and disputes.', cat: 'SD', icon: ShoppingCart, uses: 0, stage: 'WIP' },
+  { id: 'order-to-cash', name: 'Order to Cash', desc: 'Customer POs from PDF, Excel, image or email read by AI, validated in SAP with auto amendment, sales orders created, then back orders, appointments, ASN, GRN, invoices, cash application, deductions and disputes.', cat: 'Sales', icon: ShoppingCart, uses: 0, stage: 'WIP' },
   { id: 'partner-academy', name: 'Emami Partner Academy', desc: 'Learning management for vendor partners, retainers, off-roll and subsidiary staff: SCORM and video courses, email one-time-code sign-in, assignments with due dates, automatic reminders, annual mandatory cycle, certificates and compliance reports.', cat: 'IT', icon: GraduationCap, uses: 0, stage: 'WIP' },
   { id: 'trinetra', name: 'Trinetra', desc: 'External Impact Dashboard — monitors regulatory, competitor, market, and currency signals affecting Emami brands.', cat: 'Cross-Function', icon: Eye, uses: 0 },
 ];
