@@ -52,6 +52,10 @@ CLASS zcl_bom_bud_approval DEFINITION
       RETURNING VALUE(rs_result) TYPE ty_result.
 
     "! (11.12.2026) approved rate to ZCOMPONENT (India, one row per plant the material is extended in) or ZCOMPONENT_N (other countries)
+    CLASS-METHODS save_draft_values
+      IMPORTING is_action        TYPE zbom_s_bud_action
+      RETURNING VALUE(rs_result) TYPE ty_result.
+
     CLASS-METHODS build_rows
       IMPORTING it_rows  TYPE ty_t_rate
                 iv_from  TYPE dats OPTIONAL
@@ -141,6 +145,12 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
         iv_action = is_action-action
         iv_land1  = is_action-land1.
 
+    "(11.12.2026) SAVEDRAFT: the derived rate and delivery charges the History screen shows, written to the draft rows
+    IF is_action-action = 'SAVEDRAFT'.
+      rs_result = save_draft_values( is_action ).
+      RETURN.
+    ENDIF.
+
     "Route GENERATE to separate method — does not touch existing rows
     IF is_action-action = 'GENERATE'.
       CALL METHOD generate_draft_rates
@@ -148,6 +158,13 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
           is_action = is_action
         RECEIVING
           rs_result = rs_result.
+      RETURN.
+    ENDIF.
+
+    "(11.12.2026) an unknown action must never fall through to a status change
+    IF is_action-action <> 'SUBMIT' AND is_action-action <> 'APPROVE' AND is_action-action <> 'REJECT' AND is_action-action <> 'REVISE'.
+      rs_result-rows_acted = 0.
+      rs_result-message = |Unknown action { is_action-action }: nothing changed|.
       RETURN.
     ENDIF.
 
@@ -679,6 +696,55 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
 *                    |Action { iv_action } not allowed for status { iv_cur_status }|.
     ENDIF.
   ENDMETHOD.
+
+  METHOD save_draft_values.
+    "MatnrCsv = items separated by ';', each MATNR~DERIVED~SOURCE~DELIVERYCHARGES (delivery charges empty = not changed). The History screen
+    "computes both from the same data it shows; here they become the draft rows' derived rate and delivery charges (status D / V only).
+    DATA: lt_it  TYPE STANDARD TABLE OF string WITH DEFAULT KEY,
+          lt_rows TYPE STANDARD TABLE OF zbom_bud_rate WITH DEFAULT KEY,
+          lv_n TYPE i, lv_skip TYPE i, lv_matnr TYPE matnr.
+    DATA(lv_curr) = NEW zcl_mm_bom_cost_util( )->mv_group_curr.
+    SPLIT is_action-matnr_csv AT ';' INTO TABLE lt_it.
+    LOOP AT lt_it INTO DATA(lv_it).
+      lv_it = condense( lv_it ).
+      CHECK lv_it IS NOT INITIAL.
+      SPLIT lv_it AT '~' INTO DATA(lv_m) DATA(lv_d) DATA(lv_s) DATA(lv_f).
+      lv_matnr = |{ lv_m ALPHA = IN }|.
+      TRY.
+          DATA(lv_der) = CONV zbom_bud_rate-derived_rate( lv_d ).
+          IF lv_der <= 0. lv_skip = lv_skip + 1. CONTINUE. ENDIF.
+          CLEAR lt_rows.
+          SELECT * FROM zbom_bud_rate
+            WHERE gjahr = @is_action-gjahr AND land1 = @is_action-land1 AND matnr = @lv_matnr AND appr_status IN ('D','V')
+            INTO TABLE @lt_rows.
+          IF lt_rows IS INITIAL. lv_skip = lv_skip + 1. CONTINUE. ENDIF.
+          LOOP AT lt_rows ASSIGNING FIELD-SYMBOL(<r>).
+            <r>-derived_rate = lv_der. <r>-derived_curr = lv_curr. <r>-src_rate = lv_der. <r>-src_curr = lv_curr.
+            IF lv_s IS NOT INITIAL. <r>-rate_src = lv_s. ENDIF.
+            <r>-price_unit = 1.
+            "the final basic follows the derived rate unless the row was adjusted or overridden
+            IF ( <r>-adj_type IS INITIAL OR <r>-adj_type = 'N' ) AND <r>-override_rate = 0.
+              <r>-final_basic = lv_der. <r>-final_curr = lv_curr.
+            ENDIF.
+            IF lv_f IS NOT INITIAL.
+              DATA(lv_fr) = CONV zbom_bud_rate-frt_total( lv_f ).
+              CLEAR: <r>-frt_cond1, <r>-frt_rate1, <r>-frt_cond2, <r>-frt_rate2, <r>-frt_cond3, <r>-frt_rate3, <r>-frt_cond4, <r>-frt_rate4.
+              IF lv_fr <> 0. <r>-frt_cond1 = 'TOTA'. <r>-frt_rate1 = lv_fr. ENDIF.
+              <r>-frt_total = lv_fr. <r>-frt_curr = lv_curr.
+            ENDIF.
+            <r>-landed_rate = <r>-final_basic + <r>-frt_total. <r>-landed_curr = lv_curr.
+            <r>-changed_by = is_action-email. <r>-changed_on = sy-datum. <r>-changed_tm = sy-uzeit.
+          ENDLOOP.
+          UPDATE zbom_bud_rate FROM TABLE @lt_rows.
+          lv_n = lv_n + 1.
+        CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
+          lv_skip = lv_skip + 1.
+      ENDTRY.
+    ENDLOOP.
+    rs_result-rows_acted = lv_n.
+    rs_result-message = |SAVEDRAFT: { lv_n } materials updated, { lv_skip } skipped|.
+  ENDMETHOD.
+
 
   METHOD build_rows.
     "(11.12.2026) the rows an approval saves, one per material and plant (also used for the preview in the app):
