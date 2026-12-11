@@ -137,7 +137,11 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
     const timesByDate = (entries: any[]) => {
       const map: Record<string, { inTime: string; outTime: string }> = {};
       entries.forEach((e) => {
-        if (!e.leaveType && !map[e.date]) map[e.date] = { inTime: e.inTime || '', outTime: e.outTime || '' };
+        if (e.leaveType || map[e.date]) return;
+        // 00:00 - 00:00 means the manager is undoing a day (e.g. regularised by mistake): treat it
+        // as clearing both times, so the day goes back to blank instead of failing validation.
+        const cleared = e.inTime === '00:00' && e.outTime === '00:00';
+        map[e.date] = { inTime: cleared ? '' : e.inTime || '', outTime: cleared ? '' : e.outTime || '' };
       });
       return map;
     };
