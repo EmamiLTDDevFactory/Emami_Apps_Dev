@@ -132,7 +132,7 @@ export default function FilterPanel({
             {running ? (
               <Button type="button" variant="danger" onClick={onCancel}><Square size={14} /> Cancel run</Button>
             ) : (
-              <Button type="submit" variant="primary" className="px-5" disabled={runBlocked}><Play size={14} /> Run in SAP{pw ? ` · all materials of ${pw.plant}` : ''}</Button>
+              <Button type="submit" variant="run" className="px-5" disabled={runBlocked}><Play size={14} /> Run in SAP{pw ? ` · all materials of ${pw.plant}` : ''}</Button>
             )}
           </div>
         </header>

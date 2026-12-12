@@ -1,0 +1,143 @@
+{
+  "tile_id": "regulatory",
+  "generated_at": "2026-12-04T12:16:32.480Z",
+  "items": [
+    {
+      "id": "c7a78347-7bfa-44fc-8043-1bf04d9b83e6",
+      "tile_id": "regulatory",
+      "brand_id": "glow_and_handsome",
+      "brand_name": "Glow & Handsome (formerly Fair and Handsome)",
+      "event_type": "new regulation",
+      "source": "Mathrubhumi English",
+      "source_url": "https://news.google.com/rss/articles/CBMiswFBVV95cUxPM0F4alMxYzFRb3VrSGp5UXoxajNJbGl0dXJUVFB1c1hDRFdGRHAyVlV0U3pmQUo3SGJ1NHZmZThhenB1ZFVXRDh1VkwyQ1BWb3J6X2tHUUhUQWpyeko4T1hfLUd5M3VVVFB0NUQtOE1PbXUwc1RnVEdEc0FYZDFpMXZTSVFJRnh5ck5ocFZtb2E3bGJjcVVVLUVfVjM5ckNpbHJNanJEZ0x6aVZfaXZXYXBtRdIBuAFBVV95cUxNcmlHQWVEQ1R0WXNFUWVzUUp2NXdaUkNUbFhNTWU4Z2x1S2JhMXpEWmNKT0FfSjdDWjh5VDYyalpmN1FUUW9iQ3UyNmZid2k0VVcxQmpnYTRSNkZYWHdtdDNqV1ZHNHQ1WkF0MmtzU3pkdk9kd0JpWHV4bDBRR0w4alQ3cmh2UWpwVWtsWVF1NVUzbldoSUtsdWRrdEQ4UkdPMlo0bHN5SzVhWDUyWUpqLXA2NWI3bzRr?oc=5",
+      "event_date": "2026-09-22",
+      "summary": "A new packaging rule introduces green and red dots on soap, shampoo, and cosmetics to indicate ingredient type. Emami’s cosmetics and personal care products must adjust packaging to meet this requirement.",
+      "query": "FSSAI cosmetics personal care",
+      "matched_on": [
+        "sub_category"
+      ],
+      "match_reasoning": "sub_category: 'Face Cream & Wash' indicates a cosmetic product, which is covered by the new packaging rule.",
+      "severity": "High",
+      "why": "The new packaging rule is currently effective with no delay, the brand falls under a category that has faced regulatory scrutiny, and non‑compliance could trigger penalties or product recalls.",
+      "created_at": "2026-12-04T12:14:09.694Z"
+    },
+    {
+      "id": "b868bc86-dfbb-4ea4-96de-b13722b20f93",
+      "tile_id": "regulatory",
+      "brand_id": "zandu",
+      "brand_name": "Zandu",
+      "event_type": "new regulation",
+      "source": "DD News",
+      "source_url": "https://news.google.com/rss/articles/CBMiywFBVV95cUxQU1N5ZXRPMU8wSTVBZ0c5QUZxSjkyZjBGdVNJb2UzVG4wR2g2TDgzMXhaa1VqbFZTdUhnMlExcV9iY1dNSXNDZHNoZHVtVXZjWEF0dVlkZXVuVzZOMy11T3hEakppRXF6cVdkRFBYRVZuZDJiREdwUWQ0SUVjR2F1NXkyaVVjblk2akhVa1JVRUtEWDRGOFhyV2F1UnJaT3FNR09JX0tUOFpjRmtJWlZ4OHdHRXNFcXo5ZWZ1cTNFTTQzN0dtT29iRTBEWQ?oc=5",
+      "event_date": "2026-12-02",
+      "summary": "The 'One Herb, One Standard' initiative is extended for three years to strengthen quality of traditional medicines. Emami must align its herbal sourcing and production processes with these strengthened quality standards.",
+      "query": "AYUSH ministry ayurvedic products rules",
+      "matched_on": [
+        "category",
+        "key_inputs",
+        "active_claims"
+      ],
+      "match_reasoning": "The brand's \"category\": \"Ayurveda & Wellness\" and key_inputs such as \"Herbal formulations\" and \"Ayurvedic extracts\" along with the active_claim \"100% ayurvedic\" mean it must comply with the One Herb, One Standard initiative.",
+      "severity": "High",
+      "why": "The One Herb, One Standard rule is now effective, the brand has a recent FSSAI advisory requiring claim withdrawal, and non‑compliance could trigger recall or fines, meeting the criteria for a high‑severity event",
+      "created_at": "2026-12-04T12:16:24.492Z"
+    },
+    {
+      "id": "224ac2f9-d0c1-45ea-bc61-858ac6069e2c",
+      "tile_id": "regulatory",
+      "brand_id": "kesh_king",
+      "brand_name": "Kesh King",
+      "event_type": "new regulation",
+      "source": "DD News",
+      "source_url": "https://news.google.com/rss/articles/CBMiywFBVV95cUxQU1N5ZXRPMU8wSTVBZ0c5QUZxSjkyZjBGdVNJb2UzVG4wR2g2TDgzMXhaa1VqbFZTdUhnMlExcV9iY1dNSXNDZHNoZHVtVXZjWEF0dVlkZXVuVzZOMy11T3hEakppRXF6cVdkRFBYRVZuZDJiREdwUWQ0SUVjR2F1NXkyaVVjblk2akhVa1JVRUtEWDRGOFhyV2F1UnJaT3FNR09JX0tUOFpjRmtJWlZ4OHdHRXNFcXo5ZWZ1cTNFTTQzN0dtT29iRTBEWQ?oc=5",
+      "event_date": "2026-12-02",
+      "summary": "The 'One Herb, One Standard' initiative is extended for three years to strengthen quality of traditional medicines. Emami must align its herbal sourcing and production processes with these strengthened quality standards.",
+      "query": "AYUSH ministry ayurvedic products rules",
+      "matched_on": [
+        "sub_category",
+        "key_inputs",
+        "active_claims"
+      ],
+      "match_reasoning": "The brand's \"sub_category\": \"Ayurvedic Hair Oil & Shampoo\" and key_inputs like \"Bhringraj extract\" plus the active_claim \"Ayurvedic hairfall control\" indicate it must comply with the new herbal sourcing regulation.",
+      "severity": "High",
+      "why": "The regulation takes effect immediately, Kesh King has no prior related enforcement history, and non‑compliance could trigger recalls and significant fines.",
+      "created_at": "2026-12-04T12:16:32.479Z"
+    },
+    {
+      "id": "8d167148-fac1-4a6f-af37-619766d04bf6",
+      "tile_id": "regulatory",
+      "brand_id": "kesh_king",
+      "brand_name": "Kesh King",
+      "event_type": "new regulation",
+      "source": "Curly Tales",
+      "source_url": "https://news.google.com/rss/articles/CBMisgFBVV95cUxPTkk1SHFsa2JEWFRzb2FOSGxVcXhPQkFYclBPMUdNNUFlb09nLUJFS29Sd1FhdmU5Zks5SDF5dEttOGFoM0JQTXVXZXNJamhsYWFCMUlXYzhVNmpvMzZnNk5QT3ZLRnl5OXFlYVNXdDBHWURPLTRfdWkxdVVlX3FFYnhncWVSYnQ5d2k4ekN6ZkxZUXV3YU11NnQ0dGstQnc0TndmcTk2WkMwdTZvMDg0MzZ30gG3AUFVX3lxTFBOT1U3UWNCblQ5b3lIc1hfb3puSy0wS2Y2ak9CUnZ6Qkp3MWxYTG5JVzJOMXJqR0RPeEN6T0t1TEM0UFB5a0ljMThWMmpEUFI2eFpGUnltS0R6NWV1SjhlVV9ibTVNWjBIXzZqRWNheDJRTTFZdUVlQ0c3UndoNnFDQ3kwejZ0d3VDc3duTVJORDNhaFF2TjFmQUp0SHctemkwU0dVcHlpZURmRll0WVlMZTg0S1h6UQ?oc=5",
+      "event_date": "2026-09-22",
+      "summary": "FSSAI requires toothpaste, shampoos, and soaps to display veg/non‑veg labels, adding a new packaging requirement for personal care products. Emami will need to update its labeling and packaging lines for products like Kesh King and Glow & Handsome to comply.",
+      "query": "FSSAI cosmetics personal care",
+      "matched_on": [
+        "sub_category"
+      ],
+      "match_reasoning": "The event mentions shampoos; Kesh King has sub_category \"Ayurvedic Hair Oil & Shampoo\".",
+      "severity": "Medium",
+      "why": "The new FSSAI regulation introduces mandatory veg/non‑veg labeling for shampoos that will come into effect soon, requiring Kesh King to modify its packaging lines—no prior enforcement incidents and no immediate recall or fine, but moderate compliance and cost exposure warrants a medium severity.",
+      "created_at": "2026-12-04T12:13:09.661Z"
+    },
+    {
+      "id": "3d1b7bdf-1a02-4b05-a203-490e1e7398f1",
+      "tile_id": "regulatory",
+      "brand_id": "kesh_king",
+      "brand_name": "Kesh King",
+      "event_type": "new regulation",
+      "source": "Mathrubhumi English",
+      "source_url": "https://news.google.com/rss/articles/CBMiswFBVV95cUxPM0F4alMxYzFRb3VrSGp5UXoxajNJbGl0dXJUVFB1c1hDRFdGRHAyVlV0U3pmQUo3SGJ1NHZmZThhenB1ZFVXRDh1VkwyQ1BWb3J6X2tHUUhUQWpyeko4T1hfLUd5M3VVVFB0NUQtOE1PbXUwc1RnVEdEc0FYZDFpMXZTSVFJRnh5ck5ocFZtb2E3bGJjcVVVLUVfVjM5ckNpbHJNanJEZ0x6aVZfaXZXYXBtRdIBuAFBVV95cUxNcmlHQWVEQ1R0WXNFUWVzUUp2NXdaUkNUbFhNTWU4Z2x1S2JhMXpEWmNKT0FfSjdDWjh5VDYyalpmN1FUUW9iQ3UyNmZid2k0VVcxQmpnYTRSNkZYWHdtdDNqV1ZHNHQ1WkF0MmtzU3pkdk9kd0JpWHV4bDBRR0w4alQ3cmh2UWpwVWtsWVF1NVUzbldoSUtsdWRrdEQ4UkdPMlo0bHN5SzVhWDUyWUpqLXA2NWI3bzRr?oc=5",
+      "event_date": "2026-09-22",
+      "summary": "A new packaging rule introduces green and red dots on soap, shampoo, and cosmetics to indicate ingredient type. Emami’s cosmetics and personal care products must adjust packaging to meet this requirement.",
+      "query": "FSSAI cosmetics personal care",
+      "matched_on": [
+        "sub_category"
+      ],
+      "match_reasoning": "sub_category: 'Ayurvedic Hair Oil & Shampoo' indicates the product includes Shampoo, which is directly affected by the new packaging rule.",
+      "severity": "Medium",
+      "why": "The rule imposes an imminent compliance deadline, requires packaging changes for the brand’s shampoo, and could trigger fines if not met, but there is no history of enforcement actions for the brand.",
+      "created_at": "2026-12-04T12:14:00.226Z"
+    },
+    {
+      "id": "85c25762-ed56-4687-aa32-725ee8056df0",
+      "tile_id": "regulatory",
+      "brand_id": "navratna",
+      "brand_name": "Navratna",
+      "event_type": "enforcement action",
+      "source": "Indian Television Dot Com",
+      "source_url": "https://news.google.com/rss/articles/CBMilwFBVV95cUxQQ01fQVhWWVJQaXhUN1V6OFRzdHJaMHRpSWNuQ3hIR3dSOURDeF9UREM4YVBsQ3c1aElNNkplQjdaTzdXOXgtZDM3VWxVcmNFUG5JODNtU3Z5X3otNW9sVzJqR2NoTFV0bmR3U0F5OW1VNWpjZHNqdlZKMVlsUjJhbDYyUE5oeTFTd195dl9yR0VWOTU5S0RV?oc=5",
+      "event_date": "2026-09-18",
+      "summary": "FSSAI orders an audit of 27 Dabur products over health claims. This enforcement action underscores FSSAI’s vigilance on claims, encouraging Emami to ensure all health and efficacy claims meet regulatory standards.",
+      "query": "FSSAI ayurvedic products labelling",
+      "matched_on": [
+        "known_competitors"
+      ],
+      "match_reasoning": "known_competitors: \"Dabur\" – the enforcement action targets Dabur products, making navratna’s competitor subject to the audit.",
+      "severity": "Medium",
+      "why": "The audit is a competitor‑specific enforcement action without an immediate deadline for Navratna, and Navratna has no prior incidents, so the risk is moderate.",
+      "created_at": "2026-12-04T12:15:27.149Z"
+    },
+    {
+      "id": "d42492ac-c855-4e97-9704-c09e27b40bfb",
+      "tile_id": "regulatory",
+      "brand_id": "zandu",
+      "brand_name": "Zandu",
+      "event_type": "enforcement action",
+      "source": "Indian Television Dot Com",
+      "source_url": "https://news.google.com/rss/articles/CBMilwFBVV95cUxQQ01fQVhWWVJQaXhUN1V6OFRzdHJaMHRpSWNuQ3hIR3dSOURDeF9UREM4YVBsQ3c1aElNNkplQjdaTzdXOXgtZDM3VWxVcmNFUG5JODNtU3Z5X3otNW9sVzJqR2NoTFV0bmR3U0F5OW1VNWpjZHNqdlZKMVlsUjJhbDYyUE5oeTFTd195dl9yR0VWOTU5S0RV?oc=5",
+      "event_date": "2026-09-18",
+      "summary": "FSSAI orders an audit of 27 Dabur products over health claims. This enforcement action underscores FSSAI’s vigilance on claims, encouraging Emami to ensure all health and efficacy claims meet regulatory standards.",
+      "query": "FSSAI ayurvedic products labelling",
+      "matched_on": [
+        "active_claims"
+      ],
+      "match_reasoning": "active_claims: \"Immunity support\" – FSSAI’s audit of health claims directly applies to zandu’s health claim.",
+      "severity": "Medium",
+      "why": "Zandu has prior FSSAI enforcement (withdrawal of the '100%' claim) and the audit of competitor products signals heightened scrutiny of health claims, creating a significant but not immediate recall or fine risk that requires prompt compliance actions.",
+      "created_at": "2026-12-04T12:15:36.462Z"
+    }
+  ]
+}

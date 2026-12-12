@@ -49,6 +49,7 @@ export default function FreightBreakup({ matnr, land1, histFrom, histTo, finalBa
                 <Stat k="Final basic rate" v={finalBasic === null ? '—' : fmtNum(finalBasic, 3)} sub={finalBasic === null ? 'no derived rate yet' : 'derived rate of the material'} />
                 <Stat k="Landed rate" v={b.landed === null ? '—' : fmtNum(b.landed, 3)} sub={b.landed === null ? undefined : `${fmtNum(finalBasic as number, 3)} + ${fmtNum(b.total, 3)}`} />
               </div>
+              <p className="text-xs text-warn">This breakup is condition type by condition type over all plants together. The Delivery Charges of the History screen (and the HO00 freight) is the average of the plant totals: see Plant-wise delivery charges.</p>
               <p className="text-xs text-muted">Each condition type's rate = its total amount ÷ total quantity. Freight total = the sum of the rates of all condition types. Landed rate = final basic rate + freight total, however many condition types there are.{b.sapTotal !== null && !b.agrees && ' SAP\'s own total row differs from the sum of the lines; the SAP figure is shown.'}</p>
               <div className="max-h-[50vh] overflow-auto rounded-xl border border-line">
                 <table className="w-full border-collapse">

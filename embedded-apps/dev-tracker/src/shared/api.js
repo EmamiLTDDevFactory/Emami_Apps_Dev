@@ -114,6 +114,10 @@ export async function apiMasterDataUpdate(id, payload, email) {
   );
 }
 
+export async function apiMasterDataDelete(id, email) {
+  return json(await fetch(`${API_BASE}/master-data/${id}`, { method: 'DELETE', headers: { ...authHeaders(email) } }));
+}
+
 // --- Saved views ---------------------------------------------------------
 export async function apiSavedViews(email) {
   return json(await fetch(`${API_BASE}/saved-views`, { headers: { ...authHeaders(email) } }));

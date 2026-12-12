@@ -417,6 +417,13 @@ CLASS zcl_medi_bl DEFINITION
     METHODS send_mail
       IMPORTING iv_reqno  TYPE zreqno
                 iv_caller TYPE csequence.
+    "! HR-maintained mail text (ZCL_INS_MAINT table MAILTPL): fills the {{...}} placeholders; falls back to the built-in text when none is saved
+    METHODS render_mail_tpl
+      IMPORTING iv_tpl         TYPE string
+                is_emp         TYPE zmedi_emp
+                it_members     TYPE tt_member
+                iv_html        TYPE abap_bool
+      RETURNING VALUE(rv_text) TYPE string.
 ENDCLASS.
 
 
@@ -1826,6 +1833,31 @@ CLASS zcl_medi_bl IMPLEMENTATION.
     ENDLOOP.
   ENDMETHOD.
 
+  METHOD render_mail_tpl.
+    DATA: lv_members TYPE string,
+          lv_nl      TYPE string.
+    lv_nl = cl_abap_char_utilities=>newline.
+    DATA(lv_name) = condense( |{ is_emp-fname } { is_emp-lname }| ).
+    DATA(lv_year) = |{ is_emp-zyear }-{ CONV i( is_emp-zyear ) + 1 }|.
+    LOOP AT it_members INTO DATA(ls_f).
+      lv_members = lv_members && |&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; { escape( val = ls_f-name format = cl_abap_format=>e_html_text ) } = Rs. { ls_f-preamt DECIMALS = 2 }<br>{ lv_nl }|.
+    ENDLOOP.
+    DATA(lv_name_o) = COND string( WHEN iv_html = abap_true THEN escape( val = lv_name format = cl_abap_format=>e_html_text ) ELSE lv_name ).
+    rv_text = iv_tpl.
+    REPLACE ALL OCCURRENCES OF `{{Name}}` IN rv_text WITH lv_name_o IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{EmpId}}` IN rv_text WITH |{ is_emp-emp_id }| IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{ReqNo}}` IN rv_text WITH |{ is_emp-reqno }| IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{Year}}` IN rv_text WITH lv_year IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{SumBase}}` IN rv_text WITH |{ is_emp-sum_base DECIMALS = 2 }| IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{SumTopUp}}` IN rv_text WITH |{ is_emp-top_up_policy DECIMALS = 2 }| IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{BasePremium}}` IN rv_text WITH |{ is_emp-pre_base DECIMALS = 2 }| IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{TopUpPremium}}` IN rv_text WITH |{ is_emp-top_up_pre DECIMALS = 2 }| IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{TotalPremium}}` IN rv_text WITH |{ is_emp-total_pre DECIMALS = 2 }| IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{EmployeeShare}}` IN rv_text WITH |{ is_emp-emp_share DECIMALS = 2 }| IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{EmployerShare}}` IN rv_text WITH |{ is_emp-total_pre - is_emp-emp_share DECIMALS = 2 }| IGNORING CASE.
+    REPLACE ALL OCCURRENCES OF `{{Members}}` IN rv_text WITH lv_members IGNORING CASE.
+  ENDMETHOD.
+
   METHOD build_mail_html.
     DATA: lv_name TYPE string,
           lv_nl   TYPE string.
@@ -1863,6 +1895,21 @@ CLASS zcl_medi_bl IMPLEMENTATION.
     SELECT * FROM zmedi_family INTO TABLE @lt_fam WHERE reqno = @iv_reqno.
     DATA(lt_view) = members_from_db( it_fam = lt_fam is_emp = ls_emp iv_email = iv_caller ).
     DATA(lv_html) = build_mail_html( is_emp = ls_emp it_members = lt_view ).
+    DATA(lv_subject) = |Medical Insurance - { ls_emp-fname } { ls_emp-lname }|.
+    TRY.
+        DATA(lv_tpl_body) = zcl_ins_maint=>get_mail_tpl( 'BODY' ).
+        IF lv_tpl_body IS NOT INITIAL.
+          lv_html = render_mail_tpl( iv_tpl = lv_tpl_body is_emp = ls_emp it_members = lt_view iv_html = abap_true ).
+        ENDIF.
+        DATA(lv_tpl_sub) = zcl_ins_maint=>get_mail_tpl( 'SUBJECT' ).
+        IF lv_tpl_sub IS NOT INITIAL.
+          lv_subject = condense( render_mail_tpl( iv_tpl = lv_tpl_sub is_emp = ls_emp it_members = lt_view iv_html = abap_false ) ).
+        ENDIF.
+      CATCH cx_root.
+        " a broken template must never stop the mail: keep the built-in text
+        lv_html = build_mail_html( is_emp = ls_emp it_members = lt_view ).
+        lv_subject = |Medical Insurance - { ls_emp-fname } { ls_emp-lname }|.
+    ENDTRY.
     DATA(ls_dat) = get_date_row( ).
 
     APPEND CONV string( ls_emp-email ) TO lt_rec.
@@ -1881,7 +1928,7 @@ CLASS zcl_medi_bl IMPLEMENTATION.
         lt_soli = cl_bcs_convert=>string_to_soli( lv_html ).
         DATA(lo_doc) = cl_document_bcs=>create_document(
           i_type    = 'HTM'
-          i_subject = CONV so_obj_des( |Medical Insurance - { ls_emp-fname } { ls_emp-lname }| )
+          i_subject = CONV so_obj_des( lv_subject )
           i_text    = lt_soli ).
         lo_send->set_document( lo_doc ).
         DATA(lv_any) = abap_false.

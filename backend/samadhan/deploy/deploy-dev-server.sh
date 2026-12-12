@@ -27,6 +27,16 @@ TS=$(date +%Y%m%d-%H%M%S)
 echo "== 1. backups (suffix .bak-preSamadhan-$TS)"
 for f in server.js notifications.js package.json package-lock.json; do cp -p "$f" "$f.bak-preSamadhan-$TS"; done
 if [ -d samadhan ]; then mv samadhan "samadhan.bak-preSamadhan-$TS"; fi
+# Keep only the 3 newest backups of each kind (this script's own *.bak-preSamadhan-* copies; nothing else). 2026-12-09:
+# 32 folders + 164 files had piled up (~135 MB). Names end in a sortable timestamp, so a plain sort is oldest first.
+KEEP=3
+for base in samadhan server.js notifications.js package.json package-lock.json; do
+  mapfile -t old < <(ls -1d "$base".bak-preSamadhan-* 2>/dev/null | sort | head -n -"$KEEP")
+  for o in "${old[@]}"; do
+    case "$o" in "$base".bak-preSamadhan-2*) rm -rf -- "$o" ;; esac
+  done
+done
+echo "  kept the newest $KEEP backups of each file / folder"
 
 echo "== 2. add samadhan/"
 cp -r "$UPLOAD" samadhan
@@ -70,7 +80,10 @@ const re = /(const VALID_ROLES_BY_APP = \{)([^\n]*?)(\s*\};)/;
 if (!re.test(s)) throw new Error('VALID_ROLES_BY_APP line not found - stopping');
 s = s.replace(re, (all, a, inner, b) => {
   inner = inner.replace(/,\s*'setu':\s*\[[^\]]*\]/, '');
-  if (!/'samadhan':/.test(inner)) inner += ", 'samadhan': ['Agent', 'Supervisor', 'Admin']";
+  // Always the full list (as in backend/server.js in git): an older entry without 'Requester' is brought up to date,
+  // otherwise the hub's Request access / Manage Access refuse "Samadhan / Requester" (found 2026-12-07).
+  const ROLES = "'samadhan': ['Agent', 'Supervisor', 'Admin', 'Requester']";
+  inner = /'samadhan':\s*\[[^\]]*\]/.test(inner) ? inner.replace(/'samadhan':\s*\[[^\]]*\]/, ROLES) : `${inner}, ${ROLES}`;
   return `${a}${inner}${b}`;
 });
 fs.writeFileSync('server.js', s);

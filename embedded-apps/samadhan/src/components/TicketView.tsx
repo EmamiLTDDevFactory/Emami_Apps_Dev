@@ -64,7 +64,7 @@ function safeHtml(html: string, loadRemoteImages: boolean): { html: string; bloc
 const KIND_STYLE: Record<Conversation['kind'], { box: string; label: string; icon: typeof Mail }> = {
   INCOMING: { box: 'border-line bg-panel', label: 'Requester', icon: Mail },
   REPLY: { box: 'border-accent/25 bg-accent/[0.04]', label: 'Reply', icon: Reply },
-  NOTE: { box: 'border-warn/30 bg-[#FFF8E6]', label: 'Private note', icon: Lock },
+  NOTE: { box: 'border-warn/30 bg-warn/[0.07]', label: 'Private note', icon: Lock },
   FORWARD: { box: 'border-line bg-sunken', label: 'Forwarded', icon: Forward },
 };
 
@@ -288,7 +288,7 @@ function TicketHeader({ ticket: t, reload }: Props & { reload: () => Promise<voi
   return (
     <Card bodyClass="p-4">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-[16rem]">
           <div className="flex flex-wrap items-center gap-2 text-2xs text-muted">
             <span className="num font-bold" data-testid="ticket-header-ref">{refOf(meta, t)}</span>
             {t.applicationName && <span className={cx('rounded-md border px-1.5 py-0.5 font-bold', wsTone(workspaceById(meta, t.workspaceId)))}>{t.applicationName}</span>}
@@ -304,15 +304,15 @@ function TicketHeader({ ticket: t, reload }: Props & { reload: () => Promise<voi
           </div>
           <ActivityLine t={t} className="mt-1" />
           {editing ? (
-            <div className="mt-1 flex gap-2">
-              <input className={inputCls} value={subject} onChange={(e) => setSubject(e.target.value)} aria-label="Subject" autoFocus />
+            <div className="mt-1 flex flex-wrap gap-2">
+              <input className={cx(inputCls, 'min-w-0 flex-1 basis-full sm:basis-auto')} value={subject} onChange={(e) => setSubject(e.target.value)} aria-label="Subject" autoFocus />
               <Button variant="primary" onClick={save} disabled={!subject.trim()}>Save</Button>
               <Button onClick={() => { setEditing(false); setSubject(t.subject); }}>Cancel</Button>
             </div>
           ) : (
             <h2 className="mt-0.5 flex items-start gap-2 text-lg font-extrabold leading-snug tracking-tight">
               <span className="min-w-0">{t.subject}</span>
-              <button type="button" onClick={() => setEditing(true)} className="mt-1 shrink-0 text-faint hover:text-accent" aria-label="Edit subject"><Pencil size={14} /></button>
+              <button type="button" onClick={() => setEditing(true)} className="-mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-faint hover:bg-sunken hover:text-accent" aria-label="Edit subject"><Pencil size={14} /></button>
             </h2>
           )}
           {error && <div className="mt-2"><Notice onClose={() => setError('')}>{error}</Notice></div>}
@@ -591,6 +591,7 @@ function Composer({ ticket: t, reload, onTyping, openChildren = 0 }: Props & { r
           </div>
         )}
         {kind === 'REPLY' && !viaWhatsApp && <input className={inputCls} value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc (optional)" aria-label="Cc" />}
+        {kind === 'NOTE' && <p className="mb-1 flex items-center gap-1 text-2xs font-semibold text-warn"><Lock size={12} /> Private note - the requester will not see this</p>}
         <textarea
           ref={area}
           rows={6}
@@ -599,7 +600,7 @@ function Composer({ ticket: t, reload, onTyping, openChildren = 0 }: Props & { r
           onKeyDown={onKey}
           onPaste={withFiles && !viaWhatsApp ? tray.onPaste : undefined}
           placeholder={kind === 'NOTE' ? 'Only agents see private notes.' : 'Write your message. Type /code then Tab to insert a canned response.'}
-          className={cx(textareaCls, kind === 'NOTE' && 'bg-[#FFFBEF]')}
+          className={cx(textareaCls, kind === 'NOTE' && 'bg-warn/[0.05]')}
           aria-label="Message"
         />
         {withFiles && !viaWhatsApp && (

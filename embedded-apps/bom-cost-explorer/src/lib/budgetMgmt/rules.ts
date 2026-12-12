@@ -427,3 +427,12 @@ export function basePrcPoints(b: Pick<BasePrcBreakup, 'lines'>): BasePrcPoint[] 
     po: `${l.Ebeln}/${l.Ebelp}`, vendor: l.Vendname ? `${l.Vendor} · ${l.Vendname}` : l.Vendor,
   })).sort((a, c) => a.t - c.t);
 }
+
+/**
+ * The overall delivery charge of a material (the "Delivery Charges" of the History screen and what plant HO00 / plants without a charge of their own get):
+ * the plain average of the plant totals of the plants that have a charge (plants left out and plants without a charge not counted).
+ */
+export function overallFrt(plants: { Total: number; Excluded: boolean }[]): { total: number; n: number } {
+  const own = plants.filter((p) => !p.Excluded && p.Total > 0);
+  return { total: own.length ? own.reduce((a, p) => a + p.Total, 0) / own.length : 0, n: own.length };
+}

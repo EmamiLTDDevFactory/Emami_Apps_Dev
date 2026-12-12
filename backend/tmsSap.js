@@ -26,7 +26,7 @@ const toSapDate = (iso) => `/Date(${Date.parse(`${String(iso).slice(0, 10)}T00:0
 
 function url(path, caller) {
     const { base, client } = config();
-    if (!base) throw new SapError('The SAP connection for Trip Trail is not configured (TMS_SAP_ODATA_BASE).', 503);
+    if (!base) throw new SapError('The SAP connection for Logistic Hub is not configured (TMS_SAP_ODATA_BASE).', 503);
     let u = `${base}/${path}`;
     const add = (k, v) => { u += `${u.includes('?') ? '&' : '?'}${k}=${encodeURIComponent(v)}`; };
     if (client) add('sap-client', client);
@@ -89,7 +89,7 @@ const map = {
     /** Outbound delivery with carton data and e-invoice / e-way bill status (read only). */
     outDelivery: (r) => ({ no: str(r.Vbeln), plant: str(r.Werks), shipTo: str(r.ShipToName) || str(r.Kunnr), cartons: Number(r.Cartons) || 0, weightKg: Number(r.GrossWeightKg) || 0, volumeM3: Number(r.VolumeM3) || 0, pgi: isX(r.Pgi), irn: str(r.Irn), ewbNo: str(r.EwbNo), ewbValid: sapDate(r.EwbValid) }),
     outShipment: (r) => ({ no: str(r.Tknum), type: str(r.Shtyp), serviceAgent: str(r.Tdlnr), deliveries: str(r.Vbelns).split(',').map((x) => x.trim()).filter(Boolean), cost: { net: Number(r.CostNet) || 0, tax: Number(r.CostTax) || 0, currency: str(r.Waers) || 'INR', status: str(r.CostStatus) } }),
-    // ZSMART_VEH replacement: billing document on a trip vehicle (figures as ZSMART_VEH), Trip Trail / Instavans vehicle holding it
+    // ZSMART_VEH replacement: billing document on a trip vehicle (figures as ZSMART_VEH), Logistic Hub / Instavans vehicle holding it
     tripInvoice: (r) => ({ no: str(r.Vbeln), delivery: str(r.Vbelv), plant: str(r.Werks), date: sapDate(r.Fkdat), customer: str(r.Kunnr), customerName: str(r.Name1), cancelled: isX(r.Cancelled),
         cases: Number(r.Cases) || 0, value: Number(r.Value) || 0, currency: str(r.Waers) || 'INR', grossKg: Number(r.GrossKg) || 0, netKg: Number(r.NetKg) || 0,
         ttSin: str(r.TtSin), ttVehicle: str(r.TtVehicle), instaSin: str(r.InstaSin), instaVehicle: str(r.InstaVehicle),
@@ -190,7 +190,7 @@ const service = {
         const d = (((await request(caller, 'POST', SET.tripVehicle, map.tripVehicleBody(v))) || {}).d) || {};
         return { ok: isX(d.Ok), target: str(d.Target), count: Number(d.Count) || 0, message: str(d.Message) };
     },
-    /** Mirror of a Trip Trail transaction: one row into one of the ZTMS_* mirror tables (POST TxnSyncSet). -> { ok, message } ; { ok: true, simulated: true } when SAP is not connected. */
+    /** Mirror of a Logistic Hub transaction: one row into one of the ZTMS_* mirror tables (POST TxnSyncSet). -> { ok, message } ; { ok: true, simulated: true } when SAP is not connected. */
     async mirrorWrite({ table, key, row }, caller) {
         if (!isConfigured()) return { ok: true, simulated: true };
         const d = (((await request(caller, 'POST', SET.txnSync, { Entity: String(table), Ekey: String(key).slice(0, 60), Row: JSON.stringify(row), Ok: '', Message: '' })) || {}).d) || {};

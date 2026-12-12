@@ -34,15 +34,17 @@ async function call(email, method, url, body, headers = {}) {
 const ADMIN = 'm.admin@emamigroup.com';
 const SUP = 'm.sup@emamigroup.com';
 const A1 = 'm.agent1@emamigroup.com';
+// A second Admin for the cut-over checks: upload checks share a 10 / min per-person limit (middleware/rateLimit.js).
+const ADMIN2 = 'm.admin2@emamigroup.com';
 const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Office User', requesterEmail: 'office.user@example.com', ...body });
 
 (async () => {
     const db = new Client({ connectionString: PG });
     await db.connect();
-    for (const [email, role] of [[ADMIN, 'Admin'], [SUP, 'Supervisor'], [A1, 'Agent']]) {
+    for (const [email, role] of [[ADMIN, 'Admin'], [ADMIN2, 'Admin'], [SUP, 'Supervisor'], [A1, 'Agent']]) {
         await db.query("INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ($1, 'samadhan', $2) ON CONFLICT DO NOTHING", [email, role]);
     }
-    for (const who of [ADMIN, SUP, A1]) await call(who, 'GET', '/me');
+    for (const who of [ADMIN, ADMIN2, SUP, A1]) await call(who, 'GET', '/me');
     let r = await call(ADMIN, 'GET', '/admin/workspaces');
     const ws = Object.fromEntries(r.body.workspaces.map((w) => [w.key, w]));
     await call(ADMIN, 'PUT', '/admin/workspaces/flag', { enabled: true });
@@ -160,8 +162,9 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
         rowOf({ ...good, legacyRef: 'AD-INC-900005', subject: 'Second ticket', loggedOn: '2026-11-21T04:00:00.000Z', vendor: 'TestV', priority: 'Urgent', agentEmail: A1 }),
         tpl.columns.map(() => '')];
     r = await call(ADMIN, 'POST', '/admin/migration/itsm/import', { rows, dryRun: true });
-    check(r.status === 200 && r.body.dryRun && r.body.ok === 2 && r.body.errors.length === 3 && r.body.total === 5, 'dry run: 2 ready, 3 with errors, blank row ignored', { ok: r.body.ok, total: r.body.total, e: r.body.errors });
-    check(r.body.errors.some((e) => /Application code "NOPE"/.test(e.error)) && r.body.errors.some((e) => /not a date/.test(e.error) && /Priority/.test(e.error)) && r.body.errors.some((e) => /not an open status/.test(e.error)), 'errors say what to fix');
+    check(r.status === 200 && r.body.dryRun && r.body.ok === 2 && r.body.errors.length === 2 && r.body.skippedClosed === 1 && r.body.total === 5, 'dry run: 2 ready, 2 with errors, closed row left out, blank row ignored', { ok: r.body.ok, total: r.body.total, closed: r.body.skippedClosed, e: r.body.errors });
+    check(r.body.errors.some((e) => /Application code "NOPE"/.test(e.error)) && r.body.errors.some((e) => /not a date/.test(e.error) && /Priority/.test(e.error)), 'errors say what to fix');
+    check(r.body.byStatus && Object.values(r.body.byStatus).reduce((a, b) => a + b, 0) === 2 && Object.keys(r.body.byDesk ?? {}).length >= 1, 'reconciliation counts per desk and status');
     const n = Number((await db.query(`SELECT count(*) AS n FROM samadhan.tickets WHERE "legacyRef" LIKE 'AD-INC-9%'`)).rows[0].n);
     check(n === 0, 'dry run saves nothing');
     r = await call(ADMIN, 'POST', '/admin/migration/itsm/import', { rows, dryRun: false });
@@ -196,6 +199,48 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
     check(r.status === 200 && r.body.created.length === 1 && r.body.errors.length === 1, 'Sales import: one created, bad email refused', r.body);
     const ss = (await db.query(`SELECT t.*, a.code FROM samadhan.tickets t JOIN samadhan.applications a ON a.id = t."applicationId" WHERE "legacyRef" = 'SS-OLD-1001'`)).rows[0];
     check(ss?.code === 'SS' && ss.distributorCode === '100200' && ss.source === 'Phone' && !ss.supportPartnerId && ss.resViolated === true, 'Sales row: default SS, fields kept, no vendor, SLA from the logged date (overdue, no mails)', ss && { code: ss.code, src: ss.source, v: ss.supportPartnerId, rv: ss.resViolated });
+
+    // ---- go-live cut-over (2026-12-08): the old tool's own export, cut-off, prefix, warnings, batches, undo ----
+    const fdHead = ['Ticket ID', 'Subject', 'Status', 'Priority', 'Created time', 'Full name', 'Email', 'Group', 'Agent'];
+    const fdRows = [fdHead,
+        ['5001', 'Claim not visible in DMS', 'Open', 'Medium', '20-11-2026 10:00', 'Distributor Howrah', 'howrah.db@example.com', 'Old FD Group', 'Someone Gone'],
+        ['5002', 'Scheme query', 'Pending', 'High', '21-11-2026 12:30', 'MR Two', '', '', ''],
+        ['5003', 'Already sorted', 'Resolved', 'Low', '19-11-2026 09:00', 'MR Three', '', '', ''],
+        ['5004', 'Logged after go-live', 'Open', 'Low', '26-11-2026 11:00', 'MR Four', '', '', '']];
+    const cut = { cutoff: '2026-11-25T09:00', prefix: 'fd-' };
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: true, ...cut });
+    check(r.status === 200 && r.body.ok === 2 && r.body.skippedClosed === 1 && r.body.skippedAfterCutoff === 1 && r.body.errors.length === 0 && r.body.prefix === 'FD-', 'Freshdesk export as it is: 2 ready, resolved + after cut-off left out', r.body);
+    check((r.body.warnings ?? []).some((w) => w.legacyRef === 'FD-5001' && /Old FD Group/.test(w.warning) && /Someone Gone/.test(w.warning)), 'unknown old group / agent: a warning, not an error', r.body.warnings);
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: true, cutoff: 'soon', prefix: 'FD-' });
+    check(r.status === 400 && /Cut-off/.test(r.body.error), 'a bad cut-off is refused');
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: true, prefix: 'F D;' });
+    check(r.status === 400 && /prefix/i.test(r.body.error), 'a bad prefix is refused');
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: false, ...cut });
+    const fdBatch = r.body.batch;
+    check(r.status === 200 && r.body.created.length === 2 && /^[0-9a-f]{12}$/.test(fdBatch ?? ''), 'cut-over import creates the 2 open tickets as one batch', r.body);
+    const fd = (await db.query(`SELECT t.*, a.code FROM samadhan.tickets t JOIN samadhan.applications a ON a.id = t."applicationId" WHERE "legacyRef" = 'FD-5001'`)).rows[0];
+    check(fd?.code === 'SS' && fd.tags.includes('migrated'), 'old number carries the prefix (FD-5001), sales default app');
+    const fdNote = fd ? (await db.query(`SELECT "bodyText" FROM samadhan.conversations WHERE "ticketId" = $1 AND kind = 'NOTE'`, [fd.id])).rows : [];
+    check(fdNote.some((x) => /Old FD Group/.test(x.bodyText)), 'unmatched old values kept in the history note');
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: true, ...cut });
+    check(r.body.skipped === 2 && r.body.ok === 0, 're-upload of the export skips the moved tickets', r.body);
+    r = await call(SUP, 'GET', '/admin/migration/batches');
+    check(r.status === 403, 'only Admins see the imports');
+    r = await call(ADMIN2, 'GET', '/admin/migration/batches');
+    const b1 = (r.body.batches ?? []).find((b) => b.batch === fdBatch);
+    check(r.status === 200 && b1?.template === 'sales' && b1.created === 2 && b1.live === 2, 'previous imports list the batch', r.body.batches);
+    r = await call(SUP, 'POST', `/admin/migration/batches/${fdBatch}/undo`);
+    check(r.status === 403, 'only Admins undo an import');
+    r = await call(ADMIN2, 'POST', '/admin/migration/batches/../undo');
+    check([400, 403, 404].includes(r.status), 'a bad batch id is refused', r.status);
+    r = await call(ADMIN2, 'POST', `/admin/migration/batches/${fdBatch}/undo`);
+    check(r.status === 200 && r.body.trashed === 2, 'undo moves the batch to the Trash', r.body);
+    const gone = Number((await db.query(`SELECT count(*) AS n FROM samadhan.tickets WHERE "legacyRef" IN ('FD-5001', 'FD-5002') AND "deletedAt" IS NOT NULL`)).rows[0].n);
+    check(gone === 2, 'undone tickets are in the Trash (not deleted)');
+    r = await call(ADMIN2, 'GET', '/admin/migration/batches');
+    check((r.body.batches ?? []).find((b) => b.batch === fdBatch)?.live === 0, 'batch shows 0 live after undo');
+    r = await call(ADMIN2, 'POST', '/admin/migration/sales/import', { rows: fdRows, dryRun: true, ...cut });
+    check(r.body.ok === 2 && r.body.skipped === 0, 'after undo the same export can be imported again');
 
     // ---- vendor change moves open tickets ----
     r = await call(ADMIN, 'PUT', '/admin/support-model', { vendorId: testVendor, moveOpenTickets: true });
@@ -434,6 +479,57 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
     check(r.status === 200, 'partner paused', r.body);
     r = await portalTicket('buyer@partner.co.in');
     check(r.status === 403, 'portal: a paused partner is refused', r.status);
+
+    // ---- 2026-12-07: distributor MRs (own Gmail / Outlook) registered in bulk from Excel; hub Requester grant counts ----
+    await db.query(`INSERT INTO samadhan.distributors (code, name, region, state, depot) VALUES ('DBT9001', 'Test Distributor MR', 'East TEST', 'West Bengal', 'Kolkata')
+                    ON CONFLICT (code) DO NOTHING`);
+    const mrRows = [
+        { Email: 'Mr.Ravi.Test@Gmail.com', Name: 'Ravi Test', Mobile: '98300 12345', 'Distributor code': 'dbt9001', Type: 'Distributor MR' },
+        { Email: 'mr.sita.test@outlook.com', Name: 'Sita Test', Mobile: '9830012346', 'Distributor code': 'DBT9999' },
+        { Email: 'mr.ravi.test@gmail.com', Name: 'Ravi again' },
+        { Email: 'bad.mobile@gmail.com', Name: 'Bad Mobile', Mobile: '12345' },
+    ];
+    r = await call(A1, 'POST', '/portal-admin/import', { rows: mrRows, dryRun: true });
+    check(r.status === 403, 'Agent cannot import partners', r.status);
+    r = await call(SUP, 'POST', '/portal-admin/import', { rows: mrRows, dryRun: true });
+    check(r.status === 200 && r.body.dryRun === true && r.body.added === 2 && r.body.errorCount === 2 && r.body.unknownDistributorCodes.includes('DBT9999'),
+        'MR import preview: 2 to add, duplicate + bad mobile flagged, unknown distributor code warned', r.body);
+    r = await call(SUP, 'GET', '/portal-admin?q=ravi.test');
+    check(r.body.matches === 0, 'preview wrote nothing', r.body.matches);
+    r = await call(SUP, 'POST', '/portal-admin/import', { rows: mrRows.slice(0, 2), dryRun: false });
+    check(r.status === 200 && r.body.added === 2 && r.body.errorCount === 0, 'MR import: 2 distributor MRs registered in one go', r.body);
+    r = await call(SUP, 'POST', '/portal-admin/import', { rows: [{ Email: 'mr.sita.test@outlook.com', Name: 'Sita T', Active: 'No' }], dryRun: false });
+    check(r.status === 200 && r.body.updated === 1 && r.body.added === 0, 're-import updates an existing MR (leaver set Active = No)', r.body);
+    r = await call(SUP, 'GET', '/portal-admin?q=DBT9001&type=Distributor%20MR');
+    const ravi = r.body.list?.[0];
+    check(r.body.matches === 1 && ravi?.value === 'mr.ravi.test@gmail.com' && ravi.mobile === '9830012345' && ravi.distributorCode === 'DBT9001' && r.body.partners.byType['Distributor MR'] >= 2,
+        'search by distributor code finds the MR (email lower-cased, mobile cleaned, code upper-cased)', r.body);
+    r = await call(SUP, 'GET', '/portal-admin?q=100%25');
+    check(r.status === 200 && r.body.matches === 0, 'a % typed in search is literal, not a wildcard', r.body.matches);
+    // Each MR / hub check comes from its own client address (separate phones), under the 5-per-10-minutes portal limit.
+    const fromIp = (ip, email) => call(null, 'POST', '/portal/tickets', { name: 'Partner User', email, subject: 'Order not syncing', description: 'Secondary orders stuck in the outbox since morning.' }, { 'X-Forwarded-For': ip });
+    r = await call(null, 'POST', '/portal/tickets', { name: 'Ravi', email: 'MR.RAVI.TEST@gmail.com', subject: 'Order not syncing', description: 'Secondary orders stuck in the outbox since morning.', distributorCode: 'OTHER1' }, { 'X-Forwarded-For': '10.91.0.1' });
+    check(r.status === 201, 'portal: a registered MR raises a ticket', r.body);
+    const mrTicket = (await db.query('SELECT "distributorCode", region FROM samadhan.tickets WHERE id = $1', [r.body.ticket?.id ?? 0])).rows[0];
+    check(mrTicket?.distributorCode === 'DBT9001' && mrTicket.region === 'East TEST', 'MR ticket carries the registered distributor (region from the master)', mrTicket);
+    r = await fromIp('10.91.0.2', 'mr.sita.test@outlook.com');
+    check(r.status === 403, 'portal: an MR set Active = No is refused', r.status);
+    // The hub's Request access flow: a Super Admin approves "Samadhan / Requester" -> the portal accepts that person too.
+    await db.query('CREATE TABLE IF NOT EXISTS emami_apps.authorized_users (email text PRIMARY KEY, first_name text, last_name text)');
+    await db.query('ALTER TABLE emami_apps.authorized_users ADD COLUMN IF NOT EXISTS is_active boolean DEFAULT true');
+    r = await fromIp('10.91.0.3', 'hub.requester.test@gmail.com');
+    check(r.status === 403, 'portal: not registered anywhere is refused', r.status);
+    await db.query("INSERT INTO emami_apps.authorized_users (email, first_name, last_name, is_active) VALUES ('hub.requester.test@gmail.com', 'Hub', 'Requester', true) ON CONFLICT (email) DO UPDATE SET is_active = true");
+    await db.query("INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ('hub.requester.test@gmail.com', 'samadhan', 'Requester') ON CONFLICT DO NOTHING");
+    r = await fromIp('10.91.0.4', 'hub.requester.test@gmail.com');
+    check(r.status === 201, 'portal: approved through hub Request access (Samadhan / Requester) is accepted', r.body);
+    await db.query("UPDATE emami_apps.authorized_users SET is_active = false WHERE email = 'hub.requester.test@gmail.com'");
+    r = await fromIp('10.91.0.5', 'hub.requester.test@gmail.com');
+    check(r.status === 403, 'portal: deactivated in Manage Access is refused again', r.status);
+    await db.query("DELETE FROM emami_apps.authorized_user_apps WHERE email = 'hub.requester.test@gmail.com'");
+    await db.query("DELETE FROM emami_apps.authorized_users WHERE email = 'hub.requester.test@gmail.com'");
+    await db.query("DELETE FROM samadhan.portal_access WHERE value IN ('mr.ravi.test@gmail.com', 'mr.sita.test@outlook.com')");
+
     r = await call(SUP, 'PUT', '/portal-admin/settings', { access: 'open' });
     r = await call(SUP, 'DELETE', `/portal-admin/access/${partnerId}`);
     check(r.status === 200, 'partner removed; portal open again', r.body);
@@ -457,6 +553,36 @@ const ticket = (who, body) => call(who, 'POST', '/tickets', { requesterName: 'Of
     check(other.status === 201 && other.body.ticket.id !== idA.body.ticket.id, 'idempotency: the same key from another person never replays their answer', other.body.ticket?.id);
     r = await call(null, 'POST', '/tickets', body1, { ...fixed, 'Idempotency-Key': 'bad key!' });
     check(r.status === 400, 'idempotency: a malformed key is refused', r.status);
+
+    // ---- 7.20 housekeeping (2026-12-09): unused table gone, index, cache dropped on a change from "another copy", retention ----
+    const one = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+    check((await one(`SELECT to_regclass('samadhan.mr_mappings') IS NULL AS ok`)).ok, '7.20: unused mr_mappings dropped');
+    check((await one(`SELECT to_regclass('samadhan.attachments') IS NULL AND to_regclass('samadhan.ticket_attachments') IS NOT NULL AS ok`)).ok, '7.20: unused v1 attachments dropped (ticket_attachments stays)');
+    check((await one(`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname LIKE '%_cache_notify'`)).n === 4, '7.20: change notifications on the 4 cached tables');
+    const opts = (await one(`SELECT reloptions FROM pg_class WHERE oid = 'samadhan.tickets'::regclass`)).reloptions ?? [];
+    check(opts.some((o) => /autovacuum_vacuum_scale_factor=0.05/.test(o)), '7.20: tickets vacuumed sooner', opts);
+    // The AI daily limit is read through the cache: a direct database change (as from another backend copy) shows at once.
+    r = await call(ADMIN, 'GET', '/admin/ai-usage');
+    const capBefore = r.body.usage?.cap;
+    await db.query(`INSERT INTO samadhan.settings (key, value) VALUES ('classification.aiDailyCap', '123') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
+    await new Promise((ok) => setTimeout(ok, 400));
+    r = await call(ADMIN, 'GET', '/admin/ai-usage');
+    check(r.body.usage?.cap === 123 && capBefore !== 123, 'cache: a settings change from outside is seen at once (not after the 30 s expiry)', { before: capBefore, after: r.body.usage?.cap });
+    await db.query(`DELETE FROM samadhan.settings WHERE key = 'classification.aiDailyCap'`);
+    // Retention: old short-lived rows go, recent ones stay; tickets are never touched.
+    await db.query(`INSERT INTO samadhan.ai_insights (key, payload, "createdAt") VALUES ('test-old', '{}', now() - interval '40 days'), ('test-new', '{}', now()) ON CONFLICT (key) DO UPDATE SET "createdAt" = EXCLUDED."createdAt"`);
+    await db.query(`INSERT INTO samadhan.parked_mail ("messageId", "fromEmail", subject, reason, "receivedAt") VALUES ('<old-test@x>', 'a@example.com', 'old', 'noise', now() - interval '100 days'), ('<new-test@x>', 'a@example.com', 'new', 'noise', now()) ON CONFLICT DO NOTHING`);
+    const ticketsBefore = (await one('SELECT count(*)::int AS n FROM samadhan.tickets')).n;
+    await db.query(`DELETE FROM samadhan.settings WHERE key = 'retention.lastRunAt'`);
+    await new Promise((ok) => setTimeout(ok, 300));
+    r = await call(ADMIN2, 'POST', '/jobs/run');
+    check(r.status === 200 && r.body.result?.retention && typeof r.body.result.retention.aiInsights === 'number', 'retention runs with the scheduled checks', r.body.result?.retention);
+    const keys = (await db.query(`SELECT key FROM samadhan.ai_insights WHERE key LIKE 'test-%'`)).rows.map((x) => x.key);
+    const mails = (await db.query(`SELECT subject FROM samadhan.parked_mail WHERE "messageId" LIKE '<%-test@x>'`)).rows.map((x) => x.subject);
+    check(keys.join() === 'test-new' && mails.join() === 'new', 'retention: old AI insights / parked mail removed, recent kept', { keys, mails });
+    check((await one('SELECT count(*)::int AS n FROM samadhan.tickets')).n === ticketsBefore, 'retention never touches tickets');
+    r = await call(ADMIN2, 'POST', '/jobs/run');
+    check(r.body.result?.retention?.skipped === 'ran today', 'retention runs once a day', r.body.result?.retention);
 
     await call(ADMIN, 'PUT', '/admin/workspaces/flag', { enabled: false });
     await db.end();

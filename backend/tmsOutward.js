@@ -9,7 +9,7 @@
 function build(k) {
     const { fail, need, can, inScope, isAdmin, isVendor, str, num, iso, id, log, notify, makeShipments, sees, locOf, shipOf, checkUnit, applyUnit } = k;
 
-    const DEFAULTS = { offerTimeoutH: 4, capacityMinPct: 80, invoiceTolerancePct: 2, delayMarginH: 2, unlinkedAlertH: 12, invoiceMailbox: '', consentVersion: 'v1', consentText: 'I agree that my vehicle position may be tracked for this trip.' };
+    const DEFAULTS = { offerTimeoutH: 4, capacityMinPct: 80, invoiceTolerancePct: 2, delayMarginH: 2, unlinkedAlertH: 12, invoiceMailbox: '', p2pMailbox: '', consentVersion: 'v1', consentText: 'I agree that my vehicle position may be tracked for this trip.' };
     /** Stored documents from before this module have none of these keys. */
     const ensure = (db) => {
         db.vehicleTypes ||= []; db.lanes ||= []; db.indents ||= [];
@@ -127,7 +127,7 @@ function build(k) {
                 subject: `New transport request ${itemRef(ind, it)} - ${route}`,
                 text: [`Dear ${car.name},`, '', `You have a new transport request from Emami: ${itemRef(ind, it)}.`, '',
                     `Route: ${route}`, `Vehicle type: ${vt ? vt.name : ind.vehicleType}`, `No. of vehicles: ${it.vehicles}`, `No. of cases: ${it.cases}`, `Quantity: ${it.qty} MT`,
-                    `Required: ${fmtIST(Date.parse(it.requiredAt))}`, '', `Please sign in to Emami Apps > Trip Trail > Vendor Portal before ${fmtIST(Date.parse(it.expiresAt))} and enter the driver name, driver phone number and vehicle number for each vehicle.`].join('\n'),
+                    `Required: ${fmtIST(Date.parse(it.requiredAt))}`, '', `Please sign in to Emami Apps > Logistic Hub > Vendor Portal before ${fmtIST(Date.parse(it.expiresAt))} and enter the driver name, driver phone number and vehicle number for each vehicle.`].join('\n'),
             });
         }
         return out;
@@ -281,7 +281,7 @@ function build(k) {
             if (!/^\d{10}$/.test(no)) fail('Enter the 10-digit PO number.');
             if (!deps.plans || typeof deps.plans.findPo !== 'function') fail('Saved plans are not available here.', 503);
             const hit = await deps.plans.findPo(no);
-            if (!hit || !hit.po || hit.po.status !== 'Created') fail(`PO ${no} was not created from a saved plan in Trip Trail.`, 404);
+            if (!hit || !hit.po || hit.po.status !== 'Created') fail(`PO ${no} was not created from a saved plan in Logistic Hub.`, 404);
             if (db.indents.some((x) => x.id !== ind.id && x.poRef && x.poRef.planId === hit.planId && x.poRef.poKey === hit.po.key && x.status !== 'Cancelled')) fail(`PO ${no} already has a live indent. Cancel it first.`, 409);
             ind.poRef = { planId: hit.planId, poKey: hit.po.key, poNumber: no };
             ind.remarks.push(`Linked to PO ${no} by ${u.name}`);

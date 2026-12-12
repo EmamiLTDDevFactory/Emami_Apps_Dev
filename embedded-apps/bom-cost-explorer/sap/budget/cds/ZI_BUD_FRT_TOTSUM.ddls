@@ -1,0 +1,19 @@
+@AbapCatalog.sqlViewName: 'ZVBUDFRTTS'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Budget delivery charge 6a: sum and count of the plant totals per material'
+define view ZI_BUD_FRT_TOTSUM
+  with parameters
+    p_date_from : abap.dats,
+    p_date_to   : abap.dats
+  as select from ZI_BUD_FRT_PLANT( p_date_from : $parameters.p_date_from,
+                                    p_date_to   : $parameters.p_date_to ) as p
+{
+  key p.Matnr    as Matnr,
+  key p.Currency as Currency,
+      count( * )          as Plants,
+      sum( p.PlantTotal ) as PlantSum
+}
+where p.Excluded = ''
+  and p.PlantTotal > 0
+group by p.Matnr, p.Currency

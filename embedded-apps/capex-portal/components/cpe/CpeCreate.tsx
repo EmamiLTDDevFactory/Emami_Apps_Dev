@@ -9,7 +9,7 @@ import { useList } from '@/lib/useData';
 import { useSession } from '@/lib/session';
 import { documentsEnabled, listDocuments, type CapexDocument } from '@/lib/documents';
 import type { Budget, CPE } from '@/lib/entities';
-import { fmtDays, inLakhs, isStatus, num } from '@/lib/format';
+import { amountHint, fmtDays, inLakhs, isStatus, num, sanitizeAmountInput } from '@/lib/format';
 import { budgetAvailable, checkBudget, resolveDOA, skipUnitTechnical, CPE_SPECS_MAX, CPE_TERMS_MAX, CPE_NONL1_MAX } from '@/lib/rules';
 import { MetricTiles, Strip, useDoaRules } from './Bits';
 import AttachmentMatrix from './AttachmentMatrix';
@@ -259,8 +259,8 @@ export default function CpeCreate() {
                 <Field label="CPE title *" error={bad.title ? 'CPE title is required.' : undefined}>
                   <Input className={bad.title ? 'border-red-400' : ''} placeholder="e.g. Automatic Packaging Machine — Line 3" value={draft.title} onChange={(e) => set('title', e.target.value)} />
                 </Field>
-                <Field label="CPE amount (₹) *" error={bad.amount ? 'Enter an amount greater than zero.' : undefined}>
-                  <Input className={bad.amount ? 'border-red-400' : ''} type="number" inputMode="decimal" min="0" placeholder="0" value={draft.amount} onChange={(e) => set('amount', e.target.value)} />
+                <Field label="CPE amount (₹) *" error={bad.amount ? 'Enter an amount greater than zero.' : undefined} hint={amountHint(draft.amount) || <>&nbsp;</>}>
+                  <Input className={bad.amount ? 'border-red-400' : ''} type="text" inputMode="decimal" placeholder="0" value={draft.amount} onChange={(e) => set('amount', sanitizeAmountInput(e.target.value))} />
                 </Field>
                 <Field label="Plant"><Input readOnly className="bg-[#F6F7FD]" value={draft.plantName} /></Field>
                 <Field label="Capex type"><Input readOnly className="bg-[#F6F7FD]" value={draft.capexType} /></Field>

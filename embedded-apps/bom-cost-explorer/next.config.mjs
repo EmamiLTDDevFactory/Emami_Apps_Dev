@@ -49,6 +49,9 @@ const DEPLOYED_BUDGET_ENABLED = 'true';
 const DEPLOYED_BUDGET_RATES_ENABLED = 'true';
 // Budget rate management (BudHistSet / BudRateSet / BudRateSrcSet / BudRateActionSet): on for deployed builds. BUDGET_RATE_MGMT_ENABLED / NEXT_PUBLIC_BUDGET_RATE_MGMT_ENABLED win.
 const DEPLOYED_BUDGET_RATE_MGMT_ENABLED = 'true';
+// Generate Draft Rates also saves the History screen's derived rate and delivery charges (action SAVEDRAFT of BudRateActionSet, ZCL_BOM_BUD_APPROVAL, EDSK9B0F24): on for deployed builds.
+// Needs that transport on the SAP system the build reads; the call sends a plant that does not exist so an SAP without it changes nothing. BUDGET_SAVEDRAFT / NEXT_PUBLIC_BUDGET_SAVEDRAFT (1 / 0) win.
+const DEPLOYED_BUDGET_SAVEDRAFT = '1';
 // Packing material budget rate (PkgScenSet / PkgItemSet / PkgOvrSet / PkgActionSet, assumed contract, not yet checked against the live $metadata): on for deployed builds; the screen shows SAP's own message until the sets are published. PKG_BUDGET_ENABLED / NEXT_PUBLIC_PKG_BUDGET_ENABLED win.
 const DEPLOYED_PKG_BUDGET_ENABLED = 'true';
 // Costing dashboard (DashMisSet, MIS: COGM budget vs actual by brand): on for deployed builds; the screen shows SAP's own message until the set is published. DASH_ENABLED / NEXT_PUBLIC_DASH_ENABLED win.
@@ -66,6 +69,8 @@ const sapEnv = isBuild
 const nextConfig = {
   // The built-in mock SAP only exists in local mock builds (npm run dev:mock / tests).
   webpack(config, { webpack }) {
+    // unzipper >= 0.12 can read from S3 through an optional @aws-sdk/client-s3; exceljs here only writes workbooks, so that source is never used
+    config.resolve.alias = { ...(config.resolve.alias || {}), '@aws-sdk/client-s3': false };
     if (process.env.NEXT_PUBLIC_MOCK_SAP !== 'true') {
       config.plugins.push(new webpack.NormalModuleReplacementPlugin(/[\\/]mock[\\/]sap$/, (r) => { r.request = r.request.replace(/sap$/, 'stub'); }));
     }
@@ -91,6 +96,7 @@ const nextConfig = {
     NEXT_PUBLIC_FREIGHT_ALL_ITEMS: pick('FREIGHT_ALL_ITEMS') || (isBuild ? DEPLOYED_FREIGHT_ALL_ITEMS : 'false'),
     NEXT_PUBLIC_BUDGET_RATES_ENABLED: pick('BUDGET_RATES_ENABLED') || (isBuild ? DEPLOYED_BUDGET_RATES_ENABLED : 'false'),
     NEXT_PUBLIC_BUDGET_RATE_MGMT_ENABLED: pick('BUDGET_RATE_MGMT_ENABLED') || (isBuild ? DEPLOYED_BUDGET_RATE_MGMT_ENABLED : 'false'),
+    NEXT_PUBLIC_BUDGET_SAVEDRAFT: pick('BUDGET_SAVEDRAFT') || (isBuild ? DEPLOYED_BUDGET_SAVEDRAFT : '0'),
     NEXT_PUBLIC_PKG_BUDGET_ENABLED: pick('PKG_BUDGET_ENABLED') || (isBuild ? DEPLOYED_PKG_BUDGET_ENABLED : 'false'),
     NEXT_PUBLIC_DASH_ENABLED: pick('DASH_ENABLED') || (isBuild ? DEPLOYED_DASH_ENABLED : 'false'),
     NEXT_PUBLIC_POVAR_ENABLED: pick('POVAR_ENABLED') || (isBuild ? DEPLOYED_POVAR_ENABLED : 'false'),

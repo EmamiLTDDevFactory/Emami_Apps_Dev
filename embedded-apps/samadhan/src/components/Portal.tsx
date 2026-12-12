@@ -2,12 +2,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowLeft, BookOpen, CheckCircle2, ChevronDown, ChevronRight, Frown, Headset, LifeBuoy, Meh, Search, Send, Smile, type LucideIcon } from 'lucide-react';
 import type { PortalApplication, PortalCatalogItem, PublicApproval } from '@/lib/types';
+import { DeskAppChooser } from './ApplicationPicker';
 import { CatalogPicker, CatalogQuestions, catalogReady, type Answers } from './Catalog';
 import { ApprovalStepper } from './Change';
 import { publicApproval, publicDecide, portalArticles, portalConfig, portalCreate, portalEmailCode, portalUpload, portalCsat, portalCsatAnswer, portalStatus, type CsatSurvey, type PortalArticle, type PortalTicketStatus } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
 import { fmtDateTime } from '@/lib/format';
-import { Button, Field, Notice, Pill, Spinner, Tabs, cx, inputBase, inputCls, textareaCls } from './ui';
+import { Button, Field, Notice, Pill, Skeleton, Spinner, Tabs, cx, inputBase, inputCls, textareaCls } from './ui';
 import { FileTray, usePendingFiles } from './Attachments';
 import { blobOf, uploadName } from '@/lib/files';
 
@@ -56,7 +57,7 @@ export default function Portal() {
         {csat && <CsatSurveyCard token={csat.token} home={csat.home} />}
         {approval && <ApprovalCard token={approval} />}
         {error && <Notice>{error}</Notice>}
-        {!csat && !approval && !config && !error && <div className="grid h-40 place-items-center"><Spinner /></div>}
+        {!csat && !approval && !config && !error && <div className="rounded-2xl border border-line bg-panel p-4"><Skeleton rows={4} /></div>}
         {config && !config.enabled && (
           <div className="rounded-2xl border border-line bg-panel p-6 text-center shadow-card">
             <LifeBuoy size={28} className="mx-auto text-accent" />
@@ -79,33 +80,10 @@ export default function Portal() {
 }
 
 /** v7 Phase 5: "Which app or area?" - searchable, grouped by service desk. Shown only when the desks are open to the portal. */
+// 2026-12-08: area first, then the app (shared chooser with New ticket - see ApplicationPicker.tsx for why).
 function AppPicker({ apps, value, onChange }: { apps: PortalApplication[]; value: number | null; onChange: (id: number | null) => void }) {
-  const [q, setQ] = useState('');
-  const term = q.trim().toLowerCase();
-  const shown = apps.filter((a) => !term || `${a.name} ${a.code} ${a.vendor ?? ''} ${a.workspaceName}`.toLowerCase().includes(term));
-  const desks = [...new Map(shown.map((a) => [a.workspaceId, a.workspaceName])).entries()];
-  return (
-    <div className="space-y-2" data-testid="portal-app-picker">
-      <input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search an app or area (e.g. DMS, VPN, laptop)" aria-label="Search applications" />
-      <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
-        {desks.map(([id, name]) => (
-          <div key={id}>
-            {desks.length > 1 && <div className="mb-1 text-2xs font-bold uppercase tracking-wide text-muted">{name}</div>}
-            <div className="flex flex-wrap gap-1.5">
-              {shown.filter((a) => a.workspaceId === id).map((a) => (
-                <button key={a.id} type="button" aria-pressed={value === a.id} onClick={() => onChange(value === a.id ? null : a.id)}
-                  className={cx('rounded-full border px-3 py-1 text-xs font-semibold transition', value === a.id ? 'border-accent bg-accent/10 text-accent ring-2 ring-accent/20' : 'border-line hover:border-accent/50')}>
-                  {a.name}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-        {!shown.length && <p className="text-2xs text-muted">Nothing matches - pick &quot;Not sure&quot; and describe the issue.</p>}
-      </div>
-      <button type="button" onClick={() => onChange(null)} aria-pressed={value === null} className={cx('text-2xs font-bold', value === null ? 'text-accent' : 'text-muted hover:text-ink')}>Not sure - let the helpdesk decide</button>
-    </div>
-  );
+  const desks = [...new Map(apps.map((a) => [a.workspaceId, { id: a.workspaceId, key: a.workspaceKey, name: a.workspaceName }])).values()];
+  return <DeskAppChooser desks={desks} apps={apps} value={value} onChange={onChange} notSure="Not sure - let the helpdesk decide" testId="portal-app-picker" />;
 }
 
 function NewRequest({ categories: salesCategories, files, applications, categoriesByWorkspace, catalogItems, emailCode }: { categories: string[]; files: { limits: { perFileMb: number; filesPerAction: number } } | null; applications: PortalApplication[]; categoriesByWorkspace: Record<string, string[]>; catalogItems: PortalCatalogItem[]; emailCode: boolean }) {
@@ -130,6 +108,14 @@ function NewRequest({ categories: salesCategories, files, applications, categori
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ id: number; ref?: string; email: string } | null>(null);
   const set = (p: Partial<typeof EMPTY>) => setF((x) => ({ ...x, ...p }));
+  // 2026-12-07: a link from the sales-force app can fill the requester in (?email=&name=&mobile=&db=); plain text only,
+  // trimmed and length-capped, and the person can still change it. The server checks the email as usual.
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const v = (k: string, max: number) => (p.get(k) ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
+    const pre = { name: v('name', 200), email: v('email', 320), phone: v('mobile', 20), distributorCode: v('db', 50) };
+    if (Object.values(pre).some(Boolean)) setF((x) => ({ ...x, ...Object.fromEntries(Object.entries(pre).filter(([, val]) => val)) }));
+  }, []);
   const ready = f.name.trim() && EMAIL_RE.test(f.email.trim()) && f.subject.trim() && f.description.trim() && catalogReady(chosen, answers, manager)
     && (!emailCode || /^\d{6}$/.test(code.trim()));
   const sendCode = async () => {
@@ -233,7 +219,10 @@ function NewRequest({ categories: salesCategories, files, applications, categori
         </Field>
       )}
       {error && <Notice onClose={() => setError('')}>{error}</Notice>}
-      <Button type="submit" variant="primary" disabled={busy || !ready}>{busy ? <Spinner /> : <Send size={14} />} Submit ticket</Button>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Button type="submit" variant="primary" className="w-full justify-center sm:w-auto" disabled={busy || !ready}>{busy ? <Spinner /> : <Send size={14} />} Submit ticket</Button>
+        {!ready && !busy && <span className="text-center text-2xs text-muted sm:text-left">Fill in your name, email, subject and description{emailCode ? ', and the 6-digit email code' : ''} to submit.</span>}
+      </div>
     </form>
   );
 }

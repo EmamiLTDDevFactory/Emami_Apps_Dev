@@ -1,0 +1,8 @@
+@EndUserText.label : 'Structure to hold matnr with suc/failure msg'
+@AbapCatalog.enhancementCategory : #EXTENSIBLE_ANY
+define type /inowits/mb_success_st {
+  matnr          : matnr;
+  succes_failure : char1;
+  msg            : abap.char(120);
+
+}

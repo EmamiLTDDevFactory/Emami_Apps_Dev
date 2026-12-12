@@ -19,7 +19,7 @@ const ROLE_PERMS = {
     Marketing: ['customer.edit', 'report.view'],
     'Control Tower': ['ship.update', 'sim.manage', 'report.view', 'plan.view'],
     'Carrier Vendor': ['bid.place'],
-    'Distribution Planner': ['plan.view', 'plan.run', 'plan.save', 'plan.po', 'plan.release', 'detention.approve'],
+    'Distribution Planner': ['plan.view', 'plan.run', 'plan.save', 'plan.po', 'plan.release', 'detention.approve', 'tasks.view'],
     Admin: ['*'],
 };
 
@@ -36,7 +36,10 @@ const iso = (t) => new Date(t).toISOString();
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const num = (v, name, { min = 0, max = 1e9 } = {}) => { const n = Number(v); if (!Number.isFinite(n) || n < min || n > max) fail(`${name} must be a number between ${min} and ${max}.`); return n; };
 const id = (db, prefix) => `${prefix}${++db.seq}`;
-const log = (s, at, actor, text) => { s.log = [...(s.log || []), { at: iso(at), actor, text }].slice(-200); };
+// the e-mail of the user who runs the command is carried with the call, so every log line (and the SAP action log made from it) names the account, not only the display name
+const { AsyncLocalStorage } = require('async_hooks');
+const actorCtx = new AsyncLocalStorage();
+const log = (s, at, actor, text) => { const c = actorCtx.getStore(); s.log = [...(s.log || []), { at: iso(at), actor, ...(c && c.email ? { email: c.email } : {}), ...(c && c.cmd ? { cmd: c.cmd } : {}), text }].slice(-200); };
 
 function emptyDb() {
     return { units: [], locs: [], carriers: [], customers: [], orders: [], shipments: [], invoices: [], vouchers: [], notes: [], users: [], notifications: [], geofences: [], seq: 100000, vehicleTypes: [], lanes: [], indents: [], settings: {} };
@@ -335,7 +338,7 @@ const handlers = {
         if (!roles.length || !units.length) fail('Pick at least one role and one unit.');
         if (roles.includes('Carrier Vendor') && !db.carriers.some((y) => y.id === x.carrierId)) fail('A carrier vendor user must be linked to a carrier.');
         const cur = db.users.find((y) => y.email === email);
-        const rec = { id: cur ? cur.id : `U${db.users.length + 1}`, name: str(x.name, 80) || fail('Name is required.'), email, designation: str(x.designation, 60), roles, units, carrierId: roles.includes('Carrier Vendor') ? x.carrierId : undefined, lastSignin: cur ? cur.lastSignin : '' };
+        const rec = { id: cur ? cur.id : `U${db.users.length + 1}`, name: str(x.name, 80) || fail('Name is required.'), email, designation: str(x.designation, 60), roles, units, plants: [...new Set((Array.isArray(x.plants) ? x.plants : []).map((q) => String(q).trim().toUpperCase()).filter((q) => /^[A-Z0-9]{2,4}$/.test(q)))].slice(0, 40), carrierId: roles.includes('Carrier Vendor') ? x.carrierId : undefined, lastSignin: cur ? cur.lastSignin : '' };
         if (cur) Object.assign(cur, rec); else db.users.push(rec);
         return { id: rec.id };
     },
@@ -522,7 +525,7 @@ async function apply(db, cmd, user, deps = {}, now = Date.now()) {
     const h = cmd && handlers[cmd.type];
     if (!h || typeof cmd.type !== 'string' || Object.prototype.hasOwnProperty.call(Object.prototype, cmd.type)) fail('Unknown command.', 400);
     if (isVendor(user) && cmd.type !== 'placeBid' && !outward.VENDOR_CMDS.includes(cmd.type) && !trips.VENDOR_CMDS.includes(cmd.type)) fail('Carrier users can only place bids and respond to indents.', 403);
-    const result = await h(db, cmd, user, now, deps);
+    const result = await actorCtx.run({ email: String((user && user.email) || '').toLowerCase().slice(0, 80), cmd: cmd.type }, () => h(db, cmd, user, now, deps));
     return { result: result || {} };
 }
 

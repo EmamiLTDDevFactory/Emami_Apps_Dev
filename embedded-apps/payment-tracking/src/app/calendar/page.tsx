@@ -10,6 +10,7 @@ import { ProvisionHero, ProvisionDetailModal, ExcelButton } from '../../componen
 import { lineItemSheet, type Sheet } from '../../lib/exportExcel';
 import { Banner, Card, CardTitle, Chip, Input, LoadingBlock, TableWrap } from '../../components/ui';
 import { AdminDenied, RoleLoading } from '../../components/admin/AdminStates';
+import { PoCopyButton } from '../../components/PoDraft';
 
 // Fiscal month order (period 1 = April), matching Monat — the same server-computed field
 // paymentTrackingApi.ts already exposes as fiscalPeriod, per ZPROVISIONTRACKS_GET_ENTITYSET's own
@@ -198,7 +199,7 @@ export default function ProvisionCalendar() {
                       <tr key={r.key}>
                         <td className="code truncate">{r.vendorCode || '—'}</td>
                         <td className="truncate" title={r.vendorName}>{r.vendorName || '—'}</td>
-                        <td className="code truncate">{r.poNumber || '—'}</td>
+                        <td className="code truncate">{r.poNumber || '—'}<PoCopyButton ebeln={r.poNumber} /></td>
                         <td className="truncate" title={r.serviceText}>{r.serviceText || '—'}</td>
                         <td className="truncate">{r.poCreator || '—'}</td>
                         {r.monthStatus.map((accepted, i) => (

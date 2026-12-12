@@ -3,7 +3,7 @@
 import axios from 'axios';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL, SAP_BASE_URL } from '../config/api';
-import { AreaCode, Attachment, CcAreaRow, ClaimKPIs, ClaimStatus, ConfigLogRow, ConfigVarName, ConfigVarRow, DoaChainRow, ExpenseClaim, MobCapRow, MobileMonthItem, SAPError, TaxCode } from '../types';
+import { AreaCode, Attachment, CcAreaRow, ClaimKPIs, ClaimStatus, ConfigLogRow, ConfigVarName, ConfigVarRow, DoaChainRow, ExpenseClaim, MobCapRow, MobileMonthItem, OrderRow, SAPError, TaxCode } from '../types';
 import { getClaimCreatedTimestamp } from '../utils/claim-date';
 import { getHubToken } from '../lib/hubEmailLogin';
 import { useAuth } from './AuthContext';
@@ -70,6 +70,10 @@ interface ClaimContextType {
   fetchCcAreas: (filters?: { kostl?: string; area?: string; active?: boolean }) => Promise<CcAreaRow[]>;
   createCcAreaRow: (row: CcAreaRow, adminPernr: string) => Promise<CcAreaRow>;
   updateCcAreaRow: (row: CcAreaRow, adminPernr: string) => Promise<CcAreaRow>;
+  // Internal Order Maintenance Actions — CRUD against the new OrderSet entity.
+  fetchOrders: (filters?: { setname?: string; kostl?: string; aufnr?: string; active?: boolean }) => Promise<OrderRow[]>;
+  createOrderRow: (row: OrderRow, adminPernr: string) => Promise<OrderRow>;
+  updateOrderRow: (row: OrderRow, adminPernr: string) => Promise<OrderRow>;
   // Configuration Maintenance Actions — CRUD against the new ConfigVarSet/ConfigLogSet entities,
   // replacing the former STVARV-maintained variables (ZEXP_ADMIN, ZEXP_FINANCE,
   // ZEXP_EXPTYPE_SET, ZEXP_MOBILE_SET, ZEXP_NON_CTC_GO_LIVE, ZFI_EXPENCE_CLAIM).
@@ -91,7 +95,7 @@ interface ClaimContextType {
   // them), so already-processed claims silently vanish from it. This fetches/caches each claim's
   // own ClaimHeaderSet record instead — the same call the claim detail page already relies on.
   // NOT YET VERIFIED AGAINST REAL SAP IN THIS REWRITE — slice 5 (Approvals).
-  claimSummaryCache: Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string }>;
+  claimSummaryCache: Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>;
   fetchClaimSummaries: (claimIds: string[]) => Promise<void>;
   expenseTypes: any[];
   fetchExpenseTypes: () => Promise<void>;
@@ -290,6 +294,12 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
     rawStatus: sap.Status || '',
     stcd3: sap.Stcd3 || '',
     lifnr: sap.Lifnr || '',
+    // Best-effort — same ClaimHeaderSet response; blank if SAP doesn't return it for this claim.
+    name1: sap.Name1 || '',
+    // The claim's employee's own vendor master record - distinct from lifnr/name1 above (the
+    // external GST supplier chosen on the claim form). My Claims' own export reads these.
+    empLifnr: sap.EmpLifnr || '',
+    empName1: sap.EmpName1 || '',
     // Persisted on the claim itself once it's gone through a GST tax-code release — SAP
     // leaves these at '0.000' for claims that never had a tax code applied (see claim/
     // page.tsx's identical persistedExpenseAmt/persistedTaxAmount read of this same header).
@@ -341,7 +351,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [claims, setClaims] = useState<ExpenseClaim[]>(INITIAL_CLAIMS);
   const [errors, setErrors] = useState<SAPError[]>(INITIAL_ERRORS);
   const [historyEntries, setHistoryEntries] = useState<any[]>([]);
-  const [claimSummaryCache, setClaimSummaryCache] = useState<Record<string, { amount: number; expenseType: string; employeeName: string }>>({});
+  const [claimSummaryCache, setClaimSummaryCache] = useState<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>>({});
   const [expenseTypes, setExpenseTypes] = useState<any[]>([]);
   // RESUBMIT_FEATURE: State to hold claim data for resubmit workflow
   const [tempClaimForResubmit, setTempClaimForResubmit] = useState<any | null>(null);
@@ -460,7 +470,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Kept in a ref (not just reading claimSummaryCache state directly) so fetchClaimSummaries'
   // identity stays stable across cache updates — callers' useEffects depending on this function
   // won't re-fire every time a new claim gets cached.
-  const claimSummaryCacheRef = useRef<Record<string, { amount: number; expenseType: string; employeeName: string }>>({});
+  const claimSummaryCacheRef = useRef<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>>({});
   useEffect(() => {
     claimSummaryCacheRef.current = claimSummaryCache;
   }, [claimSummaryCache]);
@@ -490,6 +500,22 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             expenseType: claimNavResults[0]?.ZglName || '',
             employeeName: sap.EmpName || '',
             lifnr: sap.Lifnr || '',
+            // Best-effort — read from the same already-fetched response; if SAP doesn't return
+            // these for a given claim, they're just blank (same "blank if not there" rule as
+            // Special G/L, not a separate error case).
+            name1: sap.Name1 || '',
+            // The claim's employee's own vendor master record (LFB1/LFA1) - distinct from
+            // Lifnr/Name1 above (the external GST supplier chosen on the claim form). Export's
+            // Vendor code/Vendor Name columns read these, not Lifnr/Name1.
+            empLifnr: sap.EmpLifnr || '',
+            empName1: sap.EmpName1 || '',
+            costCenter: sap.CostCenter || '',
+            belnr: sap.Belnr || '',
+            // Non-CTC: Mobile Exp only (see the PeriodFrom/PeriodTo comment on claim submission
+            // above) — every other expense type has neither, falls back to the claim date instead.
+            periodFrom: sap.PeriodFrom || '',
+            periodTo: sap.PeriodTo || '',
+            claimDate: sap.ClaimDate || sap.CreatedOn || '',
           },
         };
       } catch (e) {
@@ -1508,6 +1534,57 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return handleSapWriteResponse(response, 'Failed to update cost centre area row');
   };
 
+  // Internal Order Maintenance (SM30-style grid) — new OrderSet entity (TR EDSK9B0EYU), same
+  // optional-filters/no-filter-returns-everything pattern as CcAreaSet/MobCapSet/DoaChainSet.
+  // Composite key (Setname, Kostl), both locked once created — same as DoaChainSet's key fields,
+  // not CcAreaSet's single Kostl key. No ValidFrom/ValidTo on this entity, just Active.
+  const fetchOrders = async (filters?: { setname?: string; kostl?: string; aufnr?: string; active?: boolean }): Promise<OrderRow[]> => {
+    const parts: string[] = [];
+    if (filters?.setname) parts.push(`Setname eq '${filters.setname.toUpperCase()}'`);
+    if (filters?.kostl) parts.push(`Kostl eq '${filters.kostl.toUpperCase()}'`);
+    if (filters?.aufnr) parts.push(`Aufnr eq '${filters.aufnr}'`);
+    if (filters?.active !== undefined) parts.push(`Active eq ${filters.active}`);
+    const filterQuery = parts.length ? `$filter=${encodeURIComponent(parts.join(' and '))}&` : '';
+    const response = await sapClient.get(`${SAP_BASE_URL}/OrderSet?${filterQuery}$format=json`);
+    if (response.status < 200 || response.status >= 300) {
+      const errData = response.data;
+      const errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || 'Failed to fetch internal orders';
+      throw new Error(errMsg);
+    }
+    return extractSapResults(response.data) as OrderRow[];
+  };
+
+  const buildOrderPayload = (row: OrderRow, adminPernr: string) => ({
+    ...row,
+    Setname: row.Setname.toUpperCase(),
+    Kostl: row.Kostl.toUpperCase(),
+    Aenam: adminPernr,
+  });
+
+  const createOrderRow = async (row: OrderRow, adminPernr: string): Promise<OrderRow> => {
+    const postData = buildOrderPayload(row, adminPernr);
+    const response = await sapClient.post(`${SAP_BASE_URL}/OrderSet`, postData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return handleSapWriteResponse(response, 'Failed to create internal order row') as OrderRow;
+  };
+
+  // PUT must resend every field (whole-row replace, including Active); Setname and Kostl can't
+  // change once created — no DELETE, deactivate via Active=false instead (same as CcAreaSet).
+  const updateOrderRow = async (row: OrderRow, adminPernr: string): Promise<OrderRow> => {
+    const putData = buildOrderPayload(row, adminPernr);
+    const keyUrl = `OrderSet(Setname='${row.Setname.toUpperCase()}',Kostl='${row.Kostl.toUpperCase()}')`;
+    let response = await sapClient.put(`${SAP_BASE_URL}/${keyUrl}`, putData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (response.status === 405) {
+      response = await sapClient.post(`${SAP_BASE_URL}/OrderSet`, putData, {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return handleSapWriteResponse(response, 'Failed to update internal order row');
+  };
+
   // Configuration Maintenance (ConfigVarSet/ConfigLogSet, live on dev 2026-11-24) — replaces the
   // former STVARV variables. Aenam (the logged-in admin's PERNR) is mandatory on every call, same
   // identity mechanism as DoaChainSet/MobCapSet above; the backend returns "Not authorised to
@@ -1718,6 +1795,9 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         fetchCcAreas,
         createCcAreaRow,
         updateCcAreaRow,
+        fetchOrders,
+        createOrderRow,
+        updateOrderRow,
         fetchConfigVars,
         addConfigVar,
         updateConfigVar,

@@ -23,9 +23,11 @@ interface ValueHelpFieldProps {
   error?: string;
   /** Returns a reason when a value exists but may not be chosen */
   blockedReason?: (value: string) => string | undefined;
+  /** No description box beside the code: the code box then fills the width */
+  hideDesc?: boolean;
 }
 
-export function ValueHelpField({ id, label, icon, tech, required, value, options, onChange, disabled, disabledHint, error, blockedReason }: ValueHelpFieldProps) {
+export function ValueHelpField({ id, label, icon, tech, required, value, options, onChange, disabled, disabledHint, error, blockedReason, hideDesc }: ValueHelpFieldProps) {
   const [text, setText] = useState(value);
   const [localError, setLocalError] = useState('');
   const [open, setOpen] = useState(false);
@@ -84,7 +86,7 @@ export function ValueHelpField({ id, label, icon, tech, required, value, options
         {required && <span className="req">*</span>}
         {tech && <span className="tech">{tech}</span>}
       </label>
-      <div className="vh-row">
+      <div className={`vh-row ${hideDesc ? 'vh-no-desc' : ''}`}>
         <div className="vh-input">
           <input
             id={id}
@@ -96,13 +98,13 @@ export function ValueHelpField({ id, label, icon, tech, required, value, options
             spellCheck={false}
             autoComplete="off"
             aria-invalid={!!msg}
-            aria-describedby={`${id}-desc`}
+            aria-describedby={hideDesc ? undefined : `${id}-desc`}
           />
           <button type="button" className="vh-btn" onClick={() => setOpen(true)} disabled={disabled} aria-label={`Search ${label} (F4)`} title="Value help (F4)">
             <VhIcon />
           </button>
         </div>
-        <span id={`${id}-desc`} className="vh-desc">{selected?.label ?? ''}</span>
+        {!hideDesc && <span id={`${id}-desc`} className="vh-desc">{selected?.label ?? ''}</span>}
       </div>
       {disabled && disabledHint ? <small className="muted">{disabledHint}</small> : msg ? <small className="err">{msg}</small> : null}
       {open && (
@@ -119,7 +121,7 @@ export function ValueHelpField({ id, label, icon, tech, required, value, options
   );
 }
 
-function VhIcon() {
+export function VhIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.4">
       <rect x="1" y="4" width="9" height="9" rx="1" />
@@ -132,7 +134,7 @@ function VhIcon() {
 /* Value help dialog ("Select: Material Type")                          */
 /* ------------------------------------------------------------------ */
 
-export function ValueHelpDialog({ title, options, current, currentLabel, blockedReason, loading, onPick, onClose }: {
+export function ValueHelpDialog({ title, options, current, currentLabel, blockedReason, loading, initialCode = '', initialDesc = '', hideDescSearch, onPick, onClose }: {
   title: string;
   options: Opt[];
   current: string;
@@ -140,11 +142,16 @@ export function ValueHelpDialog({ title, options, current, currentLabel, blocked
   currentLabel?: string;
   blockedReason?: (value: string) => string | undefined;
   loading?: boolean;
+  /** Pre-filled search (what the user already typed in the field) */
+  initialCode?: string;
+  initialDesc?: string;
+  /** Only the code can be searched: the Description search box is not shown */
+  hideDescSearch?: boolean;
   onPick: (value: string, label: string) => void;
   onClose: () => void;
 }) {
-  const [code, setCode] = useState('');
-  const [desc, setDesc] = useState('');
+  const [code, setCode] = useState(initialCode);
+  const [desc, setDesc] = useState(initialDesc);
   const first = useRef<HTMLInputElement>(null);
   const isCur = (x: Opt) => !!current && x.value === current && (!currentLabel || x.label === currentLabel);
 
@@ -170,15 +177,17 @@ export function ValueHelpDialog({ title, options, current, currentLabel, blocked
           <h2 id="vh-title">Select: {title}</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <div className="vh-filters">
+        <div className={`vh-filters ${hideDescSearch ? 'vh-filters-one' : ''}`}>
           <label className="field">
             <span className="field-label">{title}</span>
             <input ref={first} value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false} />
           </label>
-          <label className="field">
-            <span className="field-label">Description</span>
-            <input value={desc} onChange={(e) => setDesc(e.target.value)} />
-          </label>
+          {!hideDescSearch && (
+            <label className="field">
+              <span className="field-label">Description</span>
+              <input value={desc} onChange={(e) => setDesc(e.target.value)} />
+            </label>
+          )}
         </div>
         <h4>Items ({rows.length})</h4>
         <div className="vh-table-wrap">

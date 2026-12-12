@@ -121,6 +121,32 @@ export function fmtInrFull(v: string | number | null | undefined): string {
   return '₹ ' + Number(v).toLocaleString('en-IN', IN2);
 }
 
+/**
+ * Live "what did I just type" readback for a large-amount input - full Indian-grouped digits plus
+ * the Cr/L word form, e.g. "₹ 5,00,00,000.00 (500.00 Cr)". '' for 0/blank so an untouched field
+ * stays quiet instead of showing "₹ 0.00 (0.00 L)".
+ */
+export function amountHint(v: string | number | null | undefined): string {
+  const n = Number(v);
+  if (!n || isNaN(n) || n <= 0) return '';
+  return `${fmtInrFull(n)} (${money(n)})`;
+}
+
+/**
+ * Clean free-typed text for a plain-text amount box: digits and at most one decimal point, no
+ * stray leading zero before a later digit. Works around a native type="number" quirk where typing
+ * over a default "0" leaves "0444" on screen forever - React's controlled-value sync for that
+ * input type only re-corrects the DOM when the new value is numerically different, and "0444" and
+ * "444" are the same number, so the stray zero never gets cleared. A plain text input with this
+ * sanitizer avoids the quirk and still only ever shows digits.
+ */
+export function sanitizeAmountInput(raw: string): string {
+  let s = raw.replace(/[^\d.]/g, '');
+  const dot = s.indexOf('.');
+  if (dot !== -1) s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '');
+  return s.replace(/^0+(?=\d)/, '');
+}
+
 /** formatter.rupees: "₹ 12,34,567" (no decimals). */
 export function rupees(v: string | number | null | undefined): string {
   if (isBlank(v)) return '-';

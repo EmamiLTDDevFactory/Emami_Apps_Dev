@@ -128,7 +128,7 @@ export default function ProvisionDashboard() {
         <Banner type="error">{error}</Banner>
       ) : (
         <>
-          <ProvisionFilterBar rows={monthRows} value={filters} onChange={setFilters} resultCount={filteredRows.length} />
+          <ProvisionFilterBar rows={monthRows} value={filters} onChange={setFilters} resultCount={filteredRows.length} showPostingDate />
 
           <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 [&>*]:min-w-0">
             <KpiCard

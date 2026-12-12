@@ -76,7 +76,7 @@ export default function LoadingOptimizer({ initialRows, initialTruck, onResult, 
         <div className="grid gap-3 md:grid-cols-5">
           <Field label="Truck"><select className="input" value={truckSel} onChange={(e) => pickTruck(e.target.value)}>
             <option value="custom">Enter size</option>
-            {vts.length > 0 && <optgroup label="Trip Trail vehicle types">{vts.map((v) => <option key={v.code} value={v.code}>{v.name}</option>)}</optgroup>}
+            {vts.length > 0 && <optgroup label="Logistic Hub vehicle types">{vts.map((v) => <option key={v.code} value={v.code}>{v.name}</option>)}</optgroup>}
             <optgroup label="Containers">{PRESETS.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}</optgroup>
           </select></Field>
           <Field label="Length (cm)"><input className="input" inputMode="decimal" value={truck.l} onChange={(e) => { setTruckSel('custom'); setTruck({ ...truck, l: e.target.value }); }} /></Field>
@@ -141,7 +141,7 @@ export default function LoadingOptimizer({ initialRows, initialTruck, onResult, 
                 <div><div className="hint">Truck volume</div><b>{res.truckVolumeM3} CBM</b></div><div><div className="hint">Loaded volume</div><b>{res.loadedVolumeM3} CBM</b></div>
                 <div><div className="hint">Unused volume</div><b>{res.unusedVolumeM3} CBM</b></div><div><div className="hint">Weight balance (front / rear half)</div><b>{res.frontSharePct}% / {res.rearSharePct}%</b></div>
               </div>
-              <p className="hint mt-2">Balance is a guide only (35-65% in each half). Exact axle loads need the vehicle's axle data, which Trip Trail does not hold yet.</p>
+              <p className="hint mt-2">Balance is a guide only (35-65% in each half). Exact axle loads need the vehicle's axle data, which Logistic Hub does not hold yet.</p>
             </div>
           </div>
         </Card>

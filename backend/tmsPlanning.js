@@ -1,5 +1,5 @@
 /*
-   Trip Trail > Distribution Planning (embedded-apps/smartruck-tms, docs/DISTRIBUTION_PLANNING.md).
+   Logistic Hub > Distribution Planning (embedded-apps/smartruck-tms, docs/DISTRIBUTION_PLANNING.md).
    Builds the planning dataset `D` (the input of Sanjoy Paul's dp_engine.js, copy in tmsDpEngine.js) from LIVE SAP (ZTMS_SRV Dp* sets) instead of the
    CCD/HCD console workbooks. Only the forecast (not in SAP) is uploaded; depots, lanes, MT/Ecom splits and planning keys are config seeded
    once from his dp_data.json.

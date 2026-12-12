@@ -319,6 +319,8 @@ test('new ticket: the application comes first and decides the reference', async 
   await page.goto('/apps/samadhan/?screen=new');
   const picker = page.getByTestId('application-picker');
   await expect(picker).toBeVisible();
+  // The last-used app is preselected (the chooser opens folded): Change reopens it.
+  if (await page.getByTestId('app-change').isVisible()) await page.getByTestId('app-change').click();
   await picker.getByRole('textbox', { name: 'Search applications' }).fill('msfa');
   await picker.getByRole('radio', { name: /mSFA App/ }).first().click();
   await page.getByLabel(/Requester name/).fill('E2E Caller');
@@ -432,7 +434,7 @@ test('IT desks: app details on the ticket, portal application picker', async ({ 
     const picker = page.getByTestId('portal-app-picker');
     await expect(picker).toBeVisible();
     await picker.getByLabel('Search applications').fill('network');
-    await picker.getByRole('button', { name: /Network/ }).first().click();
+    await picker.getByRole('radio', { name: /Network/ }).first().click();
     await expect(page.getByLabel('What is it about?')).toContainText('Cyber Security');
     await expect(page.getByLabel('Distributor (DB) code')).toHaveCount(0);
   } finally {
@@ -600,6 +602,10 @@ test('ITSM: support model, ticket migration templates, support & escalation card
     await page.getByRole('tab', { name: 'Ticket migration' }).click();
     await expect(page.getByTestId('migration-itsm')).toContainText('Download template');
     await expect(page.getByTestId('migration-sales')).toContainText('Upload');
+    await expect(page.getByTestId('migration-sales-prefix')).toHaveValue('FD-');
+    await expect(page.getByTestId('migration-itsm-cutoff')).toBeVisible();
+    await expect(page.getByTestId('migration-plan')).toContainText('Show the 7 steps');
+    await expect(page.getByTestId('migration-batches')).toBeVisible();
     await write('PUT', `/admin/workspaces/${infra.id}`, { enabled: true });
     await write('PUT', '/admin/workspaces/flag', { enabled: true });
     const body = {
@@ -636,6 +642,19 @@ test('Service overview, CMDB and the menu groups', async ({ page }) => {
   for (const t of [/^Incident/, /^Service request/, /^Problem/, /^Change request/]) await expect(page.getByRole('menuitem', { name: t })).toBeVisible();
   await page.getByRole('menuitem', { name: /^Problem/ }).click();
   await expect(page.getByTestId('need-PROBLEM')).toHaveAttribute('aria-checked', 'true');
+  // 2026-12-07: "What would you like to log?" -> "Which app or area?" -> "Pick a request" opens by itself.
+  await page.getByTestId('need-SERVICE_REQUEST').click();
+  await expect(page.getByTestId('catalog-hint')).toBeVisible();
+  const appCard = page.getByTestId('application-picker');
+  const issueCard = page.getByText('Requester and issue', { exact: true });
+  expect((await appCard.boundingBox())!.y).toBeLessThan((await issueCard.boundingBox())!.y);
+  await appCard.getByLabel('Search applications').fill('MSFA');
+  await appCard.getByRole('radio', { name: /MSFA/ }).first().click();
+  // 2026-12-08: the chooser folds to one line "Area > App" with Change.
+  await expect(page.getByTestId('app-change')).toBeVisible();
+  await expect(page.getByText('Pick a request', { exact: true })).toBeVisible();
+  await expect(page.getByText('New app user / device mapping').first()).toBeVisible();
+  await expect(page.getByTestId('catalog-hint')).toHaveCount(0);
   await page.goto('/apps/samadhan/?screen=itsm');
   const ov = page.getByTestId('itsm-overview');
   await expect(ov).toContainText('Incident Management');

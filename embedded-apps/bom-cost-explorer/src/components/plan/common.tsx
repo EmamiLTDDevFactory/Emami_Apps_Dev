@@ -120,7 +120,7 @@ export function PlanQueryBar({ query, onChange, onRun, onCancel, running, ms, ru
         <div className="ml-auto flex items-center gap-2">
           {ms ? <span className="text-2xs text-faint">last run {fmtMs(ms)}</span> : null}
           {running && onCancel && <Button size="sm" variant="ghost" onClick={onCancel}><Square size={13} /> Cancel</Button>}
-          <Button variant="primary" size="sm" disabled={running} onClick={() => onRun(query)}>
+          <Button variant="run" size="sm" disabled={running} onClick={() => onRun(query)}>
             {running ? <Spinner className="h-3.5 w-3.5" /> : <Play size={13} />} {runLabel}
           </Button>
         </div>

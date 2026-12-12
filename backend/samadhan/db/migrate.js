@@ -1596,7 +1596,106 @@ const MIGRATIONS = [
             return 'AI second opinion log and portal access list removed';
         },
     },
+    {
+        // 2026-12-07: partners on the public portal list get a type (Distributor MR / Distributor / Vendor / Partner), a
+        // person's name and mobile, and their distributor code - ~3,000 distributor MRs (not Emami employees, own Gmail /
+        // Outlook addresses) are registered in bulk from Excel, and their portal tickets carry the registered distributor.
+        // Down drops the columns (the list itself, from 7.18, stays).
+        id: '7.19-portal-partners',
+        describe: 'Public portal partner details: type, name, mobile, distributor code (bulk-registered distributor MRs)',
+        async up(client) {
+            const S = ident(activeSchema());
+            await q(client, `ALTER TABLE ${S}.portal_access ADD COLUMN IF NOT EXISTS "partnerType" text, ADD COLUMN IF NOT EXISTS "personName" text,
+                ADD COLUMN IF NOT EXISTS mobile text, ADD COLUMN IF NOT EXISTS "distributorCode" text, ADD COLUMN IF NOT EXISTS "updatedBy" text`);
+            await q(client, `CREATE INDEX IF NOT EXISTS portal_access_type_idx ON ${S}.portal_access ("partnerType")`);
+            await q(client, `CREATE INDEX IF NOT EXISTS portal_access_db_idx ON ${S}.portal_access (upper("distributorCode")) WHERE "distributorCode" IS NOT NULL`);
+            const r = await q(client, `UPDATE ${S}.portal_access SET "partnerType" = 'Partner' WHERE "partnerType" IS NULL`);
+            return `Portal partner details added (${r.rowCount} existing entries typed Partner)`;
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            await q(client, `DROP INDEX IF EXISTS ${S}.portal_access_type_idx`);
+            await q(client, `DROP INDEX IF EXISTS ${S}.portal_access_db_idx`);
+            await q(client, `ALTER TABLE ${S}.portal_access DROP COLUMN IF EXISTS "partnerType", DROP COLUMN IF EXISTS "personName", DROP COLUMN IF EXISTS mobile,
+                DROP COLUMN IF EXISTS "distributorCode", DROP COLUMN IF EXISTS "updatedBy"`);
+            return 'Portal partner details removed';
+        },
+    },
+    {
+        // 2026-12-09 database housekeeping (docs/v7/Samadhan-DB-Size-and-Performance-Plan.pdf): measured on dev, Samadhan
+        // is 26 MB / 87 tables. (1) mr_mappings was created in Phase 1 and never used by any code: dropped when empty.
+        // (2) Autovacuum / analyze sooner on the growing tables and on small, often-changed ones (dead rows piled up).
+        // (3) Unused old tables: attachments (v1, replaced by ticket_attachments in 7.1) dropped when empty, as mr_mappings.
+        // (4) lz4 compression for long text (mail bodies, history details, descriptions) - smaller and faster than the
+        // default pglz; applies to values written from now on. (5) A statement trigger on the master tables the
+        // backend caches (settings, desks, applications, priority matrix) sends NOTIFY samadhan_cache, so every backend
+        // copy drops its cached copy at once (lib/cache.js). Down restores all of it.
+        id: '7.20-housekeeping',
+        describe: 'Housekeeping: unused mr_mappings / v1 attachments dropped, autovacuum tuning, lz4 text compression, cache change notifications',
+        async up(client) {
+            const S = ident(activeSchema());
+            const has = async (t) => (await q(client, 'SELECT to_regclass($1) IS NOT NULL AS ok', [`${activeSchema()}.${t}`])).rows[0].ok;
+            const notes = [];
+            for (const t of ['mr_mappings', 'attachments']) {
+                if (!(await has(t))) continue;
+                const n = (await q(client, `SELECT count(*)::int AS n FROM ${S}.${ident(t)}`)).rows[0].n;
+                if (n === 0) { await q(client, `DROP TABLE ${S}.${ident(t)}`); notes.push(`${t} dropped (unused)`); } else notes.push(`${t} kept (${n} rows)`);
+            }
+            for (const [t, opts] of HOUSEKEEPING_VACUUM) {
+                if (await has(t)) await q(client, `ALTER TABLE ${S}.${ident(t)} SET (${opts})`);
+            }
+            notes.push('autovacuum tuned');
+            const lz4 = (await q(client, `SELECT 'lz4' = ANY(enumvals) AS ok FROM pg_settings WHERE name = 'default_toast_compression'`)).rows[0]?.ok === true;
+            if (lz4) {
+                for (const [t, c] of HOUSEKEEPING_LZ4) {
+                    const col = (await q(client, 'SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3', [activeSchema(), t, c])).rows.length;
+                    if (col) await q(client, `ALTER TABLE ${S}.${ident(t)} ALTER COLUMN ${ident(c)} SET COMPRESSION lz4`);
+                }
+                notes.push('lz4 on long text');
+            } else notes.push('lz4 not available on this server (kept pglz)');
+            await q(client, `CREATE OR REPLACE FUNCTION ${S}.cache_notify() RETURNS trigger LANGUAGE plpgsql AS $f$
+                BEGIN PERFORM pg_notify('samadhan_cache', TG_TABLE_NAME); RETURN NULL; END $f$`);
+            for (const t of HOUSEKEEPING_CACHED) {
+                if (!(await has(t))) continue;
+                await q(client, `DROP TRIGGER IF EXISTS ${ident(`${t}_cache_notify`)} ON ${S}.${ident(t)}`);
+                await q(client, `CREATE TRIGGER ${ident(`${t}_cache_notify`)} AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON ${S}.${ident(t)} FOR EACH STATEMENT EXECUTE FUNCTION ${S}.cache_notify()`);
+            }
+            notes.push('cache notifications on');
+            return notes.join('; ');
+        },
+        async down(client) {
+            const S = ident(activeSchema());
+            const has = async (t) => (await q(client, 'SELECT to_regclass($1) IS NOT NULL AS ok', [`${activeSchema()}.${t}`])).rows[0].ok;
+            for (const t of HOUSEKEEPING_CACHED) {
+                if (await has(t)) await q(client, `DROP TRIGGER IF EXISTS ${ident(`${t}_cache_notify`)} ON ${S}.${ident(t)}`);
+            }
+            await q(client, `DROP FUNCTION IF EXISTS ${S}.cache_notify()`);
+            for (const [t, c] of HOUSEKEEPING_LZ4) {
+                const col = (await q(client, 'SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3', [activeSchema(), t, c])).rows.length;
+                if (col) await q(client, `ALTER TABLE ${S}.${ident(t)} ALTER COLUMN ${ident(c)} SET COMPRESSION DEFAULT`);
+            }
+            for (const [t, opts] of HOUSEKEEPING_VACUUM) {
+                const keys = opts.split(',').map((x) => x.split('=')[0].trim()).join(', ');
+                if (await has(t)) await q(client, `ALTER TABLE ${S}.${ident(t)} RESET (${keys})`);
+            }
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.attachments (id serial PRIMARY KEY, "conversationId" integer NOT NULL REFERENCES ${S}.conversations(id) ON DELETE CASCADE, "fileName" text NOT NULL, "contentType" text NOT NULL, size integer NOT NULL, "storageKey" text NOT NULL)`);
+            await q(client, `CREATE TABLE IF NOT EXISTS ${S}.mr_mappings ("mrUid" text PRIMARY KEY, "mrName" text, "distributorCode" text NOT NULL, "updatedAt" timestamptz NOT NULL DEFAULT now())`);
+            return 'Housekeeping undone (mr_mappings / attachments back, default autovacuum / compression, no cache notifications)';
+        },
+    },
 ];
+
+// 7.20: growing tables are vacuumed / analysed after 5 % (2 %) changes instead of 20 % (10 %); small tables that change
+// all the time after 20 dead rows.
+const GROWING = 'autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02';
+const CHURNY = 'autovacuum_vacuum_threshold = 20, autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_threshold = 20';
+const HOUSEKEEPING_VACUUM = [
+    ...['tickets', 'activities', 'conversations', 'ticket_it_details', 'notifications'].map((t) => [t, GROWING]),
+    ...['agents', 'settings', 'workspaces', 'ticket_approvals', 'problem_candidates', 'ticket_external_refs', 'ticket_program_details', 'ticket_presence', 'idempotency_keys', 'portal_codes'].map((t) => [t, CHURNY]),
+];
+const HOUSEKEEPING_LZ4 = [['conversations', 'bodyHtml'], ['conversations', 'bodyText'], ['activities', 'details'], ['tickets', 'description'], ['audit_events', 'details']];
+const HOUSEKEEPING_CACHED = ['settings', 'workspaces', 'applications', 'priority_matrix'];
+
 
 // 7.18: menus that had no key of their own, and the key that decided them before.
 const SCREEN_KEY_SPLIT = [['screen.dashboard', 'screen.itsm'], ['screen.dashboard', 'screen.programme'], ['screen.tickets', 'screen.cmdb'], ['screen.reports', 'screen.registers']];

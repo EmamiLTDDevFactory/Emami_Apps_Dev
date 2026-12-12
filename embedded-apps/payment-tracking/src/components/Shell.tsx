@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   ArrowLeft, Menu, X, User, CalendarDays, LayoutGrid, Layers, CalendarRange, Wrench, CalendarClock,
-  CheckCheck, History, AlertCircle, type LucideIcon,
+  CheckCheck, History, AlertCircle, ClipboardList, type LucideIcon,
 } from 'lucide-react';
 import { getHubEmail, hasHubSession, nameFromEmail } from '../lib/hubEmailLogin';
 import { ScreenHistoryTracker, useScreenBack } from '../lib/screenHistory';
@@ -15,6 +15,7 @@ import { Select, Spinner, cx } from './ui';
 import { SAP_SYSTEM } from '../lib/paymentTrackingApi';
 import { tileAllowed } from '../lib/tiles';
 import type { PaymentTrackingRole } from '../lib/hubAccessApi';
+import { PoCopyProvider } from './PoDraft';
 
 const WIDE_BREAKPOINT = 768; // matches the hub's own useIsWideScreen + every sibling embedded app
 // next/link prepends next.config.js's basePath; plain <img> doesn't.
@@ -35,6 +36,7 @@ const ADMIN_NAV: NavItem[] = [
 ];
 const FINANCE_NAV: NavItem[] = [
   { href: '/po-creation/', label: 'Purchase Order Creation and Details', hint: 'Upload and review POs', icon: Wrench },
+  { href: '/created-pos/', label: 'Created POs', hint: 'Released and unreleased', icon: ClipboardList },
   { href: '/admin-upcoming/', label: 'Upcoming Provision (All Vendors)', hint: 'Confirm deliveries for vendors', icon: CalendarClock },
   { href: '/pending-approval/', label: 'Pending Approval', hint: 'Approve or send back', icon: CheckCheck },
   { href: '/history/', label: 'Submission History', hint: 'Latest status, full audit trail', icon: History },
@@ -248,7 +250,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <PaymentTrackingAuthProvider>
       <MonthYearProvider>
-        <ShellInner>{children}</ShellInner>
+        <PoCopyProvider><ShellInner>{children}</ShellInner></PoCopyProvider>
       </MonthYearProvider>
     </PaymentTrackingAuthProvider>
   );

@@ -1410,6 +1410,7 @@ tr.badge-forward { box-shadow: inset 4px 0 0 var(--violet); }
 }
 .su-success-modal h3 { font-size: 17px; margin: 0; }
 .su-success-msg { color: var(--muted); font-size: 13.5px; margin: 0; line-height: 1.45; }
+.su-success-icon.su-error-icon { background: var(--err-soft, #fde8e8); color: var(--err, #c62828); }
 .su-success-ok {
   margin-top: 12px; background: var(--ok); color: #fff; border: none; border-radius: 999px; padding: 10px 36px; font-size: 14px; font-weight: 600;
   cursor: pointer; transition: background 0.15s, transform 0.1s; box-shadow: 0 2px 10px rgba(5, 150, 105, 0.35);
@@ -1671,6 +1672,24 @@ button.dd-card:focus-visible { outline: 3px solid var(--accent); outline-offset:
 .dd-sel { background: var(--accent-soft); }
 
 .dd-drawer { width: min(760px, 100%); }
+/* Windows browsers render a bulkier classic scrollbar than macOS's thin overlay one (which doesn't
+   take up layout space) - same drawer, same single scroll region, but it looked cramped/obtrusive
+   on Windows only. Styled explicitly so it's thin and unobtrusive on both. Scoped to this one
+   drawer, nothing else in the app changes. */
+.dd-drawer .drawer-body { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.dd-drawer .drawer-body::-webkit-scrollbar { width: 8px; }
+.dd-drawer .drawer-body::-webkit-scrollbar-track { background: transparent; }
+.dd-drawer .drawer-body::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
+/* Defensive: these must stay inside that one outer scroll, never get an inner scrollbar or
+   clipped height of their own, no matter how many rows/items they hold. (.table-wrap is
+   deliberately not included here - it keeps its existing horizontal scroll for wide tables, e.g.
+   the Change Log's 5-column table; only vertical clipping is the thing being guarded against.) */
+.dd-drawer .dd-agentlist, .dd-drawer .dd-timeline { overflow: visible; max-height: none; }
+/* The Steps/Change log tab row only ever holds two short labels - they never need horizontal
+   scroll, so .tabs's overflow-x: auto was only there to serve longer tab bars elsewhere and had
+   no benefit here, just the same bulkier Windows scrollbar rendering into the row and visually
+   clipping "Change log". Turned off for this one drawer only. */
+.dd-drawer .tabs { overflow-x: visible; }
 .dd-dsub { margin: 2px 0 0; font-size: 13px; }
 .dd-phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .dd-phase { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 13px; background: var(--subtle); }
@@ -2373,3 +2392,169 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 /* Rules maintenance */
 .admin-page:has(> .rules-screen) { max-width: none; }
 .rules-screen.card { box-shadow: var(--shadow-md); }
+
+/* Bill of materials (ZMDM_BOM) */
+.bom-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bom-dates { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.bom-to { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.bom-type { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.bom-type-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.bom-radio { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; cursor: pointer; font-size: 13px; }
+.bom-radio input { margin: 0; accent-color: var(--accent); }
+.bom-radio small { color: var(--muted); font-size: 11.5px; }
+.bom-radio.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.bom-radio.on small { color: #cbd5e1; }
+.bom-results { margin-top: 18px; }
+.bom-results-title { display: flex; align-items: center; gap: 10px; }
+.bom-results-actions { display: flex; align-items: center; gap: 8px; }
+.bom-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.bom-actions-note { display: inline-flex; align-items: center; gap: 6px; }
+.bom-actions-btns { display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 1100px) { .bom-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .bom-grid-3 { grid-template-columns: 1fr; } }
+.bom-check { width: 36px; text-align: center; }
+.bom-check input { width: 15px; height: 15px; accent-color: var(--accent); }
+.table tbody tr.bom-picked { background: var(--accent-soft); }
+.bom-note { text-align: center; padding: 32px 16px; }
+.bom-tiles { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; align-items: center; gap: 20px; }
+.bom-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; width: 220px; min-height: 190px; padding: 24px 16px; text-align: center;
+  border: 1px solid; border-radius: var(--radius-lg); font-size: 16px; font-weight: 600; box-shadow: var(--shadow-sm); transition: transform 0.15s, box-shadow 0.15s;
+}
+.bom-tile:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
+.bom-tile-icon { width: 80px; height: 80px; border-radius: 24px; display: grid; place-items: center; background: #fff; box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.25), var(--shadow-sm); transition: transform 0.2s; }
+.bom-tile:hover .bom-tile-icon { transform: scale(1.08) rotate(-3deg); }
+.bom-tile-green { color: var(--ok); background: var(--ok-soft); border-color: #bfe8d3; }
+.bom-tile-blue { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
+.bom-tile-orange { color: var(--orange); background: var(--orange-soft); border-color: #fed7aa; }
+.bom-tile-violet { color: var(--violet); background: var(--violet-soft); border-color: #ddd0fb; }
+.bom-back {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); transition: background 0.15s, color 0.15s, transform 0.15s;
+}
+.bom-back:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+.bom-back:hover svg { transform: translateX(-2px); }
+.bom-back svg { transition: transform 0.15s; }
+.bom-find-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.bom-find-toggle:hover { color: var(--accent); }
+.bom-find-toggle:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 6px; }
+.bom-chevron { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--subtle); border: 1px solid var(--line); color: var(--muted); transition: transform 0.2s; }
+.bom-chevron.is-closed { transform: rotate(-90deg); }
+.bom-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bom-find-collapsed .section-head { margin-bottom: 0; }
+.bom-go { align-self: end; }
+/* Bill of materials: a tighter top so the Back button takes little room */
+.page.bom-screen { padding-top: 8px; }
+.bom-screen .page-top { margin-bottom: 6px; }
+.bom-back { height: 24px; font-size: 12px; padding: 0 10px 0 8px; }
+.bom-landing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; min-height: calc(100vh - 190px); }
+.bom-landing-title {
+  position: relative; margin: 0; padding-bottom: 14px; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); text-align: center;
+}
+.bom-landing-title::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 56px; height: 4px; margin-left: -28px; border-radius: 4px; background: var(--grad); }
+.vh-row.vh-no-desc .vh-input { flex: 1 1 auto; }
+/* Bill of materials: tighter spacing so the table gets the room */
+.page.bom-screen { padding: 8px 14px 16px; max-width: none; }
+.bom-screen .card { margin-bottom: 10px; }
+.bom-screen .nr-card { padding: 12px 16px; }
+.bom-screen .section-head { margin-bottom: 8px; gap: 10px; }
+.bom-screen .section-num { width: 26px; height: 26px; }
+.bom-screen .grid-form { gap: 8px 14px; margin-bottom: 6px; }
+.bom-screen .bom-find-collapsed .section-head { margin-bottom: 0; }
+.bom-screen .bom-results { margin-top: 0; }
+.bom-screen .card-bar { padding: 8px 14px; }
+.bom-screen .table th { padding: 7px 12px; }
+.bom-screen .table td { padding: 6px 12px; }
+.bom-screen .bom-note { padding: 18px 12px; }
+.bom-screen .alert { margin: 6px 0 0; padding: 8px 12px; }
+/* Bill of materials: the table scrolls inside its card and the header row stays in view */
+.bom-screen .bom-results .table-wrap { max-height: calc(100vh - 320px); min-height: 160px; overflow: auto; }
+.bom-screen .bom-find-collapsed + .bom-results .table-wrap { max-height: calc(100vh - 190px); }
+.bom-screen .bom-results .table thead th { position: sticky; top: 0; z-index: 2; background: #fff; box-shadow: 0 1px 0 var(--line); }
+/* Bill of materials search: Material, Plant, Usage, Valid from / to, BOM No. and Go on one line (they wrap on a narrow window) */
+.bom-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-bottom: 4px; }
+.bom-row > .field { flex: 1 1 130px; min-width: 118px; }
+.bom-row > .bom-dates-field { flex: 2 1 280px; min-width: 250px; }
+.bom-row > .bom-go { flex: 0 0 auto; }
+.bom-row .field-label { font-size: 12px; }
+/* Bill of materials results: centred columns and a search box above the table */
+.bom-screen .bom-results .table th, .bom-screen .bom-results .table td { text-align: center; }
+.bom-filter { position: relative; display: inline-flex; align-items: center; }
+.bom-filter svg { position: absolute; left: 10px; color: var(--faint); pointer-events: none; }
+.bom-filter input { height: 30px; width: 240px; padding: 0 10px 0 30px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font-size: 13px; }
+.bom-filter input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+.bom-filter input:disabled { background: var(--subtle); cursor: not-allowed; }
+/* Bill of materials landing: the Emami logo (a picture with a transparent background) as a large, faint watermark behind the heading and tiles */
+.bom-landing { position: relative; isolation: isolate; overflow: hidden; }
+.bom-watermark {
+  position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; object-fit: contain; transform: translate(-50%, -50%); z-index: -1;
+  opacity: 0.16; pointer-events: none; user-select: none;
+}
+/* Product Hierarchy landing: hero (pill + heading + stacked-layers illustration) then two wide
+   cards below. Page background is deliberately left as the app's own --bg, not the reference's
+   lavender tint - only this page's own hero/card elements use the purple/green design tokens. */
+.ph-landing { max-width: 1040px; margin: 0 auto; padding: 32px 24px 56px; }
+.ph-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.ph-hero-text { min-width: 280px; }
+.ph-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px;
+  background: #EEE6FF; color: #6425E8; font-size: 12.5px; font-weight: 700;
+}
+.ph-heading { margin: 14px 0 0; font-size: 40px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+.ph-heading-dark { color: #101638; }
+.ph-heading-accent { color: #6425E8; }
+.ph-heading-underline { display: block; width: 64px; height: 4px; margin-top: 12px; border-radius: 4px; background: #6425E8; }
+/* Real image now (a genuine isometric render, not hand-built CSS shapes) - kept modest in size so
+   it reads as a small accent beside the heading, not a dominant element. */
+.ph-illustration { width: 190px; height: auto; flex: none; }
+.ph-cards { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 36px; }
+.ph-card {
+  position: relative; overflow: hidden; flex: 1 1 320px; display: flex; align-items: center; gap: 16px; min-height: 92px;
+  padding: 22px 24px; background: #fff; border-radius: 20px; border: 1.5px solid; text-decoration: none; color: inherit;
+  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
+}
+.ph-card:hover { transform: translateY(-3px); }
+.ph-card-purple { border-color: #DCCBFF; box-shadow: 0 10px 24px -14px rgba(100, 37, 232, 0.35); }
+.ph-card-purple:hover { border-color: #6425E8; box-shadow: 0 16px 30px -12px rgba(100, 37, 232, 0.4); }
+.ph-card-green { border-color: #BFEBD9; box-shadow: 0 10px 24px -14px rgba(8, 184, 121, 0.3); }
+.ph-card-green:hover { border-color: #08B879; box-shadow: 0 16px 30px -12px rgba(8, 184, 121, 0.35); }
+.ph-card-icon { position: relative; z-index: 1; flex: none; width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; }
+.ph-card-purple .ph-card-icon { background: #EEE6FF; color: #6425E8; }
+.ph-card-green .ph-card-icon { background: #E1F9EF; color: #08B879; }
+.ph-card-divider { position: relative; z-index: 1; flex: none; width: 1px; height: 40px; }
+.ph-card-purple .ph-card-divider { background: #E3D7FF; }
+.ph-card-green .ph-card-divider { background: #CFF0E1; }
+.ph-card-title { position: relative; z-index: 1; flex: 1; font-size: 16.5px; font-weight: 700; color: #101638; }
+.ph-card-chevron {
+  position: relative; z-index: 1; flex: none; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center;
+  transition: transform 0.15s;
+}
+.ph-card:hover .ph-card-chevron { transform: translateX(2px); }
+.ph-card-purple .ph-card-chevron { background: #EEE6FF; color: #6425E8; }
+.ph-card-green .ph-card-chevron { background: #E1F9EF; color: #08B879; }
+.ph-card-wave { position: absolute; left: 0; bottom: 0; width: 100%; height: 36px; z-index: 0; pointer-events: none; }
+.ph-card-purple .ph-card-wave path { fill: #F3EEFF; }
+.ph-card-green .ph-card-wave path { fill: #EAFBF3; }
+@media (max-width: 720px) {
+  .ph-illustration { display: none; }
+  .ph-heading { font-size: 32px; }
+  .ph-card { flex: 1 1 100%; }
+}
+.vh-filters.vh-filters-one { grid-template-columns: 1fr; }
+/* Bill of materials search: the date boxes are as tall and as round as the F4 boxes beside them, so the whole row lines up */
+.bom-row .bom-dates input[type='date'] { height: 38px; padding: 0 10px; font-size: 13px; border-radius: var(--radius); }
+.bom-row .bom-dates { gap: 10px; }
+.bom-row .bom-to { line-height: 38px; }
+/* Bill of materials, new request: the key data on one line, with a description box after each code */
+.bom-desc-field input { background: var(--subtle); color: var(--ink-2); font-size: 13px; text-overflow: ellipsis; cursor: default; }
+.bom-desc-field input:focus { box-shadow: none; border-color: var(--line); }
+/* the tiles let the watermark show through, so the whole logo and "emami GROUP" read behind them */
+.bom-tile-green { background: color-mix(in srgb, var(--ok-soft) 74%, transparent); }
+.bom-tile-blue { background: color-mix(in srgb, var(--accent-soft) 74%, transparent); }
+.bom-tile-orange { background: color-mix(in srgb, var(--orange-soft) 74%, transparent); }
+.bom-tile-violet { background: color-mix(in srgb, var(--violet-soft) 74%, transparent); }
+/* Bill of materials, new request: a form, each code with its description beside it, one pair per row */
+.bom-form { display: grid; gap: 12px; max-width: 780px; }
+.bom-form-row { display: grid; grid-template-columns: minmax(200px, 290px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.bom-form-actions { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+@media (max-width: 640px) { .bom-form-row { grid-template-columns: 1fr; } }

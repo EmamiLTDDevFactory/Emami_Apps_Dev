@@ -1,0 +1,155 @@
+{
+  "name": "Depot Audit Check List",
+  "max_per_checkpoint": 3,
+  "rating_options": [
+    { "value": 0, "label": "0 - System Non-Existent" },
+    { "value": 1, "label": "1 - System Improvement Needed" },
+    { "value": 2, "label": "2 - System Adequate" },
+    { "value": 3, "label": "3 - System Outstanding" }
+  ],
+  "elements": [
+    {
+      "id": "building_premises",
+      "name": "Building / Premises",
+      "sections": [
+        {
+          "name": "Infrastructure & Facility Conditions",
+          "checkpoints": [
+            { "id": "B01", "question": "Is the warehouse located in a clean, secure environment?", "max_score": 3 },
+            { "id": "B02", "question": "Structure is weatherproof and free from rodents.", "max_score": 3 },
+            { "id": "B03", "question": "Floors, walls, and ceilings are intact, clean.", "max_score": 3 },
+            { "id": "B04", "question": "Proper lighting and ventilation available, check the Light intensity -100-200LUX", "max_score": 3 },
+            { "id": "B05", "question": "Walkway is free from any obstacle", "max_score": 3 },
+            { "id": "B06", "question": "Check whether Aisles are wide enough for easy movement of goods.", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Storage Practices",
+          "checkpoints": [
+            { "id": "B07", "question": "FIFO/FEFO method implemented", "max_score": 3 },
+            { "id": "B08", "question": "Clear segregation of expired, damaged, returned, and good stock", "max_score": 3 },
+            { "id": "B09", "question": "Products not stored in saleable area beyond their expiry dates", "max_score": 3 },
+            { "id": "B10", "question": "Racking 1ft from wall", "max_score": 3 },
+            { "id": "B11", "question": "Stacking safe and stable (Height) as recommended on master cartons", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Pest Control",
+          "checkpoints": [
+            { "id": "B12", "question": "Whether the Depot having Pest Control Schedule and its documented", "max_score": 3 },
+            { "id": "B13", "question": "Check Whether the Pest Control is carried out by certified Pest Control agency", "max_score": 3 },
+            { "id": "B14", "question": "Availability of Pest Control Agreement", "max_score": 3 },
+            { "id": "B15", "question": "Check Whether all the services as per CQA SOP have been covered in the agreement", "max_score": 3 },
+            { "id": "B16", "question": "Availability and display of Pest Control Layout", "max_score": 3 },
+            { "id": "B17", "question": "Check Whether the Layout is approved by Depot In charge", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Specific Storage Practices - Zandu Honey",
+          "checkpoints": [
+            { "id": "B18", "question": "Check Whether the People are trained in Food Product handling", "max_score": 3 },
+            { "id": "B19", "question": "Check Whether the Zandu Honey is being covered with Tarpaulin", "max_score": 3 },
+            { "id": "B20", "question": "Check Whether the Zandu Honey is stored in Demarcated area.", "max_score": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "safety",
+      "name": "Safety",
+      "sections": [
+        {
+          "name": "Emergency/evacuation plan",
+          "checkpoints": [
+            { "id": "S01", "question": "Documented Emergency/evacuation plan is available.", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Emergency Contact",
+          "checkpoints": [
+            { "id": "S02", "question": "All the emergency contact numbers are available and updated", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Fire Extinguisher",
+          "checkpoints": [
+            { "id": "S03", "question": "List of all Fire extinguishers available.", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Electrical Safety",
+          "checkpoints": [
+            { "id": "S04", "question": "Electrical connections are intact without loose wiring/ open boards", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Safety Awareness Training & Certificate",
+          "checkpoints": [
+            { "id": "S05", "question": "Training on safety Awareness", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "First Aid",
+          "checkpoints": [
+            { "id": "S06", "question": "First aid box is available and adequate", "max_score": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "general_hygiene",
+      "name": "General Hygiene and Store Practices",
+      "sections": [
+        {
+          "name": "SOPs",
+          "checkpoints": [
+            { "id": "H01", "question": "Latest version of Applicable SOPs are available with the Depots", "max_score": 3 },
+            { "id": "H02", "question": "Concerned persons are trained on applicable SOPs", "max_score": 3 },
+            { "id": "H03", "question": "Check the training records.", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Housekeeping & Sanitation",
+          "checkpoints": [
+            { "id": "H04", "question": "Availability of Housekeeping Schedule/Checklist", "max_score": 3 },
+            { "id": "H05", "question": "Whether the Checklist is aligned with the Housekeeping SOP", "max_score": 3 },
+            { "id": "H06", "question": "Housekeeping of the premises as per Schedule and Records are available", "max_score": 3 },
+            { "id": "H07", "question": "Restrooms/toilet and staff areas are clean and hygienic and separate from product storage area with hand wash area.", "max_score": 3 },
+            { "id": "H08", "question": "Godown is clean, dry and free from dust.", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Personnel & Hygiene",
+          "checkpoints": [
+            { "id": "H09", "question": "Check whether displays of \"Prohibited Smoking, Eating, Drinking & Tobacco\" inside the storage area is available.", "max_score": 3 },
+            { "id": "H10", "question": "Check Whether there is any evidence of spitting inside the premises", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Goods Receipt/Handling",
+          "checkpoints": [
+            { "id": "H11", "question": "Container/truck checklist is referred and filled up for every consignment.", "max_score": 3 },
+            { "id": "H12", "question": "Clear and defined guidelines are available, and training given to all loading unloading personnel.", "max_score": 3 },
+            { "id": "H13", "question": "Receipt of damaged goods is recorded and highlighted to all the concerned. Damaged qty is segregated and labelled for redressal", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Environmental Control",
+          "checkpoints": [
+            { "id": "H14", "question": "Temperature and humidity monitored (manual/loggers)", "max_score": 3 },
+            { "id": "H15", "question": "Temperature records maintained and reviewed", "max_score": 3 },
+            { "id": "H16", "question": "Check Whether Environmental monitoring device is calibrated", "max_score": 3 }
+          ]
+        },
+        {
+          "name": "Calibration & Verification",
+          "checkpoints": [
+            { "id": "H17", "question": "Check Whether weighing Balance is properly calibrated by the agency", "max_score": 3 },
+            { "id": "H18", "question": "Check Whether Daily verification system is available for weighing balance at least with one weight", "max_score": 3 },
+            { "id": "H19", "question": "Check Whether the stamping from legal metrology department of weighing balance and bullion weights is available & Valid.", "max_score": 3 }
+          ]
+        }
+      ]
+    }
+  ]
+}

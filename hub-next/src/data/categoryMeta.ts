@@ -12,7 +12,7 @@ import {
 export const CATEGORY_ICONS: Record<string, CategoryIcon> = {
   All: LayoutGrid,
   Finance: CoinsRupeeIcon,
-  SD: TrendingUp,
+  Sales: TrendingUp,
   IBD: Globe,
   'Supply Chain': TruckRouteIcon,
   CPD: TrolleyGearIcon,
@@ -50,7 +50,7 @@ export function categoryIconFit(category: string): IconFit {
 export const CATEGORY_DESCRIPTIONS: Record<string, string> = {
   All: 'Every application in one place',
   Finance: 'Planning, budgets, analytics, MIS',
-  SD: 'Secondary sales, performance, regions',
+  Sales: 'Secondary sales, performance, regions',
   IBD: 'International Business Division',
   'Supply Chain': 'Supply planning, inventory, vendors',
   CPD: 'Quality, compliance, cost & production',

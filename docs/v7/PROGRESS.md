@@ -1,5 +1,100 @@
 # Samadhan v7 — Progress
 
+## 2026-12-09 — database housekeeping and performance (migration 7.20-housekeeping)
+
+User asked to cut tables / space (report said 25 GB = typo for 26 MB; measured: 87 tables, 26 MB). Plan and table
+catalogue: `docs/v7/Samadhan-DB-Size-and-Performance-Plan.pdf`, `docs/v7/Samadhan-Table-Catalogue-and-Rationale.pdf`.
+- 7.20 (automatic, down tested in the db gate): drops the never-used `mr_mappings` and v1 `attachments` when empty
+  (87 -> 85; no longer created in db/schema.js / install.sql), autovacuum tuning on growing and churny tables, lz4 on long
+  text, statement triggers NOTIFY `samadhan_cache` on settings / workspaces / applications / priority_matrix.
+- `lib/cache.js`: settings served from memory; dropped on any change (LISTEN in every backend copy; local writes are
+  caught in `db/pool.js`); no caching at all while the listener is down; 30 s TTL guard; deep copies. Catalogue and
+  config caches subscribe too.
+- `lib/retention.js`, daily from lib/jobs.js: AI insights 30 d, integration call log 180 d, parked mail 90 d, presence,
+  idempotency keys, portal codes (setting `retention.days`). Tickets / history / audit never touched.
+- `lib/idempotency.js`: the answer is stored before it is sent (a retry that came at once could get 409).
+- Deploy script keeps the 3 newest backups of each kind (32 folders + 164 files had piled up).
+- Rejected after code review (reasons in the catalogue PDF): merging codes / idempotency / presence, CSAT, audit logs,
+  detail tables, link tables, integrations. The plan's lower(legacyRef) index already existed (tickets_legacy_ref_idx).
+
+## 2026-12-08 — mail on: send-only from emamiapps-noreply, test mode for dev (no migration)
+
+User: use `emamiapps-noreply@emamigroup.com` (the hub already sends its notifications from it via Graph, so Mail.Send
+exists). Reading a personal or no-reply inbox would turn every mail into a ticket, so mail is split into settings
+(`constants.js`, `lib/mail.js`, `lib/mailIngest.js`): `SAMADHAN_MAIL_SENDER` (send-from, default = mailbox),
+`SAMADHAN_MAIL_INGEST=false` (send-only: no mailbox read; mails carry a "no-reply, use the link / portal" line),
+`SAMADHAN_MAIL_TEST_TO` (dev: every mail only to one tester, `[TEST]` subject, real To/Cc listed, escaped) with
+`SAMADHAN_MAIL_TEST_MAX_PER_HOUR` (default 30). If a read mailbox differs from the sender, Reply-To = the mailbox.
+Noise filter also treats `*-noreply@` / `noreply.*@` senders as automatic. `/me` adds `mailMode` + `mailTest`; header
+badge shows "Mail: test mode" / "Mail: send-only". Unit test `mail modes`. Nothing set = behaviour unchanged.
+Dev .env (backed up first): MAIL_ENABLED=true, MAIL_SENDER=emamiapps-noreply, MAIL_INGEST=false, MAIL_TEST_TO=the user.
+
+## 2026-12-08 — go-live cut-over: open tickets from Freshdesk / the ITSM vendor tool (no migration)
+
+User ask: before go-live, upload only the open incidents as at a cut-off, for Secondary Sales (Freshdesk) and IT &
+Infra (Allied Digital's tool). Admin > Ticket migration already had both templates, dry run, import, re-import skip,
+old-number search and the old -> new mapping. Added (backend `lib/ticketImport.js`, `routes/itsm.js`, frontend
+`admin/Migration.tsx`), following help-desk cut-over practice (freeze, final export, rehearsal, reconcile):
+- **Cut-off** (go-live date-time, IST): rows logged after it are counted, not moved. **Resolved / closed / cancelled**
+  rows are counted, not moved (before: an error each), so the old tool's full export can be uploaded as it is.
+- **Old tools' column names** recognised (Ticket ID, Created time, Full name, Group, Agent, Assignment group, ...).
+- **Old-number prefix** (FD- / AD- by default): Freshdesk 1045 and the ITSM tool's 1045 never clash; re-import skip
+  checks the prefixed and the raw number.
+- **Warnings instead of errors** for an old group / agent / type / category / sub-category / source / status with no
+  Samadhan match (and an unknown sales app -> SS): the ticket moves, the old value is kept in its history note.
+- **Reconciliation**: counts per desk and per status before importing; warnings list + Excel.
+- **Batches**: every import has a batch id; Admin sees "Previous imports" (GET /admin/migration/batches, created vs
+  still live) and can **Undo** one (POST /admin/migration/batches/:batch/undo -> tickets to the Trash, restorable,
+  audited `tickets_migration_undone`) - for the rehearsal. Both routes `admin.migration`.
+- Import confirm is now a Modal; a 7-step go-live cut-over plan card on the screen.
+Tests: itsm.api.test.js (Freshdesk-style export, cut-off, prefix, warnings, batches, undo, re-import after undo; a
+second test Admin because upload checks are limited to 10 / min per person); e2e checks the new fields.
+
+## 2026-12-08 — "Which app or area?" redesign + UI review fixes (frontend only)
+
+User idea: drop-down of desks, then drop-down of apps, then the catalogue. Evaluated against service-portal practice:
+kept "area first, then app" (progressive disclosure); replaced drop-downs with visible one-click tiles (5 desks) and
+the desk's apps as chips, plus search over all apps, recent apps, and a folded one-line "Area > App · Change" summary.
+One shared `DeskAppChooser` (ApplicationPicker.tsx) for New ticket and the public portal. Nothing removed.
+
+Whole-UI review (low-risk items applied): Modal focus in/out + accessible name; no double padding in 7 dialogs; ticket
+filters 1 column at 360 px; sticky bulk-action bar; "Clear filters" in the empty list; Save view / Export labels from
+sm; self-service: labelled phone menu, 36 px Back targets, sticky submit with the reason it is not ready, "Raise a
+request" wording, article "No" -> Raise a request, skeleton loading, "email" spelling; portal: skeleton loading,
+full-width submit on phones + reason; New ticket: shorter intro, sticky action column, "Needs ..." hint; ticket view:
+private-note warning line + theme colours, subject edit wraps at 360 px, larger edit pencil; agent status error as a
+notice instead of alert(). Deferred: mobile ticket search (medium risk), font-size token consolidation, confirm() -> Modal.
+
+## 2026-12-07 — New ticket: catalogue follows "What would you like to log?" (frontend only)
+
+User: after "What would you like to log?" the next step should be "Which app or area?", and "Pick a request" should
+open by itself from those two choices. `NewTicket.tsx`: the app card moved up (before Requester and issue); for
+"I need something" / "Access" / "A change" the desk's catalogue requests of that kind open automatically on every desk
+(Secondary sales included; its "Request something from the catalogue" link stays for the other needs); with no app
+chosen yet a one-line hint says to pick it. e2e: order + MSFA requests open after "I need something". Nothing removed.
+Also fixed: dev deploy script now always writes the full Samadhan role list (Requester was missing on dev).
+
+## 2026-12-07 — distributor MRs on the public portal (migration 7.19-portal-partners)
+
+User: ~3,000 marketing representatives (MRs) on distributors' payroll, own Gmail / Outlook addresses, need portal
+access. They hold no Samadhan role (Agent / Supervisor / Admin are service-desk roles). Two doors, one rule:
+
+- **Bulk (recommended for MRs):** Public portal → Registered partners → Import from Excel (Email, Name, Mobile,
+  Distributor code, Type, Company, Valid to, Active; headings matched loosely). Preview first (duplicates, bad
+  mobiles, distributor codes missing from the master), then one transaction; re-import updates, blank cells keep the
+  stored value, Active = No pauses a leaver. Export (up to 50,000) for the monthly round trip. Server-side search
+  (email, name, mobile, DB code, company; LIKE wildcards escaped), type / status filters, 100 per page.
+- **One-off:** the hub's existing Request access (login page) → Super Admin approves "Samadhan / Requester". New:
+  `portalAccess.hubGranted` - an active hub user with any Samadhan grant also passes the approved-only portal check;
+  deactivating them in Manage Access closes the portal too. The "not registered" mail / message points to Request access.
+- A registered MR's portal ticket takes the registered distributor code (region / depot / ASM from the master).
+- Portal page prefill from a link: `?email=&name=&mobile=&db=` (for the sales-force app).
+- Migration 7.19 (additive): portal_access "partnerType", "personName", mobile, "distributorCode", "updatedBy" + 2
+  indexes; down drops them (gate runs 7.19 down/up and 7.18 down/up with 7.19 rolled first). Code works without 7.19.
+- New route `POST /portal-admin/import` (portal.manage; audited). Tests: ITSM suite (import preview/real, re-import,
+  search, % literal, MR ticket distributor, hub Requester accepted / deactivated refused), permissions OLD_MIN.
+- Shared files: none.
+
 ## 2026-12-06 — AI second opinion, public portal access, access control menu, idempotency, nginx edge (migration 7.18-ai-portal)
 User request: Claude as a second opinion on incoming tickets without raising running cost (a user KRA); a visible menu
 for the public portal for non-employees, access by authorisation; every menu and feature by authorisation, with a menu

@@ -12,7 +12,15 @@ import { displayClaimNumber } from '../../utils/claim-number';
 import { isGstClaim } from '../../utils/claim-gst';
 import { getPersistedTaxSplit } from '../../utils/claim-tax-split';
 import { buildHistoryExcelHtml } from '../../utils/history-excel';
-import { Button, Card, Chip, EmptyState, MessageModal, type MessageModalState, Modal } from '../../components/ui';
+import { Button, Card, Chip, DateField, EmptyState, MessageModal, type MessageModalState, Modal, Select } from '../../components/ui';
+
+const MONTH_OPTIONS = [
+  { value: '', label: 'All months' },
+  { value: '01', label: 'January' }, { value: '02', label: 'February' }, { value: '03', label: 'March' },
+  { value: '04', label: 'April' }, { value: '05', label: 'May' }, { value: '06', label: 'June' },
+  { value: '07', label: 'July' }, { value: '08', label: 'August' }, { value: '09', label: 'September' },
+  { value: '10', label: 'October' }, { value: '11', label: 'November' }, { value: '12', label: 'December' },
+];
 
 const formatHistoryDate = (value?: string) => {
   if (!value) return '';
@@ -136,6 +144,24 @@ export default function ApprovalsPage() {
       })
     : statFilteredHistoryItems;
 
+  // Month + date-range filters, on top of the year chip (already server-side scoped) — client-side,
+  // same as the search filter above, since every entry already carries its own ActionDate.
+  const [selectedMonth, setSelectedMonth] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const monthDateMatchedHistoryItems = useMemo(() => {
+    if (!selectedMonth && !dateFrom && !dateTo) return searchMatchedHistoryItems;
+    return searchMatchedHistoryItems.filter((entry: any) => {
+      const ts = getActionTimestamp(entry);
+      if (!ts) return false; // can't confirm a match against an undated entry — excluded, not kept
+      const d = new Date(ts);
+      if (selectedMonth && String(d.getUTCMonth() + 1).padStart(2, '0') !== selectedMonth) return false;
+      if (dateFrom && d.getTime() < new Date(dateFrom).getTime()) return false;
+      if (dateTo && d.getTime() > new Date(dateTo).getTime() + 86400000 - 1) return false; // inclusive of the whole "to" day
+      return true;
+    });
+  }, [searchMatchedHistoryItems, selectedMonth, dateFrom, dateTo]);
+
   const visibleFiscalYears = useMemo(
     () => [selectedFiscalYear - 2, selectedFiscalYear - 1, selectedFiscalYear, selectedFiscalYear + 1, selectedFiscalYear + 2],
     [selectedFiscalYear]
@@ -143,7 +169,7 @@ export default function ApprovalsPage() {
 
   // historyEntries is already scoped to selectedFiscalYear server-side (see fetchHistorySet) — no
   // further client-side year filtering needed here.
-  const filteredHistoryItems = searchMatchedHistoryItems;
+  const filteredHistoryItems = monthDateMatchedHistoryItems;
 
   // Groups the (already fiscal-year-scoped) history list by expense category — Setname is SAP's
   // internal category code (e.g. "EMA_CONEXP"), Descript its human-readable label (e.g.
@@ -175,7 +201,8 @@ export default function ApprovalsPage() {
       setMessageModal({ title: 'Export Excel', message: 'There are no claims to export for the current filters.', type: 'error' });
       return;
     }
-    const html = buildHistoryExcelHtml(entriesToExport, claimSummaryCache);
+    const generatedBy = currentUser ? `${currentUser.employeeId} / ${currentUser.employeeName}` : '';
+    const html = buildHistoryExcelHtml(entriesToExport, claimSummaryCache, generatedBy);
     const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -270,6 +297,16 @@ export default function ApprovalsPage() {
                 </Chip>
               ))}
             </div>
+            <Select value={selectedMonth} onChange={setSelectedMonth} options={MONTH_OPTIONS} className="!h-8 !w-[140px] !py-1 text-xs" />
+            <span className="text-xs font-semibold text-inkSoft">From</span>
+            <DateField label="From date" value={dateFrom} onChange={setDateFrom} className="!h-8 !w-[140px] !py-1 text-xs" />
+            <span className="text-xs font-semibold text-inkSoft">To</span>
+            <DateField label="To date" value={dateTo} onChange={setDateTo} className="!h-8 !w-[140px] !py-1 text-xs" />
+            {(selectedMonth || dateFrom || dateTo) && (
+              <Chip tone="neutral" icon={X} onClick={() => { setSelectedMonth(''); setDateFrom(''); setDateTo(''); }}>
+                Clear month/date
+              </Chip>
+            )}
           </div>
         )}
       </Card>

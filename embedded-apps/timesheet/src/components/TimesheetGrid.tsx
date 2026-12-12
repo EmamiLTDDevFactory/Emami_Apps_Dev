@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LogIn, LogOut, MapPin, X, Check, Plus } from 'lucide-react';
 import {
   formatDayNum,
@@ -16,9 +16,13 @@ import {
 import { ACCRUAL_LEAVE_TYPES, MAX_HOURS_PER_DAY } from '../utils/timesheet';
 import { useToast } from '../context/ToastContext';
 import { useApp } from '../context/AppContext';
+import ConfirmDialog from './ConfirmDialog';
 
 type AnyRecord = Record<string, any>;
 
+const STANDARD_IN = '10:00';
+const STANDARD_OUT = '18:00';
+const STANDARD_DAY_HOURS = 8;
 const LEAVE_TYPES = ['Sick Leave', 'Casual Leave', 'Earned Leave', 'Public Holiday'];
 
 interface Line {
@@ -257,12 +261,18 @@ interface TimesheetGridProps {
   tasksEditable?: boolean;
   workingDayOverrides?: Set<string>;
   onEntriesChange?: (entries: AnyRecord[], totals: AnyRecord) => void;
+  // Manager review: content for the top strip of the summary card (hint text + Save changes).
+  headerTop?: ReactNode;
+  // Manager review: how many past days are still blank / under 8h (updates as days are regularised).
+  onFlaggedChange?: (flagged: { blank: number; short: number }) => void;
+  // Fired right after the manager regularises days, so the page can save them in the same step.
+  onRegularised?: () => void;
   onAutosave?: (entries: AnyRecord[]) => void;
   autosaveDelay?: number;
 }
 
 const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }, TimesheetGridProps>(function TimesheetGrid(
-  { userId, tasks, monthStartDate, initialEntries, readOnly, timesEditable, tasksEditable, workingDayOverrides, onEntriesChange, onAutosave, autosaveDelay = 700 },
+  { userId, tasks, monthStartDate, initialEntries, readOnly, timesEditable, tasksEditable, workingDayOverrides, onEntriesChange, headerTop, onFlaggedChange, onRegularised, onAutosave, autosaveDelay = 700 },
   ref
 ) {
   const days = useMemo(() => monthDays(monthStartDate).map((d) => toISODate(d)), [monthStartDate]);
@@ -270,6 +280,12 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
   const initDayMap = (entries: AnyRecord[]) => entriesToDayMap(entries);
   const [dayMap, setDayMap] = useState<DayMap>(() => initDayMap(initialEntries));
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  // Manager review: flagged days (blank / under 8h) ticked for regularising, and the confirm popup.
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirmRegularise, setConfirmRegularise] = useState(false);
+  // Manager review filters: show only the missing days and / or only the under-8h days.
+  const [filterBlank, setFilterBlank] = useState(false);
+  const [filterShort, setFilterShort] = useState(false);
   // `${date}_in` or `${date}_out` while that punch's geolocation lookup is in flight.
   const [locatingKey, setLocatingKey] = useState<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -299,6 +315,10 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
   useEffect(() => {
     setDayMap(initDayMap(initialEntries));
     setSaveState('idle');
+    setPicked(new Set());
+    setConfirmRegularise(false);
+    setFilterBlank(false);
+    setFilterShort(false);
     setBalanceAdjustment(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [monthStartDate, userId]);
@@ -630,6 +650,85 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
     );
   }
 
+  // Manager review: a PAST working day (not today, leave, public holiday, weekly off or future)
+  // with no hours is "blank", and one under 8h is "short". Only these get the tint + tick box.
+  function exceptionOf(map: DayMap, dateIso: string): { kind: 'blank' | 'short'; hours: number } | null {
+    // Future days never count. Today counts only once the employee has clocked out (the day is
+    // finished / submitted); a day still in progress isn't flagged.
+    if (!timesEditable || dateIso > todayIso) return null;
+    const row = map[dateIso];
+    if (dateIso === todayIso && !row?.outTime) return null;
+    if (row?.leaveType || isOffDay(parseISODate(dateIso), workingDayOverrides)) return null;
+    const h = row ? hoursBetween(row.inTime, row.outTime) : 0;
+    if (h === 0) return { kind: 'blank', hours: 0 };
+    return h < STANDARD_DAY_HOURS ? { kind: 'short', hours: h } : null;
+  }
+  function dayException(dateIso: string): 'blank' | 'short' | null {
+    return exceptionOf(dayMap, dateIso)?.kind ?? null;
+  }
+  const exceptionDates = days.filter((d) => dayException(d));
+
+  // Month summary for the manager: what was submitted vs what is still flagged now.
+  const nowFlags = days.map((d) => exceptionOf(dayMap, d)).filter(Boolean) as { kind: string; hours: number }[];
+  const wasFlags = days.map((d) => exceptionOf(submittedMap, d)).filter(Boolean) as { kind: string; hours: number }[];
+  const countKind = (flags: { kind: string }[], kind: string) => flags.filter((f) => f.kind === kind).length;
+  const shortfallOf = (flags: { hours: number }[]) => flags.reduce((sum, f) => sum + (STANDARD_DAY_HOURS - f.hours), 0);
+  const fmtHours = (h: number) => `${Math.floor(h)}h${Math.round((h % 1) * 60) ? ` ${Math.round((h % 1) * 60)}m` : ''}`;
+  const nowBlank = countKind(nowFlags, 'blank');
+  const nowShort = countKind(nowFlags, 'short');
+  useEffect(() => {
+    onFlaggedChange?.({ blank: nowBlank, short: nowShort });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nowBlank, nowShort]);
+  const filterOn = filterBlank || filterShort;
+  function showDay(ex: 'blank' | 'short' | null) {
+    return !filterOn || (ex === 'blank' && filterBlank) || (ex === 'short' && filterShort);
+  }
+  // Flagged days currently visible - what "Select all" and Regularise act on.
+  const selectableDates = exceptionDates.filter((d) => showDay(dayException(d)));
+  const pickedDates = selectableDates.filter((d) => picked.has(d));
+  const pickedBlank = pickedDates.filter((d) => dayException(d) === 'blank').length;
+  const pickedShort = pickedDates.length - pickedBlank;
+
+  function togglePicked(dateIso: string) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(dateIso)) next.delete(dateIso);
+      else next.add(dateIso);
+      return next;
+    });
+  }
+
+  function togglePickAll() {
+    setPicked(pickedDates.length === selectableDates.length ? new Set() : new Set(selectableDates));
+  }
+
+  function regulariseDays() {
+    setDayMap((prev) => {
+      const next = { ...prev };
+      pickedDates.forEach((d) => {
+        next[d] = { ...(prev[d] || emptyRow()), inTime: STANDARD_IN, outTime: STANDARD_OUT };
+      });
+      return next;
+    });
+    showToast(`Regularised ${pickedDates.length} day${pickedDates.length === 1 ? '' : 's'} to ${STANDARD_IN}-${STANDARD_OUT}.`);
+    setPicked(new Set());
+    setConfirmRegularise(false);
+    onRegularised?.();
+  }
+
+  function pickBox(dateIso: string) {
+    return (
+      <input
+        type="checkbox"
+        aria-label={`Regularise ${formatDayNum(parseISODate(dateIso))}`}
+        checked={picked.has(dateIso)}
+        onChange={() => togglePicked(dateIso)}
+        className="h-4 w-4 cursor-pointer accent-rust"
+      />
+    );
+  }
+
   if (tasks.length === 0) {
     return (
       <div className="glass-card border-dashed p-8 text-center text-sm text-inkSoft">
@@ -661,6 +760,58 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
         <div className="mb-2 flex justify-end">
           <SaveIndicator state={saveState} />
         </div>
+      )}
+
+      {timesEditable && (
+        <div className="mb-3 overflow-hidden rounded-xl2 border border-[#CFCAEA] bg-white shadow-card">
+          {headerTop}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2DFF3] bg-[#F7F6FD] px-3 py-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-inkSoft">
+            <span className="font-medium text-ink">Show only:</span>
+            <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterBlank ? 'border-red bg-redBg text-red' : 'border-border bg-white text-inkSoft'}`}>
+              <input type="checkbox" checked={filterBlank} onChange={(e) => setFilterBlank(e.target.checked)} className="h-3.5 w-3.5 accent-rust" />
+              Blank days ({nowBlank})
+            </label>
+            <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterShort ? 'border-amber bg-amberBg text-amber' : 'border-border bg-white text-inkSoft'}`}>
+              <input type="checkbox" checked={filterShort} onChange={(e) => setFilterShort(e.target.checked)} className="h-3.5 w-3.5 accent-rust" />
+              Under {STANDARD_DAY_HOURS}h ({nowShort})
+            </label>
+            {nowFlags.length > 0 ? (
+              <span title="Total hours short of 8h per flagged day">
+                <span className="font-semibold text-ink">{fmtHours(shortfallOf(nowFlags))}</span> short
+              </span>
+            ) : (
+              wasFlags.length > 0 && <span className="font-medium text-green">All fixed</span>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+          {selectableDates.length > 0 && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-ink">
+              <input type="checkbox" checked={pickedDates.length === selectableDates.length} onChange={togglePickAll} className="h-4 w-4 accent-rust" />
+              Select all ({selectableDates.length})
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={() => setConfirmRegularise(true)}
+            disabled={pickedDates.length === 0}
+            title={`Set ticked days to ${STANDARD_IN} - ${STANDARD_OUT}`}
+            className="btn px-3 py-1.5 text-xs bg-teal text-white shadow-card hover:bg-teal/90 hover:shadow-cardHover focus-visible:ring-teal disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none"
+          >
+            Regularise ({pickedDates.length}) · {STANDARD_IN}-{STANDARD_OUT}
+          </button>
+          </div>
+          </div>
+        </div>
+      )}
+      {confirmRegularise && (
+        <ConfirmDialog
+          title="Regularise selected days?"
+          message={`${pickedBlank} blank and ${pickedShort} under-${STANDARD_DAY_HOURS}h day${pickedBlank + pickedShort === 1 ? '' : 's'} will be set to ${STANDARD_IN} - ${STANDARD_OUT} (${STANDARD_DAY_HOURS}h)${onRegularised ? ' and saved.' : '. Click Save changes afterwards to keep them.'}`}
+          confirmLabel={onRegularised ? 'Regularise & save' : 'Regularise'}
+          onConfirm={regulariseDays}
+          onCancel={() => setConfirmRegularise(false)}
+        />
       )}
 
       {/* Desktop / tablet: one row per day (multiple lines if 2+ tasks that day). Boxed with its
@@ -698,8 +849,11 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               <th scope="col" className="sticky top-0 z-20 w-[17%] bg-white px-2 py-3 text-center font-semibold text-inkSoft">
                 Task
               </th>
-              <th scope="col" className="sticky top-0 z-20 w-[29%] bg-white px-2 py-3 text-left font-semibold text-inkSoft">
+              <th scope="col" className="sticky top-0 z-20 w-[26%] bg-white px-2 py-3 text-left font-semibold text-inkSoft">
                 Task Description
+              </th>
+              <th scope="col" className="sticky top-0 z-20 w-[3%] bg-white px-1 py-3 text-center font-semibold text-inkSoft">
+                <span className="sr-only">Regularise</span>
               </th>
             </tr>
           </thead>
@@ -713,7 +867,9 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               const working = !isOffDay(date, workingDayOverrides);
               const zero = !onLeave && working && hours === 0;
               const over = hours > MAX_HOURS_PER_DAY;
-              const rowTint = onLeave ? 'bg-tealBg/60' : tone.row;
+              const exception = dayException(dateIso);
+              if (!showDay(exception)) return null;
+              const rowTint = onLeave ? 'bg-tealBg/60' : exception === 'blank' ? 'bg-redBg' : exception === 'short' ? 'bg-amberBg' : tone.row;
               // The one row a daily user actually comes here for - a left accent bar makes it
               // findable at a glance instead of blending into the rest of the month.
               const isToday = dateIso === todayIso;
@@ -763,6 +919,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                         />
                       )}
                     </td>
+                    <td />
                   </tr>
                 );
               }
@@ -789,6 +946,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                     <td colSpan={2} className="px-2 py-2 text-center align-middle italic text-inkSoft">
                       Non-working day
                     </td>
+                    <td />
                   </tr>
                 );
               }
@@ -968,6 +1126,11 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                       </div>
                     )}
                   </td>
+                  {lineIndex === 0 && (
+                    <td rowSpan={rowSpan} className="px-1 py-2 text-center align-top">
+                      <div className="flex h-[30px] items-center justify-center">{exception ? pickBox(dateIso) : null}</div>
+                    </td>
+                  )}
                 </tr>
               ));
             })}
@@ -978,7 +1141,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                 Total hours this month
               </th>
               <td className="px-2 py-3 text-center font-bold text-rust">{totals.month.toFixed(2).replace(/\.00$/, '')}h</td>
-              <td colSpan={2}></td>
+              <td colSpan={3}></td>
             </tr>
             <tr className="border-t border-glassRust bg-glassRust">
               <th scope="row" colSpan={5} className="sticky left-0 z-10 bg-white px-3 py-2.5 text-left font-semibold text-ink">
@@ -987,7 +1150,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               <td className="px-2 py-2.5 text-center font-bold text-rust">
                 {totals.leaveDays} {totals.leaveDays === 1 ? 'day' : 'days'}
               </td>
-              <td colSpan={2} className="whitespace-nowrap px-3 py-2.5 text-right">
+              <td colSpan={3} className="whitespace-nowrap px-3 py-2.5 text-right">
                 <span className="font-semibold text-ink">Leave balance:</span>{' '}
                 <span className={`font-bold ${leaveBalance < 0 ? 'text-red' : 'text-rust'}`}>
                   {leaveBalance} {Math.abs(leaveBalance) === 1 ? 'day' : 'days'}
@@ -1032,7 +1195,9 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           const working = !isOffDay(date, workingDayOverrides);
           const zero = !onLeave && working && hours === 0;
           const over = hours > MAX_HOURS_PER_DAY;
-          const cardTint = onLeave ? 'bg-tealBg' : tone.row || 'bg-white';
+          const exception = dayException(dateIso);
+          if (!showDay(exception)) return null;
+          const cardTint = onLeave ? 'bg-tealBg' : exception === 'blank' ? 'bg-redBg' : exception === 'short' ? 'bg-amberBg' : tone.row || 'bg-white';
           const isToday = dateIso === todayIso;
           const locked = !readOnly && !isToday;
           return (
@@ -1053,7 +1218,8 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                     tone.badge && <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${tone.badge.cls}`}>{tone.badge.label}</span>
                   )}
                 </div>
-                <div className="text-right">
+                <div className="flex items-center gap-2 text-right">
+                  {exception && pickBox(dateIso)}
                   <span className={`inline-block rounded-md px-2 py-1 text-xs font-semibold ${onLeave ? 'bg-tealBg text-teal' : over ? 'bg-redBg text-red' : 'bg-glassRust text-rust'}`}>
                     {onLeave ? '0' : hours ? hours.toFixed(2).replace(/\.00$/, '') : '0'}h
                   </span>

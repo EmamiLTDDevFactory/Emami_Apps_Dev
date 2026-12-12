@@ -258,7 +258,7 @@ function Screen() {
           <Field label="Costing version (optional)" hint="Empty = the current standard estimate.">{(id) => <input id={id} className={inputCls} placeholder="e.g. 1" value={form.tvers} onChange={(e) => patch({ tvers: e.target.value })} />}</Field>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {loading ? <Button type="button" variant="ghost" onClick={() => stop(ctx)}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button> : <Button type="button" variant="primary" onClick={show}><Play size={14} /> Show</Button>}
+          {loading ? <Button type="button" variant="ghost" onClick={() => stop(ctx)}><Square size={14} /> Stop ({fmtMs(elapsed)})</Button> : <Button type="button" variant="run" onClick={show}><Play size={14} /> Show</Button>}
           <Button type="button" onClick={refresh} disabled={!view || loading} title="Fetch the same selection again from SAP (a result is kept until you refresh)"><RefreshCw size={14} /> Refresh</Button>
           <Button type="button" onClick={() => void doExport()} disabled={!header} title="Excel: header, components, itemization (if opened), estimates, compare (if run), parameters. Exports only what has been loaded."><FileSpreadsheet size={14} /> Excel</Button>
           <span className="text-xs text-faint">Nothing loads until you press Show. There is no time limit; Stop ends a run.</span>

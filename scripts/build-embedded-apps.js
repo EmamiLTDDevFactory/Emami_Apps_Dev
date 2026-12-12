@@ -53,8 +53,11 @@ const SHARED_FOLDERS = ['_expo', 'assets'];
 // happens to overlap with Vite's default 'assets' output name. CRA's
 // (react-scripts) equivalent output directory is named 'static', not
 // 'assets', so it needs to be recognized here too or a CRA-based embedded app
-// (e.g. Audit & CAPA) gets misclassified as NOT a pure SPA.
-const BUNDLER_ASSET_DIRS = [...SHARED_FOLDERS, 'static'];
+// (e.g. Audit & CAPA) gets misclassified as NOT a pure SPA. Next.js's static
+// export (e.g. Trinetra) uses '_next' — also used by findDynamicRoutes below,
+// since Next mirrors each route's path under _next/static/chunks/app/... for
+// per-route JS chunks, which isn't a real route itself.
+const BUNDLER_ASSET_DIRS = [...SHARED_FOLDERS, 'static', '_next'];
 
 function copyRecursive(src, dest) {
   if (fs.statSync(src).isFile()) {
@@ -105,9 +108,15 @@ function restructureFlatHtmlToDirectories(dir) {
 // Flags any route folder whose name looks like a dynamic segment ("[id]",
 // "[slug]", etc.) — these need a wildcard rewrite rule added manually at the
 // hosting level; static restructuring can't fix them.
+//
+// Skips BUNDLER_ASSET_DIRS (_expo/assets/static, plus Next.js's _next) — Next's static
+// export mirrors each route's path under _next/static/chunks/app/... for its per-route JS
+// chunks, which reuses the same bracket naming (e.g. _next/.../tile/[tileId]/) for a build
+// artifact, not an actual page route. Skipping these avoids a false "needs a wildcard rule"
+// warning for a folder that was never a route in the first place (see Trinetra).
 function findDynamicRoutes(dir, routePath, warnings) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory() || BUNDLER_ASSET_DIRS.includes(entry.name)) continue;
     const childPath = `${routePath}/${entry.name}`;
     if (entry.name.startsWith('[') && entry.name.endsWith(']')) {
       warnings.push(childPath);

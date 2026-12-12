@@ -8,6 +8,7 @@ import { RISK_META, ASSIGNABLE_DEVELOPERS } from '../../shared/constants.js';
 import { ChevronRightIcon, MoreIcon, PlusIcon, TrashIcon, GavelIcon } from '../../shared/icons.jsx';
 import { ROUTES } from '../../shared/routes.js';
 import IssueAttachments from './IssueAttachments.jsx';
+import { useRequestingFunctions } from './requestingFunctions.js';
 import { areasByLandscape, landscapeOf } from '../../shared/masterData.js';
 import { ASSIGN_LOCKED_STATUSES, ASSIGN_ROLES, useCanAssign } from './assignRights.js';
 
@@ -24,6 +25,7 @@ const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { day:
 // Save button, same as Jira.
 export default function IssueView({ id, ws, email, profileName, isAdmin, onClose, onOpen, onError, onCreate }) {
   const { byId, items, sprints, options, statusOrder, people, epics, updateItem, createItem, deleteItem, pmReady } = ws;
+  const reqFunctions = useRequestingFunctions(options.requestingFunction);
   const hasAssignRole = useCanAssign();
   const assignOptions = useMemo(() => [...new Set([...ASSIGNABLE_DEVELOPERS, ...people])], [people]);
   const it = byId.get(String(id));
@@ -411,7 +413,7 @@ export default function IssueView({ id, ws, email, profileName, isAdmin, onClose
             </div>
 
             <Collapsible title="Delivery details" defaultOpen>
-              <Field label="Functional area"><InlineText value={it.func || ''} placeholder="None" onSave={(v) => save({ func: v })} /></Field>
+              <Field label="Requesting Function"><SelectField value={it.func} searchable options={reqFunctions} onSave={(v) => save({ func: v })} /></Field>
               <Field label="Business impact"><SelectField value={it.impact} options={options.impact || []} onSave={(v) => save({ impact: v })} /></Field>
               <Field label="Complexity"><SelectField value={it.complexity} options={options.complexity || []} onSave={(v) => save({ complexity: v })} /></Field>
               <Field label="Function Owner"><PersonField value={it.spocFunction} people={people} onSave={(v) => save({ spocFunction: v })} /></Field>

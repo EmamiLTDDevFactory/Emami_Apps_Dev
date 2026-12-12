@@ -4,6 +4,7 @@ import { ISSUE_TYPES, PROJECT_NAME, isEpic, byRank, issueKey, splitPeople } from
 import { stageDateKeyFor } from '../../shared/utils.js';
 import { FIELD_LABELS, ASSIGNABLE_DEVELOPERS } from '../../shared/constants.js';
 import { useCanAssign } from './assignRights.js';
+import { useRequestingFunctions } from './requestingFunctions.js';
 import { LANDSCAPES, landscapeOf } from '../../shared/masterData.js';
 
 // Jira's "Create issue" dialog. Required fields match what the original New Item panel required
@@ -19,6 +20,7 @@ export default function CreateIssueModal({ ws, preset = {}, profileName, onClose
     spocFunction: '', spocIT: '', devFactory: '', remarks: '',
     ...preset,
   }));
+  const reqFunctions = useRequestingFunctions(options.requestingFunction);
   const [landscape, setLandscape] = useState(() => landscapeOf(form.area, options.areaGroupOf) || 'SAP');
   const [another, setAnother] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -146,8 +148,11 @@ export default function CreateIssueModal({ ws, preset = {}, profileName, onClose
               {(options.area || []).filter((a) => landscapeOf(a, options.areaGroupOf) === landscape || a === form.area).map((a) => <option key={a}>{a}</option>)}
             </select>
           </label>
-          <label className="pm-field"><span>Functional area / process{!light && <i>*</i>}</span>
-            <input className={bad('func') ? 'is-invalid' : ''} value={form.func} onChange={(e) => set('func', e.target.value)} placeholder="e.g. Procure to Pay" />
+          <label className="pm-field"><span>Requesting Function{!light && <i>*</i>}</span>
+            <select className={bad('func') ? 'is-invalid' : ''} value={form.func} onChange={(e) => set('func', e.target.value)}>
+              <option value="">Select</option>
+              {(form.func && !reqFunctions.includes(form.func) ? [form.func, ...reqFunctions] : reqFunctions).map((f) => <option key={f}>{f}</option>)}
+            </select>
           </label>
         </div>
         <div className="pm-field-row">

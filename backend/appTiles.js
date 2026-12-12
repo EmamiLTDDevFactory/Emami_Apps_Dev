@@ -37,6 +37,7 @@ const APP_TILES = {
         { id: 'provision-details', label: 'Provision Details', group: 'Admin' },
         { id: 'calendar', label: 'Calendar', group: 'Admin' },
         { id: 'po-creation', label: 'Purchase Order Creation and Details', group: 'Finance' },
+        { id: 'created-pos', label: 'Created POs', group: 'Finance' },
         { id: 'admin-upcoming', label: 'Upcoming Provision (All Vendors)', group: 'Finance' },
         { id: 'pending-approval', label: 'Pending Approval', group: 'Finance' },
         { id: 'upcoming', label: 'Upcoming Provision', group: 'User' },

@@ -45,7 +45,14 @@ export interface ExpenseClaim {
   attachments: Attachment[];
   managerApprovedAttachments?: Attachment[];
   lifnr?: string;
+  // Vendor name — best-effort, read from the same ClaimHeaderSet response as lifnr/stcd3; blank if
+  // SAP doesn't return it for a given claim, same "blank if not there" rule as Special G/L.
   name1?: string;
+  // The claim's employee's own vendor master record (SAP EmpLifnr/EmpName1) - a different thing
+  // from lifnr/name1 above (the external GST supplier chosen on the claim form). Used only by the
+  // Excel export's Vendor code/Vendor Name columns, never shown elsewhere in the app.
+  empLifnr?: string;
+  empName1?: string;
   stcd3?: string;
   bezei?: string;
   expenseAmt?: number;
@@ -179,6 +186,25 @@ export interface CcAreaRow {
   Active: boolean;
   ValidFrom: string;
   ValidTo: string;
+  Aenam?: string; // logged-in admin's PERNR - UI must send this on every POST/PUT
+  // Audit fields - all backend-filled, read-only. Do not send Ernam/Erdat/Erzet/Aedat/Aezet.
+  Ernam?: string;
+  Erdat?: string;
+  Erzet?: string;
+  Aedat?: string;
+  Aezet?: string;
+}
+
+// Internal Order Maintenance (OrderSet, TR EDSK9B0EYU) - maps an expense head (Setname) + cost
+// centre (Kostl) to an internal order (Aufnr). At FI posting, an active row for the claim's
+// expense head and cost centre puts that order on the expense line; otherwise the old rule runs.
+// Composite key (Setname, Kostl) - both locked once created, same as DoaChainSet's keys. No
+// ValidFrom/ValidTo on this entity (unlike CcAreaSet) - just Active.
+export interface OrderRow {
+  Setname: string; // expense head / SAP set name, e.g. EMA_RD - part of the key
+  Kostl: string; // cost centre, e.g. CPD158001 - part of the key
+  Aufnr: string; // internal order, e.g. 200088240 (no leading zeros required)
+  Active: boolean;
   Aenam?: string; // logged-in admin's PERNR - UI must send this on every POST/PUT
   // Audit fields - all backend-filled, read-only. Do not send Ernam/Erdat/Erzet/Aedat/Aezet.
   Ernam?: string;

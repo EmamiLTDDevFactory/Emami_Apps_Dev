@@ -92,3 +92,28 @@ export function buildCdrillFilter(matnr: string, sel: MarginSel, dateFrom: strin
 }
 export const fetchCdrill = (matnr: string, sel: MarginSel, dateFrom: string, dateTo: string, signal?: AbortSignal): Promise<Read<CdrillRow>> =>
   readSet<CdrillRow>(DASH_CDRILL_SET, DASH_CDRILL_FIELDS, NONE, buildCdrillFilter(matnr, sel, dateFrom, dateTo), signal);
+
+// ---- Sales view over several financial years (07.12.2026) -------------------------------------------------------------
+import { splitFy, mergeSalesRows, type FySegment } from './yearly';
+const YEAR_TTL_MS = 10 * 60 * 1000;
+const yearCache = new Map<string, { at: number; p: Promise<Read<SalesRow>> }>();
+
+/** The Sales read split by financial year: one small SAP call per year, all in parallel (a year is cached for 10 minutes, so a re-run or a changed
+ *  brand filter does not read it again). With blank plants and materials this is all sales of every plant. Returns each year and the merged overall rows. */
+export async function fetchSalesByYear(plants: string[], dateFrom: string, dateTo: string, signal?: AbortSignal, extra: SalesExtra = {}): Promise<{ years: { seg: FySegment; rows: SalesRow[] }[]; rows: SalesRow[]; ms: number }> {
+  const t0 = Date.now();
+  const segs = splitFy(dateFrom, dateTo);
+  if (!segs.length) { buildSalesFilter(plants, dateFrom, dateTo, extra); throw new Error('Enter both dates.'); }   // throws the precise date error
+  const reads = segs.map((seg) => {
+    const k = buildSalesFilter(plants, seg.from, seg.to, extra);
+    const hit = yearCache.get(k);
+    if (hit && Date.now() - hit.at < YEAR_TTL_MS) return hit.p;
+    const p = fetchSales(plants, seg.from, seg.to, signal, extra);
+    yearCache.set(k, { at: Date.now(), p });
+    p.catch(() => yearCache.delete(k));   // never keep a failed or aborted read
+    return p;
+  });
+  const done = await Promise.all(reads);
+  const years = segs.map((seg, i) => ({ seg, rows: done[i].rows }));
+  return { years, rows: mergeSalesRows(done.map((r) => r.rows)), ms: Date.now() - t0 };
+}

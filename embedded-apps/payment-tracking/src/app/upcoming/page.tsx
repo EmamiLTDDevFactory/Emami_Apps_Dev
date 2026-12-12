@@ -20,6 +20,7 @@ import { filterByMonth, filterByFiscalYear } from '../../lib/provisionMetrics';
 import {
   Banner, Button, Card, CardTitle, Chip, DateField, EmptyState, Field, Input, LoadingBlock, Modal, PageHeader, TableWrap, TextArea, YesNo, cx,
 } from '../../components/ui';
+import { PoCopyButton } from '../../components/PoDraft';
 
 // Matches the hub's own useIsWideScreen breakpoint and the shell's side-pane dock width — the
 // dense desktop table kicks in at the same viewport width.
@@ -430,7 +431,7 @@ export default function UpcomingProvision() {
                   <td className={cx(state.error && 'border-b-0')}>{!state.submitted && rowCheckbox(row)}</td>
                   <td className={cx('min-w-[150px]', state.error && 'border-b-0')}>
                     <div className="flex items-center gap-1">
-                      <span className="code">{row.poNumber}</span>
+                      <span className="code">{row.poNumber}</span><PoCopyButton ebeln={row.poNumber} />
                       <span className="text-inkFaint">·</span>
                       <span className="code text-inkSoft">{row.poItemNo}</span>
                     </div>
@@ -500,7 +501,7 @@ export default function UpcomingProvision() {
             <div className="flex items-start gap-2">
               {!state.submitted && <div className="pt-0.5">{rowCheckbox(row)}</div>}
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-ink">PO <span className="code">{row.poNumber}</span> · Item <span className="code">{row.poItemNo}</span></p>
+                <p className="text-sm font-bold text-ink">PO <span className="code">{row.poNumber}</span> · Item <span className="code">{row.poItemNo}</span><PoCopyButton ebeln={row.poNumber} /></p>
                 {row.materialDesc ? <p className="truncate text-2xs text-inkSoft">{row.materialDesc}</p> : null}
               </div>
               {quotationButton(row)}

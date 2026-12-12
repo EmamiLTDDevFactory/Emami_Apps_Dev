@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 
-export type Category = 'CQA' | 'CPD' | 'IT' | 'Supply Chain' | 'IBD' | 'HR' | 'Cross-Function' | 'Packaging' | 'Finance' | 'SD' | 'MSD';
+export type Category = 'CQA' | 'CPD' | 'IT' | 'Supply Chain' | 'IBD' | 'HR' | 'Cross-Function' | 'Packaging' | 'Finance' | 'Sales' | 'MSD';
 
 export type AppStage = 'WIP' | 'IAT' | 'UAT' | 'Controlled Live' | 'Partial Live' | 'Live' | 'UIP';
 
@@ -72,6 +72,7 @@ export interface UserAccessEntry {
   /** First / last name set by an admin (required when adding; editable in the Admin Center). When
    * set, it is the person's name everywhere in the hub. Older users may have none. */
   firstName?: string | null;
+  department?: string | null;
   lastName?: string | null;
   /** Per-app grants (see AppItem for appId) — each with its own role, not just a boolean. */
   apps: UserAppGrant[];

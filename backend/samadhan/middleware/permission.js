@@ -76,6 +76,7 @@ const RULES = [
     ['GET', '/tickets/:id/escalations', 'ticket.view'], ['POST', '/tickets/:id/escalate', 'ticket.edit'], ['PUT', '/tickets/:id/support-vendor', 'ticket.edit'],
     ['GET', '/analytics/vendors', 'screen.analytics'],
     ['GET', '/admin/migration/:kind/template', 'admin.migration'], ['POST', '/admin/migration/:kind/import', 'admin.migration'],
+    ['GET', '/admin/migration/batches', 'admin.migration'], ['POST', '/admin/migration/batches/:batch/undo', 'admin.migration'],
     // cmdb.js (configuration management, migration 7.12) and the ITSM overview
     ['GET', '/cmdb', 'ticket.view'], ['GET', '/cmdb/search', 'ticket.view'], ['GET', '/cmdb/:cid', 'ticket.view'],
     ['POST', '/cmdb', 'cmdb.manage'], ['POST', '/cmdb/import', 'cmdb.manage'], ['POST', '/cmdb/:cid/verify', 'cmdb.manage'],
@@ -85,7 +86,7 @@ const RULES = [
     ['GET', '/assets/people', 'ticket.view'], ['GET', '/assets/person', 'ticket.view'], ['GET', '/assets/summary', 'ticket.view'],
     // portalAdmin.js (2026-12-06): public portal - open / closed, who may use it (approved list).
     ['GET', '/portal-admin', 'screen.portal'], ['PUT', '/portal-admin/settings', 'portal.manage'], ['POST', '/portal-admin/access', 'portal.manage'],
-    ['PATCH', '/portal-admin/access/:aid', 'portal.manage'], ['DELETE', '/portal-admin/access/:aid', 'portal.manage'],
+    ['PATCH', '/portal-admin/access/:aid', 'portal.manage'], ['DELETE', '/portal-admin/access/:aid', 'portal.manage'], ['POST', '/portal-admin/import', 'portal.manage'],
     ['GET', '/assets/handovers', 'ticket.view'], ['GET', '/assets/settings', 'ticket.view'], ['PUT', '/assets/settings', 'cmdb.manage'],
     ['GET', '/tickets/:id/cis', 'ticket.view'], ['POST', '/tickets/:id/cis', 'ticket.edit'], ['DELETE', '/tickets/:id/cis/:cid', 'ticket.edit'],
     ['GET', '/itsm/overview', 'screen.itsm'],

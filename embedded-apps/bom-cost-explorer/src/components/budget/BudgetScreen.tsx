@@ -100,7 +100,7 @@ export default function BudgetScreen({ email, role, onRun, onOpenApprovals }: { 
     setRunQ(snap); onRun(snap); setEditing(false); setOpen(null);
     if (force) invalidate(CTX);
     setProgress('');
-    void startRun(snap, CTX, email, force, (w, i, n) => setProgress(`Plant ${w} (${i + 1} of ${n})`));
+    void startRun(snap, CTX, email, force, (done, n, w) => setProgress(`${done} of ${n} plants done (last: ${w})`));
   };
 
   // Excel: the summary plus the split of every FG shown (one SAP split call per FG, those already loaded come from memory), a header vs split sheet and,
@@ -135,7 +135,7 @@ export default function BudgetScreen({ email, role, onRun, onOpenApprovals }: { 
         {editing && <BudgetForm q={form} onChange={patch} errors={errors} plants={plantsState} canInitiate={canInit} />}
         {errors._ && <p className="mt-2 text-sm text-bad" role="alert">{errors._}</p>}
         <div className={cx('flex flex-wrap items-center gap-2', editing && 'mt-3')}>
-          <Button variant="primary" onClick={() => run(false)} disabled={running}><Play size={14} /> Run in SAP</Button>
+          <Button variant="run" onClick={() => run(false)} disabled={running}><Play size={14} /> Run in SAP</Button>
           {running && <Button variant="danger" onClick={() => stop(CTX)}><Square size={13} /> Stop</Button>}
           {running && <span className="flex items-center gap-2 text-sm text-muted"><Spinner /> {progress || 'Waiting for SAP…'}</span>}
           {!running && entry?.status === 'done' && <span className="text-xs text-muted">{rows.length} lines · {fmtMs(entry.ms)} in SAP</span>}

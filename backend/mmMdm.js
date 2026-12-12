@@ -7,6 +7,9 @@
      GET  /requests?scope&status&materialType&text        list      POST /requests   start a request
      GET  /requests/:id   PUT /requests/:id (save draft)  DELETE /requests/:id (delete draft)
      POST /requests/:id/{validate|submit|approve|sendback|reject|forward}
+     GET  /bom/search?usage&plant&material&bomNumber&validFrom&validTo   Bill of materials: BOMSearchSet(six keys)?$expand=NAV_SearchToList -> rows
+     GET  /bom/create?usage&material&plant   Create the BOM: CreateSelSet(Usage,Material,Plant) -> { ok, type (MsgType), message, alternative }
+     GET  /bom/f4/{material|plant|usage|bomno}?plant&usage&material   F4 lists of the BOM service (MaterialF4Set, PlantF4Set, UsageF4Set, BomNoF4Set) -> [{ key, text }]
      GET  /fieldcontrol?type&level     GET /valuehelp/:name?...     POST /duplicates   POST /description   GET /hsn?text
 
    Every call needs a hub session (Bearer token, same check as the rest of /api/me) and a Material master grant in Manage
@@ -262,6 +265,147 @@ async function appIdOf(c, id) {
     return String(o.AppId ?? '');
 }
 
+// ---- Bill of materials search (ZMDM_BOM), service ZMDM_BOM_APP_SRV:
+//      BOMSearchSet(Usage='1',Material='',Plant='UN13',BomNo='',ValidFrom='',ValidTo='')?$expand=NAV_SearchToList -> the rows of NAV_SearchToList.
+// All six search values are keys of BOMSearch; an empty one is sent as ''.
+const BOM_SET = 'BOMSearchSet';
+const BOM_NAV = 'NAV_SearchToList';
+/**
+ * The BOM search is its own OData service on the same gateway (ZMDM_BOM_APP_SRV). Its URL is MM_BOM_SAP_ODATA_BASE
+ * (e.g. https://<azure gateway>/api/NGD/ZMDM_BOM_APP_SRV); when that is not set it is the Material master URL with the service name swapped.
+ */
+const BOM_SERVICE = 'ZMDM_BOM_APP_SRV';
+function bomServiceBase(explicit, mmBase) {
+    const own = String(explicit || '').trim().replace(/\/+$/, '');
+    if (own) return own;
+    const mm = String(mmBase || '').trim().replace(/\/+$/, '');
+    return mm ? mm.replace(/\/[^/]+$/, `/${BOM_SERVICE}`) : '';
+}
+/** URL of the BOM service on this server (MM_BOM_SAP_ODATA_BASE, else the Material master URL with the service name swapped) */
+function bomBase() {
+    const base = bomServiceBase(process.env.MM_BOM_SAP_ODATA_BASE, process.env.MM_SAP_ODATA_BASE);
+    if (!base) throw new sap.SapError('The SAP connection for Bill of materials is not configured on the server (MM_BOM_SAP_ODATA_BASE).', 503);
+    return base;
+}
+/** The rows of the expanded navigation property (matched whatever the case, SAP answers it as the service defines it) */
+function bomNavRows(json) {
+    const d = (json && json.d) || {};
+    const k = Object.keys(d).find((n) => n.toUpperCase() === BOM_NAV.toUpperCase());
+    const nav = k ? d[k] : undefined;
+    return Array.isArray(nav) ? nav : (nav && nav.results) || [];
+}
+/** SAP date (/Date(ms)/, YYYYMMDD or YYYY-MM-DD) -> dd.mm.yyyy as the SAP list shows it; empty for a blank or initial date */
+function bomDateText(v) {
+    if (v === null || v === undefined || v === '') return '';
+    const t = String(v);
+    let m = /^\/Date\((-?\d+)/.exec(t);
+    if (m) { const d = new Date(Number(m[1])); return Number.isNaN(d.getTime()) || d.getUTCFullYear() < 1900 ? '' : `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${d.getUTCFullYear()}`; }
+    m = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(t);
+    if (m) return m[1] === '0000' || m[2] === '00' ? '' : `${m[3]}.${m[2]}.${m[1]}`;
+    return t;
+}
+const noZeros = (v) => String(v ?? '').replace(/^0+(?=.)/, '');
+/**
+ * ValidFrom / ValidTo are Edm.DateTime keys, written as a datetime literal with date and time, without quotes around it:
+ * ValidFrom=datetime'1900-01-01T00:00:00',ValidTo=datetime'9999-12-31T00:00:00'. An empty Valid from means "from the beginning" and an empty
+ * Valid to "without end": 1900-01-01 and 9999-12-31.
+ */
+const BOM_OPEN_FROM = '1900-01-01';
+const BOM_OPEN_TO = '9999-12-31';
+const bomDateKey = (iso) => `datetime'${iso}T00:00:00'`;
+/** The request URL of a BOM search: the six keys of BOMSearch (Usage and Plant required; Material and BOM number '' when empty; the dates as datetime literals) and the list expanded. */
+function bomUrl(q = {}) {
+    const val = (v, max) => {
+        const t = String(v ?? '').trim();
+        if (t.length > max || /[\u0000-\u001f]/.test(t)) throw new sap.SapError('A search value is too long or has invalid characters.', 400);
+        return t;
+    };
+    const usage = val(q.usage, 1), plant = val(q.plant, 4);
+    if (!usage || !plant) throw new sap.SapError('Plant and Usage are required.', 400);
+    const iso = (v) => { const t = val(v, 10); if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new sap.SapError('Dates must be YYYY-MM-DD.', 400); return t; };
+    const from = iso(q.validFrom) || BOM_OPEN_FROM, to = iso(q.validTo) || BOM_OPEN_TO;
+    if (from > to) throw new sap.SapError('Valid from is after valid to.', 400);
+    const keys = [`Usage=${enc(usage)}`, `Material=${enc(val(q.material, 18))}`, `Plant=${enc(plant)}`, `BomNo=${enc(val(q.bomNumber, 8))}`, `ValidFrom=${bomDateKey(from)}`, `ValidTo=${bomDateKey(to)}`];
+    return `${BOM_SET}(${keys.join(',')})?$expand=${BOM_NAV}`;
+}
+/** One row of NAV_SearchToList -> the row of the screen's table */
+const toBomRow = (o) => ({
+    material: noZeros(o.Matnr), description: String(o.Maktx ?? ''), plant: String(o.Werks ?? ''), plantText: String(o.Name1 ?? ''), usage: String(o.Stlan ?? ''),
+    bomNumber: noZeros(o.Stlnr), alternative: noZeros(o.Stlal), createdOn: bomDateText(o.Andat), createdBy: String(o.Annam ?? ''), extMatlGroup: String(o.Extwg ?? ''),
+});
+
+/**
+ * F4 lists of the BOM service: material (MaterialF4Set: Matnr, Werks, Maktx), plant (PlantF4Set: Werks, Name1), usage (UsageF4Set: Stlan, Antxt)
+ * and BOM number (BomNoF4Set: Matnr, Werks, Stlan, Stlnr). The lists can be narrowed with the plant, the usage and the material (a material list narrowed to one material gives its description).
+ * SAP reads a material number in its 18-digit form, so the material is padded with zeros when it is all digits.
+ */
+const BOM_F4 = {
+    material: { set: 'MaterialF4Set' },
+    plant: { set: 'PlantF4Set' },
+    usage: { set: 'UsageF4Set' },
+    bomno: { set: 'BomNoF4Set' },
+};
+const padMatnr = (v) => (/^\d+$/.test(v) ? v.padStart(18, '0') : v);
+function bomF4Url(name, q = {}) {
+    const cfg = Object.prototype.hasOwnProperty.call(BOM_F4, name) ? BOM_F4[name] : null;
+    if (!cfg) throw new sap.SapError('Unknown list.', 404);
+    const val = (v, max) => {
+        const t = String(v ?? '').trim().toUpperCase();
+        if (t.length > max || /[\u0000-\u001f]/.test(t)) throw new sap.SapError('A search value is too long or has invalid characters.', 400);
+        return t;
+    };
+    const plant = val(q.plant, 4), usage = val(q.usage, 1), material = val(q.material, 18);
+    const f = [];
+    if ((name === 'material' || name === 'bomno') && plant) f.push(`Werks eq ${enc(plant)}`);
+    if (name === 'bomno' && usage) f.push(`Stlan eq ${enc(usage)}`);
+    if ((name === 'material' || name === 'bomno') && material) f.push(`Matnr eq ${enc(padMatnr(material))}`);
+    return f.length ? `${cfg.set}?$filter=${encodeURIComponent(f.join(' and '))}` : cfg.set;
+}
+/** F4 rows -> [{ key, text }] (a value listed once): the code that goes into the field and the text shown beside it in the list */
+function toBomF4(name, rows) {
+    const seen = new Set();
+    const out = [];
+    for (const o of rows) {
+        let item;
+        if (name === 'material') item = { key: noZeros(o.Matnr), text: String(o.Maktx ?? '') };
+        else if (name === 'plant') item = { key: String(o.Werks ?? ''), text: String(o.Name1 ?? '') };
+        else if (name === 'usage') item = { key: String(o.Stlan ?? ''), text: String(o.Antxt ?? '') };
+        else item = { key: noZeros(o.Stlnr), text: `Material ${noZeros(o.Matnr)} / Plant ${String(o.Werks ?? '')} / Usage ${String(o.Stlan ?? '')}` };
+        const id = `${item.key}|${item.text}`;
+        if (!item.key || seen.has(id)) continue;
+        seen.add(id);
+        out.push(item);
+    }
+    return out;
+}
+
+/**
+ * Create BOM (the Create button): GET CreateSelSet(Usage='1',Material='100000016',Plant='UN02'). The three values are the keys; the material goes as typed;
+ * Brand and Ext. Material Group are not sent. This GET CREATES the bill of material in SAP, and SAP answers in MsgType / Message
+ * (E error, A abort, W warning, I information, S success), which is what the screen shows.
+ */
+function bomCreateUrl(q = {}) {
+    const val = (v, max) => {
+        const t = String(v ?? '').trim();
+        if (t.length > max || /[\u0000-\u001f]/.test(t)) throw new sap.SapError('A value is too long or has invalid characters.', 400);
+        return t;
+    };
+    const usage = val(q.usage, 1), material = val(q.material, 18), plant = val(q.plant, 4);
+    if (!usage || !material || !plant) throw new sap.SapError('Material, Plant and Usage are required.', 400);
+    return `CreateSelSet(Usage=${enc(usage)},Material=${enc(material)},Plant=${enc(plant)})`;
+}
+/** SAP's answer of the create call -> { ok, type, message, ... }: ok only for success, warning and information (an error or abort, or no answer, is not ok) */
+function toBomCreateResult(json, q = {}) {
+    const o = (json && json.d) || {};
+    const type = String(o.MsgType ?? '').trim().toUpperCase();
+    const ok = ['S', 'W', 'I'].includes(type);
+    const message = String(o.Message ?? '').trim() || (ok ? '' : 'SAP returned no message.');
+    return {
+        ok, type, message,
+        alternative: noZeros(o.Alternative), material: String(o.Material ?? q.material ?? '').trim(), plant: String(o.Plant ?? q.plant ?? '').trim(), usage: String(o.Usage ?? q.usage ?? '').trim(),
+    };
+}
+
 const service = {
     async session(c) {
         const o = fnSingle(await sap.odata.fn(c, FN.session, {}));
@@ -288,6 +432,18 @@ const service = {
             matnr: String(o.Matnr ?? '').replace(/^0+/, ''), description: String(o.Maktx ?? ''), materialType: String(o.Mtart ?? ''),
             materialGroup: String(o.Matkl ?? ''), unit: String(o.Meins ?? ''), busy: o.Busy === 'X',
         }));
+    },
+    /** Bills of material matching the criteria (BOMSearchSet with the six keys, rows from NAV_SearchToList) */
+    async searchBoms(c, q = {}) {
+        return bomNavRows(await sap.getFrom(c, bomBase(), bomUrl(q))).map(toBomRow);
+    },
+    /** Creates the bill of material (GET CreateSelSet with Usage, Material, Plant) and returns SAP's message type and text. No retry: a repeat could create twice. */
+    async bomCreate(c, q = {}) {
+        return toBomCreateResult(await sap.getFrom(c, bomBase(), bomCreateUrl(q)), q);
+    },
+    /** F4 list of the BOM screen (GET <F4 set>): material, plant, usage or bomno, narrowed by the plant / usage / material given */
+    async bomF4(c, name, q = {}) {
+        return toBomF4(name, sap.results(await sap.getFrom(c, bomBase(), bomF4Url(name, q))));
     },
     /** Plants with storage locations and sales areas the material exists in */
     async scope(c, matnr) {
@@ -472,6 +628,14 @@ router.get('/session', handle('session', (req) => service.session(req.caller)));
 router.get('/requests', handle('list', (req) => service.list(req.caller, { scope: req.query.scope, status: req.query.status, materialType: req.query.materialType, text: req.query.text })));
 const matnrOf = (v) => { const m = String(v || '').trim(); if (!/^[0-9A-Za-z]{1,18}$/.test(m)) throw new sap.SapError('matnr must be a material number (up to 18 letters or digits)', 400); return m; };
 router.get('/posted', handle('posted', (req) => service.searchPosted(req.caller, req.query || {})));
+// Query values only: a repeated parameter (an array) is not a search value and is dropped
+const bomQuery = (q = {}) => Object.fromEntries(['usage', 'plant', 'material', 'bomNumber', 'validFrom', 'validTo'].map((k) => [k, typeof q[k] === 'string' ? q[k] : '']));
+router.get('/bom/f4/:name', handle('bom-f4', (req) => {
+    const one = (k) => (typeof req.query[k] === 'string' ? req.query[k] : '');
+    return service.bomF4(req.caller, String(req.params.name), { plant: one('plant'), usage: one('usage'), material: one('material') });
+}));
+router.get('/bom/create', handle('bom-create', (req) => service.bomCreate(req.caller, bomQuery(req.query))));
+router.get('/bom/search', handle('bom-search', (req) => service.searchBoms(req.caller, bomQuery(req.query))));
 router.get('/posted/:matnr/scope', handle('scope', (req) => service.scope(req.caller, matnrOf(req.params.matnr))));
 router.post('/change', handle('change-start', async (req) => ({ __status: 201, body: await service.startChange(req.caller, { ...(req.body || {}), matnr: matnrOf((req.body || {}).matnr) }) })));
 router.post('/extension', handle('extension-start', async (req) => {
@@ -529,4 +693,4 @@ router.post('/description', handle('description', (req) => service.buildDescript
 router.get('/hsn', handle('hsn', (req) => service.relatedHsn(req.caller, String(req.query.text || ''))));
 
 module.exports = router;
-module.exports._test = { asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };
+module.exports._test = { bomCreateUrl, toBomCreateResult, bomF4Url, toBomF4, bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, asAllowed, service, toAttachment, toComment, checkUpload, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages, EXPAND };

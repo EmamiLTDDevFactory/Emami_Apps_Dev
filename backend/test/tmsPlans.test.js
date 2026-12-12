@@ -191,3 +191,55 @@ test('dashboard dates: the dates that have a released plan, newest first, with t
     const r = await m.api.releasedDates({ who: 'viewer' });
     assert.deepEqual(r.dates.map((x) => x.date), ['2026-12-03', '2026-12-02', '2026-12-01']); assert.equal(r.today, '2026-12-03'); assert.equal(r.dates[0].name, 'plan 2026-12-03');
 });
+
+test('tasksOf: the waiting step goes to its owner role; depot roles see only their plants', () => {
+    const po = { key: 'DP44>DP12', from: 'DP44', to: 'DP12', status: 'Created', poNumber: '55', mail: [{ role: 'Supplying depot', simulated: true }] };
+    const plans = [{ id: 1, name: 'T', planDate: '2026-12-08', pos: [po, { ...po, key: 'DP10>DP12', from: 'DP10' }, { key: 'X>Y', from: 'X1', to: 'Y1', status: 'Pending' }] }];
+    const names = (u) => P.tasksOf(plans, { indents: [], shipments: [], invoices: [] }, u).map((t) => `${t.poKey}:${t.step}`);
+    assert.deepEqual(names({ roles: ['Sender Depot'], plants: ['DP44'] }), ['DP44>DP12:indent']);        // own plant only, Pending PO ignored
+    assert.deepEqual(names({ roles: ['Sender Depot'], plants: [] }), []);                                  // new depot role with no plants sees nothing
+    assert.deepEqual(names({ roles: ['Receiver Depot'], plants: ['DP12'] }), []);                          // the receiver has nothing to do before the goods travel
+    assert.equal(names({ roles: ['Depot User'], plants: [] }).length, 2);                                  // older depot role, no plants set: all plants
+    assert.equal(names({ roles: ['Depot User'], plants: ['DP10'] }).length, 1);
+    assert.equal(names({ roles: ['Admin'] }).length, 2);
+    assert.deepEqual(names({ roles: ['HO Invoice Approver'] }), []);
+    const noMail = [{ ...plans[0], pos: [{ ...po, mail: undefined }] }];
+    assert.equal(P.tasksOf(noMail, {}, { roles: ['Distribution Planner'] })[0].step, 'mail');             // the planner owns the mail step
+    assert.equal(P.tasksOf(noMail, {}, { roles: ['Sender Depot'], plants: ['DP44'] }).length, 0);
+});
+
+test('senderSteps: the depot checklist of one truck, in working order; the first open step is active', () => {
+    const { senderSteps } = require('../tmsSenderFlow');
+    const keys = (s) => senderSteps(s, Date.parse('2026-12-08T10:00:00+05:30')).map((x) => `${x.key}:${x.state[0]}`).join(' ');
+    assert.equal(keys({ status: 'Requested' }), 'truck:a obd:t shipment:t costing:t loadplan:t pgi:t shipstart:t invoice:t ewb:t intimate:t');
+    assert.equal(keys({ status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, loadPlan: { utilizationPct: 80 }, loading: { approval: 'NotNeeded', effectivePct: 90 } }), 'truck:d obd:d shipment:d costing:a loadplan:d pgi:t shipstart:t invoice:t ewb:t intimate:t');
+    assert.match(keys({ status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, shipCost: { pre: {} }, loadPlan: {}, loading: { approval: 'Pending' } }), /loadplan:a/);   // a load waiting for the depot head is not done
+    const full = { status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, loadPlan: {}, loading: { approval: 'NotNeeded' }, billing: { number: '9' }, shipCost: { pre: {}, post: {} }, invoices: [{ ewbNo: '1', ewbStatus: 'A', ewbValid: '2026-12-09' }], pgi: { complete: true } };
+    assert.equal(keys(full), 'truck:d obd:d shipment:d costing:d loadplan:d pgi:d shipstart:d invoice:d ewb:d intimate:a');
+    assert.equal(keys({ ...full, transporterNotice: { sent: false } }).endsWith('intimate:d'), true);
+});
+
+test('receiverSteps and gitOf: receiving depot checklist; goods in transit by plant', () => {
+    const { receiverSteps } = require('../tmsSenderFlow');
+    const k = (s) => receiverSteps(s).map((x) => `${x.key}:${x.state[0]}`).join(' ');
+    assert.equal(k({ status: 'In Transit', departedAt: '2026-12-08T01:00:00Z' }), 'check:a charges:t costing:t migo:t pod:t');
+    const r = { cartonsReceived: 10, dispatched: 10, damagedQty: 0, shortage: 0, unloadingCharge: 0, detentionCharge: 0, miscCharge: 0, chargesApproval: 'NotNeeded' };
+    assert.equal(k({ receipt: r }), 'check:d charges:d costing:a migo:t pod:t');
+    assert.equal(k({ receipt: { ...r, miscCharge: 50, chargesApproval: 'Pending' } }), 'check:d charges:a costing:t migo:t pod:t');                  // other charges wait for the depot head
+    assert.equal(k({ receipt: r, costClosed: { by: 'x' }, migo: { materialDocument: '5000', year: '2026' }, pod: { name: 'p.pdf' } }), 'check:d charges:d costing:d migo:d pod:d');
+    const po = { key: 'DP44>DP12', from: 'DP44', to: 'DP12', status: 'Created', poNumber: '55' };
+    const db = { indents: [{ id: 'I1', status: 'Open', poRef: { planId: 1, poKey: 'DP44>DP12' }, items: [{ orderId: 'O1' }] }],
+        shipments: [{ sin: 'S1', orderId: 'O1', vehicleNo: 'WB1', status: 'In Transit', departedAt: '2026-12-08T01:00:00Z', etaAt: '2026-12-08T05:00:00Z' }, { sin: 'S2', orderId: 'O1', vehicleNo: 'WB2', status: 'In Transit', departedAt: '2026-12-08T02:00:00Z', receipt: {} }, { sin: 'S3', orderId: 'O1', status: 'Assigned' }] };
+    const now = Date.parse('2026-12-08T06:00:00Z'), git = (u) => P.gitOf([{ id: 1, pos: [po] }], db, u, now).map((x) => `${x.sin}:${x.hours}:${x.late}`);
+    assert.deepEqual(git({ roles: ['Distribution Planner'] }), ['S1:5:true']);              // received and not-yet-left trucks are not in transit
+    assert.deepEqual(git({ roles: ['Receiver Depot'], plants: ['DP12'] }), ['S1:5:true']);
+    assert.deepEqual(git({ roles: ['Receiver Depot'], plants: ['DP10'] }), []);
+});
+
+test('senderSteps: the load plan and loading check is optional; PGI becomes the active step without it', () => {
+    const { senderSteps } = require('../tmsSenderFlow');
+    const base = { status: 'Assigned', vehicleNo: 'WB1', obd: { number: '8' }, sapShipment: { number: '9' }, shipCost: { pre: {} } };
+    const st = senderSteps(base), by = (k) => st.find((x) => x.key === k);
+    assert.equal(by('loadplan').optional, true); assert.equal(by('loadplan').state, 'todo'); assert.equal(by('pgi').state, 'active');
+    const w = senderSteps({ ...base, loadPlan: {}, loading: { approval: 'Pending' } }); assert.equal(w.find((x) => x.key === 'loadplan').state, 'active');   // run but waiting for the depot head: still holds back
+});

@@ -15,9 +15,9 @@ import type {
   Attachment, AttachmentLimits, AttachmentsInfo, SavedView, Scenario, ScenarioAction, SearchResults, SeverityRule, SlaPolicy, Ticket, TicketDetail, TicketInsights, TicketRow, Todo,
   AccessUser, Overview, ReportVariantConfig, Role, Variant, Workspace, Application, MatrixCell, PriorityMode, SapDetails, ExternalRef, RefMaster, ItDetails, PortalApplication, Transport, ChangeDetails, Approval, ApprovalChain, CatalogItem, ChangeWindow, CalendarChange,
   MyApproval, RegisterData, PublicApproval, PortalCatalogItem, Pir, KnownError, ProblemCandidate, DuplicateHint, ServiceHealth, ProgramDetails, ProgramOverview, IntegrationsOverview, SolmanResult, DeskAnalytics,
-  SupportModelData, TicketEscalation, VendorScore, MigrationKind, MigrationTemplate, MigrationResult,
+  SupportModelData, TicketEscalation, VendorScore, MigrationKind, MigrationTemplate, MigrationResult, MigrationBatch,
   CiRef, CmdbList, CiDetail, ItsmOverviewData, AssetPersonRow, AssetPersonDetail, AssetSummary, AssetSettings, AssetAssignment, SelfAsset,
-  AiUsage, PortalAdminData,
+  AiUsage, PortalAdminData, PortalImportResult,
 } from './types';
 
 const API_HOST = 'https://audit-capa-api.emamiapps.in';
@@ -148,7 +148,7 @@ export const portalCsatAnswer = (token: string, rating: 1 | 2 | 3, comment: stri
 
 // ---------- Me & reference data ----------
 export const getMe = () =>
-  get<{ me: Me; agentStatuses: Meta['agentStatuses']; mailEnabled: boolean; whatsappEnabled: boolean; prefs: AgentPrefs; bellEvents: BellEvent[]; permissions?: string[]; scope?: Scope; attachments?: AttachmentsInfo }>('/me');
+  get<{ me: Me; agentStatuses: Meta['agentStatuses']; mailEnabled: boolean; mailMode?: 'off' | 'on' | 'send-only'; mailTest?: boolean; whatsappEnabled: boolean; prefs: AgentPrefs; bellEvents: BellEvent[]; permissions?: string[]; scope?: Scope; attachments?: AttachmentsInfo }>('/me');
 /** Only the keys sent change (bellMuted, emailMuted, listView, pageSize, dashboardWidgets, defaultVariants). */
 export const savePrefs = (prefs: Partial<AgentPrefs>) => request<{ prefs: AgentPrefs }>('PUT', '/me/preferences', prefs).then((r) => r.prefs);
 export const searchContacts = (q: string) => get<{ items: ContactMatch[] }>(`/contacts/search${qs({ q })}`).then((r) => r.items);
@@ -578,8 +578,10 @@ export const setSupportVendor = (ticketId: number, supportPartnerId: number | nu
 export const vendorScorecard = (days: number) => get<{ items: VendorScore[] }>(`/analytics/vendors${qs({ days: String(days) })}`).then((r) => r.items);
 // Admin > Ticket migration.
 export const migrationTemplate = (kind: MigrationKind) => get<{ template: MigrationTemplate }>(`/admin/migration/${kind}/template`).then((r) => r.template);
-export const migrationImport = (kind: MigrationKind, rows: string[][], dryRun: boolean, slaFrom: 'import' | 'logged') =>
-  request<MigrationResult>('POST', `/admin/migration/${kind}/import`, { rows, dryRun, slaFrom });
+export const migrationImport = (kind: MigrationKind, rows: string[][], dryRun: boolean, slaFrom: 'import' | 'logged', cut: { cutoff?: string; prefix?: string } = {}) =>
+  request<MigrationResult>('POST', `/admin/migration/${kind}/import`, { rows, dryRun, slaFrom, cutoff: cut.cutoff || null, prefix: cut.prefix ?? '' });
+export const migrationBatches = () => get<{ batches: MigrationBatch[] }>('/admin/migration/batches').then((r) => r.batches);
+export const migrationUndo = (batch: string) => request<{ trashed: number }>('POST', `/admin/migration/batches/${encodeURIComponent(batch)}/undo`, {});
 
 // Configuration management (CMDB, 7.12) and the ITSM overview.
 export const cmdbApi = {
@@ -610,9 +612,19 @@ export const assetsApi = {
 export const itsmOverview = () => get<ItsmOverviewData>('/itsm/overview');
 /** 2026-12-06 public portal screen: open / closed, approved partners. */
 export const portalAdmin = {
-  get: () => get<PortalAdminData>('/portal-admin'),
+  get: (p: { q?: string; type?: string; status?: string; page?: number; all?: boolean } = {}) => {
+    const qs = new URLSearchParams();
+    if (p.q) qs.set('q', p.q);
+    if (p.type) qs.set('type', p.type);
+    if (p.status) qs.set('status', p.status);
+    if (p.page && p.page > 1) qs.set('page', String(p.page));
+    if (p.all) qs.set('all', '1');
+    const s = qs.toString();
+    return get<PortalAdminData>(`/portal-admin${s ? `?${s}` : ''}`);
+  },
+  importRows: (rows: Record<string, unknown>[], dryRun: boolean) => request<PortalImportResult>('POST', '/portal-admin/import', { rows, dryRun }),
   save: (b: { enabled?: boolean; access?: 'open' | 'approved' }) => request('PUT', '/portal-admin/settings', b),
-  add: (b: { kind: 'email' | 'domain'; value: string; company?: string; note?: string; validTo?: string | null }) => request<{ id: number }>('POST', '/portal-admin/access', b),
+  add: (b: { kind: 'email' | 'domain'; value: string; company?: string; note?: string; validTo?: string | null; partnerType?: string; personName?: string; mobile?: string; distributorCode?: string }) => request<{ id: number }>('POST', '/portal-admin/access', b),
   update: (id: number, b: { active?: boolean; validTo?: string | null; company?: string; note?: string }) => request('PATCH', `/portal-admin/access/${id}`, b),
   remove: (id: number) => request('DELETE', `/portal-admin/access/${id}`),
 };

@@ -133,6 +133,8 @@ async function runJobs({ force = false } = {}) {
             } catch (err) { if (err.code !== '42P01') console.error('[samadhan] requester sync:', err.message); }
             // Bell entries are kept for 30 days.
             try { out.bellPurged = (await pool.query(`DELETE FROM samadhan.notifications WHERE "createdAt" < now() - interval '30 days'`)).rowCount; } catch (err) { console.error('[samadhan] bell purge:', err.message); }
+            // 7.20 housekeeping: short-lived data (AI insight cache, integration call log, parked mail, presence, codes) once a day.
+            try { out.retention = await require('./retention').runDaily(); } catch (err) { console.error('[samadhan] retention:', err.message); }
             await client.query(
                 `INSERT INTO samadhan.settings (key, value) VALUES ('jobs.lastRunAt', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
                 [JSON.stringify(Date.now())],

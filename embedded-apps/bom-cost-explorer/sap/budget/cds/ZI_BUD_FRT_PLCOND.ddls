@@ -1,0 +1,21 @@
+@AbapCatalog.sqlViewName: 'ZVBUDFRTPC'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Budget delivery charge 1: sums per material, plant, condition type'
+define view ZI_BUD_FRT_PLCOND
+  with parameters
+    p_date_from : abap.dats,
+    p_date_to   : abap.dats
+  as select from ZI_BUD_FREIGHT_LATEST( p_date_from : $parameters.p_date_from,
+                                         p_date_to   : $parameters.p_date_to ) as f
+{
+  key f.Matnr    as Matnr,
+  key f.Werks    as Werks,
+  key f.CondType as CondType,
+  key f.Currency as Currency,
+      count( * )     as Lines,
+      sum( f.ActAmt ) as TotAmt,
+      sum( f.ActQty ) as TotQty
+}
+where f.ActQty <> 0
+group by f.Matnr, f.Werks, f.CondType, f.Currency

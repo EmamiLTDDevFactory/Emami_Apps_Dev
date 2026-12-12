@@ -10,9 +10,12 @@ import { VIEW_BY_ID } from '@/lib/fieldConfig';
 
 export interface Ctl { mode: 'edit' | 'display'; required: boolean }
 
-/** A select field: the list is read live from SAP; without a list SAP knows (or while it loads) the code can be typed */
-function SelectInput({ id, name, value, onChange, invalid }: { id: string; name: string; value: string; onChange: (v: string) => void; invalid?: boolean }) {
-  const vh = useValueHelp(name);
+/** Lists SAP answers for a plant: the plant of the request narrows them */
+const PLANT_LISTS = new Set(['DISGR', 'LFRHY', 'LGPRO', 'LGFSB', 'DISPO', 'FHORI']);
+
+/** A select field: the list is read live from SAP; long lists are searchable (type a code or a text), without a list SAP knows the code can be typed */
+function SelectInput({ id, name, value, onChange, invalid, plant }: { id: string; name: string; value: string; onChange: (v: string) => void; invalid?: boolean; plant?: string }) {
+  const vh = useValueHelp(name, PLANT_LISTS.has(name) && plant ? { WERKS: plant } : {});
   if (vh.loading) return <select id={id} disabled><option>Loading from SAP…</option></select>;
   if (vh.error || vh.options.length === 0) {
     return (
@@ -23,6 +26,23 @@ function SelectInput({ id, name, value, onChange, invalid }: { id: string; name:
     );
   }
   const known = vh.options.some((o) => o.value === value);
+  if (vh.options.length > 12) {
+    const text = vh.options.find((o) => o.value === value)?.label;
+    return (
+      <>
+        <input id={id} list={`${id}-list`} value={value} placeholder="Search code or text…" autoComplete="off" spellCheck={false} aria-invalid={invalid}
+          onChange={(e) => {
+            const v = e.target.value.trim();
+            const hit = vh.options.find((o) => o.value === v) ?? vh.options.find((o) => `${o.value} – ${o.label}` === v);
+            onChange(hit ? hit.value : v);
+          }} />
+        <datalist id={`${id}-list`}>
+          {vh.options.map((o) => <option key={o.value} value={o.value} label={o.label} />)}
+        </datalist>
+        {value && (known ? (text ? <small className="muted">{text}</small> : null) : <small className="warn-text">Not in the SAP list</small>)}
+      </>
+    );
+  }
   return (
     <select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={invalid}>
       <option value="">Choose…</option>
@@ -82,7 +102,7 @@ export function FieldInput({ def, data, value, ctl, error, onChange, alias, chan
           {value === 'X' ? 'Yes' : 'No'}
         </label>
       ) : def.type === 'select' ? (
-        <SelectInput id={id} name={def.help ?? def.tech} value={value} onChange={onChange} invalid={error?.severity === 'E'} />
+        <SelectInput id={id} name={def.help ?? def.tech} value={value} onChange={onChange} invalid={error?.severity === 'E'} plant={data.plant} />
       ) : def.type === 'textarea' ? (
         <textarea id={id} rows={3} value={value} onChange={(e) => onChange(e.target.value)} />
       ) : (

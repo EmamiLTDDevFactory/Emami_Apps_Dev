@@ -312,10 +312,24 @@ async function e2e() {
         // 7.18-ai-portal rollback: no AI log, no partner list, codes / idempotency back in memory or off, menus on their
         // old keys - the suite must pass; then up again on the used database.
         freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
-        migrate('samadhan_test', 'down', '7.18-ai-portal'); await startBackend('samadhan_test');
+        migrate('samadhan_test', 'down', '7.19-portal-partners'); migrate('samadhan_test', 'down', '7.18-ai-portal'); await startBackend('samadhan_test');
         apiSuite('after migrate down 7.18-ai-portal (no AI log / partner list / shared codes)', 'samadhan', 'samadhan_test', 'samadhan');
-        await stopBackend(); migrate('samadhan_test', 'up', '7.18-ai-portal'); await startBackend('samadhan_test');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.18-ai-portal'); migrate('samadhan_test', 'up', '7.19-portal-partners'); await startBackend('samadhan_test');
         authzSuite('after migrate up 7.18-ai-portal again', 'samadhan_test', 'samadhan');
+        // 7.19-portal-partners rollback: the partner list without type / name / mobile / distributor code (bulk import
+        // stores email, company and dates only) - the suite must pass; then up again.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.19-portal-partners'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.19-portal-partners (no partner details)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.19-portal-partners'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.19-portal-partners again', 'samadhan_test', 'samadhan');
+        // 7.20-housekeeping rollback: mr_mappings back, default autovacuum / compression, no cache triggers (the cache
+        // then stays off and every read goes to the database) - the suite must pass; then up again.
+        freshDb('samadhan_test'); await startBackend('samadhan_test'); await stopBackend();
+        migrate('samadhan_test', 'down', '7.20-housekeeping'); await startBackend('samadhan_test');
+        apiSuite('after migrate down 7.20-housekeeping (no cache notifications)', 'samadhan', 'samadhan_test', 'samadhan');
+        await stopBackend(); migrate('samadhan_test', 'up', '7.20-housekeeping'); await startBackend('samadhan_test');
+        authzSuite('after migrate up 7.20-housekeeping again', 'samadhan_test', 'samadhan');
         }
         if (wantDb('attach')) {
         // Attachments: 7.1-attachments down and up again on a new database, then the attachment suite (empty file folder).

@@ -95,7 +95,7 @@ export default function FreightCompare() {
           {runner.status === 'running' ? (
             <Button type="button" variant="ghost" onClick={runner.cancel}><Square size={14} /> Cancel ({fmtMs(runner.elapsed)})</Button>
           ) : (
-            <Button type="button" onClick={start}><Play size={14} /> Compare freight</Button>
+            <Button type="button" variant="run" onClick={start}><Play size={14} /> Compare freight</Button>
           )}
           <span className="text-xs text-faint">Costs the selection twice in SAP, once with actual and once with standard freight.</span>
         </div>

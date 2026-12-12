@@ -52,3 +52,12 @@ only the class re-activated in a transport (a new one, or EDSK9B0EKB). After the
 Untested on SAP: add an ABAP Unit case (policy with 3 nominees, post 2 -> 2 left; post without relation 1 -> 3 stay).
 
 Done 2026-12-07: ZCL_MEDI_BL written and activated on EDS (client 900) in new request EDSK9B0EXQ (task EDSK9B0EXR); EDSK9B0EKB was already released. Syntax check clean (2 old warnings). The write path itself was not exercised: a dry run needs the policy owner's identity.
+
+## Mail content (HR-maintained mail text) - active on EDS in EDSK9B0EXQ, 2026-12-07
+Table code `MAILTPL` of `ZCL_INS_MAINT` (REPLACE / DELETE only): rows with Key1 `SUBJECT` / `BODY`, Key2 a running number, Val1..Val5 = 60 characters each of the
+UTF-8 text in base64. It is kept as standard text `ZMEDI_MAIL_SUBJECT` / `ZMEDI_MAIL_BODY` (object TEXT, id ST), so no table and no model change.
+`ZCL_MEDI_BL=>SEND_MAIL` uses it when saved: placeholders `{{Name}} {{EmpId}} {{ReqNo}} {{Year}} {{SumBase}} {{SumTopUp}} {{BasePremium}} {{TopUpPremium}}
+{{TotalPremium}} {{EmployeeShare}} {{EmployerShare}} {{Members}}`; names are HTML-escaped. Nothing saved, or any error while filling it = the built-in text
+(`BUILD_MAIL_HTML`) exactly as before. Recipients, sender and the commit-after-mail logic are untouched. Body limits: 20000 characters, no script / iframe / form / on...= .
+Transport texts are client data: they are NOT carried by the transport, HR saves the text again on each system. Syntax check clean (doc warnings only);
+the save / mail send path was activated but not exercised end to end. Term Life mail is not covered.

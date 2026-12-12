@@ -107,7 +107,12 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
   const [manager, setManager] = useState('');
   const [showCatalog, setShowCatalog] = useState(false);
   const CATALOG_CLASS: Record<string, string[]> = { SERVICE_REQUEST: ['SERVICE_REQUEST'], ACCESS_REQUEST: ['ACCESS_REQUEST'], CHANGE: ['CHANGE'] };
-  const deskItems = (meta.catalogItems ?? []).filter((i) => i.workspaceId === wsId && (isSales ? showCatalog : !!CATALOG_CLASS[need] && CATALOG_CLASS[need].includes(i.recordClass)));
+  // 2026-12-07 (user): order is "What would you like to log?" -> "Which app or area?" -> "Pick a request", and the
+  // requests open by themselves for a catalogue kind of need (I need something / Access / A change) on every desk.
+  // Secondary sales keeps its "Request something from the catalogue" link for the other needs.
+  const catalogNeed = Boolean(CATALOG_CLASS[need]);
+  const deskItems = (meta.catalogItems ?? []).filter((i) => i.workspaceId === wsId
+    && ((catalogNeed && (CATALOG_CLASS[need].includes(i.recordClass) || (!i.recordClass && need === 'SERVICE_REQUEST'))) || (isSales && showCatalog)));
   // v7 Phase 7 (§P): "similar open tickets in the last 24 h" - offer to open / watch one instead of a duplicate.
   const [dups, setDups] = useState<DuplicateHint[]>([]);
   useEffect(() => {
@@ -199,7 +204,7 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
     <div className="space-y-4">
       <div>
         <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight">{parentId ? `New child ticket of #${parentId}` : 'New ticket'}</h2>
-        <p className="text-sm text-muted">Log a call, walk-in or message for a requester. Only the requester, a subject and a way to reach them are needed - Samadhan picks the desk, category, team and agent, and emails the requester the ticket number with the SLA. Email, portal and WhatsApp tickets arrive on their own.</p>
+        <p className="text-sm text-muted">Log a call, walk-in or message. Only the requester, a subject and an email or phone are needed - Samadhan routes the rest and emails the ticket number. Email, portal and WhatsApp tickets arrive on their own.</p>
       </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
@@ -224,7 +229,16 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
               )}
             </Card>
           )}
-          {isSales && (meta.catalogItems ?? []).some((i) => i.workspaceId === wsId) && !showCatalog && (
+          {apps.length > 0 && (
+            <Card title="Which app or area?" sub={applicationId ? (ws ? `Service desk: ${ws.name}` : '') : catalogNeed ? 'Pick it to see the ready-made requests for that app or area' : 'Optional - leave it and Samadhan picks the desk and application from the subject'}
+              actions={applicationId && !parentId ? <button type="button" className="text-2xs font-bold text-accent hover:underline" onClick={() => setApplicationId(null)}>Let Samadhan decide</button> : undefined}>
+              <ApplicationPicker value={applicationId} onChange={setApplicationId} allowInherit={Boolean(parentId)} />
+            </Card>
+          )}
+          {catalogNeed && !wsId && (meta.catalogItems ?? []).length > 0 && (
+            <p className="px-1 text-2xs text-muted" data-testid="catalog-hint">Choose the app or area above - its ready-made requests (with pictures) open here.</p>
+          )}
+          {isSales && !catalogNeed && (meta.catalogItems ?? []).some((i) => i.workspaceId === wsId) && !showCatalog && (
             <button type="button" className="text-2xs font-bold text-accent hover:underline" onClick={() => setShowCatalog(true)}>Request something from the catalogue (new app user, reinstall, data correction ...)</button>
           )}
           {deskItems.length > 0 && (
@@ -300,12 +314,6 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
               {withFiles && <FileTray files={tray} maxFiles={attachments?.limits.agent.filesPerAction ?? 10} />}
             </div>
           </Card>
-          {apps.length > 0 && (
-            <Card title="Which app or area?" sub={applicationId ? (ws ? `Service desk: ${ws.name}` : '') : 'Optional - leave it and Samadhan picks the desk and application from the subject'}
-              actions={applicationId && !parentId ? <button type="button" className="text-2xs font-bold text-accent hover:underline" onClick={() => setApplicationId(null)}>Let Samadhan decide</button> : undefined}>
-              <ApplicationPicker value={applicationId} onChange={setApplicationId} allowInherit={Boolean(parentId)} />
-            </Card>
-          )}
           <button type="button" onClick={() => setMoreOpen((o) => !o)} aria-expanded={moreOpen} className="flex w-full items-center gap-2 rounded-xl border border-line bg-panel px-4 py-2.5 text-left text-[13px] font-bold hover:bg-sunken" data-testid="more-details">
             <ChevronDown size={15} className={cx('transition', moreOpen && 'rotate-180')} />
             More details (optional)
@@ -334,7 +342,7 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
           </Card>
           </div>
         </div>
-        <div className="space-y-4">
+        <div className="space-y-4 lg:sticky lg:top-0 lg:self-start">
           <Card title="Routing">
             <div className="space-y-3">
               <Field label="Source">
@@ -403,6 +411,9 @@ export default function NewTicket({ preset }: { preset?: NewTicketPreset }) {
           <Button variant="primary" className="w-full" onClick={submit} disabled={busy || !top.subject.trim() || !top.requesterName.trim() || !reachable || !catalogReady(catItem && deskItems.some((i) => i.id === catItem.id) ? catItem : null, answers, manager)}>
             {busy ? <Spinner /> : <PlusCircle size={14} />} Create ticket
           </Button>
+          {!busy && (!top.subject.trim() || !top.requesterName.trim() || !reachable) && (
+            <p className="text-center text-2xs text-muted" data-testid="create-hint">Needs {[!top.requesterName.trim() && 'a requester name', !top.subject.trim() && 'a subject', !reachable && 'an email or phone'].filter(Boolean).join(', ')}.</p>
+          )}
         </div>
       </div>
     </div>

@@ -1,0 +1,57 @@
+{
+  "tile_id": "market",
+  "generated_at": "2026-09-04T09:00:00.000Z",
+  "items": [
+    {
+      "id": "dd8b5d1c-b8f1-4ca6-8d85-db2986a307da",
+      "tile_id": "market",
+      "brand_id": "vasocare",
+      "brand_name": "Vasocare",
+      "event_type": "price change",
+      "source": "Commodity market report",
+      "source_url": "https://www.reuters.com/markets/commodities/",
+      "event_date": "2026-08",
+      "summary": "Brent crude oil prices jump over 18% in a month amid supply disruptions, sharply raising costs for petroleum-derivative personal care inputs.",
+      "query": "crude oil price FMCG impact",
+      "matched_on": ["key_inputs"],
+      "match_reasoning": "Vasocare's core input, petroleum jelly, is a direct crude-oil derivative, so a crude price swing of this size flows straight through to its input cost.",
+      "severity": "High",
+      "why": "The magnitude of the price change is large (18% in a month), and it hits Vasocare's single dominant key input directly rather than a minor secondary one.",
+      "created_at": "2026-09-04T09:00:00.000Z"
+    },
+    {
+      "id": "bf0e587f-c110-4c5b-b1ed-175b56c0fbc6",
+      "tile_id": "market",
+      "brand_id": "emami_7_oils_in_one",
+      "brand_name": "Emami 7 Oils in One",
+      "event_type": "price change",
+      "source": "Commodity market report",
+      "source_url": "https://www.reuters.com/markets/commodities/",
+      "event_date": "2026-08",
+      "summary": "Coconut oil prices in India rise around 9% over the past quarter due to lower crop yields in key producing states.",
+      "query": "Coconut oil price India",
+      "matched_on": ["key_inputs"],
+      "match_reasoning": "Coconut oil is one of three listed key_inputs for Emami 7 Oils in One, alongside almond and olive oil.",
+      "severity": "Medium",
+      "why": "The price movement is moderate (9% over a quarter) and affects only one of the brand's three key inputs, not the whole formulation cost base.",
+      "created_at": "2026-09-04T09:00:00.000Z"
+    },
+    {
+      "id": "221a95bf-d15d-4362-a632-d72bf7bcda3f",
+      "tile_id": "market",
+      "brand_id": "boroplus",
+      "brand_name": "BoroPlus",
+      "event_type": "price change",
+      "source": "Commodity market report",
+      "source_url": "https://www.reuters.com/markets/commodities/",
+      "event_date": "2026-08",
+      "summary": "Mineral oil prices edge up roughly 2% in the domestic market, in line with broader crude price movements.",
+      "query": "Mineral oil price India",
+      "matched_on": ["key_inputs"],
+      "match_reasoning": "Mineral oil is listed as a key_input for BoroPlus.",
+      "severity": "Low",
+      "why": "A 2% move is a marginal change affecting just one of several key inputs, well short of the magnitude needed to flag as Medium or High.",
+      "created_at": "2026-09-04T09:00:00.000Z"
+    }
+  ]
+}

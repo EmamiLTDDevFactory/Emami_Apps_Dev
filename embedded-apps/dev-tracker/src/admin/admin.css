@@ -34,3 +34,13 @@
 .chip:hover .area-move, .chip:focus-within .area-move { display: inline-flex; }
 .area-move button { background: none; border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; margin-left: 4px; font: inherit; font-size: 10.5px; line-height: 17px; color: inherit; opacity: .7; cursor: pointer; white-space: nowrap; }
 .area-move button:hover { opacity: 1; }
+
+.chip-delete:hover { color: var(--st-red); }
+.md-modal-backdrop { position: fixed; inset: 0; background: rgba(21, 17, 41, 0.45); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+.md-modal { background: #fff; border-radius: 14px; padding: 22px 24px; width: 100%; max-width: 440px; box-shadow: 0 24px 60px -16px rgba(21, 17, 41, 0.45); }
+.md-modal h3 { margin: 0 0 8px; font-size: 17px; }
+.md-modal p { margin: 0 0 18px; font-size: 13.5px; line-height: 1.5; color: #4a4560; }
+.md-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.md-modal-actions .btn { padding: 8px 16px; border-radius: 8px; border: 1px solid #d7d3e6; background: #fff; cursor: pointer; font-weight: 600; }
+.md-modal-actions .btn.primary { background: #4f3fd6; border-color: #4f3fd6; color: #fff; }
+.md-modal-actions .btn.danger { background: #d92d4a; border-color: #d92d4a; color: #fff; }

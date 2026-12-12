@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { Button, Card, Field, Input, Select } from '@/components/ui';
-import { fmtInr } from '@/lib/format';
+import { amountHint, fmtInr, sanitizeAmountInput } from '@/lib/format';
 import { resolveDOA, type DocType, type DoaRuleLike } from '@/lib/rules';
 import CapexTypePicker from './CapexTypePicker';
 import { DOC_TYPES, totalSlaDays } from './doaLogic';
@@ -20,7 +20,7 @@ export default function SimulatorCard({ rawRules, capexTypes }: { rawRules: DoaR
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Document Type" className="w-44"><Select value={docType} onChange={(e) => setDocType(e.target.value as DocType)}>{DOC_TYPES.map((d) => <option key={d.key} value={d.key}>{d.text}</option>)}</Select></Field>
         <Field label="Capex Type" className="w-64"><CapexTypePicker options={capexTypes} value={type} onChange={setCapex} /></Field>
-        <Field label="Amount (INR)" className="w-48"><Input type="number" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+        <Field label="Amount (INR)" className="w-48" hint={amountHint(amount) || <>&nbsp;</>}><Input type="text" inputMode="decimal" value={amount} onChange={(e) => setAmount(sanitizeAmountInput(e.target.value))} /></Field>
         <Button variant="primary" onClick={() => setAmount((a) => a)}>Simulate</Button>
       </div>
       <ol className="mt-4 space-y-2">

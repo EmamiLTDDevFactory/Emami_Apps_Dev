@@ -47,6 +47,8 @@ app.use(cors({ origin: FRONTEND_ORIGINS, methods: ['GET', 'POST', 'PUT', 'PATCH'
 // mounted first, scoped to just this path, ahead of the catch-all — every other route's effective
 // limit is unchanged (still whatever the global default below allows).
 app.use('/api/me/capex', express.json({ limit: '16mb' }));
+// CRS product grouping attaches one document of up to 10 MB (base64 in JSON): same headroom, only for the initiate route
+app.use('/api/me/mm-mdm-ph/crs/requests', express.json({ limit: '16mb' }));
 // 6mb (not the old 2mb) because this now also covers userProfile.js's profile-photo upload — a
 // 512x512 image encoded as a base64 data URI, plus JSON/base64 overhead, needs more headroom than
 // the earlier 2mb ceiling (itself raised from 10kb for saml-sso.js's metadata upload). Once this
@@ -120,6 +122,14 @@ apiRouter.use('/me/mm-mdm-ph', require('./mmMdmPh'));
 apiRouter.use('/me/auditee', require('./auditeeResponse'));
 // SmarTruck TMS (rebuild of Instavans SmarTruck Shipper) -> own rules in tmsEngine.js, SAP ZTMS_SRV in tmsSap.js. Rides /api/me; see tms.js.
 apiRouter.use('/me/smartruck-tms', require('./tms'));
+// Emami Partner Academy (LMS for partner staff not in HRMS: SCORM / video courses, OTP sign-in for learners, hub admins).
+// Rides /api/me; see partnerAcademy/index.js. If it ever failed to load, only its routes answer 503.
+try {
+    apiRouter.use('/me/partner-academy', require('./partnerAcademy'));
+} catch (err) {
+    console.error('[partner-academy] failed to load:', err.message);
+    apiRouter.use('/me/partner-academy', (req, res) => res.status(503).json({ error: 'Emami Partner Academy is temporarily unavailable.' }));
+}
 // Publicity Expenses (ATL / BTL MIS) -> SAP CDS ZC_ATLBTL_EXP_SUMMARY / _DETAIL, read-only. Rides /api/me; see publicityExpenses/.
 // If it ever failed to load, only its routes answer 503.
 try {
@@ -138,7 +148,11 @@ function parsePersonName(body) {
     if (!firstName || !lastName) return { error: 'First name and last name are both required.' };
     if (firstName.length > 60 || lastName.length > 60) return { error: 'Names can be at most 60 characters.' };
     if (/[<>]/.test(firstName + lastName)) return { error: 'Names cannot contain < or >.' };
-    return { firstName, lastName };
+    // Department is optional — free text, trimmed, max 80 chars.
+    const department = clean(body?.department);
+    if (department.length > 80) return { error: 'Department can be at most 80 characters.' };
+    if (/[<>]/.test(department)) return { error: 'Department cannot contain < or >.' };
+    return { firstName, lastName, department: department || null };
 }
 
 /** Guards every route that lists users or changes anyone's access. These used to trust whatever
@@ -204,7 +218,7 @@ async function requireAccessManager(req, res, next) {
  * (fm-po-deviation) has no Admin/User distinction — everyone granted access gets the single
  * 'User' role. Costing Cockpit (bom-cost-explorer) adds Planner: may upload and edit production plans
  * (Admin may too; SAP's own authority check still applies). */
-const VALID_ROLES_BY_APP = { 'audit-capa': ['CQA', 'Depot', 'View'], 'payment-tracking': ['User', 'Admin', 'Finance', 'Super Admin'], 'fm-po-deviation': ['User'], 'bom-cost-explorer': ['User', 'Admin', 'Planner'], 'samadhan': ['Agent', 'Supervisor', 'Admin', 'Requester'] };
+const VALID_ROLES_BY_APP = { 'audit-capa': ['CQA', 'Depot', 'View'], 'payment-tracking': ['User', 'Admin', 'Finance', 'Super Admin'], 'fm-po-deviation': ['User'], 'bom-cost-explorer': ['User', 'Admin', 'Planner'], 'samadhan': ['Agent', 'Supervisor', 'Admin', 'Requester'], 'partner-academy': ['Super Admin', 'Admin', 'View'] };
 const { APP_TILES, normalizeTiles } = require('./appTiles');
 const DEFAULT_VALID_ROLES = ['User', 'Admin'];
 function validRolesForApp(appId) {
@@ -215,7 +229,9 @@ function validRolesForApp(appId) {
  * employee-facing forms (Mediclaim/Term Policy) everyone in the company is expected to be able to
  * use the moment they're added to the hub; Admin access on top of this default still has to be
  * granted explicitly through Manage Access, same as any other app. */
-const DEFAULT_GRANTED_APPS = ['mediclaim', 'term-policy'];
+// Auto-assignment of Mediclaim / Term Policy to new users is STOPPED (2026-12-11): access is granted per user in Manage Access
+// or through an Access Request. Kept as an (empty) list so the code paths below stay unchanged; existing grants are not touched.
+const DEFAULT_GRANTED_APPS = [];
 /** Apps open to EVERY active signed-in hub user without a Manage Access grant: GET /access/me reports them as granted ('User'),
  * so their tiles render unlocked for everyone; the app's own backend checks only the session (see auditeeResponse.js).
  * An explicit grant (e.g. Admin) still wins. */
@@ -259,6 +275,7 @@ apiRouter.get('/access/users', requireAccessManagerOrInternal, async (req, res) 
                    au.pre_registered_mobile,
                    au.first_name,
                    au.last_name,
+                   au.department,
                    u.mobile AS profile_mobile,
                    COALESCE(
                        json_agg(json_build_object('appId', a.app_id, 'role', a.role, 'depot', a.depot, 'tiles', a.tiles)) FILTER (WHERE a.app_id IS NOT NULL),
@@ -267,7 +284,7 @@ apiRouter.get('/access/users', requireAccessManagerOrInternal, async (req, res) 
             FROM emami_apps.authorized_users au
             LEFT JOIN emami_apps.authorized_user_apps a ON a.email = au.email
             LEFT JOIN emami_apps.users u ON u.email = au.email
-            GROUP BY au.email, au.is_active, au.access_level, au.pre_registered_mobile, au.first_name, au.last_name, u.mobile, au.created_at
+            GROUP BY au.email, au.is_active, au.access_level, au.pre_registered_mobile, au.first_name, au.last_name, au.department, u.mobile, au.created_at
             ORDER BY au.created_at ASC
         `);
         res.json({
@@ -282,6 +299,7 @@ apiRouter.get('/access/users', requireAccessManagerOrInternal, async (req, res) 
                 mobile: r.profile_mobile || r.pre_registered_mobile || null,
                 firstName: r.first_name || null,
                 lastName: r.last_name || null,
+                department: r.department || null,
                 apps: r.apps,
             })),
         });
@@ -667,7 +685,7 @@ apiRouter.post('/access/users', requireAccessManager, async (req, res) => {
     if (names.error) {
         return res.status(400).json({ success: false, error: names.error });
     }
-    const { firstName, lastName } = names;
+    const { firstName, lastName, department } = names;
     let mobile = null;
     if (req.body?.mobile) {
         mobile = normalizeIndianMobile(req.body.mobile);
@@ -677,11 +695,11 @@ apiRouter.post('/access/users', requireAccessManager, async (req, res) => {
     }
     try {
         const { rows } = await pool.query(
-            `INSERT INTO emami_apps.authorized_users (email, pre_registered_mobile, first_name, last_name)
-             VALUES ($1, $2, $3, $4)
+            `INSERT INTO emami_apps.authorized_users (email, pre_registered_mobile, first_name, last_name, department)
+             VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (email) DO NOTHING
              RETURNING email, access_level`,
-            [email, mobile, firstName, lastName]
+            [email, mobile, firstName, lastName, department]
         );
         if (rows.length === 0) {
             return res.status(409).json({ success: false, error: 'This email already has access.' });
@@ -697,9 +715,9 @@ apiRouter.post('/access/users', requireAccessManager, async (req, res) => {
         // Someone removed and re-added keeps their old emami_apps.users row — give it the new name too.
         await pool.query('UPDATE emami_apps.users SET name = $2 WHERE email = $1', [email, `${firstName} ${lastName}`]);
         invalidatePeopleDirectory();
-        recordAccessChange({ targetEmail: email, changedBy: actingEmail, changeType: 'USER_ADDED', newValue: [`${firstName} ${lastName}`, mobile ? `mobile: ${mobile}` : null].filter(Boolean).join(', ') });
+        recordAccessChange({ targetEmail: email, changedBy: actingEmail, changeType: 'USER_ADDED', newValue: [`${firstName} ${lastName}`, department ? `department: ${department}` : null, mobile ? `mobile: ${mobile}` : null].filter(Boolean).join(', ') });
         const apps = DEFAULT_GRANTED_APPS.map((appId) => ({ appId, role: 'User' }));
-        res.json({ success: true, email, isActive: true, accessLevel: rows[0].access_level, firstName, lastName, apps });
+        res.json({ success: true, email, isActive: true, accessLevel: rows[0].access_level, firstName, lastName, department, apps });
     } catch (err) {
         console.error('[access] Failed to add authorized user:', err.message);
         res.status(500).json({ success: false, error: 'Could not add this user.' });

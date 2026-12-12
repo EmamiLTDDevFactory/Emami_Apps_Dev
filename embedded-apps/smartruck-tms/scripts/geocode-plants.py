@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Plant / depot locations for the Trip Trail "Plant Map" tab.
+Plant / depot locations for the Logistic Hub "Plant Map" tab.
 
     python3 -I scripts/geocode-plants.py [--xlsx "~/Downloads/EXPORT 1 (1).XLSX"] [--out public/plant-locations.json] [--no-network]
 

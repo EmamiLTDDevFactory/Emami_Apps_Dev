@@ -89,6 +89,28 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       ENDTRY.
       RETURN.
     ENDIF.
+    IF iv_action_name = 'PhResubmit'.
+      TRY.
+          zcl_mdm_ph_core=>resubmit( CONV #( param( it_params = it_parameter iv_name = 'WiId' ) ) ).
+          copy_data_to_ref( EXPORTING is_data = VALUE zcl_zmdm_ph_mpc_ext=>ts_phcomment( ) CHANGING cr_data = er_data ).
+        CATCH zcx_mdm_ph INTO DATA(lx_rs).
+          raise_busi( lx_rs ).
+      ENDTRY.
+      RETURN.
+    ENDIF.
+    IF iv_action_name = 'AddPhComment'.
+      TRY.
+          zcl_mdm_ph_core=>add_comment( iv_transaction_id = param( it_params = it_parameter iv_name = 'TransactionId' )
+                                        iv_action = param( it_params = it_parameter iv_name = 'Action' )
+                                        iv_text = param( it_params = it_parameter iv_name = 'Text' ) ).
+          copy_data_to_ref( EXPORTING is_data = VALUE zcl_zmdm_ph_mpc_ext=>ts_phcomment(
+                              transactionid = param( it_params = it_parameter iv_name = 'TransactionId' ) )
+                            CHANGING cr_data = er_data ).
+        CATCH zcx_mdm_ph INTO DATA(lx_cm).
+          raise_busi( lx_cm ).
+      ENDTRY.
+      RETURN.
+    ENDIF.
     IF iv_action_name CP 'Crs*'.
       copy_data_to_ref( EXPORTING is_data = crs_action( it_params = it_parameter iv_name = iv_action_name )
                         CHANGING cr_data = er_data ).
@@ -157,7 +179,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
       iv_code   = filter_value( it_filter = it_filter_select_options iv_prop = 'Code' )
       iv_text   = filter_value( it_filter = it_filter_select_options iv_prop = 'Text' )
       iv_parent = filter_value( it_filter = it_filter_select_options iv_prop = 'Parent' )
-      iv_max    = COND #( WHEN is_paging-top > 0 THEN is_paging-top + is_paging-skip ELSE 500 ) ).
+      iv_max    = COND #( WHEN is_paging-top > 0 THEN is_paging-top + is_paging-skip ELSE 50000 ) ).
     et_entityset = CORRESPONDING #( lt_vals ).
     IF is_paging-skip > 0.
       DELETE et_entityset TO is_paging-skip.
@@ -352,7 +374,7 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
           iv_group = filter_value( it_filter = it_filter_select_options iv_prop = 'PrdGrp' )
           iv_code  = filter_value( it_filter = it_filter_select_options iv_prop = 'Code' )
           iv_text  = filter_value( it_filter = it_filter_select_options iv_prop = 'Text' )
-          iv_max   = COND #( WHEN is_paging-top > 0 THEN is_paging-top + is_paging-skip ELSE 500 ) ).
+          iv_max   = COND #( WHEN is_paging-top > 0 THEN is_paging-top + is_paging-skip ELSE 50000 ) ).
         DATA lt_out TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_crsvalue WITH EMPTY KEY.
         LOOP AT lt_vals ASSIGNING FIELD-SYMBOL(<v>).
           APPEND VALUE #( level = <v>-level code = <v>-code text = <v>-text crsprod = <v>-crs_prod
@@ -369,6 +391,14 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
                           changedon = |{ <dv>-changed_on }| changedat = |{ <dv>-changed_at }| ) TO lt_dvr.
         ENDLOOP.
         copy_data_to_ref( EXPORTING is_data = lt_dvr CHANGING cr_data = er_entityset ).
+      WHEN 'PhCommentSet'.
+        DATA lt_pcr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_phcomment WITH EMPTY KEY.
+        LOOP AT zcl_mdm_ph_core=>get_comments( filter_value( it_filter = it_filter_select_options iv_prop = 'TransactionId' ) ) ASSIGNING FIELD-SYMBOL(<pc>).
+          APPEND VALUE #( transactionid = <pc>-transaction_id seq = <pc>-seq action = <pc>-action
+                          author = zcl_mdm_ph_core=>mail_of( <pc>-author )
+                          commentedon = |{ <pc>-changed_on }{ <pc>-changed_at }| text = <pc>-comment_text ) TO lt_pcr.
+        ENDLOOP.
+        copy_data_to_ref( EXPORTING is_data = lt_pcr CHANGING cr_data = er_entityset ).
       WHEN 'MtPlantSet'.
         DATA lt_mpr TYPE STANDARD TABLE OF zcl_zmdm_ph_mpc_ext=>ts_mtplant WITH EMPTY KEY.
         LOOP AT zcl_mdm_maint=>get_mt_plant( ) ASSIGNING FIELD-SYMBOL(<mp>).
@@ -513,6 +543,12 @@ CLASS ZCL_ZMDM_PH_DPC_EXT IMPLEMENTATION.
           WHEN 'CrsApprove'.
             zcl_mdm_crs_core=>approve( EXPORTING iv_wi_id = CONV #( |{ param( it_params = it_params iv_name = 'WiId' ) ALPHA = IN }| )
                                        CHANGING cs_request = ls_req ).
+          WHEN 'CrsResubmit'.
+            zcl_mdm_crs_core=>resubmit( CONV #( |{ param( it_params = it_params iv_name = 'WiId' ) ALPHA = IN }| ) ).
+            ls_req-message = 'Request sent to the reviewers again'.
+          WHEN 'CrsSendBack'.
+            zcl_mdm_crs_core=>send_back( CONV #( |{ param( it_params = it_params iv_name = 'WiId' ) ALPHA = IN }| ) ).
+            ls_req-message = 'Request sent back'.
           WHEN 'CrsReject'.
             zcl_mdm_crs_core=>reject( CONV #( |{ param( it_params = it_params iv_name = 'WiId' ) ALPHA = IN }| ) ).
             ls_req-message = 'Request rejected'.

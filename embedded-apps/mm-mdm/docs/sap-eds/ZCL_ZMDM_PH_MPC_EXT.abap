@@ -72,6 +72,12 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
       BEGIN OF ts_crsreject,
         wiid TYPE c LENGTH 12,
       END OF ts_crsreject,
+      BEGIN OF ts_crsresubmit,
+        wiid TYPE c LENGTH 12,
+      END OF ts_crsresubmit,
+      BEGIN OF ts_crssendback,
+        wiid TYPE c LENGTH 12,
+      END OF ts_crssendback,
       BEGIN OF ts_divvert,
         division  TYPE c LENGTH 4,
         vertical  TYPE c LENGTH 6,
@@ -110,6 +116,22 @@ CLASS zcl_zmdm_ph_mpc_ext DEFINITION
         changedon TYPE c LENGTH 8,
         changedat TYPE c LENGTH 6,
       END OF ts_mtplant,
+      BEGIN OF ts_phcomment,
+        transactionid TYPE c LENGTH 10,
+        seq           TYPE c LENGTH 4,
+        action        TYPE c LENGTH 1,
+        author        TYPE c LENGTH 80,
+        commentedon   TYPE c LENGTH 14,
+        text          TYPE c LENGTH 255,
+      END OF ts_phcomment,
+      BEGIN OF ts_phresubmit,
+        wiid TYPE c LENGTH 12,
+      END OF ts_phresubmit,
+      BEGIN OF ts_addphcomment,
+        transactionid TYPE c LENGTH 10,
+        action        TYPE c LENGTH 1,
+        text          TYPE c LENGTH 255,
+      END OF ts_addphcomment,
       BEGIN OF ts_savemtplant,
         mtart  TYPE c LENGTH 4,
         splant TYPE c LENGTH 4,
@@ -233,6 +255,14 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
     param( io_action = lo_a iv_name = 'Comments' iv_len = 255 ).
     lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_CRSAPPROVE' ).
 
+    lo_a = action( iv_name = 'CrsResubmit' iv_struct = 'TS_CRSRESUBMIT' ).
+    param( io_action = lo_a iv_name = 'WiId' iv_len = 12 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_CRSRESUBMIT' ).
+
+    lo_a = action( iv_name = 'CrsSendBack' iv_struct = 'TS_CRSSENDBACK' ).
+    param( io_action = lo_a iv_name = 'WiId' iv_len = 12 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_CRSSENDBACK' ).
+
     lo_a = action( iv_name = 'CrsReject' iv_struct = 'TS_CRSREJECT' ).
     param( io_action = lo_a iv_name = 'WiId' iv_len = 12 ).
     lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_CRSREJECT' ).
@@ -275,6 +305,24 @@ CLASS ZCL_ZMDM_PH_MPC_EXT IMPLEMENTATION.
     prop( io_type = lo_t iv_name = 'ChangedBy' iv_len = 12 ).
     prop( io_type = lo_t iv_name = 'ChangedOn' iv_len = 8 ).
     prop( io_type = lo_t iv_name = 'ChangedAt' iv_len = 6 ).
+
+    lo_t = entity( iv_name = 'PhComment' iv_set = 'PhCommentSet' iv_struct = 'TS_PHCOMMENT' ).
+    prop( io_type = lo_t iv_name = 'TransactionId' iv_len = 10 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'Seq' iv_len = 4 iv_key = abap_true ).
+    prop( io_type = lo_t iv_name = 'Action' iv_len = 1 ).
+    prop( io_type = lo_t iv_name = 'Author' iv_len = 80 ).
+    prop( io_type = lo_t iv_name = 'CommentedOn' iv_len = 14 ).
+    prop( io_type = lo_t iv_name = 'Text' iv_len = 255 ).
+
+    lo_a = action( iv_name = 'PhResubmit' iv_struct = 'TS_PHRESUBMIT' iv_entity = 'PhComment' ).
+    param( io_action = lo_a iv_name = 'WiId' iv_len = 12 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_PHRESUBMIT' ).
+
+    lo_a = action( iv_name = 'AddPhComment' iv_struct = 'TS_ADDPHCOMMENT' iv_entity = 'PhComment' ).
+    param( io_action = lo_a iv_name = 'TransactionId' iv_len = 10 ).
+    param( io_action = lo_a iv_name = 'Action' iv_len = 1 ).
+    param( io_action = lo_a iv_name = 'Text' iv_len = 255 ).
+    lo_a->bind_input_structure( iv_structure_name = 'ZCL_ZMDM_PH_MPC_EXT=>TS_ADDPHCOMMENT' ).
 
     lo_a = action( iv_name = 'SaveMtPlant' iv_struct = 'TS_SAVEMTPLANT' iv_entity = 'MtPlant' ).
     param( io_action = lo_a iv_name = 'Mtart' iv_len = 4 ).

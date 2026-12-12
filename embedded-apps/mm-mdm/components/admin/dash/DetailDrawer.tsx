@@ -28,8 +28,19 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
   }, [transId]);
   useEffect(() => { load(); setTab('steps'); }, [load]);
   useEffect(() => { closeRef.current?.focus(); }, []);
+  // Auto refresh: status, workflow boxes and steps are read again every 15 s (and when the tab is shown again), without the loading flicker
+  useEffect(() => {
+    const silent = () => { if (!document.hidden) dashDetail(transId).then(setD).catch(() => undefined); };
+    const t = setInterval(silent, 15000);
+    document.addEventListener('visibilitychange', silent);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', silent); };
+  }, [transId]);
+  // Cleared only on a genuine transId change (switching which request is open) - not on every
+  // 15s silent refresh of `d` above, which would otherwise blank this out and flicker each cycle.
   useEffect(() => {
     setPh(null); setCrs(null);
+  }, [transId]);
+  useEffect(() => {
     if (d?.request.appId === 'CR') fetchCrsRequest(transId).then(setCrs).catch(() => setCrs(null));
     if (d?.request.appId === 'PH') fetchRequest(transId).then(setPh).catch(() => setPh(null));
   }, [d, transId]);

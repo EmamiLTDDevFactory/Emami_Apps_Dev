@@ -270,6 +270,16 @@ export function Notice({ tone = 'bad', children, onClose }: { tone?: 'bad' | 'go
 
 /** Centered dialog (Esc / backdrop closes). */
 export function Modal({ open, onClose, title, children, width = 520 }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; width?: number }) {
+  // 2026-12-08: like Drawer - focus moves into the dialog on open and back to where it was on close (keyboard users,
+  // screen readers); the dialog is named by its title.
+  // Focus only when it opens (callers often pass a new onClose each render - it must not pull focus out of an input).
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.activeElement as HTMLElement | null;
+    ref.current?.focus();
+    return () => { prev?.focus?.(); };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -278,9 +288,9 @@ export function Modal({ open, onClose, title, children, width = 520 }: { open: b
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 grid place-items-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Dialog'}>
       <div className="absolute inset-0 bg-plum-deep/40 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative flex max-h-[90vh] w-full animate-slideUp flex-col rounded-2xl border border-line bg-panel shadow-pop" style={{ maxWidth: width }}>
+      <div ref={ref} tabIndex={-1} className="relative flex max-h-[90vh] w-full animate-slideUp flex-col rounded-2xl border border-line bg-panel shadow-pop outline-none" style={{ maxWidth: width }}>
         <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
           <h2 className="text-sm font-bold">{title}</h2>
           <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close"><X size={16} /></Button>
