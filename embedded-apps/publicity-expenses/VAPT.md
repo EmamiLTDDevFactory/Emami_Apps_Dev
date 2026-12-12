@@ -1,4 +1,4 @@
-# Publicity Expenses – VAPT readiness (2026-12-02)
+# Marketing Spend Analysis (Publicity Expenses) – VAPT readiness (2026-12-02, NSV and brand access 2026-12-12)
 
 This covers the web app `/apps/publicity-expenses/` and its API `/api/me/publicity-expenses/*`, the router in `backend/publicityExpenses/` on the shared Emami Apps backend.
 
@@ -36,6 +36,22 @@ This covers the web app `/apps/publicity-expenses/` and its API `/api/me/publici
 | A08 Software / data integrity | <ul><li>Lock file committed.</li><li>No third-party scripts or fonts at run time.</li><li>Budget versions are kept, and can be activated or rolled back.</li></ul> |
 | A09 Logging / monitoring | <ul><li>An audit log (Settings → Audit) records each change to exclusions, budget uploads, activation and mapping: who, when, and before / after.</li><li>Server errors are logged on the server only.</li></ul> |
 | A10 SSRF | <ul><li>Outbound calls go only to the SAP gateway URLs set in the server `.env`.</li><li>No user-supplied URL is ever fetched.</li><li>Field names in `$select` / `$filter` are validated.</li></ul> |
+
+## 2a. Net sales value and brand access (2026-12-12)
+
+New routes: `GET /nsv`, `GET|POST /nsv/detail` (every user with the grant), `GET|PUT /access` (Admin only).
+
+| OWASP 2021 | Control |
+|---|---|
+| A01 Broken access control | <ul><li>**Row-level brand access** is enforced in the router on every data route (summary, drill-down, trend, breakdown, NSV, NSV drill-down) before the answer is built; the browser never receives rows outside the user's brands, so hiding is not left to the UI.</li><li>**Fails closed**: if the access setting cannot be read, a non-admin gets 503, never unfiltered data.</li><li>Company totals used as share denominators are sent as aggregate figures only (no row, key or name of another brand).</li><li>For a restricted user the exclusion banner carries no amounts (excluded lines could belong to other brands).</li><li>`/access` read and change are Admin-only (`requireAdmin`); a user gets 403 (tested).</li></ul> |
+| A03 Injection | <ul><li>NSV: reporting keys `^[A-Za-z0-9 _\-/&.()]{1,30}$`, at most 5,000; channels, sales orgs and mapping status checked against allow-lists / patterns; 400 otherwise.</li><li>Brand access: e-mail validated and lower-cased; at most 300 values per user, each 1-120 characters without `< > { } \`; a single brand must be "family › brand"; note at most 200 characters. Stored as JSON through a parameterised query.</li><li>The user list for the cockpit is a parameterised SQL query (`$1` = app id).</li></ul> |
+| A04 Insecure design / DoS | <ul><li>`/nsv/detail` counts as a drill-down for the per-user limit (90/min) and is capped at 25,000 lines.</li><li>NSV reads go through the same SAP queue (max 6 parallel); one cached read per fiscal year and view, shared by all users.</li><li>If the detail service is missing in SAP, the drill-down uses the cached summary and retries SAP only every 10 minutes (no SAP call per click).</li></ul> |
+| A05 Security misconfiguration | Same headers, JSON-only errors and method allow-list as the other routes; SAP's error text (service names) goes only to the server log. |
+| A06 Vulnerable components | No new dependency. VAPT gate passed (`scripts/vapt-gate.js`). |
+| A09 Logging / monitoring | Every brand-access change is audited (`access.save`: who, when, user, before / after); the cockpit exports an access review (Excel) for periodic recertification. |
+| A10 SSRF | NSV service URLs come only from the server `.env` (or the configured summary base); nothing user-supplied is fetched. |
+
+**Automated proof:** `backend/publicityExpenses/tests/access.test.js` (403 for users, scoped user sees only their brands on every route, no unallocated sales, admins and unscoped users unchanged, audit), `tests/nsv.test.js` (input checks, totals, fallback on a missing detail service, spend unchanged), e2e `e2e/nsv.spec.ts` (admin restricts a user in the cockpit; that user sees only the brand).
 
 ## 3. Residual items: owner and reason
 

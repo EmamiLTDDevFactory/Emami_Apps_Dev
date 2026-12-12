@@ -3,7 +3,8 @@
 > Display name changed on 2026-12-07 from "Publicity Expenses" (briefly "Marketing Spend Analytics") to **Marketing Spend Analysis**. Technical names are unchanged: folder `embedded-apps/publicity-expenses`, route `/apps/publicity-expenses`, API `/api/me/publicity-expenses`, the Manage Access grant key and the SAP objects `ZC_ATLBTL_*`.
 
 ATL / BTL advertisement expenses MIS for Emami on the SAP CDS views from
-`Publicity MIS Automation/AMDP and ABAP CDS Views` (`ZC_ATLBTL_EXP_SUMMARY`, `ZC_ATLBTL_EXP_DETAIL`), with A&P dashboards.
+`Publicity MIS Automation/AMDP and ABAP CDS Views` (`ZC_ATLBTL_EXP_SUMMARY`, `ZC_ATLBTL_EXP_DETAIL`), with A&P dashboards,
+and net sales value from `ZC_ATLBTL_NSV` / `ZC_ATLBTL_NSV_DETAIL` (folder `NSV`) for A&P as a % of net sales.
 
 - Frontend: this folder. Next.js 14 static export at `/apps/publicity-expenses`, Tailwind with the hub palette (the same
   look as Samadhan: `src/components/ui.tsx` is a copy of Samadhan's), lucide icons, SVG / CSS charts (no chart library).
@@ -15,13 +16,14 @@ ATL / BTL advertisement expenses MIS for Emami on the SAP CDS views from
 
 | Screen | What it shows |
 |---|---|
-| Overview | Total A&P (GR Total LR) and MIS spend YTD with YoY, ATL : BTL ratio and its shift, budget utilisation (CY / RB YTD), month spend vs same month PY, full-year run-rate vs RB FY, monthly CY vs PY trend, header groups, top 10 brands, watch list |
-| MIS report | The summary layout of the sheet (RB FY, RB YTD, OB FY, OB YTD, CY HO, CY Units, CY Total, PY Total per header group, GR Total MIS, DSR, GR Total LR); click a group heading (or "All G/L columns") for the drill-down layout's G/L columns; click **any** figure - a report row, a sub-total (brand, range, category), the grand total, GR Total MIS / LR - for the drill-down (below); compact layout with **Variance (CY - PY)** and **% Var** per header group and GR Total MIS / LR: a chip with a direction icon and RAG colour (red = more than 10 % above PY, amber = up to 10 % above, green = lower or the same, blue **New** = no spend in PY at all, counted as +100 %; **Stopped** = spend in PY, none now, -100 %), legend above the grid, Excel adds the status in words; Excel export |
+| Overview | Total A&P (GR Total LR) and MIS spend YTD with YoY, ATL : BTL ratio and its shift, budget utilisation (CY / RB YTD), month spend vs same month PY, full-year run-rate vs RB FY, monthly CY vs PY trend, header groups, top 10 brands, watch list; a row of net sales tiles below the spend tiles (NSV with growth, A&P % of NSV with the change in pp, A&P growth vs NSV growth) |
+| MIS report | The summary layout of the sheet (RB FY, RB YTD, OB FY, OB YTD, CY HO, CY Units, CY Total, PY Total per header group, GR Total MIS, DSR, GR Total LR); click a group heading (or "All G/L columns") for the drill-down layout's G/L columns; click **any** figure - a report row, a sub-total (brand, range, category), the grand total, GR Total MIS / LR - for the drill-down (below); compact layout with **Variance (CY - PY)** and **% Var** per header group and GR Total MIS / LR: a chip with a direction icon and RAG colour (red = more than 10 % above PY, amber = up to 10 % above, green = lower or the same, blue **New** = no spend in PY at all, counted as +100 %; **Stopped** = spend in PY, none now, -100 %), legend above the grid, Excel adds the status in words; Excel export; **Show NSV** (off by default, so the agreed layout is unchanged) adds NSV CY / PY, NSV growth, A&P % of NSV CY / PY and the change in pp after GR Total LR - NSV figures drill to their sales lines |
+| Spend vs sales | Net sales next to the spend (see *Net sales value* below): NSV, A&P % of NSV, ATL and BTL % of NSV, working media % of NSV, A&P growth vs NSV growth, incremental A&P ratio, rolling 12-month A&P %, full-year NSV run-rate and the A&P % the RB implies on it; NSV and A&P % by month; a quadrant (NSV growth vs A&P % NSV, dot size = NSV) and share of A&P vs share of NSV by category / family / brand / report row; an effectiveness table with the investment index and Excel export; NSV by channel and sales org; mapped vs unallocated sales with the reasons |
 | Brands | Category / brand family / brand: share of spend and its shift (pp), YoY, Pareto (how many brands make 80 %), top-5 share, ATL : BTL mix per brand, RB used |
 | Media mix | ATL media split (TV, digital, print, radio, cinema, sponsorship) and digital share of ATL, BTL activity split (free issue & sampling, visibility, consumer & trade promotion, e-commerce, research), mix shift vs PY, top G/L accounts |
 | Budget vs actual | OB / RB, utilisation, OB → RB revision, projected full year vs RB FY, over-running and under-utilised brands |
 | Cost centres | HO vs Units, cost-centre type, mapping rule, top cost centres, segments, non-brand and unmapped spend, excluded by rule, G/L = report + excluded |
-| Settings (Admin) | Exclusion rules, budget upload (OB / RB versions), mapping overrides, audit log - see below |
+| Settings (Admin) | Exclusion rules, budget upload (OB / RB versions), mapping overrides, **brand access**, audit log - see below |
 
 ## Settings (Manage Access role Admin; role User only views)
 
@@ -48,6 +50,7 @@ Stored in Postgres schema `publicity_expenses` (created on first use, additive o
   appears even where nothing has been spent yet. Exclusions do not change budgets.
 - **Mappings** - spend class (ATL / BTL / other) and GR Total MIS membership of each header group, a group for report
   headers SAP sends that the app does not know, and the media / activity bucket of any G/L.
+- **Brand access** - which brands each user sees (see *Brand access* below).
 - **Audit log** - who changed what, when.
 
 ## Filters (one row above every screen, kept in the URL)
@@ -97,6 +100,59 @@ association `to_NetSaleMaster`. This replaced one SAP call per line (~3 s each t
 drill-down, also of a sub-total, has its SKUs with the lines. If the master cannot be read, the lines still come and
 the drawer says so (`skuError`). Older clients sending `skus: true` get the SKUs on each line as before.
 
+## Net sales value (backend/publicityExpenses/nsv.js)
+
+- **Source**: SAP table `ZFI_NSV` through AMDP `ZCL_ATLBTL_NSV_AMDP` and the CDS views `ZC_ATLBTL_NSV` (summary: company x
+  sales org x channel x report row, service `ZC_ATLBTL_NSV_CDS`) and `ZC_ATLBTL_NSV_DETAIL` (drill-down: one line per
+  PRODHA, service `ZC_ATLBTL_NSV_DETAIL_CDS`). Objects, logic and steps: `AMDP and ABAP CDS Views/NSV/` and its PDF.
+- **Mapping (SAP, PRODHA only)**: `ZFI_NSV-PRODHA` -> `ZPROD_HIERARCHY` -> SKU group key -> `ZNET_SALE_MASTER` -> first T3,
+  the same route and order as the expense AMDP, so NSV and spend land on the same report row. Sales that cannot be
+  mapped go to one row, `UNALLOCATED` "Unallocated sales", with the reason per PRODHA (`NO_PRODHA`, `NOT_IN_PH`,
+  `NO_SKUGRP`). Unallocated sales count in the NSV total (= ZFI_NSV), never in a brand's figures or ratios.
+- **Reads**: one read of period 012 per fiscal year and view gives every month of CY and PY; the selected periods,
+  companies, channels and sales orgs are added up in the backend. Cached 10 minutes for the current fiscal year, a day
+  for a closed one; identical reads share one SAP call; `$select` sends only the fields used. A summary read on NWP
+  takes about 5 s (2,500 rows); the spend screens never wait for it (NSV loads separately and shows a skeleton).
+- **Drill-down**: any NSV figure opens its sales lines (sales org, channel, PRODHA, report row, reason) with a check that
+  they add up to the figure clicked and how to verify a line in SE16N (`ZFI_NSV`: PRODHA + VKORG + VTWEG + FISCPER).
+  If the detail service is not available in SAP (HTTP 404, e.g. not registered yet), the drill-down shows the summary
+  lines (sales org x channel x report row) with a note, and the detail service is tried again after 10 minutes.
+- **Names**: channel and sales org names come from SAP (`TVTWT` / `TVKOT` through the CDS), never from the app. Where the
+  service sends none, the code is shown.
+- **Ratios (industry practice)**:
+  - A&P = GR Total MIS heads. A&P % of NSV = sum of A&P / sum of NSV (a ratio of sums, never an average of ratios).
+  - "n/m" (not meaningful) when NSV is below Rs 1 lakh or not positive.
+  - Working media = MIS heads other than FILM PROD, MODELLING and CREATIVE.
+  - Investment index = share of A&P / share of NSV x 100 (above 100 = more support than the brand's sales weight).
+  - Quadrant zones are relative to the company total.
+  - Rolling 12 months = CY P01..Pn + PY P(n+1)..P12.
+  - Changes of a ratio are in percentage points (pp).
+- **Shares use company totals**: a brand's share of sales, share of spend and the investment index are measured
+  against the company-wide totals for every user, whatever their brand access (`/summary` `meta.company`, `/nsv`
+  `company`: aggregate figures only, no row of another brand). Ratios such as A&P % of NSV use the user's own brands.
+- **Not yet shown**: gross-to-net % - the CDS has gross sales only as the YTD figure of the period read, not by month.
+- **Spend is not affected**: no expense object, route or figure changes; the tests check that `/summary` is identical
+  before and after NSV reads.
+
+## Brand access (backend/publicityExpenses/access.js)
+
+Row-level access by brand, for users who look after some brands only (e.g. Navratna Oil and Boroplus Cream).
+
+- **Who**: users get the app in Admin Center -> Manage Access as before. In Settings -> Brand access an Admin narrows a
+  user to **categories** (everything in them), **brand families** (all brands of the family, new ones included) and / or
+  **single brands** (a brand without the rest of its family). No entry = all brands (as before); Admins always see all.
+- **Where it applies**: on the server, before any answer - Overview, MIS report, every drill-down, trend, Brands, Media
+  mix, Budget, Cost centres, Spend vs sales, NSV and NSV drill-down, and every Excel export (which is built from those
+  answers). Unallocated sales and spend on non-brand rows are not shown to a restricted user. The exclusion banner shows
+  no amounts to them.
+- **Fails closed**: if the access setting cannot be read, a non-admin gets 503 instead of unfiltered data.
+- **Cockpit**: users with role and status, a search, the access of each user with its coverage (% of spend and of NSV
+  of the selected year), copy access from a colleague, a preview of what the user will see, a note (why, approved by),
+  an access review export (Excel), and a notice for entries of users who no longer have the app.
+- **Audit**: every change is in the audit log (`access.save`, before / after). Stored in `publicity_expenses.setting`
+  (key `brandAccess`); takes effect on the user's next screen.
+- Matching: category = `ItemCategory`, family = `ProductRange`, single brand = family + `ProductType`, case-insensitive.
+
 ## Security and performance (backend/publicityExpenses/guard.js)
 
 All inside this app's router; the shared `server.js` is not changed. Limits are per process (PM2 runs one instance).
@@ -136,7 +192,7 @@ All inside this app's router; the shared `server.js` is not changed. Limits are 
   spaces and punctuation; an unknown header stays visible as its own group and still counts in GR Total LR.
 - **Budget (OB / RB)**: mock until the budget table is joined in the AMDP (phase 2). Seeded per reporting row × header
   from the run-rate, phased straight-line. `PUBEXP_BUDGET_SOURCE=sap` switches to the CDS values; nothing changes in the app.
-- **A&P as % of net sales**: not shown (expenses only for now).
+- **A&P as % of net sales**: shown since 2026-12-12 (Spend vs sales, MIS report "Show NSV", Overview tiles).
 - Fiscal year April–March: FY 2026 = FY'27, period 7 = Oct'26.
 - The MIS report opens with rows down to **Ranges** (MIS layout columns); Brands / All rows are one tap away.
 - **Product grouping lives in SAP** (AMDP `ZCL_ATLBTL_EXPENSE_AMDP`, spec folder `07_CHANGE_2026-11-26_STEPS.md`); the
@@ -159,14 +215,17 @@ All inside this app's router; the shared `server.js` is not changed. Limits are 
 
 `PUBEXP_SAP_ODATA_ROOT` (or `PUBEXP_SAP_SUMMARY_BASE` + `PUBEXP_SAP_DETAIL_BASE`), `PUBEXP_SAP_CLIENT` (900),
 `PUBEXP_SAP_SYSTEM` (EDS), `PUBEXP_SAP_USER` / `PUBEXP_SAP_PASSWORD`, `PUBEXP_SOURCE` (mock | sap),
-`PUBEXP_BUDGET_SOURCE`. With no SAP base set, the backend serves **mock data** (the app shows a "Mock data" badge):
-structure from the layout sheet (labels only), synthetic amounts, two company codes (1000 and a smaller EM01).
+`PUBEXP_BUDGET_SOURCE`, `PUBEXP_SAP_NSV_BASE` / `PUBEXP_SAP_NSV_DETAIL_BASE` (optional: by default the summary base with
+the service name replaced by `ZC_ATLBTL_NSV_CDS` / `ZC_ATLBTL_NSV_DETAIL_CDS`), `PUBEXP_WARM_DETAIL=off` (do not read the NSV
+detail in the background after a summary read). With no SAP base set, the backend serves **mock data** (the app shows a "Mock data" badge):
+structure from the layout sheet (labels only), synthetic amounts, two company codes (1000 and a smaller EM01); mock NSV
+uses mock sales orgs / channels and a few unallocated lines.
 
 ## Develop and test
 
 ```bash
 npm install
-node e2e/mock-server.js 4195            # local backend: mock data, in-memory settings; prints TOKEN= (admin) and VIEWER_TOKEN=
+node e2e/mock-server.js 4195            # local backend: mock data, in-memory settings; prints TOKEN= (admin) and VIEWER_TOKEN= (user)
 NEXT_PUBLIC_PUBEXP_API_URL=http://127.0.0.1:4195/api/me/publicity-expenses npm run dev   # http://localhost:3260/apps/publicity-expenses/
 npm run typecheck && npm run lint
 npm run test:unit                       # backend: mapping, OData client, mock, budget, routes (no DB, no SAP)
