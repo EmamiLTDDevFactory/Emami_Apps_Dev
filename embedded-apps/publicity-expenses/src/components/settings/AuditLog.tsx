@@ -27,6 +27,10 @@ function describe(e: AuditEntry): { tag: string; tone: 'accent' | 'good' | 'warn
       const a = d.after as { groups?: object; aliases?: object; glMedia?: object } | undefined;
       return { tag: 'Mapping saved', tone: 'accent', text: `${Object.keys(a?.groups ?? {}).length} group overrides, ${Object.keys(a?.aliases ?? {}).length} header mappings, ${Object.keys(a?.glMedia ?? {}).length} G/L buckets` };
     }
+    case 'access.save': {
+      const a = d.after as { categories?: string[]; ranges?: string[]; types?: string[] } | null;
+      return { tag: a ? 'Brand access set' : 'Brand access: all brands', tone: a ? 'warn' : 'accent', text: `${d.email}: ${a ? [...(a.categories ?? []), ...(a.ranges ?? []), ...(a.types ?? [])].join(', ') : 'every brand'}` };
+    }
     default: return { tag: e.action, tone: 'neutral', text: JSON.stringify(d).slice(0, 200) };
   }
 }

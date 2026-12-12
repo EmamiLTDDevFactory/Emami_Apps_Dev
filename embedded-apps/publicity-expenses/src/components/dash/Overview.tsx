@@ -5,17 +5,18 @@
  * month spend vs the same month last year, full-year run-rate against RB, monthly trend, header-group and brand roll-ups.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarRange, Gauge, IndianRupee, Megaphone, Scale, TrendingUp } from 'lucide-react';
+import { CalendarRange, Gauge, IndianRupee, Megaphone, Percent, Scale, ShoppingCart, TrendingUp } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/context';
 import { growth, pct, pctPlain, periodLabel, share, short } from '@/lib/format';
 import { actuals, projectFY, rangeOf, rollup, total } from '@/lib/model';
+import { apPct, nsvKeys, ppChange, ppText, ratioText } from '@/lib/nsv';
 import type { TrendMonth } from '@/lib/types';
 import { BarList, CLASS_COLOR, SERIES, SplitBar, TrendBars } from '../charts';
 import { Card, Kpi, Notice, Pill, Skeleton } from '../ui';
 
 export default function Overview() {
-  const { rows, filters, fmt, go, q, sel } = useApp();
+  const { rows, all, filters, fmt, go, q, sel, nsv, meta } = useApp();
   const [trend, setTrend] = useState<TrendMonth[] | null | 'error'>(null);
 
   useEffect(() => {
@@ -48,6 +49,16 @@ export default function Overview() {
     return { label: periodLabel(filters.fy, m.period), cy: pick('cy'), py: pick('py'), dim: sel.n === sel.latest ? undefined : !sel.periods.includes(m.period) };
   }) : [];
 
+  // Net sales next to the spend: A&P (GR Total MIS heads) as % of NSV, the FMCG headline ratio.
+  const sales = useMemo(() => {
+    if (nsv.kind !== 'ready') return null;
+    const ks = nsvKeys(nsv.data, all, filters);
+    const cy = ks.reduce((a, x) => a + x.cy, 0); const py = ks.reduce((a, x) => a + x.py, 0);
+    const ap = apPct(k.mis.cy, cy); const apPy = apPct(k.mis.py, py);
+    const gN = growth(cy, py); const gA = growth(k.mis.cy, k.mis.py);
+    return { cy, py, ap, apPy, gN, gA, gap: gN === null || gA === null ? null : gA - gN };
+  }, [nsv, all, filters, k.mis]);
+
   const util = k.all.rby ? (k.all.cy / k.all.rby) * 100 : null;
   const proj = projectFY(k.all.cy, sel.n);
   return (
@@ -61,6 +72,19 @@ export default function Overview() {
           ? <Kpi icon={CalendarRange} label={`Spend in ${periodLabel(filters.fy, sel.latest)} (period ${sel.latest})`} value={short(k.all.cyP)} sub={`Same month PY ${short(k.all.pyP)} · ${pct(growth(k.all.cyP, k.all.pyP))}`} />
           : <Kpi icon={CalendarRange} tone={k.all.cy > k.all.py ? 'warn' : 'good'} label={`Change vs ${sel.py}`} value={`${k.all.cy - k.all.py >= 0 ? '+' : '−'}${short(Math.abs(k.all.cy - k.all.py))}`} sub={`${pct(growth(k.all.cy, k.all.py))} · ${k.all.cy > k.all.py ? 'more' : 'less'} than the same month last year`} />}
         <Kpi icon={TrendingUp} tone={k.all.rba && proj > k.all.rba ? 'warn' : 'accent'} label="Full-year run-rate" value={short(proj)} sub={`${sel.n === 1 ? 'this month' : `average of ${sel.n} periods`} × 12${k.all.rba ? ` · ${pctPlain(share(proj, k.all.rba))} of RB FY ${short(k.all.rba)}` : ''}`} onClick={() => go('budget')} />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="overview-sales">
+        {nsv.kind === 'loading' && [0, 1, 2].map((i) => <div key={i} className="h-[5.5rem] animate-pulse rounded-2xl border border-line bg-panel" />)}
+        {nsv.kind === 'error' && <div className="sm:col-span-3"><Notice tone="warn">Net sales could not be read just now - the spend figures are complete. ({nsv.message})</Notice></div>}
+        {sales && (
+          <>
+            <Kpi icon={ShoppingCart} label={`Net sales value · ${sel.cy}`} value={short(sales.cy)} sub={`PY ${short(sales.py)} · ${pct(sales.gN)} YoY${meta?.scoped && nsv.kind === 'ready' && nsv.data.company ? ` · ${pctPlain(share(sales.cy, nsv.data.company.cy))} of company NSV` : ''}`} onClick={() => go('sales')} />
+            <Kpi icon={Percent} tone={(ppChange(sales.ap, sales.apPy) ?? 0) > 0.5 ? 'warn' : 'good'} label="A&P % of NSV (MIS heads)" value={ratioText(sales.ap)} sub={`PY ${ratioText(sales.apPy)} · ${ppText(ppChange(sales.ap, sales.apPy))}`} onClick={() => go('sales')} />
+            <Kpi icon={TrendingUp} tone={sales.gap !== null && sales.gap > 15 ? 'warn' : 'good'} label="A&P growth vs NSV growth" value={ppText(sales.gap)}
+              sub={`A&P ${pct(sales.gA)} · NSV ${pct(sales.gN)}${sales.gap !== null && sales.gap > 15 ? ' · spend outgrowing sales' : ''}`} onClick={() => go('sales')} />
+          </>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
@@ -88,7 +112,7 @@ export default function Overview() {
           <BarList rows={groups.map((g) => ({ key: g.key, label: g.label, value: g.cy, compare: g.py, detail: `${pct(growth(g.cy, g.py))} YoY` }))} fmt={fmt} compareLabel="PY" onPick={(key) => go('report', { groups: [key] })} />
         </Card>
         <Card title="Top 10 brands" sub={`Brand family · CY ${sel.cy} · tick = PY`} actions={<button type="button" className="text-2xs font-bold text-accent hover:underline" onClick={() => go('brands')}>All brands</button>}>
-          <BarList rows={brands.slice(0, 10).map((b) => ({ key: b.key, label: b.label, value: b.cy, compare: b.py, detail: `${pctPlain(share(b.cy, k.all.cy))} of spend · ${pct(growth(b.cy, b.py))} YoY` }))} fmt={fmt} compareLabel="PY" onPick={(key) => go('brands', { brands: [key] })} />
+          <BarList rows={brands.slice(0, 10).map((b) => ({ key: b.key, label: b.label, value: b.cy, compare: b.py, detail: `${pctPlain(share(b.cy, meta?.company?.lr.cy ?? k.all.cy))} of spend · ${pct(growth(b.cy, b.py))} YoY` }))} fmt={fmt} compareLabel="PY" onPick={(key) => go('brands', { brands: [key] })} />
         </Card>
       </div>
 

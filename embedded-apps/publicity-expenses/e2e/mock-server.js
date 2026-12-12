@@ -13,7 +13,10 @@ const express = require(path.join(backend, 'node_modules', 'express'));
 const jwt = require(path.join(backend, 'node_modules', 'jsonwebtoken'));
 const db = require(path.join(backend, 'db'));
 const ROLES = { 'e2e.user@emamigroup.com': 'Admin', 'e2e.viewer@emamigroup.com': 'User' };
-db.pool.query = async (sql, args) => (sql.includes('authorized_user_apps') ? { rows: ROLES[args[0]] ? [{ role: ROLES[args[0]] }] : [] } : { rows: [{ is_active: true }] });
+db.pool.query = async (sql, args) => {
+    if (sql.includes('LEFT JOIN')) return { rows: Object.entries(ROLES).map(([email, role]) => ({ email, role, is_active: true })) }; // brand access cockpit
+    return sql.includes('authorized_user_apps') ? { rows: ROLES[args[0]] ? [{ role: ROLES[args[0]] }] : [] } : { rows: [{ is_active: true }] };
+};
 const router = require(path.join(backend, 'publicityExpenses'));
 
 const app = express();

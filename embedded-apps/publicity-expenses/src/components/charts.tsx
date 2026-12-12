@@ -251,3 +251,116 @@ export function Meter({ value, budget, label }: { value: number; budget: number;
     </div>
   );
 }
+
+/**
+ * Two ratio lines over the fiscal months (CY solid in series 1, PY in muted ink), one % axis from 0. A month without a
+ * meaningful ratio (null: sales below the threshold) breaks the line. Crosshair + tooltip with both values.
+ */
+export function RatioLines({ months, height = 180, unit = '%' }: { months: { label: string; cy: number | null; py: number | null; dim?: boolean }[]; height?: number; unit?: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const vals = months.flatMap((m) => [m.cy, m.py]).filter((v): v is number => v !== null && Number.isFinite(v));
+  const max = Math.max(1, ...vals) * 1.1;
+  const W = 600; const H = height - 20; const n = months.length;
+  const x = (i: number) => (n <= 1 ? W / 2 : (i / (n - 1)) * (W - 24) + 12);
+  const y = (v: number) => H - (Math.max(0, v) / max) * (H - 8);
+  const path = (k: 'cy' | 'py') => {
+    let d = ''; let pen = false;
+    months.forEach((m, i) => { const v = m[k]; if (v === null || !Number.isFinite(v)) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; });
+    return d;
+  };
+  const fmtV = (v: number | null) => (v === null || !Number.isFinite(v) ? 'n/m' : `${v.toFixed(1)}${unit}`);
+  return (
+    <div>
+      <div className="flex gap-2">
+        <div className="flex flex-col justify-between pb-5 text-right text-[10px] text-faint" style={{ height }}>
+          {[max, max / 2, 0].map((t) => <span key={t} className="num">{t.toFixed(t >= 10 ? 0 : 1)}{unit}</span>)}
+        </div>
+        <div className="relative min-w-0 flex-1" onMouseLeave={() => setHover(null)}>
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block w-full" style={{ height: H }} role="img" aria-label="Ratio by month, current and previous year">
+            <line x1={0} x2={W} y1={0.5} y2={0.5} stroke="rgb(var(--line))" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+            <line x1={0} x2={W} y1={H / 2} y2={H / 2} stroke="rgb(var(--line))" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+            <line x1={0} x2={W} y1={H - 0.5} y2={H - 0.5} stroke="rgb(var(--line))" vectorEffect="non-scaling-stroke" />
+            {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={0} y2={H} stroke="rgb(var(--muted))" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+            <path d={path('py')} fill="none" stroke="rgb(var(--muted))" strokeWidth={2} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
+            <path d={path('cy')} fill="none" stroke={SERIES[0]} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+            {months.map((m, i) => (
+              <rect key={m.label} x={x(i) - W / Math.max(1, n) / 2} y={0} width={W / Math.max(1, n)} height={H} fill="transparent" onMouseMove={() => setHover(i)} />
+            ))}
+          </svg>
+          {months.map((m, i) => (m.cy !== null && Number.isFinite(m.cy) ? (
+            <span key={m.label} className="pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-panel" style={{ left: `${(x(i) / W) * 100}%`, top: y(m.cy), background: SERIES[0], opacity: m.dim ? 0.35 : 1 }} />
+          ) : null))}
+          <div className="flex pt-1">
+            {months.map((m) => <span key={m.label} className={cx('flex-1 text-center text-[10px]', m.dim === false ? 'font-bold text-ink' : 'text-faint')}>{m.label.slice(0, 3)}</span>)}
+          </div>
+          {hover !== null && months[hover] && (
+            <div className="pointer-events-none absolute top-0 z-20 -translate-x-1/2 rounded-lg bg-plum-deep px-2.5 py-1.5 text-2xs text-white shadow-pop" style={{ left: `${(x(hover) / W) * 100}%` }}>
+              <div className="font-bold">{months[hover].label}{months[hover].dim ? ' · not selected' : ''}</div>
+              <div className="num">CY {fmtV(months[hover].cy)}</div>
+              <div className="num text-white/80">PY {fmtV(months[hover].py)}</div>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="mt-2"><Legend items={[{ label: 'CY', color: SERIES[0] }, { label: 'PY', color: 'rgb(var(--muted))', dashed: true }]} /></div>
+    </div>
+  );
+}
+
+export interface QuadPoint { key: string; label: string; x: number; y: number; size: number; detail?: ReactNode }
+/**
+ * Spend vs sales quadrant: x = NSV growth %, y = A&P % of NSV, dot area = NSV. The dashed cross is the portfolio
+ * (total) growth and ratio, so each zone reads against the company's own average. Zones are named in the corners in
+ * text ink; every dot has a tooltip and opens its drill-down on click. One series colour - identity is in the label.
+ */
+export function Quadrant({ points, cx: midX, cy: midY, onPick, height = 320, zones }: {
+  points: QuadPoint[]; cx: number; cy: number; onPick?: (k: string) => void; height?: number;
+  zones: { tl: string; tr: string; bl: string; br: string };
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+  const xs = points.map((p) => clamp(p.x, -60, 120)); const ys = points.map((p) => Math.max(0, p.y));
+  const x0 = Math.min(-10, midX - 5, ...xs) - 5; const x1 = Math.max(20, midX + 5, ...xs) + 5;
+  const y1 = Math.max(midY * 2, ...ys) * 1.08 || 1;
+  const W = 640; const H = height;
+  const px = (v: number) => ((clamp(v, -60, 120) - x0) / (x1 - x0)) * (W - 40) + 30;
+  const py = (v: number) => H - 24 - (Math.max(0, v) / y1) * (H - 40);
+  const maxS = Math.max(1, ...points.map((p) => p.size));
+  const r = (s: number) => 4 + Math.sqrt(Math.max(0, s) / maxS) * 14;
+  const h = hover !== null ? points[hover] : null;
+  return (
+    <div className="relative" onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="Quadrant: net sales growth against A&P as a percentage of net sales">
+        <line x1={30} x2={W - 10} y1={H - 24} y2={H - 24} stroke="rgb(var(--line))" />
+        <line x1={px(0)} x2={px(0)} y1={8} y2={H - 24} stroke="rgb(var(--line))" />
+        <line x1={px(midX)} x2={px(midX)} y1={8} y2={H - 24} stroke="rgb(var(--muted))" strokeDasharray="4 4" />
+        <line x1={30} x2={W - 10} y1={py(midY)} y2={py(midY)} stroke="rgb(var(--muted))" strokeDasharray="4 4" />
+        <text x={34} y={18} className="fill-[rgb(var(--muted))] text-[11px] font-semibold">{zones.tl}</text>
+        <text x={W - 12} y={18} textAnchor="end" className="fill-[rgb(var(--muted))] text-[11px] font-semibold">{zones.tr}</text>
+        <text x={34} y={H - 30} className="fill-[rgb(var(--muted))] text-[11px] font-semibold">{zones.bl}</text>
+        <text x={W - 12} y={H - 30} textAnchor="end" className="fill-[rgb(var(--muted))] text-[11px] font-semibold">{zones.br}</text>
+        <text x={W - 12} y={H - 8} textAnchor="end" className="fill-[rgb(var(--faint))] text-[10px]">NSV growth % →</text>
+        <text x={34} y={H - 8} className="fill-[rgb(var(--faint))] text-[10px]">{x0.toFixed(0)}%</text>
+        <text x={px(midX) + 4} y={H - 8} className="fill-[rgb(var(--faint))] text-[10px]">total {midX.toFixed(1)}%</text>
+        <text x={34} y={py(midY) - 4} className="fill-[rgb(var(--faint))] text-[10px]">total A&amp;P {midY.toFixed(1)}% of NSV</text>
+        {[...points.keys()].sort((a, b) => points[b].size - points[a].size).map((i) => {
+          const p = points[i];
+          return (
+            <circle key={p.key} cx={px(p.x)} cy={py(p.y)} r={r(p.size)} fill={SERIES[0]} fillOpacity={hover === i ? 0.95 : 0.55} stroke="rgb(var(--panel))" strokeWidth={2}
+              className={onPick ? 'cursor-pointer' : undefined} onMouseEnter={() => setHover(i)} onClick={() => onPick?.(p.key)} />
+          );
+        })}
+        {points.slice(0, 6).map((p) => (
+          <text key={`l${p.key}`} x={px(p.x) + r(p.size) + 3} y={py(p.y) + 3} className="pointer-events-none fill-[rgb(var(--ink))] text-[10px]">{p.label.length > 18 ? `${p.label.slice(0, 17)}…` : p.label}</text>
+        ))}
+      </svg>
+      {h && (
+        <div className="pointer-events-none absolute right-2 top-6 z-20 max-w-[16rem] rounded-lg bg-plum-deep px-2.5 py-1.5 text-2xs text-white shadow-pop">
+          <div className="font-bold">{h.label}</div>
+          <div className="num">NSV growth {h.x.toFixed(1)}% · A&amp;P {h.y.toFixed(1)}% of NSV</div>
+          {h.detail}
+        </div>
+      )}
+    </div>
+  );
+}

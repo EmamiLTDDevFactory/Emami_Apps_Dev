@@ -17,7 +17,7 @@ const KEY: Record<Level, (r: SummaryRow) => string> = { category: categoryOf, ra
 type SortKey = 'label' | 'cy' | 'py' | 'g' | 'sh' | 'shd' | 'atl' | 'u';
 
 export default function Brands() {
-  const { rows, fmt, go, unit, sel } = useApp();
+  const { rows, fmt, go, unit, sel, meta } = useApp();
   const [level, setLevel] = useState<Level>('range');
   const [sort, setSort] = useState<{ k: SortKey; desc: boolean }>({ k: 'cy', desc: true });
   const branded = useMemo(() => rows.filter((r) => r.SerialNo), [rows]);
@@ -28,13 +28,16 @@ export default function Brands() {
     const atl = new Map(rollup(base.filter((r) => r.SpendClass === 'ATL'), KEY[level]).map((x) => [x.key, x.cy]));
     const btl = new Map(rollup(base.filter((r) => r.SpendClass === 'BTL'), KEY[level]).map((x) => [x.key, x.cy]));
     const cyAll = rolls.reduce((s, r) => s + r.cy, 0); const pyAll = rolls.reduce((s, r) => s + r.py, 0);
+    // A user with brand access sees shares of the company total (every brand), not of their own brands only.
+    const co = meta?.scoped ? meta.company : undefined;
+    const denCy = co ? (level === 'category' ? co.lr.cy : co.brand.cy) : cyAll; const denPy = co ? (level === 'category' ? co.lr.py : co.brand.py) : pyAll;
     const list = rolls.map((r) => {
-      const sh = share(r.cy, cyAll); const shPy = share(r.py, pyAll);
+      const sh = share(r.cy, denCy); const shPy = share(r.py, denPy);
       const a = atl.get(r.key) ?? 0; const b = btl.get(r.key) ?? 0;
       return { ...r, g: growth(r.cy, r.py), sh, shd: sh - shPy, atl: a + b ? (a / (a + b)) * 100 : null, atlAmt: a, btlAmt: b, u: r.rby ? (r.cy / r.rby) * 100 : null };
     });
     return { list, cyAll, pyAll, p: pareto(rolls) };
-  }, [base, level]);
+  }, [base, level, meta]);
 
   const sorted = useMemo(() => {
     const v = (x: (typeof data.list)[number]) => (sort.k === 'label' ? x.label : (x[sort.k] as number | null) ?? -Infinity);

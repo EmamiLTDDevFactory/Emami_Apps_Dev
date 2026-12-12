@@ -1,9 +1,9 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BarChart3, Building2, Calendar, Gauge, LayoutDashboard, Megaphone, Menu, PieChart, Settings2, Table2, Tags, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, BarChart3, Building2, Calendar, Gauge, LayoutDashboard, Megaphone, Menu, PieChart, Scale, Settings2, Table2, Tags, X, type LucideIcon } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
-import { AppContext, type Ctx, type View } from '@/lib/context';
+import { AppContext, type Ctx, type NsvState, type View } from '@/lib/context';
 import { amt, compactPeriods, defaultSelection, fmtDateTime, isYtd, parsePeriodList, range, selLabel, type Unit } from '@/lib/format';
 import { getHubEmail, hasHubSession, nameFromEmail } from '@/lib/hub';
 import { applyFilters } from '@/lib/model';
@@ -17,12 +17,14 @@ import Brands from './dash/Brands';
 import MediaMix from './dash/MediaMix';
 import Budget from './dash/Budget';
 import CostCentres from './dash/CostCentres';
+import SpendVsSales from './dash/SpendVsSales';
 import { Avatar, Button, Empty, Notice, Skeleton, cx } from './ui';
 
 const NAV: { id: View; label: string; hint: string; icon: LucideIcon; admin?: boolean }[] = [
   { id: 'overview', label: 'Overview', hint: 'A&P spend at a glance', icon: LayoutDashboard },
   { id: 'report', label: 'MIS report', hint: 'Summary + G/L drill-down', icon: Table2 },
   { id: 'brands', label: 'Brands', hint: 'Portfolio, growth, Pareto', icon: Tags },
+  { id: 'sales', label: 'Spend vs sales', hint: 'Net sales, A&P % NSV, ROI', icon: Scale },
   { id: 'media', label: 'Media mix', hint: 'ATL / BTL, media, G/L', icon: PieChart },
   { id: 'budget', label: 'Budget vs actual', hint: 'OB / RB utilisation', icon: Gauge },
   { id: 'costcentres', label: 'Cost centres', hint: 'Sites, mapping, reconciliation', icon: Building2 },
@@ -117,6 +119,20 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- me is read once; nonce = manual refresh
   }, [session, q, nonce]);
 
+  // Net sales value: its own read, started with the spend and never holding it up (screens show a placeholder until it
+  // arrives, and the spend alone if it fails). Exclusion rules are spend settings: the sales do not depend on them.
+  const [nsv, setNsv] = useState<NsvState>({ kind: 'loading' });
+  const nsvQ = useMemo(() => (fy && periodsKey ? { fy, periods: parsePeriodList(periodsKey), companies: companiesKey ? companiesKey.split(',') : [] } : null), [fy, periodsKey, companiesKey]);
+  useEffect(() => {
+    if (!session || !nsvQ) return;
+    let live = true;
+    setNsv((s) => (s.kind === 'ready' ? s : { kind: 'loading' }));
+    api.nsv({ ...nsvQ, refresh: nonce > 0 })
+      .then((d) => live && setNsv({ kind: 'ready', data: d }))
+      .catch((e: ApiError) => live && setNsv({ kind: 'error', message: e.message }));
+    return () => { live = false; };
+  }, [session, nsvQ, nonce]);
+
   const setFilters = useCallback((f: Partial<Filters>) => setFiltersState((old) => (old ? { ...old, ...f } : old)), []);
   const go = useCallback((v: View, f?: Partial<Filters>) => { setView(v); if (f) setFilters(f); setMenu(false); }, [setFilters]);
 
@@ -128,10 +144,10 @@ export default function App() {
     const companies = [...new Set([...(load.meta.companiesInData ?? []), ...filters.companies, ...all.map((r) => r.CompanyCode)].filter(Boolean))].sort();
     return {
       me, q, sel, refreshAll: () => setSettingsRev((n) => n + 1),
-      config, meta: load.meta, all, companies, rows: applyFilters(all, filters), filters, setFilters, unit, setUnit,
+      config, meta: load.meta, all, companies, rows: applyFilters(all, filters), filters, setFilters, unit, setUnit, nsv,
       fmt: (v: number) => amt(v, unit), go, reload: () => setNonce((n) => n + 1),
     };
-  }, [filters, config, me, q, load, unit, setFilters, go]);
+  }, [filters, config, me, q, load, unit, setFilters, go, nsv]);
 
   if (session === null || !filters) return <div className="p-6"><Skeleton rows={6} /></div>;
   if (!session) {
@@ -201,10 +217,16 @@ export default function App() {
           <button type="button" className="p-1 lg:hidden" onClick={() => setMenu(true)} aria-label="Open menu"><Menu size={22} /></button>
           <Megaphone size={18} className="text-accent" />
           <h1 className="text-[15px] font-extrabold">Marketing Spend Analysis</h1>
-          <span className="hidden text-2xs text-muted sm:inline">ATL / BTL advertisement expenses · {active.label}</span>
+          <span className="hidden text-2xs text-muted sm:inline">ATL / BTL advertisement expenses{view === 'sales' ? ' and net sales' : ''} · {active.label}</span>
           <div className="flex-1" />
           {load.kind === 'ready' && load.meta.source === 'mock' && (
             <span className="rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] font-bold text-warn" title="The server has no SAP connection set (PUBEXP_SAP_ODATA_ROOT): every figure is generated demo data.">Mock data</span>
+          )}
+          {me?.scope && (
+            <span className="rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-bold text-accent" data-testid="scope-badge"
+              title={`You see only these brands (set by a Marketing Spend Analysis admin): ${[...me.scope.categories, ...me.scope.ranges, ...me.scope.types].join(', ')}`}>
+              Your brands: {(() => { const all = [...me.scope.categories, ...me.scope.ranges, ...me.scope.types.map((t) => t.split(' › ')[1] ?? t)]; return all.length > 2 ? `${all.slice(0, 2).join(', ')} +${all.length - 2}` : all.join(', '); })()}
+            </span>
           )}
           {load.kind === 'ready' && load.meta.budget === 'mock' && (
             <span className="hidden rounded-full border border-line bg-sunken px-2.5 py-1 text-[11px] font-bold text-muted sm:inline" title="OB / RB come from a mock until the budget table is joined in SAP (phase 2).">Budget: mock</span>
@@ -247,6 +269,7 @@ export default function App() {
                   {view === 'overview' && <Overview />}
                   {view === 'report' && <Report />}
                   {view === 'brands' && <Brands />}
+                  {view === 'sales' && <SpendVsSales />}
                   {view === 'media' && <MediaMix />}
                   {view === 'budget' && <Budget />}
                   {view === 'costcentres' && <CostCentres />}

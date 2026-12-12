@@ -112,7 +112,7 @@ function limiter(windowMs, max, what, when, keyOf) {
 }
 
 const isRefresh = (req) => String(req.query?.refresh ?? req.body?.refresh ?? '') === '1';
-const isDetail = (req) => req.path === '/detail';
+const isDetail = (req) => req.path === '/detail' || req.path === '/nsv/detail';
 const isChange = (req) => req.method !== 'GET' && !isDetail(req) && !req.path.endsWith('/preview');
 
 const ipLimit = limiter(60_000, LIMITS.ip, 'requests from your network', null, clientIp);

@@ -239,4 +239,82 @@ function detail(fy, period, where, { expand = false } = {}) {
     return out;
 }
 
-module.exports = { summary, detail, skuMaster, rng, hash, ROWS };
+/*
+   Net sales value as ZC_ATLBTL_NSV_DETAIL (company x sales org x channel x PRODHA) and ZC_ATLBTL_NSV (the same added up
+   by reporting key) answer a read of period 012: every month of CY and PY in CYNSVP01..12 / PYNSVP01..12. Synthetic, like
+   the rest of the mock: brand rows get sales of roughly 6-14 times a typical A&P budget, spread over the sales
+   organisations and channels; a few PRODHA rows are unallocated (the three reasons the AMDP gives). The texts of sales
+   organisations and channels stand in for SAP's TVKOT / TVTWT.
+*/
+const NSV_ORGS = [['EM01', 'Mock sales org EM01', 0.78], ['EM02', 'Mock sales org EM02', 0.12], ['EM03', 'Mock sales org EM03', 0.05], ['EM04', 'Mock sales org EM04', 0.05]];
+const NSV_CHANNELS = [['10', 'Mock channel 10', 0.62], ['35', 'Mock channel 35', 0.2], ['30', 'Mock channel 30', 0.1], ['55', 'Mock channel 55', 0.08]];
+const UNALLOC = [['NO_PRODHA', 'Unallocated - PRODHA blank in ZFI_NSV', ''], ['NOT_IN_PH', 'Unallocated - PRODHA not in ZPROD_HIERARCHY', '0999990010'],
+    ['NOT_IN_PH', 'Unallocated - PRODHA not in ZPROD_HIERARCHY', '0999990020'], ['NO_SKUGRP', 'Unallocated - SKU group not in ZNET_SALE_MASTER', '0888880010']];
+const NSV_YEARS = new Map();
+function nsvYear(fy) {
+    if (NSV_YEARS.has(fy)) return NSV_YEARS.get(fy);
+    const detailRows = [];
+    const put = (base, cyYear, pyYear, r, sea) => {
+        for (const [org, orgName, orgShare] of NSV_ORGS) {
+            for (const [ch, chName, chShare] of NSV_CHANNELS) {
+                if (r() < 0.25 && org !== 'EM01') continue; // not every brand sells through every org / channel
+                const part = orgShare * chShare * (0.6 + r() * 0.8);
+                const row = { CompanyCode: '1000', SalesOrganization: org, SalesOrganizationName: orgName, DistributionChannel: ch, DistributionChannelName: chName, ...base, Currency: 'INR' };
+                let cyT = 0; let pyT = 0;
+                for (let m = 0; m < 12; m++) {
+                    const cy = round2((cyYear * part / 12) * sea[m] * (0.7 + r() * 0.6) * (r() < 0.03 ? -0.2 : 1));
+                    const py = round2((pyYear * part / 12) * sea[m] * (0.7 + r() * 0.6));
+                    row[`CYNSVP${pad(m + 1, 2)}`] = cy; row[`PYNSVP${pad(m + 1, 2)}`] = py;
+                    cyT += cy; pyT += py;
+                }
+                Object.assign(row, { CYYTDNSV: round2(cyT), PYYTDNSV: round2(pyT), CYYTDGrossSales: round2(cyT * 1.18), PYYTDGrossSales: round2(pyT * 1.18), CYYTDQuantity: Math.round(cyT / 85), PYYTDQuantity: Math.round(pyT / 85) });
+                detailRows.push(row);
+            }
+        }
+    };
+    for (const row of ROWS) {
+        if (!row._brand || !row._visible || /^MISC|^OTHER/i.test(row.ItemCategory)) continue;
+        const r = rng(`nsv|${fy}|${row.ReportingKey}`);
+        const year = Math.exp(18.4 + 1.3 * (r() - 0.5) * 2) * (6 + r() * 8);
+        const growth = 0.88 + r() * 0.3;
+        const num = numOf(row);
+        const ph = `0${pad(Number(row.T1), 2)}${pad(Number(row.T3), 3)}${num}0`;
+        const phs = r() < 0.35 ? [[ph, 0.7], [`${ph.slice(0, -1)}1`, 0.3]] : [[ph, 1]];
+        for (const [prodha, share] of phs) {
+            put({
+                ProductHierarchy: prodha, SalesBrand: row.ProductType, SkuGroupKey: skuKeyOf(row), ReportingKey: row.ReportingKey,
+                MapStatus: 'MAPPED', MapStatusText: 'Mapped through PRODHA', SerialNo: row.SerialNo, ItemCategory: row.ItemCategory, T1: row.T1, ProductRange: row.ProductRange,
+                T2: row.T2, ProductType: row.ProductType, T3: row.T3, Product: row.Product, MISHeading: row.MISHeading,
+            }, year * share, (year * share) / growth, r, season(row.Product));
+        }
+    }
+    UNALLOC.forEach(([status, text, prodha], i) => {
+        const r = rng(`nsv|${fy}|unalloc|${i}`);
+        put({
+            ProductHierarchy: prodha, SalesBrand: prodha ? `MOCK BRAND ${i}` : '', SkuGroupKey: status === 'NO_SKUGRP' ? prodha.slice(1, 10) : '', ReportingKey: 'UNALLOCATED',
+            MapStatus: status, MapStatusText: text, SerialNo: '', ItemCategory: 'Unallocated sales', T1: '', ProductRange: '', T2: '', ProductType: '', T3: '', Product: 'Unallocated sales', MISHeading: 'Unallocated sales',
+        }, 4e7 * (0.5 + r()), 3.5e7 * (0.5 + r()), r, season(''));
+    });
+    // Summary: the detail added up by company x sales org x channel x reporting key (the texts are one set per key).
+    const sums = new Map();
+    for (const d of detailRows) {
+        const k = [d.CompanyCode, d.SalesOrganization, d.DistributionChannel, d.ReportingKey].join('|');
+        let s = sums.get(k);
+        if (!s) {
+            const { ProductHierarchy, SalesBrand, SkuGroupKey, MapStatus, MapStatusText, ...rest } = d; // eslint-disable-line no-unused-vars
+            s = { ...rest };
+            for (const a of Object.keys(s)) if (/^(CY|PY)/.test(a)) s[a] = 0;
+            sums.set(k, s);
+        }
+        for (const a of Object.keys(s)) if (/^(CY|PY)/.test(a)) s[a] = round2(s[a] + d[a]);
+    }
+    const out = { detail: detailRows, summary: [...sums.values()] };
+    NSV_YEARS.set(fy, out);
+    return out;
+}
+/** The NSV views' answer for a fiscal year (kind summary | detail), read of period 012 (Period columns = P12). */
+function nsv(kind, fy) {
+    return nsvYear(String(fy))[kind].map((r) => ({ ...r, CYPeriodNSV: r.CYNSVP12, PYPeriodNSV: r.PYNSVP12 }));
+}
+
+module.exports = { summary, detail, skuMaster, rng, hash, ROWS, nsv };

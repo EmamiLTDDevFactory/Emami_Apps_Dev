@@ -10,11 +10,13 @@
  * Rows: category > range > product type > reporting row with sub-totals, sorted by SerialNo, T1, T2, T3.
  */
 import { Fragment, startTransition, useEffect, useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronRight, Columns3, Download, Equal, Minus, Plus, Sparkles } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronRight, Columns3, Download, Equal, IndianRupee, Minus, Plus, Sparkles } from 'lucide-react';
 import { useApp } from '@/lib/context';
 import { fyLabel, growth, pct, RAG_AMBER_UPTO, trendOf, UNIT_LABEL, type Trend } from '@/lib/format';
 import { buildTree, cyOf, groupColumns, isZero, keysOf, nodeMeasures, zero, type GroupCol, type Measures, type Node } from '@/lib/model';
 import DetailDrawer, { type Cell } from './DetailDrawer';
+import NsvDrawer, { type NsvCell } from './NsvDrawer';
+import { apPct, byKey, nsvKeys, ppChange, ppText, ratioText } from '@/lib/nsv';
 import { Button, Card, Empty, Tabs, cx } from './ui';
 
 type Mode = 'mis' | 'compact';
@@ -31,8 +33,11 @@ interface Col {
   pct?: boolean;
   /** What a click on the figure drills into (header group(s), site, G/L; measure = which total it must equal). */
   drill?: Omit<Cell, 'label' | 'keys' | 'value'>;
-  /** var = CY - PY (signed, coloured); trend = % variance with direction icon and RAG colour (value = the %). */
-  kind?: 'var' | 'trend';
+  /** var = CY - PY (signed, coloured); trend = % variance with direction icon and RAG colour (value = the %);
+   *  ratio = A&P % of NSV ("n/m" when null); pp = change of a ratio in percentage points. */
+  kind?: 'var' | 'trend' | 'ratio' | 'pp';
+  /** NSV figure: a click opens its sales lines (NsvDrawer). */
+  nsv?: 'cy' | 'py';
   /** CY and PY of the cell, for the variance columns. */
   pair?: (n: Node, nm: ReturnType<typeof nodeMeasures>) => [number, number];
 }
@@ -123,7 +128,7 @@ function totalCols(id: 'mis' | 'lr', label: string, mode: Mode, fy: string, ytd:
 interface Line { node: Node; kind: 'header' | 'row' | 'total' | 'grand'; depth: number; label: string; collapsed?: boolean }
 
 export default function Report() {
-  const { rows, config, filters, unit, fmt, sel } = useApp();
+  const { rows, all, config, filters, unit, fmt, sel, nsv } = useApp();
   const [mode, setMode] = useState<Mode>('mis');
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
   const [depth, setDepth] = useState<Depth>(1); // opens down to Ranges (user, 2026-12-04)
@@ -131,12 +136,36 @@ export default function Report() {
   const [showZero, setShowZero] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const [cell, setCell] = useState<Cell | null>(null);
+  const [nsvCell, setNsvCell] = useState<NsvCell | null>(null);
+  // Net sales columns: off by default, so the MIS layout stays exactly as agreed; one click adds them.
+  const [showNsv, setShowNsv] = useState(false);
   // Phones open on the compact columns, down to ranges; the full MIS layout is one tap away.
   useEffect(() => { if (window.matchMedia('(max-width: 640px)').matches) { setMode('compact'); setDepth(1); } }, []);
 
   const groups = useMemo(() => groupColumns(rows, config), [rows, config]);
   const tree = useMemo(() => buildTree(rows), [rows]);
   const fy = fyLabel(filters.fy); const ytd = sel.cy; const pyYtd = sel.py;
+
+  /*
+     NSV per node: the reporting keys under it. The grand total takes every NSV key of the selection (also brands without
+     spend rows and Unallocated sales), so the total A&P % is on the company's whole net sales.
+  */
+  const nsvData = nsv.kind === 'ready' ? nsv.data : null;
+  const nsvInfo = useMemo(() => {
+    if (!nsvData) return null;
+    const ks = nsvKeys(nsvData, all, filters);
+    const m = byKey(ks);
+    const memo = new Map<string, { cy: number; py: number; keys: string[] }>();
+    const of = (n: Node): { cy: number; py: number; keys: string[] } => {
+      let v = memo.get(n.id);
+      if (v) return v;
+      if (n.level === 0 && n.id === 'ALL') v = { cy: ks.reduce((a, k) => a + k.cy, 0), py: ks.reduce((a, k) => a + k.py, 0), keys: ks.map((k) => k.key) };
+      else { const keys = keysOf(n).filter((k) => m.has(k)); v = { cy: keys.reduce((a, k) => a + m.get(k)!.cy, 0), py: keys.reduce((a, k) => a + m.get(k)!.py, 0), keys }; }
+      memo.set(n.id, v);
+      return v;
+    };
+    return { of, inTree: new Set(keysOf(tree)), ks };
+  }, [nsvData, all, filters, tree]);
 
   const cols = useMemo(() => {
     const out: Col[] = [];
@@ -145,8 +174,21 @@ export default function Report() {
     out.push(...totalCols('mis', 'GR Total MIS', mode, fy, ytd, pyYtd, mis.map((g) => g.id)));
     for (const g of rest) out.push(...groupCols(g, mode, openGroups.has(g.id), fy, ytd, pyYtd, tree.byGl));
     out.push(...totalCols('lr', 'GR Total LR', mode, fy, ytd, pyYtd, mis.map((g) => g.id)));
+    if (showNsv && nsvInfo) {
+      const base = { band: 'Net sales value (NSV)', bandKey: 'nsv' };
+      const v = (n: Node) => nsvInfo.of(n);
+      const ap = (n: Node, nm: ReturnType<typeof nodeMeasures>, f: 'cy' | 'py') => apPct(f === 'cy' ? cyOf(nm.mis) : nm.mis.py, v(n)[f]);
+      out.push(
+        { ...base, id: 'nsv|cy', label: 'NSV CY', sub: ytd, tone: 'total', nsv: 'cy', value: (n) => v(n).cy },
+        { ...base, id: 'nsv|py', label: 'NSV PY', sub: pyYtd, nsv: 'py', value: (n) => v(n).py },
+        { ...base, id: 'nsv|gr', label: 'NSV growth', sub: 'CY vs PY', pct: true, value: (n) => growth(v(n).cy, v(n).py) },
+        { ...base, id: 'nsv|ap', label: 'A&P % NSV', sub: `MIS · ${ytd}`, kind: 'ratio', value: (n, nm) => ap(n, nm, 'cy') },
+        { ...base, id: 'nsv|appy', label: 'A&P % NSV', sub: `MIS · ${pyYtd}`, kind: 'ratio', value: (n, nm) => ap(n, nm, 'py') },
+        { ...base, id: 'nsv|pp', label: 'Change', sub: 'pp vs PY', kind: 'pp', value: (n, nm) => ppChange(ap(n, nm, 'cy'), ap(n, nm, 'py')) },
+      );
+    }
     return out;
-  }, [groups, mode, openGroups, fy, ytd, pyYtd, tree]);
+  }, [groups, mode, openGroups, fy, ytd, pyYtd, tree, showNsv, nsvInfo]);
 
   const bands = useMemo(() => {
     const b: { key: string; label: string; span: number; group?: GroupCol }[] = [];
@@ -197,6 +239,7 @@ export default function Report() {
       return [label, ...xc.map((c) => {
         if (c.id.endsWith('|st') && c.pair) return STATUS[trendOf(...c.pair(l.node, nm)).kind];
         const v = c.value(l.node, nm);
+        if (c.kind === 'ratio' || c.kind === 'pp') return v === null ? 'n/m' : Math.round(v * 10) / 10;
         return v === null ? '' : c.pct || c.kind === 'trend' ? Math.round(v * 10) / 10 : Math.round((v / div) * 100) / 100;
       })];
     });
@@ -236,6 +279,10 @@ export default function Report() {
         )}
         <Tabs<string> label="Rows down to" value={String(depth)} onChange={(v) => { setDepth(Number(v) as Depth); setToggled(new Set()); }}
           tabs={[{ id: '0', label: 'Categories' }, { id: '1', label: 'Ranges' }, { id: '2', label: 'Brands' }, { id: '3', label: 'All rows' }]} />
+        <Button size="sm" data-testid="nsv-toggle" variant={showNsv ? 'primary' : 'secondary'} disabled={!nsvInfo} onClick={() => startTransition(() => setShowNsv((x) => !x))}
+          title={nsv.kind === 'error' ? `Net sales could not be read: ${nsv.message}` : nsv.kind === 'loading' ? 'Net sales are being read…' : 'Net sales value and A&P % of NSV next to the spend'}>
+          <IndianRupee size={14} /> {showNsv ? 'Hide NSV' : nsv.kind === 'loading' ? 'NSV…' : 'Show NSV'}
+        </Button>
         <label className="flex items-center gap-1.5 text-xs font-semibold text-muted"><input type="checkbox" checked={showZero} onChange={(e) => setShowZero(e.target.checked)} className="accent-[rgb(var(--accent))]" /> Zero rows</label>
         <label className="flex items-center gap-1.5 text-xs font-semibold text-muted"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} className="accent-[rgb(var(--accent))]" /> Rows hidden in MIS</label>
         {mode === 'compact' && (
@@ -302,6 +349,21 @@ export default function Report() {
                       const v = c.value(l.node, nm);
                       const first = i === 0 || cols[i - 1].bandKey !== c.bandKey;
                       const isUt = c.id.endsWith('|ut');
+                      if (c.kind === 'ratio' || c.kind === 'pp') {
+                        return <td key={c.id} data-col="nsv-ratio" className={cx('num px-2 py-1.5 text-right', first && 'border-l border-line', l.kind !== 'grand' && c.kind === 'pp' && v !== null && (v > 0.05 ? 'text-bad' : v < -0.05 ? 'text-good' : ''), c.kind === 'ratio' && 'font-semibold')} title={c.kind === 'ratio' && v === null ? 'n/m: net sales below ₹ 1 lakh or not positive' : undefined}>{c.kind === 'ratio' ? ratioText(v) : ppText(v)}</td>;
+                      }
+                      if (c.nsv && nsvInfo) {
+                        const nv = nsvInfo.of(l.node);
+                        const shownN = fmt(v ?? 0);
+                        return (
+                          <td key={c.id} data-col="nsv" className={cx('num px-2 py-1.5 text-right', first && 'border-l border-line', c.tone === 'total' && l.kind !== 'grand' && 'font-semibold')}>
+                            {v && nv.keys.length ? (
+                              <button type="button" data-drill-nsv={l.kind} title="Sales lines (PRODHA) behind this figure" className={cx('rounded px-0.5 hover:underline', l.kind === 'grand' ? 'hover:bg-white/15' : 'hover:bg-accent/10 hover:text-accent')}
+                                onClick={() => setNsvCell({ label: l.kind === 'row' ? l.label : l.kind === 'grand' ? 'Net sales value (TOTAL)' : `${l.node.label} (total)`, keys: nv.keys, measure: c.nsv, value: v })}>{shownN}</button>
+                            ) : shownN}
+                          </td>
+                        );
+                      }
                       if (c.kind === 'trend' && c.pair) {
                         return <td key={c.id} data-col="trend" className={cx('px-2 py-1 text-right', first && 'border-l border-line')}><TrendChip t={trendOf(...c.pair(l.node, nm))} /></td>;
                       }
@@ -322,7 +384,18 @@ export default function Report() {
           </tbody>
         </table>
       </div>
+      {showNsv && nsvInfo && (() => {
+        const outside = nsvInfo.ks.filter((k) => !nsvInfo.inTree.has(k.key));
+        const amt = outside.reduce((a, k) => a + k.cy, 0);
+        return Math.abs(amt) >= 1 ? (
+          <p className="border-t border-line px-4 py-2 text-2xs text-muted" data-testid="nsv-note">
+            NSV TOTAL also holds {fmt(amt)} of sales on rows without spend in this report ({outside.length} row{outside.length === 1 ? '' : 's'}, incl. Unallocated sales), so A&amp;P % on the TOTAL is on the whole net sales.
+            A&amp;P = GR Total MIS heads; n/m = net sales below ₹ 1 lakh. See Spend vs sales for the full analysis.
+          </p>
+        ) : null;
+      })()}
       <Fragment>{cell && <DetailDrawer cell={cell} onClose={() => setCell(null)} />}</Fragment>
+      <Fragment>{nsvCell && <NsvDrawer cell={nsvCell} onClose={() => setNsvCell(null)} />}</Fragment>
     </Card>
   );
 }
