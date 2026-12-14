@@ -73,6 +73,10 @@ Fiscal year and unit (₹ lakh default, crore, rupees) pick one value; every oth
   filtered on the server, so switching companies does not read SAP again; the list offers every company with data.
 - Site, report header, category, brand family, **G/L account** (new; budget-only lines have no G/L, so a G/L filter
   leaves them out).
+- **Sales org** (`so=EM01|EM03`, added 2026-12-14): any number of sales organisations (names from SAP TVKOT). Applies to
+  **net sales** on every screen (Spend vs sales, Overview tiles, MIS report NSV columns, every NSV drill-down) and to the
+  company NSV used for shares. SAP spend carries no sales organisation, so the A&P stays the spend of the company codes
+  picked (Spend vs sales says so).
 
 ## Drill-down (the basis behind a figure)
 
@@ -152,6 +156,14 @@ Row-level access by brand, for users who look after some brands only (e.g. Navra
 - **Audit**: every change is in the audit log (`access.save`, before / after). Stored in `publicity_expenses.setting`
   (key `brandAccess`); takes effect on the user's next screen.
 - Matching: category = `ItemCategory`, family = `ProductRange`, single brand = family + `ProductType`, case-insensitive.
+- **Excluded G/L accounts** (added 2026-12-14): part of a chosen-brands scope, for brand team members who must not see
+  provisional spend. The G/Ls picked are taken out of that user's **spend** on the server, before any answer: MIS
+  report, Overview, every drill-down, trend, Brands, Media mix, Cost centres, **Spend vs sales** (A&P, A&P % of NSV,
+  shares, quadrant, effectiveness table) and the company totals used as share denominators (same basis). Net sales are
+  not touched. A row that also carries budget keeps the budget with its actuals at zero. Users on all brands and Admins
+  always see spend including the provisions (the server refuses G/Ls without chosen brands). The user sees a line under
+  the filters with what was left out (`/summary` `meta.glExcluded`); the cockpit shows the G/Ls per user and in the
+  access review export. Saving brands without sending `excludeGls` keeps the saved G/Ls.
 
 ## Security and performance (backend/publicityExpenses/guard.js)
 

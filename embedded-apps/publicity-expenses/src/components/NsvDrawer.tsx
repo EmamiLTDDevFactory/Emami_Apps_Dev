@@ -65,14 +65,17 @@ export default function NsvDrawer({ cell, onClose }: { cell: NsvCell; onClose: (
   const [find, setFind] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const box = useRef<HTMLDivElement>(null);
+  const orgsKey = filters.salesOrgs.join(',');
+  const orgs = useMemo(() => (orgsKey ? orgsKey.split(',') : []), [orgsKey]);
 
   useEffect(() => {
     let live = true;
     setState(null); setLimit(PAGE);
-    api.nsvDetail(q, { keys: cell.keys, channels: cell.channels, salesOrgs: cell.salesOrgs, mapStatus: cell.mapStatus })
+    // The Sales org filter applies to every drill-down; a figure of one sales org (its own list) narrows it further.
+    api.nsvDetail(q, { keys: cell.keys, channels: cell.channels, salesOrgs: cell.salesOrgs?.length ? cell.salesOrgs : orgs, mapStatus: cell.mapStatus })
       .then((b) => live && setState(b)).catch((e: ApiError) => live && setState({ error: e.message }));
     return () => { live = false; };
-  }, [cell, q]);
+  }, [cell, q, orgs]);
 
   const ready = state && 'rows' in state ? state : null;
   const periods = ready?.periods ?? sel.periods;
@@ -100,7 +103,7 @@ export default function NsvDrawer({ cell, onClose }: { cell: NsvCell; onClose: (
   const fiscper = (p: number) => `${filters.fy}${String(p).padStart(3, '0')}`;
   const scope = [
     multiRow ? (cell.keys.length ? `${cell.keys.length} report rows` : 'all report rows') : cell.keys[0],
-    cell.channels?.length ? `channel ${cell.channels.join(', ')}` : '', cell.salesOrgs?.length ? `sales org ${cell.salesOrgs.join(', ')}` : '',
+    cell.channels?.length ? `channel ${cell.channels.join(', ')}` : '', (cell.salesOrgs?.length ? cell.salesOrgs : orgs).length ? `sales org ${(cell.salesOrgs?.length ? cell.salesOrgs : orgs).join(', ')}` : '',
     cell.mapStatus?.length ? cell.mapStatus.map((s) => STATUS_TEXT[s]).join(', ') : '',
   ].filter(Boolean);
 

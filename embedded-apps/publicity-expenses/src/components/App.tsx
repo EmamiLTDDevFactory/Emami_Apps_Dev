@@ -39,7 +39,8 @@ const VIEWS = new Set<View>(NAV.map((n) => n.id));
  * from one SAP read per period (filtered on the server), so two companies open as fast as one.
  */
 const DEFAULT_COMPANIES = ['1000', 'EM01'];
-const LIST_KEYS = ['site', 'groups', 'categories', 'brands', 'gls'] as const;
+const LIST_KEYS = ['site', 'groups', 'categories', 'brands', 'gls', 'salesOrgs'] as const;
+const URL_KEY: Record<(typeof LIST_KEYS)[number], string> = { site: 'site', groups: 'groups', categories: 'categories', brands: 'brands', gls: 'gl', salesOrgs: 'so' };
 function readUrl(): { view: View; filters: Filters; unit: Unit } {
   const def = defaultSelection(); // YTD up to the previous period (n-1)
   const q = typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
@@ -60,7 +61,7 @@ function readUrl(): { view: View; filters: Filters; unit: Unit } {
       fy: fyQ || def.fy,
       periods,
       companies: cc === 'ALL' ? [] : cc ? cc.split(/[|,]/).filter((c) => /^[A-Z0-9]{4}$/.test(c)) : DEFAULT_COMPANIES,
-      site: list('site'), groups: list('groups'), categories: list('categories'), brands: list('brands'), gls: list('gl'),
+      site: list('site'), groups: list('groups'), categories: list('categories'), brands: list('brands'), gls: list('gl'), salesOrgs: list('so').filter((o) => /^[A-Z0-9]{1,4}$/.test(o)),
       excl: q.get('x') !== '0',
     },
   };
@@ -71,7 +72,7 @@ function writeUrl(view: View, f: Filters, unit: Unit) {
   q.set('cc', f.companies.length ? f.companies.join('|') : 'all');
   if (unit !== 'lakh') q.set('u', unit);
   if (!f.excl) q.set('x', '0');
-  for (const k of LIST_KEYS) if (f[k].length) q.set(k === 'gls' ? 'gl' : k, f[k].join('|'));
+  for (const k of LIST_KEYS) if (f[k].length) q.set(URL_KEY[k], f[k].join('|'));
   try { window.history.replaceState(null, '', `${window.location.pathname}?${q}`); } catch { /* sandboxed */ }
 }
 
@@ -100,6 +101,7 @@ export default function App() {
   // Plain strings, so effects and memos change only when the selection really changes.
   const periodsKey = filters ? compactPeriods(filters.periods) : '';
   const companiesKey = filters ? filters.companies.join(',') : '';
+  const orgsKey = filters ? filters.salesOrgs.join(',') : '';
   const [settingsRev, setSettingsRev] = useState(0);
   const [busy, setBusy] = useState(false);
   // fy / periods / companies / exclusions switch for every API call; settingsRev changes after a settings save.
@@ -122,12 +124,13 @@ export default function App() {
   // Net sales value: its own read, started with the spend and never holding it up (screens show a placeholder until it
   // arrives, and the spend alone if it fails). Exclusion rules are spend settings: the sales do not depend on them.
   const [nsv, setNsv] = useState<NsvState>({ kind: 'loading' });
-  const nsvQ = useMemo(() => (fy && periodsKey ? { fy, periods: parsePeriodList(periodsKey), companies: companiesKey ? companiesKey.split(',') : [] } : null), [fy, periodsKey, companiesKey]);
+  const nsvQ = useMemo(() => (fy && periodsKey ? { fy, periods: parsePeriodList(periodsKey), companies: companiesKey ? companiesKey.split(',') : [], salesOrgs: orgsKey ? orgsKey.split(',') : [] } : null), [fy, periodsKey, companiesKey, orgsKey]);
   useEffect(() => {
     if (!session || !nsvQ) return;
     let live = true;
     setNsv((s) => (s.kind === 'ready' ? s : { kind: 'loading' }));
-    api.nsv({ ...nsvQ, refresh: nonce > 0 })
+    const { salesOrgs, ...p } = nsvQ;
+    api.nsv({ ...p, refresh: nonce > 0 }, { salesOrgs })
       .then((d) => live && setNsv({ kind: 'ready', data: d }))
       .catch((e: ApiError) => live && setNsv({ kind: 'error', message: e.message }));
     return () => { live = false; };

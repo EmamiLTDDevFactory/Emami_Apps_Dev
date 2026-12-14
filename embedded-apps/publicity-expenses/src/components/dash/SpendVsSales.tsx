@@ -50,9 +50,9 @@ export default function SpendVsSales() {
   useEffect(() => {
     let live = true; setUnalloc(null);
     if (!data || !data.unallocated.cy && !data.unallocated.py) return;
-    api.nsvDetail(q, { keys: [UNALLOCATED] }).then((b) => live && setUnalloc(b)).catch(() => live && setUnalloc('error'));
+    api.nsvDetail(q, { keys: [UNALLOCATED], salesOrgs: filters.salesOrgs }).then((b) => live && setUnalloc(b)).catch(() => live && setUnalloc('error'));
     return () => { live = false; };
-  }, [q, data]);
+  }, [q, data, filters.salesOrgs]);
 
   const misIds = useMemo(() => new Set(config.groups.filter((g) => g.mis).map((g) => g.id)), [config]);
   const keys = useMemo(() => (data ? nsvKeys(data, all, filters) : []), [data, all, filters]);
@@ -153,7 +153,7 @@ export default function SpendVsSales() {
     await writeBook(`Spend-vs-sales-${levelName.replace(/ /g, '-')}-${sel.cy.replace(/[^A-Za-z0-9'-]+/g, '-')}.xlsx`, [{
       name: 'Spend vs sales',
       rows: [[`Marketing Spend Analysis - spend vs sales · ${sel.cy} vs ${sel.py} · ${UNIT_LABEL[unit]}`],
-        [`A&P = GR Total MIS heads, brand rows; NSV = ZFI_NSV (CDS ZC_ATLBTL_NSV), mapped on PRODHA; n/m = NSV below Rs 1 lakh. Company codes: ${q.companies.join(', ') || 'all'}`], [], head,
+        [`A&P = GR Total MIS heads, brand rows; NSV = ZFI_NSV (CDS ZC_ATLBTL_NSV), mapped on PRODHA; n/m = NSV below Rs 1 lakh. Company codes: ${q.companies.join(', ') || 'all'}${filters.salesOrgs.length ? ` · NSV of sales org ${filters.salesOrgs.join(', ')}` : ''}${meta?.glExcluded ? ` · A&P without G/L ${meta.glExcluded.gls.join(', ')} (provisional spend)` : ''}`], [], head,
         ...sorted.map((o) => [o.label, v(o.spend), v(o.spendPy), v(o.nsv), v(o.nsvPy), n1(o.nsvG), n1(o.spG), n1(o.gap), n1(o.ap), n1(o.apPy), n1(o.dpp), n1(o.shS), n1(o.shN), n1(o.idx), zoneOf(o.nsvG, o.ap, totalG, totalAp)]),
         [], ['Unallocated sales (not in any brand)', '', '', v(k.un.cy), v(k.un.py)], ['Total NSV', '', '', v(k.nCy), v(k.nPy)]] as XCell[][],
       widths: [30, 13, 13, 14, 14, 10, 10, 12, 10, 10, 9, 10, 10, 10, 28], freeze: { rows: 4 },
@@ -177,6 +177,8 @@ export default function SpendVsSales() {
         <Notice tone="warn">{fmt(data.otherCompanies.cy)} of net sales belong to company code {data.otherCompanies.companies.join(', ')}, outside the company filter, and are left out.</Notice>
       )}
       {filteredNsv && <p className="text-2xs text-muted">Category / brand filter applied to sales as well. Site, header group and G/L filters apply to the spend only (sales have none of them).</p>}
+      {filters.salesOrgs.length > 0 && <p className="text-2xs text-muted" data-testid="sales-org-note">Net sales of sales organisation {filters.salesOrgs.join(', ')} only (shares of company NSV too). SAP spend carries no sales organisation, so the A&amp;P stays the spend of the company codes picked.</p>}
+      {meta?.glExcluded && <p className="text-2xs text-muted" data-testid="gl-excluded-note">A&amp;P here leaves out {meta.glExcluded.gls.length} G/L account{meta.glExcluded.gls.length === 1 ? '' : 's'} excluded for you (provisional spend: {meta.glExcluded.gls.join(', ')}){meta.glExcluded.cy ? ` - ${fmt(meta.glExcluded.cy)} CY, ${fmt(meta.glExcluded.py)} PY` : ''}.</p>}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi icon={IndianRupee} label={`Net sales value · ${sel.cy}`} value={short(k.nCy)} sub={`PY ${short(k.nPy)} · ${pct(k.gN)} YoY${meta?.scoped && data.company ? ` · ${pctPlain(share(k.nCy, data.company.cy))} of company NSV` : ''}`} onClick={() => drill({ label: 'Net sales value (total)', keys: allKeys, value: k.nCy })} />
         <Kpi icon={Percent} tone={(ppChange(k.ap, k.apPy) ?? 0) > 0.5 ? 'warn' : 'accent'} label="A&P % of NSV" value={ratioText(k.ap)} sub={`PY ${ratioText(k.apPy)} · ${ppText(ppChange(k.ap, k.apPy))}`} />
