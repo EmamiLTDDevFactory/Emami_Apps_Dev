@@ -78,3 +78,13 @@ Request EDSK9B0F2U (`ZCL_PKG_BUDGET_CALC`, `ZCL_ZMM_BOM_COST_DPC_EXT`, `ZCL_BOM_
 - **`BudFrtPlntSet` with `Land1 eq '*'`** returns the plants of every country (the packing screen does not know the country of a row); each row carries its plant's own country.
 - App: Packing budget gets a tab "ZCOMPONENT layout" and the Freight / unit cell of a material opens the plant-wise delivery charges.
 - Tested on EDS (rolled back): window with data gives UN02 own 0.0401, `HO00` and a plant without a charge the average; window without data falls back to the scenario charges.
+
+## 14.12.2026 - plant rules per country for ZCOMPONENT / ZCOMPONENT_N and the plant delivery charges (in request EDSK9B0F2U)
+
+`ZCL_BOM_BUD_APPROVAL=>IS_EXCLUDED_PLANT( werks [, land1 ] )` now decides by country (the country is read from `T001W` when not given):
+
+- **IN (and any other country):** every plant except UN01, UN03, UN04, UN05, UN06, KOSM, HEMA, UN9A and DP*. So 3P*, UN02, UN07, UN08, UN09, UN11, UN13, UN9B ... are updated. `HO00` (India's consolidated line) is never excluded.
+- **BD:** only UB01 (ZCOMPONENT_N). **LK:** only UL01 and EMOX (ZCOMPONENT_N).
+- The delivery charge is per plant (the plant's own charge, else the overall average of the non-excluded plants of that country). `HO00` is India only.
+- One rule for RM approval, packing finalise (the scenario row's own plant is checked too), the History "Delivery Charges" and the plant-wise dialog.
+- Rows are still written only for plants where the material is extended (MARC, not flagged for deletion).
