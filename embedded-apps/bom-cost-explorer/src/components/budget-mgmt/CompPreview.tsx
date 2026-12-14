@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Table2 } from 'lucide-react';
 import { Button, Pill, Spinner, cx, inputCls } from '../ui';
 import { ErrorBox, Panel, errorText, td, th } from './shared';
-import { fetchCompPreview } from '@/lib/budgetMgmt/api';
+import { fetchCompPreview, fetchScenCompPreview } from '@/lib/budgetMgmt/api';
 import { csvList, showDate, stripZeros } from '@/lib/budgetMgmt/rules';
 import type { CompPreviewRow } from '@/lib/budgetMgmt/types';
 import { fmtNum } from '@/lib/format';
@@ -16,8 +16,9 @@ const FRT_LABEL: Record<string, string> = { HO: 'Consolidated (HO00)', OWN: 'Pla
  * Basic = the Derived rate (same for every plant), Freight = Delivery charges (the plant's own where it has one, else the consolidated charge;
  * HO00 = consolidated), India also plant HO00, freight and landed only with a basic rate. Read only; `from` / `to` / `year` (typed at the approval) override the validity and year.
  */
-export default function CompPreview({ gjahr, land1, status, matnrs, from, to, year, reloadKey }: {
-  gjahr: string; land1: string; status: string; matnrs?: string; from?: string; to?: string; year?: string; reloadKey?: number;
+export default function CompPreview({ gjahr = '', land1 = '', status = '', scenId, matnrs, from, to, year, reloadKey }: {
+  gjahr?: string; land1?: string; status?: string; /** packing budget: the scenario whose final approval is previewed (then gjahr / land1 / status are not used) */ scenId?: string;
+  matnrs?: string; from?: string; to?: string; year?: string; reloadKey?: number;
 }) {
   const [rows, setRows] = useState<CompPreviewRow[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -25,13 +26,13 @@ export default function CompPreview({ gjahr, land1, status, matnrs, from, to, ye
   const [q, setQ] = useState('');
   const [plant, setPlant] = useState('');
   const [loadedKey, setLoadedKey] = useState('');
-  const key = `${gjahr}|${land1}|${status}|${matnrs ?? ''}|${from ?? ''}|${to ?? ''}|${year ?? ''}|${reloadKey ?? 0}`;
+  const key = `${gjahr}|${land1}|${status}|${scenId ?? ''}|${matnrs ?? ''}|${from ?? ''}|${to ?? ''}|${year ?? ''}|${reloadKey ?? 0}`;
 
   async function load() {
-    if (!/^\d{4}$/.test(gjahr)) return setErr('Year must be 4 digits');
+    if (!scenId && !/^\d{4}$/.test(gjahr)) return setErr('Year must be 4 digits');
     setLoading(true); setErr('');
     try {
-      setRows(await fetchCompPreview({ gjahr, land1, status, matnr: csvList(matnrs ?? ''), from, to, year }));
+      setRows(scenId ? await fetchScenCompPreview({ scenId, from, to, year }) : await fetchCompPreview({ gjahr, land1, status, matnr: csvList(matnrs ?? ''), from, to, year }));
       setLoadedKey(key);
     } catch (x) { setRows(null); setErr(errorText(x)); }
     setLoading(false);
@@ -43,14 +44,14 @@ export default function CompPreview({ gjahr, land1, status, matnrs, from, to, ye
     return (rows ?? []).filter((r) => (!plant || r.Werks === plant) && (!t || stripZeros(r.Matnr).toLowerCase().includes(t) || r.Maktx.toLowerCase().includes(t)));
   }, [rows, q, plant]);
   const stale = rows !== null && loadedKey !== key;
-  const table = land1 === 'IN' ? 'ZCOMPONENT' : 'ZCOMPONENT_N';
+  const table = scenId ? 'ZCOMPONENT / ZCOMPONENT_N' : land1 === 'IN' ? 'ZCOMPONENT' : 'ZCOMPONENT_N';
 
   return (
     <Panel title={<span className="flex items-center gap-2"><Table2 size={15} /> {table} layout (per material and plant)</span>} actions={
       <Button size="sm" variant="primary" disabled={loading} onClick={() => void load()}>{loading ? <Spinner /> : <Table2 size={13} />} {rows ? 'Refresh' : 'Show'}</Button>
     } bodyClass="p-0">
       {err && <div className="p-3"><ErrorBox>{err}</ErrorBox></div>}
-      {!rows && !err && <p className="px-4 py-3 text-xs text-muted">Shows the rows an approval saves to {table} for the rates with status {status}: Basic is the Derived rate for every plant, Freight the delivery charges (plant's own, else consolidated; HO00 consolidated), landed = basic + freight.</p>}
+      {!rows && !err && <p className="px-4 py-3 text-xs text-muted">Shows the rows an approval saves to {table} for {scenId ? 'this scenario' : `the rates with status ${status}`}: Basic is the Derived rate for every plant, Freight the delivery charges (plant's own, else consolidated; HO00 consolidated), landed = basic + freight.</p>}
       {rows && (
         <>
           <div className="flex flex-wrap items-center gap-2 px-3 py-2">

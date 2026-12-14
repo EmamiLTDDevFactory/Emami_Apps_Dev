@@ -170,6 +170,17 @@ export const compPreviewFilter = (f: CompPreviewFilter) => [
 export const fetchCompPreview = (f: CompPreviewFilter, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.COMPPREV, compPreviewFilter(f), compPrev, opts);
 
 /**
+ * Packing budget: what the final approval of one scenario saves to ZCOMPONENT / ZCOMPONENT_N (same set; SAP reads Tabname eq 'SCEN=<scenario id>' as the scenario to preview).
+ * `from` / `to` (yyyy-mm-dd) and `year` are the validity and year typed at the final approval.
+ */
+export const scenCompPreviewFilter = (f: { scenId: string; from?: string; to?: string; year?: string }) => [
+  `Tabname eq ${odataString(`SCEN=${f.scenId}`)}`,
+  f.from && f.to ? `ValidFrom eq ${odataString(f.from.replace(/-/g, ''))}` : null, f.from && f.to ? `ValidTo eq ${odataString(f.to.replace(/-/g, ''))}` : null,
+  f.year ? `TgtYear eq ${odataString(f.year)}` : null,
+].filter(Boolean).join(' and ');
+export const fetchScenCompPreview = (f: { scenId: string; from?: string; to?: string; year?: string }, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.COMPPREV, scenCompPreviewFilter(f), compPrev, opts);
+
+/**
  * SAVEDRAFT: the derived rate and delivery charges the History screen computed, written to the draft rows SAP generated (status D / V).
  * `items` are MATNR~DERIVED~SOURCE~DELIVERYCHARGES (delivery charges empty = unchanged); SAP takes them in MatnrCsv, up to ~1900 characters per call.
  */

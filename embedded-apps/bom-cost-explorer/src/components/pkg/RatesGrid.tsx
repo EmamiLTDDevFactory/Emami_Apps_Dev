@@ -21,9 +21,11 @@ export interface GridProps {
   groups: PkgGroup[]; grouped?: boolean; loading: boolean; cell: Omit<CellApi, 'order' | 'editKey' | 'setEditKey'>;
   editKey: string | null; setEditKey: (k: string | null) => void;
   expanded: Set<string>; onToggle: (m: string) => void; selected: Set<string>; onSelect: (m: string, on: boolean) => void; onSelectAll: (on: boolean) => void;
+  /** opens the delivery charges of the material by plant */
+  onFrtPlants?: (matnr: string, descr: string) => void;
 }
 
-export default function RatesGrid({ groups, grouped = false, loading, cell, editKey, setEditKey, expanded, onToggle, selected, onSelect, onSelectAll }: GridProps) {
+export default function RatesGrid({ groups, grouped = false, loading, cell, editKey, setEditKey, expanded, onToggle, selected, onSelect, onSelectAll, onFrtPlants }: GridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   // Rows: materials, or origin-group sections (a summary row, then its materials unless the section is collapsed).
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -125,7 +127,9 @@ export default function RatesGrid({ groups, grouped = false, loading, cell, edit
                 <td className={cx(td, 'text-right font-semibold tabular-nums')}>{bl ? '-' : fmtRate4(h.BudgetRate)}</td>
                 <td className={cx(td, 'text-right tabular-nums', !bl && (h.Variance > 0 ? 'text-bad' : h.Variance < 0 ? 'text-good' : ''))}>{bl ? '-' : fmtRate4(h.Variance)}</td>
                 <td className={cx(td, 'text-right tabular-nums', !bl && (h.VariancePct > 0 ? 'text-bad' : h.VariancePct < 0 ? 'text-good' : ''))}>{bl ? '-' : fmtVar2(h.VariancePct)}</td>
-                <td className={cx(td, 'text-right tabular-nums')} title={[h.FrtCond1 && `${h.FrtCond1} ${fmtRate4(h.FrtRate1)}`, h.FrtCond2 && `${h.FrtCond2} ${fmtRate4(h.FrtRate2)}`, h.FrtCond3 && `${h.FrtCond3} ${fmtRate4(h.FrtRate3)}`, h.FrtCond4 && `${h.FrtCond4} ${fmtRate4(h.FrtRate4)}`].filter(Boolean).join(' · ') || 'No freight rate'}>{h.FrtTotal ? fmtRate4(h.FrtTotal) : '-'}</td>
+                <td className={cx(td, 'text-right tabular-nums')} title={[h.FrtCond1 && `${h.FrtCond1} ${fmtRate4(h.FrtRate1)}`, h.FrtCond2 && `${h.FrtCond2} ${fmtRate4(h.FrtRate2)}`, h.FrtCond3 && `${h.FrtCond3} ${fmtRate4(h.FrtRate3)}`, h.FrtCond4 && `${h.FrtCond4} ${fmtRate4(h.FrtRate4)}`].filter(Boolean).join(' · ') || 'No freight rate'}>{onFrtPlants ? (
+                  <button type="button" className="tabular-nums underline decoration-dotted underline-offset-2 hover:text-accent" aria-label={`Delivery charges of ${stripZeros(m)} by plant`} onClick={() => onFrtPlants(m, h.Maktx)}>{h.FrtTotal ? fmtRate4(h.FrtTotal) : 'by plant'}</button>
+                ) : (h.FrtTotal ? fmtRate4(h.FrtTotal) : '-')}</td>
                 <td className={cx(td, 'text-right tabular-nums')} title={`Budgeted in ${h.GroupCurr || 'INR'} + freight, per ${h.Peinh}`}>{bl || !h.LandedRate ? '-' : fmtRate4(h.LandedRate)}</td>
                 <td className={cx(td, 'text-muted')}>{h.Waers} / {h.Peinh} / {h.Meins}</td>
                 <td className={td}><FlagChips flags={h.MsgFlags} matnr={h.Matnr} descr={h.Maktx} /></td>

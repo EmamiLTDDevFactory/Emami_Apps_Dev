@@ -492,7 +492,7 @@ CLASS ZCL_ZMM_BOM_COST_DPC_EXT IMPLEMENTATION.
     " ---- Budget rate: BudCompPrevSet, what an approval saves to ZCOMPONENT / ZCOMPONENT_N per material and plant. Read only.
     IF iv_entity_set_name = 'BudCompPrevSet'.
       DATA: lv_cpg TYPE gjahr, lv_cpl TYPE land1, lv_cps TYPE c LENGTH 1, lv_cpm TYPE string,
-            lv_cpf TYPE dats, lv_cpt TYPE dats, lv_cpy TYPE gjahr.
+            lv_cpf TYPE dats, lv_cpt TYPE dats, lv_cpy TYPE gjahr, lv_cps2 TYPE zpkg_bud_scen-scen_id.
       LOOP AT io_tech_request_context->get_filter( )->get_filter_select_options( ) INTO DATA(ls_cpq).
         CHECK lines( ls_cpq-select_options ) > 0.
         DATA(lv_cpv) = CONV string( ls_cpq-select_options[ 1 ]-low ).
@@ -509,8 +509,19 @@ CLASS ZCL_ZMM_BOM_COST_DPC_EXT IMPLEMENTATION.
           WHEN 'VALIDFROM'.  REPLACE ALL OCCURRENCES OF REGEX '[^0-9]' IN lv_cpv WITH ''. IF strlen( lv_cpv ) >= 8. lv_cpf = lv_cpv(8). ENDIF.
           WHEN 'VALIDTO'.    REPLACE ALL OCCURRENCES OF REGEX '[^0-9]' IN lv_cpv WITH ''. IF strlen( lv_cpv ) >= 8. lv_cpt = lv_cpv(8). ENDIF.
           WHEN 'TGTYEAR'.    lv_cpy = lv_cpv.
+          " (14.12.2026) packing budget: Tabname eq 'SCEN=<scenario id>' asks for what the final approval of that scenario saves
+          WHEN 'TABNAME'.    IF lv_cpv CP 'SCEN=*'. lv_cps2 = lv_cpv+5. ENDIF.
         ENDCASE.
       ENDLOOP.
+      IF lv_cps2 IS NOT INITIAL.
+        TRY.
+            DATA(lt_cpp) = NEW zcl_pkg_budget_calc( 'preview' )->preview( iv_id = lv_cps2 iv_from = lv_cpf iv_to = lv_cpt iv_year = lv_cpy ).
+          CATCH zcx_pkg_bud INTO DATA(lx_cpp).
+            raise_busi( lx_cpp->get_text( ) ).
+        ENDTRY.
+        copy_data_to_ref( EXPORTING is_data = lt_cpp CHANGING cr_data = er_entityset ).
+        RETURN.
+      ENDIF.
       IF lv_cpg IS INITIAL OR lv_cpl IS INITIAL OR lv_cps IS INITIAL.
         raise_busi( 'Give Gjahr, Land1 and ApprStatus' ).
       ENDIF.
