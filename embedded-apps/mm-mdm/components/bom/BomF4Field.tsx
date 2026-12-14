@@ -9,8 +9,10 @@ import { ValueHelpDialog, VhIcon } from '../ValueHelp';
  * button to open the list. The list is read from SAP when F4 is pressed; when SAP cannot deliver it the error is shown under the field
  * and typing still works.
  */
-export default function BomF4Field({ id, label, value, onChange, load, required, error: fieldError, hideDescSearch, onPick }: {
-  id: string; label: string; value: string; onChange: (v: string) => void;
+export default function BomF4Field({ id, label, value, onChange, load, required, error: fieldError, hideDescSearch, onPick, compact }: {
+  id: string; label: string;
+  /** For a table cell: no label above the box (the label stays for screen readers) */
+  compact?: boolean; value: string; onChange: (v: string) => void;
   required?: boolean; error?: string;
   /** The F4 popup has only the code search box (no Description search) */
   hideDescSearch?: boolean;
@@ -40,7 +42,7 @@ export default function BomF4Field({ id, label, value, onChange, load, required,
 
   return (
     <div className={`field vh-field ${error || fieldError ? 'field-error' : ''}`}>
-      <label htmlFor={id} className="field-label">{label}{required && <span className="req">*</span>}</label>
+      <label htmlFor={id} className={compact ? 'bom-sr-only' : 'field-label'}>{label}{required && <span className="req">*</span>}</label>
       <div className="vh-row vh-no-desc">
         <div className="vh-input">
           <input id={id} value={value} spellCheck={false} autoComplete="off" onKeyDown={onKey}
