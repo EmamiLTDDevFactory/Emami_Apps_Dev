@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { IconBom } from '../icons';
+import BomF4Field from './BomF4Field';
 import { useCodeText } from './useCodeText';
 
 /** A value shown as a read-only box under its label */
@@ -66,7 +67,7 @@ export default function BomDetails() {
   const plantDesc = get('plantDesc') || plantLooked;
   const usageDesc = get('usageDesc') || usageLooked;
 
-  const [f, setF] = useState({ altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '', baseUnit: '', bomStatus: '' });
+  const [f, setF] = useState({ techType: '', techTypeDesc: '', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '' });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
   return (
@@ -95,6 +96,12 @@ export default function BomDetails() {
             <div className="bom-form-row">
               <ReadField id="d-usage" label="Usage" value={usage} />
               <ReadDesc id="d-usage-desc" label="Usage description" value={usageDesc} />
+            </div>
+            <div className="bom-form-row">
+              {/* the list is empty for now: the SAP list for the technical type is not defined yet */}
+              <BomF4Field id="d-techtype" label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch
+                load={async () => []} onPick={(_v, l) => set('techTypeDesc')(l)} />
+              <ReadDesc id="d-techtype-desc" label="Tech type description" value={f.techTypeDesc} />
             </div>
             <div className="bom-form-row bom-form-row-wide">
               <EditField id="d-alttext" label="Alt text" value={f.altText} onChange={set('altText')} required maxLength={40} />

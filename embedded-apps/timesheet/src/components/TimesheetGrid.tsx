@@ -781,7 +781,15 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
     setDayMap((prev) => {
       const next = { ...prev };
       pickedDates.forEach((d) => {
-        next[d] = { ...(prev[d] || emptyRow()), inTime: STANDARD_IN, outTime: STANDARD_OUT };
+        const row = { ...(prev[d] || emptyRow()), inTime: STANDARD_IN, outTime: STANDARD_OUT };
+        // Most employees have a single task, so the first one is set on days that have none yet.
+        // A task already chosen on the day is left alone; the description stays empty.
+        if (tasks.length > 0 && !row.lines.some((l) => l.taskId)) {
+          const lines = row.lines.length ? [...row.lines] : [emptyLine()];
+          lines[0] = { ...lines[0], taskId: String(tasks[0].id) };
+          row.lines = lines;
+        }
+        next[d] = row;
       });
       return next;
     });
@@ -909,7 +917,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
       {confirmRegularise && (
         <ConfirmDialog
           title="Regularise selected days?"
-          message={`${pickedBlank} blank and ${pickedShort} under-${STANDARD_DAY_HOURS}h day${pickedBlank + pickedShort === 1 ? '' : 's'} will be set to ${STANDARD_IN} - ${STANDARD_OUT} (${STANDARD_DAY_HOURS}h)${onRegularised ? ' and saved.' : '. Click Save changes afterwards to keep them.'}`}
+          message={`${pickedBlank} blank and ${pickedShort} under-${STANDARD_DAY_HOURS}h day${pickedBlank + pickedShort === 1 ? '' : 's'} will be set to ${STANDARD_IN} - ${STANDARD_OUT} (${STANDARD_DAY_HOURS}h)${tasks.length > 0 ? `, with the task "${tasks[0].name}" where none is set` : ''}${onRegularised ? ' and saved.' : '. Click Save changes afterwards to keep them.'}`}
           confirmLabel={onRegularised ? 'Regularise & save' : 'Regularise'}
           onConfirm={regulariseDays}
           onCancel={() => setConfirmRegularise(false)}
