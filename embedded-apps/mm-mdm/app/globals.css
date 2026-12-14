@@ -2597,4 +2597,77 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 /* a lone box (no description beside it) is as wide as the code boxes; the text boxes use the full row */
 .bom-form-row-wide { grid-template-columns: minmax(0, 1fr); }
 .bom-unit-field { max-width: 90px; }
+
+/* =====================================================================
+   Material Request review page — lavender-indigo visual redesign.
+   Scoped entirely to .req-page (unique to components/material/RequestPage.tsx)
+   so no other mm-mdm screen is affected. Visual only: no markup logic changed.
+   ===================================================================== */
+.req-page {
+  --rp-primary: #635BEB; --rp-soft: #EEECFF; --rp-bg: #F7F7FC; --rp-card: #FFFFFF;
+  --rp-text: #171A35; --rp-muted: #7B8197; --rp-success: #16A36A; --rp-border: #E7E6F3;
+  background: var(--rp-bg);
+}
+.req-page .keydata, .req-page .orgdata {
+  background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 16px;
+  box-shadow: 0 14px 28px -20px rgba(99, 91, 235, 0.35);
+}
+.req-page .block-icon { background: var(--rp-soft); color: var(--rp-primary); border-radius: 10px; }
+.req-page .block-head h3 { color: var(--rp-text); }
+
+.req-page .kv-tiles > div {
+  background: var(--rp-soft); border: 1px solid var(--rp-border); border-radius: 12px; padding: 10px 14px;
+}
+.req-page .kv-tiles dt { color: var(--rp-muted); }
+.req-page .kv-tiles dd { color: var(--rp-text); font-weight: 600; }
+
+.req-page .ph-block {
+  background: var(--rp-soft); border: 1px solid var(--rp-border); border-radius: 12px;
+}
+.req-page .ph-block-label { color: var(--rp-muted); display: inline-flex; align-items: center; gap: 6px; }
+.req-page .ph-trail li { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 10px; }
+.req-page .ph-trail li + li::before { color: var(--rp-primary); font-weight: 700; }
+.req-page .ph-trail small { color: var(--rp-muted); }
+.req-page .ph-trail span { color: var(--rp-primary); }
+
+.req-page .desc-longtext-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; }
+.req-page .desc-longtext-row > .dlt-card {
+  flex: 1 1 260px; min-width: 0; margin: 0; padding: 14px 16px; border-radius: 12px;
+  border: 1px solid var(--rp-border); background: var(--rp-soft);
+}
+.req-page .desc-longtext-row .dlt-card p { margin: 8px 0 0; font-size: 13.5px; color: var(--rp-text); }
+
+.req-page .req-side .card.view-nav { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 16px; }
+.req-page .vn-group { padding-bottom: 8px; border-bottom: 1px solid var(--rp-border); }
+.req-page .vn-group:last-child { border-bottom: 0; padding-bottom: 0; }
+.req-page .vn-cat { color: var(--rp-muted); }
+.req-page .vn-item { color: var(--rp-text); }
+.req-page .vn-item.active { background: var(--rp-soft); color: var(--rp-primary); box-shadow: none; }
+.req-page .vn-item.editable .vn-label::before { background: var(--rp-success); }
+
+/* Material views card (Classification / Emami Business Specific Data / Emami IMD Data / Other data /
+   every SAP view group), and the Comments card below it — same lavender-indigo treatment, no logic change. */
+.req-page .views-card { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 16px; }
+.req-page .view-title h3 { color: var(--rp-text); }
+.req-page .mode-pill { background: var(--rp-soft); border-color: var(--rp-border); color: var(--rp-muted); }
+.req-page .mode-pill.is-edit { background: var(--rp-soft); border-color: var(--rp-border); color: var(--rp-primary); }
+.req-page .section-badge-bar span { background: var(--rp-primary); }
+.req-page .section-badge.is-done { color: var(--rp-success); }
+.req-page .section-badge.is-done .section-badge-bar span { background: var(--rp-success); }
+
+.req-page .vgroup { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; }
+.req-page .vgroup-title { color: var(--rp-primary); border-bottom-color: var(--rp-border); }
+.req-page .vgroup-fields .field:not(.field-ref) { background: var(--rp-soft); border: 1px solid var(--rp-border); border-radius: 10px; padding: 8px 10px; }
+.req-page .vgroup-fields .field-label { color: var(--rp-muted); }
+.req-page .vgroup-fields .display-value { color: var(--rp-text); font-weight: 600; }
+
+.req-page .ftable-wrap { border-color: var(--rp-border); border-radius: 12px; }
+.req-page .ftable th { background: var(--rp-soft); color: var(--rp-muted); border-bottom-color: var(--rp-border); }
+.req-page .ftable td { border-bottom-color: var(--rp-border); }
+
+.req-page .view-pager { border-top-color: var(--rp-border); }
+.req-page .count-chip { background: var(--rp-soft); color: var(--rp-primary); border-color: var(--rp-border); }
+
+.req-page .card h3 { color: var(--rp-text); }
+.req-page blockquote, .req-page .comments-bare blockquote { margin: 8px 0 0; padding: 8px 12px; background: var(--rp-soft); border-radius: 8px; border-left: 3px solid var(--rp-primary); font-size: 13px; color: var(--rp-text); }
 @media (max-width: 980px) { .bom-details-grid { grid-template-columns: minmax(0, 1fr); gap: 22px; } }
