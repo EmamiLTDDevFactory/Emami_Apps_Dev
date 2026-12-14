@@ -20,12 +20,12 @@ import { hierarchyText, PH_LEVELS, splitHierarchy } from '@/lib/valueHelps';
 import { phLoadCode } from '@/lib/phApi';
 import { useVhTick, vhText } from '@/lib/mmValueHelp';
 import { ErrorState, LoadingState, MaterialNo, StatusBadge } from '../ui';
-import { AttachmentsPanel, CommentsPanel, Ctl, FieldInput, MessagePanel } from './Fields';
+import { CommentsPanel, Ctl, FieldInput, MessagePanel } from './Fields';
 import KeyField from './KeyField';
 import { LongTextField, ProductHierarchyField } from '../ValueHelp';
 import SuccessModal from '../setup/SuccessModal';
 import {
-  IconBox, IconBuilding, IconCheck, IconClock, IconDraft, IconEye, IconFlow, IconLayers, IconSave, IconSearch, IconSend, IconShare,
+  IconBox, IconBuilding, IconCheck, IconClock, IconDoc, IconDraft, IconEye, IconFile, IconFlow, IconLayers, IconSave, IconSearch, IconSend, IconShare,
   IconTag, IconTrash, IconUndo, IconUser, IconX,
 } from '../icons';
 
@@ -404,12 +404,16 @@ export default function RequestPage({ transId }: { transId: string }) {
                   </ol>
                 ) : data.prodHierarchy ? <span className="matno">{data.prodHierarchy}</span> : <span className="muted">Not assigned</span>}
             </div>
-            {keyEditable('description') ? <div className="grid-form key-grid">{keyInput('description')}</div>
-              : <dl className="kv kv-tiles"><div className="kv-wide"><dt>Material description</dt><dd>{data.description || <span className="muted">Not entered</span>}</dd></div></dl>}
-            {keyEditable('longText') ? <div className="grid-form key-grid">{keyInput('longText')}</div>
-              : <div className="longtext-block"><span className="ph-block-label">Long text</span><p>{data.longText || <span className="muted">No long text</span>}</p></div>}
+            <div className="desc-longtext-row">
+              {keyEditable('description') ? <div className="grid-form key-grid dlt-card">{keyInput('description')}</div>
+                : <div className="dlt-card"><span className="ph-block-label"><IconDoc size={13} /> Material description</span><p>{data.description || <span className="muted">Not entered</span>}</p></div>}
+              {keyEditable('longText') ? <div className="grid-form key-grid dlt-card">{keyInput('longText')}</div>
+                : <div className="dlt-card"><span className="ph-block-label"><IconFile size={13} /> Long text</span><p>{data.longText || <span className="muted">No long text</span>}</p></div>}
+            </div>
+          </section>
 
-            <div className="block-head block-head-sep"><span className="block-icon"><IconBuilding size={16} /></span><h3>Organizational data</h3></div>
+          <section className="card keydata orgdata">
+            <div className="block-head"><span className="block-icon"><IconBuilding size={16} /></span><h3>Organizational data</h3></div>
             <dl className="kv kv-tiles">
               <div><dt>Plant</dt><dd>{show('plant')}</dd></div>
               <div><dt>Storage location</dt><dd>{show('storageLocation')}</dd></div>
@@ -439,30 +443,6 @@ export default function RequestPage({ transId }: { transId: string }) {
               <p className="muted views-empty">SAP shows no material view for you on this request at {levelText(req.level)}.</p>
             )}
             {views.length > 0 && <div className="views-layout">
-              <nav className="view-nav" aria-label="Views">
-                {VIEW_CATEGORIES.map((cat) => {
-                  const inCat = shownViews.filter((v) => VIEW_BY_ID[v.id].category === cat);
-                  if (!inCat.length) return null;
-                  return (
-                    <div key={cat} className="vn-group">
-                      <span className="vn-cat">{cat}</span>
-                      {inCat.map((v) => {
-                        const fill = fillOf(v.id);
-                        const errs = errorsIn(v.id);
-                        return (
-                          <button key={v.id} className={`vn-item ${tab === v.id ? 'active' : ''} ${v.mode === 'edit' ? 'editable' : ''}`} onClick={() => setTab(v.id)} aria-current={tab === v.id}>
-                            <span className="vn-label">{VIEW_BY_ID[v.id].label}</span>
-                            <span className="vn-meta">
-                              {errs > 0 ? <span className="tab-count tab-count-error">{errs}</span> : <span className={`tab-fill ${fill.filled === fill.total ? 'full' : ''}`}>{fill.filled}/{fill.total}</span>}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </nav>
-
               {tab && VIEW_BY_ID[tab] && (() => {
                 const view = VIEW_BY_ID[tab];
                 const cur = views.find((v) => v.id === tab);
@@ -532,6 +512,8 @@ export default function RequestPage({ transId }: { transId: string }) {
             )}
           </section>
 
+          <CommentsPanel transId={h.transId} canComment={allowed.comment} />
+
           <div className="action-bar">
             <div className="action-bar-left">
               {dirty ? <span className="pill pill-warn">● Unsaved changes</span> : primary ? <span className="muted small">Your action is needed</span> : <span className="muted small">No action for you at this step</span>}
@@ -552,24 +534,31 @@ export default function RequestPage({ transId }: { transId: string }) {
 
         <aside className="req-side">
           {messages.length > 0 && <MessagePanel messages={messages} onPick={focusField} onClose={() => setMessages([])} />}
-          <AttachmentsPanel transId={h.transId} canAttach={allowed.attach} materialType={h.materialType} />
-          <CommentsPanel transId={h.transId} canComment={allowed.comment} />
-          <section className="card">
-            <h3>History <span className="count-chip">{req.history.length}</span></h3>
-            {req.history.length === 0 && <p className="muted small">No history yet.</p>}
-            <ol className="timeline">
-              {[...req.history].reverse().map((x) => (
-                <li key={x.serialNo} className="tl-normal">
-                  <div className="tl-head"><strong>{x.level ? `Level ${levelNo(x.level)}` : 'Step'}{x.role && ` · ${x.role}`}</strong></div>
-                  <div className="tl-meta">
-                    <span className="tl-avatar" aria-hidden>{(x.user || '?').slice(0, 2).toUpperCase()}</span>
-                    <span className="muted small">{x.user || '—'}{x.date ? ` · ${fmtDateTime(x.date)}` : ''}</span>
+          {views.length > 0 && (
+            <nav className="card view-nav" aria-label="Views">
+              {VIEW_CATEGORIES.map((cat) => {
+                const inCat = shownViews.filter((v) => VIEW_BY_ID[v.id].category === cat);
+                if (!inCat.length) return null;
+                return (
+                  <div key={cat} className="vn-group">
+                    <span className="vn-cat">{cat}</span>
+                    {inCat.map((v) => {
+                      const fill = fillOf(v.id);
+                      const errs = errorsIn(v.id);
+                      return (
+                        <button key={v.id} className={`vn-item ${tab === v.id ? 'active' : ''} ${v.mode === 'edit' ? 'editable' : ''}`} onClick={() => setTab(v.id)} aria-current={tab === v.id}>
+                          <span className="vn-label">{VIEW_BY_ID[v.id].label}</span>
+                          <span className="vn-meta">
+                            {errs > 0 ? <span className="tab-count tab-count-error">{errs}</span> : <span className={`tab-fill ${fill.filled === fill.total ? 'full' : ''}`}>{fill.filled}/{fill.total}</span>}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
-                  {x.comment && <blockquote>{x.comment}</blockquote>}
-                </li>
-              ))}
-            </ol>
-          </section>
+                );
+              })}
+            </nav>
+          )}
         </aside>
       </div>
 

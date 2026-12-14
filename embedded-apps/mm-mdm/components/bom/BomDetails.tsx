@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { IconBom } from '../icons';
+import BomF4Field from './BomF4Field';
 import { useCodeText } from './useCodeText';
 
 /** A value shown as a read-only box under its label */
@@ -21,6 +22,18 @@ function ReadDesc({ id, label, value }: { id: string; label: string; value: stri
     <div className="field bom-desc-field">
       <span className="field-label" aria-hidden style={{ visibility: 'hidden' }}>&nbsp;</span>
       <input id={id} value={value} readOnly tabIndex={-1} aria-readonly="true" aria-label={label} />
+    </div>
+  );
+}
+
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** A date box (shown by the browser in the user's own format) */
+function DateField({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="field">
+      <label htmlFor={id} className="field-label">{label}</label>
+      <input id={id} type="date" value={value} onChange={(e) => onChange(e.target.value)} max="9999-12-31" />
     </div>
   );
 }
@@ -54,7 +67,7 @@ export default function BomDetails() {
   const plantDesc = get('plantDesc') || plantLooked;
   const usageDesc = get('usageDesc') || usageLooked;
 
-  const [f, setF] = useState({ bomGroup: '', bomText: '', altText: '', baseQty: '', baseUnit: '', bomStatus: '', authGroup: '', labOffice: '', size: '' });
+  const [f, setF] = useState({ techType: '', techTypeDesc: '', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '' });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
   return (
@@ -85,17 +98,17 @@ export default function BomDetails() {
               <ReadDesc id="d-usage-desc" label="Usage description" value={usageDesc} />
             </div>
             <div className="bom-form-row">
-              <ReadField id="d-techtype" label="Tech type" value="" />
-              <ReadDesc id="d-techtype-desc" label="Tech type description" value="Simple BOM" />
-            </div>
-            <div className="bom-form-row">
-              <EditField id="d-bomgroup" label="BOM group" value={f.bomGroup} onChange={set('bomGroup')} maxLength={3} />
-            </div>
-            <div className="bom-form-row bom-form-row-wide">
-              <EditField id="d-bomtext" label="BOM text" value={f.bomText} onChange={set('bomText')} maxLength={40} />
+              {/* the list is empty for now: the SAP list for the technical type is not defined yet */}
+              <BomF4Field id="d-techtype" label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch
+                load={async () => []} onPick={(_v, l) => set('techTypeDesc')(l)} />
+              <ReadDesc id="d-techtype-desc" label="Tech type description" value={f.techTypeDesc} />
             </div>
             <div className="bom-form-row bom-form-row-wide">
-              <EditField id="d-alttext" label="Alt text" value={f.altText} onChange={set('altText')} maxLength={40} />
+              <EditField id="d-alttext" label="Alt text" value={f.altText} onChange={set('altText')} required maxLength={40} />
+            </div>
+            <div className="bom-form-row bom-form-row-even">
+              <DateField id="d-validfrom" label="Valid From" value={f.validFrom} onChange={set('validFrom')} />
+              <DateField id="d-validto" label="Valid To" value={f.validTo} onChange={set('validTo')} />
             </div>
             <div className="bom-form-row">
               <ReadField id="d-extwg" label="Ext. Material Group" value={extMatlGroup} />
@@ -117,21 +130,8 @@ export default function BomDetails() {
             <div className="bom-form-row">
               <EditField id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} maxLength={2} />
             </div>
-            <div className="bom-form-row">
-              <EditField id="d-authgroup" label="Auth. group" value={f.authGroup} onChange={set('authGroup')} maxLength={4} />
-            </div>
           </div>
 
-          <h4 className="bom-basic-title bom-basic-title-next">Additional data</h4>
-          <div className="bom-form">
-            <div className="bom-form-row">
-              <EditField id="d-lab" label="Lab/Office" value={f.labOffice} onChange={set('labOffice')} maxLength={3} />
-              <ReadDesc id="d-lab-desc" label="Lab/Office description" value="" />
-            </div>
-            <div className="bom-form-row bom-form-row-wide">
-              <EditField id="d-size" label="Size/dimensions" value={f.size} onChange={set('size')} maxLength={32} />
-            </div>
-          </div>
         </div>
       </div>
       <p className="muted small bom-details-note">These boxes are not saved yet: the SAP call for this step is not defined.</p>
