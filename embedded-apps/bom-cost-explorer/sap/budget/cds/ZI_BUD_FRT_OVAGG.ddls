@@ -1,0 +1,20 @@
+@AbapCatalog.sqlViewName: 'ZVBUDFRTOA'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Budget delivery charge 4: sums per material and condition type, all plants'
+define view ZI_BUD_FRT_OVAGG
+  with parameters
+    p_date_from : abap.dats,
+    p_date_to   : abap.dats
+  as select from ZI_BUD_FRT_PLRATE( p_date_from : $parameters.p_date_from,
+                                     p_date_to   : $parameters.p_date_to ) as c
+{
+  key c.Matnr    as Matnr,
+  key c.CondType as CondType,
+  key c.Currency as Currency,
+      count( * )      as PlantLines,
+      sum( c.TotAmt ) as TotAmt,
+      sum( c.TotQty ) as TotQty
+}
+where c.Excluded = ''
+group by c.Matnr, c.CondType, c.Currency

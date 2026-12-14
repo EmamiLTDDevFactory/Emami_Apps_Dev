@@ -4,15 +4,16 @@ import { FileSpreadsheet, SlidersHorizontal, BarChart3, Truck, ChevronDown, Chev
 import { Wand2 } from 'lucide-react';
 import BasePriceBreakup from './BasePriceBreakup';
 import FreightBreakup from './FreightBreakup';
+import FrtPlants from './FrtPlants';
 import RateSourceDrawer, { type RateSourceTarget } from './RateSourceDrawer';
 import { ListTree } from 'lucide-react';
 import { HIST_COLS, clearHistLayout, readHistLayout, writeHistLayout } from '@/lib/budgetMgmt/columns';
 import { exportTable, type XCol } from '@/lib/client/export';
 import { Button, Field, Spinner, cx, inputCls } from '../ui';
 import { CatBadge, ErrorBox, Panel, StatTile, bandClass, FilterRow, SegmentBadge, SegmentChips, type SegmentFilter, NO_RECORDS, OkBox, SkeletonRows, SourceChip, errorText, td, th } from './shared';
-import { fetchBasePrcDet, fetchFrtDtl, fetchHistory, fetchRateSrcDtl, fetchRates, postGenerate } from '@/lib/budgetMgmt/api';
+import { fetchBasePrcDet, fetchFrtPlants, fetchHistory, fetchRateSrcDtl, fetchRates, postGenerate, postSaveDraft, chunkDraftItems, SAVEDRAFT_ENABLED } from '@/lib/budgetMgmt/api';
 import { COUNTRIES, MATERIAL_TYPES, type BudHistRow, type BudRateRow, type BudRateSrcDtlRow, LAST_PRICE_MODES, type LastPriceMode, type HistoryFilter } from '@/lib/budgetMgmt/types';
-import { basePrcBreakup, basePrcInWindow, withWindowBase, frtBreakup, csvList, CATBASIS_KEY, BASIS_KEY, LASTP_KEY, landedRate, rowMatches, type ColFilters, freightText, RATE_BASES, avgBasePrice, lastPrice, type RateBasis, defaultHistWindow, filterHistory, groupHistory, historyBreakup, projectedValue, readBPriority, showDate, sortByCountryTotal, stripZeros, validateHistory, type Errors } from '@/lib/budgetMgmt/rules';
+import { overallFrt, padMatnr, basePrcBreakup, basePrcInWindow, withWindowBase, frtBreakup, csvList, CATBASIS_KEY, BASIS_KEY, LASTP_KEY, landedRate, rowMatches, type ColFilters, freightText, RATE_BASES, avgBasePrice, lastPrice, type RateBasis, defaultHistWindow, filterHistory, groupHistory, historyBreakup, projectedValue, readBPriority, showDate, sortByCountryTotal, stripZeros, validateHistory, type Errors } from '@/lib/budgetMgmt/rules';
 import { fmtNum } from '@/lib/format';
 
 /** Rupees as lakhs (1 lakh = 100,000). */
@@ -58,15 +59,35 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
   const [pasteMsg, setPasteMsg] = useState('');
   async function generate(only: string[] = []) {
     if (!email) return setGenErr('Your sign-in email is not available yet - please retry in a moment');
+    // The derived rate and delivery charges saved on the drafts are the ones this screen shows: they need every price read first.
+    const targets = only.length ? groups.filter((g) => only.includes(g.Matnr)) : groups;
+    const pending = !SAVEDRAFT_ENABLED ? 0 : targets.filter((g) => !(dKey(g) in dtl) || !(dKey(g) in frt)).length;
+    if (pending > 0) return setGenErr(`Prices are still being read (${pending} of ${targets.length} materials to go): the draft rates take the derived rate and delivery charges shown here, please wait for "Reading prices" to finish.`);
     const what = only.length ? `${only.length} selected material${only.length === 1 ? '' : 's'}` : 'every material of this history';
-    if (!window.confirm(`Generate draft rates for ${what} (${f.land1} ${f.gjahr})? SAP classifies each material (A / B / C), derives the basic rate and freight and saves a draft row for each.`)) return;
+    if (!window.confirm(`Generate draft rates for ${what} (${f.land1} ${f.gjahr})? SAP classifies each material (A / B / C) and saves a draft row for each; the derived rate and delivery charges shown on this screen are then saved on them.`)) return;
     setGenBusy(true); setGenErr('');
-    try { const r = await postGenerate(f, email, only); onGenerated({ land1: f.land1, gjahr: f.gjahr, message: `${r.RowsActed} draft rates generated${r.Message ? ` — ${r.Message}` : ''}` }); }
+    try {
+      const r = await postGenerate(f, email, only);
+      const items = !SAVEDRAFT_ENABLED ? [] : targets.map((g) => {
+        const dd = dtl[dKey(g)]; const rows2 = Array.isArray(dd) ? dd : null;
+        const bu = rows2 && !g.MapOnly ? historyBreakup(g.Matcat, rows2, prio, effOf(g).mode) : null;
+        const derived = g.MapOnly ? g.AvgRate : bu ? bu.derived : null;
+        const fx = frt[dKey(g)]; const total = !g.MapOnly && fx && 'total' in fx ? fx.total : null;
+        if (!derived || derived <= 0) return null;
+        return `${padMatnr(g.Matnr)}~${derived}~${g.MapOnly ? 'CMAP' : (bu?.pick?.RateSrc ?? '').trim()}~${total == null ? '' : total}`;
+      }).filter((x): x is string => !!x);
+      let saved = 0; let failed = 0;
+      const chunks = chunkDraftItems(items); let next = 0;
+      const worker = async () => { while (next < chunks.length) { const c = chunks[next++]; try { saved += (await postSaveDraft(f.land1, f.gjahr, c, email)).RowsActed; } catch { failed += c.length; } } };
+      await Promise.all([worker(), worker(), worker()]);
+      onGenerated({ land1: f.land1, gjahr: f.gjahr, message: `${r.RowsActed} draft rates generated${r.Message ? ` — ${r.Message}` : ''}; derived rate and delivery charges of this screen saved for ${saved} material${saved === 1 ? '' : 's'}${failed ? `, ${failed} could not be saved` : ''}`.replace('; derived rate and delivery charges of this screen saved for 0 materials', '') });
+    }
     catch (x) { setGenErr(errorText(x)); }
     setGenBusy(false);
   }
 
   const [prio] = useState<string[]>(readBPriority);
+  const [frtPl, setFrtPl] = useState<{ matnr: string; land1: string; histFrom: string; histTo: string; overall: number | null; title: string } | null>(null);
   const [frtBk, setFrtBk] = useState<{ matnr: string; land1: string; histFrom: string; histTo: string; finalBasic: number | null; title: string } | null>(null);
   const [breakup, setBreakup] = useState<{ matnr: string; bukrs: string; land1: string; title: string; from: string; to: string } | null>(null);
   const [srcDrawer, setSrcDrawer] = useState<RateSourceTarget | null>(null);
@@ -105,7 +126,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
       if (g.MapOnly) { if (live) { setDtl((x) => ({ ...x, [dKey(g)]: [] })); setFrt((x) => ({ ...x, [dKey(g)]: { total: 0, n: 0 } })); } continue; }
       try { const bk = g.plants[0]?.Bukrs ?? '', ld = g.Land1 || f.land1; let list = await fetchRateSrcDtl(g.Matnr, bk, ld); if (list.some((r) => r.RateSrc.trim().toUpperCase() === 'BASE')) list = withWindowBase(list, await fetchBasePrcDet(g.Matnr, bk, ld), win.from, win.to); if (live) setDtl((x) => ({ ...x, [dKey(g)]: list })); } catch (x) { if (live) setDtl((y) => ({ ...y, [dKey(g)]: { error: errorText(x) } })); }
       try { const bk2 = g.plants[0]?.Bukrs ?? '', ld2 = g.Land1 || f.land1; const mv = basePrcBreakup(basePrcInWindow(await fetchBasePrcDet(g.Matnr, bk2, ld2, {}, 'MIRO'), win.from, win.to)).avg; if (live) setMiro((x) => ({ ...x, [dKey(g)]: mv })); } catch (x) { if (live) setMiro((y) => ({ ...y, [dKey(g)]: { error: errorText(x) } })); }
-      try { const b = frtBreakup(await fetchFrtDtl(g.Matnr, g.Land1 || f.land1, win.from, win.to)); if (live) setFrt((x) => ({ ...x, [dKey(g)]: { total: b.total, n: b.lines.length } })); } catch (x) { if (live) setFrt((y) => ({ ...y, [dKey(g)]: { error: errorText(x) } })); } } };
+      try { const b = overallFrt(await fetchFrtPlants(g.Matnr, g.Land1 || f.land1, win.from, win.to)); if (live) setFrt((x) => ({ ...x, [dKey(g)]: { total: b.total, n: b.n } })); } catch (x) { if (live) setFrt((y) => ({ ...y, [dKey(g)]: { error: errorText(x) } })); } } };
     for (let i = 0; i < 3; i++) void worker();
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -350,6 +371,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
                                 <p className="text-xs font-semibold">Prices — BudRateSrcDtlSet <span className="font-normal text-muted">(avg base price: material + country; Info record / Contract: material + company code)</span></p>
                                 <Button size="sm" onClick={() => setBreakup({ matnr: g.Matnr, bukrs: g.plants[0]?.Bukrs ?? '', land1: g.Land1 || f.land1, title: g.Maktx, from: win.from, to: win.to })}><BarChart3 size={13} /> Avg base price breakup</Button>
                                 <Button size="sm" onClick={() => { const dd = dtl[dKey(g)]; const bu = Array.isArray(dd) ? historyBreakup(g.Matcat, dd, prio, effOf(g).mode) : null; setFrtBk({ matnr: g.Matnr, land1: g.Land1 || f.land1, histFrom: win.from, histTo: win.to, finalBasic: bu?.derived ?? null, title: g.Maktx }); }}><Truck size={13} /> Freight breakup</Button>
+                                <Button size="sm" onClick={() => { const fx = frt[dKey(g)]; setFrtPl({ matnr: g.Matnr, land1: g.Land1 || f.land1, histFrom: win.from, histTo: win.to, overall: fx && 'total' in fx ? fx.total : null, title: g.Maktx }); }}><Truck size={13} /> Plant-wise delivery charges</Button>
                                 <Button size="sm" variant="primary" onClick={() => openSrc(g, '')}><ListTree size={13} /> Source &amp; freight details</Button>
                               </div>
                               {g.MapOnly && <p className="mb-2 max-w-4xl rounded-lg border border-sim/30 bg-sim/[0.06] px-3 py-2 text-xs"><span className="font-semibold">Moving average price {fmtNum(g.AvgRate, 3)} {g.Currency}/{g.BaseUom}.</span> Not bought in the history window, consumed in process orders (261): procured quantity nil, no last purchase price, no avg base price; this price is the rate taken.</p>}
@@ -386,6 +408,7 @@ export default function HistoryTab({ segment, setSegment, gjahr, email, onGenera
       )}
       <RateSourceDrawer target={srcDrawer} onClose={() => setSrcDrawer(null)} onOpenBase={srcDrawer ? () => setBreakup({ matnr: srcDrawer.matnr, bukrs: srcDrawer.bukrs, land1: srcDrawer.land1, title: srcDrawer.maktx, from: win.from, to: win.to }) : undefined} />
       {frtBk && <FreightBreakup {...frtBk} onClose={() => setFrtBk(null)} />}
+      {frtPl && <FrtPlants {...frtPl} onClose={() => setFrtPl(null)} />}
       {breakup && <BasePriceBreakup {...breakup} onClose={() => setBreakup(null)} />}
     </div>
   );

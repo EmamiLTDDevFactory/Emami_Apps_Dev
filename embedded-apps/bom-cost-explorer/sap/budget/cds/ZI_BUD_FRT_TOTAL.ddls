@@ -1,0 +1,18 @@
+@AbapCatalog.sqlViewName: 'ZVBUDFRTTO'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Budget delivery charge 6: by material, average of the plants (Delivery Charges)'
+define view ZI_BUD_FRT_TOTAL
+  with parameters
+    p_date_from : abap.dats,
+    p_date_to   : abap.dats
+  as select from ZI_BUD_FRT_TOTSUM( p_date_from : $parameters.p_date_from,
+                                     p_date_to   : $parameters.p_date_to ) as s
+{
+  key s.Matnr    as Matnr,
+  key s.Currency as Currency,
+      s.Plants   as Plants,
+      s.PlantSum as PlantSum,
+      /* the overall delivery charge: the plain average of the plant totals of the plants that have a charge (excluded plants out); HO00 and plants without a charge of their own get it */
+      cast( division( s.PlantSum, s.Plants, 6 ) as abap.dec( 17, 6 ) ) as DeliveryCharge
+}

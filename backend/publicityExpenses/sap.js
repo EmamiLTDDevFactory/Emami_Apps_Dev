@@ -110,7 +110,7 @@ async function getJson(url) {
         throw new SapError(e.name === 'TimeoutError' ? 'SAP did not answer in time.' : 'SAP is not reachable.');
     }
     if (res.status === 401 || res.status === 403) throw new SapError(`SAP refused the request (${res.status}): ${await errorText(res)}`);
-    if (!res.ok) throw new SapError(`SAP error: ${await errorText(res)}`);
+    if (!res.ok) throw new SapError(`SAP error: ${await errorText(res)}`, res.status === 404 ? 404 : 502);
     const body = await res.json().catch(() => null);
     if (!body) throw new SapError('SAP answered with something that is not JSON.');
     return body;
@@ -231,6 +231,41 @@ async function expandSkus(rows) {
     return out;
 }
 
+/*
+   Net sales value (NSV, SAP table ZFI_NSV through CDS ZC_ATLBTL_NSV / ZC_ATLBTL_NSV_DETAIL, added 2026-12-11). Read-only,
+   separate services; the expense reads above are not touched. Service roots: PUBEXP_SAP_NSV_BASE / PUBEXP_SAP_NSV_DETAIL_BASE,
+   else the expense summary root with its last segment replaced by ZC_ATLBTL_NSV_CDS / ZC_ATLBTL_NSV_DETAIL_CDS (same
+   gateway or SAP host). One read of period 012 carries every month of CY and PY (CYNSVP01..12 / PYNSVP01..12).
+*/
+const NSV_SERVICES = { summary: ['PUBEXP_SAP_NSV_BASE', 'ZC_ATLBTL_NSV_CDS', 'ZC_ATLBTL_NSV'], detail: ['PUBEXP_SAP_NSV_DETAIL_BASE', 'ZC_ATLBTL_NSV_DETAIL_CDS', 'ZC_ATLBTL_NSV_DETAIL'] };
+const NSV_AMOUNTS = ['CYYTDNSV', 'PYYTDNSV', 'CYPeriodNSV', 'PYPeriodNSV', 'CYYTDGrossSales', 'PYYTDGrossSales', 'CYYTDQuantity', 'PYYTDQuantity',
+    ...Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0')).flatMap((m) => [`CYNSVP${m}`, `PYNSVP${m}`])];
+
+function nsvBase(kind) {
+    const [envName, service] = NSV_SERVICES[kind];
+    const own = strip(env(envName));
+    if (own) return own;
+    const c = config();
+    if (!c.summaryBase) return '';
+    return c.summaryBase.replace(/\/[^/]+$/, `/${service}`);
+}
+
+/** All NSV rows of a fiscal year (read of period 012), kind = summary | detail; select = only these fields. */
+async function fetchNsv(kind, fy, select) {
+    const base = nsvBase(kind);
+    if (!base) throw new SapError('The SAP connection for net sales is not configured on the server.', 503);
+    const view = NSV_SERVICES[kind][2];
+    const fields = select?.length ? select.filter((f) => /^[A-Za-z][A-Za-z0-9_]*$/.test(f)) : null;
+    const rows = config().gateway
+        ? await getViaGateway(base, view, fy, 12, fields)
+        : await getAll(buildUrl(base, entityPath(view, fy, 12), { select: fields?.join(',') }));
+    return rows.map((r) => {
+        const o = clean(r);
+        for (const a of NSV_AMOUNTS) if (a in o) o[a] = Number(o[a]) || 0;
+        return o;
+    });
+}
+
 /** Remove internal fields before rows leave the server. */
 const publicRow = ({ _entity, ...rest }) => rest; // eslint-disable-line no-unused-vars
 
@@ -243,4 +278,4 @@ function systemLabel() {
     return [sys.toUpperCase(), c.gateway ? '' : c.client].filter(Boolean).join(' ') + (c.gateway ? ' via Azure gateway' : '');
 }
 
-module.exports = { fetchSummary, fetchDetail, fetchSkuMaster, expandSkus, isConfigured, isGateway, systemLabel, SapError, filterOf, entityPath, buildUrl, clean, publicRow, matches, AMOUNTS };
+module.exports = { fetchSummary, fetchDetail, fetchSkuMaster, expandSkus, isConfigured, isGateway, systemLabel, SapError, filterOf, entityPath, buildUrl, clean, publicRow, matches, AMOUNTS, fetchNsv, nsvBase, NSV_AMOUNTS };

@@ -143,6 +143,10 @@ export interface Meta {
   /** Rows SAP (or the mock) returned for the period, before exclusions. */
   sourceRows?: number;
   exclusions?: ExclusionMeta;
+  /** The user sees only their brands (brand access). */
+  scoped?: boolean;
+  /** Company spend totals (every brand, after exclusions): share denominators, the same for every user. */
+  company?: { lr: { cy: number; py: number }; brand: { cy: number; py: number }; mis: { cy: number; py: number }; brandMis: { cy: number; py: number } };
   fetchedAt: string;
 }
 
@@ -158,7 +162,16 @@ export interface AppConfig {
   dimensions: Dimension[];
 }
 
-export interface Me { email: string; role: 'Admin' | 'User'; admin: boolean }
+/** Brand access of a user (server-enforced): categories, brand families, brands as "FAMILY › BRAND". null = all brands. */
+export interface BrandScope { categories: string[]; ranges: string[]; types: string[]; note?: string; updatedBy?: string; updatedAt?: string }
+export interface Me { email: string; role: 'Admin' | 'User'; admin: boolean; scope?: BrandScope | null }
+export interface AccessOption { value: string; spend: number; nsv: number; category?: string; range?: string; brand?: string }
+export interface AccessInfo {
+  users: { email: string; role: 'Admin' | 'User'; active: boolean; scope: BrandScope | null }[];
+  /** Saved scopes of people who no longer have the app in Manage Access. */
+  orphans: string[];
+  options: { categories: AccessOption[]; ranges: AccessOption[]; types: AccessOption[] };
+}
 
 export interface Rule {
   id: number; dimension: string; values: string[]; pattern: string;
@@ -202,6 +215,54 @@ export interface Breakdown {
   excludedByRule: Bucket[];
   meta: Meta;
 }
+
+// ---------------------------------------------------------------- net sales value (CDS ZC_ATLBTL_NSV / ZC_ATLBTL_NSV_DETAIL)
+
+/** NSV of one reporting key for the selection (all sales organisations and channels in the slice added up). */
+export interface NsvKey {
+  /** Reporting key (T3) - the same key as the spend rows; UNALLOCATED = "Unallocated sales" (PRODHA not mapped). */
+  key: string;
+  SerialNo: string; ItemCategory: string; T1: string; ProductRange: string; T2: string; ProductType: string; T3: string; Product: string; MISHeading: string;
+  cy: number;
+  py: number;
+}
+/** A distribution channel or sales organisation; name from SAP (TVTWT / TVKOT, logon language). */
+export interface NsvCode { code: string; name: string; cy: number; py: number }
+export interface NsvMeta { source: 'sap' | 'mock'; system: string; fy: string; periods: number[]; period: number; companies: string[]; fetchedAt: string; view: string; rows?: number;
+  /** The PRODHA detail service is not available in SAP: drill-down lines are the summary lines (no PRODHA, no reason). */
+  detailFallback?: boolean }
+export interface NsvSummary {
+  keys: NsvKey[];
+  channels: NsvCode[];
+  salesOrgs: NsvCode[];
+  /** Month totals 1..12 of CY and PY (the slice applied; not limited to the selected periods). */
+  months: { period: number; cy: number; py: number }[];
+  total: { cy: number; py: number };
+  unallocated: { cy: number; py: number };
+  /** NSV of company codes outside the company filter (all NSV is company 1000 in SAP: TVKO). */
+  otherCompanies: { cy: number; py: number; companies: string[] };
+  /** Company NSV (every brand, whatever the user's brand access): share denominators. brand = without Unallocated sales. */
+  company?: { cy: number; py: number; brandCy: number; brandPy: number };
+  filters: { channels: string[]; salesOrgs: string[] };
+  meta: NsvMeta;
+}
+export type MapStatus = 'MAPPED' | 'NO_PRODHA' | 'NOT_IN_PH' | 'NO_SKUGRP';
+/** One sales line of an NSV drill-down: company x sales org x channel x PRODHA (ZFI_NSV added up). */
+export interface NsvLine {
+  CompanyCode?: string;
+  SalesOrganization?: string; SalesOrganizationName?: string;
+  DistributionChannel?: string; DistributionChannelName?: string;
+  ProductHierarchy?: string; SalesBrand?: string; SkuGroupKey?: string;
+  ReportingKey: string; MapStatus?: MapStatus; MapStatusText?: string;
+  ItemCategory?: string; ProductRange?: string; ProductType?: string; Product?: string; MISHeading?: string;
+  /** Selection totals. */
+  CY: number; PY: number;
+  /** Each selected period alone (periods[i]). */
+  cy: number[]; py: number[];
+}
+export interface NsvDrillResult { rows: NsvLine[]; periods: number[]; keys: string[]; filters: { channels: string[]; salesOrgs: string[]; mapStatus: string[] }; meta: NsvMeta }
+export interface NsvSlice { channels?: string[]; salesOrgs?: string[] }
+export interface NsvDrillRequest extends NsvSlice { keys: string[]; mapStatus?: MapStatus[] }
 
 export interface Filters {
   fy: string;

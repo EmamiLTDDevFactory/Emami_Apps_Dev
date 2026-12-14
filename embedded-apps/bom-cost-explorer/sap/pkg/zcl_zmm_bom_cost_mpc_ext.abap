@@ -800,6 +800,35 @@ CLASS ZCL_ZMM_BOM_COST_MPC_EXT IMPLEMENTATION.
     lo_cps->set_has_ftxt_search( abap_false ).
     lo_cps->set_subscribable( abap_false ).
     lo_cps->set_filter_required( abap_false ).
+    " Budget rate: delivery charges of a material by plant, read only (11.12.2026)
+    DATA: lo_fpe TYPE REF TO /iwbep/if_mgw_odata_entity_typ,
+          lo_fps TYPE REF TO /iwbep/if_mgw_odata_entity_set.
+    lo_fpe = model->create_entity_type( iv_entity_type_name = 'BudFrtPlnt' iv_def_entity_set = abap_false ).
+    pkg_add_str( io_et = lo_fpe iv_name = 'Matnr'    iv_field = 'MATNR'     iv_len = 18 iv_mat = abap_true ).
+    pkg_add_str( io_et = lo_fpe iv_name = 'Land1'    iv_field = 'LAND1'     iv_len = 3 ).
+    pkg_add_str( io_et = lo_fpe iv_name = 'Werks'    iv_field = 'WERKS'     iv_len = 4 ).
+    pkg_add_dec( io_et = lo_fpe iv_name = 'Total'    iv_field = 'TOTAL' ).
+    pkg_add_str( io_et = lo_fpe iv_name = 'Curr'     iv_field = 'CURR'      iv_len = 5 ).
+    pkg_add_str( io_et = lo_fpe iv_name = 'Conds'    iv_field = 'CONDS'     iv_len = 120 ).
+    pkg_add_str( io_et = lo_fpe iv_name = 'Excl'     iv_field = 'EXCL'      iv_len = 1 ).
+    pkg_add_str( io_et = lo_fpe iv_name = 'HistFrom' iv_field = 'HIST_FROM' iv_len = 8 ).
+    pkg_add_str( io_et = lo_fpe iv_name = 'HistTo'   iv_field = 'HIST_TO'   iv_len = 8 ).
+    lo_fpe->get_property( iv_property_name = 'Matnr' )->set_is_key( ).
+    lo_fpe->get_property( iv_property_name = 'Land1' )->set_is_key( ).
+    lo_fpe->get_property( iv_property_name = 'Werks' )->set_is_key( ).
+    LOOP AT VALUE string_table( ( `Matnr` ) ( `Land1` ) ( `HistFrom` ) ( `HistTo` ) ) INTO DATA(lv_fpn).
+      lo_fpe->get_property( iv_property_name = CONV #( lv_fpn ) )->set_filterable( abap_true ).
+    ENDLOOP.
+    lo_fpe->bind_structure( iv_structure_name = 'ZBOM_S_FRT_PLNT' iv_bind_conversions = 'X' ).
+    lo_fps = lo_fpe->create_entity_set( 'BudFrtPlntSet' ).
+    lo_fps->set_creatable( abap_false ).
+    lo_fps->set_updatable( abap_false ).
+    lo_fps->set_deletable( abap_false ).
+    lo_fps->set_pageable( abap_false ).
+    lo_fps->set_addressable( abap_true ).
+    lo_fps->set_has_ftxt_search( abap_false ).
+    lo_fps->set_subscribable( abap_false ).
+    lo_fps->set_filter_required( abap_false ).
     lo_et = model->get_entity_type( iv_entity_name = 'BasePrcDet' ).
     pkg_add_str( io_et = lo_et iv_name = 'Vendname' iv_field = 'VENDNAME' iv_len = 35 ).
     " which document the average is built on: filter Basis eq 'MIRO' = invoice lines, else goods receipts (07.12.2026)
