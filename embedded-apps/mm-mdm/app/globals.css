@@ -1418,10 +1418,15 @@ tr.badge-forward { box-shadow: inset 4px 0 0 var(--violet); }
 }
 .su-success-ok:hover { background: #047857; }
 .su-success-ok:active { transform: scale(0.97); }
-.su-confirm-btns { display: flex; justify-content: center; gap: 12px; }
-.su-success-no { min-width: 84px; padding: 11px 26px; border-radius: 999px; border: 1px solid var(--line, #e2e8f0); background: #fff; color: var(--ink-2, #334155); font-weight: 600; font-size: 15px; cursor: pointer; transition: background 0.15s, transform 0.1s; }
-.su-success-no:hover { background: var(--subtle, #f8fafc); }
-.su-success-no:active { transform: scale(0.97); }
+.su-confirm-btns { display: flex; justify-content: center; gap: 12px; margin-top: 12px; }
+/* Yes and No are the same size: the same width, height, text and shape (No is the white one) */
+.su-confirm-btns .su-success-ok, .su-confirm-btns .su-success-no {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 112px; height: 40px; margin: 0; padding: 0;
+  border-radius: 999px; border: 1px solid transparent; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; transition: background 0.15s, transform 0.1s;
+}
+.su-confirm-btns .su-success-no { border-color: var(--line, #e2e8f0); background: #fff; color: var(--ink-2, #334155); }
+.su-confirm-btns .su-success-no:hover { background: var(--subtle, #f8fafc); }
+.su-confirm-btns .su-success-no:active { transform: scale(0.97); }
 @keyframes suFadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes suPopIn { from { opacity: 0; transform: scale(0.92) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
 

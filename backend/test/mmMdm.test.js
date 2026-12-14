@@ -313,17 +313,24 @@ test('BOM create URL: CreateSelSet with the three keys only, material as typed (
     assert.throws(() => bomCreateUrl({ usage: '12', material: 'M', plant: 'UN02' }), /too long/);
 });
 
-test('BOM create answer: MsgType decides - S, W and I are ok, E, A and no answer are not', () => {
+test('BOM create answer: MsgType decides the dialog - S/W created, I (or an old "Are you sure" E) is a question, E/A/none is an error', () => {
     const q = { usage: '1', material: '100000016', plant: 'UN02' };
     const row = (t, m = 'text') => ({ d: { MsgType: t, Message: m, Alternative: '01', Material: '100000016', Plant: 'UN02', Usage: '1' } });
-    assert.deepEqual(toBomCreateResult(row('S', 'BOM created'), q), { ok: true, type: 'S', message: 'BOM created', alternative: '1', material: '100000016', plant: 'UN02', usage: '1' });
+    assert.deepEqual(toBomCreateResult(row('S', 'BOM created'), q), { ok: true, kind: 'success', type: 'S', message: 'BOM created', alternative: '1', material: '100000016', plant: 'UN02', usage: '1' });
+    assert.equal(toBomCreateResult(row('W'), q).kind, 'warning');
     assert.equal(toBomCreateResult(row('W'), q).ok, true);
-    assert.equal(toBomCreateResult(row('i'), q).ok, true);
-    assert.equal(toBomCreateResult(row('E', 'BOM already exists'), q).ok, false);
-    assert.equal(toBomCreateResult(row('E', 'BOM already exists'), q).message, 'BOM already exists');
-    assert.equal(toBomCreateResult(row('A'), q).ok, false);
+    const info = toBomCreateResult(row('I', 'BoM already exist. Are you sure you want to create Alternative 3 ?'), q);
+    assert.equal(info.kind, 'question');
+    assert.equal(info.ok, false);
+    assert.equal(toBomCreateResult(row('i'), q).kind, 'question');
+    assert.equal(toBomCreateResult(row('E', 'BoM already exist. Are you sure you want to create Alternative 3 ?'), q).kind, 'question');
+    const err = toBomCreateResult(row('E', 'Material : 250001317 not maintained in plant : UN02'), q);
+    assert.equal(err.kind, 'error');
+    assert.equal(err.ok, false);
+    assert.equal(err.message, 'Material : 250001317 not maintained in plant : UN02');
+    assert.equal(toBomCreateResult(row('A', 'stopped'), q).kind, 'error');
     const none = toBomCreateResult({ d: {} }, q);
-    assert.equal(none.ok, false);
+    assert.equal(none.kind, 'error');
     assert.equal(none.message, 'SAP returned no message.');
-    assert.equal(toBomCreateResult(null, q).ok, false);
+    assert.equal(toBomCreateResult(null, q).kind, 'error');
 });

@@ -83,7 +83,7 @@ export default function BomNew() {
   // SAP's answer: an error opens the error dialog (the form stays as it is), a success opens the confirmation, and OK goes on to the next page
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
-  // SAP's own message of an E / A answer, asked as a question: No closes it, Yes will call SAP again (the call is added later)
+  // SAP's information message (a question to confirm): No closes it, Yes will call SAP again (the call is added later)
   const [ask, setAsk] = useState('');
   const [created, setCreated] = useState<BomCreateResult | null>(null);
 
@@ -93,7 +93,10 @@ export default function BomNew() {
     setBusy(true);
     try {
       const r = await createBom({ material: d.material, plant: d.plant, usage: d.usage });
-      if (r.ok) setCreated(r); else setAsk(r.message);
+      // the hub names the kind of message: created -> confirmation, information question -> Yes / No, error -> error dialog
+      if (r.ok) setCreated(r);
+      else if (r.kind === 'question') setAsk(r.message);
+      else setFailure(r.message);
     } catch (e) {
       setFailure(e instanceof BomApiError ? e.message : 'The BOM could not be created.');
     } finally { setBusy(false); }
@@ -168,7 +171,7 @@ export default function BomNew() {
         </div>
       </section>
       {ask && <ErrorModal title={/already exist/i.test(ask) ? 'BOM already exists' : ''} icon="info" message={ask} onYes={confirmYes} onClose={() => setAsk('')} />}
-      {failure && <ErrorModal title="" icon="info" message={failure} onClose={() => setFailure('')} />}
+      {failure && <ErrorModal title="BOM couldn't be created" icon="error" message={failure} onClose={() => setFailure('')} />}
       {created && <SuccessModal title="BOM created" message={created.message || (created.alternative ? `Alternative ${created.alternative} was created.` : 'The BOM was created.')} onClose={next} />}
     </>
   );
