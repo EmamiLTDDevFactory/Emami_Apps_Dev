@@ -24,10 +24,10 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0
 const MONTH_FIELDS = MONTHS.flatMap((m) => [`CYNSVP${m}`, `PYNSVP${m}`]);
 const TEXT = ['SerialNo', 'ItemCategory', 'T1', 'ProductRange', 'T2', 'ProductType', 'T3', 'Product', 'MISHeading'];
 const ORG = ['CompanyCode', 'SalesOrganization', 'SalesOrganizationName', 'DistributionChannel', 'DistributionChannelName'];
-// ZC_ATLBTL_NSV (NWP, checked 2026-12-12) has no sales org / channel name fields: codes only on the summary.
-const ORG_CODES = ['CompanyCode', 'SalesOrganization', 'DistributionChannel'];
+// Both views carry the sales org / channel names from SAP (TVKOT / TVTWT; NWP checked 2026-12-14). If a view ever lacks
+// a field, SAP refuses the $select and every field is read for an hour (see sapRead).
 const SELECT = {
-    summary: [...ORG_CODES, 'ReportingKey', ...TEXT, ...MONTH_FIELDS],
+    summary: [...ORG, 'ReportingKey', ...TEXT, ...MONTH_FIELDS],
     detail: [...ORG, 'ProductHierarchy', 'SalesBrand', 'SkuGroupKey', 'ReportingKey', 'MapStatus', 'MapStatusText', ...TEXT, ...MONTH_FIELDS],
 };
 const MAP_STATUS = ['MAPPED', 'NO_PRODHA', 'NOT_IN_PH', 'NO_SKUGRP'];
