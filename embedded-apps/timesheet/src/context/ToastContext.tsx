@@ -1,9 +1,9 @@
 'use client';
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
-import { CheckCircle2, XCircle, Info, X } from 'lucide-react';
+import { CheckCircle2, XCircle, Info, AlertTriangle, X } from 'lucide-react';
 
-type Variant = 'success' | 'error' | 'info';
+type Variant = 'success' | 'error' | 'info' | 'warning';
 interface Toast {
   id: number;
   message: string;
@@ -31,7 +31,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (message: string, variant: Variant = 'success') => {
       const id = idCounter++;
       setToasts((prev) => [...prev, { id, message, variant }]);
-      timers.current[id] = setTimeout(() => dismiss(id), 4000);
+      // A warning needs reading and acting on, so it stays up longer than a plain confirmation.
+      timers.current[id] = setTimeout(() => dismiss(id), variant === 'warning' ? 9000 : 4000);
     },
     [dismiss]
   );
@@ -52,6 +53,7 @@ const VARIANT_STYLES: Record<Variant, { border: string; icon: typeof CheckCircle
   success: { border: 'border-l-green', icon: CheckCircle2, iconColor: 'text-green' },
   error: { border: 'border-l-red', icon: XCircle, iconColor: 'text-red' },
   info: { border: 'border-l-rust', icon: Info, iconColor: 'text-rust' },
+  warning: { border: 'border-l-amber', icon: AlertTriangle, iconColor: 'text-amber' },
 };
 
 function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
