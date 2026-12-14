@@ -25,7 +25,7 @@ import KeyField from './KeyField';
 import { LongTextField, ProductHierarchyField } from '../ValueHelp';
 import SuccessModal from '../setup/SuccessModal';
 import {
-  IconBox, IconBuilding, IconCheck, IconClock, IconDraft, IconEye, IconFlow, IconLayers, IconSave, IconSearch, IconSend, IconShare,
+  IconBox, IconBuilding, IconCheck, IconClock, IconDoc, IconDraft, IconEye, IconFile, IconFlow, IconLayers, IconSave, IconSearch, IconSend, IconShare,
   IconTag, IconTrash, IconUndo, IconUser, IconX,
 } from '../icons';
 
@@ -404,12 +404,16 @@ export default function RequestPage({ transId }: { transId: string }) {
                   </ol>
                 ) : data.prodHierarchy ? <span className="matno">{data.prodHierarchy}</span> : <span className="muted">Not assigned</span>}
             </div>
-            {keyEditable('description') ? <div className="grid-form key-grid">{keyInput('description')}</div>
-              : <dl className="kv kv-tiles"><div className="kv-wide"><dt>Material description</dt><dd>{data.description || <span className="muted">Not entered</span>}</dd></div></dl>}
-            {keyEditable('longText') ? <div className="grid-form key-grid">{keyInput('longText')}</div>
-              : <div className="longtext-block"><span className="ph-block-label">Long text</span><p>{data.longText || <span className="muted">No long text</span>}</p></div>}
+            <div className="desc-longtext-row">
+              {keyEditable('description') ? <div className="grid-form key-grid dlt-card">{keyInput('description')}</div>
+                : <div className="dlt-card"><span className="ph-block-label"><IconDoc size={13} /> Material description</span><p>{data.description || <span className="muted">Not entered</span>}</p></div>}
+              {keyEditable('longText') ? <div className="grid-form key-grid dlt-card">{keyInput('longText')}</div>
+                : <div className="dlt-card"><span className="ph-block-label"><IconFile size={13} /> Long text</span><p>{data.longText || <span className="muted">No long text</span>}</p></div>}
+            </div>
+          </section>
 
-            <div className="block-head block-head-sep"><span className="block-icon"><IconBuilding size={16} /></span><h3>Organizational data</h3></div>
+          <section className="card keydata orgdata">
+            <div className="block-head"><span className="block-icon"><IconBuilding size={16} /></span><h3>Organizational data</h3></div>
             <dl className="kv kv-tiles">
               <div><dt>Plant</dt><dd>{show('plant')}</dd></div>
               <div><dt>Storage location</dt><dd>{show('storageLocation')}</dd></div>
