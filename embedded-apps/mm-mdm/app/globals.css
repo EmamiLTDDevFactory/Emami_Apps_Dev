@@ -2599,57 +2599,63 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .bom-unit-field { max-width: 90px; }
 
 /* =====================================================================
-   Material Request review page — lavender-indigo visual redesign.
+   Material Request review page — refined white-surface / indigo-accent look.
    Scoped entirely to .req-page (unique to components/material/RequestPage.tsx)
    so no other mm-mdm screen is affected. Visual only: no markup logic changed.
    ===================================================================== */
 .req-page {
-  --rp-primary: #635BEB; --rp-soft: #EEECFF; --rp-bg: #F7F7FC; --rp-card: #FFFFFF;
-  --rp-text: #171A35; --rp-muted: #7B8197; --rp-success: #16A36A; --rp-border: #E7E6F3;
-  background: var(--rp-bg);
+  --rp-primary: #6258D9; --rp-soft: #F0EEFF; --rp-bg: #F7F8FC; --rp-card: #FFFFFF;
+  --rp-text: #20243A; --rp-muted: #858BA0; --rp-success: #16A36A; --rp-border: #E8E9F1;
+  --rp-shadow: 0 2px 10px -6px rgba(32, 36, 58, 0.14);
+  background: var(--rp-bg); font-family: 'Inter', var(--sans, inherit);
 }
 .req-page .keydata, .req-page .orgdata {
-  background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 16px;
-  box-shadow: 0 14px 28px -20px rgba(99, 91, 235, 0.35);
+  background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; box-shadow: var(--rp-shadow);
 }
 .req-page .block-icon { background: var(--rp-soft); color: var(--rp-primary); border-radius: 10px; }
+.req-page .block-head { margin-bottom: 18px; }
 .req-page .block-head h3 { color: var(--rp-text); }
 
+/* Key data / Organizational data field cards: clean white surfaces, not filled tiles */
 .req-page .kv-tiles > div {
-  background: var(--rp-soft); border: 1px solid var(--rp-border); border-radius: 12px; padding: 10px 14px;
+  background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; padding: 10px 14px;
+  box-shadow: var(--rp-shadow); transition: border-color 0.15s, box-shadow 0.15s;
 }
-.req-page .kv-tiles dt { color: var(--rp-muted); }
-.req-page .kv-tiles dd { color: var(--rp-text); font-weight: 600; }
+.req-page .kv-tiles > div:hover { border-color: var(--rp-primary); }
+.req-page .kv-tiles dt { color: var(--rp-muted); font-weight: 500; }
+.req-page .kv-tiles dd { color: var(--rp-text); font-weight: 700; }
 
-.req-page .ph-block {
-  background: var(--rp-soft); border: 1px solid var(--rp-border); border-radius: 12px;
+.req-page .ph-block { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; }
+.req-page .ph-block-label { color: var(--rp-muted); display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.req-page .ph-trail li {
+  background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 10px; box-shadow: var(--rp-shadow);
+  transition: border-color 0.15s;
 }
-.req-page .ph-block-label { color: var(--rp-muted); display: inline-flex; align-items: center; gap: 6px; }
-.req-page .ph-trail li { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 10px; }
-.req-page .ph-trail li + li::before { color: var(--rp-primary); font-weight: 700; }
+.req-page .ph-trail li:hover { border-color: var(--rp-primary); }
+.req-page .ph-trail li + li::before { content: '→'; color: var(--rp-primary); font-weight: 600; font-size: 13px; }
 .req-page .ph-trail small { color: var(--rp-muted); }
-.req-page .ph-trail span { color: var(--rp-primary); }
+.req-page .ph-trail span { color: var(--rp-primary); font-weight: 700; }
 
 .req-page .desc-longtext-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; }
 .req-page .desc-longtext-row > .dlt-card {
   flex: 1 1 260px; min-width: 0; margin: 0; padding: 14px 16px; border-radius: 12px;
-  border: 1px solid var(--rp-border); background: var(--rp-soft);
+  border: 1px solid var(--rp-border); background: var(--rp-card); box-shadow: var(--rp-shadow);
 }
-.req-page .desc-longtext-row .dlt-card p { margin: 8px 0 0; font-size: 13.5px; color: var(--rp-text); }
+.req-page .desc-longtext-row .dlt-card p { margin: 8px 0 0; font-size: 13.5px; color: var(--rp-text); font-weight: 600; }
 
-.req-page .req-side .card.view-nav { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 16px; }
+.req-page .req-side .card.view-nav { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; }
 .req-page .vn-group { padding-bottom: 8px; border-bottom: 1px solid var(--rp-border); }
 .req-page .vn-group:last-child { border-bottom: 0; padding-bottom: 0; }
 .req-page .vn-cat { color: var(--rp-muted); }
-.req-page .vn-item { color: var(--rp-text); }
+.req-page .vn-item { color: var(--rp-text); transition: background 0.15s, color 0.15s; }
 .req-page .vn-item.active { background: var(--rp-soft); color: var(--rp-primary); box-shadow: none; }
 .req-page .vn-item.editable .vn-label::before { background: var(--rp-success); }
 
 /* Material views card (Classification / Emami Business Specific Data / Emami IMD Data / Other data /
-   every SAP view group), and the Comments card below it — same lavender-indigo treatment, no logic change. */
-.req-page .views-card { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 16px; }
+   every SAP view group), and the Comments card below it — same refined palette, no logic change. */
+.req-page .views-card { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; }
 .req-page .view-title h3 { color: var(--rp-text); }
-.req-page .mode-pill { background: var(--rp-soft); border-color: var(--rp-border); color: var(--rp-muted); }
+.req-page .mode-pill { background: var(--rp-card); border-color: var(--rp-border); color: var(--rp-muted); }
 .req-page .mode-pill.is-edit { background: var(--rp-soft); border-color: var(--rp-border); color: var(--rp-primary); }
 .req-page .section-badge-bar span { background: var(--rp-primary); }
 .req-page .section-badge.is-done { color: var(--rp-success); }
@@ -2657,19 +2663,24 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 
 .req-page .vgroup { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; }
 .req-page .vgroup-title { color: var(--rp-primary); border-bottom-color: var(--rp-border); }
-.req-page .vgroup-fields .field:not(.field-ref) { background: var(--rp-soft); border: 1px solid var(--rp-border); border-radius: 10px; padding: 8px 10px; }
-.req-page .vgroup-fields .field-label { color: var(--rp-muted); }
-.req-page .vgroup-fields .display-value { color: var(--rp-text); font-weight: 600; }
+.req-page .vgroup-fields .field:not(.field-ref) {
+  background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 10px; padding: 8px 10px;
+  transition: border-color 0.15s;
+}
+.req-page .vgroup-fields .field:not(.field-ref):focus-within { border-color: var(--rp-primary); }
+.req-page .vgroup-fields .field-label { color: var(--rp-muted); font-weight: 500; }
+.req-page .vgroup-fields .display-value { color: var(--rp-text); font-weight: 700; }
 
 .req-page .ftable-wrap { border-color: var(--rp-border); border-radius: 12px; }
-.req-page .ftable th { background: var(--rp-soft); color: var(--rp-muted); border-bottom-color: var(--rp-border); }
+.req-page .ftable th { background: var(--rp-card); color: var(--rp-muted); border-bottom-color: var(--rp-border); }
 .req-page .ftable td { border-bottom-color: var(--rp-border); }
 
 .req-page .view-pager { border-top-color: var(--rp-border); }
 .req-page .count-chip { background: var(--rp-soft); color: var(--rp-primary); border-color: var(--rp-border); }
 
 .req-page .card h3 { color: var(--rp-text); }
-.req-page blockquote, .req-page .comments-bare blockquote { margin: 8px 0 0; padding: 8px 12px; background: var(--rp-soft); border-radius: 8px; border-left: 3px solid var(--rp-primary); font-size: 13px; color: var(--rp-text); }
+.req-page blockquote, .req-page .comments-bare blockquote { margin: 8px 0 0; padding: 8px 12px; background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 8px; border-left: 3px solid var(--rp-primary); font-size: 13px; color: var(--rp-text); }
+.req-page .btn, .req-page button { transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s; }
 
 /* on the details page the code box is small and the description beside it takes the rest of the row */
 .bom-details-grid .bom-form-row { grid-template-columns: minmax(96px, 150px) minmax(0, 1fr); }
@@ -2690,3 +2701,37 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .bom-screen .bom-details-grid input[type='date'] { font-size: 11.5px; }
 /* the read-only boxes (codes and descriptions) are greyed out like the descriptions, so only the boxes to fill in look white */
 .bom-screen .bom-details-grid .field > input[readonly] { background: var(--subtle); color: var(--ink-2); cursor: default; }
+/* Bill of materials, details page: the items table and the item dialog */
+.bom-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.bom-items { max-width: 900px; margin-top: 8px; }
+.bom-items-wrap { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.bom-items-table th { position: sticky; top: 0; z-index: 1; background: var(--subtle); font-size: 11px; padding: 7px 8px; text-align: center; white-space: nowrap; }
+.bom-items-table td { padding: 3px 6px; font-size: 11.5px; text-align: center; vertical-align: middle; }
+.bom-items-table .bom-item-check { width: 32px; }
+.bom-items-table .bom-item-selected { background: var(--accent-soft); }
+.bom-items-table .bom-item-comp { width: 170px; text-align: left; }
+.bom-items-table .bom-item-desc { text-align: left; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }
+.bom-items-table .vh-field { margin: 0; }
+.bom-items-table .vh-input { height: 26px; }
+.bom-items-table .vh-input input { height: 26px; font-size: 11.5px; padding: 0 6px; }
+.bom-items-table .vh-btn { width: 26px; }
+.bom-item-input { height: 24px; width: 62px; font-size: 11.5px; padding: 0 6px; border-radius: 7px; border: 1px solid var(--line); background: #fff; color: var(--ink); outline: none; box-shadow: none; }
+.bom-item-input:focus { border-color: var(--accent); }
+.bom-item-num { text-align: right; }
+.bom-item-detail { height: 26px; width: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 7px; background: var(--card, #fff); color: var(--ink-2); cursor: pointer; }
+.bom-item-detail:hover { background: var(--accent-soft); color: var(--accent); }
+.bom-items-add { margin-top: 8px; height: 30px; font-size: 12px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; }
+.bom-item-dialog { background: #fff; border-radius: 14px; padding: 18px 22px 16px; width: min(440px, 92vw); box-shadow: 0 20px 50px rgba(15, 23, 42, .25); }
+.bom-item-dialog-title { margin: 0 0 6px; font-size: 14px; }
+.bom-item-dialog-body { display: grid; gap: 8px; }
+.bom-item-dialog .field > input { height: 28px; font-size: 11.5px; padding: 0 8px; }
+.bom-item-dialog .field-label { font-size: 10.5px; }
+.bom-item-dialog .vh-input, .bom-item-dialog .vh-input input { height: 28px; font-size: 11.5px; }
+.bom-item-sub { margin: 6px 0 0; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.bom-item-tick { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.bom-item-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.bom-item-ok, .bom-item-cancel { width: 38px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; border: 1px solid transparent; }
+.bom-item-ok { background: #16a34a; color: #fff; }
+.bom-item-cancel { background: #fff; color: #dc2626; border-color: #fca5a5; }
+/* details page: the right column starts level with the left one (its heading is only a spacer) */
+.bom-title-ghost { visibility: hidden; }
