@@ -1148,8 +1148,8 @@ tr.badge-forward { box-shadow: inset 4px 0 0 var(--violet); }
 /* =====================================================================
    Material views (24 SAP views): navigator, blocks, tables
    ===================================================================== */
-.views-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); border-top: 1px solid var(--line); min-height: 520px; }
-.view-nav { border-right: 1px solid var(--line); background: var(--subtle); padding: 10px 8px; overflow-y: auto; max-height: 78vh; position: sticky; top: 0; align-self: start; }
+.views-layout { border-top: 1px solid var(--line); min-height: 520px; }
+.view-nav { overflow-y: auto; max-height: 70vh; }
 .vn-group { display: grid; gap: 1px; margin-bottom: 8px; }
 .vn-cat { font-size: 10.5px; font-weight: 600; color: var(--faint); padding: 8px 8px 4px; }
 .vn-item {
@@ -1219,8 +1219,7 @@ tr.badge-forward { box-shadow: inset 4px 0 0 var(--violet); }
   .nr-side { position: static; }
 }
 @media (max-width: 1024px) {
-  .views-layout { grid-template-columns: 1fr; }
-  .view-nav { position: static; max-height: 260px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .view-nav { max-height: 260px; }
   .attach-grid { grid-template-columns: 1fr; }
   .req-grid { grid-template-columns: 1fr; }
   .req-side { position: static; }
