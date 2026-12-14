@@ -132,12 +132,12 @@ function createNsv({ source, cached }) {
         const keys = new Map(); const channels = new Map(); const orgs = new Map();
         const months = MONTHS.map((_, i) => ({ period: i + 1, cy: 0, py: 0 }));
         const total = { cy: 0, py: 0 }; const unallocated = { cy: 0, py: 0 }; const other = { cy: 0, py: 0, companies: new Set() };
-        // Company totals (every brand, whatever the user's brand access; company filter applied): the denominators of shares
-        // like "brand NSV as % of total sales". Two figures only - no row of another brand leaves the server.
+        // Company totals (every brand, whatever the user's brand access; company, sales org and channel filters applied): the
+        // denominators of shares like "brand NSV as % of total sales". Two figures only - no row of another brand leaves the server.
         const company = { cy: 0, py: 0, brandCy: 0, brandPy: 0 };
         for (const r of all) {
             const a = amounts(r, p.periods);
-            if (inCo(r)) { company.cy += a.CY; company.py += a.PY; if (r.ReportingKey !== UNALLOCATED) { company.brandCy += a.CY; company.brandPy += a.PY; } }
+            if (inCo(r) && keep(r)) { company.cy += a.CY; company.py += a.PY; if (r.ReportingKey !== UNALLOCATED) { company.brandCy += a.CY; company.brandPy += a.PY; } }
             if (inScope && !inScope(r)) continue; // brand access (access.js): rows outside the user's brands never leave
             if (!inCo(r)) { other.cy += a.CY; other.py += a.PY; other.companies.add(r.CompanyCode || '(none)'); continue; }
             const add = (m, k, extra) => { const o = m.get(k) || { ...extra(), cy: 0, py: 0 }; o.cy += a.CY; o.py += a.PY; m.set(k, o); };

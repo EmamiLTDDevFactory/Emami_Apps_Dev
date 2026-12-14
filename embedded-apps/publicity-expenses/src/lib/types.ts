@@ -147,6 +147,8 @@ export interface Meta {
   scoped?: boolean;
   /** Company spend totals (every brand, after exclusions): share denominators, the same for every user. */
   company?: { lr: { cy: number; py: number }; brand: { cy: number; py: number }; mis: { cy: number; py: number }; brandMis: { cy: number; py: number } };
+  /** G/L accounts taken out of this user's spend (brand access cockpit; provisional spend) and what they removed. */
+  glExcluded?: { gls: string[]; cy: number; py: number; rows: number } | null;
   fetchedAt: string;
 }
 
@@ -164,13 +166,13 @@ export interface AppConfig {
 
 /** Brand access of a user (server-enforced): categories, brand families, brands as "FAMILY › BRAND". null = all brands. */
 export interface BrandScope { categories: string[]; ranges: string[]; types: string[]; note?: string; updatedBy?: string; updatedAt?: string }
-export interface Me { email: string; role: 'Admin' | 'User'; admin: boolean; scope?: BrandScope | null }
-export interface AccessOption { value: string; spend: number; nsv: number; category?: string; range?: string; brand?: string }
+export interface Me { email: string; role: 'Admin' | 'User'; admin: boolean; scope?: BrandScope | null; /** G/L accounts taken out of this user's spend (provisional spend). */ excludeGls?: string[] }
+export interface AccessOption { value: string; spend: number; nsv: number; category?: string; range?: string; brand?: string; name?: string; header?: string }
 export interface AccessInfo {
-  users: { email: string; role: 'Admin' | 'User'; active: boolean; scope: BrandScope | null }[];
+  users: { email: string; role: 'Admin' | 'User'; active: boolean; scope: BrandScope | null; /** With chosen brands only. */ excludeGls: string[] }[];
   /** Saved scopes of people who no longer have the app in Manage Access. */
   orphans: string[];
-  options: { categories: AccessOption[]; ranges: AccessOption[]; types: AccessOption[] };
+  options: { categories: AccessOption[]; ranges: AccessOption[]; types: AccessOption[]; gls: AccessOption[] };
 }
 
 export interface Rule {
@@ -275,6 +277,8 @@ export interface Filters {
   categories: string[]; // ItemCategory
   brands: string[]; // ProductRange (brand family)
   gls: string[]; // GLAccount (as SAP sends it, 10 digits)
+  /** Sales organisations (VKORG); empty = all. Net sales only: spend carries no sales organisation. */
+  salesOrgs: string[];
   /** false = show the report without the exclusion rules (for checking). */
   excl: boolean;
 }

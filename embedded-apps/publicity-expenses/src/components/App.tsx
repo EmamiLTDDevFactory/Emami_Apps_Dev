@@ -4,7 +4,7 @@ import { ArrowLeft, BarChart3, Building2, Calendar, Gauge, LayoutDashboard, Mega
 import { api, ApiError } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
 import { AppContext, type Ctx, type NsvState, type View } from '@/lib/context';
-import { amt, compactPeriods, defaultSelection, fmtDateTime, isYtd, parsePeriodList, range, selLabel, type Unit } from '@/lib/format';
+import { amt, compactPeriods, defaultSelection, fmtDateTime, isYtd, parsePeriodList, range, selLabel, setHeadlineUnit, type Unit } from '@/lib/format';
 import { getHubEmail, hasHubSession, nameFromEmail } from '@/lib/hub';
 import { applyFilters } from '@/lib/model';
 import type { AppConfig, Filters, Me, Meta, SummaryRow } from '@/lib/types';
@@ -39,6 +39,8 @@ const VIEWS = new Set<View>(NAV.map((n) => n.id));
  * from one SAP read per period (filtered on the server), so two companies open as fast as one.
  */
 const DEFAULT_COMPANIES = ['1000', 'EM01'];
+/** Net sales open on the domestic consumer + health care sales orgs; so=all = every sales org. */
+const DEFAULT_SALES_ORGS = ['EM01', 'EM02'];
 const LIST_KEYS = ['site', 'groups', 'categories', 'brands', 'gls'] as const;
 function readUrl(): { view: View; filters: Filters; unit: Unit } {
   const def = defaultSelection(); // YTD up to the previous period (n-1)
@@ -53,6 +55,7 @@ function readUrl(): { view: View; filters: Filters; unit: Unit } {
   const fyQ = /^20\d\d$/.test(q.get('fy') || '') ? (q.get('fy') as string) : '';
   if (!periods.length) periods = !fyQ || fyQ === def.fy ? def.periods : range(1, 12);
   const cc = (q.get('cc') || '').toUpperCase();
+  const so = (q.get('so') || '').toUpperCase();
   return {
     view: VIEWS.has(view) ? view : 'overview',
     unit: unit === 'crore' || unit === 'inr' ? unit : 'lakh',
@@ -60,7 +63,7 @@ function readUrl(): { view: View; filters: Filters; unit: Unit } {
       fy: fyQ || def.fy,
       periods,
       companies: cc === 'ALL' ? [] : cc ? cc.split(/[|,]/).filter((c) => /^[A-Z0-9]{4}$/.test(c)) : DEFAULT_COMPANIES,
-      site: list('site'), groups: list('groups'), categories: list('categories'), brands: list('brands'), gls: list('gl'),
+      site: list('site'), groups: list('groups'), categories: list('categories'), brands: list('brands'), gls: list('gl'), salesOrgs: so === 'ALL' ? [] : so ? so.split(/[|,]/).filter((o) => /^[A-Z0-9]{1,4}$/.test(o)) : DEFAULT_SALES_ORGS,
       excl: q.get('x') !== '0',
     },
   };
@@ -71,6 +74,7 @@ function writeUrl(view: View, f: Filters, unit: Unit) {
   q.set('cc', f.companies.length ? f.companies.join('|') : 'all');
   if (unit !== 'lakh') q.set('u', unit);
   if (!f.excl) q.set('x', '0');
+  q.set('so', f.salesOrgs.length ? f.salesOrgs.join('|') : 'all');
   for (const k of LIST_KEYS) if (f[k].length) q.set(k === 'gls' ? 'gl' : k, f[k].join('|'));
   try { window.history.replaceState(null, '', `${window.location.pathname}?${q}`); } catch { /* sandboxed */ }
 }
@@ -82,6 +86,7 @@ export default function App() {
   const [view, setView] = useState<View>('overview');
   const [filters, setFiltersState] = useState<Filters | null>(null);
   const [unit, setUnit] = useState<Unit>('lakh');
+  setHeadlineUnit(unit); // KPI tiles and notes in the same unit as the tables (spend and NSV in ₹ lakh by default)
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
@@ -100,6 +105,7 @@ export default function App() {
   // Plain strings, so effects and memos change only when the selection really changes.
   const periodsKey = filters ? compactPeriods(filters.periods) : '';
   const companiesKey = filters ? filters.companies.join(',') : '';
+  const orgsKey = filters ? filters.salesOrgs.join(',') : '';
   const [settingsRev, setSettingsRev] = useState(0);
   const [busy, setBusy] = useState(false);
   // fy / periods / companies / exclusions switch for every API call; settingsRev changes after a settings save.
@@ -122,12 +128,13 @@ export default function App() {
   // Net sales value: its own read, started with the spend and never holding it up (screens show a placeholder until it
   // arrives, and the spend alone if it fails). Exclusion rules are spend settings: the sales do not depend on them.
   const [nsv, setNsv] = useState<NsvState>({ kind: 'loading' });
-  const nsvQ = useMemo(() => (fy && periodsKey ? { fy, periods: parsePeriodList(periodsKey), companies: companiesKey ? companiesKey.split(',') : [] } : null), [fy, periodsKey, companiesKey]);
+  const nsvQ = useMemo(() => (fy && periodsKey ? { fy, periods: parsePeriodList(periodsKey), companies: companiesKey ? companiesKey.split(',') : [], salesOrgs: orgsKey ? orgsKey.split(',') : [] } : null), [fy, periodsKey, companiesKey, orgsKey]);
   useEffect(() => {
     if (!session || !nsvQ) return;
     let live = true;
     setNsv((s) => (s.kind === 'ready' ? s : { kind: 'loading' }));
-    api.nsv({ ...nsvQ, refresh: nonce > 0 })
+    const { salesOrgs, ...p } = nsvQ;
+    api.nsv({ ...p, refresh: nonce > 0 }, { salesOrgs })
       .then((d) => live && setNsv({ kind: 'ready', data: d }))
       .catch((e: ApiError) => live && setNsv({ kind: 'error', message: e.message }));
     return () => { live = false; };

@@ -75,3 +75,62 @@ test('Brand access: an admin limits the viewer to one brand family; the viewer s
   await drawer.getByRole('button', { name: 'Save access' }).click();
   await expect(page.getByText('e2e.viewer@emamigroup.com now sees all brands.')).toBeVisible();
 });
+
+test('Sales org filter: EM01 + EM02 by default, so=all = every org; several sales orgs picked narrow net sales on Spend vs sales; the URL keeps them', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile-360', 'desktop flow');
+  await signIn(page, 'admin');
+  await page.goto(`${BASE}?v=sales&${Q}`);
+  await expect(page.getByTestId('sales-table')).toBeVisible({ timeout: 60_000 });
+  // Opens on EM01 + EM02 by default.
+  await expect(page.getByTestId('selection-line')).toContainText('net sales of sales org EM01, EM02');
+  await expect(page).toHaveURL(/so=EM01(%7C|\|)EM02/);
+  await page.goto(`${BASE}?v=sales&${Q}&so=all`);
+  await expect(page.getByTestId('sales-table')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('sales-org-note')).toHaveCount(0);
+  await page.locator('button[aria-haspopup="listbox"]', { hasText: 'Sales org' }).click();
+  const opts = page.getByRole('listbox', { name: 'Sales org' }).getByRole('option');
+  expect(await opts.count()).toBeGreaterThan(1);
+  await opts.nth(0).click();
+  await opts.nth(1).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('sales-org-note')).toBeVisible();
+  await expect(page.getByTestId('selection-line')).toContainText('net sales of sales org');
+  await expect(page).toHaveURL(/so=[A-Z0-9]+%7C[A-Z0-9]+|so=[A-Z0-9]+\|[A-Z0-9]+/);
+});
+
+test('Excluded G/L: with chosen brands, the viewer spend (Spend vs sales too) leaves the G/L out; reset to all brands', async ({ page, browser }, info) => {
+  test.skip(info.project.name === 'mobile-360', 'desktop flow');
+  await signIn(page, 'admin');
+  await page.goto(`${BASE}?v=settings&${Q}`);
+  await page.getByRole('tab', { name: /Brand access/ }).or(page.getByRole('button', { name: /Brand access/ })).first().click();
+  await expect(page.getByTestId('access-table')).toBeVisible({ timeout: 60_000 });
+  const row = page.getByTestId('access-table').locator('tr', { hasText: 'e2e.viewer@emamigroup.com' });
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const drawer = page.getByTestId('access-edit');
+  await expect(drawer.getByTestId('access-gl-edit')).toHaveCount(0); // all brands: no G/L exclusion
+  await drawer.getByRole('button', { name: 'Chosen brands only' }).or(drawer.getByRole('tab', { name: 'Chosen brands only' })).first().click();
+  await drawer.locator('button[aria-haspopup="listbox"]', { hasText: 'Family' }).click();
+  await page.getByRole('listbox', { name: 'Family' }).getByRole('option').first().click();
+  await drawer.getByText('The user will see').click(); // closes the list (Escape would close the drawer)
+  await drawer.locator('button[aria-haspopup="listbox"]', { hasText: 'Exclude G/L' }).click();
+  const first = page.getByRole('listbox', { name: 'Exclude G/L' }).getByRole('option').first();
+  const gl = ((await first.textContent()) || '').split(' · ')[0].trim();
+  await first.click();
+  await drawer.getByText('The user will see').click(); // closes the list (Escape would close the drawer)
+  await drawer.getByRole('button', { name: 'Save access' }).click();
+  await expect(page.getByText(`Spend without G/L ${gl}.`)).toBeVisible();
+  await expect(row.getByTestId('access-gls')).toContainText(gl);
+
+  const ctx = await browser.newContext();
+  const vp = await ctx.newPage();
+  await signIn(vp, 'viewer');
+  await vp.goto(`${BASE}?v=sales&${Q}`);
+  await expect(vp.getByTestId('gl-excluded-line')).toBeVisible({ timeout: 60_000 });
+  await ctx.close();
+
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await drawer.getByRole('button', { name: 'All brands' }).or(drawer.getByRole('tab', { name: 'All brands' })).first().click();
+  await drawer.getByRole('button', { name: 'Save access' }).click();
+  await expect(page.getByText('e2e.viewer@emamigroup.com now sees all brands.')).toBeVisible();
+  await expect(row.getByTestId('access-gls')).toHaveCount(0);
+});
