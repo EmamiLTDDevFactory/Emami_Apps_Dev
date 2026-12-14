@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Salescode Data Centre</title>
 <link rel="icon" type="image/png" href="assets/emami-apps-logo.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
 <style>
   /* Salescode Data Centre — a sidebar shell plus tiles for every master and transactional dataset
      SAP shares with Salescode. The look is Dev Tracker's, ported to plain CSS: tokens from
@@ -1116,7 +1114,7 @@
   ];
 
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   // ---- hub session ----
   function getCurrentUserEmail() {
@@ -1710,7 +1708,11 @@
   };
   function savePrefs() {
     ui.hidden[ds.id] = [...ds.hidden];
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(ui)); } catch { /* per-browser only */ }
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(ui)); } catch (e) {
+      toast(e && e.name === 'QuotaExceededError'
+        ? 'Couldn’t save your view settings: browser storage is full'
+        : 'Couldn’t save your view settings in this browser');
+    }
   }
   const states = {};
   function datasetState(id) {
