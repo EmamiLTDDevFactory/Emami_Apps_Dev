@@ -129,6 +129,8 @@ export default function MyTimesheetPage() {
         monthStartDate={viewedMonth}
         initialEntries={timesheet?.entries || []}
         readOnly={readOnly}
+        tasksUnlocked={!readOnly}
+        tasksWindowDays={rejected ? undefined : 3}
         workingDayOverrides={workingDayOverridesSet}
         onEntriesChange={(entries, totals) => {
           setLiveEntries(entries);

@@ -2763,6 +2763,42 @@ CLASS ZCL_ZMM_PO_FOLLOWUP_DPC_EXT IMPLEMENTATION.
 *& ZSRVPO_LOG) with their live release state from EKKO. Every other
 *& entity set goes to the generated handling unchanged.
 *&---------------------------------------------------------------------*
+    IF iv_entity_set_name = 'ZPoCopySet'.
+*     PDF copy of a PO via the PO Approval form (public method PRINT_FORM); nothing in that service is changed
+      DATA: lv_cp_ebeln TYPE ebeln,
+            lv_cp_pdf   TYPE fpcontent,
+            lt_copy     TYPE zcl_zmm_po_followup_mpc_ext=>tt_pocopy.
+      FIELD-SYMBOLS <lt_cp> TYPE STANDARD TABLE.
+      LOOP AT it_filter_select_options INTO DATA(ls_cpf) WHERE property = 'EBELN' OR property = 'Ebeln'.
+        READ TABLE ls_cpf-select_options INTO DATA(ls_cps) INDEX 1.
+        IF sy-subrc = 0.
+          lv_cp_ebeln = |{ ls_cps-low ALPHA = IN }|.
+        ENDIF.
+      ENDLOOP.
+      IF lv_cp_ebeln IS NOT INITIAL.
+        SELECT SINGLE ebeln FROM ekko WHERE ebeln = @lv_cp_ebeln INTO @DATA(lv_cp_chk).
+        IF sy-subrc <> 0.
+          CLEAR lv_cp_ebeln.
+        ENDIF.
+      ENDIF.
+      IF lv_cp_ebeln IS NOT INITIAL.
+        TRY.
+            NEW zcl_zfmpodeviation_dpc_ext( )->print_form(
+              EXPORTING iv_ebeln = lv_cp_ebeln
+              IMPORTING er_data  = lv_cp_pdf ).
+          CATCH cx_root.
+            CLEAR lv_cp_pdf.
+        ENDTRY.
+        IF lv_cp_pdf IS NOT INITIAL.
+          APPEND VALUE #( ebeln = lv_cp_ebeln mimetype = 'application/pdf' value = lv_cp_pdf ) TO lt_copy.
+        ENDIF.
+      ENDIF.
+      CREATE DATA er_entityset TYPE zcl_zmm_po_followup_mpc_ext=>tt_pocopy.
+      ASSIGN er_entityset->* TO <lt_cp>.
+      <lt_cp> = lt_copy.
+      RETURN.
+    ENDIF.
+
     IF iv_entity_set_name <> 'ZSrvPOLogSet'.
       super->/iwbep/if_mgw_appl_srv_runtime~get_entityset(
         EXPORTING

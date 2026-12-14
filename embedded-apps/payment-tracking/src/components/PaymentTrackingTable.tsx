@@ -5,6 +5,7 @@ import { Inbox } from 'lucide-react';
 import type { PaymentTrackingRow } from '../lib/paymentTrackingApi';
 import { formatDeliveryDate } from '../lib/provisionMetrics';
 import { TableWrap, cx } from './ui';
+import { PoCopyButton } from './PoDraft';
 
 interface Field {
   label: string;
@@ -82,7 +83,7 @@ export default function PaymentTrackingTable({ rows, emptyMessage }: PaymentTrac
             return (
               <tr key={row.key} style={tint ? { backgroundColor: tint } : undefined}>
                 <td className="whitespace-nowrap">
-                  <span className="code text-ink">{row.poNumber || '—'}</span>
+                  <span className="code text-ink">{row.poNumber || '—'}</span><PoCopyButton ebeln={row.poNumber} />
                   <span className="ml-1 text-xs text-inkSoft">/ {row.poItemNo || '—'}</span>
                 </td>
                 <td>

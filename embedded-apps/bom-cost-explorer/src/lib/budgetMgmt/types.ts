@@ -28,7 +28,8 @@ export const MATERIAL_TYPES = ['ROH', 'PKGN', 'VERP', 'WIP', 'FRT2'] as const;
 export interface HistoryFilter { land1: string; gjahr: string; histFrom: string; histTo: string; catAFrom: string; catBFrom: string; mtart?: string[] }
 export interface RateFilter { gjahr: string; land1: string; status: string; matnr?: string[]; werks?: string[] }
 export interface RateEdit { adjType: AdjType; adjValue: string; overrideRate: string; overrideRsn: string }
-export interface ActionPayload { action: RateAction; gjahr: string; land1: string; matnrCsv: string; werksCsv: string; reason: string; email: string }
+export interface ActionPayload { action: RateAction; gjahr: string; land1: string; matnrCsv: string; werksCsv: string; reason: string; email: string;
+  /** APPROVE only: valid from / valid to (ISO yyyy-mm-dd) and year typed in at the approval; they are what ZCOMPONENT / ZCOMPONENT_N get */ validFrom?: string; validTo?: string; approveYear?: string }
 export interface ActionResult { RowsActed: number; Message: string }
 
 /** History rows of one material in one country, summed over its plants (SAP returns one row per plant). */
@@ -69,3 +70,14 @@ export interface FrtDtlRow { cond: string; totalAmt: number; totalQty: number; a
 /** Raw Material (Budget Rate Preparation) is split in two: Perfume = material type ROH with material group 106, everything else is Raw Material. */
 export type Segment = 'Raw Material' | 'Perfume';
 export const SEGMENTS: Segment[] = ['Raw Material', 'Perfume'];
+
+/** One row of what an approval saves to ZCOMPONENT (India) or ZCOMPONENT_N (other countries): one per material and plant (BudCompPrevSet, read only). */
+export interface CompPreviewRow {
+  Matnr: string; Maktx: string; Land1: string; Tabname: string; Werks: string; Gjahr: string; ValidFrom: string; ValidTo: string;
+  Basic: number; Freight: number; Landed: number; Epein: number; Waers: string; Meins: string;
+  /** HO = consolidated material-level charge (HO00), OWN = the plant's own delivery charge, AVG = no own charge, consolidated charge used */
+  FrtSrc: string; ApprStatus: string;
+}
+
+/** Delivery charges of one material at one plant (BudFrtPlntSet): the sum of the latest rate of each condition type, per unit, as the ZCOMPONENT / ZCOMPONENT_N freight takes it. */
+export interface FrtPlantRow { Matnr: string; Land1: string; Werks: string; Total: number; Curr: string; Conds: string; Excluded: boolean }

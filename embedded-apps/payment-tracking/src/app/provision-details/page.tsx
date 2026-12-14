@@ -13,6 +13,7 @@ import { lineItemSheet, type Sheet } from '../../lib/exportExcel';
 import { ProvisionFilterBar, applyProvisionFilters, EMPTY_PROVISION_FILTERS, type ProvisionFilterState } from '../../components/ProvisionFilters';
 import { Banner, InfoField, LoadingBlock, Modal, TableWrap } from '../../components/ui';
 import { AdminDenied, RoleLoading } from '../../components/admin/AdminStates';
+import { PoCopyButton } from '../../components/PoDraft';
 
 type Mode = 'choose' | 'costcenter' | 'costcenter-po' | 'country' | 'country-po' | 'report-po';
 
@@ -241,7 +242,7 @@ function PoDetailModal({ group, onClose }: { group: PoGroup; onClose: () => void
     <Modal
       size="xl"
       title={`PO ${group.poNumber}`}
-      subtitle={<>{group.vendor}{group.vendorName ? ` · ${group.vendorName}` : ''}</>}
+      subtitle={<>{group.vendor}{group.vendorName ? ` · ${group.vendorName}` : ''}<PoCopyButton ebeln={group.poNumber} /></>}
       onClose={onClose}
     >
       <div className="mb-3 grid grid-cols-2 gap-3 border-b border-line pb-3 sm:grid-cols-3 lg:grid-cols-5">

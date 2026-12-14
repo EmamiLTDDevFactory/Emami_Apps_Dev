@@ -1,7 +1,7 @@
 'use client';
-/** Admin settings: exclusion rules, budget upload (OB / RB versions), mapping overrides, audit log. */
+/** Admin settings: exclusion rules, budget upload (OB / RB versions), mapping overrides, brand access, audit log. */
 import { useState } from 'react';
-import { FileClock, FilterX, Network, Upload } from 'lucide-react';
+import { FileClock, FilterX, Lock, Network, Upload } from 'lucide-react';
 import { useApp } from '@/lib/context';
 import { defaultPeriod, fyLabel } from '@/lib/format';
 import PeriodPicker from '../PeriodPicker';
@@ -10,8 +10,9 @@ import Exclusions from './Exclusions';
 import BudgetAdmin from './BudgetAdmin';
 import Mappings from './Mappings';
 import AuditLog from './AuditLog';
+import BrandAccess from './BrandAccess';
 
-type Tab = 'exclusions' | 'budget' | 'mappings' | 'audit';
+type Tab = 'exclusions' | 'budget' | 'mappings' | 'access' | 'audit';
 
 export default function Settings() {
   const { filters, setFilters, sel } = useApp();
@@ -29,6 +30,7 @@ export default function Settings() {
           { id: 'exclusions', label: <span className="inline-flex items-center gap-1.5"><FilterX size={13} /> Exclusions</span> },
           { id: 'budget', label: <span className="inline-flex items-center gap-1.5"><Upload size={13} /> Budget upload</span> },
           { id: 'mappings', label: <span className="inline-flex items-center gap-1.5"><Network size={13} /> Mappings</span> },
+          { id: 'access', label: <span className="inline-flex items-center gap-1.5"><Lock size={13} /> Brand access</span> },
           { id: 'audit', label: <span className="inline-flex items-center gap-1.5"><FileClock size={13} /> Audit log</span> },
         ]} />
         <div className="flex-1" />
@@ -40,6 +42,7 @@ export default function Settings() {
       {tab === 'exclusions' && <Exclusions />}
       {tab === 'budget' && <BudgetAdmin />}
       {tab === 'mappings' && <Mappings />}
+      {tab === 'access' && <BrandAccess />}
       {tab === 'audit' && <AuditLog />}
     </div>
   );

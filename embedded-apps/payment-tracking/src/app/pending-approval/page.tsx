@@ -51,6 +51,7 @@ import {
   TableWrap,
   cx,
 } from '../../components/ui';
+import { PoCopyButton } from '../../components/PoDraft';
 
 /** Per-row decision state — 'idle' until the Admin acts on it, then locks into whichever decision
  * went through (or an error, which leaves it actionable again). attachmentError is only for the
@@ -620,7 +621,7 @@ export default function PendingApproval() {
                               </td>
                               <td className={cx('max-w-[220px]', hasErrors && 'border-b-0')}>
                                 <p className="code whitespace-nowrap">
-                                  {row.poNumber || '—'} <span className="text-inkFaint">·</span> {row.poItemNo || '—'}
+                                  {row.poNumber || '—'} <span className="text-inkFaint">·</span> {row.poItemNo || '—'}<PoCopyButton ebeln={row.poNumber} />
                                 </p>
                                 {row.vendorName ? <p className="truncate text-xs text-inkSoft" title={row.vendorName}>{row.vendorName}</p> : null}
                                 {/* Existing inline attachment (from the row's own GET) */}

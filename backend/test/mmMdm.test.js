@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 process.env.HUB_AUTH_JWT_SECRET ||= 'test-secret';
 const router = require('../mmMdm');
 const sap = require('../mmMdmSap');
-const { bomF4Url, toBomF4, bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
+const { bomCreateUrl, toBomCreateResult, bomF4Url, toBomF4, bomQuery, bomServiceBase, bomNavRows, bomUrl, toBomRow, bomDateText, toProp, toName, fromOData, toOData, key, writeOps, header, toMessages } = router._test;
 
 test('ABAP names <-> OData property names', () => {
     assert.equal(toProp('MTART'), 'Mtart');
@@ -302,4 +302,35 @@ test('BOM F4 rows: code and text of each list, a value listed once', () => {
         toBomF4('bomno', [{ Matnr: '000000000100000025', Werks: 'UN13', Stlan: '1', Stlnr: '00007947' }]),
         [{ key: '7947', text: 'Material 100000025 / Plant UN13 / Usage 1' }],
     );
+});
+
+test('BOM create URL: CreateSelSet with the three keys only, material as typed (no Brand, no Ext. Material Group)', () => {
+    assert.equal(bomCreateUrl({ usage: '1', material: '100000016', plant: 'UN02' }), "CreateSelSet(Usage='1',Material='100000016',Plant='UN02')");
+    assert.equal(bomCreateUrl({ usage: '1', material: 'pml-1', plant: 'UN02', brand: 'X', extMatlGroup: 'Y' }), "CreateSelSet(Usage='1',Material='pml-1',Plant='UN02')");
+    assert.equal(bomCreateUrl({ usage: '1', material: "A'B", plant: 'UN02' }), "CreateSelSet(Usage='1',Material='A''B',Plant='UN02')");
+    assert.throws(() => bomCreateUrl({ usage: '1', plant: 'UN02' }), /required/);
+    assert.throws(() => bomCreateUrl({ usage: '1', material: 'x'.repeat(19), plant: 'UN02' }), /too long/);
+    assert.throws(() => bomCreateUrl({ usage: '12', material: 'M', plant: 'UN02' }), /too long/);
+});
+
+test('BOM create answer: MsgType decides the dialog - S/W created, I (or an old "Are you sure" E) is a question, E/A/none is an error', () => {
+    const q = { usage: '1', material: '100000016', plant: 'UN02' };
+    const row = (t, m = 'text') => ({ d: { MsgType: t, Message: m, Alternative: '01', Material: '100000016', Plant: 'UN02', Usage: '1' } });
+    assert.deepEqual(toBomCreateResult(row('S', 'BOM created'), q), { ok: true, kind: 'success', type: 'S', message: 'BOM created', alternative: '1', material: '100000016', plant: 'UN02', usage: '1' });
+    assert.equal(toBomCreateResult(row('W'), q).kind, 'warning');
+    assert.equal(toBomCreateResult(row('W'), q).ok, true);
+    const info = toBomCreateResult(row('I', 'BoM already exist. Are you sure you want to create Alternative 3 ?'), q);
+    assert.equal(info.kind, 'question');
+    assert.equal(info.ok, false);
+    assert.equal(toBomCreateResult(row('i'), q).kind, 'question');
+    assert.equal(toBomCreateResult(row('E', 'BoM already exist. Are you sure you want to create Alternative 3 ?'), q).kind, 'question');
+    const err = toBomCreateResult(row('E', 'Material : 250001317 not maintained in plant : UN02'), q);
+    assert.equal(err.kind, 'error');
+    assert.equal(err.ok, false);
+    assert.equal(err.message, 'Material : 250001317 not maintained in plant : UN02');
+    assert.equal(toBomCreateResult(row('A', 'stopped'), q).kind, 'error');
+    const none = toBomCreateResult({ d: {} }, q);
+    assert.equal(none.kind, 'error');
+    assert.equal(none.message, 'SAP returned no message.');
+    assert.equal(toBomCreateResult(null, q).kind, 'error');
 });

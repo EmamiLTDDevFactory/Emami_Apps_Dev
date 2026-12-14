@@ -17,12 +17,19 @@ export function amt(inr: number, unit: Unit, { dash = true, digits }: { dash?: b
   return v < 0 ? `(${s})` : s;
 }
 
-/** Short headline number: "₹ 495.0 Cr" / "₹ 42.3 L". */
+/**
+ * Unit of the headline numbers (KPI tiles, notes): the "Amounts in" choice of the filter bar, set by App on every render,
+ * so tiles, tables and exports speak one unit - spend and net sales alike (₹ lakh by default, as the MIS).
+ */
+let headlineUnit: Unit = 'lakh';
+export function setHeadlineUnit(u: Unit): void { headlineUnit = u; }
+
+/** Short headline number in the chosen unit: "₹ 20,985.5 L" (lakh, default) / "₹ 2,098.6 Cr" / "₹ 4,23,150". */
 export function short(inr: number): string {
   const a = Math.abs(inr);
   const sign = inr < 0 ? '-' : '';
-  if (a >= 1e7) return `${sign}₹ ${NF1.format(a / 1e7)} Cr`;
-  if (a >= 1e5) return `${sign}₹ ${NF1.format(a / 1e5)} L`;
+  if (headlineUnit === 'crore') return `${sign}₹ ${NF1.format(a / 1e7)} Cr`;
+  if (headlineUnit === 'lakh' && a >= 1e3) return `${sign}₹ ${NF1.format(a / 1e5)} L`;
   return `${sign}₹ ${NF0.format(a)}`;
 }
 

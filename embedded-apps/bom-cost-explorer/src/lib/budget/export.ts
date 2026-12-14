@@ -34,7 +34,7 @@ export function splitSheet(rowsIn: BudgetSplitRow[], title = 'Split', descOf?: (
     t('FG', 'Matnr', 12), ...(descOf ? [{ header: 'FG description', width: 34, get: (i: number) => descOf(rows[i]) }] : []), t('Plant', 'Werks', 7), t('Alt BOM', 'Stlal', 7), { header: 'Group (RM / Perfume / PM)', width: 14, get: grp }, { header: 'Level', width: 6, get: (i) => rows[i].Stufe }, t('Component', 'ItemCode', 14), t('Component desc.', 'ItemDesc', 34), t('Type', 'Mtart', 7), t('Origin', 'Hrkft', 8), t('C/T', 'Erskz', 5),
     n('Qty incl. scrap', 'Menge', 6), t('Unit', 'Meins', 6), n('Price unit', 'Epein', 0), t('Base unit', 'MeinsFg', 7), n('B-Net landed', 'Total', 4), n('Proj net landed', 'PTotal', 4), n('Act net landed', 'ATotal', 4),
     n('B-Cost / pc', 'CostPerpc1', 4), n('Proj cost / pc', 'PCostPerpc1', 4), n('Act cost / pc', 'ACostPerpc1', 4), ...(compOf ? [{ header: 'Selected rate / pc', dp: 4, width: 15, get: (i: number) => { const v = compOf(rows[i])?.selectedPc; return v ? Number(v.toFixed(4)) : null; } }, { header: 'C-Map / pc', dp: 4, width: 15, get: (i: number) => { const v = compOf(rows[i])?.cmapPc; return v ? Number(v.toFixed(4)) : null; } }] : []), n('B-Cost / 1000', 'CostPer1000', 3), n('Info-record rate (info only)', 'LastRate', 4),
-    n('Machine', 'Machine'), n('Labour', 'Labour'), n('Power', 'Power'), n('Steam', 'Steam'), n('3P conv.', 'Labour3p'), t('Vendor', 'Name1', 24),
+    n('Machine cost / pc', 'Machine'), n('Labour cost / pc', 'Labour'), n('Power cost / pc', 'Power'), n('Steam cost / pc', 'Steam'), n('3P conv. / pc', 'Labour3p'), t('Vendor', 'Name1', 24),
     { header: 'Checklist issues', width: 40, get: (i) => issuesOf(rows[i]).join('; ') },
   ] };
 }

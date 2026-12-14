@@ -44,6 +44,17 @@ CLASS zcl_pkg_budget_calc DEFINITION
         !iv_id         TYPE zpkg_bud_scen-scen_id
       RETURNING
         VALUE(rt_item) TYPE tt_item .
+    "! (14.12.2026) what a final approval of the scenario saves to ZCOMPONENT / ZCOMPONENT_N, per material and plant, without saving it
+    METHODS preview
+      IMPORTING
+        !iv_id         TYPE zpkg_bud_scen-scen_id
+        !iv_from       TYPE dats OPTIONAL
+        !iv_to         TYPE dats OPTIONAL
+        !iv_year       TYPE gjahr OPTIONAL
+      RETURNING
+        VALUE(rt_prev) TYPE zcl_bom_bud_approval=>ty_t_prev
+      RAISING
+        zcx_pkg_bud .
     METHODS ovr_list
       IMPORTING
         !iv_id        TYPE zpkg_bud_scen-scen_id
@@ -198,6 +209,12 @@ CLASS zcl_pkg_budget_calc DEFINITION
 
     DATA mv_email TYPE ad_smtpadr .
     DATA ms_act TYPE zpkg_s_action .
+    "! (11.12.2026) validity and year typed in at the final approval: what is written to ZCOMPONENT / ZCOMPONENT_N
+    DATA mv_w_from TYPE dats .
+    DATA mv_w_to TYPE dats .
+    DATA mv_w_gjahr TYPE gjahr .
+    DATA mv_dry TYPE abap_bool .
+    DATA mt_prev TYPE zcl_bom_bud_approval=>ty_t_prev .
     DATA ms_s TYPE zpkg_bud_scen .
     DATA mt_dec TYPE HASHED TABLE OF ty_dec WITH UNIQUE KEY waers .
     DATA mt_fx TYPE HASHED TABLE OF ty_fx WITH UNIQUE KEY waers .
@@ -357,6 +374,12 @@ CLASS zcl_pkg_budget_calc DEFINITION
     METHODS reopen
       RAISING
         zcx_pkg_bud .
+    METHODS frt_plant
+      IMPORTING
+        !iv_matnr TYPE matnr
+        !iv_werks TYPE werks_d
+      RETURNING
+        VALUE(rv) TYPE ty_val .
     METHODS write_in
       IMPORTING
         !is_h TYPE ty_it
@@ -1419,7 +1442,23 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
     FIELD-SYMBOLS: <h> TYPE ty_it, <o> TYPE zpkg_bud_scen, <om> TYPE zpkg_bud_item.
     load_scen( ).
     IF ms_s-status = 'D'. err( 'Recalculate the scenario before finalising' ). ENDIF.
-    chk_status( 'CS' ).
+    IF mv_dry = abap_false. chk_status( 'CS' ). ENDIF.
+    " (11.12.2026) valid from / valid to / year are typed in by the user at the final approval (year in DESCR, validity in VALID_FROM / VALID_TO);
+    " without input the scenario's own values are used as before
+    mv_w_from = ms_s-valid_from. mv_w_to = ms_s-valid_to. mv_w_gjahr = ms_s-gjahr.
+    IF ms_act-valid_from IS NOT INITIAL OR ms_act-valid_to IS NOT INITIAL.
+      IF ms_act-valid_from IS INITIAL OR ms_act-valid_to IS INITIAL. err( 'Enter both Valid from and Valid to' ). ENDIF.
+      IF ms_act-valid_to < ms_act-valid_from. err( 'Valid to is before Valid from' ). ENDIF.
+      mv_w_from = ms_act-valid_from. mv_w_to = ms_act-valid_to. mv_w_gjahr = fy( ms_act-valid_from ).
+    ENDIF.
+    DATA(lv_ry) = condense( CONV string( ms_act-descr ) ).
+    IF lv_ry CO '0123456789' AND strlen( lv_ry ) = 4. mv_w_gjahr = lv_ry. ENDIF.
+
+    TYPES: BEGIN OF ty_fc, matnr TYPE matnr, t TYPE zcl_bom_bud_approval=>ty_t_frp, END OF ty_fc.
+    TYPES: BEGIN OF ty_dn, matnr TYPE matnr, werks TYPE werks_d, END OF ty_dn.
+    DATA: lv_hf TYPE dats, lv_ht TYPE dats, lt_fcache TYPE HASHED TABLE OF ty_fc WITH UNIQUE KEY matnr,
+          lt_done TYPE HASHED TABLE OF ty_dn WITH UNIQUE KEY matnr werks.
+    lv_hf = |{ CONV i( mv_w_gjahr ) - 1 }0401|. lv_ht = |{ mv_w_gjahr }0331|.
 
     items_load( EXPORTING iv_id = ms_s-scen_id IMPORTING et_it = lt_it ).
     LOOP AT lt_it ASSIGNING <h> WHERE idnrk IS INITIAL.
@@ -1433,6 +1472,7 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
     SELECT scen_id INTO TABLE @DATA(lt_fin) FROM zpkg_bud_scen
       WHERE status = 'F' AND scen_id <> @ms_s-scen_id AND plant_sel = @ms_s-plant_sel
         AND version = @ms_s-version AND valid_from = @ms_s-valid_from AND valid_to = @ms_s-valid_to.
+    IF mv_dry = abap_true. CLEAR lt_fin. ENDIF.
     LOOP AT lt_fin INTO DATA(ls_fin).
       SELECT * FROM zpkg_bud_item INTO TABLE lt_om WHERE scen_id = ls_fin-scen_id AND row_level = 'H'.
       LOOP AT lt_om ASSIGNING <om>.
@@ -1451,14 +1491,96 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
     LOOP AT lt_h ASSIGNING <h>.
       SELECT SINGLE land1 FROM t001w INTO lv_land WHERE werks = <h>-werks.
       IF sy-subrc <> 0. lv_land = 'IN'. ENDIF.
+      " (11.12.2026) the rate goes to the row's own plant and to every other plant of that country the material is extended in
+      " (a plant that has its own row for the material in this scenario keeps that row's rate)
+      DATA: lt_pl TYPE STANDARD TABLE OF werks_d WITH DEFAULT KEY, ls_w TYPE ty_it.
+      CLEAR lt_pl. APPEND <h>-werks TO lt_pl.
+      SELECT m~werks FROM marc AS m INNER JOIN t001w AS w ON w~werks = m~werks
+        WHERE m~matnr = @<h>-matnr AND w~land1 = @lv_land AND m~lvorm = @space
+        INTO TABLE @DATA(lt_ex).
+      "(11.12.2026) India: plant HO00 gets the rate too
       IF lv_land = 'IN'.
-        write_in( <h> ).  lv_n1 = lv_n1 + 1.
-      ELSE.
-        write_n( is_h = <h> iv_land = lv_land ). lv_n2 = lv_n2 + 1.
+        APPEND INITIAL LINE TO lt_ex ASSIGNING FIELD-SYMBOL(<ex>). <ex>-werks = 'HO00'.
       ENDIF.
-      UPDATE zpkg_bud_item SET written_key = 'X'
-        WHERE scen_id = ms_s-scen_id AND matnr = <h>-matnr AND werks = <h>-werks AND component_matnr = space.
+      LOOP AT lt_ex INTO DATA(lv_ex).
+        "(11.12.2026) plants left out of the average base price / delivery charge calculations get no rate here either (HO00 stays)
+        IF zcl_bom_bud_approval=>is_excluded_plant( lv_ex-werks ) = abap_true. CONTINUE. ENDIF.
+        READ TABLE lt_h TRANSPORTING NO FIELDS WITH KEY matnr = <h>-matnr werks = lv_ex-werks.
+        IF sy-subrc <> 0. APPEND lv_ex-werks TO lt_pl. ENDIF.
+      ENDLOOP.
+      SORT lt_pl. DELETE ADJACENT DUPLICATES FROM lt_pl.
+      "(14.12.2026) the scenario row's own plant follows the same plant rules (BD only UB01, LK only UL01 / EMOX, India without UN01 / UN03-UN06 / KOSM / HEMA / UN9A / DP*)
+      LOOP AT lt_pl INTO DATA(lv_xp).
+        DATA(lv_xi) = sy-tabix.
+        IF zcl_bom_bud_approval=>is_excluded_plant( iv_werks = lv_xp iv_land1 = lv_land ) = abap_true. DELETE lt_pl INDEX lv_xi. ENDIF.
+      ENDLOOP.
+      " overall average delivery charge of the material = average of the plants' own charges in this scenario
+      DATA: lv_sum TYPE ty_val, lv_cnt TYPE i, lv_avg TYPE ty_val, lv_fr TYPE ty_val.
+      CLEAR: lv_sum, lv_cnt, lv_avg.
+      LOOP AT lt_h ASSIGNING FIELD-SYMBOL(<ho>) WHERE matnr = <h>-matnr AND frt_total > 0.
+        lv_sum = lv_sum + <ho>-frt_total. lv_cnt = lv_cnt + 1.
+      ENDLOOP.
+      IF lv_cnt > 0. lv_avg = lv_sum / lv_cnt. ENDIF.
+      "(14.12.2026) same method as the raw material budget: plant total = per condition type (actual amount / actual quantity of all delivery lines
+      " in the History window of the budget year), summed; overall = plain average of the totals of the non-excluded plants that have a charge.
+      " The scenario's own charge stays only as a fallback where the window has no delivery lines.
+      " (one read per material, the scenario often has several plant rows of it)
+      READ TABLE lt_fcache ASSIGNING FIELD-SYMBOL(<fc>) WITH TABLE KEY matnr = <h>-matnr.
+      IF sy-subrc <> 0.
+        INSERT VALUE #( matnr = <h>-matnr t = zcl_bom_bud_approval=>frt_plants( iv_matnr_csv = CONV string( <h>-matnr ) iv_land1 = lv_land
+                                                    iv_from = lv_hf iv_to = lv_ht ) ) INTO TABLE lt_fcache ASSIGNING <fc>.
+      ENDIF.
+      DATA(lt_fp) = <fc>-t.
+      DATA: lv_fsum TYPE ty_val, lv_fcnt TYPE i, lv_own TYPE abap_bool.
+      CLEAR: lv_fsum, lv_fcnt.
+      LOOP AT lt_fp ASSIGNING FIELD-SYMBOL(<fp>) WHERE total > 0 AND excl = space.
+        lv_fsum = lv_fsum + <fp>-total. lv_fcnt = lv_fcnt + 1.
+      ENDLOOP.
+      IF lv_fcnt > 0. lv_avg = lv_fsum / lv_fcnt. ENDIF.
+      LOOP AT lt_pl INTO DATA(lv_pw).
+        " a plant of the same material reached again from another plant row of the scenario is written once
+        INSERT VALUE #( matnr = <h>-matnr werks = lv_pw ) INTO TABLE lt_done.
+        IF sy-subrc <> 0. CONTINUE. ENDIF.
+        ls_w = <h>. ls_w-werks = lv_pw.
+        " freight = delivery charges: the plant's own charge where it has one, else the overall average (HO00 always the average)
+        lv_fr = lv_avg. lv_own = abap_false.
+        IF lv_pw <> 'HO00'.
+          READ TABLE lt_fp ASSIGNING <fp> WITH KEY werks = lv_pw.
+          IF sy-subrc = 0 AND <fp>-total > 0 AND <fp>-excl = space.
+            lv_fr = <fp>-total. lv_own = abap_true.
+          ELSE.
+            READ TABLE lt_h ASSIGNING FIELD-SYMBOL(<own>) WITH KEY matnr = <h>-matnr werks = lv_pw.
+            IF sy-subrc = 0 AND <own>-frt_total > 0 AND lv_fcnt = 0. lv_fr = <own>-frt_total. lv_own = abap_true. ENDIF.
+          ENDIF.
+        ENDIF.
+        ls_w-frt_total = lv_fr.
+        IF ls_w-budget_rate > 0. ls_w-landed_rate = ls_w-group_value + lv_fr * ls_w-peinh. ENDIF.
+        IF mv_dry = abap_true.
+          " preview: the row an approval would write, nothing saved
+          DATA(ls_pv) = VALUE zbom_s_comp_prev( ).
+          DATA(lv_pl) = ls_w-budget_rate.
+          IF ls_w-landed_curr = ls_w-waers AND ls_w-landed_rate > 0. lv_pl = ls_w-landed_rate. ENDIF.
+          ls_pv-matnr = ls_w-matnr. ls_pv-maktx = ls_w-maktx. ls_pv-land1 = lv_land. ls_pv-werks = lv_pw. ls_pv-gjahr = mv_w_gjahr.
+          ls_pv-tabname = COND #( WHEN lv_land = 'IN' THEN 'ZCOMPONENT' ELSE 'ZCOMPONENT_N' ).
+          ls_pv-valid_from = mv_w_from. ls_pv-valid_to = mv_w_to. ls_pv-tgt_year = mv_w_gjahr.
+          ls_pv-basic = ls_w-budget_rate. ls_pv-epein = ls_w-peinh. ls_pv-waers = ls_w-waers. ls_pv-meins = ls_w-meins. ls_pv-appr_status = 'S'.
+          IF ls_w-budget_rate <> 0.
+            ls_pv-freight = lv_fr. ls_pv-landed = lv_pl.
+            ls_pv-frt_src = COND #( WHEN lv_pw = 'HO00' THEN 'HO' WHEN lv_fr = lv_avg AND lv_fcnt > 0 AND lv_own = abap_false THEN 'AVG' ELSE 'OWN' ).
+          ENDIF.
+          APPEND ls_pv TO mt_prev.
+        ELSEIF lv_land = 'IN'.
+          write_in( ls_w ).  lv_n1 = lv_n1 + 1.
+        ELSE.
+          write_n( is_h = ls_w iv_land = lv_land ). lv_n2 = lv_n2 + 1.
+        ENDIF.
+      ENDLOOP.
+      IF mv_dry = abap_false.
+        UPDATE zpkg_bud_item SET written_key = 'X'
+          WHERE scen_id = ms_s-scen_id AND matnr = <h>-matnr AND werks = <h>-werks AND component_matnr = space.
+      ENDIF.
     ENDLOOP.
+    IF mv_dry = abap_true. RETURN. ENDIF.
 
     " earlier final versions, same period, any shared material => Superseded
     SELECT * FROM zpkg_bud_scen INTO TABLE lt_old
@@ -1489,22 +1611,52 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD preview.
+    mv_dry = abap_true. CLEAR mt_prev.
+    ms_act-scen_id = iv_id. ms_act-action = 'PREVIEW'.
+    ms_act-valid_from = iv_from. ms_act-valid_to = iv_to.
+    IF iv_year IS NOT INITIAL. ms_act-descr = iv_year. ENDIF.
+    finalize( ).
+    rt_prev = mt_prev.
+  ENDMETHOD.
+
+
+  METHOD frt_plant.
+    "(11.12.2026) the plant's own delivery charge of a material: latest rate per condition type, 12 months to the key date, group currency
+    TYPES: BEGIN OF ty_fr, condtype TYPE kschl, podate TYPE dats, currency TYPE waers,
+             actamt TYPE p LENGTH 13 DECIMALS 2, actqty TYPE p LENGTH 13 DECIMALS 3, END OF ty_fr.
+    DATA: lt_f TYPE STANDARD TABLE OF ty_fr, lv_to TYPE dats, lv_from TYPE dats, lv_n TYPE i.
+    lv_to = ms_s-key_date. lv_from = lv_to - 365.
+    SELECT condtype, podate, currency, actamt, actqty
+      FROM zi_bud_freight_latest( p_date_from = @lv_from, p_date_to = @lv_to )
+      WHERE matnr = @iv_matnr AND werks = @iv_werks
+      INTO CORRESPONDING FIELDS OF TABLE @lt_f.
+    DELETE lt_f WHERE actqty = 0.
+    SORT lt_f BY condtype podate DESCENDING.
+    DELETE ADJACENT DUPLICATES FROM lt_f COMPARING condtype.
+    LOOP AT lt_f ASSIGNING FIELD-SYMBOL(<f>).
+      rv = rv + <f>-actamt / <f>-actqty * fx_factor( iv_waers = <f>-currency iv_date = ms_s-key_date ).
+      lv_n = lv_n + 1. IF lv_n >= 4. EXIT. ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD write_in.
     DATA: ls TYPE zcomponent, lv_landed TYPE ty_val.
     lv_landed = is_h-budget_rate.
     IF is_h-landed_curr = is_h-waers AND is_h-landed_rate > 0. lv_landed = is_h-landed_rate. ENDIF.
     SELECT SINGLE * FROM zcomponent INTO ls
-      WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = ms_s-gjahr AND valid_from = ms_s-valid_from.
+      WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr AND valid_from = mv_w_from.
     IF sy-subrc = 0.
-      UPDATE zcomponent SET valid_to = ms_s-valid_to category = 'A' maktx = is_h-maktx
+      UPDATE zcomponent SET valid_to = mv_w_to category = 'A' maktx = is_h-maktx
              meins = is_h-meins epein = is_h-peinh waers = is_h-waers
              basic = is_h-budget_rate total = is_h-budget_rate landed = lv_landed
              buduom = is_h-meins chgdate = sy-datum chgtime = sy-uzeit chguser = sy-uname
-        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = ms_s-gjahr AND valid_from = ms_s-valid_from.
+        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr AND valid_from = mv_w_from.
     ELSE.
       CLEAR ls.
-      ls-matnr = is_h-matnr. ls-werks = is_h-werks. ls-gjahr = ms_s-gjahr.
-      ls-valid_from = ms_s-valid_from. ls-valid_to = ms_s-valid_to. ls-category = 'A'.
+      ls-matnr = is_h-matnr. ls-werks = is_h-werks. ls-gjahr = mv_w_gjahr.
+      ls-valid_from = mv_w_from. ls-valid_to = mv_w_to. ls-category = 'A'.
       ls-maktx = is_h-maktx. ls-meins = is_h-meins. ls-epein = is_h-peinh. ls-waers = is_h-waers.
       ls-basic = is_h-budget_rate. ls-total = is_h-budget_rate. ls-landed = lv_landed.
       ls-buduom = is_h-meins.
@@ -1512,6 +1664,11 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
       INSERT zcomponent FROM ls.
     ENDIF.
     IF sy-subrc <> 0. err( |Write to ZCOMPONENT failed for { is_h-matnr }| ). ENDIF.
+    "freight (delivery charges) only when the basic rate is not blank
+    IF is_h-budget_rate <> 0.
+      UPDATE zcomponent SET freight = is_h-frt_total
+        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr AND valid_from = mv_w_from.
+    ENDIF.
   ENDMETHOD.
 
 
@@ -1520,18 +1677,18 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
     lv_landed = is_h-budget_rate.
     IF is_h-landed_curr = is_h-waers AND is_h-landed_rate > 0. lv_landed = is_h-landed_rate. ENDIF.
     SELECT SINGLE * FROM zcomponent_n INTO ls
-      WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = ms_s-gjahr
-        AND valid_from = ms_s-valid_from AND valid_to = ms_s-valid_to AND land1 = iv_land AND ayu_cos = 'A'.
+      WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr
+        AND valid_from = mv_w_from AND valid_to = mv_w_to AND land1 = iv_land AND ayu_cos = 'A'.
     IF sy-subrc = 0.
       UPDATE zcomponent_n SET category = 'A' maktx = is_h-maktx meins = is_h-meins epein = is_h-peinh
              waers = is_h-waers b_rate = is_h-budget_rate landed = lv_landed b_uom = is_h-meins
              erdat = sy-datum ernam = sy-uname ertim = sy-uzeit
-        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = ms_s-gjahr
-          AND valid_from = ms_s-valid_from AND valid_to = ms_s-valid_to AND land1 = iv_land AND ayu_cos = 'A'.
+        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr
+          AND valid_from = mv_w_from AND valid_to = mv_w_to AND land1 = iv_land AND ayu_cos = 'A'.
     ELSE.
       CLEAR ls.
-      ls-matnr = is_h-matnr. ls-werks = is_h-werks. ls-gjahr = ms_s-gjahr.
-      ls-valid_from = ms_s-valid_from. ls-valid_to = ms_s-valid_to. ls-land1 = iv_land. ls-ayu_cos = 'A'.
+      ls-matnr = is_h-matnr. ls-werks = is_h-werks. ls-gjahr = mv_w_gjahr.
+      ls-valid_from = mv_w_from. ls-valid_to = mv_w_to. ls-land1 = iv_land. ls-ayu_cos = 'A'.
       ls-category = 'A'. ls-maktx = is_h-maktx. ls-meins = is_h-meins. ls-epein = is_h-peinh.
       ls-waers = is_h-waers. ls-b_rate = is_h-budget_rate. ls-landed = lv_landed.
       ls-b_uom = is_h-meins.
@@ -1539,6 +1696,11 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
       INSERT zcomponent_n FROM ls.
     ENDIF.
     IF sy-subrc <> 0. err( |Write to ZCOMPONENT_N failed for { is_h-matnr }| ). ENDIF.
+    IF is_h-budget_rate <> 0.
+      UPDATE zcomponent_n SET freight = is_h-frt_total
+        WHERE matnr = is_h-matnr AND werks = is_h-werks AND gjahr = mv_w_gjahr
+          AND valid_from = mv_w_from AND valid_to = mv_w_to AND land1 = iv_land AND ayu_cos = 'A'.
+    ENDIF.
   ENDMETHOD.
 
 ENDCLASS.

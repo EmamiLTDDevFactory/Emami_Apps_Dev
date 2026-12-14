@@ -1,5 +1,5 @@
 'use client';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Save, Search, X } from 'lucide-react';
 import { Button, Field, Pill, Spinner, cx, inputCls } from '../ui';
 import { CatBadge, ErrorBox, Panel, StatTile, bandClass, FilterRow, SegmentBadge, SegmentChips, usePerfume, type SegmentFilter, NO_RECORDS, OkBox, SkeletonRows, SourceChip, StatusBadge, errorText, td, th } from './shared';
@@ -9,6 +9,7 @@ import { fetchRateSrcDtl, fetchRates, patchRate } from '@/lib/budgetMgmt/api';
 import { COUNTRIES, STATUS_LABEL, type AdjType, type BudRateRow, type BudRateSrcDtlRow, type LastPriceMode, LAST_PRICE_MODES, type RateEdit } from '@/lib/budgetMgmt/types';
 import { CATLASTP_KEY, LASTP_KEY, rowMatches, type ColFilters, freightText, showDate, DEFAULT_B_PRIORITY, adjustRate, avgBasePrice, lastPrice, amount, budgetedBasic, isEditable, freightApplies, historyBreakup, landedRate, rateBreakup, stripZeros, validateEdit, type Errors } from '@/lib/budgetMgmt/rules';
 import { fmtNum } from '@/lib/format';
+import CompPreview from './CompPreview';
 
 const PRIO_KEY = 'bud-mgmt-b-priority';
 const dtlKey = (r: BudRateRow) => `${r.Matnr}|${r.Bukrs || '1000'}|${r.Land1}`;
@@ -30,6 +31,7 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
   const [yearErr, setYearErr] = useState('');
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState('');
+  const [page, setPage] = useState(0);
   const [form, setForm] = useState<RateEdit>({ adjType: 'N', adjValue: '', overrideRate: '', overrideRsn: '' });
   const [fErr, setFErr] = useState<Errors<keyof RateEdit>>({});
   const [saveErr, setSaveErr] = useState('');
@@ -49,17 +51,9 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
   const setLpCat = (cat: string, v: string) => setLpCatState((x) => { const n = { ...x, [cat]: v }; try { localStorage.setItem(CATLASTP_KEY, JSON.stringify(n)); } catch { /* not kept */ } return n; });
   const modeFor = (r: BudRateRow, k: string): LastPriceMode => lpRow[k] ?? (LAST_PRICE_MODES.some((m) => m.v === lpCat[r.Matcat]) ? (lpCat[r.Matcat] as LastPriceMode) : lpGlobal);
   const setLpGlobal = (v: LastPriceMode) => { setLpGlobalState(v); try { localStorage.setItem(LASTP_KEY, v); } catch { /* not kept */ } };
-  useEffect(() => {
-    setDtl({}); setLpRow({});
-    const seen = new Map<string, BudRateRow>();
-    for (const r of rows ?? []) if (!seen.has(dtlKey(r))) seen.set(dtlKey(r), r);
-    const todo = Array.from(seen);
-    if (!todo.length) return;
-    let live = true; let next = 0;
-    const worker = async () => { while (live && next < todo.length) { const [k, r] = todo[next++]; try { const list = await fetchRateSrcDtl(r.Matnr, r.Bukrs, r.Land1); if (live) setDtl((x) => ({ ...x, [k]: list })); } catch (x) { if (live) setDtl((y) => ({ ...y, [k]: { error: errorText(x) } })); } } };
-    for (let i = 0; i < 3; i++) void worker();
-    return () => { live = false; };
-  }, [rows]);
+  // Avg base / last price are read only for the rows of the page on screen (one call per material), not for every row: a year has ~1000 materials.
+  const requested = useRef<Set<string>>(new Set());
+  useEffect(() => { setDtl({}); setLpRow({}); requested.current = new Set(); setPage(0); }, [rows]);
   const dtlError = Object.values(dtl).find((v): v is { error: string } => !Array.isArray(v));
 
   // Simulation (nothing is saved): one global adjustment (optionally by category) and per-row simulations set with Enter in the edit panel.
@@ -159,6 +153,25 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
     };
   }
   const visible = Object.values(colF).some((v) => v.trim()) ? shown.filter((r) => rowMatches(filterValues(r), colF)) : shown;
+  const PAGE = 100;
+  const pages = Math.max(1, Math.ceil(visible.length / PAGE));
+  const pg = Math.min(page, pages - 1);
+  const pageRows = useMemo(() => visible.slice(pg * PAGE, pg * PAGE + PAGE), [visible, pg]);
+  useEffect(() => {
+    const todo: [string, BudRateRow][] = [];
+    for (const r of pageRows) { const k = dtlKey(r); if (!requested.current.has(k)) { requested.current.add(k); todo.push([k, r]); } }
+    if (!todo.length) return;
+    let next = 0;
+    const worker = async () => { while (next < todo.length) { const [k, r] = todo[next++]; try { const list = await fetchRateSrcDtl(r.Matnr, r.Bukrs, r.Land1); setDtl((x) => ({ ...x, [k]: list })); } catch (x) { setDtl((y) => ({ ...y, [k]: { error: errorText(x) } })); } } };
+    for (let i = 0; i < 3; i++) void worker();
+  }, [pageRows]);
+  const pager = visible.length > PAGE && (
+    <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
+      <Button size="sm" disabled={pg === 0} onClick={() => setPage(pg - 1)}>‹ Prev</Button>
+      <span>Page {pg + 1} of {pages} · rows {pg * PAGE + 1}–{Math.min((pg + 1) * PAGE, visible.length)} of {visible.length}</span>
+      <Button size="sm" disabled={pg >= pages - 1} onClick={() => setPage(pg + 1)}>Next ›</Button>
+    </div>
+  );
 
   const simOn = !!gSim || Object.keys(rowSim).length > 0;
   const COLS = simOn ? 20 : 17;
@@ -238,12 +251,12 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
               </thead>
               {loading ? <SkeletonRows cols={COLS} /> : (
                 <tbody>
-                  {visible.map((r, i) => {
+                  {pageRows.map((r, i) => {
                     const k = keyOf(r); const isEd = editing === k;
                     const { hb, bu, base, curLanded, rs, simBasic, simLanded } = calc(r, k);
                     return (
                       <Fragment key={k}>
-                        {(i === 0 || visible[i - 1].Matcat !== r.Matcat) && <tr className={bandClass(r.Matcat)}><td colSpan={COLS} className="px-3 py-1.5 text-xs font-semibold">Category {r.Matcat || '—'} <span className="ml-1 font-semibold opacity-80">· {visible.filter((x) => x.Matcat === r.Matcat).length} rows</span></td></tr>}
+                        {(i === 0 || pageRows[i - 1].Matcat !== r.Matcat) && <tr className={bandClass(r.Matcat)}><td colSpan={COLS} className="px-3 py-1.5 text-xs font-semibold">Category {r.Matcat || '—'} <span className="ml-1 font-semibold opacity-80">· {visible.filter((x) => x.Matcat === r.Matcat).length} rows</span></td></tr>}
                         <tr className={cx('border-b border-line/60', isEd ? 'bm-row-edit' : 'bm-row')}>
                           {(() => {
                             const date = r.ValidFrom.length === 8 ? `${r.ValidFrom.slice(6)}.${r.ValidFrom.slice(4, 6)}.${r.ValidFrom.slice(0, 4)}` : r.ValidFrom;
@@ -299,8 +312,12 @@ export default function RatesTab({ segment, setSegment, gjahr, generated }: { se
               )}
             </table>
           </div>
+          {pager}
         </Panel>
       )}
+
+      {/* the rates in the layout of ZCOMPONENT / ZCOMPONENT_N, per material and plant (what an approval saves) */}
+      <CompPreview gjahr={year} land1={land1} status={status} reloadKey={rows?.length ?? 0} />
     </div>
   );
 }

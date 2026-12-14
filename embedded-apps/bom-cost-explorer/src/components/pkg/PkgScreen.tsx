@@ -8,6 +8,8 @@ import AuditView from './AuditView';
 import CompareView from './CompareView';
 import ExceptionsView from './ExceptionsView';
 import FinaliseDialog from './FinaliseDialog';
+import CompPreview from '../budget-mgmt/CompPreview';
+import FrtPlants from '../budget-mgmt/FrtPlants';
 import GlobalEditBar from './GlobalEditBar';
 import KpiCards from './KpiCards';
 import NewScenarioDrawer from './NewScenarioDrawer';
@@ -20,8 +22,8 @@ import { exportRates } from '@/lib/pkg/export';
 import { NO_ORIGIN, canEdit, fmtInt, groupItems, kpis, matchKpi, originKey, parseFlags, stripZeros, type KpiFilter } from '@/lib/pkg/rules';
 import type { EditLevel, PkgActionBody, PkgItem, PkgOvr, PkgResult, PkgScen } from '@/lib/pkg/types';
 
-type Tab = 'rates' | 'compare' | 'exceptions' | 'audit';
-const TABS: { id: Tab; label: string }[] = [{ id: 'rates', label: 'Rates & simulation' }, { id: 'compare', label: 'Compare' }, { id: 'exceptions', label: 'Exceptions' }, { id: 'audit', label: 'Audit' }];
+type Tab = 'rates' | 'zcomp' | 'compare' | 'exceptions' | 'audit';
+const TABS: { id: Tab; label: string }[] = [{ id: 'rates', label: 'Rates & simulation' }, { id: 'zcomp', label: 'ZCOMPONENT layout' }, { id: 'compare', label: 'Compare' }, { id: 'exceptions', label: 'Exceptions' }, { id: 'audit', label: 'Audit' }];
 interface Banner { kind: 'ok' | 'err'; text: string }
 interface Confirm { title: string; text: string; yes: string; run: () => void }
 
@@ -50,6 +52,10 @@ export default function PkgScreen() {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [copy, setCopy] = useState<{ descr: string; version: string } | null>(null);
   const [fin, setFin] = useState<{ open: boolean; result: PkgResult | null; error: string }>({ open: false, result: null, error: '' });
+  // delivery charges of a material by plant (same method as the raw material budget: history window of the budget year)
+  const [frtPl, setFrtPl] = useState<{ matnr: string; title: string } | null>(null);
+  // validity and year the ZCOMPONENT layout is shown for (the final approval asks for them again)
+  const [zc, setZc] = useState({ from: '', to: '', year: '', key: '' });
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
@@ -133,11 +139,11 @@ export default function PkgScreen() {
     if (alive.current) setPending('');
   }
 
-  async function finalise() {
+  async function finalise(v: { validFrom: string; validTo: string; year: string }) {
     if (!scen) return;
     setPending('FINALIZE'); setFin((f) => ({ ...f, error: '' }));
     try {
-      const r = await postAction({ action: 'FINALIZE', scenId: scen.ScenId }, email);
+      const r = await postAction({ action: 'FINALIZE', scenId: scen.ScenId, validFrom: v.validFrom, validTo: v.validTo, descr: v.year }, email);
       setFin({ open: true, result: r, error: '' });
       await refresh();
       say({ kind: 'ok', text: r.Msg || 'Scenario finalised' });
@@ -207,10 +213,26 @@ export default function PkgScreen() {
                   groups={shown} grouped={byOrigin} loading={loading} editKey={editKey} setEditKey={setEditKey}
                   cell={{ editable, busy: !!pending, onEdit: onCellEdit, onRevert: onCellRevert }}
                   expanded={expanded} onToggle={(m) => setExpanded((s) => toggle(s, m))} selected={selected}
+                  onFrtPlants={(m, d) => setFrtPl({ matnr: m, title: d })}
                   onSelect={(m, on) => setSelected((s) => toggle(s, m, on))} onSelectAll={(on) => setSelected(on ? new Set(shown.map((g) => g.head.Matnr)) : new Set())}
                 />
               </>
             )}
+            {tab === 'zcomp' && (() => {
+              const cur = zc.key === scenId ? zc : { from: scen.ValidFrom, to: scen.ValidTo, year: scen.BudgetYear, key: scenId };
+              const ok = !!cur.from && !!cur.to && cur.to >= cur.from && /^\d{4}$/.test(cur.year);
+              return (
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-end gap-2 text-xs">
+                    <label className="flex flex-col gap-1">Valid from<input type="date" className={`${inputCls} w-40`} value={cur.from} onChange={(e) => setZc({ ...cur, from: e.target.value })} /></label>
+                    <label className="flex flex-col gap-1">Valid to<input type="date" className={`${inputCls} w-40`} value={cur.to} onChange={(e) => setZc({ ...cur, to: e.target.value })} /></label>
+                    <label className="flex flex-col gap-1">Year<input className={`${inputCls} w-24`} inputMode="numeric" maxLength={4} value={cur.year} onChange={(e) => setZc({ ...cur, year: e.target.value })} /></label>
+                    {!ok && <span className="text-bad">Enter valid from, valid to (not before from) and a 4 digit year</span>}
+                  </div>
+                  {ok && <CompPreview scenId={scenId} from={cur.from} to={cur.to} year={cur.year} reloadKey={items.length} />}
+                </div>
+              );
+            })()}
             {tab === 'compare' && <CompareView scen={scen} scens={scens} groups={groups} />}
             {tab === 'exceptions' && <ExceptionsView groups={groups} />}
             {tab === 'audit' && <AuditView rows={ovr} loading={!ovr.length && !!pending} />}
@@ -218,8 +240,9 @@ export default function PkgScreen() {
         )}
       </div>
 
+      {frtPl && scen && <FrtPlants matnr={frtPl.matnr} land1="*" histFrom={`${Number(scen.BudgetYear) - 1}-04-01`} histTo={`${scen.BudgetYear}-03-31`} overall={null} title={frtPl.title} onClose={() => setFrtPl(null)} />}
       <NewScenarioDrawer open={drawer} busy={pending === 'CREATE'} error={drawerErr} onClose={() => setDrawer(false)} onCreate={(b) => void create(b)} />
-      <FinaliseDialog open={fin.open} scen={scen} groups={groups} busy={pending === 'FINALIZE'} result={fin.result} error={fin.error} onClose={() => setFin({ open: false, result: null, error: '' })} onConfirm={() => void finalise()} />
+      <FinaliseDialog open={fin.open} scen={scen} groups={groups} busy={pending === 'FINALIZE'} result={fin.result} error={fin.error} onClose={() => setFin({ open: false, result: null, error: '' })} onConfirm={(v) => void finalise(v)} />
       <Modal open={!!confirm} onClose={() => setConfirm(null)} title={confirm?.title ?? ''} footer={<><Button onClick={() => setConfirm(null)}>Cancel</Button><Button variant="primary" onClick={() => { const c = confirm; setConfirm(null); c?.run(); }}>{confirm?.yes}</Button></>}>
         <p className="text-sm">{confirm?.text}</p>
       </Modal>

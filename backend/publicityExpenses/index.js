@@ -53,6 +53,8 @@ const R = require('./rules');
 const S = require('./selection');
 const G = require('./guard');
 const { getStore } = require('./store');
+const { createNsv } = require('./nsv');
+const A = require('./access');
 
 const APP_ID = 'publicity-expenses';
 const TTL = 10 * 60 * 1000;
@@ -89,6 +91,19 @@ async function requireUser(req, res, next) {
         }
         req.email = email;
         req.role = grant.rows[0].role === 'Admin' ? 'Admin' : 'User';
+        // Brand access (access.js): admins see everything; a user's scope is read on every request, so a change applies at
+        // once. If it cannot be read the request fails (closed) rather than show every brand or the provisional spend.
+        req.scope = null;
+        if (req.role !== 'Admin') {
+            try { req.scope = (await store().settings.get(A.SETTING))?.users?.[email] ?? null; } catch (e) {
+                console.error('[publicity-expenses] brand access unavailable', e.message);
+                return res.status(503).json({ success: false, error: 'Your brand access could not be checked just now. Please try again in a minute.' });
+            }
+            if (req.scope?.all) req.scope = null; // never written now; kept safe for any older entry
+        }
+        req.inScope = A.predicate(req.scope);
+        // Excluded G/L accounts (provisional spend) belong to a brand scope: only users with chosen brands have them.
+        req.glOut = A.glSet(req.scope);
         next();
     } catch (e) {
         console.error('[publicity-expenses] access check', e.message);
@@ -389,8 +404,31 @@ async function reportRows(p, { asOf, mapping, rules, budget = true } = {}) {
             b = { source: 'upload', versions: Object.fromEntries(Object.entries(active).map(([k, v]) => [k, { id: v.version.id, version: v.version.version, uploadedBy: v.version.uploadedBy, uploadedAt: v.version.uploadedAt, total: v.version.total }])) };
         } else if (b.source === 'mock') applyMockBudget(rows, p.fy, p.periods);
     }
-    return { rows, excluded, rules: inForce, budget: b, mapping, rawCount: rows0.length };
+    // After the budget: a row carrying budget (SAP / mock budget) keeps it with its actuals at zero.
+    const glOut = cutGls(rows, p.glOut);
+    rows = glOut.rows;
+    return { rows, excluded, rules: inForce, budget: b, mapping, rawCount: rows0.length, glRemoved: glOut.removed };
 }
+
+/**
+ * The user's excluded G/L accounts (access.js; provisional spend) out of spend rows. A row that also carries budget (budget
+ * read from SAP) stays with its actual amounts set to zero, so the budget is not lost. Returns { rows, removed }.
+ */
+const ACTUALS = ['CYYTDAmount', 'PYYTDAmount', 'CYPeriodAmount', 'PYPeriodAmount', 'CYvsPYVariance', ...MONTH_FIELDS];
+function cutGls(rows, glOut) {
+    if (!glOut?.size) return { rows, removed: [] };
+    const kept = []; const removed = [];
+    for (const r of rows) {
+        if (r.IsBudget || !glOut.has(glNo(r.GLAccount))) { kept.push(r); continue; }
+        removed.push(r);
+        if (r.OBYTDAmount || r.RBYTDAmount || r.OBAnnualAmount || r.RBAnnualAmount) {
+            const z = { ...r }; for (const f of ACTUALS) if (f in z) z[f] = 0;
+            z.CYvsRBYTDDeviation = r2(-(Number(z.RBYTDAmount) || 0)); kept.push(z);
+        }
+    }
+    return { rows: kept, removed };
+}
+const glKeep = (glOut) => (glOut?.size ? (r) => !glOut.has(glNo(r.GLAccount)) : null);
 
 function exclusionMeta(excluded, inForce) {
     if (!inForce.length) return { rules: 0, cy: 0, py: 0, lines: 0, byRule: [] };
@@ -472,19 +510,38 @@ const meta = (p, extra = {}) => ({
 // Read counters and SAP switches are for admins only (operational detail an ordinary user does not need).
 router.get('/health', handle('health', async (req) => ({
     ok: true, source: source(), budget: envBudgetSource(), system: source() === 'sap' ? sap.systemLabel() : 'Mock data',
-    ...(req.role === 'Admin' ? { sapReads: G.sapStats(), monthFields: { ...months }, detailSelect: !!detailSelect(), reads: { ...readStats } } : {}),
+    ...(req.role === 'Admin' ? { sapReads: G.sapStats(), monthFields: { ...months }, detailSelect: !!detailSelect(), reads: { ...readStats }, nsv: N.stats() } : {}),
 })));
-router.get('/me', handle('me', async (req) => ({ email: req.email, role: req.role, admin: req.role === 'Admin' })));
+router.get('/me', handle('me', async (req) => ({ email: req.email, role: req.role, admin: req.role === 'Admin', scope: req.scope ? { categories: req.scope.categories, ranges: req.scope.ranges, types: req.scope.types } : null, excludeGls: req.glOut ? [...req.glOut] : [] })));
 router.get('/config', handle('config', async () => ({ config: { ...publicConfig(await mappingNow()), dimensions: Object.entries(R.DIMENSIONS).map(([id, d]) => ({ id, label: d.label, level: d.level })) } })));
 
+/** Selection of a data route with the user's excluded G/L accounts (access.js). */
+const userParams = (req, q, opts) => ({ ...params(q, opts), glOut: req.glOut });
+
 router.get('/summary', handle('summary', async (req) => {
-    const p = params(req.query);
+    const p = userParams(req, req.query);
     const out = await reportRows(p);
     warmDetail(p);
     const latest = await rawSummary({ fy: p.fy, period: p.period }); // cached by now
     // Company codes with data in the latest selected period (all companies), for the company filter.
     const companiesInData = uniq(latest.map((r) => r.CompanyCode).filter(Boolean)).sort();
-    return { rows: out.rows.map(summaryRow), meta: meta(p, { sourceRows: out.rawCount, companiesInData, budget: out.budget.source, budgetVersions: out.budget.versions, exclusions: exclusionMeta(out.excluded, out.rules) }) };
+    // Brand access: only the rows of the user's brands leave the server; company-wide exclusion amounts are not shown.
+    const rows = req.inScope ? out.rows.filter(req.inScope) : out.rows;
+    const excl = exclusionMeta(out.excluded, out.rules);
+    // Company totals (every brand, after exclusions; company filter applied) - the denominators of shares such as a brand's
+    // share of A&P. The same for every user, whatever their brand access; aggregate figures only.
+    const company = { lr: { cy: 0, py: 0 }, brand: { cy: 0, py: 0 }, mis: { cy: 0, py: 0 }, brandMis: { cy: 0, py: 0 } };
+    for (const r of out.rows) {
+        if (r.IsBudget) continue;
+        company.lr.cy += r.CYYTDAmount; company.lr.py += r.PYYTDAmount;
+        if (r.SerialNo) { company.brand.cy += r.CYYTDAmount; company.brand.py += r.PYYTDAmount; }
+        if (r.InMIS) { company.mis.cy += r.CYYTDAmount; company.mis.py += r.PYYTDAmount; if (r.SerialNo) { company.brandMis.cy += r.CYYTDAmount; company.brandMis.py += r.PYYTDAmount; } }
+    }
+    for (const t of Object.values(company)) { t.cy = r2(t.cy); t.py = r2(t.py); }
+    // What the user's excluded G/L accounts took out (their own brands only).
+    const removed = req.inScope ? out.glRemoved.filter(req.inScope) : out.glRemoved;
+    const glExcluded = req.glOut ? { gls: [...req.glOut], cy: r2(removed.reduce((a, r) => a + (Number(r.CYYTDAmount) || 0), 0)), py: r2(removed.reduce((a, r) => a + (Number(r.PYYTDAmount) || 0), 0)), rows: removed.length } : null;
+    return { rows: rows.map(summaryRow), meta: meta(p, { sourceRows: out.rawCount, companiesInData, budget: out.budget.source, budgetVersions: out.budget.versions, exclusions: req.inScope ? { ...excl, cy: 0, py: 0, cyP: 0, lines: 0, byRule: [], scoped: true } : excl, scoped: !!req.inScope, company, glExcluded }) };
 }));
 
 /** What the report needs of a summary row (the CDS sends ~40 more technical fields; they never reach the browser). */
@@ -510,7 +567,7 @@ const drillRow = (r) => { const o = {}; for (const f of DRILL_FIELDS) if (r[f] !
 */
 async function drill(req) {
     const src = req.method === 'POST' ? (req.body || {}) : req.query;
-    const p = params(src, { cell: true });
+    const p = userParams(req, src, { cell: true });
     const mapping = await mappingNow();
     const where = { ...(p.keys.length ? { ReportingKey: p.keys } : {}), ...(p.gls.length ? { GLAccount: p.gls } : {}), ...(p.sites.length ? { Site: p.sites } : {}) };
     const terms = S.termsOf(p.periods);
@@ -530,6 +587,8 @@ async function drill(req) {
         }
     });
     let rows = enrich(combined, mapping);
+    const keepGl = glKeep(p.glOut);
+    if (keepGl) rows = rows.filter(keepGl);
     if (p.groups.length) rows = rows.filter((r) => p.groups.includes(r.HeaderGroup));
     let excluded = [];
     if (p.exclusions) {
@@ -539,6 +598,7 @@ async function drill(req) {
     // Lines that are zero in every selected period and both totals carry nothing to check.
     const live = (r) => Math.abs(r.CYYTDAmount) >= 0.005 || Math.abs(r.PYYTDAmount) >= 0.005 || r.cy.some((v) => Math.abs(v) >= 0.005) || r.py.some((v) => Math.abs(v) >= 0.005);
     rows = rows.filter(live); excluded = excluded.filter(live);
+    if (req.inScope) { rows = rows.filter(req.inScope); excluded = excluded.filter(req.inScope); }
     if (rows.length > MAX_LINES) throw new BadInput(`${rows.length} posting lines - too many to show at once. Drill into a smaller part of the report or pick fewer periods.`);
     const master = await masterP;
     const skuGroups = {};
@@ -553,12 +613,13 @@ router.get('/detail', handle('detail', drill));
 router.post('/detail', handle('detail', drill));
 
 router.get('/trend', handle('trend', async (req) => {
-    const p = params(req.query);
+    const p = userParams(req, req.query);
     const [mapping, rules] = await Promise.all([mappingNow(), rulesNow()]);
     const periods = Array.from({ length: p.period }, (_, i) => i + 1);
     const months = await mapLimit(periods, 3, async (period) => {
         // Rules in force for the latest selected period apply to every month, so the months add up to the figures shown.
-        const { rows } = await reportRows({ ...p, periods: [period], period }, { asOf: p, mapping, rules, budget: false });
+        const { rows: all } = await reportRows({ ...p, periods: [period], period }, { asOf: p, mapping, rules, budget: false });
+        const rows = req.inScope ? all.filter(req.inScope) : all;
         const byGroup = {};
         let cy = 0; let py = 0;
         for (const r of rows) {
@@ -573,15 +634,20 @@ router.get('/trend', handle('trend', async (req) => {
 }));
 
 router.get('/breakdown', handle('breakdown', async (req) => {
-    const p = params(req.query);
+    const p = userParams(req, req.query);
     const mapping = await mappingNow();
-    const [detail0, summary0] = await Promise.all([selectionDetail(p), selectionSummary(p)]);
+    const [detailAll, summaryAll] = await Promise.all([selectionDetail(p), selectionSummary(p)]);
+    const keepGl = glKeep(p.glOut);
+    const mine = (r) => (!req.inScope || req.inScope(r)) && (!keepGl || keepGl(r));
+    const detail0 = detailAll.filter(mine);
+    const summary0 = summaryAll.filter(mine);
     let rows = enrich(detail0, mapping);
     const glTotal = r2(summary0.reduce((s, r) => s + r.CYYTDAmount, 0));
     let excludedRows = [];
     const inForce = p.exclusions ? R.activeRules(await rulesNow(), p.fy, p.period) : [];
     if (inForce.length) ({ rows, excluded: excludedRows } = R.applyToDetail(rows, inForce));
-    const { rows: summary } = await reportRows(p, { mapping, budget: false });
+    const { rows: summaryRep } = await reportRows(p, { mapping, budget: false });
+    const summary = req.inScope ? summaryRep.filter(req.inScope) : summaryRep;
     const detailCy = r2(rows.reduce((s, r) => s + r.CYYTDAmount, 0));
     const summaryCy = r2(summary.reduce((s, r) => s + r.CYYTDAmount, 0));
     const excludedCy = r2(excludedRows.reduce((s, r) => s + r.CYYTDAmount, 0));
@@ -598,6 +664,88 @@ router.get('/breakdown', handle('breakdown', async (req) => {
         excludedByRule: totalBy(excludedRows, (r) => String(r.ExcludedBy)),
         meta: meta(p),
     };
+}));
+
+// ---------------------------------------------------------------- net sales value (read-only; see nsv.js)
+
+/*
+   GET  /nsv          ?fy&periods[&companies][&channels][&salesOrgs]   NSV by reporting key / channel / sales org, months,
+                      unallocated bucket (ZC_ATLBTL_NSV). Exclusion rules, budget and mappings are spend settings and do
+                      not apply to sales.
+   POST /nsv/detail   { fy, periods, companies, keys[], channels[], salesOrgs[], mapStatus[] }   PRODHA lines behind an
+                      NSV figure (ZC_ATLBTL_NSV_DETAIL), one amount per selected period.
+*/
+const N = createNsv({ source, cached });
+router.get('/nsv', handle('nsv', async (req) => N.summary(params(req.query), req.query, req.inScope)));
+const nsvDrill = async (req) => { const src = req.method === 'POST' ? (req.body || {}) : req.query; return N.detail(params(src), src, req.inScope); };
+router.get('/nsv/detail', handle('nsv-detail', nsvDrill));
+router.post('/nsv/detail', handle('nsv-detail', nsvDrill));
+
+// ---------------------------------------------------------------- admin: brand access (access.js)
+
+/*
+   GET /access ?fy&periods   users with the app (Manage Access) and their brand scope; the categories, brand families
+                             and brands found in the spend and sales of the selection (to pick from), with amounts.
+   PUT /access { email, scope | null }   set or clear a user's scope (null / { all: true } = all brands). Audited.
+*/
+router.get('/access', requireAdmin, handle('access', async (req) => {
+    const p = params(req.query);
+    const [users, saved, spend, nsvAll] = await Promise.all([
+        pool.query('SELECT a.email, a.role, u.is_active FROM emami_apps.authorized_user_apps a LEFT JOIN emami_apps.authorized_users u ON u.email = a.email WHERE a.app_id = $1 ORDER BY a.email', [APP_ID]),
+        store().settings.get(A.SETTING),
+        selectionSummary(p),
+        N.summary(p, {}).catch(() => null),
+    ]);
+    const scopes = saved?.users || {};
+    const opts = { categories: new Map(), ranges: new Map(), types: new Map() };
+    const add = (m, k, extra, spendCy, nsvCy) => { if (!k) return; const o = m.get(k) || { value: k, ...extra, spend: 0, nsv: 0 }; o.spend += spendCy; o.nsv += nsvCy; m.set(k, o); };
+    const feed = (r, s, n) => {
+        add(opts.categories, r.ItemCategory, {}, s, n);
+        if (r.ProductRange) add(opts.ranges, r.ProductRange, { category: r.ItemCategory || '' }, s, n);
+        if (r.ProductRange && r.ProductType) add(opts.types, `${r.ProductRange}${A.SEP}${r.ProductType}`, { range: r.ProductRange, brand: r.ProductType }, s, n);
+    };
+    const gls = new Map();
+    for (const r of spend) {
+        feed(r, r.CYYTDAmount, 0);
+        const g = glNo(r.GLAccount);
+        if (g) { const o = gls.get(g) || { value: g, name: r.GLAccountName || '', header: r.ReportHeader || '', spend: 0, nsv: 0 }; o.spend += Number(r.CYYTDAmount) || 0; gls.set(g, o); }
+    }
+    for (const k of nsvAll?.keys || []) feed(k, 0, k.cy);
+    const out = (m) => [...m.values()].map((o) => ({ ...o, spend: r2(o.spend), nsv: r2(o.nsv) })).sort((a, b) => a.value.localeCompare(b.value));
+    return {
+        users: users.rows.map((u) => {
+            const e = scopes[String(u.email).toLowerCase()] ?? null;
+            const scope = u.role === 'Admin' || !e || e.all ? null : e;
+            return { email: u.email, role: u.role === 'Admin' ? 'Admin' : 'User', active: u.is_active !== false, scope, excludeGls: scope?.excludeGls ?? [] };
+        }),
+        orphans: Object.keys(scopes).filter((e) => !users.rows.some((u) => String(u.email).toLowerCase() === e)),
+        options: { categories: out(opts.categories), ranges: out(opts.ranges), types: out(opts.types), gls: out(gls).sort((a, b) => a.value.localeCompare(b.value, 'en', { numeric: true })) },
+    };
+}));
+
+router.put('/access', requireAdmin, handle('access-save', async (req) => {
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    if (!A.validEmail(email)) throw new BadInput('Give a valid e-mail address.');
+    const v = A.validateScope(req.body?.scope);
+    if (v.error) throw new BadInput(v.error);
+    const saved = (await store().settings.get(A.SETTING)) || { users: {} };
+    const users = { ...(saved.users || {}) };
+    const before = users[email] ?? null;
+    // Excluded G/L accounts: kept as saved when the request does not send them (older screens).
+    let excludeGls = before?.excludeGls ?? [];
+    if (req.body?.excludeGls !== undefined) {
+        const g = A.validateGls(req.body.excludeGls);
+        if (g.error) throw new BadInput(g.error);
+        excludeGls = g.gls;
+    }
+    // Excluded G/Ls go with chosen brands only (brand team members); all brands = spend including the provisions.
+    if (!v.scope && req.body?.excludeGls !== undefined && excludeGls.length) throw new BadInput('Excluded G/L accounts can be set only for a user with chosen brands. Pick the brands first.');
+    if (v.scope) users[email] = { ...v.scope, excludeGls, updatedBy: req.email, updatedAt: new Date().toISOString() };
+    else delete users[email];
+    await store().settings.set(A.SETTING, { users }, req.email);
+    await audit(req, 'access.save', { email, before, after: users[email] ?? null });
+    const e = users[email] ?? null;
+    return { email, scope: e && !e.all ? e : null, excludeGls: e?.excludeGls ?? [] };
 }));
 
 // ---------------------------------------------------------------- admin: exclusions
