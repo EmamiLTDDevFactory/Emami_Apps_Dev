@@ -267,12 +267,15 @@ interface TimesheetGridProps {
   onFlaggedChange?: (flagged: { blank: number; short: number }) => void;
   // Fired right after the manager regularises days, so the page can save them in the same step.
   onRegularised?: () => void;
+  // Employee, editable (draft or rejected) timesheet: Task / Task Description are editable on every past day that has
+  // times (not just today). In / Out times stay locked.
+  tasksUnlocked?: boolean;
   onAutosave?: (entries: AnyRecord[]) => void;
   autosaveDelay?: number;
 }
 
 const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }, TimesheetGridProps>(function TimesheetGrid(
-  { userId, tasks, monthStartDate, initialEntries, readOnly, timesEditable, tasksEditable, workingDayOverrides, onEntriesChange, headerTop, onFlaggedChange, onRegularised, onAutosave, autosaveDelay = 700 },
+  { userId, tasks, monthStartDate, initialEntries, readOnly, timesEditable, tasksEditable, workingDayOverrides, onEntriesChange, headerTop, onFlaggedChange, onRegularised, tasksUnlocked, onAutosave, autosaveDelay = 700 },
   ref
 ) {
   const days = useMemo(() => monthDays(monthStartDate).map((d) => toISODate(d)), [monthStartDate]);
@@ -887,6 +890,8 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               // Only today's row takes times and tasks - other dates are shown but disabled, except the
               // Attendance dropdown and leave reason, so a missed day or planned leave can still be marked.
               const locked = !readOnly && !isToday;
+              // Editable timesheet (draft or rejected): Task / Description open on every past day that has times (times stay locked).
+              const taskLocked = locked && !(tasksUnlocked && dateIso <= todayIso && !!(row.inTime || row.outTime));
               const todayRowCls = isToday ? 'border-l-4 border-l-rust' : '';
               const todayBadge = isToday && (
                 <span className="inline-block rounded-full bg-rust px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Today</span>
@@ -1080,7 +1085,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                       <select
                         aria-label={`Task ${lineIndex + 1} on ${formatDayNum(date)}`}
                         value={line.taskId}
-                        disabled={lineLocked(dateIso, lineIndex, locked)}
+                        disabled={lineLocked(dateIso, lineIndex, taskLocked)}
                         onChange={(e) => updateLine(dateIso, lineIndex, { taskId: e.target.value })}
                         className={`w-full rounded-md border px-1.5 py-1.5 text-center text-xs font-medium focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60 ${
                           readOnly && lineEdited(dateIso, lineIndex, 'taskId', line)
@@ -1108,14 +1113,14 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                           type="text"
                           aria-label={`Task description ${lineIndex + 1} on ${formatDayNum(date)}`}
                           value={line.description}
-                          disabled={lineLocked(dateIso, lineIndex, locked)}
+                          disabled={lineLocked(dateIso, lineIndex, taskLocked)}
                           onChange={(e) => updateLine(dateIso, lineIndex, { description: e.target.value })}
                           placeholder="What did you work on?"
                           className={`w-full rounded-md border px-2 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60 ${
                             readOnly && lineEdited(dateIso, lineIndex, 'description', line) ? 'border-amber bg-amberBg' : 'border-border bg-white'
                           }`}
                         />
-                        {!readOnly && !locked && lines.length > 1 && (
+                        {!readOnly && !taskLocked && lines.length > 1 && (
                           <button
                             type="button"
                             onClick={() => removeLine(dateIso, lineIndex)}
@@ -1125,7 +1130,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                             <X size={13} />
                           </button>
                         )}
-                        {!readOnly && !locked && lineIndex === lines.length - 1 && (
+                        {!readOnly && !taskLocked && lineIndex === lines.length - 1 && (
                           <button
                             type="button"
                             onClick={() => addLine(dateIso)}
@@ -1211,6 +1216,8 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           const cardTint = onLeave ? 'bg-tealBg' : exception === 'blank' ? 'bg-redBg' : exception === 'short' ? 'bg-amberBg' : tone.row || 'bg-white';
           const isToday = dateIso === todayIso;
           const locked = !readOnly && !isToday;
+          // Editable timesheet (draft or rejected): Task / Description open on every past day that has times (times stay locked).
+          const taskLocked = locked && !(tasksUnlocked && dateIso <= todayIso && !!(row.inTime || row.outTime));
           return (
             <div key={dateIso} ref={isToday ? todayCardRef : undefined} className={`card p-4 ${cardTint} ${isToday ? 'border-l-4 border-l-rust' : ''}`}>
               <div className="mb-3 flex items-center justify-between">
@@ -1346,7 +1353,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                       <div key={lineIndex} className="space-y-2 rounded-lg border border-border bg-appBg/60 p-2.5">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-semibold text-inkSoft">Task {lineIndex + 1}</span>
-                          {!readOnly && !locked && lines.length > 1 && (
+                          {!readOnly && !taskLocked && lines.length > 1 && (
                             <button
                               type="button"
                               onClick={() => removeLine(dateIso, lineIndex)}
@@ -1364,7 +1371,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                           ) : (
                             <select
                               value={line.taskId}
-                              disabled={lineLocked(dateIso, lineIndex, locked)}
+                              disabled={lineLocked(dateIso, lineIndex, taskLocked)}
                               onChange={(e) => updateLine(dateIso, lineIndex, { taskId: e.target.value })}
                               className={`w-full rounded-md border px-2 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60 ${
                                 readOnly && lineEdited(dateIso, lineIndex, 'taskId', line)
@@ -1391,7 +1398,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                             <input
                               type="text"
                               value={line.description}
-                              disabled={lineLocked(dateIso, lineIndex, locked)}
+                              disabled={lineLocked(dateIso, lineIndex, taskLocked)}
                               onChange={(e) => updateLine(dateIso, lineIndex, { description: e.target.value })}
                               placeholder="What did you work on?"
                               className={`w-full rounded-md border px-2 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust disabled:cursor-not-allowed disabled:bg-appBg disabled:opacity-60 ${
@@ -1402,7 +1409,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                         </label>
                       </div>
                     ))}
-                    {!readOnly && !locked && (
+                    {!readOnly && !taskLocked && (
                       <button type="button" onClick={() => addLine(dateIso)} className="inline-flex items-center gap-0.5 text-sm font-medium text-rust hover:text-rustDeep focus:outline-none focus-visible:underline">
                         <Plus size={13} /> Add task
                       </button>
