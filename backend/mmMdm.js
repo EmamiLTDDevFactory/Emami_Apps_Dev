@@ -394,14 +394,26 @@ function bomCreateUrl(q = {}) {
     if (!usage || !material || !plant) throw new sap.SapError('Material, Plant and Usage are required.', 400);
     return `CreateSelSet(Usage=${enc(usage)},Material=${enc(material)},Plant=${enc(plant)})`;
 }
-/** SAP's answer of the create call -> { ok, type, message, ... }: ok only for success, warning and information (an error or abort, or no answer, is not ok) */
+/**
+ * SAP's answer of the create call -> { ok, kind, type, message, ... }. `kind` tells the screen which dialog to open:
+ *   success  (S)  the BOM was created                         -> confirmation, then the next page
+ *   warning  (W)  created, with a note                        -> confirmation with SAP's text
+ *   question (I)  information: SAP asks something to confirm  -> information dialog with Yes / No
+ *   error    (E, A, anything else or no answer)               -> error dialog with OK
+ * An old-style question (type E whose text asks "Are you sure ...?") is also treated as a question. `ok` is true only when the BOM was created.
+ */
 function toBomCreateResult(json, q = {}) {
     const o = (json && json.d) || {};
     const type = String(o.MsgType ?? '').trim().toUpperCase();
-    const ok = ['S', 'W', 'I'].includes(type);
-    const message = String(o.Message ?? '').trim() || (ok ? '' : 'SAP returned no message.');
+    const text = String(o.Message ?? '').trim();
+    let kind = 'error';
+    if (type === 'S') kind = 'success';
+    else if (type === 'W') kind = 'warning';
+    else if (type === 'I' || ((type === 'E' || type === 'A') && /are you sure/i.test(text))) kind = 'question';
+    const ok = kind === 'success' || kind === 'warning';
+    const message = text || (ok || kind === 'question' ? '' : 'SAP returned no message.');
     return {
-        ok, type, message,
+        ok, kind, type, message,
         alternative: noZeros(o.Alternative), material: String(o.Material ?? q.material ?? '').trim(), plant: String(o.Plant ?? q.plant ?? '').trim(), usage: String(o.Usage ?? q.usage ?? '').trim(),
     };
 }

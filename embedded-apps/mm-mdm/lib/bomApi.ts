@@ -100,7 +100,8 @@ export async function getBomF4(name: BomF4Name, params: { plant?: string; usage?
   return Array.isArray(body) ? (body as { key: string; text: string }[]).map((o) => ({ value: o.key, label: o.text })) : [];
 }
 
-export interface BomCreateResult { ok: boolean; type: string; message: string; alternative: string; material: string; plant: string; usage: string }
+/** kind: success / warning = the BOM was created; question = information that asks Yes / No; error = it was not created */
+export interface BomCreateResult { ok: boolean; kind?: 'success' | 'warning' | 'question' | 'error'; type: string; message: string; alternative: string; material: string; plant: string; usage: string }
 
 /**
  * Creates the bill of material (GET <api>/me/mm-mdm/bom/create -> SAP CreateSelSet(Usage, Material, Plant)). This GET creates the BOM in SAP.

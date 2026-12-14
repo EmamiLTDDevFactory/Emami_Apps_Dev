@@ -39,6 +39,9 @@ export interface PlanHeaderRollup {
   bomSrc: string;
   bomPlant: string;
   bomSrcDate: string | null;
+  /** Assemblies of this plan material broken with the BOM of the plant of their last production (their own plant has none): the assemblies and the plants. */
+  asmFrom: string[];
+  asmPlants: string[];
   leaves: number;
   noRate: number;
 }
@@ -52,8 +55,13 @@ export function headerRollups(lines: PlanCostLine[], lineTotal?: (l: PlanCostLin
     const k = headerKey(l);
     let h = out.get(k);
     if (!h) {
-      h = { key: k, hwerks: l.Hwerks, headmat: l.Headmat, headtxt: l.Headtxt, land1: l.Land1, planQty: D(l.PlanQty), total: ZERO, months: Array(12).fill(ZERO), perPiece: null, per1000: null, bomSrc: l.BomSrc, bomPlant: l.BomPlant, bomSrcDate: l.BomSrcDate, leaves: 0, noRate: 0 };
+      h = { key: k, hwerks: l.Hwerks, headmat: l.Headmat, headtxt: l.Headtxt, land1: l.Land1, planQty: D(l.PlanQty), total: ZERO, months: Array(12).fill(ZERO), perPiece: null, per1000: null, bomSrc: l.BomSrc, bomPlant: l.BomPlant, bomSrcDate: l.BomSrcDate, asmFrom: [], asmPlants: [], leaves: 0, noRate: 0 };
       out.set(k, h);
+    }
+    // lines of an assembly BOM taken from another plant (the plan material's own BOM is OWN or LASTPROD as a whole)
+    if (l.BomSrc === 'LASTPROD' && h.bomSrc !== 'LASTPROD' && l.Parent) {
+      if (!h.asmFrom.includes(l.Parent)) h.asmFrom.push(l.Parent);
+      if (l.BomPlant && !h.asmPlants.includes(l.BomPlant)) h.asmPlants.push(l.BomPlant);
     }
     if (!isLeafRow(l)) return;
     h.leaves++;
@@ -100,11 +108,12 @@ export function actVariancePct(l: PlanCostLine): Decimal | null {
 }
 
 /** Human BOM-source text for a header. */
-export function bomSourceLabel(h: Pick<PlanHeaderRollup, 'bomSrc' | 'bomPlant' | 'bomSrcDate'>): string {
+export function bomSourceLabel(h: Pick<PlanHeaderRollup, 'bomSrc' | 'bomPlant' | 'bomSrcDate'> & Partial<Pick<PlanHeaderRollup, 'asmFrom' | 'asmPlants'>>): string {
+  const asm = h.asmFrom?.length ? ` + ${h.asmFrom.length} assembl${h.asmFrom.length === 1 ? 'y' : 'ies'} from plant ${(h.asmPlants ?? []).join(', ')}` : '';
   if (h.bomSrc === 'LASTPROD') {
     const d = h.bomSrcDate ? h.bomSrcDate.split('-').reverse().join('.') : '?';
-    return `From plant ${h.bomPlant} (last production ${d})`;
+    return `From plant ${h.bomPlant} (last production ${d})${asm}`;
   }
-  return 'OWN';
+  return `OWN${asm}`;
 }
-export const BOM_SOURCE_RULE = 'OWN: the plant\'s own BOM. LASTPROD: the plant has no BOM, so SAP takes the BOM of the plant that last produced the material (with fallback on).';
+export const BOM_SOURCE_RULE = 'OWN: the plant\'s own BOM. LASTPROD: the plant has no BOM, so SAP takes the BOM of the plant that last produced the material (with fallback on). The same applies at every level: an assembly inside the BOM without a BOM in its plant is broken with the BOM of the plant that last produced it (its lines show that plant).';

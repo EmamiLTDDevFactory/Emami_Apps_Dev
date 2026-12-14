@@ -65,7 +65,6 @@ export default function BomNew() {
   const missing = (k: keyof Key) => !d[k].trim();
   const done = REQUIRED.filter((f) => !missing(f.key)).length;
   const err = (k: keyof Key) => (tried && REQUIRED.some((f) => f.key === k) && missing(k) ? `${REQUIRED.find((f) => f.key === k)!.label} is required` : undefined);
-  const pct = (done / REQUIRED.length) * 100;
   // A row chosen in an F4 list fills its description at once; a typed code is looked up in the list instead
   const [picked, setPicked] = useState<Partial<Record<'material' | 'plant' | 'usage', { code: string; text: string }>>>({});
   const pick = (k: 'material' | 'plant' | 'usage') => (code: string, text: string) => setPicked((p) => ({ ...p, [k]: { code, text } }));
@@ -84,6 +83,8 @@ export default function BomNew() {
   // SAP's answer: an error opens the error dialog (the form stays as it is), a success opens the confirmation, and OK goes on to the next page
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  // SAP's information message (a question to confirm): No closes it, Yes will call SAP again (the call is added later)
+  const [ask, setAsk] = useState('');
   const [created, setCreated] = useState<BomCreateResult | null>(null);
 
   async function create() {
@@ -92,10 +93,18 @@ export default function BomNew() {
     setBusy(true);
     try {
       const r = await createBom({ material: d.material, plant: d.plant, usage: d.usage });
-      if (r.ok) setCreated(r); else setFailure(r.message);
+      // the hub names the kind of message: created -> confirmation, information question -> Yes / No, error -> error dialog
+      if (r.ok) setCreated(r);
+      else if (r.kind === 'question') setAsk(r.message);
+      else setFailure(r.message);
     } catch (e) {
       setFailure(e instanceof BomApiError ? e.message : 'The BOM could not be created.');
     } finally { setBusy(false); }
+  }
+
+  function confirmYes() {
+    setAsk('');
+    // TODO: the call for "Yes" (create the alternative SAP asked about) is not defined yet - for now Yes only closes the dialog and nothing is created
   }
 
   function next() {
@@ -123,37 +132,33 @@ export default function BomNew() {
               </p>
             )}
           </div>
-          <span className={`section-badge ${done === REQUIRED.length ? 'is-done' : ''}`}>
-            {done === REQUIRED.length ? 'Complete' : `${done} of ${REQUIRED.length}`}
-            <span className="section-badge-bar"><span style={{ width: `${pct}%` }} /></span>
-          </span>
         </div>
         <div id="bom-new-form" hidden={!open}>
           <div className="bom-form">
             <div className="bom-form-row">
-              <BomF4Field id="k-material" label="Material" tech="MATNR" value={d.material} onChange={set('material')} required error={err('material')}
+              <BomF4Field id="k-material" label="Material" value={d.material} onChange={set('material')} required error={err('material')}
                 load={() => getBomF4('material', { plant: d.plant })} onPick={pick('material')} />
               <DescField id="k-material-desc" label="Material Desc." value={descOf('material')} />
             </div>
             <div className="bom-form-row">
-              <BomF4Field id="k-plant" label="Plant" tech="WERKS" value={d.plant} onChange={set('plant')} required error={err('plant')}
+              <BomF4Field id="k-plant" label="Plant" value={d.plant} onChange={set('plant')} required error={err('plant')}
                 load={() => getBomF4('plant')} onPick={pick('plant')} />
               <DescField id="k-plant-desc" label="Plant Desc." value={descOf('plant')} />
             </div>
             <div className="bom-form-row">
-              <BomF4Field id="k-usage" label="Usage" tech="STLAN" value={d.usage} onChange={set('usage')} required error={err('usage')}
+              <BomF4Field id="k-usage" label="Usage" value={d.usage} onChange={set('usage')} required error={err('usage')}
                 load={() => getBomF4('usage')} onPick={pick('usage')} />
               <DescField id="k-usage-desc" label="Usage Desc." value={descOf('usage')} />
             </div>
             <div className="bom-form-row">
               <div className="field">
-                <label htmlFor="k-extwg" className="field-label">Ext. Material Group<span className="tech">EXTWG</span></label>
+                <label htmlFor="k-extwg" className="field-label">Ext. Material Group</label>
                 <input id="k-extwg" value={d.extMatlGroup} onChange={(e) => set('extMatlGroup')(e.target.value.toUpperCase())} spellCheck={false} autoComplete="off" maxLength={18} />
               </div>
             </div>
             <div className="bom-form-row">
               <div className="field">
-                <label htmlFor="k-brand" className="field-label">Brand<span className="tech">BRAND</span></label>
+                <label htmlFor="k-brand" className="field-label">Brand</label>
                 <input id="k-brand" value={d.brand} onChange={(e) => set('brand')(e.target.value)} spellCheck={false} autoComplete="off" maxLength={10} />
               </div>
             </div>
@@ -165,7 +170,8 @@ export default function BomNew() {
           {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage first.</p></div>}
         </div>
       </section>
-      {failure && <ErrorModal title="BOM could not be created" message={failure} onClose={() => setFailure('')} />}
+      {ask && <ErrorModal title={/already exist/i.test(ask) ? 'BOM already exists' : ''} icon="info" message={ask} onYes={confirmYes} onClose={() => setAsk('')} />}
+      {failure && <ErrorModal title="BOM couldn't be created" icon="error" message={failure} onClose={() => setFailure('')} />}
       {created && <SuccessModal title="BOM created" message={created.message || (created.alternative ? `Alternative ${created.alternative} was created.` : 'The BOM was created.')} onClose={next} />}
     </>
   );

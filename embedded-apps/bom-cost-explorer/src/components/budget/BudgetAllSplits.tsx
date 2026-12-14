@@ -29,7 +29,7 @@ const COLS: SCol[] = [
   { key: 'sel', label: 'Selected rate / pc', group: 'Selected / C-Map', right: true, cell: (_r, c) => (c?.selectedPc ? fmtNum(c.selectedPc, 4, 'X') : dash) },
   { key: 'cmap', label: 'C-Map / pc', group: 'Selected / C-Map', right: true, cell: (_r, c) => (c?.cmapPc ? fmtNum(c.cmapPc, 4, 'X') : dash) },
   f('last', 'Info-record rate (info only)', 'Cost', 'LastRate', { dp: 4 }),
-  f('mach', 'Machine', 'Conversion', 'Machine', { dp: 4 }), f('lab', 'Labour', 'Conversion', 'Labour', { dp: 4 }), f('pow', 'Power', 'Conversion', 'Power', { dp: 4 }), f('stm', 'Steam', 'Conversion', 'Steam', { dp: 4 }), f('l3p', '3P conv.', 'Conversion', 'Labour3p', { dp: 4 }),
+  f('mach', 'Machine cost / pc', 'Conversion', 'Machine', { dp: 4 }), f('lab', 'Labour cost / pc', 'Conversion', 'Labour', { dp: 4 }), f('pow', 'Power cost / pc', 'Conversion', 'Power', { dp: 4 }), f('stm', 'Steam cost / pc', 'Conversion', 'Steam', { dp: 4 }), f('l3p', '3P conv. / pc', 'Conversion', 'Labour3p', { dp: 4 }),
 ];
 const DEFAULTS = ['grp', 'item', 'desc', 'type', 'origin', 'qty', 'unit', 'bcost', 'pcost', 'acost', 'sel', 'cmap'];
 const GROUPS = { Component: 'Component', Quantity: 'Quantity', Cost: 'Cost per pc', 'Selected / C-Map': 'Selected / C-Map rate (load on demand)', Conversion: 'Conversion' };

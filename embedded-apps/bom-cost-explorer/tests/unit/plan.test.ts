@@ -120,3 +120,25 @@ describe('mock PlanUploadSet deep insert', () => {
     expect(bad.d).toMatchObject({ Status: 'E', Saved: 0, Errors: 2 });
   });
 });
+
+describe('assembly BOM taken from the plant of its last production', () => {
+  const line = (o: Record<string, unknown>) => ({ Land1: 'IN', Hwerks: 'UN07', Headmat: 'FG1', Headtxt: 'FG', PlanQty: '100', Level: 1, Idnrk: 'X', Parent: 'FG1', BomSrc: 'OWN', BomPlant: 'UN07', BomSrcDate: null, HasChild: '', TotCostInr: '0', ...o }) as never;
+  it('rolls up the assemblies and plants, and words the BOM source', async () => {
+    const { headerRollups, bomSourceLabel } = await import('@/lib/plan/maths');
+    const r = headerRollups([
+      line({ Idnrk: 'WIP1', HasChild: 'X' }),
+      line({ Idnrk: 'RM1', Level: 2, Parent: 'WIP1', BomSrc: 'LASTPROD', BomPlant: 'UN09', BomSrcDate: '2026-08-12' }),
+      line({ Idnrk: 'RM2', Level: 2, Parent: 'WIP1', BomSrc: 'LASTPROD', BomPlant: 'UN09', BomSrcDate: '2026-08-12' }),
+    ]);
+    const h = [...r.values()][0];
+    expect(h.bomSrc).toBe('OWN');
+    expect(h.asmFrom).toEqual(['WIP1']);
+    expect(h.asmPlants).toEqual(['UN09']);
+    expect(bomSourceLabel(h)).toBe('OWN + 1 assembly from plant UN09');
+  });
+  it('a plan material taken whole from another plant is not counted as assemblies', async () => {
+    const { headerRollups } = await import('@/lib/plan/maths');
+    const r = headerRollups([line({ BomSrc: 'LASTPROD', BomPlant: 'UN02' }), line({ Idnrk: 'RM1', Level: 2, Parent: 'WIP1', BomSrc: 'LASTPROD', BomPlant: 'UN02' })]);
+    expect([...r.values()][0].asmFrom).toEqual([]);
+  });
+});
