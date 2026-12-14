@@ -1509,6 +1509,11 @@ CLASS zcl_pkg_budget_calc IMPLEMENTATION.
         IF sy-subrc <> 0. APPEND lv_ex-werks TO lt_pl. ENDIF.
       ENDLOOP.
       SORT lt_pl. DELETE ADJACENT DUPLICATES FROM lt_pl.
+      "(14.12.2026) the scenario row's own plant follows the same plant rules (BD only UB01, LK only UL01 / EMOX, India without UN01 / UN03-UN06 / KOSM / HEMA / UN9A / DP*)
+      LOOP AT lt_pl INTO DATA(lv_xp).
+        DATA(lv_xi) = sy-tabix.
+        IF zcl_bom_bud_approval=>is_excluded_plant( iv_werks = lv_xp iv_land1 = lv_land ) = abap_true. DELETE lt_pl INDEX lv_xi. ENDIF.
+      ENDLOOP.
       " overall average delivery charge of the material = average of the plants' own charges in this scenario
       DATA: lv_sum TYPE ty_val, lv_cnt TYPE i, lv_avg TYPE ty_val, lv_fr TYPE ty_val.
       CLEAR: lv_sum, lv_cnt, lv_avg.
