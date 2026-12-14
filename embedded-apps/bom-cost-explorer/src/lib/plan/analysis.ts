@@ -54,7 +54,7 @@ export interface Item {
 }
 
 export interface Fg {
-  key: string; land1: string; landx: string; hwerks: string; fg: string; fgText: string; planQty: number; bomSrc: string; leaves: number; noRate: number; noBudget: number;
+  key: string; land1: string; landx: string; hwerks: string; fg: string; fgText: string; planQty: number; bomSrc: string; asmFrom: string[]; asmPlants: string[]; leaves: number; noRate: number; noBudget: number;
   costInr: number; costPcInr: number | null; costLoc: number; locCurr: string; costPcLoc: number | null;
   budgetInr: number; budgetPcInr: number | null; budgetLoc: number | null; priorInr: number | null; priorPcInr: number | null; priorCovered: number;
   byCat: Record<CostCategory, number>; freightInr: number;
@@ -133,6 +133,14 @@ const bud = (i: Item) => (i.budgetCostInr === null ? i.costInr : i.budgetCostInr
 export function rollupFgs(items: Item[], lines: Line[]): Fg[] {
   const meta = new Map<string, Line>();
   for (const l of lines) if (!meta.has(headerKey(l))) meta.set(headerKey(l), l);
+  // assemblies of a plan material broken with the BOM of another plant (lines of that BOM carry BomSrc LASTPROD while the plan material's own BOM does not)
+  const asm = new Map<string, { from: Set<string>; plants: Set<string> }>();
+  for (const l of lines) {
+    if (l.BomSrc !== 'LASTPROD' || !l.Parent || meta.get(headerKey(l))?.BomSrc === 'LASTPROD') continue;
+    const a = asm.get(headerKey(l)) ?? { from: new Set<string>(), plants: new Set<string>() };
+    a.from.add(l.Parent); if (l.BomPlant) a.plants.add(l.BomPlant);
+    asm.set(headerKey(l), a);
+  }
   const by = new Map<string, Item[]>();
   for (const i of items) (by.get(i.key) ?? by.set(i.key, []).get(i.key)!).push(i);
   // FGs without leaves (no BOM / nothing costed) still appear, with zero cost.
@@ -153,7 +161,7 @@ export function rollupFgs(items: Item[], lines: Line[]): Fg[] {
     const costLoc = sum(its.map((i) => i.costLoc));
     const bLoc = its.every((i) => i.budgetCostLoc !== null) && its.length ? sum(its.map((i) => i.budgetCostLoc ?? 0)) : null;
     out.push({
-      key, land1: m.Land1, landx: m.Landx, hwerks: m.Hwerks, fg: m.Headmat, fgText: m.Headtxt, planQty, bomSrc: m.BomSrc, leaves: its.length,
+      key, land1: m.Land1, landx: m.Landx, hwerks: m.Hwerks, fg: m.Headmat, fgText: m.Headtxt, planQty, bomSrc: m.BomSrc, asmFrom: [...(asm.get(key)?.from ?? [])], asmPlants: [...(asm.get(key)?.plants ?? [])], leaves: its.length,
       noRate: its.filter((i) => !i.hasRate).length, noBudget: its.filter((i) => !i.hasBudget).length,
       costInr, costPcInr: div(costInr, planQty), costLoc, locCurr, costPcLoc: div(costLoc, planQty),
       budgetInr, budgetPcInr: div(budgetInr, planQty), budgetLoc: bLoc, priorInr, priorPcInr: priorInr === null ? null : div(priorInr, planQty), priorCovered: covered.length,
@@ -250,6 +258,7 @@ export function analyse(lines: PlanCostLine[], prior: PriorRates | null, status:
     if (!f.leaves) risks.push({ type: 'FG without cost lines', ref, detail: 'No leaf lines came back from SAP (no usable BOM).' });
     if (f.planQty <= 0) risks.push({ type: 'Zero plan quantity', ref, detail: 'Cost per piece cannot be worked out.' });
     if (f.bomSrc && f.bomSrc !== 'OWN') risks.push({ type: 'BOM taken from another plant', ref, detail: `BOM source ${f.bomSrc}: the plant has no BOM of its own.` });
+    if (f.asmFrom.length) risks.push({ type: 'Assembly BOM taken from another plant', ref, detail: `${f.asmFrom.length} assembl${f.asmFrom.length === 1 ? 'y' : 'ies'} (${f.asmFrom.slice(0, 4).map(strip).join(', ')}${f.asmFrom.length > 4 ? ', ...' : ''}) broken with the BOM of plant ${f.asmPlants.join(', ')}: their own plant has no BOM.` });
   }
   for (const c of comps) {
     const ref = `${c.compPlant} ${strip(c.comp)} ${c.compText}`;
