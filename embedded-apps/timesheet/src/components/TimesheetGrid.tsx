@@ -270,12 +270,15 @@ interface TimesheetGridProps {
   // Employee, editable (draft or rejected) timesheet: Task / Task Description are editable on every past day that has
   // times (not just today). In / Out times stay locked.
   tasksUnlocked?: boolean;
+  // With tasksUnlocked: limit that to the N most recent working days (up to today). Omit for
+  // every past day (a rejected timesheet).
+  tasksWindowDays?: number;
   onAutosave?: (entries: AnyRecord[]) => void;
   autosaveDelay?: number;
 }
 
 const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }, TimesheetGridProps>(function TimesheetGrid(
-  { userId, tasks, monthStartDate, initialEntries, readOnly, timesEditable, tasksEditable, workingDayOverrides, onEntriesChange, headerTop, onFlaggedChange, onRegularised, tasksUnlocked, onAutosave, autosaveDelay = 700 },
+  { userId, tasks, monthStartDate, initialEntries, readOnly, timesEditable, tasksEditable, workingDayOverrides, onEntriesChange, headerTop, onFlaggedChange, onRegularised, tasksUnlocked, tasksWindowDays, onAutosave, autosaveDelay = 700 },
   ref
 ) {
   const days = useMemo(() => monthDays(monthStartDate).map((d) => toISODate(d)), [monthStartDate]);
@@ -283,6 +286,25 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
   const initDayMap = (entries: AnyRecord[]) => entriesToDayMap(entries);
   const [dayMap, setDayMap] = useState<DayMap>(() => initDayMap(initialEntries));
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  // Clock-out dialog: asks for Task / Description (today's first line) if they're still empty.
+  const [clockOutDate, setClockOutDate] = useState<string | null>(null);
+  const [coTask, setCoTask] = useState('');
+  const [coDesc, setCoDesc] = useState('');
+  // The N most recent working days up to today (leave and weekly offs / holidays skipped) - the
+  // days whose Task / Description stay editable. null = no limit.
+  const recentWorkingDates = useMemo(() => {
+    if (!tasksWindowDays) return null;
+    const set = new Set<string>();
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    for (let i = 0; i < 60 && set.size < tasksWindowDays; i++) {
+      const iso = toISODate(d);
+      if (!isOffDay(d, workingDayOverrides) && !dayMap[iso]?.leaveType) set.add(iso);
+      d.setDate(d.getDate() - 1);
+    }
+    return set;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasksWindowDays, workingDayOverrides, dayMap]);
   // Manager review: flagged days (blank / under 8h) ticked for regularising, and the confirm popup.
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirmRegularise, setConfirmRegularise] = useState(false);
@@ -492,10 +514,37 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
+  // Clock Out tap: if today's Task / Description are still empty, ask for them first (the dialog
+  // can be skipped - clocking out is never blocked); if they're already there, clock out directly.
+  function requestClockOut(date: string) {
+    const lines = dayMap[date]?.lines || [];
+    if (lines.some((l) => l.taskId) && lines.some((l) => l.description.trim())) {
+      punch(date, 'out');
+      return;
+    }
+    setCoTask(lines.find((l) => l.taskId)?.taskId || '');
+    setCoDesc(lines.find((l) => l.description.trim())?.description || '');
+    setClockOutDate(date);
+  }
+
+  function confirmClockOut(skip: boolean) {
+    const date = clockOutDate;
+    setClockOutDate(null);
+    if (!date) return;
+    if (skip || (!coTask && !coDesc.trim())) {
+      punch(date, 'out');
+      return;
+    }
+    const lines = dayMap[date]?.lines?.length ? dayMap[date].lines : [emptyLine()];
+    // Fill the first line's empty parts, leaving anything the employee already entered alone.
+    updateLine(date, 0, { taskId: lines[0].taskId || coTask, description: lines[0].description.trim() ? lines[0].description : coDesc.trim() });
+    punch(date, 'out', { task: !!coTask, description: !!coDesc.trim() });
+  }
+
   // One-tap Clock In / Clock Out. Both require location: the time (taken at the tap) is only
   // stamped once a location fix succeeds - with location off/denied/unavailable the employee is
   // asked to turn it on and nothing is recorded, so they can simply tap again.
-  function punch(date: string, which: 'in' | 'out') {
+  function punch(date: string, which: 'in' | 'out', filled?: { task?: boolean; description?: boolean }) {
     const timeField = which === 'in' ? 'inTime' : 'outTime';
     const locationField = which === 'in' ? 'inLocation' : 'outLocation';
     const locationAtField = which === 'in' ? 'inLocationAt' : 'outLocationAt';
@@ -518,8 +567,8 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           // Reminder only - the clock-out still goes through. The task / description can be
           // filled in right now, on today's row.
           const dayLines = dayMap[date]?.lines || [];
-          const noTask = !dayLines.some((l) => l.taskId);
-          const noDescription = !dayLines.some((l) => l.description.trim());
+          const noTask = !dayLines.some((l) => l.taskId) && !filled?.task;
+          const noDescription = !dayLines.some((l) => l.description.trim()) && !filled?.description;
           if (noTask || noDescription) {
             const missing = noTask && noDescription ? 'a Task and a Task Description' : noTask ? 'a Task' : 'a Task Description';
             showToast(`You haven't added ${missing} for today. Please fill it in before you submit your timesheet.`, 'warning');
@@ -818,6 +867,34 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           </div>
         </div>
       )}
+      {clockOutDate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
+          <button type="button" aria-label="Close dialog" onClick={() => setClockOutDate(null)} className="fixed inset-0 bg-plumDeep/50 backdrop-blur-sm" />
+          <div role="dialog" aria-modal="true" aria-label="What did you work on today?" className="glass-panel relative w-full max-w-md p-6">
+            <h2 className="font-semibold text-ink">What did you work on today?</h2>
+            <p className="mt-1 text-sm text-inkSoft">Add your task and a short description before you clock out. You can skip this and fill it in later.</p>
+            <label className="mt-4 block text-xs font-semibold text-inkSoft" htmlFor="co-task">Task</label>
+            <select id="co-task" value={coTask} onChange={(e) => setCoTask(e.target.value)} className="mt-1 w-full rounded-md border border-border bg-white px-2 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust">
+              <option value="">Select task</option>
+              {tasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.projectName} · {t.name}
+                </option>
+              ))}
+            </select>
+            <label className="mt-3 block text-xs font-semibold text-inkSoft" htmlFor="co-desc">Task description</label>
+            <input id="co-desc" type="text" value={coDesc} onChange={(e) => setCoDesc(e.target.value)} placeholder="What did you work on?" className="mt-1 w-full rounded-md border border-border bg-white px-2 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-rust" />
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => confirmClockOut(true)} className="btn-ghost">
+                Skip for now
+              </button>
+              <button type="button" onClick={() => confirmClockOut(false)} className="btn-primary">
+                Clock out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {confirmRegularise && (
         <ConfirmDialog
           title="Regularise selected days?"
@@ -891,7 +968,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
               // Attendance dropdown and leave reason, so a missed day or planned leave can still be marked.
               const locked = !readOnly && !isToday;
               // Editable timesheet (draft or rejected): Task / Description open on every past day that has times (times stay locked).
-              const taskLocked = locked && !(tasksUnlocked && dateIso <= todayIso && !!(row.inTime || row.outTime));
+              const taskLocked = locked && !(tasksUnlocked && dateIso <= todayIso && (!recentWorkingDates || recentWorkingDates.has(dateIso)) && !!(row.inTime || row.outTime));
               const todayRowCls = isToday ? 'border-l-4 border-l-rust' : '';
               const todayBadge = isToday && (
                 <span className="inline-block rounded-full bg-rust px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Today</span>
@@ -1047,7 +1124,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                               locating={locatingKey === `${dateIso}_out`}
                               disabled={!row.inTime}
                               disabledTitle="Clock in first"
-                              onClick={() => punch(dateIso, 'out')}
+                              onClick={() => requestClockOut(dateIso)}
                             />
                           )
                         ) : locked ? (
@@ -1217,7 +1294,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           const isToday = dateIso === todayIso;
           const locked = !readOnly && !isToday;
           // Editable timesheet (draft or rejected): Task / Description open on every past day that has times (times stay locked).
-          const taskLocked = locked && !(tasksUnlocked && dateIso <= todayIso && !!(row.inTime || row.outTime));
+          const taskLocked = locked && !(tasksUnlocked && dateIso <= todayIso && (!recentWorkingDates || recentWorkingDates.has(dateIso)) && !!(row.inTime || row.outTime));
           return (
             <div key={dateIso} ref={isToday ? todayCardRef : undefined} className={`card p-4 ${cardTint} ${isToday ? 'border-l-4 border-l-rust' : ''}`}>
               <div className="mb-3 flex items-center justify-between">
@@ -1327,7 +1404,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                             locating={locatingKey === `${dateIso}_out`}
                             disabled={!row.inTime}
                             disabledTitle="Clock in first"
-                            onClick={() => punch(dateIso, 'out')}
+                            onClick={() => requestClockOut(dateIso)}
                           />
                         )
                       ) : locked ? (
