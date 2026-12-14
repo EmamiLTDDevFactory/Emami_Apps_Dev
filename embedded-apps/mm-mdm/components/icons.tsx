@@ -43,6 +43,7 @@ export const IconUndo = (p: P) => <Svg {...p}><path d="M9 14 4 9l5-5" /><path d=
 export const IconShare = (p: P) => <Svg {...p}><path d="M15 5l5 5-5 5" /><path d="M20 10H10a6 6 0 0 0-6 6v3" /></Svg>;
 export const IconTrash = (p: P) => <Svg {...p}><path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13" /><path d="M9 7V4h6v3" /></Svg>;
 export const IconSave = (p: P) => <Svg {...p}><path d="M5 3h11l3 3v15H5z" /><path d="M8 3v5h7V3" /><path d="M8 21v-7h8v7" /></Svg>;
+export const IconInfo = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5" /><path d="M12 7.6v.01" strokeWidth={2.4} /></Svg>;
 export const IconAlert = (p: P) => <Svg {...p}><path d="M12 3 2 20h20L12 3Z" /><path d="M12 10v4M12 17.5v.01" /></Svg>;
 export const IconEye = (p: P) => <Svg {...p}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></Svg>;
 export const IconUser = (p: P) => <Svg {...p}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></Svg>;

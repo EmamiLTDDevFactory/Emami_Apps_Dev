@@ -832,7 +832,8 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
 
 
   METHOD frt_plants.
-    DATA: lt_m TYPE STANDARD TABLE OF matnr WITH DEFAULT KEY, lt_pw TYPE STANDARD TABLE OF werks_d WITH DEFAULT KEY.
+    DATA: lt_m TYPE STANDARD TABLE OF matnr WITH DEFAULT KEY, lt_pw TYPE SORTED TABLE OF t001w-werks WITH UNIQUE KEY table_line,
+          lt_pc TYPE HASHED TABLE OF t001w WITH UNIQUE KEY werks.
     SPLIT iv_matnr_csv AT ',' INTO TABLE DATA(lt_c).
     LOOP AT lt_c INTO DATA(lv_c).
       lv_c = condense( lv_c ).
@@ -842,12 +843,19 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
     CHECK lt_m IS NOT INITIAL.
     DATA(lv_from) = COND dats( WHEN iv_from IS NOT INITIAL THEN iv_from ELSE CONV dats( sy-datum - 365 ) ).
     DATA(lv_to)   = COND dats( WHEN iv_to IS NOT INITIAL THEN iv_to ELSE sy-datum ).
-    SELECT werks FROM t001w WHERE land1 = @iv_land1 INTO TABLE @lt_pw.
+    "(14.12.2026) land '*' = plants of every country (packing budget does not know the country of a row)
+    IF iv_land1 = '*'.
+      SELECT * FROM t001w INTO TABLE @lt_pc.
+    ELSE.
+      SELECT * FROM t001w WHERE land1 = @iv_land1 INTO TABLE @lt_pc.
+    ENDIF.
+    LOOP AT lt_pc ASSIGNING FIELD-SYMBOL(<pc>). INSERT <pc>-werks INTO TABLE lt_pw. ENDLOOP.
     rt = frt_core( it_m = lt_m iv_from = lv_from iv_to = lv_to ).
     LOOP AT rt ASSIGNING FIELD-SYMBOL(<o>).
       READ TABLE lt_pw TRANSPORTING NO FIELDS WITH KEY table_line = <o>-werks.
       IF sy-subrc <> 0. DELETE rt. CONTINUE. ENDIF.
-      <o>-land1 = iv_land1. <o>-hist_from = lv_from. <o>-hist_to = lv_to.
+      READ TABLE lt_pc ASSIGNING <pc> WITH TABLE KEY werks = <o>-werks.
+      <o>-land1 = COND #( WHEN iv_land1 = '*' AND sy-subrc = 0 THEN <pc>-land1 ELSE iv_land1 ). <o>-hist_from = lv_from. <o>-hist_to = lv_to.
     ENDLOOP.
   ENDMETHOD.
 

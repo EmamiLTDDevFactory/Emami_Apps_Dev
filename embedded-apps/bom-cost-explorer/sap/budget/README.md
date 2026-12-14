@@ -64,3 +64,17 @@ Callers of the classes: only the budget sets of ZMM_BOM_COST_SRV (BudHistSet, Bu
 
 Verified on EDS: IN / ROH / 01.04-29.11.2026: 16 purchase rows as before + 5 moving-average rows (100000215 = MBEW 46.54 at UN11);
 BudRateSrcDtlSet 100000523 now returns its last contract (2014) and Info record (2020), which were blank before.
+
+## 14.12.2026 - Packing material budget follows the raw material rules
+
+Request EDSK9B0F2U (`ZCL_PKG_BUDGET_CALC`, `ZCL_ZMM_BOM_COST_DPC_EXT`, `ZCL_BOM_BUD_APPROVAL`, whole classes).
+
+- **Final approval (`finalize`)**: the plant delivery charge is the weighted one of the raw material budget (`ZCL_BOM_BUD_APPROVAL=>FRT_PLANTS`, History window of the
+  typed budget year: 01.04.(year-1) - 31.03.(year)). Overall = plain average of the plant totals of the non-excluded plants that have a charge. `HO00` and plants without a
+  charge of their own get the overall figure; plants with one keep it. Where the window has no delivery lines at all, the scenario row's own charge is the fallback.
+  A plant of a material reached from several scenario rows is written once; plants KOSM, HEMA, UN01, UN03-UN06 stay excluded, `HO00` stays.
+- **`PREVIEW`**: `ZCL_PKG_BUDGET_CALC->PREVIEW( scenario )` runs the same code as `FINALIZE` with `mv_dry` set (no writes, no status change) and returns the `ZBOM_S_COMP_PREV` rows.
+  Served by the existing `BudCompPrevSet` with the filter `Tabname eq 'SCEN=<scenario id>'` (plus `ValidFrom` / `ValidTo` / `TgtYear` as typed).
+- **`BudFrtPlntSet` with `Land1 eq '*'`** returns the plants of every country (the packing screen does not know the country of a row); each row carries its plant's own country.
+- App: Packing budget gets a tab "ZCOMPONENT layout" and the Freight / unit cell of a material opens the plant-wise delivery charges.
+- Tested on EDS (rolled back): window with data gives UN02 own 0.0401, `HO00` and a plant without a charge the average; window without data falls back to the scenario charges.

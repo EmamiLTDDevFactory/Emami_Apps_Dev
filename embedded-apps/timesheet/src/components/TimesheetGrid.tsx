@@ -511,6 +511,17 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
         updateDayField(date, { [timeField]: time, [locationField]: place, [locationAtField]: new Date().toISOString() } as Partial<DayRow>);
         setLocatingKey((k) => (k === key ? null : k));
         showToast(`Clocked ${which} at ${time} · ${place}`, 'success');
+        if (which === 'out') {
+          // Reminder only - the clock-out still goes through. The task / description can be
+          // filled in right now, on today's row.
+          const dayLines = dayMap[date]?.lines || [];
+          const noTask = !dayLines.some((l) => l.taskId);
+          const noDescription = !dayLines.some((l) => l.description.trim());
+          if (noTask || noDescription) {
+            const missing = noTask && noDescription ? 'a Task and a Task Description' : noTask ? 'a Task' : 'a Task Description';
+            showToast(`You haven't added ${missing} for today. Please fill it in before you submit your timesheet.`, 'warning');
+          }
+        }
       },
       (error) => {
         setLocatingKey((k) => (k === key ? null : k));
