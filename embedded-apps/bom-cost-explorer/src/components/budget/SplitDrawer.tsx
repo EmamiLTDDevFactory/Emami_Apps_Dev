@@ -91,7 +91,7 @@ export default function SplitDrawer({ q, row, appUser, ctx, onClose }: { q: Budg
                     <thead><tr className="text-left text-2xs font-semibold text-muted">
                       {(tab === 'components'
                         ? ['Group', 'Component', 'Description', 'Type', 'Origin', 'C/T', 'Qty (incl. scrap)', 'Unit', 'B-Net landed', 'Act net landed', 'B-Cost / pc', 'Proj / pc', 'Act / pc', ...(rb ? ['Selected / pc', 'C-Map / pc'] : []), 'Info-record rate (info only)', 'Vendor']
-                        : ['Component', 'Machine', 'Labour', 'Power', 'Steam', '3P conv.', 'Machine hrs', 'Labour hrs', 'Power', 'Steam', 'Activity base qty']).map((h, i) => (
+                        : ['Component', 'Machine cost / pc', 'Labour cost / pc', 'Power cost / pc', 'Steam cost / pc', '3P conv. / pc', 'Machine hrs', 'Labour hrs', 'Power qty', 'Steam qty', 'Routing base qty']).map((h, i) => (
                         <th key={h + i} className={cx('sticky top-0 whitespace-nowrap border-b border-line bg-sunken px-2.5 py-2', i > 6 && tab === 'components' && 'text-right')}>{h}</th>))}
                     </tr></thead>
                     <tbody>

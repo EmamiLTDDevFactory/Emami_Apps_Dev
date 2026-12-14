@@ -7,7 +7,7 @@ export interface Col<_R = unknown> { key: string; label: string; kind: 's' | 'd'
 export type ColGroup = 'core' | 'wip' | 'budget' | 'origin' | 'originAct' | 'originLast' | 'conversion' | 'plan' | 'consumer' | 'activity' | 'check' | 'calc' | 'rate';
 export const GROUP_LABEL: Record<ColGroup, string> = {
   core: 'Material', wip: 'WIP', budget: 'Budget / actual / info-record rate', origin: 'Budget by origin', originAct: 'Actual by origin', originLast: 'Info-record rate by origin (info only)',
-  conversion: 'Conversion', plan: 'Plan', consumer: 'Consumer / trade', activity: 'Activity', check: 'Checklist flags',
+  conversion: 'Conversion cost / pc', plan: 'Plan', consumer: 'Consumer / trade', activity: 'Activity (routing time, rate, hours)', check: 'Checklist flags',
   calc: 'Variance and checklist (calculated here)', rate: 'Selected / C-Map rate (load on demand)',
 };
 /** columns shown at first; the others are one click away in the column menu */
@@ -27,14 +27,14 @@ export const SUMMARY_COLS: Col<BudgetSummaryRow>[] = [
   ...ORIGINS.map(([, label, n]) => c(n, `B-${label}`, 'd', 'origin')),
   ...ORIGINS.map(([, label, n]) => c(`A${n}`, `Act ${label}`, 'd', 'originAct')),
   ...ORIGINS.map(([, label, n]) => c(`L${n}`, `Info rate ${label} (info only)`, 'd', 'originLast')),
-  c('Machine', 'Machine Qty/Pc', 'd', 'conversion'), c('Labour', 'Labour Qty/Pc', 'd', 'conversion'), c('Power', 'Power Qty/Pc', 'd', 'conversion'), c('Steam', 'Steam Qty/Pc', 'd', 'conversion'), c('Labour3p', 'Labour charge (3P) Qty/Pc', 'd', 'conversion'),
+  c('Machine', 'Machine cost / pc', 'd', 'conversion'), c('Labour', 'Labour cost / pc', 'd', 'conversion'), c('Power', 'Power cost / pc', 'd', 'conversion'), c('Steam', 'Steam cost / pc', 'd', 'conversion'), c('Labour3p', 'Labour charge (3P) / pc', 'd', 'conversion'),
   c('PlanCost', 'Plan cost (Lac)', 'd', 'plan', 2), c('PlanQty', 'Plan qty (PC)', 'd', 'plan', 0), c('Ntgew', 'Net weight', 'd', 'plan', 3), c('Gewei', 'Wt unit', 's', 'plan', 0), c('QtyMt', 'Plan qty (MT)', 'd', 'plan', 3),
   c('CRmCost', 'Cons. RM / pc', 'd', 'consumer'), c('CPmCost', 'Cons. PM / pc', 'd', 'consumer'), c('CPerfCost', 'Cons. perf. / pc', 'd', 'consumer'), c('COthCost', 'Cons. other / pc', 'd', 'consumer'),
   c('TRmCost', 'Trade RM / pc', 'd', 'consumer'), c('TPmCost', 'Trade PM / pc', 'd', 'consumer'), c('TPerfCost', 'Trade perf. / pc', 'd', 'consumer'), c('TOthCost', 'Trade other / pc', 'd', 'consumer'),
-  c('BomBmeng', 'BOM base qty', 'd', 'activity', 3), c('Bmsch', 'Activity base qty', 'd', 'activity', 3), c('Vgw02', 'Machine (activity)', 'd', 'activity', 3), c('Vgw03', 'Labour (activity)', 'd', 'activity', 3), c('Vgw04', 'Power (activity)', 'd', 'activity', 3), c('Vgw05', 'Steam (activity)', 'd', 'activity', 3),
-  c('Machrs', 'Machine hrs rate', 'd', 'activity'), c('Labhrs', 'Labour hrs rate', 'd', 'activity'), c('Powerhrs', 'Power rate', 'd', 'activity'), c('Steamhrs', 'Steam rate', 'd', 'activity'),
-  c('MachrsQty', 'Machine hrs qty', 'd', 'activity', 3), c('LabhrsQty', 'Labour hrs qty', 'd', 'activity', 3), c('PowerQty', 'Power qty', 'd', 'activity', 3), c('SteamQty', 'Steam qty', 'd', 'activity', 3), c('Labour3pQty', '3P conv. qty', 'd', 'activity', 3),
-  c('InfoDateFrm', 'Info valid from', 't', 'activity', 0), c('InfoDateTo', 'Info valid to', 't', 'activity', 0),
+  c('BomBmeng', 'BOM base qty', 'd', 'activity', 3), c('Bmsch', 'Routing base qty', 'd', 'activity', 3), c('Vgw02', 'Machine time per routing base qty', 'd', 'activity', 3), c('Vgw03', 'Labour time per routing base qty', 'd', 'activity', 3), c('Vgw04', 'Power per routing base qty', 'd', 'activity', 3), c('Vgw05', 'Steam per routing base qty', 'd', 'activity', 3),
+  c('Machrs', 'Machine rate / hr', 'd', 'activity'), c('Labhrs', 'Labour rate / hr', 'd', 'activity'), c('Powerhrs', 'Power rate / unit', 'd', 'activity'), c('Steamhrs', 'Steam rate / unit', 'd', 'activity'),
+  c('MachrsQty', 'Machine hrs per BOM base qty', 'd', 'activity', 3), c('LabhrsQty', 'Labour hrs per BOM base qty', 'd', 'activity', 3), c('PowerQty', 'Power qty per BOM base qty', 'd', 'activity', 3), c('SteamQty', 'Steam qty per BOM base qty', 'd', 'activity', 3), c('Labour3pQty', '3P conv. qty per BOM base qty', 'd', 'activity', 3),
+  c('InfoDateFrm', 'Info record valid from', 't', 'activity', 0), c('InfoDateTo', 'Info record valid to', 't', 'activity', 0),
   c('MulBom', 'Multiple BoM active', 'f', 'check', 0), c('MulUnlock', 'Multiple PVer unlocked', 'f', 'check', 0), c('MulProd', 'Alt. BoM issue', 'f', 'check', 0), c('AllBomIn', 'All BoM inactive', 'f', 'check', 0), c('AllPverIn', 'All PVer inactive', 'f', 'check', 0),
 ];
 export const colsOf = (groups: ReadonlySet<ColGroup>): Col<BudgetSummaryRow>[] => SUMMARY_COLS.filter((x) => groups.has(x.group));
