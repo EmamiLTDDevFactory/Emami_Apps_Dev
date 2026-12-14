@@ -9,7 +9,7 @@ Status date: 2026-12-14. Fixes are on DEV (`Emami_Apps_Dev`), not yet committed 
 |---|---|---|
 | Vulnerable dependencies | 13 (2 Critical, 10 Medium, 1 Low) | **Fixed** (all 13) |
 | SQL injection (string-built query) | 10 High | **Fixed** (SQL is now fixed text; behaviour verified identical) |
-| XSS (unsafe HTML injection) | 16 Medium | **False Positive** (each site verified; `esc()` hardened anyway) |
+| XSS (unsafe HTML injection) | 16 Medium | **Fixed** (no raw HTML sinks left; output verified identical) |
 | Weak hash (SHA-1) | 1 Medium | **False Positive** (non-security fingerprint, stored as a key) |
 | Third-party stylesheet without SRI | 16 Low | **Fixed** (fonts self-hosted) |
 | Storage write errors silently ignored | 1 Low | **Fixed** |
@@ -37,15 +37,20 @@ The same versions were also patched in apps the scan did not list, so they don't
 
 **No change in behaviour.** The old and new `changeControl.js` were both loaded against a recording database stub: the same 43 statements, with identical text and parameters, in the same order. All 8 devTracker statements are identical to what the old code produced. Backend tests: 236 pass, 3 fail, the same 3 known mm-mdm failures as before this change. VAPT gate passed.
 
-### 2.3 Cross-Site Scripting — 16 locations — False Positive
-| Location | Why it is safe |
-|---|---|
-| `dispatch-tracker/app/+html.tsx:23` | `responsiveBackground` is a static CSS string written in code. |
-| `gate-entry/src/components/print.ts:27` | Every value is wrapped by `cell()`/`esc()`. |
-| `mouldhealthcheck/.../admindashboard.tsx:1134` | Every cell and the title go through `escapeHtml()`. |
-| `salescode/index.html` (13 sites) | SAP data is rendered through `esc()` / `text()` / `cell()`. Everything else interpolated is static config (labels, column keys, icon names, colours) or a number (`shown.length`, `pageRows.length`). |
+### 2.3 Cross-Site Scripting — 16 locations — Fixed
+No `innerHTML`, `document.write` or `dangerouslySetInnerHTML` is left at any of the 16 locations:
 
-**Hardening done anyway:** salescode `esc()` now also escapes `'` and accepts non-string values.
+| Location | Change |
+|---|---|
+| `salescode/index.html` (13 sites; 16 assignments in the file) | Every rendered HTML string now goes through one helper, `setHtml()`. It sanitises the string with **DOMPurify 3.5.1** (self-hosted in `assets/vendor/`) and inserts the result as DOM nodes; table sections are parsed inside a `<table>`. The two assignments that only cleared a container now use `replaceChildren()`. `esc()`/`text()` on every SAP value stay as the first layer. |
+| `gate-entry/src/components/print.ts:27` | The printable gate pass loads from a Blob URL into the print tab, then prints, instead of `document.write`. |
+| `mouldhealthcheck/.../admindashboard.tsx:1134` | Same Blob URL approach for the materials print. |
+| `dispatch-tracker/app/+html.tsx:23` | The static background CSS is rendered as the `<style>` element's text instead of `dangerouslySetInnerHTML`. |
+
+**No change in behaviour, verified:**
+- **Salescode:** the old and new page were rendered side by side against the same mocked SAP log data (quotes, `<script>`, `&`, ₹, accents, blanks), across 7 views with load, sort, filter, column toggle, page size "All" and JSON view. All 516 container snapshots are identical. DOMPurify only drops stray spaces inside `class` values, which leaves the same set of classes. No page errors.
+- **dispatch-tracker:** all 16 exported HTML pages are byte-identical (apart from the bundle hash).
+- **Print tabs:** checked in a browser: standards mode, same title, content and styles, and the print dialog is triggered.
 
 ### 2.4 Weak Hash (SHA-1) — 1 location — False Positive
 `backend/costWatchCore.js:83`: unchanged since Dec 11. A 12-character fingerprint of the cost-watch parameters, stored in `cost_watch.run_snapshot.params_hash` to find the previous run's baseline. It is not used for passwords, tokens, signatures or integrity. Changing it would orphan all stored baselines.
