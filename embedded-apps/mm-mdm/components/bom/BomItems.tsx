@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { getBomF4 } from '@/lib/bomApi';
-import { IconCheck, IconPlus, IconX } from '../icons';
+import { IconCheck, IconX } from '../icons';
 import BomF4Field from './BomF4Field';
 import { useCodeText } from './useCodeText';
 
@@ -102,7 +102,6 @@ export default function BomItems({ plant }: { plant: string }) {
           </tbody>
         </table>
       </div>
-      <button type="button" className="btn bom-items-add" onClick={() => setRows((r) => [...r, newItem(r.length + 1)])}><IconPlus size={14} /> Add item</button>
       {current && <ItemDialog it={current} onOk={(p) => { patch(current.id)(p); setOpen(null); }} onCancel={() => setOpen(null)} />}
     </div>
   );
