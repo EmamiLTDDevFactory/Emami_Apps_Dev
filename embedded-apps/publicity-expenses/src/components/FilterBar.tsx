@@ -37,7 +37,7 @@ export default function FilterBar() {
     };
   }, [all, config, filters.categories, filters.gls, filters.salesOrgs, nsv]);
 
-  const active = filters.site.length + filters.groups.length + filters.categories.length + filters.brands.length + filters.gls.length + filters.salesOrgs.length;
+  const active = filters.site.length + filters.groups.length + filters.categories.length + filters.brands.length + filters.gls.length;
   // One period other than P01 picked: offer the MIS year-to-date up to it in one click.
   const ytdNudge = sel.n === 1 && sel.latest > 1;
   return (
@@ -55,10 +55,10 @@ export default function FilterBar() {
           <MultiSelect label="Category" values={filters.categories} onChange={(v) => setFilters({ categories: v, brands: [] })} options={opts.categories} className="sm:w-[11rem]" />
           <MultiSelect label="Brand" values={filters.brands} onChange={(v) => setFilters({ brands: v })} options={opts.brands} className="sm:w-[11rem]" align="right" />
           <MultiSelect label="G/L" values={filters.gls} onChange={(v) => setFilters({ gls: v })} options={opts.gls} className="sm:w-[10rem]" align="right" />
-          <MultiSelect label="Sales org" values={filters.salesOrgs} onChange={(v) => setFilters({ salesOrgs: [...v].sort() })} options={opts.orgs} className="sm:w-[10.5rem]" align="right" />
+          <MultiSelect label="Sales org" values={filters.salesOrgs} onChange={(v) => setFilters({ salesOrgs: [...v].sort() })} options={opts.orgs} anyLabel="All" className="sm:w-[10.5rem]" align="right" />
         </div>
         <div className="hidden flex-1 sm:block" />
-        {active > 0 && <Button size="sm" variant="ghost" onClick={() => setFilters({ site: [], groups: [], categories: [], brands: [], gls: [], salesOrgs: [] })}><FilterX size={14} /> Clear</Button>}
+        {active > 0 && <Button size="sm" variant="ghost" onClick={() => setFilters({ site: [], groups: [], categories: [], brands: [], gls: [] })}><FilterX size={14} /> Clear</Button>}
         <Button size="sm" onClick={reload} title="Read SAP again (skips the 10-minute server cache)" aria-label="Refresh"><RefreshCw size={14} /> <span className="hidden sm:inline">Refresh</span></Button>
       </div>
       <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-2xs text-muted" data-testid="selection-line">

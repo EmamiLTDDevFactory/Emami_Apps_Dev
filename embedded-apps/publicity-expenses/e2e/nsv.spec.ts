@@ -76,11 +76,17 @@ test('Brand access: an admin limits the viewer to one brand family; the viewer s
   await expect(page.getByText('e2e.viewer@emamigroup.com now sees all brands.')).toBeVisible();
 });
 
-test('Sales org filter: several sales orgs picked narrow net sales on Spend vs sales; the URL keeps them', async ({ page }, info) => {
+test('Sales org filter: EM01 + EM02 by default, so=all = every org; several sales orgs picked narrow net sales on Spend vs sales; the URL keeps them', async ({ page }, info) => {
   test.skip(info.project.name === 'mobile-360', 'desktop flow');
   await signIn(page, 'admin');
   await page.goto(`${BASE}?v=sales&${Q}`);
   await expect(page.getByTestId('sales-table')).toBeVisible({ timeout: 60_000 });
+  // Opens on EM01 + EM02 by default.
+  await expect(page.getByTestId('selection-line')).toContainText('net sales of sales org EM01, EM02');
+  await expect(page).toHaveURL(/so=EM01(%7C|\|)EM02/);
+  await page.goto(`${BASE}?v=sales&${Q}&so=all`);
+  await expect(page.getByTestId('sales-table')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('sales-org-note')).toHaveCount(0);
   await page.locator('button[aria-haspopup="listbox"]', { hasText: 'Sales org' }).click();
   const opts = page.getByRole('listbox', { name: 'Sales org' }).getByRole('option');
   expect(await opts.count()).toBeGreaterThan(1);

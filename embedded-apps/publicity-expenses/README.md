@@ -55,7 +55,9 @@ Stored in Postgres schema `publicity_expenses` (created on first use, additive o
 
 ## Filters (one row above every screen, kept in the URL)
 
-Fiscal year and unit (₹ lakh default, crore, rupees) pick one value; every other filter picks any number of values:
+Fiscal year and unit (₹ lakh default, crore, rupees) pick one value; every other filter picks any number of values.
+The unit applies everywhere - tables, KPI tiles, notes and exports, spend and net sales alike (since 2026-12-14 the tiles no
+longer switch to crore by themselves: NSV shows in ₹ lakh like the spend):
 
 - **Periods** (`pp=1-8`, `pp=4-6,9`): tick any periods of the fiscal year, or a quick pick (this period, YTD, last
   closed, Q1-Q4, full year). Figures are the picked periods **added up**, against the same periods of the previous year;
@@ -73,7 +75,8 @@ Fiscal year and unit (₹ lakh default, crore, rupees) pick one value; every oth
   filtered on the server, so switching companies does not read SAP again; the list offers every company with data.
 - Site, report header, category, brand family, **G/L account** (new; budget-only lines have no G/L, so a G/L filter
   leaves them out).
-- **Sales org** (`so=EM01|EM03`, added 2026-12-14): any number of sales organisations (names from SAP TVKOT). Applies to
+- **Sales org** (`so=EM01|EM03`, `so=all`, added 2026-12-14): default **EM01 + EM02**; any number of sales organisations
+  (names from SAP TVKOT; empty = all, kept in the URL as `so=all`; not touched by Clear). Applies to
   **net sales** on every screen (Spend vs sales, Overview tiles, MIS report NSV columns, every NSV drill-down) and to the
   company NSV used for shares. SAP spend carries no sales organisation, so the A&P stays the spend of the company codes
   picked (Spend vs sales says so).
