@@ -6,7 +6,7 @@ import { assignCourse, assignmentDetail, changeDue, errText, removeAssignments, 
 import { exportWorkbook } from '@/lib/excel';
 import { addDaysYmd, ago, fmtDate, fmtDateTime, fmtDuration, isDone, todayYmd } from '@/lib/format';
 import type { AssignmentRow, ModuleStatus } from '@/lib/types';
-import { exportRow, useData } from './data';
+import { downloadRowCerts, exportRow, useData } from './data';
 
 type Tab = 'all' | 'not_started' | 'progress' | 'done' | 'overdue';
 const key = (r: { learnerId: string; courseId: string }) => `${r.learnerId}__${r.courseId}`;
@@ -52,6 +52,19 @@ export default function Assignments({ arg, nonce }: { arg?: string; nonce?: numb
       await d.reload();
     } catch (e) { toast(errText(e), 'error'); } finally { setBusy(false); }
   };
+  const [certBusy, setCertBusy] = useState(false);
+  const certs = async (items: AssignmentRow[]) => {
+    const withCert = items.filter((r) => r.certId);
+    if (!withCert.length) { toast('None of these has a certificate yet.', 'info'); return; }
+    if (withCert.length > 300) { toast('Choose 300 certificates or fewer at a time.', 'error'); return; }
+    setCertBusy(true);
+    try {
+      const one = withCert.length === 1 ? null : maps.course.get(course)?.title;
+      const n = await downloadRowCerts(d, withCert, `Partner_Academy_Certificates${one ? `_${one}` : ''}_${todayYmd()}`);
+      if (n > 1) toast(`${n} certificates downloaded in one PDF`);
+    } catch (e) { toast(errText(e), 'error'); } finally { setCertBusy(false); }
+  };
+  const listCerts = list.filter((r) => r.certId).length;
   const remove = async (items: AssignmentRow[]) => {
     if (!(await confirm({ title: `Remove ${items.length} assignment${items.length === 1 ? '' : 's'}?`, body: 'The course disappears from the learner\'s list. Module progress and certificates are kept, so re-assigning later picks up where they were.', ok: 'Remove', danger: true }))) return;
     try { const r = await removeAssignments(items.map((x) => ({ learnerId: x.learnerId, courseId: x.courseId }))); toast(`${r.removed} removed`); setSel(new Set()); await d.reload(); } catch (e) { toast(errText(e), 'error'); }
@@ -61,6 +74,7 @@ export default function Assignments({ arg, nonce }: { arg?: string; nonce?: numb
     <>
       <PageHeader title="Assignments" sub="Who must complete which course, by when. A due date never locks a course: overdue courses stay open."
         right={<>
+          {listCerts > 0 && <Button busy={certBusy} onClick={() => void certs(list)} title="Every certificate in the list below, as one PDF"><I.Award size={15} /> Certificates ({listCerts})</Button>}
           <Button onClick={() => void exportWorkbook(`Partner_Academy_Assignments_${todayYmd()}.xlsx`, [{ name: 'Assignments', rows: list.map((r) => exportRow(r, d)) }])}><I.Download size={15} /> Export</Button>
           {d.me.canEdit && overdue.length > 0 && <Button variant="accent" busy={busy} onClick={() => void remind(overdue)}><I.Bell size={15} /> Remind all overdue ({overdue.length})</Button>}
           {d.me.canEdit && <Button variant="primary" onClick={() => setAssigning(true)}><I.Plus size={15} /> Assign course</Button>}
@@ -82,6 +96,7 @@ export default function Assignments({ arg, nonce }: { arg?: string; nonce?: numb
             {chosen.length} selected
             <div className="flex-1" />
             <Button size="sm" variant="accent" busy={busy} onClick={() => void remind(chosen)}><I.Bell size={13} /> Send reminder</Button>
+            {chosen.some((r) => r.certId) && <Button size="sm" variant="success" busy={certBusy} onClick={() => void certs(chosen)}><I.Award size={13} /> Certificates ({chosen.filter((r) => r.certId).length})</Button>}
             <Button size="sm" onClick={() => setDueFor(chosen)}><I.Calendar size={13} /> Change due date</Button>
             <Button size="sm" variant="danger" onClick={() => void remove(chosen)}>Remove</Button>
             <Button size="sm" variant="ghost" onClick={() => setSel(new Set())}>Clear</Button>
@@ -111,6 +126,7 @@ export default function Assignments({ arg, nonce }: { arg?: string; nonce?: numb
                     <td className="text-[11.5px] text-sap-muted">{r.lastAccess ? ago(r.lastAccess) : 'Not opened'}</td>
                     <td><div className="flex justify-end gap-1">
                       {d.me.canEdit && !isDone(r.status) && <Button size="sm" variant="ghost" title="Send reminder" onClick={() => void remind([r])}><I.Bell size={14} /></Button>}
+                      {r.certId && <Button size="sm" variant="ghost" title="Download certificate" aria-label={`Download certificate of ${r.name}`} className="text-emerald-700" onClick={() => void certs([r])}><I.Award size={14} /></Button>}
                       <Button size="sm" variant="ghost" title="Details" onClick={() => setDetail(r)}><I.ChevronRight size={15} /></Button>
                     </div></td>
                   </tr>
@@ -255,7 +271,12 @@ function DetailDrawer({ row, onClose, onChangeDue, onRemind }: { row: Assignment
           <div key={String(k)} className="rounded-xl bg-sap-head px-3 py-2.5"><p className="text-[10.5px] font-bold uppercase tracking-wide text-sap-muted">{k}</p><div className="mt-0.5 text-[13.5px] font-bold">{v}</div></div>
         ))}
       </div>
-      {row.certId && <p className="mt-3 rounded-xl bg-emerald-50 px-4 py-2.5 text-[12.5px] font-semibold text-emerald-800"><I.Award size={14} className="mr-1.5 inline" />Certificate {row.certId} issued {fmtDateTime(row.certAt)}</p>}
+      {row.certId && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-4 py-2.5 text-[12.5px] font-semibold text-emerald-800">
+          <span className="flex-1"><I.Award size={14} className="mr-1.5 inline" />Certificate {row.certId} issued {fmtDateTime(row.certAt)}</span>
+          <Button size="sm" variant="success" onClick={() => void downloadRowCerts(d, [row]).catch((e) => toast(errText(e), 'error'))}><I.Download size={13} /> Download</Button>
+        </div>
+      )}
       {row.rem?.count ? <p className="mt-3 text-[12px] text-sap-muted"><I.Bell size={12} className="mr-1 inline" />Reminded {row.rem.count}× · last {fmtDate(row.rem.last)} ({row.rem.lastKind})</p> : null}
       <h4 className="mb-2 mt-6 font-display text-[14px] font-extrabold">Modules</h4>
       {det.loading && !det.data ? <p className="text-[13px] text-sap-muted">Loading…</p> : det.error ? <Banner tone="error">{det.error}</Banner> : (

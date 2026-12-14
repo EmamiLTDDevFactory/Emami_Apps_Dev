@@ -137,7 +137,11 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
     const timesByDate = (entries: any[]) => {
       const map: Record<string, { inTime: string; outTime: string }> = {};
       entries.forEach((e) => {
-        if (!e.leaveType && !map[e.date]) map[e.date] = { inTime: e.inTime || '', outTime: e.outTime || '' };
+        if (e.leaveType || map[e.date]) return;
+        // 00:00 - 00:00 means the manager is undoing a day (e.g. regularised by mistake): treat it
+        // as clearing both times, so the day goes back to blank instead of failing validation.
+        const cleared = e.inTime === '00:00' && e.outTime === '00:00';
+        map[e.date] = { inTime: cleared ? '' : e.inTime || '', outTime: cleared ? '' : e.outTime || '' };
       });
       return map;
     };
@@ -272,8 +276,8 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
           <TimesheetGrid
             headerTop={
               actionable ? (
-                <div className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 ${changedCount > 0 ? 'bg-amberBg' : 'bg-appBg'}`}>
-                  <p className="text-sm text-ink">
+                <div className={`flex flex-wrap items-center justify-between gap-3 px-3 py-1.5 ${changedCount > 0 ? 'bg-amberBg' : 'bg-[#F7F6FD]'}`}>
+                  <p className="text-xs text-ink">
                     Edit times, tasks or descriptions before approving.
                     {changedCount > 0 && (
                       <span className="ml-1 font-semibold text-amber">
@@ -281,7 +285,7 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
                       </span>
                     )}
                   </p>
-                  <button type="button" onClick={saveTimes} disabled={changedCount === 0 || savingTimes} className="btn-primary px-3 py-1.5 disabled:cursor-not-allowed disabled:bg-none disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none">
+                  <button type="button" onClick={saveTimes} disabled={changedCount === 0 || savingTimes} className="btn-primary px-3 py-1 text-xs disabled:cursor-not-allowed disabled:bg-none disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none">
                     {savingTimes ? 'Saving…' : 'Save changes'}
                   </button>
                 </div>
@@ -331,7 +335,7 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
           {confirmApprove && (
             <ConfirmDialog
               title="Approve with unresolved days?"
-              message={`${flagged.blank} missing and ${flagged.short} short day${flagged.short === 1 ? '' : 's'} not regularised. Approve anyway?`}
+              message={`${flagged.blank} blank and ${flagged.short} under-8h day${flagged.blank + flagged.short === 1 ? '' : 's'} not regularised. Approve anyway?`}
               confirmLabel="Approve anyway"
               onConfirm={handleApprove}
               onCancel={() => setConfirmApprove(false)}

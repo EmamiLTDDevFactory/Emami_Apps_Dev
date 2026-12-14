@@ -5,10 +5,10 @@
  */
 import { sapGetCollection, sapWrite, SAP_MAX_TIMEOUT_MS, type SapGetOptions } from '../sap/client';
 import { odataDate, odataString } from '../sap/filter';
-import { MATERIAL_TYPES, type ActionPayload, type ActionResult, type BasePrcRow, type BudHistRow, type BudRateRow, type BudRateSrcDtlRow, type CompPreviewRow, type FreightLine, type FrtDtlRow, type HistoryFilter, type RateEdit, type RateFilter } from './types';
+import { MATERIAL_TYPES, type ActionPayload, type ActionResult, type BasePrcRow, type BudHistRow, type BudRateRow, type BudRateSrcDtlRow, type CompPreviewRow, type FrtPlantRow, type FreightLine, type FrtDtlRow, type HistoryFilter, type RateEdit, type RateFilter } from './types';
 import { amount, dateText, defaultHistWindow, isPerfume, padMatnr, stripZeros } from './rules';
 
-export const BUD_MGMT_SET = { HIST: 'BudHistSet', RATE: 'BudRateSet', SRCDTL: 'BudRateSrcDtlSet', BASEDET: 'BasePrcDetSet', FRTDET: 'FrtDtlSet', ACTION: 'BudRateActionSet', COMPPREV: 'BudCompPrevSet' } as const;
+export const BUD_MGMT_SET = { HIST: 'BudHistSet', RATE: 'BudRateSet', SRCDTL: 'BudRateSrcDtlSet', BASEDET: 'BasePrcDetSet', FRTDET: 'FrtDtlSet', ACTION: 'BudRateActionSet', COMPPREV: 'BudCompPrevSet', FRTPLANT: 'BudFrtPlntSet' } as const;
 
 const num = (v: unknown) => Number(v) || 0;
 const str = (v: unknown) => String(v ?? '');
@@ -168,3 +168,43 @@ export const compPreviewFilter = (f: CompPreviewFilter) => [
   f.year ? `TgtYear eq ${odataString(f.year)}` : null,
 ].filter(Boolean).join(' and ');
 export const fetchCompPreview = (f: CompPreviewFilter, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.COMPPREV, compPreviewFilter(f), compPrev, opts);
+
+/**
+ * Packing budget: what the final approval of one scenario saves to ZCOMPONENT / ZCOMPONENT_N (same set; SAP reads Tabname eq 'SCEN=<scenario id>' as the scenario to preview).
+ * `from` / `to` (yyyy-mm-dd) and `year` are the validity and year typed at the final approval.
+ */
+export const scenCompPreviewFilter = (f: { scenId: string; from?: string; to?: string; year?: string }) => [
+  `Tabname eq ${odataString(`SCEN=${f.scenId}`)}`,
+  f.from && f.to ? `ValidFrom eq ${odataString(f.from.replace(/-/g, ''))}` : null, f.from && f.to ? `ValidTo eq ${odataString(f.to.replace(/-/g, ''))}` : null,
+  f.year ? `TgtYear eq ${odataString(f.year)}` : null,
+].filter(Boolean).join(' and ');
+export const fetchScenCompPreview = (f: { scenId: string; from?: string; to?: string; year?: string }, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.COMPPREV, scenCompPreviewFilter(f), compPrev, opts);
+
+/**
+ * SAVEDRAFT: the derived rate and delivery charges the History screen computed, written to the draft rows SAP generated (status D / V).
+ * `items` are MATNR~DERIVED~SOURCE~DELIVERYCHARGES (delivery charges empty = unchanged); SAP takes them in MatnrCsv, up to ~1900 characters per call.
+ */
+/**
+ * On for deployed builds (next.config.mjs); NEXT_PUBLIC_BUDGET_SAVEDRAFT=0 switches it off. The call sends WerksCsv 'ZZZZ' (no such plant): an SAP without the SAVEDRAFT action
+ * would read the unknown action as a status change, and with that plant it matches no rate row, so nothing changes there.
+ */
+export const SAVEDRAFT_ENABLED = process.env.NEXT_PUBLIC_BUDGET_SAVEDRAFT === '1';
+export async function postSaveDraft(land1: string, gjahr: string, items: string[], email: string, opts: SapGetOptions = {}): Promise<ActionResult> {
+  const r = await sapWrite('POST', BUD_MGMT_SET.ACTION, { Action: 'SAVEDRAFT', Gjahr: gjahr, Land1: land1, MatnrCsv: items.join(';'), WerksCsv: 'ZZZZ', Reason: '', Email: email.trim().toLowerCase() }, { timeoutMs: SAP_MAX_TIMEOUT_MS, ...opts });
+  const d = ((r.body as { d?: Record<string, unknown> } | null)?.d ?? r.body ?? {}) as Record<string, unknown>;
+  return { RowsActed: num(d.RowsActed), Message: str(d.Message) };
+}
+/** Items split into calls that fit MatnrCsv (2000 characters). */
+export function chunkDraftItems(items: string[], max = 1900): string[][] {
+  const out: string[][] = []; let cur: string[] = []; let len = 0;
+  for (const it of items) { if (cur.length && len + it.length + 1 > max) { out.push(cur); cur = []; len = 0; } cur.push(it); len += it.length + 1; }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+/** BudFrtPlntSet: delivery charges of a material by plant over the history window (HistFrom / HistTo yyyy-mm-dd, or yyyymmdd). */
+const frtPlant = (r: Record<string, unknown>): FrtPlantRow => ({
+  Matnr: str(r.Matnr), Land1: str(r.Land1), Werks: str(r.Werks), Total: num(r.Total), Curr: str(r.Curr).trim(), Conds: str(r.Conds).trim(), Excluded: str(r.Excl).trim().toUpperCase() === 'X',
+});
+export const fetchFrtPlants = (matnr: string, land1: string, histFrom: string, histTo: string, opts: SapGetOptions = {}) => read(BUD_MGMT_SET.FRTPLANT,
+  [`Matnr eq ${odataString(padMatnr(matnr))}`, `Land1 eq ${odataString(land1)}`, `HistFrom eq ${odataString(histFrom.replace(/-/g, ''))}`, `HistTo eq ${odataString(histTo.replace(/-/g, ''))}`].join(' and '), frtPlant, opts);

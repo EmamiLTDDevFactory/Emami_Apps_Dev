@@ -1,5 +1,6 @@
 import type { Activity, AdminMe, AssignmentRow, Bootstrap, Config, LearnerHome, Launch, Master, PublicConfig } from './types';
 import type { Analytics, Announcement, LearnerContent, LessonContent, Level, QuizContent, QuizResult } from './types';
+import type { AdminRole, RoleCandidate, RolesData } from './types';
 
 /**
  * The academy's only way to its data: the Emami Apps backend (backend/partnerAcademy, <api>/me/partner-academy).
@@ -171,6 +172,10 @@ export const removeCover = (courseId: string) => call<{ ok: boolean }>(`/admin/c
 export const announcements = () => call<Announcement[]>('/admin/announcements');
 export const saveAnnouncement = (b: Partial<Announcement> & { title: string; body: string }) => call<{ id: string }>('/admin/announcements', { method: 'POST', body: b });
 export const deleteAnnouncement = (id: string) => call<{ ok: boolean }>(`/admin/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const roles = () => call<RolesData>('/admin/roles');
+export const roleCandidates = (q: string) => call<{ users: RoleCandidate[] }>(`/admin/roles/candidates?q=${encodeURIComponent(q)}`);
+export const setRole = (email: string, role: AdminRole) => call<{ ok: boolean; role: AdminRole }>(`/admin/roles/${encodeURIComponent(email)}`, { method: 'PUT', body: { role } });
+export const revokeRole = (email: string) => call<{ ok: boolean }>(`/admin/roles/${encodeURIComponent(email)}`, { method: 'DELETE' });
 export const analytics = () => call<Analytics>('/admin/analytics');
 export const seedDemo = () => call<{ learners: number; courses: number; modules: number }>('/admin/demo/seed', { method: 'POST', body: {} });
 export const clearDemo = () => call<{ removed: number }>('/admin/demo/clear', { method: 'POST', body: {} });

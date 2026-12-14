@@ -10,6 +10,21 @@ CLASS zcl_bom_bud_approval DEFINITION
            END OF ty_result.
 
     TYPES ty_t_prev TYPE STANDARD TABLE OF zbom_s_comp_prev WITH DEFAULT KEY.
+    TYPES ty_t_frp TYPE STANDARD TABLE OF zbom_s_frt_plnt WITH DEFAULT KEY.
+    TYPES ty_t_mat TYPE STANDARD TABLE OF matnr WITH DEFAULT KEY.
+
+    "! (11.12.2026) plants that never get a rate in ZCOMPONENT / ZCOMPONENT_N nor a plant delivery charge (the plants left out of the average base price / delivery charge calculations)
+    CLASS-METHODS is_excluded_plant
+      IMPORTING iv_werks TYPE werks_d
+      RETURNING VALUE(rv) TYPE abap_bool.
+
+    "! delivery charges of materials by plant (latest rate per condition type, group currency), the ones the ZCOMPONENT / ZCOMPONENT_N freight takes
+    CLASS-METHODS frt_plants
+      IMPORTING iv_matnr_csv TYPE string
+                iv_land1     TYPE land1
+                iv_from      TYPE dats OPTIONAL
+                iv_to        TYPE dats OPTIONAL
+      RETURNING VALUE(rt)    TYPE ty_t_frp.
 
     "! (11.12.2026) what an approval saves to ZCOMPONENT (India) / ZCOMPONENT_N (other countries), per material and plant, without saving it
     CLASS-METHODS preview
@@ -52,6 +67,16 @@ CLASS zcl_bom_bud_approval DEFINITION
       RETURNING VALUE(rs_result) TYPE ty_result.
 
     "! (11.12.2026) approved rate to ZCOMPONENT (India, one row per plant the material is extended in) or ZCOMPONENT_N (other countries)
+    CLASS-METHODS save_draft_values
+      IMPORTING is_action        TYPE zbom_s_bud_action
+      RETURNING VALUE(rs_result) TYPE ty_result.
+
+    CLASS-METHODS frt_core
+      IMPORTING it_m  TYPE ty_t_mat
+                iv_from TYPE dats
+                iv_to   TYPE dats
+      RETURNING VALUE(rt) TYPE ty_t_frp.
+
     CLASS-METHODS build_rows
       IMPORTING it_rows  TYPE ty_t_rate
                 iv_from  TYPE dats OPTIONAL
@@ -141,6 +166,12 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
         iv_action = is_action-action
         iv_land1  = is_action-land1.
 
+    "(11.12.2026) SAVEDRAFT: the derived rate and delivery charges the History screen shows, written to the draft rows
+    IF is_action-action = 'SAVEDRAFT'.
+      rs_result = save_draft_values( is_action ).
+      RETURN.
+    ENDIF.
+
     "Route GENERATE to separate method — does not touch existing rows
     IF is_action-action = 'GENERATE'.
       CALL METHOD generate_draft_rates
@@ -148,6 +179,13 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
           is_action = is_action
         RECEIVING
           rs_result = rs_result.
+      RETURN.
+    ENDIF.
+
+    "(11.12.2026) an unknown action must never fall through to a status change
+    IF is_action-action <> 'SUBMIT' AND is_action-action <> 'APPROVE' AND is_action-action <> 'REJECT' AND is_action-action <> 'REVISE'.
+      rs_result-rows_acted = 0.
+      rs_result-message = |Unknown action { is_action-action }: nothing changed|.
       RETURN.
     ENDIF.
 
@@ -680,6 +718,148 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
     ENDIF.
   ENDMETHOD.
 
+  METHOD save_draft_values.
+    "MatnrCsv = items separated by ';', each MATNR~DERIVED~SOURCE~DELIVERYCHARGES (delivery charges empty = not changed). The History screen
+    "computes both from the same data it shows; here they become the draft rows' derived rate and delivery charges (status D / V only).
+    DATA: lt_it  TYPE STANDARD TABLE OF string WITH DEFAULT KEY,
+          lt_rows TYPE STANDARD TABLE OF zbom_bud_rate WITH DEFAULT KEY,
+          lv_n TYPE i, lv_skip TYPE i, lv_matnr TYPE matnr.
+    DATA(lv_curr) = NEW zcl_mm_bom_cost_util( )->mv_group_curr.
+    SPLIT is_action-matnr_csv AT ';' INTO TABLE lt_it.
+    LOOP AT lt_it INTO DATA(lv_it).
+      lv_it = condense( lv_it ).
+      CHECK lv_it IS NOT INITIAL.
+      SPLIT lv_it AT '~' INTO DATA(lv_m) DATA(lv_d) DATA(lv_s) DATA(lv_f).
+      lv_matnr = |{ lv_m ALPHA = IN }|.
+      TRY.
+          DATA(lv_der) = CONV zbom_bud_rate-derived_rate( lv_d ).
+          IF lv_der <= 0. lv_skip = lv_skip + 1. CONTINUE. ENDIF.
+          CLEAR lt_rows.
+          SELECT * FROM zbom_bud_rate
+            WHERE gjahr = @is_action-gjahr AND land1 = @is_action-land1 AND matnr = @lv_matnr AND appr_status IN ('D','V')
+            INTO TABLE @lt_rows.
+          IF lt_rows IS INITIAL. lv_skip = lv_skip + 1. CONTINUE. ENDIF.
+          LOOP AT lt_rows ASSIGNING FIELD-SYMBOL(<r>).
+            <r>-derived_rate = lv_der. <r>-derived_curr = lv_curr. <r>-src_rate = lv_der. <r>-src_curr = lv_curr.
+            IF lv_s IS NOT INITIAL. <r>-rate_src = lv_s. ENDIF.
+            <r>-price_unit = 1.
+            "the final basic follows the derived rate unless the row was adjusted or overridden
+            IF ( <r>-adj_type IS INITIAL OR <r>-adj_type = 'N' ) AND <r>-override_rate = 0.
+              <r>-final_basic = lv_der. <r>-final_curr = lv_curr.
+            ENDIF.
+            IF lv_f IS NOT INITIAL.
+              DATA(lv_fr) = CONV zbom_bud_rate-frt_total( lv_f ).
+              CLEAR: <r>-frt_cond1, <r>-frt_rate1, <r>-frt_cond2, <r>-frt_rate2, <r>-frt_cond3, <r>-frt_rate3, <r>-frt_cond4, <r>-frt_rate4.
+              IF lv_fr <> 0. <r>-frt_cond1 = 'TOTA'. <r>-frt_rate1 = lv_fr. ENDIF.
+              <r>-frt_total = lv_fr. <r>-frt_curr = lv_curr.
+            ENDIF.
+            <r>-landed_rate = <r>-final_basic + <r>-frt_total. <r>-landed_curr = lv_curr.
+            <r>-changed_by = is_action-email. <r>-changed_on = sy-datum. <r>-changed_tm = sy-uzeit.
+          ENDLOOP.
+          UPDATE zbom_bud_rate FROM TABLE @lt_rows.
+          lv_n = lv_n + 1.
+        CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
+          lv_skip = lv_skip + 1.
+      ENDTRY.
+    ENDLOOP.
+    rs_result-rows_acted = lv_n.
+    rs_result-message = |SAVEDRAFT: { lv_n } materials updated, { lv_skip } skipped|.
+  ENDMETHOD.
+
+
+  METHOD is_excluded_plant.
+    rv = xsdbool( iv_werks = 'KOSM' OR iv_werks = 'HEMA' OR iv_werks = 'UN01' OR iv_werks = 'UN03' OR iv_werks = 'UN04' OR iv_werks = 'UN05' OR iv_werks = 'UN06' ).
+  ENDMETHOD.
+
+
+  METHOD frt_core.
+    "(11.12.2026) the same method as the Delivery Charges of the History screen (FrtDtlSet), but per plant: for each condition type the total ACTUAL amount
+    " divided by the total ACTUAL quantity of every delivery-cost line of the plant in the window (lines without quantity skipped), the plant total = the sum
+    " of all its condition types. Group currency at the plant's rate. Excluded plants are flagged (excl) and never counted.
+    TYPES: BEGIN OF ty_fr, matnr TYPE matnr, werks TYPE werks_d, condtype TYPE kschl, currency TYPE waers,
+             actamt TYPE p LENGTH 13 DECIMALS 2, actqty TYPE p LENGTH 13 DECIMALS 3, END OF ty_fr,
+           BEGIN OF ty_ag, matnr TYPE matnr, werks TYPE werks_d, condtype TYPE kschl,
+             amt TYPE p LENGTH 16 DECIMALS 4, qty TYPE p LENGTH 15 DECIMALS 3, END OF ty_ag,
+           BEGIN OF ty_fx, key TYPE string, fx TYPE p LENGTH 13 DECIMALS 6, END OF ty_fx.
+    DATA: lt_fr  TYPE STANDARD TABLE OF ty_fr WITH DEFAULT KEY,
+          lt_ag  TYPE SORTED TABLE OF ty_ag WITH UNIQUE KEY matnr werks condtype,
+          lt_fx  TYPE HASHED TABLE OF ty_fx WITH UNIQUE KEY key,
+          lt_out TYPE SORTED TABLE OF zbom_s_frt_plnt WITH UNIQUE KEY matnr werks,
+          lv_rate TYPE p LENGTH 13 DECIMALS 6, lv_fx TYPE p LENGTH 13 DECIMALS 6,
+          lo_util TYPE REF TO zcl_mm_bom_cost_util.
+    CHECK it_m IS NOT INITIAL.
+    TRY.
+        lo_util = NEW zcl_mm_bom_cost_util( ).
+        SELECT matnr, werks, condtype, currency, actamt, actqty
+          FROM zi_bud_freight_latest( p_date_from = @iv_from, p_date_to = @iv_to )
+          FOR ALL ENTRIES IN @it_m WHERE matnr = @it_m-table_line
+          INTO CORRESPONDING FIELDS OF TABLE @lt_fr.
+        DELETE lt_fr WHERE actqty = 0.
+        LOOP AT lt_fr ASSIGNING FIELD-SYMBOL(<f>).
+          DATA(lv_key) = |{ <f>-currency }{ <f>-werks }|.
+          READ TABLE lt_fx ASSIGNING FIELD-SYMBOL(<x>) WITH TABLE KEY key = lv_key.
+          IF sy-subrc <> 0.
+            lv_fx = lo_util->get_fx_factor( iv_from = <f>-currency iv_to = lo_util->mv_group_curr iv_werks = <f>-werks ).
+            INSERT VALUE #( key = lv_key fx = lv_fx ) INTO TABLE lt_fx ASSIGNING <x>.
+          ENDIF.
+          READ TABLE lt_ag ASSIGNING FIELD-SYMBOL(<g>) WITH TABLE KEY matnr = <f>-matnr werks = <f>-werks condtype = <f>-condtype.
+          IF sy-subrc <> 0.
+            INSERT VALUE #( matnr = <f>-matnr werks = <f>-werks condtype = <f>-condtype ) INTO TABLE lt_ag ASSIGNING <g>.
+          ENDIF.
+          <g>-amt = <g>-amt + <f>-actamt * <x>-fx.
+          <g>-qty = <g>-qty + <f>-actqty.
+        ENDLOOP.
+        LOOP AT lt_ag ASSIGNING <g> WHERE qty > 0.
+          TRY.
+              lv_rate = <g>-amt / <g>-qty.
+              READ TABLE lt_out ASSIGNING FIELD-SYMBOL(<t>) WITH TABLE KEY matnr = <g>-matnr werks = <g>-werks.
+              IF sy-subrc <> 0.
+                INSERT VALUE #( matnr = <g>-matnr werks = <g>-werks curr = lo_util->mv_group_curr
+                                excl = COND #( WHEN is_excluded_plant( <g>-werks ) = abap_true THEN 'X' ELSE space ) ) INTO TABLE lt_out ASSIGNING <t>.
+              ENDIF.
+              <t>-total = <t>-total + lv_rate.
+              <t>-conds = COND #( WHEN <t>-conds IS INITIAL THEN |{ <g>-condtype } { lv_rate DECIMALS = 2 }|
+                                  ELSE |{ <t>-conds }; { <g>-condtype } { lv_rate DECIMALS = 2 }| ).
+            CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
+              CONTINUE.
+          ENDTRY.
+        ENDLOOP.
+      CATCH cx_root.
+        CLEAR lt_out.
+    ENDTRY.
+    rt = lt_out.
+  ENDMETHOD.
+
+
+  METHOD frt_plants.
+    DATA: lt_m TYPE STANDARD TABLE OF matnr WITH DEFAULT KEY, lt_pw TYPE SORTED TABLE OF t001w-werks WITH UNIQUE KEY table_line,
+          lt_pc TYPE HASHED TABLE OF t001w WITH UNIQUE KEY werks.
+    SPLIT iv_matnr_csv AT ',' INTO TABLE DATA(lt_c).
+    LOOP AT lt_c INTO DATA(lv_c).
+      lv_c = condense( lv_c ).
+      CHECK lv_c IS NOT INITIAL.
+      APPEND CONV matnr( |{ lv_c ALPHA = IN }| ) TO lt_m.
+    ENDLOOP.
+    CHECK lt_m IS NOT INITIAL.
+    DATA(lv_from) = COND dats( WHEN iv_from IS NOT INITIAL THEN iv_from ELSE CONV dats( sy-datum - 365 ) ).
+    DATA(lv_to)   = COND dats( WHEN iv_to IS NOT INITIAL THEN iv_to ELSE sy-datum ).
+    "(14.12.2026) land '*' = plants of every country (packing budget does not know the country of a row)
+    IF iv_land1 = '*'.
+      SELECT * FROM t001w INTO TABLE @lt_pc.
+    ELSE.
+      SELECT * FROM t001w WHERE land1 = @iv_land1 INTO TABLE @lt_pc.
+    ENDIF.
+    LOOP AT lt_pc ASSIGNING FIELD-SYMBOL(<pc>). INSERT <pc>-werks INTO TABLE lt_pw. ENDLOOP.
+    rt = frt_core( it_m = lt_m iv_from = lv_from iv_to = lv_to ).
+    LOOP AT rt ASSIGNING FIELD-SYMBOL(<o>).
+      READ TABLE lt_pw TRANSPORTING NO FIELDS WITH KEY table_line = <o>-werks.
+      IF sy-subrc <> 0. DELETE rt. CONTINUE. ENDIF.
+      READ TABLE lt_pc ASSIGNING <pc> WITH TABLE KEY werks = <o>-werks.
+      <o>-land1 = COND #( WHEN iv_land1 = '*' AND sy-subrc = 0 THEN <pc>-land1 ELSE iv_land1 ). <o>-hist_from = lv_from. <o>-hist_to = lv_to.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD build_rows.
     "(11.12.2026) the rows an approval saves, one per material and plant (also used for the preview in the app):
     " ZCOMPONENT-BASIC = budget Derived rate (same for every plant), FREIGHT = delivery charges: the plant's own where it has one,
@@ -689,6 +869,7 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
              actamt TYPE p LENGTH 13 DECIMALS 2, actqty TYPE p LENGTH 13 DECIMALS 3,
              stdamt TYPE p LENGTH 13 DECIMALS 2, stdqty TYPE p LENGTH 13 DECIMALS 3, END OF ty_fr,
            BEGIN OF ty_ft, matnr TYPE matnr, werks TYPE werks_d, total TYPE p LENGTH 13 DECIMALS 6, END OF ty_ft,
+           BEGIN OF ty_av, matnr TYPE matnr, sum TYPE p LENGTH 16 DECIMALS 6, n TYPE i, END OF ty_av,
            BEGIN OF ty_tx, matnr TYPE matnr, maktx TYPE maktx, END OF ty_tx,
            BEGIN OF ty_mu, matnr TYPE matnr, meins TYPE meins, END OF ty_mu,
            BEGIN OF ty_fx, key TYPE string, fx TYPE p LENGTH 13 DECIMALS 6, END OF ty_fx.
@@ -696,6 +877,7 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
           lt_pl TYPE SORTED TABLE OF ty_pl WITH NON-UNIQUE KEY matnr,
           lt_fr TYPE STANDARD TABLE OF ty_fr WITH DEFAULT KEY,
           lt_ft TYPE HASHED TABLE OF ty_ft WITH UNIQUE KEY matnr werks,
+          lt_av TYPE HASHED TABLE OF ty_av WITH UNIQUE KEY matnr,
           lt_tx TYPE HASHED TABLE OF ty_tx WITH UNIQUE KEY matnr,
           lt_mu TYPE HASHED TABLE OF ty_mu WITH UNIQUE KEY matnr,
           lt_fx TYPE HASHED TABLE OF ty_fx WITH UNIQUE KEY key,
@@ -713,50 +895,22 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
     SELECT matnr, maktx FROM makt FOR ALL ENTRIES IN @lt_m WHERE matnr = @lt_m-table_line AND spras = 'E' INTO CORRESPONDING FIELDS OF TABLE @lt_tx.
     SELECT matnr, meins FROM mara FOR ALL ENTRIES IN @lt_m WHERE matnr = @lt_m-table_line INTO CORRESPONDING FIELDS OF TABLE @lt_mu.
 
-    "each plant's own delivery charge: latest rate per condition type, 12 months, group currency (as the delivery charges of the rate)
-    lv_to = sy-datum. lv_from = lv_to - 365.
-    TRY.
-        lo_util = NEW zcl_mm_bom_cost_util( ).
-        SELECT matnr, werks, condtype, podate, currency, actamt, actqty, stdamt, stdqty
-          FROM zi_bud_freight_latest( p_date_from = @lv_from, p_date_to = @lv_to )
-          FOR ALL ENTRIES IN @lt_m WHERE matnr = @lt_m-table_line
-          INTO CORRESPONDING FIELDS OF TABLE @lt_fr.
-        DELETE lt_fr WHERE werks = 'KOSM' OR werks = 'HEMA' OR werks = 'UN01' OR werks = 'UN03' OR werks = 'UN04' OR werks = 'UN05' OR werks = 'UN06'.
-        SORT lt_fr BY matnr werks condtype podate DESCENDING.
-        DELETE ADJACENT DUPLICATES FROM lt_fr COMPARING matnr werks condtype.
-        LOOP AT lt_fr ASSIGNING FIELD-SYMBOL(<f>).
-          TRY.
-              IF <f>-actqty <> 0.
-                lv_rate = <f>-actamt / <f>-actqty.
-              ELSEIF <f>-stdqty <> 0.
-                lv_rate = <f>-stdamt / <f>-stdqty.
-              ELSE.
-                CONTINUE.
-              ENDIF.
-              DATA(lv_key) = |{ <f>-currency }{ <f>-werks }|.
-              READ TABLE lt_fx ASSIGNING FIELD-SYMBOL(<x>) WITH TABLE KEY key = lv_key.
-              IF sy-subrc <> 0.
-                lv_fx = lo_util->get_fx_factor( iv_from = <f>-currency iv_to = lo_util->mv_group_curr iv_werks = <f>-werks ).
-                INSERT VALUE #( key = lv_key fx = lv_fx ) INTO TABLE lt_fx ASSIGNING <x>.
-              ENDIF.
-              lv_rate = lv_rate * <x>-fx.
-              DATA(lv_pk) = |{ <f>-matnr }{ <f>-werks }|.
-              IF lv_pk <> lv_last. lv_last = lv_pk. lv_n = 0. ENDIF.
-              lv_n = lv_n + 1.
-              IF lv_n > 4. CONTINUE. ENDIF.
-              READ TABLE lt_ft ASSIGNING FIELD-SYMBOL(<t>) WITH TABLE KEY matnr = <f>-matnr werks = <f>-werks.
-              IF sy-subrc <> 0.
-                CLEAR ls_ft. ls_ft-matnr = <f>-matnr. ls_ft-werks = <f>-werks.
-                INSERT ls_ft INTO TABLE lt_ft ASSIGNING <t>.
-              ENDIF.
-              <t>-total = <t>-total + lv_rate.
-            CATCH cx_sy_arithmetic_error cx_sy_conversion_error.
-              CONTINUE.
-          ENDTRY.
-        ENDLOOP.
-      CATCH cx_root.
-        CLEAR lt_ft.
-    ENDTRY.
+    "each plant's own delivery charge (same method as the plant-wise delivery charge view of the History screen); excluded plants never count
+    "(the window is the History window of the rates' budget year: 01.04.(year - 1) to 31.03.(year), as the History screen and Generate use)
+    DATA(lv_hy) = CONV i( it_rows[ 1 ]-gjahr ).
+    DATA(lv_hf) = CONV dats( |{ lv_hy - 1 }0401| ).
+    DATA(lv_ht) = CONV dats( |{ lv_hy }0331| ).
+    DATA(lt_frp) = frt_core( it_m = lt_m iv_from = lv_hf iv_to = lv_ht ).
+    LOOP AT lt_frp ASSIGNING FIELD-SYMBOL(<fp>) WHERE excl = space.
+      INSERT VALUE #( matnr = <fp>-matnr werks = <fp>-werks total = <fp>-total ) INTO TABLE lt_ft.
+    ENDLOOP.
+    "(12.12.2026) the overall (consolidated) delivery charge of a material = the plain average of the plant totals of the plants that have a charge
+    " (excluded plants out): what HO00 and the plants without a charge of their own get
+    LOOP AT lt_ft ASSIGNING FIELD-SYMBOL(<ft>) WHERE total > 0.
+      READ TABLE lt_av ASSIGNING FIELD-SYMBOL(<av>) WITH TABLE KEY matnr = <ft>-matnr.
+      IF sy-subrc <> 0. INSERT VALUE #( matnr = <ft>-matnr ) INTO TABLE lt_av ASSIGNING <av>. ENDIF.
+      <av>-sum = <av>-sum + <ft>-total. <av>-n = <av>-n + 1.
+    ENDLOOP.
 
     LOOP AT it_rows ASSIGNING FIELD-SYMBOL(<r>).
       DATA(lv_fdt) = COND dats( WHEN iv_from IS NOT INITIAL AND iv_to IS NOT INITIAL THEN iv_from ELSE <r>-valid_from ).
@@ -780,7 +934,7 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
       DATA lt_w TYPE STANDARD TABLE OF werks_d WITH DEFAULT KEY.
       CLEAR lt_w.
       LOOP AT lt_pl ASSIGNING FIELD-SYMBOL(<p>) WHERE matnr = <r>-matnr AND land1 = <r>-land1.
-        APPEND <p>-werks TO lt_w.
+        IF is_excluded_plant( <p>-werks ) = abap_false. APPEND <p>-werks TO lt_w. ENDIF.
       ENDLOOP.
       IF <r>-land1 = 'IN'. APPEND 'HO00' TO lt_w. ENDIF.
       SORT lt_w. DELETE ADJACENT DUPLICATES FROM lt_w.
@@ -793,9 +947,11 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
         ls_o-basic = lv_basic. ls_o-epein = lv_eps. ls_o-waers = lv_waers. ls_o-meins = lv_mei. ls_o-appr_status = <r>-appr_status.
         IF lv_basic <> 0.
           DATA(lv_frt) = <r>-frt_total.
+          READ TABLE lt_av ASSIGNING <av> WITH TABLE KEY matnr = <r>-matnr.
+          IF sy-subrc = 0 AND <av>-n > 0. lv_frt = <av>-sum / <av>-n. ENDIF.
           ls_o-frt_src = COND #( WHEN lv_werks = 'HO00' THEN 'HO' ELSE 'AVG' ).
           IF lv_werks <> 'HO00'.
-            READ TABLE lt_ft ASSIGNING <t> WITH TABLE KEY matnr = <r>-matnr werks = lv_werks.
+            READ TABLE lt_ft ASSIGNING FIELD-SYMBOL(<t>) WITH TABLE KEY matnr = <r>-matnr werks = lv_werks.
             IF sy-subrc = 0 AND <t>-total > 0. lv_frt = <t>-total. ls_o-frt_src = 'OWN'. ENDIF.
           ENDIF.
           ls_o-freight = lv_frt. ls_o-landed = lv_basic + lv_frt.

@@ -40,6 +40,7 @@ const { pool } = require('../db');
 const { JWT_SECRET } = require('../sessionAuth');
 const core = require('./core');
 const mail = require('./mail');
+const { recordAccessChange } = require('../accessHistory');
 
 const APP_ID = 'partner-academy';
 const S = 'partner_academy';
@@ -807,12 +808,12 @@ router.get('/public/cover/:id', wrap(async (req, res) => {
 }));
 
 // ================================================================== PLAYER (launch token in the path)
-function launchToken({ learnerId, moduleId, rev, preview }) {
-    return jwt.sign({ p: 'pa-launch', l: learnerId || null, m: moduleId, r: rev, pv: !!preview }, PA_KEY, { algorithm: 'HS256', expiresIn: '6h' });
+function launchToken({ learnerId, moduleId, rev, preview, debug }) {
+    return jwt.sign({ p: 'pa-launch', l: learnerId || null, m: moduleId, r: rev, pv: !!preview, ...(preview && debug ? { dbg: 1 } : {}) }, PA_KEY, { algorithm: 'HS256', expiresIn: '6h' });
 }
 /** Where the browser opens a file-based module: the SCORM/video player page, or the PDF itself. */
-function launchPath(m, learnerId, preview) {
-    const t = launchToken({ learnerId, moduleId: m.id, rev: m.rev, preview });
+function launchPath(m, learnerId, preview, debug) {
+    const t = launchToken({ learnerId, moduleId: m.id, rev: m.rev, preview, debug });
     return m.type === 'pdf' ? `/content/${t}/f/document.pdf` : `/content/${t}/player`;
 }
 const moduleCache = new Map();
@@ -867,7 +868,7 @@ router.get('/content/:token/state', wrap(async (req, res) => {
     const cfg = await getConfig();
     res.json({
         type: m.type, version: m.version || '1.2', title: m.title, launch: m.launch, mastery: m.mastery === null ? null : Number(m.mastery),
-        noSkip: !!m.no_skip && !p.pv, preview: !!p.pv, learnerId: learner.id, learnerName: learner.name, learnerName12: name12,
+        noSkip: !!m.no_skip && !p.pv, preview: !!p.pv, debug: !!(p.pv && p.dbg), learnerId: learner.id, learnerName: learner.name, learnerName12: name12,
         cmi, resume: !!(cmi['cmi.suspend_data'] || cmi['cmi.core.lesson_location'] || cmi['cmi.location'] || Number(cmi['video.pos'] || 0) > 0),
         totalTime12: fmtTime12(prog?.total_sec || 0), totalTime04: `PT${Math.round(prog?.total_sec || 0)}S`, videoDonePct: cfg.videoDonePct,
     });
@@ -1593,7 +1594,7 @@ admin.post('/preview', wrap(async (req, res) => {
     const m = await moduleById(String(req.body?.moduleId || ''));
     if (!m) throw fail(404, 'Module not found.');
     // lessons and quizzes are previewed in the admin app from bootstrap content
-    res.json({ path: m.type === 'lesson' || m.type === 'quiz' ? '' : launchPath(m, null, true), title: m.title, type: m.type, preview: true });
+    res.json({ path: m.type === 'lesson' || m.type === 'quiz' ? '' : launchPath(m, null, true, req.isSuper), title: m.title, type: m.type, preview: true });
 }));
 
 // ---------------- courses
@@ -1884,6 +1885,116 @@ admin.delete('/announcements/:id', editor, wrap(async (req, res) => {
     const { rows } = await pool.query(`DELETE FROM ${S}.announcement WHERE id = $1 RETURNING title`, [req.params.id]);
     if (!rows[0]) throw fail(404, 'Announcement not found.');
     await audit(req.actor, 'announcement.delete', req.params.id, { title: rows[0].title });
+    res.json({ ok: true });
+}));
+
+// ---------------- roles (who administers Partner Academy). Super Admin only. The grant lives in Emami Apps
+// (emami_apps.authorized_user_apps), so a change here is the same as one made in Admin Center and is logged in both
+// the Partner Academy audit trail and Emami Apps access history.
+const roleReason = 'Only a Super Admin can manage roles.';
+const superRoles = (req, res, next) => (req.isSuper ? next() : res.status(403).json({ error: roleReason }));
+const nameOf = (r) => [r.first_name, r.last_name].filter(Boolean).join(' ').trim() || r.uname || '';
+
+async function roleMembers() {
+    const { rows } = await pool.query(
+        `SELECT au.email, au.first_name, au.last_name, au.department, au.is_active, au.access_level,
+                a.role, u.name AS uname, u.last_login_at, u.photo_url,
+                h.changed_by, h.occurred_at AS changed_at
+           FROM emami_apps.authorized_users au
+           LEFT JOIN emami_apps.authorized_user_apps a ON a.email = au.email AND a.app_id = $1
+           LEFT JOIN LATERAL (SELECT name, last_login_at, photo_url FROM emami_apps.users WHERE lower(email) = au.email
+                               ORDER BY last_login_at DESC NULLS LAST LIMIT 1) u ON true
+           LEFT JOIN LATERAL (SELECT changed_by, occurred_at FROM emami_apps.access_change_history
+                               WHERE target_email = au.email AND app_id = $1 ORDER BY occurred_at DESC LIMIT 1) h ON true
+          WHERE a.role IS NOT NULL OR au.access_level = 'Super Admin'
+          ORDER BY au.email`, [APP_ID]);
+    return rows.map((r) => {
+        const platform = r.access_level === 'Super Admin';
+        const granted = ROLES.includes(String(r.role || '')) ? r.role : r.role ? 'View' : null;
+        return {
+            email: r.email, name: nameOf(r), department: r.department || '', active: r.is_active !== false,
+            role: platform ? 'Super Admin' : granted, grantedRole: granted, platform,
+            lastLogin: r.last_login_at || null, photo: r.photo_url || null,
+            changedBy: r.changed_by || null, changedAt: r.changed_at || null,
+        };
+    });
+}
+
+admin.get('/roles', superRoles, wrap(async (req, res) => {
+    const [members, hist] = await Promise.all([
+        roleMembers(),
+        pool.query(`SELECT target_email, changed_by, old_value, new_value, occurred_at FROM emami_apps.access_change_history
+                     WHERE app_id = $1 ORDER BY occurred_at DESC LIMIT 60`, [APP_ID]),
+    ]);
+    res.json({
+        members,
+        history: hist.rows.map((h) => ({ email: h.target_email, by: h.changed_by, from: h.old_value, to: h.new_value, at: h.occurred_at })),
+        roles: ROLES,
+    });
+}));
+
+admin.get('/roles/candidates', superRoles, wrap(async (req, res) => {
+    const q = String(req.query.q || '').trim().toLowerCase().slice(0, 80);
+    if (q.length < 2) return res.json({ users: [] });
+    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const { rows } = await pool.query(
+        `SELECT au.email, au.first_name, au.last_name, au.department, u.name AS uname
+           FROM emami_apps.authorized_users au
+           LEFT JOIN LATERAL (SELECT name FROM emami_apps.users WHERE lower(email) = au.email LIMIT 1) u ON true
+          WHERE au.is_active IS DISTINCT FROM false
+            AND au.access_level IS DISTINCT FROM 'Super Admin'
+            AND NOT EXISTS (SELECT 1 FROM emami_apps.authorized_user_apps a WHERE a.email = au.email AND a.app_id = $1)
+            AND (au.email LIKE $2 OR lower(coalesce(au.first_name,'') || ' ' || coalesce(au.last_name,'')) LIKE $2 OR lower(coalesce(u.name,'')) LIKE $2)
+          ORDER BY au.email LIMIT 20`, [APP_ID, like]);
+    res.json({ users: rows.map((r) => ({ email: r.email, name: nameOf(r), department: r.department || '' })) });
+}));
+
+/** Super Admins left after a change: platform Super Admins (always) + active Partner Academy Super Admin grants. */
+async function superCountWithout(email) {
+    const { rows } = await pool.query(
+        `SELECT count(*)::int AS n FROM emami_apps.authorized_users au
+           LEFT JOIN emami_apps.authorized_user_apps a ON a.email = au.email AND a.app_id = $1
+          WHERE au.is_active IS DISTINCT FROM false AND au.email <> $2
+            AND (au.access_level = 'Super Admin' OR a.role = 'Super Admin')`, [APP_ID, email]);
+    return rows[0].n;
+}
+
+async function roleTarget(req) {
+    const email = core.normEmail(req.params.email);
+    if (!email) throw fail(400, 'Enter a valid email.');
+    if (email === req.actor) throw fail(400, 'You cannot change your own role. Ask another Super Admin.');
+    const { rows } = await pool.query(
+        `SELECT au.is_active, au.access_level, a.role FROM emami_apps.authorized_users au
+           LEFT JOIN emami_apps.authorized_user_apps a ON a.email = au.email AND a.app_id = $2
+          WHERE au.email = $1`, [email, APP_ID]);
+    const u = rows[0];
+    if (!u) throw fail(404, 'This person is not an Emami Apps user yet. Add them in Emami Apps Admin Center first.');
+    if (u.access_level === 'Super Admin') throw fail(400, 'This person is an Emami Apps Super Admin, so they are always Super Admin here. Change it in Emami Apps Admin Center.');
+    return { email, user: u, before: u.role || null };
+}
+
+admin.put('/roles/:email', superRoles, wrap(async (req, res) => {
+    const role = String(req.body?.role || '');
+    if (!ROLES.includes(role)) throw fail(400, `Role must be one of: ${ROLES.join(', ')}.`);
+    const { email, user, before } = await roleTarget(req);
+    if (user.is_active === false) throw fail(400, 'This Emami Apps user is deactivated. Reactivate them in Admin Center first.');
+    if (before === role) return res.json({ ok: true, role });
+    if (before === 'Super Admin' && (await superCountWithout(email)) < 1) throw fail(400, 'At least one Super Admin must remain.');
+    await pool.query(
+        `INSERT INTO emami_apps.authorized_user_apps (email, app_id, role) VALUES ($1, $2, $3)
+         ON CONFLICT (email, app_id) DO UPDATE SET role = EXCLUDED.role, tiles = NULL`, [email, APP_ID, role]);
+    await recordAccessChange({ targetEmail: email, changedBy: req.actor, changeType: 'APP_ROLE', appId: APP_ID, oldValue: before, newValue: role });
+    await audit(req.actor, before ? 'role.change' : 'role.grant', email, { from: before, to: role });
+    res.json({ ok: true, role });
+}));
+
+admin.delete('/roles/:email', superRoles, wrap(async (req, res) => {
+    const { email, before } = await roleTarget(req);
+    if (!before) throw fail(404, 'This person has no Partner Academy role.');
+    if (before === 'Super Admin' && (await superCountWithout(email)) < 1) throw fail(400, 'At least one Super Admin must remain.');
+    await pool.query('DELETE FROM emami_apps.authorized_user_apps WHERE email = $1 AND app_id = $2', [email, APP_ID]);
+    await recordAccessChange({ targetEmail: email, changedBy: req.actor, changeType: 'APP_ROLE', appId: APP_ID, oldValue: before, newValue: null });
+    await audit(req.actor, 'role.revoke', email, { from: before });
     res.json({ ok: true });
 }));
 

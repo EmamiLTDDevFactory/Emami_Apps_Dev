@@ -17,12 +17,13 @@ import Assignments from './Assignments';
 import Reports from './Reports';
 import Analytics from './Analytics';
 import Announcements from './Announcements';
+import Roles from './Roles';
 import Settings from './Settings';
 import MasterData from './MasterData';
 import Logs from './Logs';
 
 type ScreenProps = { arg?: string; nonce?: number };
-type Screen = { id: string; label: string; hint: string; group: string; key: string; icon: ComponentType<{ size?: number }>; Comp: ComponentType<ScreenProps> };
+type Screen = { id: string; label: string; hint: string; group: string; key: string; icon: ComponentType<{ size?: number }>; Comp: ComponentType<ScreenProps>; superOnly?: boolean };
 const SCREENS: Screen[] = [
   { id: 'dashboard', label: 'Dashboard', hint: 'Compliance at a glance', group: 'Overview', key: 'd', icon: I.Gauge, Comp: Dashboard },
   { id: 'courses', label: 'Courses & Modules', hint: 'Lessons, quizzes, SCORM, video, PDF', group: 'Content', key: 'c', icon: I.BookOpen, Comp: Courses },
@@ -33,6 +34,7 @@ const SCREENS: Screen[] = [
   { id: 'reports', label: 'Reports', hint: 'Compliance, export to Excel', group: 'Insights', key: 'r', icon: I.Chart, Comp: Reports },
   { id: 'settings', label: 'Settings', hint: 'Portal, reminders, engagement', group: 'Configure', key: 's', icon: I.Settings, Comp: Settings },
   { id: 'master', label: 'Master Data', hint: 'Organisations, contacts, types', group: 'Configure', key: 'm', icon: I.Database, Comp: MasterData },
+  { id: 'roles', label: 'Roles & Access', hint: 'Who administers the Academy', group: 'Configure', key: 'o', icon: I.Shield, Comp: Roles, superOnly: true },
   { id: 'logs', label: 'Email & Audit Log', hint: 'What was sent, who changed what', group: 'Configure', key: 'g', icon: I.History, Comp: Logs },
 ];
 const PANE_KEY = 'partner-academy:menu-collapsed';
@@ -41,6 +43,7 @@ const prettyName = (email: string) => email.split('@')[0].split(/[._-]+/).filter
 
 export default function AdminApp({ me, onOpenSignIn }: { me: AdminMe; onOpenSignIn: () => void }) {
   const { toast } = useUi();
+  const screens = useMemo(() => SCREENS.filter((s) => !s.superOnly || me.isSuper), [me.isSuper]);
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [rows, setRows] = useState<AssignmentRow[]>([]);
   const [today, setToday] = useState('');
@@ -75,12 +78,12 @@ export default function AdminApp({ me, onOpenSignIn }: { me: AdminMe; onOpenSign
     window.addEventListener('resize', check);
     try { setCollapsed(window.localStorage.getItem(PANE_KEY) === '1'); } catch { /* storage blocked */ }
     const h = window.location.hash.slice(1);
-    if (SCREENS.some((s) => s.id === h)) { setScreen(h); setVisited(new Set([h])); }
+    if (screens.some((s) => s.id === h)) { setScreen(h); setVisited(new Set([h])); }
     return () => window.removeEventListener('resize', check);
   }, []);
 
   const go = useCallback((id: string, arg?: string) => {
-    if (!SCREENS.some((s) => s.id === id)) return;
+    if (!screens.some((s) => s.id === id)) return;
     setScreen(id);
     setArgs((a) => ({ ...a, [id]: { arg, n: (a[id]?.n || 0) + 1 } }));
     setVisited((v) => new Set(v).add(id));
@@ -112,7 +115,7 @@ export default function AdminApp({ me, onOpenSignIn }: { me: AdminMe; onOpenSign
       if (e.key === '?') { setShortcuts(true); return; }
       if (e.key.toLowerCase() === 'g') { gPressed = Date.now(); return; }
       if (Date.now() - gPressed < 1200) {
-        const s = SCREENS.find((x) => x.key === e.key.toLowerCase());
+        const s = screens.find((x) => x.key === e.key.toLowerCase());
         if (s) { go(s.id); gPressed = 0; }
       }
     };
@@ -129,14 +132,14 @@ export default function AdminApp({ me, onOpenSignIn }: { me: AdminMe; onOpenSign
     ...(overdueRows.length ? [{ id: 'o', icon: <I.Alert size={16} />, tone: 'bg-rose-50 text-rose-600', title: `${overdueRows.length} overdue assignment${overdueRows.length === 1 ? '' : 's'}`, sub: `Across ${new Set(overdueRows.map((r) => r.learnerId)).size} learners`, go: () => go('assignments', 'overdue') }] : []),
     ...(failed.length ? [{ id: 'f', icon: <I.Mail size={16} />, tone: 'bg-amber-50 text-amber-600', title: `${failed.length} email${failed.length === 1 ? '' : 's'} failed this week`, sub: `Latest ${ago(failed[0].created_at)}`, go: () => go('logs') }] : []),
   ];
-  const current = SCREENS.find((s) => s.id === screen) ?? SCREENS[0];
-  const groups = [...new Set(SCREENS.map((s) => s.group))];
+  const current = screens.find((s) => s.id === screen) ?? screens[0];
+  const groups = [...new Set(screens.map((s) => s.group))];
   const setPane = (c: boolean) => { setCollapsed(c); try { window.localStorage.setItem(PANE_KEY, c ? '1' : '0'); } catch { /* ignore */ } };
   const rail = wide && collapsed;
   const pane = wide
     ? `relative ${rail ? 'w-[76px]' : 'w-[264px]'} shrink-0 transition-[width] duration-200`
     : `fixed inset-y-0 left-0 z-40 w-72 max-w-[85vw] shadow-pop transition-transform duration-200 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`;
-  const items = useMemo(() => (data ? buildItems(data, SCREENS, () => setShortcuts(true)) : []), [data]);
+  const items = useMemo(() => (data ? buildItems(data, screens, () => setShortcuts(true)) : []), [data]);
 
   if (viewing) return <Portal auth={{ bearer: viewing.token }} onExitViewAs={() => setViewing(null)} />;
 
@@ -170,7 +173,7 @@ export default function AdminApp({ me, onOpenSignIn }: { me: AdminMe; onOpenSign
           {groups.map((g) => (
             <div key={g} className="flex flex-col gap-0.5">
               {rail ? <span className="mx-auto my-2 h-px w-8 bg-white/10" /> : <p className="px-3 pb-1 pt-4 text-[10px] font-extrabold uppercase tracking-[0.2em] text-white/40">{g}</p>}
-              {SCREENS.filter((s) => s.group === g).map((s) => {
+              {screens.filter((s) => s.group === g).map((s) => {
                 const active = s.id === current.id;
                 const Ic = s.icon;
                 const badge = s.id === 'learners' ? pending : s.id === 'assignments' ? overdueRows.length : 0;
@@ -284,7 +287,7 @@ export default function AdminApp({ me, onOpenSignIn }: { me: AdminMe; onOpenSign
           {!boot && !err && <div className="mx-auto max-w-[1400px] space-y-4"><Skeleton className="h-10 w-72" /><div className="grid gap-4 sm:grid-cols-4"><Skeleton /><Skeleton /><Skeleton /><Skeleton /></div><Skeleton className="h-72" /></div>}
           {data && (
             <DataCtx.Provider value={data}>
-              {SCREENS.map(({ id, label, Comp }) => (
+              {screens.map(({ id, label, Comp }) => (
                 <section key={id} aria-label={label} hidden={current.id !== id} className="fade-up mx-auto max-w-[1400px]">
                   {visited.has(id) && <Comp arg={args[id]?.arg} nonce={args[id]?.n} />}
                 </section>
@@ -299,7 +302,7 @@ export default function AdminApp({ me, onOpenSignIn }: { me: AdminMe; onOpenSign
       {shortcuts && (
         <Modal title="Keyboard shortcuts" onClose={() => setShortcuts(false)} width="max-w-md">
           <ul className="space-y-1.5 text-[13px]">
-            {[['⌘K / Ctrl K', 'Open quick search'], ['/', 'Open quick search'], ['?', 'Show this list'], ...SCREENS.map((s) => [`G then ${s.key.toUpperCase()}`, `Go to ${s.label}`]), ['Esc', 'Close a dialog']].map(([k, v]) => (
+            {[['⌘K / Ctrl K', 'Open quick search'], ['/', 'Open quick search'], ['?', 'Show this list'], ...screens.map((s) => [`G then ${s.key.toUpperCase()}`, `Go to ${s.label}`]), ['Esc', 'Close a dialog']].map(([k, v]) => (
               <li key={k} className="flex items-center justify-between rounded-lg px-2 py-1 hover:bg-sap-head"><span>{v}</span><kbd className="rounded-md bg-sap-head px-2 py-0.5 text-[11px] font-bold ring-1 ring-sap-line">{k}</kbd></li>
             ))}
           </ul>

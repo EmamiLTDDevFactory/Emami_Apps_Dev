@@ -15,11 +15,14 @@ async function dataUrl(path: string): Promise<string | null> {
   } catch { return null; }
 }
 
-export async function downloadCertificate(c: {
+export type CertData = {
   id: string; name: string; course: string; organisation: string; completedOn: string; score: number | null; portalName: string; orgName: string; note?: string; verifyUrl: string;
-}) {
-  const { jsPDF } = await import('jspdf');
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+};
+type Doc = InstanceType<typeof import('jspdf').jsPDF>;
+const safe = (s: string) => s.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 60);
+
+/** Draws one certificate on the current page of doc. */
+function draw(doc: Doc, c: CertData, logo: string | null) {
   const W = 297; const H = 210;
 
   // background + frame
@@ -39,7 +42,6 @@ export async function downloadCertificate(c: {
   doc.text(c.portalName.toUpperCase(), 14, 10.5);
   doc.setFont('helvetica', 'normal'); doc.text(c.orgName, W - 14, 10.5, { align: 'right' });
 
-  const logo = await dataUrl(`${BASE}/emami-group-logo.png`);
   if (logo) doc.addImage(logo, 'PNG', W / 2 - 22, 30, 44, 29);
 
   doc.setTextColor(22, 27, 58); doc.setFont('helvetica', 'bold'); doc.setFontSize(30);
@@ -77,7 +79,28 @@ export async function downloadCertificate(c: {
   doc.setFontSize(8);
   doc.text(`This is a system-generated certificate and does not require a signature. Verify at ${c.verifyUrl}`, W / 2, H - 15, { align: 'center' });
 
+}
+
+async function newDoc() {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const logo = await dataUrl(`${BASE}/emami-group-logo.png`);
+  return { doc, logo };
+}
+
+export async function downloadCertificate(c: CertData) {
+  const { doc, logo } = await newDoc();
+  draw(doc, c, logo);
   doc.setProperties({ title: `${c.course} - ${c.name}`, subject: 'Certificate of Completion', author: c.orgName, creator: c.portalName });
-  const safe = (s: string) => s.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 60);
   doc.save(`Certificate_${safe(c.course)}_${safe(c.name)}.pdf`);
+}
+
+/** Several certificates as one PDF, one page each (bulk download in the admin console). */
+export async function downloadCertificates(list: CertData[], fileName: string) {
+  if (!list.length) return;
+  if (list.length === 1) return downloadCertificate(list[0]);
+  const { doc, logo } = await newDoc();
+  list.forEach((c, i) => { if (i) doc.addPage('a4', 'landscape'); draw(doc, c, logo); });
+  doc.setProperties({ title: fileName, subject: 'Certificates of Completion', author: list[0].orgName, creator: list[0].portalName });
+  doc.save(`${safe(fileName)}.pdf`);
 }

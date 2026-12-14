@@ -6,7 +6,7 @@ import { addLearner, deleteLearner, editLearner, errText, importLearners, setLea
 import { downloadTemplate, exportWorkbook, parseLearnerFile } from '@/lib/excel';
 import { ago, fmtDate, isDone, pct, todayYmd } from '@/lib/format';
 import type { Learner } from '@/lib/types';
-import { useData } from './data';
+import { downloadRowCerts, useData } from './data';
 import { AssignModal } from './Assignments';
 
 type Tab = 'all' | 'active' | 'pending' | 'inactive';
@@ -230,7 +230,12 @@ function LearnerDrawer({ learner, onClose, onAssign, onDelete }: { learner: Lear
                 <li key={r.courseId} className="rounded-xl border border-sap-line p-3">
                   <div className="flex items-center gap-2"><p className="min-w-0 flex-1 truncate text-[13px] font-bold">{maps.course.get(r.courseId)?.title}</p><StatusChip status={r.status} />{r.overdue && <Chip tone="red">Overdue</Chip>}</div>
                   <div className="mt-2 flex items-center gap-3"><Progress value={r.pct} thin tone={isDone(r.status) ? 'green' : 'plum'} /><span className="shrink-0 text-[11.5px] text-sap-muted">{r.done}/{r.total} · due {fmtDate(r.due)}</span></div>
-                  {r.certId && <p className="mt-1.5 text-[11.5px] font-semibold text-emerald-700"><I.Award size={12} className="mr-1 inline" />Certificate {r.certId}</p>}
+                  {r.certId && (
+                    <div className="mt-1.5 flex items-center gap-2 text-[11.5px] font-semibold text-emerald-700">
+                      <span className="flex-1"><I.Award size={12} className="mr-1 inline" />Certificate {r.certId}</span>
+                      <Button size="sm" variant="ghost" className="text-emerald-700" onClick={() => void downloadRowCerts(d, [r]).catch((e) => toast(errText(e), 'error'))}><I.Download size={13} /> Download</Button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

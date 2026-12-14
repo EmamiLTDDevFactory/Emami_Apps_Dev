@@ -8,7 +8,7 @@ import { compactPeriods } from './format';
 import { getHubToken } from './hub';
 import type {
   AppConfig, AuditEntry, Breakdown, BudgetLine, BudgetStatus, Candidate, DrillRequest, DrillResult, Impact, MappingInfo, Mapping, Me, Meta, Rule, RuleWithImpact,
-  SummaryRow, TemplateLine, TrendMonth, UploadResult, UploadRow, ExclusionMeta, Dimension,
+  SummaryRow, TemplateLine, TrendMonth, UploadResult, UploadRow, ExclusionMeta, Dimension, NsvDrillRequest, NsvDrillResult, NsvSlice, NsvSummary, AccessInfo, BrandScope,
 } from './types';
 
 const API_HOST = 'https://audit-capa-api.emamiapps.in';
@@ -63,6 +63,10 @@ export const api = {
   detail: (p: Period, req: DrillRequest) => call<DrillResult>('POST', '/detail', {}, { ...body(p), ...req }),
   trend: (p: Period) => get<{ months: TrendMonth[]; periods: number[]; meta: Meta }>('/trend', qp(p)),
   breakdown: (p: Period) => get<Breakdown>('/breakdown', qp(p)),
+  /** Net sales value of the selection (exclusion rules are spend settings: not sent). */
+  nsv: (p: Period, s: NsvSlice = {}) => get<NsvSummary>('/nsv', { ...qp({ ...p, excl: true }), channels: s.channels?.join(',') || undefined, salesOrgs: s.salesOrgs?.join(',') || undefined }),
+  /** POST: the grand total can carry hundreds of reporting keys. */
+  nsvDetail: (p: Period, req: NsvDrillRequest) => call<NsvDrillResult>('POST', '/nsv/detail', {}, { ...body({ ...p, excl: true }), ...req }),
   // Admin
   rules: (p: Period) => get<{ rules: RuleWithImpact[]; total: ExclusionMeta; reportTotal: number; dimensions: Dimension[] }>('/exclusions', qp(p)),
   candidates: (p: Period, dimension: string) => get<{ values: Candidate[] }>('/exclusions/candidates', { ...qp(p), dimension }).then((b) => b.values),
@@ -80,4 +84,6 @@ export const api = {
   mapping: (p: Period) => get<MappingInfo>('/settings/mapping', qp(p)),
   saveMapping: (mapping: Mapping) => call('PUT', '/settings/mapping', {}, { mapping }),
   audit: () => get<{ entries: AuditEntry[] }>('/audit').then((b) => b.entries),
+  access: (p: Period) => get<AccessInfo>('/access', qp(p)),
+  saveAccess: (email: string, scope: Omit<BrandScope, 'updatedBy' | 'updatedAt'> | null) => call<{ email: string; scope: BrandScope | null }>('PUT', '/access', {}, { email, scope }),
 };

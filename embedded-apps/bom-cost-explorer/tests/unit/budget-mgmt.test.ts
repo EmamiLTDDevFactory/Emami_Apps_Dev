@@ -345,3 +345,19 @@ describe('why a packing material has no rate (windowVerdict)', () => {
     expect(windowVerdict({ ValidFrom: '', ValidTo: '' }, '2026-04-01').ok).toBe(false);
   });
 });
+
+describe('packing budget ZCOMPONENT preview and plant delivery charges', () => {
+  it('asks SAP for one scenario through Tabname, with the typed validity and year', async () => {
+    const { scenCompPreviewFilter } = await import('@/lib/budgetMgmt/api');
+    expect(scenCompPreviewFilter({ scenId: '0000000012' })).toBe("Tabname eq 'SCEN=0000000012'");
+    expect(scenCompPreviewFilter({ scenId: '0000000012', from: '2027-04-01', to: '2028-03-31', year: '2027' }))
+      .toBe("Tabname eq 'SCEN=0000000012' and ValidFrom eq '20270401' and ValidTo eq '20280331' and TgtYear eq '2027'");
+  });
+  it('overall delivery charge is the plain average of the plants that have a charge, left out plants not counted', async () => {
+    const { overallFrt } = await import('@/lib/budgetMgmt/rules');
+    const r = overallFrt([{ Total: 9.011, Excluded: false }, { Total: 4.635, Excluded: false }, { Total: 5.876, Excluded: false }, { Total: 6.07, Excluded: false }, { Total: 3, Excluded: true }, { Total: 0, Excluded: false }]);
+    expect(r.n).toBe(4);
+    expect(r.total).toBeCloseTo(6.398, 3);
+    expect(overallFrt([]).total).toBe(0);
+  });
+});

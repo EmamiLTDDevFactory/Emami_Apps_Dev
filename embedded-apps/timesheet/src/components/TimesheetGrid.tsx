@@ -511,6 +511,17 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
         updateDayField(date, { [timeField]: time, [locationField]: place, [locationAtField]: new Date().toISOString() } as Partial<DayRow>);
         setLocatingKey((k) => (k === key ? null : k));
         showToast(`Clocked ${which} at ${time} · ${place}`, 'success');
+        if (which === 'out') {
+          // Reminder only - the clock-out still goes through. The task / description can be
+          // filled in right now, on today's row.
+          const dayLines = dayMap[date]?.lines || [];
+          const noTask = !dayLines.some((l) => l.taskId);
+          const noDescription = !dayLines.some((l) => l.description.trim());
+          if (noTask || noDescription) {
+            const missing = noTask && noDescription ? 'a Task and a Task Description' : noTask ? 'a Task' : 'a Task Description';
+            showToast(`You haven't added ${missing} for today. Please fill it in before you submit your timesheet.`, 'warning');
+          }
+        }
       },
       (error) => {
         setLocatingKey((k) => (k === key ? null : k));
@@ -653,8 +664,11 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
   // Manager review: a PAST working day (not today, leave, public holiday, weekly off or future)
   // with no hours is "blank", and one under 8h is "short". Only these get the tint + tick box.
   function exceptionOf(map: DayMap, dateIso: string): { kind: 'blank' | 'short'; hours: number } | null {
-    if (!timesEditable || dateIso >= todayIso) return null;
+    // Future days never count. Today counts only once the employee has clocked out (the day is
+    // finished / submitted); a day still in progress isn't flagged.
+    if (!timesEditable || dateIso > todayIso) return null;
     const row = map[dateIso];
+    if (dateIso === todayIso && !row?.outTime) return null;
     if (row?.leaveType || isOffDay(parseISODate(dateIso), workingDayOverrides)) return null;
     const h = row ? hoursBetween(row.inTime, row.outTime) : 0;
     if (h === 0) return { kind: 'blank', hours: 0 };
@@ -760,35 +774,26 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
       )}
 
       {timesEditable && (
-        <div className="mb-3 overflow-hidden rounded-xl border border-border bg-white shadow-card">
+        <div className="mb-3 overflow-hidden rounded-xl2 border border-[#CFCAEA] bg-white shadow-card">
           {headerTop}
-          <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 first:border-t-0">
-            {[
-              { label: 'Missing', value: String(countKind(wasFlags, 'blank')), hot: countKind(wasFlags, 'blank') > 0, cls: 'border-red/30 bg-redBg text-red' },
-              { label: 'Short', value: String(countKind(wasFlags, 'short')), hot: countKind(wasFlags, 'short') > 0, cls: 'border-amber/30 bg-amberBg text-amber' },
-              { label: 'Shortfall', value: fmtHours(shortfallOf(wasFlags)), hot: false, cls: '' },
-            ].map((t) => (
-              <div key={t.label} className={`min-w-[88px] rounded-lg border px-3 py-1.5 text-center ${t.hot ? t.cls : 'border-border bg-appBg text-inkSoft'}`}>
-                <div className="text-lg font-bold leading-tight">{t.value}</div>
-                <div className="text-[11px] font-medium uppercase tracking-wide">{t.label}</div>
-              </div>
-            ))}
-            <div className="text-xs text-inkSoft">
-              After regularising: <span className="font-semibold text-ink">{nowBlank}</span> missing, <span className="font-semibold text-ink">{nowShort}</span> short
-              {wasFlags.length > 0 && nowFlags.length === 0 && <span className="ml-1 font-medium text-green">- all fixed</span>}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-appBg/60 px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2DFF3] bg-[#F7F6FD] px-3 py-1.5 text-xs">
           <div className="flex flex-wrap items-center gap-3 text-inkSoft">
             <span className="font-medium text-ink">Show only:</span>
             <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterBlank ? 'border-red bg-redBg text-red' : 'border-border bg-white text-inkSoft'}`}>
               <input type="checkbox" checked={filterBlank} onChange={(e) => setFilterBlank(e.target.checked)} className="h-3.5 w-3.5 accent-rust" />
-              Missing day ({nowBlank})
+              Blank days ({nowBlank})
             </label>
             <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${filterShort ? 'border-amber bg-amberBg text-amber' : 'border-border bg-white text-inkSoft'}`}>
               <input type="checkbox" checked={filterShort} onChange={(e) => setFilterShort(e.target.checked)} className="h-3.5 w-3.5 accent-rust" />
               Under {STANDARD_DAY_HOURS}h ({nowShort})
             </label>
+            {nowFlags.length > 0 ? (
+              <span title="Total hours short of 8h per flagged day">
+                <span className="font-semibold text-ink">{fmtHours(shortfallOf(nowFlags))}</span> short
+              </span>
+            ) : (
+              wasFlags.length > 0 && <span className="font-medium text-green">All fixed</span>
+            )}
           </div>
           <div className="flex items-center gap-3">
           {selectableDates.length > 0 && (
@@ -802,7 +807,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
             onClick={() => setConfirmRegularise(true)}
             disabled={pickedDates.length === 0}
             title={`Set ticked days to ${STANDARD_IN} - ${STANDARD_OUT}`}
-            className="btn bg-teal text-white shadow-card hover:bg-teal/90 hover:shadow-cardHover focus-visible:ring-teal disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none"
+            className="btn px-3 py-1.5 text-xs bg-teal text-white shadow-card hover:bg-teal/90 hover:shadow-cardHover focus-visible:ring-teal disabled:bg-border disabled:text-inkSoft disabled:opacity-100 disabled:shadow-none"
           >
             Regularise ({pickedDates.length}) · {STANDARD_IN}-{STANDARD_OUT}
           </button>
@@ -813,7 +818,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
       {confirmRegularise && (
         <ConfirmDialog
           title="Regularise selected days?"
-          message={`${pickedBlank} missing and ${pickedShort} short day${pickedShort === 1 ? '' : 's'} will be set to ${STANDARD_IN} - ${STANDARD_OUT} (${STANDARD_DAY_HOURS}h)${onRegularised ? ' and saved.' : '. Click Save changes afterwards to keep them.'}`}
+          message={`${pickedBlank} blank and ${pickedShort} under-${STANDARD_DAY_HOURS}h day${pickedBlank + pickedShort === 1 ? '' : 's'} will be set to ${STANDARD_IN} - ${STANDARD_OUT} (${STANDARD_DAY_HOURS}h)${onRegularised ? ' and saved.' : '. Click Save changes afterwards to keep them.'}`}
           confirmLabel={onRegularised ? 'Regularise & save' : 'Regularise'}
           onConfirm={regulariseDays}
           onCancel={() => setConfirmRegularise(false)}
