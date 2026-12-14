@@ -66,7 +66,7 @@ export default function BomDetails() {
   const plantDesc = get('plantDesc') || plantLooked;
   const usageDesc = get('usageDesc') || usageLooked;
 
-  const [f, setF] = useState({ altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '', baseUnit: '', bomStatus: '' });
+  const [f, setF] = useState({ altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.0', baseUnit: '', bomStatus: '' });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
   return (
