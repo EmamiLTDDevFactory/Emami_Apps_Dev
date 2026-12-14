@@ -98,6 +98,25 @@ export default function BomDetails() {
               <ReadField id="d-usage" label="Usage" value={usage} />
               <ReadDesc id="d-usage-desc" label="Usage description" value={usageDesc} />
             </div>
+          </div>
+          <h4 className="bom-basic-title bom-basic-title-next">Quantity/Long text</h4>
+          <div className="bom-form">
+            <div className="bom-form-row">
+              <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
+              <div className="field bom-unit-field">
+                <span className="field-label" aria-hidden style={{ visibility: 'hidden' }}>&nbsp;</span>
+                <input id="d-baseunit" value={f.baseUnit} onChange={(e) => set('baseUnit')(e.target.value.toUpperCase())} maxLength={3} aria-label="Unit of the base quantity" spellCheck={false} autoComplete="off" />
+              </div>
+            </div>
+            <div className="bom-form-row">
+              <EditField id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} maxLength={2} />
+            </div>
+          </div>
+
+        </div>
+        <div>
+          <h4 className="bom-basic-title bom-title-ghost" aria-hidden>Basic Data</h4>
+          <div className="bom-form">
             <div className="bom-form-row">
               {/* the list is empty for now: the SAP list for the technical type is not defined yet */}
               <BomF4Field id="d-techtype" label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch
@@ -116,23 +135,6 @@ export default function BomDetails() {
               <ReadDesc id="d-extwg-desc" label="Ext. Material Group description" value="" />
             </div>
           </div>
-        </div>
-
-        <div>
-          <h4 className="bom-basic-title">Quantity/Long text</h4>
-          <div className="bom-form">
-            <div className="bom-form-row">
-              <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
-              <div className="field bom-unit-field">
-                <span className="field-label" aria-hidden style={{ visibility: 'hidden' }}>&nbsp;</span>
-                <input id="d-baseunit" value={f.baseUnit} onChange={(e) => set('baseUnit')(e.target.value.toUpperCase())} maxLength={3} aria-label="Unit of the base quantity" spellCheck={false} autoComplete="off" />
-              </div>
-            </div>
-            <div className="bom-form-row">
-              <EditField id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} maxLength={2} />
-            </div>
-          </div>
-
         </div>
       </div>
       <h4 className="bom-basic-title bom-basic-title-next">Items</h4>
