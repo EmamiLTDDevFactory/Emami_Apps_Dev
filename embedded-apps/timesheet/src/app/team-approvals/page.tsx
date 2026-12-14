@@ -184,8 +184,29 @@ function ApprovalDetail({ userId, month }: { userId: string; month: string }) {
     }
     setSavingTimes(true);
     try {
-      if (timeChangedCount > 0) await saveManagerTimes(timesheet.id, changedTimes);
-      if (taskChangedCount > 0) await saveManagerTasks(timesheet.id, changedTasks);
+      let tasksToSave: Record<string, { taskId: string; note: string }> = changedTasks;
+      if (timeChangedCount > 0) {
+        const saved = await saveManagerTimes(timesheet.id, changedTimes);
+        // A blank day only gets its entry from the save above, so the task picked on it (e.g. by
+        // Regularise) has no entry id yet. Re-match against the saved entries, so times and tasks
+        // are saved together and nothing is left "not saved yet".
+        if (saved?.entries && gridEntries) {
+          const savedEntries = saved.entries.filter((e: any) => !e.leaveType);
+          const savedIds = new Set(savedEntries.map((e: any) => e.id));
+          const byId = new Map<string, any>(gridEntries.filter((e) => !e.leaveType).map((e) => [e.id, e]));
+          const spare: Record<string, any[]> = {};
+          gridEntries.filter((e) => !e.leaveType && !savedIds.has(e.id)).forEach((e) => (spare[e.date] = [...(spare[e.date] || []), e]));
+          const rematched: Record<string, { taskId: string; note: string }> = {};
+          savedEntries.forEach((b: any) => {
+            const g = byId.get(b.id) || spare[b.date]?.shift();
+            if (!g) return;
+            const next = { taskId: g.taskId || '', note: (g.note || '').trim() };
+            if (next.taskId !== (b.taskId || '') || next.note !== (b.note || '')) rematched[b.id] = next;
+          });
+          tasksToSave = rematched;
+        }
+      }
+      if (Object.keys(tasksToSave).length > 0) await saveManagerTasks(timesheet.id, tasksToSave);
       showToast(`Saved your changes (${changedCount}).`, 'success');
       return true;
     } catch (err: any) {
