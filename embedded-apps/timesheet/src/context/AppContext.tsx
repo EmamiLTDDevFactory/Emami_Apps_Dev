@@ -423,7 +423,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // `times` maps each changed date to its new { inTime, outTime }. Throws the server's message so
   // the review screen can show it.
   async function saveManagerTimes(timesheetId: string, times: Record<string, { inTime: string; outTime: string }>) {
-    upsertTimesheet(await api(`/timesheets/${timesheetId}/manager-times`, { method: 'POST', body: JSON.stringify({ times }) }));
+    const updated = await api(`/timesheets/${timesheetId}/manager-times`, { method: 'POST', body: JSON.stringify({ times }) });
+    upsertTimesheet(updated);
+    // Returned so a caller can carry task edits onto days that only got an entry from this save.
+    return updated;
   }
 
   // Manager-only: correct Task / Task Description on a submitted timesheet's existing lines.

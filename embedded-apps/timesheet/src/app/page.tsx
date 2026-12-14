@@ -82,13 +82,13 @@ export default function DashboardPage() {
   const totals = useMemo(() => computeTotals(currentTimesheet?.entries || [], thisMonth), [currentTimesheet, thisMonth]);
   const overdue = isOverdue(currentTimesheet || { status: 'Draft', monthStartDate: thisMonth }, teamSettings);
   const displayStatus = overdue ? 'Overdue' : getDisplayStatus(currentTimesheet || { status: 'Draft' });
-  const expected = expectedMonthlyHours(thisMonth, workingDayOverridesSet);
+  const expected = expectedMonthlyHours(thisMonth, workingDayOverridesSet, currentTimesheet?.entries || []);
 
   const pastMonths = recentMonthStarts(thisMonth, 5)
     .slice(1)
     .map((month) => {
       const ts = getTimesheet(currentUser.id, month);
-      const leaveCount = ts ? ts.entries.filter((e: any) => e.leaveType).length : 0;
+      const leaveCount = ts ? ts.entries.filter((e: any) => e.leaveType && e.leaveType !== 'Public Holiday').length : 0; // a Public Holiday isn't leave
       return { month, timesheet: ts, status: ts ? getDisplayStatus(ts) : 'Draft', leaveCount };
     });
 
