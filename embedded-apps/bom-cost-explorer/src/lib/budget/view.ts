@@ -27,7 +27,7 @@ export const SUMMARY_COLS: Col<BudgetSummaryRow>[] = [
   ...ORIGINS.map(([, label, n]) => c(n, `B-${label}`, 'd', 'origin')),
   ...ORIGINS.map(([, label, n]) => c(`A${n}`, `Act ${label}`, 'd', 'originAct')),
   ...ORIGINS.map(([, label, n]) => c(`L${n}`, `Info rate ${label} (info only)`, 'd', 'originLast')),
-  c('Machine', 'Machine', 'd', 'conversion'), c('Labour', 'Labour', 'd', 'conversion'), c('Power', 'Power', 'd', 'conversion'), c('Steam', 'Steam', 'd', 'conversion'), c('Labour3p', 'Labour charge (3P)', 'd', 'conversion'),
+  c('Machine', 'Machine Qty/Pc', 'd', 'conversion'), c('Labour', 'Labour Qty/Pc', 'd', 'conversion'), c('Power', 'Power Qty/Pc', 'd', 'conversion'), c('Steam', 'Steam Qty/Pc', 'd', 'conversion'), c('Labour3p', 'Labour charge (3P) Qty/Pc', 'd', 'conversion'),
   c('PlanCost', 'Plan cost (Lac)', 'd', 'plan', 2), c('PlanQty', 'Plan qty (PC)', 'd', 'plan', 0), c('Ntgew', 'Net weight', 'd', 'plan', 3), c('Gewei', 'Wt unit', 's', 'plan', 0), c('QtyMt', 'Plan qty (MT)', 'd', 'plan', 3),
   c('CRmCost', 'Cons. RM / pc', 'd', 'consumer'), c('CPmCost', 'Cons. PM / pc', 'd', 'consumer'), c('CPerfCost', 'Cons. perf. / pc', 'd', 'consumer'), c('COthCost', 'Cons. other / pc', 'd', 'consumer'),
   c('TRmCost', 'Trade RM / pc', 'd', 'consumer'), c('TPmCost', 'Trade PM / pc', 'd', 'consumer'), c('TPerfCost', 'Trade perf. / pc', 'd', 'consumer'), c('TOthCost', 'Trade other / pc', 'd', 'consumer'),
