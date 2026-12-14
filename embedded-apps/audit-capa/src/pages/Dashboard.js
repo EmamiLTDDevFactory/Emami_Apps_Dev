@@ -158,7 +158,7 @@ export default function Dashboard() {
             .catch((error) =>
                 console.error("Unable to load CAPAs:", error)
             );
-    }, [audits]);
+    }, [allAudits]);
 
     // const openCAPA =
     //     capaRecords.filter(

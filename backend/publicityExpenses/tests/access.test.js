@@ -40,6 +40,15 @@ test('predicate: category, family, or brand within its family; case-insensitive;
     assert.equal(A.predicate(null), null);
 });
 
+test('validateGls: digits only, leading zeros dropped, unique, sorted', () => {
+    assert.deepEqual(A.validateGls(['0000507926', '507926', ' 400100 ']), { gls: ['400100', '507926'] });
+    assert.match(A.validateGls(['50A']).error, /digits/);
+    assert.deepEqual(A.validateGls(undefined), { gls: [] });
+    assert.equal(A.glSet({ excludeGls: [] }), null);
+    assert.ok(A.glSet({ excludeGls: ['0000507926'] }).has('507926'));
+    assert.equal(A.predicate({ all: true, categories: [], ranges: [], types: [] }), null);
+});
+
 test('routes: a scoped user gets only the brands of the scope on every answer; admin and unscoped users see all', async () => {
     resetMemoryStore();
     G.resetLimits();
@@ -115,11 +124,56 @@ test('routes: a scoped user gets only the brands of the scope on every answer; a
         assert.equal((await call('GET', `/summary?${Q}`, 'adm@emamigroup.com')).body.rows.length, full.length);
         assert.equal((await call('GET', `/summary?${Q}`, 'all@emamigroup.com')).body.rows.length, full.length);
 
+        // Excluded G/L accounts (provisional spend): part of a brand scope only. Out of that user's spend on every answer
+        // (Spend vs sales reads these same answers), net sales untouched; users on all brands and admins see spend in full.
+        const glOf = (r) => String(r.GLAccount).replace(/^0+(?=\d)/, '');
+        const mineFull = full.filter((r) => !r.IsBudget && inScope(r) && r.GLAccount);
+        const glPick = glOf(mineFull.sort((a, b) => b.CYYTDAmount - a.CYYTDAmount)[0]);
+        assert.ok(cockpit.options.gls.some((o) => o.value === glPick && o.name));
+        assert.equal((await call('PUT', '/access', 'adm@emamigroup.com', { email: 'all@emamigroup.com', scope: null, excludeGls: [glPick] })).status, 400, 'G/Ls need chosen brands');
+        assert.equal((await call('PUT', '/access', 'adm@emamigroup.com', { email: 'adm@emamigroup.com', scope: null, excludeGls: [glPick] })).status, 400, 'not for admins');
+        const scopeIn = { ranges: [pick], types: [typePick], note: 'test' };
+        assert.equal((await call('PUT', '/access', 'adm@emamigroup.com', { email: 'brand@emamigroup.com', scope: scopeIn, excludeGls: ['12AB'] })).status, 400);
+        const gs = await call('PUT', '/access', 'adm@emamigroup.com', { email: 'brand@emamigroup.com', scope: scopeIn, excludeGls: [glPick] });
+        assert.equal(gs.status, 200); assert.deepEqual(gs.body.excludeGls, [glPick]);
+        const noGl = (await call('GET', `/summary?${Q}`, 'brand@emamigroup.com')).body;
+        const spendOf = (rows) => sum(rows.filter((r) => !r.IsBudget), 'CYYTDAmount');
+        const glAmt = sum(mineFull.filter((r) => glOf(r) === glPick), 'CYYTDAmount');
+        assert.ok(glAmt !== 0 && noGl.rows.every((r) => r.IsBudget || glOf(r) !== glPick || (r.CYYTDAmount === 0 && r.PYYTDAmount === 0)));
+        assert.ok(near(spendOf(noGl.rows), spendOf(mine.rows) - glAmt, 1), 'summary without the G/L');
+        assert.ok(near(noGl.meta.glExcluded.cy, glAmt, 1) && noGl.meta.glExcluded.gls[0] === glPick);
+        assert.equal(sum(noGl.rows, 'OBYTDAmount') + sum(noGl.rows, 'RBYTDAmount'), sum(mine.rows, 'OBYTDAmount') + sum(mine.rows, 'RBYTDAmount'), 'budget kept');
+        const dg = (await call('POST', '/detail', 'brand@emamigroup.com', { fy: '2026', periods: '1-6', keys })).body;
+        assert.ok(dg.rows.every((l) => glOf(l) !== glPick));
+        assert.ok(near(sum(dg.rows, 'CYYTDAmount'), spendOf(noGl.rows), 1));
+        const tg = (await call('GET', `/trend?${Q}`, 'brand@emamigroup.com')).body.months;
+        assert.ok(near(tg.reduce((a, m) => a + m.cy, 0), spendOf(noGl.rows), 1));
+        const bg = (await call('GET', `/breakdown?${Q}`, 'brand@emamigroup.com')).body;
+        assert.ok(near(bg.reconciliation.summaryCy, spendOf(noGl.rows), 1) && near(bg.reconciliation.difference, 0, 1));
+        assert.deepEqual((await call('GET', `/nsv?${Q}`, 'brand@emamigroup.com')).body.total, nMine.total, 'net sales untouched');
+        assert.deepEqual((await call('GET', '/me', 'brand@emamigroup.com')).body.excludeGls, [glPick]);
+        assert.deepEqual((await call('GET', `/access?${Q}`, 'adm@emamigroup.com')).body.users.find((u) => u.email === 'brand@emamigroup.com').excludeGls, [glPick]);
+        // Others see spend including the provisions.
+        const allNow = (await call('GET', `/summary?${Q}`, 'all@emamigroup.com')).body;
+        assert.equal(allNow.rows.length, full.length); assert.equal(allNow.meta.glExcluded, null);
+        assert.equal((await call('GET', `/summary?${Q}`, 'adm@emamigroup.com')).body.rows.length, full.length);
+        // Saving the brands without sending excludeGls keeps them; clearing them gives the spend back.
+        await call('PUT', '/access', 'adm@emamigroup.com', { email: 'brand@emamigroup.com', scope: scopeIn });
+        assert.deepEqual((await call('GET', '/me', 'brand@emamigroup.com')).body.excludeGls, [glPick]);
+        await call('PUT', '/access', 'adm@emamigroup.com', { email: 'brand@emamigroup.com', scope: scopeIn, excludeGls: [] });
+        assert.ok(near(spendOf((await call('GET', `/summary?${Q}`, 'brand@emamigroup.com')).body.rows), spendOf(mine.rows), 0.1));
+
+        // Sales org filter narrows net sales and the company denominators alike.
+        const org = nAll.salesOrgs[0].code;
+        const nOrg = (await call('GET', `/nsv?${Q}&salesOrgs=${org}`, 'all@emamigroup.com')).body;
+        assert.ok(near(nOrg.total.cy, nAll.salesOrgs[0].cy, 1) && near(nOrg.company.cy, nOrg.total.cy, 1));
+        assert.equal(nOrg.salesOrgs.length, nAll.salesOrgs.length, 'the sales org list stays whole');
+
         // Clearing the scope gives every brand back at once; the change is audited.
         await call('PUT', '/access', 'adm@emamigroup.com', { email: 'brand@emamigroup.com', scope: null });
         assert.equal((await call('GET', `/summary?${Q}`, 'brand@emamigroup.com')).body.rows.length, full.length);
         const audit = (await call('GET', '/audit', 'adm@emamigroup.com')).body.entries;
-        assert.equal(audit.filter((e) => e.action === 'access.save').length, 2);
+        assert.equal(audit.filter((e) => e.action === 'access.save').length, 5);
     } finally {
         server.close();
         db.pool.query = realQuery;

@@ -1,47 +1,18 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { BomApiError, BomCreateResult, BomF4Name, createBom, getBomF4 } from '@/lib/bomApi';
+import { useState } from 'react';
+import { BomApiError, BomCreateResult, createBom, getBomF4 } from '@/lib/bomApi';
 import { IconArrowRight, IconChevronDown, IconX } from '../icons';
 import ErrorModal from '../setup/ErrorModal';
 import SuccessModal from '../setup/SuccessModal';
 import BomF4Field from './BomF4Field';
+import { useCodeText } from './useCodeText';
 
 interface Key { material: string; plant: string; usage: string; extMatlGroup: string; brand: string }
 const REQUIRED: { key: keyof Key; label: string }[] = [
   { key: 'material', label: 'Material' }, { key: 'plant', label: 'Plant' }, { key: 'usage', label: 'Usage' },
 ];
-
-// Plant and usage lists are small and the same for everyone: read once, then reused for every description lookup
-const listCache = new Map<BomF4Name, Promise<{ value: string; label: string }[]>>();
-function cachedList(name: 'plant' | 'usage') {
-  let p = listCache.get(name);
-  if (!p) {
-    p = getBomF4(name);
-    p.catch(() => listCache.delete(name));
-    listCache.set(name, p);
-  }
-  return p;
-}
-
-/** Description of a code that was typed or picked (from the same F4 list, looked up after a short pause; empty when the list does not have it) */
-function useCodeText(name: BomF4Name, code: string, plant = ''): string {
-  const [text, setText] = useState('');
-  useEffect(() => {
-    const c = code.trim().toUpperCase().replace(/^0+(?=.)/, '');
-    if (!c) { setText(''); return undefined; }
-    let alive = true;
-    const t = window.setTimeout(() => {
-      const list = name === 'material' ? getBomF4('material', { material: c, plant }) : cachedList(name as 'plant' | 'usage');
-      list
-        .then((rows) => { if (alive) setText(rows.find((o) => o.value.toUpperCase().replace(/^0+(?=.)/, '') === c)?.label ?? ''); })
-        .catch(() => { if (alive) setText(''); });
-    }, 400);
-    return () => { alive = false; window.clearTimeout(t); };
-  }, [name, code, plant]);
-  return text;
-}
 
 /** The description beside a code field: filled in from the list, not typed, and without a label of its own */
 function DescField({ id, label, value }: { id: string; label: string; value: string }) {
@@ -84,7 +55,7 @@ export default function BomNew() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   // SAP's information message (a question to confirm): No closes it, Yes will call SAP again (the call is added later)
-  const [ask, setAsk] = useState('');
+  const [ask, setAsk] = useState<BomCreateResult | null>(null);
   const [created, setCreated] = useState<BomCreateResult | null>(null);
 
   async function create() {
@@ -95,22 +66,31 @@ export default function BomNew() {
       const r = await createBom({ material: d.material, plant: d.plant, usage: d.usage });
       // the hub names the kind of message: created -> confirmation, information question -> Yes / No, error -> error dialog
       if (r.ok) setCreated(r);
-      else if (r.kind === 'question') setAsk(r.message);
+      else if (r.kind === 'question') setAsk(r);
       else setFailure(r.message);
     } catch (e) {
       setFailure(e instanceof BomApiError ? e.message : 'The BOM could not be created.');
     } finally { setBusy(false); }
   }
 
+  // The details page opens with what was chosen here: material, plant, usage (with their descriptions), the alternative and the external material group
+  function openDetails(r: BomCreateResult) {
+    const q = new URLSearchParams({
+      material: r.material || d.material.trim(), plant: r.plant || d.plant.trim(), usage: r.usage || d.usage.trim(), alternative: r.alternative,
+      materialDesc: descOf('material'), plantDesc: descOf('plant'), usageDesc: descOf('usage'), extMatlGroup: d.extMatlGroup.trim(),
+    });
+    router.push(`/master/bom/details?${q.toString()}`);
+  }
+
+  // Yes on SAP's question goes on to the details page of that alternative. The call that makes SAP create it comes later (not defined yet), so nothing is created here.
   function confirmYes() {
-    setAsk('');
-    // TODO: the call for "Yes" (create the alternative SAP asked about) is not defined yet - for now Yes only closes the dialog and nothing is created
+    const r = ask;
+    setAsk(null);
+    if (r) openDetails(r);
   }
 
   function next() {
-    if (!created) return;
-    const q = new URLSearchParams({ material: created.material || d.material.trim(), plant: created.plant || d.plant.trim(), usage: created.usage || d.usage.trim(), alternative: created.alternative });
-    router.push(`/master/bom/details?${q.toString()}`);
+    if (created) openDetails(created);
   }
 
   return (
@@ -170,7 +150,7 @@ export default function BomNew() {
           {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage first.</p></div>}
         </div>
       </section>
-      {ask && <ErrorModal title={/already exist/i.test(ask) ? 'BOM already exists' : ''} icon="info" message={ask} onYes={confirmYes} onClose={() => setAsk('')} />}
+      {ask && <ErrorModal title={/already exist/i.test(ask.message) ? 'BOM already exists' : ''} icon="info" message={ask.message} onYes={confirmYes} onClose={() => setAsk(null)} />}
       {failure && <ErrorModal title="BOM couldn't be created" icon="error" message={failure} onClose={() => setFailure('')} />}
       {created && <SuccessModal title="BOM created" message={created.message || (created.alternative ? `Alternative ${created.alternative} was created.` : 'The BOM was created.')} onClose={next} />}
     </>

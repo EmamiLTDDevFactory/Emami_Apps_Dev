@@ -2587,3 +2587,15 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .bom-screen .bom-results .card-bar h2 { font-size: 14px; }
 .bom-screen .bom-results-actions .btn { height: 30px; font-size: 12.5px; padding: 0 12px; }
 .bom-screen .bom-filter input { height: 30px; font-size: 12.5px; }
+/* Bill of materials, details page: Basic Data with the values chosen on the Create screen */
+.bom-basic-title { margin: 6px 0 10px; font-size: 13px; font-weight: 700; color: var(--ink-2); text-transform: none; letter-spacing: 0; padding-bottom: 6px; border-bottom: 2px solid var(--accent-line); width: max-content; min-width: 120px; }
+.bom-read { background: var(--subtle); color: var(--ink); cursor: default; }
+.bom-read:focus { box-shadow: none; border-color: var(--line); }
+.bom-details-note { margin-top: 14px; }
+.bom-details-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; align-items: start; }
+.bom-details-grid .bom-form { max-width: none; }
+.bom-basic-title-next { margin-top: 26px; }
+/* a lone box (no description beside it) is as wide as the code boxes; the text boxes use the full row */
+.bom-form-row-wide { grid-template-columns: minmax(0, 1fr); }
+.bom-unit-field { max-width: 90px; }
+@media (max-width: 980px) { .bom-details-grid { grid-template-columns: minmax(0, 1fr); gap: 22px; } }

@@ -9,10 +9,11 @@ import { Button, MultiSelect, Select, cx } from './ui';
 
 /**
  * One row of filters above every screen. Fiscal year and unit pick one value; everything else picks any number:
- * periods (added up; P01..Pn = YTD), company codes (empty = all), site, report header, category, brand family, G/L.
+ * periods (added up; P01..Pn = YTD), company codes (empty = all), site, report header, category, brand family, G/L, sales
+ * organisation (net sales only - SAP spend has no sales organisation; names from SAP TVKOT).
  */
 export default function FilterBar() {
-  const { filters, setFilters, all, config, companies, unit, setUnit, reload, sel } = useApp();
+  const { filters, setFilters, all, config, companies, unit, setUnit, reload, sel, nsv, meta, fmt } = useApp();
   const [more, setMore] = useState(false); // phones: the dimension filters fold away behind one button
   const cur = Number(defaultPeriod().fy);
   const years = [cur + 1, cur, cur - 1, cur - 2, cur - 3].map(String);
@@ -30,8 +31,11 @@ export default function FilterBar() {
       brands: uniq((filters.categories.length ? all.filter((r) => filters.categories.includes(categoryOf(r))) : all).map(rangeOf)),
       // Keep picked G/L accounts in the list even when the selection has no postings on them.
       gls: [...new Set([...gls.keys(), ...filters.gls])].sort().map((g) => ({ value: g, label: `${g.replace(/^0+/, '')} · ${gls.get(g) ?? 'no postings in this selection'}` })),
+      // Sales organisations with net sales in the selection (the list stays whole whatever is picked), names from SAP.
+      orgs: [...(nsv.kind === 'ready' ? nsv.data.salesOrgs.filter((o) => o.code && (o.cy || o.py || filters.salesOrgs.includes(o.code))) : []).map((o) => ({ value: o.code, label: o.name ? `${o.code} · ${o.name}` : o.code })),
+        ...filters.salesOrgs.filter((c) => nsv.kind !== 'ready' || !nsv.data.salesOrgs.some((o) => o.code === c)).map((c) => ({ value: c, label: c }))],
     };
-  }, [all, config, filters.categories, filters.gls]);
+  }, [all, config, filters.categories, filters.gls, filters.salesOrgs, nsv]);
 
   const active = filters.site.length + filters.groups.length + filters.categories.length + filters.brands.length + filters.gls.length;
   // One period other than P01 picked: offer the MIS year-to-date up to it in one click.
@@ -51,6 +55,7 @@ export default function FilterBar() {
           <MultiSelect label="Category" values={filters.categories} onChange={(v) => setFilters({ categories: v, brands: [] })} options={opts.categories} className="sm:w-[11rem]" />
           <MultiSelect label="Brand" values={filters.brands} onChange={(v) => setFilters({ brands: v })} options={opts.brands} className="sm:w-[11rem]" align="right" />
           <MultiSelect label="G/L" values={filters.gls} onChange={(v) => setFilters({ gls: v })} options={opts.gls} className="sm:w-[10rem]" align="right" />
+          <MultiSelect label="Sales org" values={filters.salesOrgs} onChange={(v) => setFilters({ salesOrgs: [...v].sort() })} options={opts.orgs} anyLabel="All" className="sm:w-[10.5rem]" align="right" />
         </div>
         <div className="hidden flex-1 sm:block" />
         {active > 0 && <Button size="sm" variant="ghost" onClick={() => setFilters({ site: [], groups: [], categories: [], brands: [], gls: [] })}><FilterX size={14} /> Clear</Button>}
@@ -61,6 +66,8 @@ export default function FilterBar() {
         <span>· {filters.companies.length ? `company ${filters.companies.join(', ')}` : 'all companies'}</span>
         <span>· budget {fyLabel(filters.fy)} · amounts in {UNIT_LABEL[unit]}</span>
         {filters.gls.length > 0 && <span className="text-warn">· G/L filter on: budget-only lines are left out</span>}
+        {filters.salesOrgs.length > 0 && <span>· net sales of sales org {filters.salesOrgs.join(', ')}</span>}
+        {meta?.glExcluded && <span className="text-warn" data-testid="gl-excluded-line" title={`Excluded G/L accounts (provisional spend), set for you in Brand access: ${meta.glExcluded.gls.join(', ')}`}>· {meta.glExcluded.gls.length} provisional G/L{meta.glExcluded.gls.length === 1 ? '' : 's'} left out of spend{meta.glExcluded.cy ? ` (${fmt(meta.glExcluded.cy)} CY)` : ''}</span>}
         {ytdNudge && (
           <button type="button" onClick={() => setFilters({ periods: range(1, sel.latest) })} className="font-bold text-accent hover:underline">
             Show {ytdLabel(filters.fy, sel.latest)} (YTD)

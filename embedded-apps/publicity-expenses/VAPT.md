@@ -51,7 +51,9 @@ New routes: `GET /nsv`, `GET|POST /nsv/detail` (every user with the grant), `GET
 | A09 Logging / monitoring | Every brand-access change is audited (`access.save`: who, when, user, before / after); the cockpit exports an access review (Excel) for periodic recertification. |
 | A10 SSRF | NSV service URLs come only from the server `.env` (or the configured summary base); nothing user-supplied is fetched. |
 
-**Automated proof:** `backend/publicityExpenses/tests/access.test.js` (403 for users, scoped user sees only their brands on every route, no unallocated sales, admins and unscoped users unchanged, audit), `tests/nsv.test.js` (input checks, totals, fallback on a missing detail service, spend unchanged), e2e `e2e/nsv.spec.ts` (admin restricts a user in the cockpit; that user sees only the brand).
+**Added 2026-12-14:** per-user excluded G/L accounts (with chosen brands only) and a Sales org multi-select. G/Ls are validated as 1-10 digits, at most 500 per user, stored with the brand scope (same parameterised JSON setting, audited `access.save`), read on every request and applied on the server (fails closed like the scope). The server refuses G/Ls for a user on all brands or an Admin (400). Sales orgs go through the existing pattern check (`^[A-Z0-9]{1,4}$`, at most 100); the URL value is checked the same way in the browser. No new dependency.
+
+**Automated proof:** `backend/publicityExpenses/tests/access.test.js` (403 for users, excluded G/Ls out of summary / drill-down / trend / breakdown with budget kept and net sales unchanged, 400 without chosen brands, sales org filter on NSV and company totals, scoped user sees only their brands on every route, no unallocated sales, admins and unscoped users unchanged, audit), `tests/nsv.test.js` (input checks, totals, fallback on a missing detail service, spend unchanged), e2e `e2e/nsv.spec.ts` (admin restricts a user in the cockpit; that user sees only the brand).
 
 ## 3. Residual items: owner and reason
 

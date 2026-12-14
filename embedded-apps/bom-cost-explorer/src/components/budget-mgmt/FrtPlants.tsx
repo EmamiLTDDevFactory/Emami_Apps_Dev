@@ -43,7 +43,7 @@ export default function FrtPlants({ matnr, land1, histFrom, histTo, overall, tit
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">Overall delivery charge (HO00)</p><p className="num text-lg font-semibold text-accent">{(() => { const o = overall ?? (used.length ? overallFrt(sorted).total : null); return o == null ? '—' : fmtNum(o, 3); })()}</p><p className="text-2xs text-muted">average of the plants' own charges; plants without one get this</p></div>
                 <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">Plants with their own charge</p><p className="num text-lg">{used.length}</p></div>
-                <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">Plants left out</p><p className="num text-lg">{sorted.filter((r) => r.Excluded).length}</p><p className="text-2xs text-muted">KOSM, HEMA, UN01, UN03–UN06</p></div>
+                <div className="rounded-xl border border-line bg-panel px-3 py-2"><p className="text-2xs text-muted">Plants left out</p><p className="num text-lg">{sorted.filter((r) => r.Excluded).length}</p><p className="text-2xs text-muted">India: UN01, UN03–UN06, UN9A, KOSM, HEMA, DP*. BD: all but UB01. LK: all but UL01, EMOX</p></div>
               </div>
               <div className="max-h-[55vh] overflow-auto rounded-xl border border-line">
                 <table className="w-full border-collapse">

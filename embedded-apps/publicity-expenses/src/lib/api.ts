@@ -85,5 +85,6 @@ export const api = {
   saveMapping: (mapping: Mapping) => call('PUT', '/settings/mapping', {}, { mapping }),
   audit: () => get<{ entries: AuditEntry[] }>('/audit').then((b) => b.entries),
   access: (p: Period) => get<AccessInfo>('/access', qp(p)),
-  saveAccess: (email: string, scope: Omit<BrandScope, 'updatedBy' | 'updatedAt'> | null) => call<{ email: string; scope: BrandScope | null }>('PUT', '/access', {}, { email, scope }),
+  /** scope null = all brands; excludeGls = G/L accounts taken out of the user's spend (provisional spend). */
+  saveAccess: (email: string, scope: Omit<BrandScope, 'updatedBy' | 'updatedAt'> | null, excludeGls: string[]) => call<{ email: string; scope: BrandScope | null; excludeGls: string[] }>('PUT', '/access', {}, { email, scope, excludeGls }),
 };

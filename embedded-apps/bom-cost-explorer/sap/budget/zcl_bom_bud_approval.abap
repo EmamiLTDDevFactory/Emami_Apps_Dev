@@ -16,6 +16,7 @@ CLASS zcl_bom_bud_approval DEFINITION
     "! (11.12.2026) plants that never get a rate in ZCOMPONENT / ZCOMPONENT_N nor a plant delivery charge (the plants left out of the average base price / delivery charge calculations)
     CLASS-METHODS is_excluded_plant
       IMPORTING iv_werks TYPE werks_d
+                iv_land1 TYPE land1 OPTIONAL
       RETURNING VALUE(rv) TYPE abap_bool.
 
     "! delivery charges of materials by plant (latest rate per condition type, group currency), the ones the ZCOMPONENT / ZCOMPONENT_N freight takes
@@ -42,6 +43,8 @@ CLASS zcl_bom_bud_approval DEFINITION
       RETURNING VALUE(rs_result) TYPE ty_result.
 
   PRIVATE SECTION.
+    TYPES: BEGIN OF ty_wl, werks TYPE werks_d, land1 TYPE land1, END OF ty_wl.
+    CLASS-DATA gt_wl TYPE HASHED TABLE OF ty_wl WITH UNIQUE KEY werks.
 
     TYPES ty_t_rate TYPE STANDARD TABLE OF zbom_bud_rate WITH DEFAULT KEY.
 
@@ -768,7 +771,30 @@ CLASS ZCL_BOM_BUD_APPROVAL IMPLEMENTATION.
 
 
   METHOD is_excluded_plant.
-    rv = xsdbool( iv_werks = 'KOSM' OR iv_werks = 'HEMA' OR iv_werks = 'UN01' OR iv_werks = 'UN03' OR iv_werks = 'UN04' OR iv_werks = 'UN05' OR iv_werks = 'UN06' ).
+    "(14.12.2026) which plants of a country take part in ZCOMPONENT / ZCOMPONENT_N and the plant delivery charges:
+    "  BD: only UB01.  LK: only UL01 and EMOX.  India (and any other country): every plant except UN01, UN03, UN04, UN05, UN06, KOSM, HEMA, UN9A and DP*
+    "  (3P*, UN02, UN07, UN08, UN09, UN11, UN13, UN9B ... stay in).  HO00 (India's consolidated line) is never excluded.
+    DATA lv_land TYPE land1.
+    rv = abap_false.
+    IF iv_werks = 'HO00'. RETURN. ENDIF.
+    lv_land = iv_land1.
+    IF lv_land IS INITIAL.
+      READ TABLE gt_wl ASSIGNING FIELD-SYMBOL(<wl>) WITH TABLE KEY werks = iv_werks.
+      IF sy-subrc <> 0.
+        SELECT SINGLE land1 FROM t001w WHERE werks = @iv_werks INTO @DATA(lv_l).
+        INSERT VALUE #( werks = iv_werks land1 = lv_l ) INTO TABLE gt_wl ASSIGNING <wl>.
+      ENDIF.
+      lv_land = <wl>-land1.
+    ENDIF.
+    CASE lv_land.
+      WHEN 'BD'.
+        rv = xsdbool( iv_werks <> 'UB01' ).
+      WHEN 'LK'.
+        rv = xsdbool( iv_werks <> 'UL01' AND iv_werks <> 'EMOX' ).
+      WHEN OTHERS.
+        rv = xsdbool( iv_werks = 'KOSM' OR iv_werks = 'HEMA' OR iv_werks = 'UN01' OR iv_werks = 'UN03' OR iv_werks = 'UN04'
+                   OR iv_werks = 'UN05' OR iv_werks = 'UN06' OR iv_werks = 'UN9A' OR iv_werks CP 'DP*' ).
+    ENDCASE.
   ENDMETHOD.
 
 
