@@ -541,6 +541,15 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
     punch(date, 'out', { task: !!coTask, description: !!coDesc.trim() });
   }
 
+  // "Add now" on the clock-out toast: scroll to today's row (table or mobile card, whichever is
+  // on screen) and focus its Task dropdown.
+  function focusTodayTask() {
+    const el = [todayRowRef.current, todayCardRef.current].find((n) => n && n.offsetParent !== null);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.querySelector<HTMLElement>('select:not([disabled]), input:not([disabled])')?.focus({ preventScroll: true });
+  }
+
   // One-tap Clock In / Clock Out. Both require location: the time (taken at the tap) is only
   // stamped once a location fix succeeds - with location off/denied/unavailable the employee is
   // asked to turn it on and nothing is recorded, so they can simply tap again.
@@ -562,18 +571,20 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
         const place = await resolvePlaceName(latitude, longitude);
         updateDayField(date, { [timeField]: time, [locationField]: place, [locationAtField]: new Date().toISOString() } as Partial<DayRow>);
         setLocatingKey((k) => (k === key ? null : k));
-        showToast(`Clocked ${which} at ${time} · ${place}`, 'success');
+        const done = `Clocked ${which} at ${time} · ${place}`;
         if (which === 'out') {
-          // Reminder only - the clock-out still goes through. The task / description can be
-          // filled in right now, on today's row.
+          // Reminder only - the clock-out still goes through. One amber toast carries both the
+          // confirmation and the reminder; "Add now" jumps to today's row.
           const dayLines = dayMap[date]?.lines || [];
           const noTask = !dayLines.some((l) => l.taskId) && !filled?.task;
           const noDescription = !dayLines.some((l) => l.description.trim()) && !filled?.description;
           if (noTask || noDescription) {
-            const missing = noTask && noDescription ? 'a Task and a Task Description' : noTask ? 'a Task' : 'a Task Description';
-            showToast(`You haven't added ${missing} for today. Please fill it in before you submit your timesheet.`, 'warning');
+            const ask = noTask && noDescription ? "today's task and description" : noTask ? "today's task" : 'what you worked on today';
+            showToast(`${done}. Add ${ask} when you can.`, 'warning', { label: 'Add now', onClick: focusTodayTask });
+            return;
           }
         }
+        showToast(done, 'success');
       },
       (error) => {
         setLocatingKey((k) => (k === key ? null : k));
