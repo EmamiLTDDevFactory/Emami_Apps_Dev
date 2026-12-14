@@ -232,7 +232,7 @@ export default function BreakupTab({ ws }: { ws: PlanWorkspace }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {visible.list.map((v) => ('g' in v ? <GroupRow key={v.g.key} g={v.g} open={isOpen(v.g)} onToggle={() => toggle(v.g)} months={months} fg={v.g.rollup ? fgByKey.get(v.g.rollup.key) : undefined} optionsLoaded={optionsLoaded} onPc={(basis) => v.g.rollup && setPcDlg({ key: v.g.rollup.key, basis })} /> : <LineRow key={`${v.i}`} l={lines[v.i]} months={months} optionsLoaded={optionsLoaded} onOpen={() => setDrawer(v.i)} onFreight={() => setFreightLine(lines[v.i])} />))}
+                    {visible.list.map((v) => ('g' in v ? <GroupRow key={v.g.key} g={v.g} open={isOpen(v.g)} onToggle={() => toggle(v.g)} months={months} fg={v.g.rollup ? fgByKey.get(v.g.rollup.key) : undefined} optionsLoaded={optionsLoaded} onPc={(basis) => v.g.rollup && setPcDlg({ key: v.g.rollup.key, basis })} /> : <LineRow key={`${v.i}`} l={lines[v.i]} asmFrom={lines[v.i].BomSrc === 'LASTPROD' && rollups.get(headerKey(lines[v.i]))?.bomSrc !== 'LASTPROD'} months={months} optionsLoaded={optionsLoaded} onOpen={() => setDrawer(v.i)} onFreight={() => setFreightLine(lines[v.i])} />))}
                   </tbody>
                 </table>
                 {visible.capped && <p className="px-3 py-2 text-xs text-warn">Showing the first {ROW_CAP.toLocaleString('en-IN')} component rows. Filter or collapse to see the rest (the export has every row).</p>}
@@ -322,7 +322,7 @@ function GroupRow({ g, open, onToggle, months, fg, optionsLoaded, onPc }: { g: G
         </button>
         {r && (
           <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-4 font-normal">
-            {r.bomSrc === 'LASTPROD' ? <span title={BOM_SOURCE_RULE}><Pill tone="warn">{bomSourceLabel(r)}</Pill></span> : <span title={BOM_SOURCE_RULE}><Pill>OWN</Pill></span>}
+            {r.bomSrc === 'LASTPROD' ? <span title={BOM_SOURCE_RULE}><Pill tone="warn">{bomSourceLabel(r)}</Pill></span> : <span title={BOM_SOURCE_RULE}><Pill tone={r.asmFrom.length ? 'warn' : undefined}>{bomSourceLabel(r)}</Pill></span>}
             {g.stlal && <span title="Alternative BOM SAP used for this plan material"><Pill tone="accent">Alt BOM {g.stlal}</Pill></span>}
             <span className="text-2xs text-muted">Plan {fmtQty(r.planQty)} · {r.perPiece ? <><button type="button" className="font-semibold text-accent underline decoration-dotted hover:decoration-solid" title="Show how this cost per piece is worked out" onClick={() => onPc('INCL')}>{fmtRate(r.perPiece)} /pc</button> · {fmtNum(r.per1000, 2)} /1000</> : 'no plan qty'}</span>
           </div>
@@ -344,7 +344,7 @@ function GroupRow({ g, open, onToggle, months, fg, optionsLoaded, onPc }: { g: G
   );
 }
 
-function LineRow({ l, months, onOpen, optionsLoaded, onFreight }: { l: PlanLineWithOptions; months: Months; onOpen: () => void; optionsLoaded: boolean; /** opens the freight drawer (source calculation + freight analysis) */ onFreight?: () => void }) {
+function LineRow({ l, months, onOpen, optionsLoaded, onFreight, asmFrom }: { l: PlanLineWithOptions; /** line of an assembly BOM taken from the plant of its last production (the plan material itself has its own BOM) */ asmFrom?: boolean; months: Months; onOpen: () => void; optionsLoaded: boolean; /** opens the freight drawer (source calculation + freight analysis) */ onFreight?: () => void }) {
   const rate = (k: 'MBEW' | 'CONSUMP') => { const r = componentRate(l, k); return r ? fmtRate(r) : optionsLoaded ? <span className="text-faint">—</span> : ''; };
   const leaf = isLeafRow(l);
   const qty = monthQty(l);
@@ -357,6 +357,7 @@ function LineRow({ l, months, onOpen, optionsLoaded, onFreight }: { l: PlanLineW
           <span className="shrink-0 font-mono">{l.Idnrk}</span>
           <span className="min-w-0 truncate text-muted">{l.Maktx}</span>
           {l.Mtart && <span className="shrink-0 text-2xs text-faint">{l.Mtart}</span>}
+          {asmFrom && <span className="shrink-0 rounded bg-warn/15 px-1 text-[10px] font-semibold text-warn" title={`Assembly BOM taken from plant ${l.BomPlant} (last production ${l.BomSrcDate ?? '?'}): its own plant has no BOM`}>BOM {l.BomPlant}</span>}
           {l.Donor && <span className="shrink-0 rounded bg-warn/15 px-1 text-[10px] font-semibold text-warn" title={`Rate taken from donor plant ${l.Donor}`}>Donor plant {l.Donor}</span>}
         </div>
       </td>
