@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { IconBom } from '../icons';
 import BomF4Field from './BomF4Field';
+import BomItems from './BomItems';
 import { useCodeText } from './useCodeText';
 
 /** A value shown as a read-only box under its label */
@@ -134,6 +135,8 @@ export default function BomDetails() {
 
         </div>
       </div>
+      <h4 className="bom-basic-title bom-basic-title-next">Items</h4>
+      <BomItems plant={plant} />
       <p className="muted small bom-details-note">These boxes are not saved yet: the SAP call for this step is not defined.</p>
     </section>
   );
