@@ -165,7 +165,7 @@ export default function BomNew() {
           {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage first.</p></div>}
         </div>
       </section>
-      {failure && <ErrorModal title="BOM could not be created" message={failure} onClose={() => setFailure('')} />}
+      {failure && <ErrorModal title="" icon="info" message={failure} onClose={() => setFailure('')} />}
       {created && <SuccessModal title="BOM created" message={created.message || (created.alternative ? `Alternative ${created.alternative} was created.` : 'The BOM was created.')} onClose={next} />}
     </>
   );
