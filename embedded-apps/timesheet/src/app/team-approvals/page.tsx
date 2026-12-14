@@ -43,13 +43,13 @@ function ApprovalList() {
   const { showToast } = useToast();
   const [selected, setSelected] = useState<string[]>([]);
 
-  const expected = expectedMonthlyHours(month, workingDayOverridesSet);
-
   const rows = directReports.map((user: any) => {
     const timesheet = getTimesheet(user.id, month);
     const overdue = isOverdue(timesheet || { status: 'Draft', monthStartDate: month }, teamSettings);
     const displayStatus = overdue ? 'Overdue' : getDisplayStatus(timesheet || { status: 'Draft' });
     const { monthTotal, perDay } = computeTotals(timesheet?.entries || [], month);
+    // Each employee's own Public Holiday days come off the expected hours.
+    const expected = expectedMonthlyHours(month, workingDayOverridesSet, timesheet?.entries || []);
     const actionable = timesheet && (timesheet.status === 'Submitted' || timesheet.status === 'Resubmitted');
     const straightforward = actionable && monthTotal >= expected && Object.values(perDay).every((h: any) => h <= MAX_HOURS_PER_DAY);
     const submitEvent = timesheet ? [...timesheet.history].reverse().find((h: any) => h.status === 'Submitted' || h.status === 'Resubmitted') : null;
