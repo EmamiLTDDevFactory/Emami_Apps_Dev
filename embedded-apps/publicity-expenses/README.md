@@ -119,11 +119,17 @@ the drawer says so (`skuError`). Older clients sending `skus: true` get the SKUs
 - **Reads**: one read of period 012 per fiscal year and view gives every month of CY and PY; the selected periods,
   companies, channels and sales orgs are added up in the backend. Cached 10 minutes for the current fiscal year, a day
   for a closed one; identical reads share one SAP call; `$select` sends only the fields used. A summary read on NWP
-  takes about 5 s (2,500 rows); the spend screens never wait for it (NSV loads separately and shows a skeleton).
+  takes about 3.5-5 s (2,500 rows), the detail 3.5-7 s; the spend screens never wait for it (NSV loads separately and shows a skeleton).
 - **Drill-down**: any NSV figure opens its sales lines (sales org, channel, PRODHA, report row, reason) with a check that
   they add up to the figure clicked and how to verify a line in SE16N (`ZFI_NSV`: PRODHA + VKORG + VTWEG + FISCPER).
   If the detail service is not available in SAP (HTTP 404, e.g. not registered yet), the drill-down shows the summary
   lines (sales org x channel x report row) with a note, and the detail service is tried again after 10 minutes.
+- **Live on NWP (checked 2026-12-14)**: both services registered and active; summary 2,502 rows, detail 3,359 PRODHA
+  lines; summary = detail for every company x sales org x channel x report row (0 differences) and in total
+  (CY P01-P08 Rs 20,98,55,46,844.92; user-confirmed on dev). Sales org and channel names come from SAP on both views.
+  Unallocated sales 2.14 % of NSV: SKU group not in `ZNET_SALE_MASTER` 1.98 % (almost all EM03 export SKU groups),
+  PRODHA not in `ZPROD_HIERARCHY` 0.16 %, PRODHA blank Rs 4. Kesh Pari Oil and Z. Papaya are mapped but have no sales
+  in P01-P08 (spend without sales, not a mapping gap).
 - **Names**: channel and sales org names come from SAP (`TVTWT` / `TVKOT` through the CDS), never from the app. Where the
   service sends none, the code is shown.
 - **Ratios (industry practice)**:

@@ -2670,4 +2670,10 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 
 .req-page .card h3 { color: var(--rp-text); }
 .req-page blockquote, .req-page .comments-bare blockquote { margin: 8px 0 0; padding: 8px 12px; background: var(--rp-soft); border-radius: 8px; border-left: 3px solid var(--rp-primary); font-size: 13px; color: var(--rp-text); }
+
+/* on the details page the code box is small and the description beside it takes the rest of the row */
+.bom-details-grid .bom-form-row { grid-template-columns: minmax(96px, 150px) minmax(0, 1fr); }
+.bom-details-grid .bom-form-row-wide { grid-template-columns: minmax(0, 1fr); }
+.bom-details-grid .bom-form-row-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.bom-details-grid .bom-desc-field input { text-overflow: ellipsis; }
 @media (max-width: 980px) { .bom-details-grid { grid-template-columns: minmax(0, 1fr); gap: 22px; } }
