@@ -138,6 +138,13 @@ async function extractWithGroq(mimeType, images) {
 // content type isn't available here. A single-page PDF still produces exactly one image, so this
 // costs nothing extra for the common case; a multi-page one now lets the model see every page
 // instead of only the first. Temp files are per-request (randomUUID) and always cleaned up.
+// Groq's qwen/qwen3.8-27b hard-caps a request at 3 images - confirmed live: a 9-page document sent
+// as 9 images came back 400 "Too many images provided. This model supports up to 3 images", which
+// failed the whole request (no partial read) and fell through to the (currently dead) Claude key.
+// Capping here means a document within this limit still gets every page read; one longer than this
+// only gets its first MAX_PAGES_PER_REQUEST pages, which beats failing outright on all of them.
+const MAX_PAGES_PER_REQUEST = 3;
+
 function pdfToImagesBase64(pdfDataBase64) {
   const id = randomUUID();
   const pdfPath = join(tmpdir(), `${id}.pdf`);
@@ -149,11 +156,13 @@ function pdfToImagesBase64(pdfDataBase64) {
     imgPaths = readdirSync(tmpdir())
       .filter((f) => f.startsWith(`${id}-`) && f.endsWith('.png'))
       .sort((a, b) => Number(a.match(/-(\d+)\.png$/)?.[1] ?? 0) - Number(b.match(/-(\d+)\.png$/)?.[1] ?? 0))
+      .slice(0, MAX_PAGES_PER_REQUEST)
       .map((f) => join(tmpdir(), f));
     return imgPaths.map((p) => readFileSync(p).toString('base64'));
   } finally {
     try { unlinkSync(pdfPath) } catch {}
-    for (const p of imgPaths) { try { unlinkSync(p) } catch {} }
+    // Every rendered page is cleaned up, including ones past the cap that were never read into imgPaths.
+    for (const f of readdirSync(tmpdir())) { if (f.startsWith(`${id}-`) && f.endsWith('.png')) { try { unlinkSync(join(tmpdir(), f)) } catch {} } }
   }
 }
 

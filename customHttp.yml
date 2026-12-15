@@ -15,6 +15,10 @@
 #   violations. Hosts added then: *.lambda-url.ap-south-1.on.aws (expense / rc-portal API env vars),
 #   api.groq.com (Costing Cockpit AI), nominatim.openstreetmap.org (Timesheet location lookup).
 #   api.anthropic.com is intentionally absent: the hub voice assistant is not in use.
+#   `blob:` added to connect-src 2026-12-15: Expense's "Original Expense Document" upload reads the
+#   user's just-picked file back via fetch(blob:...) before sending it to the backend - missed in
+#   the initial enforce pass because a static page load never exercises it, only an actual file
+#   pick does. img-src/media-src/worker-src/frame-src already allowed blob: for the same reason.
 #   Emergency rollback: rename the key back to Content-Security-Policy-Report-Only.
 customHeaders:
   - pattern: '**/*'
@@ -37,7 +41,7 @@ customHeaders:
           font-src 'self' data: https://fonts.gstatic.com;
           img-src 'self' data: blob: https:;
           media-src 'self' blob: data:;
-          connect-src 'self' https://*.execute-api.ap-south-1.amazonaws.com https://*.lambda-url.ap-south-1.on.aws https://audit-capa-api.emamiapps.in https://*.azurewebsites.net https://emamiapi.emamigroup.com https://api.groq.com https://nominatim.openstreetmap.org https://api.open-meteo.com https://api.bigdatacloud.net https://raw.githubusercontent.com https://unpkg.com;
+          connect-src 'self' blob: https://*.execute-api.ap-south-1.amazonaws.com https://*.lambda-url.ap-south-1.on.aws https://audit-capa-api.emamiapps.in https://*.azurewebsites.net https://emamiapi.emamigroup.com https://api.groq.com https://nominatim.openstreetmap.org https://api.open-meteo.com https://api.bigdatacloud.net https://raw.githubusercontent.com https://unpkg.com;
           worker-src 'self' blob: https://unpkg.com;
           frame-src 'self' blob: data: https:;
           frame-ancestors 'self';
