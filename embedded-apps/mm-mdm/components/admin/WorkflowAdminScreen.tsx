@@ -107,7 +107,7 @@ export default function WorkflowAdminScreen() {
             {!busy && list && list.length > 0 && (
               <div className="wf-list-scroll">
                 <table className="wf-grid wf-list-grid">
-                  <thead><tr><th className="wf-c-sel" />{fields.map((f) => <th key={f.field}>{f.label}</th>)}<th title="Reviewer / Approver levels">R / A</th><th>Agents</th><th>Status</th><th /></tr></thead>
+                  <thead><tr><th className="wf-c-sel" />{fields.map((f) => <th key={f.field}>{f.label}</th>)}<th className="num" title="Reviewer / Approver levels">R / A</th><th className="num">Agents</th><th>Status</th><th /></tr></thead>
                   <tbody>
                     {list.map((g) => {
                       const sel = target?.kind === 'existing' && sameKey(target.key, g);
