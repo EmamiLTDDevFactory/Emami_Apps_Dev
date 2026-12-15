@@ -31,7 +31,7 @@ function ItemRow({ it, plant, onChange, onDetail }: { it: Item; plant: string; o
         <BomF4Field id={`i-cat-${it.id}`} showAll label="Item Category" compact value={it.itemCat} onChange={(v) => onChange({ itemCat: v })} hideDescSearch load={() => getBomF4('itemcat')} />
       </td>
       <td className="bom-item-comp">
-        <BomF4Field id={`i-comp-${it.id}`} label="Component" compact value={it.component} onChange={(v) => onChange({ component: v })} hideDescSearch
+        <BomF4Field id={`i-comp-${it.id}`} showAll label="Component" compact value={it.component} onChange={(v) => onChange({ component: v })} hideDescSearch
           load={() => getBomF4('component', { plant })} />
       </td>
       <td className="bom-item-desc" title={desc}>{desc}</td>
