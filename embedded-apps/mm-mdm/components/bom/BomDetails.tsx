@@ -156,12 +156,14 @@ export default function BomDetails() {
       </div>
       <h4 className="bom-basic-title bom-basic-title-next">General</h4>
       <BomItems plant={plant} />
-      <div className="field bom-comment">
-        <label htmlFor="d-comment" className="field-label">Comment</label>
-        <textarea id="d-comment" rows={3} value={f.comment} onChange={(e) => set('comment')(e.target.value)} maxLength={500} spellCheck />
-      </div>
-      <div className="bom-submit-row">
-        <button type="button" className="btn btn-primary" onClick={submit}>Submit</button>
+      <div className="bom-bottom-row">
+        <div className="field bom-comment">
+          <label htmlFor="d-comment" className="field-label">Comment</label>
+          <textarea id="d-comment" rows={3} value={f.comment} onChange={(e) => set('comment')(e.target.value)} maxLength={500} spellCheck />
+        </div>
+        <div className="bom-submit-row">
+          <button type="button" className="btn btn-primary" onClick={submit}>Submit</button>
+        </div>
       </div>
       {msg && <ErrorModal icon={msg.error ? 'error' : 'info'} title={msg.title} message={msg.text} onClose={() => setMsg(null)} />}
       <p className="muted small bom-details-note">These boxes are not saved yet: the SAP call for this step is not defined.</p>

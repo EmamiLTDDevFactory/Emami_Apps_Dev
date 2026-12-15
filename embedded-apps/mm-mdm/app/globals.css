@@ -3027,3 +3027,7 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-comment textarea { width: 100%; font-size: 12px; font-family: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; background: #fff; color: var(--ink); }
 .bom-comment textarea:focus { outline: none; border-color: var(--accent); }
 .bom-screen .bom-comment .field-label { font-size: 10.5px; }
+/* the comment box is half the width of the table; the Submit button is on the same line, in the right corner (level with the bottom of the box) */
+.bom-bottom-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 900px; margin-top: 14px; }
+.bom-bottom-row .bom-comment { width: 50%; max-width: none; margin-top: 0; }
+.bom-bottom-row .bom-submit-row { margin-top: 0; max-width: none; }
