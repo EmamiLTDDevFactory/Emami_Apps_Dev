@@ -3,8 +3,10 @@
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { IconBom } from '../icons';
+import { getBomF4 } from '@/lib/bomApi';
 import BomF4Field from './BomF4Field';
 import BomItems from './BomItems';
+import ErrorModal from '../setup/ErrorModal';
 import { useCodeText } from './useCodeText';
 
 /** A value shown as a read-only box under its label */
@@ -27,12 +29,11 @@ function ReadDesc({ id, label, value }: { id: string; label: string; value: stri
   );
 }
 
-/** Units of measure for the F4 of the base quantity: a fixed list for now (the SAP list of units is not connected yet) */
-const UNITS = [
-  { value: 'PC', label: 'Piece' }, { value: 'KG', label: 'Kilogram' }, { value: 'G', label: 'Gram' }, { value: 'MG', label: 'Milligram' },
-  { value: 'L', label: 'Litre' }, { value: 'ML', label: 'Millilitre' }, { value: 'M', label: 'Metre' }, { value: 'CM', label: 'Centimetre' },
-  { value: 'MM', label: 'Millimetre' }, { value: 'EA', label: 'Each' }, { value: 'BOX', label: 'Box' }, { value: 'SET', label: 'Set' },
-];
+/** Technical types of a BOM (the fixed values of the SAP field): a blank code is a simple BOM */
+const TECH_TYPES = [{ value: '', label: 'Simple BOM' }, { value: 'V', label: 'Variant BOM' }, { value: 'M', label: 'Multiple BOM' }];
+
+/** BOM statuses (code and description) */
+const BOM_STATUSES = [{ value: '01', label: 'Active' }, { value: '02', label: 'Inactive' }, { value: '03', label: 'Active with history requirement' }];
 
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -75,8 +76,15 @@ export default function BomDetails() {
   const plantDesc = get('plantDesc') || plantLooked;
   const usageDesc = get('usageDesc') || usageLooked;
 
-  const [f, setF] = useState({ techType: '', techTypeDesc: '', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '' });
+  const [f, setF] = useState({ techType: '', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '' });
+  const [msg, setMsg] = useState<{ text: string; title: string } | null>(null);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
+
+  function submit() {
+    const missing = [!f.altText.trim() && 'Alt text', !f.baseQty.trim() && 'Base quantity'].filter(Boolean);
+    if (missing.length) setMsg({ title: 'Please fill in the required fields', text: missing.join(', ') });
+    else setMsg({ title: '', text: 'Submit is not connected to SAP yet: the SAP call for this step is not defined.' });
+  }
 
   return (
     <section className="card nr-card">
@@ -113,10 +121,9 @@ export default function BomDetails() {
               <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
               <div className="bom-unit-field">
                 <span className="field-label" aria-hidden style={{ visibility: 'hidden', display: 'block' }}>&nbsp;</span>
-                <BomF4Field id="d-baseunit" label="Unit of the base quantity" compact value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch load={async () => UNITS} />
+                <BomF4Field id="d-baseunit" label="Unit of the base quantity" compact value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch load={() => getBomF4('uom', { material })} />
               </div>
-              {/* the list is empty for now: the SAP list for the BOM status is not defined yet */}
-              <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => []} />
+              <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => BOM_STATUSES} />
             </div>
           </div>
 
@@ -125,10 +132,8 @@ export default function BomDetails() {
           <h4 className="bom-basic-title bom-title-ghost" aria-hidden>Basic Data</h4>
           <div className="bom-form">
             <div className="bom-form-row">
-              {/* the list is empty for now: the SAP list for the technical type is not defined yet */}
-              <BomF4Field id="d-techtype" label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch
-                load={async () => []} onPick={(_v, l) => set('techTypeDesc')(l)} />
-              <ReadDesc id="d-techtype-desc" label="Tech type description" value={f.techTypeDesc} />
+              <BomF4Field id="d-techtype" label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch load={async () => TECH_TYPES} />
+              <ReadDesc id="d-techtype-desc" label="Tech type description" value={TECH_TYPES.find((t) => t.value === f.techType.trim().toUpperCase())?.label ?? ''} />
             </div>
             <div className="bom-form-row bom-form-row-wide">
               <EditField id="d-alttext" label="Alt text" value={f.altText} onChange={set('altText')} required maxLength={40} />
@@ -142,6 +147,10 @@ export default function BomDetails() {
       </div>
       <h4 className="bom-basic-title bom-basic-title-next">General</h4>
       <BomItems plant={plant} />
+      <div className="bom-submit-row">
+        <button type="button" className="btn btn-primary" onClick={submit}>Submit</button>
+      </div>
+      {msg && <ErrorModal icon="info" title={msg.title} message={msg.text} onClose={() => setMsg(null)} />}
       <p className="muted small bom-details-note">These boxes are not saved yet: the SAP call for this step is not defined.</p>
     </section>
   );

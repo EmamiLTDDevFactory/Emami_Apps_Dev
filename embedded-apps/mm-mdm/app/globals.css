@@ -2849,7 +2849,7 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-screen .bom-details-grid .bom-form-row-pair { grid-template-columns: minmax(80px, 110px) minmax(80px, 110px); }
 .bom-screen .bom-details-grid .bom-basic-title-next { margin-top: 22px; }
 /* details page: Base quantity, its unit and BOM status on one line */
-.bom-screen .bom-details-grid .bom-qty-row { display: grid; grid-template-columns: 110px 110px 110px; gap: 10px; align-items: start; }
+.bom-screen .bom-details-grid .bom-qty-row { display: grid; grid-template-columns: 110px 110px 146px; gap: 10px; align-items: start; }
 .bom-screen .bom-details-grid .bom-unit-field { max-width: none; }
 /* item dialog: the tab name on the left and the item number on the right of one line; the Additional Data row: the tick box with the storage location beside it */
 .bom-item-dialog-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
@@ -2869,6 +2869,14 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-screen .bom-details-grid .vh-btn { width: 28px; }
 .bom-screen .bom-details-grid .vh-field, .bom-screen .bom-details-grid .bom-unit-field { margin: 0; }
 .bom-screen .bom-details-grid .bom-qty-row .field-label { margin-bottom: 3px; }
+/* details page, quantity line: the three fields are built alike (a label line of one fixed height, then a 28px box) so the boxes sit on one straight line; BOM status is set apart on the right */
+.bom-screen .bom-details-grid .bom-qty-row > * { display: flex; flex-direction: column; margin: 0; padding: 0; min-width: 0; }
+.bom-screen .bom-details-grid .bom-qty-row .field-label { display: block; height: 16px; line-height: 16px; margin: 0 0 4px; }
+.bom-screen .bom-details-grid .bom-qty-row > :last-child { padding-left: 36px; }
+.bom-screen .bom-details-grid .bom-qty-row .vh-input { width: 100%; }
+.bom-submit-row { display: flex; justify-content: flex-end; max-width: 900px; margin-top: 14px; }
+.bom-screen .bom-submit-row .btn { height: 34px; font-size: 13px; padding: 0 22px; }
+
 
 /* =====================================================================
    Workflow maintenance — matches a provided exact reference (JSX shape + CSS values).
@@ -2960,3 +2968,4 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 /* Shared pane border radius (General Details / Level Definition / Agent Assignment / View Visibility) */
 .wf-page .wf-pane.wf-fold, .wf-page .wf-list.wf-pane { border-color: var(--line2); border-radius: 7px; }
 .wf-page .wf-fold > summary::before { color: var(--purple); }
+.bom-items-table .bom-item-cat { width: 84px; }
