@@ -9,7 +9,7 @@ export type SaveProps = { onSave?: () => void; canSave?: boolean; saving?: boole
 /** Save button of a section: saves the whole combination (SAP stores it as one unit) */
 export function SaveBtn({ onSave, canSave, saving }: SaveProps) {
   if (!onSave) return null;
-  return <button type="button" className="btn btn-sm btn-primary" onClick={onSave} disabled={!canSave} title="Saves the whole combination"><IconSave size={14} /> {saving ? 'Saving…' : 'Save'}</button>;
+  return <button type="button" className="btn btn-sm btn-primary mc-btn mc-primary" onClick={onSave} disabled={!canSave} title="Saves the whole combination"><IconSave size={14} /> {saving ? 'Saving…' : 'Save'}</button>;
 }
 import { VhInput } from './parts';
 
@@ -25,10 +25,12 @@ export function LevelTable({ appId, base, levels, cfg, flagged, scope, setScope,
   onChange: (i: number, l: WfLevel) => void; onAdd: () => void; onRemove: (lvl: string) => void;
 }) {
   return (
-    <details className="card wf-pane wf-fold" aria-label="Level definition" open>
-      <summary className="wf-pane-bar"><h2>Level Definition</h2>
-        <button type="button" className="btn btn-sm" onClick={onAdd}><IconPlus size={14} /> Add level</button>
-        <SaveBtn onSave={onSave} canSave={canSave} saving={saving} />
+    <details className="card wf-pane wf-fold mc-panel mc-level" aria-label="Level definition" open>
+      <summary className="wf-pane-bar mc-bar"><h2>Level Definition</h2>
+        <div className="mc-actions">
+          <button type="button" className="btn btn-sm mc-btn" onClick={onAdd}><IconPlus size={14} /> Add level</button>
+          <SaveBtn onSave={onSave} canSave={canSave} saving={saving} />
+        </div>
       </summary>
       <div className="wf-pane-body">
         <table className="wf-grid">

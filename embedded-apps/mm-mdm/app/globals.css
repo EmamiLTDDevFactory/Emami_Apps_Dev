@@ -2871,70 +2871,92 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-screen .bom-details-grid .bom-qty-row .field-label { margin-bottom: 3px; }
 
 /* =====================================================================
-   Workflow maintenance — enterprise lavender/purple visual redesign, matching a reference image.
+   Workflow maintenance — matches a provided exact reference (JSX shape + CSS values).
    Scoped entirely to .wf-page (unique to components/admin/WorkflowAdminScreen.tsx). Visual only -
-   no markup, event handlers, state, API calls or business rules changed.
+   no markup logic, event handlers, state, API calls or business rules changed; the .mc-* classes
+   below are added alongside the existing wf-*/btn-* classes on the same real elements.
    ===================================================================== */
 .wf-page {
-  --wfp-primary: #6D4AEB; --wfp-primary-dark: #5B3BD1; --wfp-soft: #F0ECFF; --wfp-soft-2: #F7F5FF;
-  --wfp-text: #211F3D; --wfp-muted: #6B6F93; --wfp-border: #E6E3F5;
-  --wfp-green: #16A34A; --wfp-green-soft: #E3F8EC; --wfp-green-border: #BFE8D3;
-  --wfp-orange: #D97706; --wfp-orange-soft: #FDECD1; --wfp-orange-border: #FBD9A5;
-  font-family: 'Inter', var(--sans, inherit);
+  --purple: #6239D5; --ink: #1d1638; --line2: #dedcf0; --lavender: #efecfc; --selected: #e1dff9;
+  font: 500 10px/1.25 Inter, var(--sans, system-ui), sans-serif;
+  background: #f6f5fc; color: var(--ink);
 }
+.wf-page .mc-btn, .wf-page .mc-control, .wf-page select, .wf-page input { font: inherit; }
 
-/* 2. Typography - compact, matching the reference's density (small text, shallow controls) */
-.wf-page .wf-pane-bar h2 { font-size: 14.5px; font-weight: 700; color: var(--wfp-text); }
-.wf-page .field-label, .wf-page .wf-frow > label, .wf-page .wf-frow > .field-label { font-size: 11.5px; font-weight: 600; color: var(--wfp-text); }
-.wf-page .field input, .wf-page .field select, .wf-page .vh-input input { font-size: 12.5px; }
-.wf-page .wf-grid th { font-size: 11.5px; }
-.wf-page .wf-grid td { font-size: 12.5px; }
-.wf-page .btn { font-size: 12.5px; }
+/* Panels: filters / General Details / info bar / Level Definition all share this bordered look */
+.wf-page .mc-panel { min-width: 0; border: 1px solid var(--line2); border-radius: 7px; background: #fcfcfe; }
+.wf-page .mc-filters { padding: 4px 12px 5px; background: linear-gradient(#f7f6fc, #fff); }
 
-/* 3. Filter section: label stacked above the field, shallow inputs, clearer focus ring */
-.wf-page .wf-frow { grid-template-columns: 1fr; gap: 3px; }
-.wf-page .wf-frow > label, .wf-page .wf-frow > .field-label { text-align: left; }
-.wf-page .field input, .wf-page .field select, .wf-page .vh-input { height: 32px; border-radius: 8px; border-color: var(--wfp-border); }
-.wf-page select#wf-app { height: 32px; border-radius: 8px; border-color: var(--wfp-primary); }
-.wf-page .vh-input:focus-within, .wf-page .field input:focus, .wf-page .field select:focus {
-  border-color: var(--wfp-primary); box-shadow: 0 0 0 3px rgba(109, 74, 235, 0.14);
+/* Filter grid: label stacked above a shallow 20px control, five-ish even columns */
+.wf-page .wf-form-fields.mc-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 18px; padding-left: 10px; }
+.wf-page .mc-field { display: grid; gap: 3px; min-width: 0; }
+.wf-page .mc-field > label, .wf-page .mc-field > .field-label { font-size: 11px; font-weight: 700; color: var(--ink); text-align: left; }
+.wf-page .mc-field .vh-input, .wf-page .mc-field select, .wf-page select#wf-app {
+  height: 20px; min-height: 20px; border: 1px solid #d4d1e7; border-radius: 5px; background: #fcfcfe; font-size: 10px;
 }
-.wf-page .vh-btn { color: var(--wfp-muted); }
-.wf-page .vh-btn:hover:not(:disabled) { background: var(--wfp-soft); color: var(--wfp-primary); }
-.wf-page .wf-form-fields { gap: 4px 18px; }
-.wf-page .wf-head { padding: 10px 14px 0; }
+.wf-page .mc-field .vh-input input { height: 100%; font-size: 10px; padding: 0 7px; }
+.wf-page .mc-field select, .wf-page select#wf-app { padding: 0 7px; }
+.wf-page .mc-field:first-child .vh-input, .wf-page select#wf-app { border-color: #9879ef; }
+.wf-page .vh-input:focus-within, .wf-page .mc-field select:focus, .wf-page select#wf-app:focus {
+  border-color: var(--purple); box-shadow: 0 0 0 3px rgba(98, 57, 213, 0.14);
+}
+.wf-page .vh-btn { width: 20px; color: #77728e; }
+.wf-page .vh-btn:hover:not(:disabled) { background: var(--lavender); color: var(--purple); }
+.wf-page .mc-brand { display: flex; align-items: center; gap: 25px; margin: 8px 0 7px 10px; }
+.wf-page .mc-brand .mc-field { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.wf-page .mc-brand .vh-input, .wf-page .mc-brand select { width: 152px; }
+.wf-page .wf-head.mc-filters { padding-top: 4px; }
 
-/* 4. Action buttons: purple primary, soft green/orange/purple secondary, plain purple ghost links */
-.wf-page .btn { height: 30px; padding: 0 12px; }
-.wf-page .wf-form-btns .btn-primary { background: var(--wfp-primary); border-color: var(--wfp-primary); color: #fff; background-image: none; }
-.wf-page .wf-form-btns .btn-primary:hover:not(:disabled) { background: var(--wfp-primary-dark); }
-.wf-page .wf-btn-new { background: var(--wfp-green-soft); border-color: var(--wfp-green-border); color: var(--wfp-green); }
-.wf-page .wf-btn-copy { background: var(--wfp-orange-soft); border-color: var(--wfp-orange-border); color: var(--wfp-orange); }
-.wf-page .wf-btn-mass { background: var(--wfp-soft); border-color: var(--wfp-border); color: var(--wfp-primary); }
-.wf-page .wf-btn-mass.on { background: var(--wfp-primary); border-color: var(--wfp-primary); color: #fff; }
-.wf-page .wf-form-btns .btn-ghost { color: var(--wfp-primary); }
-.wf-page .wf-form-btns .btn-ghost:hover:not(:disabled) { background: var(--wfp-soft); }
-/* thin divider between "Where is a user used" and "Change History" */
-.wf-page .wf-form-btns .btn-ghost + .btn-ghost { border-left: 1px solid var(--wfp-border); border-radius: 0; padding-left: 12px; margin-left: 2px; }
+/* Toolbar: two action groups, buttons recolored, thin divider between the two right-side links */
+.wf-page .wf-form-btns.mc-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding-top: 4px; border-top: 1px solid #f0eef8; }
+.wf-page .mc-actions { display: flex; align-items: center; gap: 6px; }
+.wf-page .mc-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 21px;
+  padding: 0 8px; white-space: nowrap; border: 1px solid #d9d6ec; border-radius: 6px; background: #fcfbff;
+  font-weight: 650; font-size: 10px;
+}
+.wf-page .mc-toolbar .mc-btn { height: 23px; padding-inline: 10px; }
+.wf-page .mc-btn.mc-primary { background: var(--purple); color: #fff; border-color: transparent; background-image: none; }
+.wf-page .mc-btn.mc-primary:hover:not(:disabled) { background: #5024b8; }
+.wf-page .mc-btn.mc-new { background: #caf7df; color: #134f3b; border-color: transparent; }
+.wf-page .mc-btn.mc-copy-type { background: #fff0df; color: #a64c00; border-color: transparent; }
+.wf-page .mc-btn.mc-lavender { background: #e8dcff; color: #5424ba; border-color: transparent; }
+.wf-page .mc-btn.mc-lavender.on { background: var(--purple); color: #fff; }
+.wf-page .mc-btn.mc-link { background: transparent; border: 0; color: #5424ba; padding-inline: 4px; }
+.wf-page .mc-btn:disabled { background: #ebeaf7; color: #77728e; border-color: transparent; }
+.wf-page .mc-divider { width: 1px; height: 12px; background: #cdc8e5; }
 
-/* 5. General Details table: tinted header, dense rows, soft purple selection, green OK pill, red delete */
-.wf-page .wf-grid th { background: var(--wfp-soft-2); color: var(--wfp-text); border-color: var(--wfp-border); padding: 5px 8px; }
-.wf-page .wf-grid td { border-color: var(--wfp-border); height: 30px; padding: 4px 8px; }
-.wf-page .wf-grid tbody tr:hover td { background: #FAF9FF; }
-.wf-page .wf-grid tbody tr.on td { background: var(--wfp-soft); }
-.wf-page .wf-grid tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--wfp-primary); }
-.wf-page .wf-pane-bar .muted { background: var(--wfp-soft); color: var(--wfp-primary); font-weight: 700; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; }
-.wf-page .badge-success { background: var(--wfp-green-soft); color: var(--wfp-green); border-color: var(--wfp-green-border); text-transform: uppercase; font-weight: 700; }
-.wf-page .badge-success::before { content: '\25CF'; font-size: 8px; }
-.wf-page .btn-danger-ghost { color: #DC2626; }
-.wf-page .btn-danger-ghost:hover:not(:disabled) { background: #FEE2E2; }
+/* General Details: tinted header, dense scrollable table, soft-purple selection, green OK pill, red delete */
+.wf-page .mc-details { padding: 0 6px 7px; background: #f8f7fd; }
+.wf-page .mc-details-header { padding: 0 2px 0 8px; min-height: 26px; }
+.wf-page .mc-details-header h2 { font-size: 11px; font-weight: 750; color: var(--ink); }
+.wf-page .mc-details-header h2 .wf-pane-icon { background: transparent; color: var(--purple); width: 15px; height: 15px; }
+.wf-page .mc-count { padding: 3px 7px; border-radius: 5px; background: #e8e4fb; color: var(--purple); font-weight: 700; font-size: 10px; }
+.wf-page .mc-table-scroll { max-height: 190px; overflow: auto; border: 1px solid var(--line2); border-radius: 6px; }
+.wf-page .mc-table { width: 100%; min-width: 700px; table-layout: fixed; border-collapse: separate; border-spacing: 0; background: #fff; }
+.wf-page .mc-table th, .wf-page .mc-table td { font-size: 10px; padding: 0 11px; border-right: 1px solid var(--line2); border-bottom: 1px solid var(--line2); line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-page .mc-table th { position: sticky; top: 0; z-index: 1; height: 22px; background: #eeebfb; color: var(--ink); font-weight: 750; }
+.wf-page .mc-table td { height: 18.5px; }
+.wf-page .mc-table tbody tr:hover td { background: #faf9ff; }
+.wf-page .mc-table tr.wf-sel td, .wf-page .mc-table tr.on td { background: var(--selected); font-weight: 700; }
+.wf-page .mc-table tr.wf-sel td:first-child, .wf-page .mc-table tr.on td:first-child { box-shadow: inset 3px 0 0 var(--purple); }
+.wf-page .mc-table th:last-child, .wf-page .mc-table td:last-child { border-right: 0; }
+.wf-page .mc-table .wf-c-sel, .wf-page .mc-table .wf-c-chk { padding: 0; text-align: center; }
+.wf-page .mc-table input[type='radio'] { width: 11px; height: 11px; margin: 0; vertical-align: middle; accent-color: var(--purple); }
+.wf-page .mc-status-ok { display: inline-flex; align-items: center; gap: 4px; height: 14px; padding: 0 6px; border-radius: 8px; background: #d4f8e4; color: #166139; font-weight: 700; text-transform: uppercase; font-size: 10px; }
+.wf-page .mc-status-ok::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #19a550; }
+.wf-page .mc-delete { display: inline-grid; place-items: center; width: 24px; height: 15px; min-height: 0; padding: 0; border: 1px solid #f3ccd3; border-radius: 4px; background: #fffafb; color: #d62945; }
+.wf-page .mc-delete:hover:not(:disabled) { background: #ffeef0; }
 
-/* 6. Material Creation information bar: bordered container, lavender identifier badge */
-.wf-page .wf-editor-bar { border-color: var(--wfp-border); border-radius: 12px; }
-.wf-page .wf-editor-title strong { background: var(--wfp-soft); color: var(--wfp-primary-dark); padding: 3px 10px; border-radius: 999px; font-size: 13px; }
-.wf-page .wf-editor-title span.muted { color: var(--wfp-muted); }
+/* Info bar (selected-record chip + Copy/Reload/Save) and Level Definition header share this flex-row style */
+.wf-page .mc-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 4px 8px 4px 12px; background: var(--lavender); border-bottom: 0; }
+.wf-page .mc-record { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wf-page .mc-record .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #564f70; font-size: 10px; }
+.wf-page .mc-chip { padding: 3px 7px; border-radius: 5px; background: #e4d8ff; color: #5424ba; font-weight: 700; font-size: 10px; white-space: nowrap; }
+.wf-page .mc-level { background: var(--lavender); }
+.wf-page .mc-level .mc-bar, .wf-page .mc-level summary.wf-pane-bar { min-height: 28px; padding-block: 3px; background: transparent; }
+.wf-page .mc-level summary h2 { font-size: 11px; font-weight: 750; }
 
-/* 7. Shared pane header (Level Definition / Agent Assignment / View Visibility / General Details) */
-.wf-page .wf-pane-bar { background: var(--wfp-soft-2); border-bottom-color: var(--wfp-border); }
-.wf-page .wf-pane.wf-fold, .wf-page .wf-list.wf-pane { border-color: var(--wfp-border); border-radius: 12px; }
-.wf-page .wf-fold > summary::before { color: var(--wfp-primary); }
+/* Shared pane border radius (General Details / Level Definition / Agent Assignment / View Visibility) */
+.wf-page .wf-pane.wf-fold, .wf-page .wf-list.wf-pane { border-color: var(--line2); border-radius: 7px; }
+.wf-page .wf-fold > summary::before { color: var(--purple); }
