@@ -92,11 +92,12 @@ export default function BomDetails() {
               <ReadDesc id="d-plant-desc" label="Plant description" value={plantDesc} />
             </div>
             <div className="bom-form-row">
-              <ReadField id="d-alternative" label="Alternative" value={alternative} />
-            </div>
-            <div className="bom-form-row">
               <ReadField id="d-usage" label="Usage" value={usage} />
               <ReadDesc id="d-usage-desc" label="Usage description" value={usageDesc} />
+            </div>
+            <div className="bom-form-row bom-form-row-pair">
+              <ReadField id="d-alternative" label="Alternative" value={alternative} />
+              <ReadField id="d-extwg" label="Ext. Material Group" value={extMatlGroup} />
             </div>
           </div>
           <h4 className="bom-basic-title bom-basic-title-next">Quantity/Long text</h4>
@@ -130,9 +131,6 @@ export default function BomDetails() {
             <div className="bom-form-row bom-form-row-even">
               <DateField id="d-validfrom" label="Valid From" value={f.validFrom} onChange={set('validFrom')} />
               <DateField id="d-validto" label="Valid To" value={f.validTo} onChange={set('validTo')} />
-            </div>
-            <div className="bom-form-row">
-              <ReadField id="d-extwg" label="Ext. Material Group" value={extMatlGroup} />
             </div>
           </div>
         </div>

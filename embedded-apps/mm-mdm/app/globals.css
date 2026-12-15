@@ -2740,3 +2740,6 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-item-cancel { background: #fff; color: #dc2626; border-color: #fca5a5; }
 /* details page: the right column starts level with the left one (its heading is only a spacer) */
 .bom-title-ghost { visibility: hidden; }
+/* details page: Alternative and Ext. Material Group side by side (code boxes of the same width); the second heading keeps its space above */
+.bom-screen .bom-details-grid .bom-form-row-pair { grid-template-columns: minmax(80px, 110px) minmax(80px, 110px); }
+.bom-screen .bom-details-grid .bom-basic-title-next { margin-top: 22px; }
