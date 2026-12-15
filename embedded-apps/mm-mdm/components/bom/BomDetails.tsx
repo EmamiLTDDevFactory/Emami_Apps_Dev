@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { IconBom } from '../icons';
+import { getBomF4 } from '@/lib/bomApi';
 import BomF4Field from './BomF4Field';
 import BomItems from './BomItems';
 import ErrorModal from '../setup/ErrorModal';
@@ -27,13 +28,6 @@ function ReadDesc({ id, label, value }: { id: string; label: string; value: stri
     </div>
   );
 }
-
-/** Units of measure for the F4 of the base quantity: a fixed list for now (the SAP list of units is not connected yet) */
-const UNITS = [
-  { value: 'PC', label: 'Piece' }, { value: 'KG', label: 'Kilogram' }, { value: 'G', label: 'Gram' }, { value: 'MG', label: 'Milligram' },
-  { value: 'L', label: 'Litre' }, { value: 'ML', label: 'Millilitre' }, { value: 'M', label: 'Metre' }, { value: 'CM', label: 'Centimetre' },
-  { value: 'MM', label: 'Millimetre' }, { value: 'EA', label: 'Each' }, { value: 'BOX', label: 'Box' }, { value: 'SET', label: 'Set' },
-];
 
 /** Technical types of a BOM (the fixed values of the SAP field): a blank code is a simple BOM */
 const TECH_TYPES = [{ value: '', label: 'Simple BOM' }, { value: 'V', label: 'Variant BOM' }, { value: 'M', label: 'Multiple BOM' }];
@@ -127,7 +121,7 @@ export default function BomDetails() {
               <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
               <div className="bom-unit-field">
                 <span className="field-label" aria-hidden style={{ visibility: 'hidden', display: 'block' }}>&nbsp;</span>
-                <BomF4Field id="d-baseunit" label="Unit of the base quantity" compact value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch load={async () => UNITS} />
+                <BomF4Field id="d-baseunit" label="Unit of the base quantity" compact value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch load={() => getBomF4('uom', { material })} />
               </div>
               <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => BOM_STATUSES} />
             </div>
