@@ -54,7 +54,6 @@ function verifiedHubEmail(req) {
 }
 
 const q = (col) => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(col))) throw new Error('Invalid column name'); return `"${col}"`; };
-const sqlList = (arr) => arr.map((v) => `'${String(v).replace(/'/g, "''")}'`).join(', ');
 
 const ROLES = ['IT SPOC', 'Module Lead', 'IT Application Head', 'CCB Secretary', 'CCB Member'];
 // Only IT SPOCs and Module Leads log requests — the IT Application Head reviews them, never raises them.
@@ -90,14 +89,30 @@ const ACTION_STATUSES = ['open', 'done', 'dropped'];
 const BOARD_ROLES = ['CCB Member', 'CCB Secretary', 'IT Application Head'];
 const OPEN_MEETING = `('scheduled', 'in_progress')`;
 
+// The CHECK lists in initSchema() are written out as fixed SQL text (no values are built into the SQL
+// string). These are the constants each of those lists must match: if one is changed here without the
+// SQL in initSchema() (or the other way round), ddlListDrift() names it. initSchema() logs it and
+// test/changeControlDdl.test.js fails, so the two cannot silently drift apart.
+const DDL_LISTS = {
+    ROLES, MEETING_STATUSES, IT_AREAS, CATEGORIES: Object.keys(CATEGORIES), PRIORITIES, STATUSES,
+    FEASIBILITY, ROUTES_TAKEN, REVIEW_POSITIONS, ACTION_STATUSES,
+};
+const quotedList = (arr) => arr.map((v) => "'" + String(v).replace(/'/g, "''") + "'").join(', ');
+function ddlListDrift() {
+    const src = initSchema.toString();
+    return Object.entries(DDL_LISTS).filter(([, arr]) => !src.includes('(' + quotedList(arr) + ')')).map(([name]) => name);
+}
+
 async function initSchema() {
+    const drift = ddlListDrift();
+    if (drift.length) console.error('[change-control] CHECK lists in initSchema() no longer match the constants:', drift.join(', '));
     await pool.query('CREATE SCHEMA IF NOT EXISTS ccb');
     await pool.query('CREATE SEQUENCE IF NOT EXISTS ccb.cr_no_seq START 1');
     await pool.query('CREATE SEQUENCE IF NOT EXISTS ccb.meeting_no_seq START 1');
     await pool.query(`
         CREATE TABLE IF NOT EXISTS ccb.roles (
             email text NOT NULL,
-            role text NOT NULL CHECK (role IN (${sqlList(ROLES)})),
+            role text NOT NULL CHECK (role IN ('IT SPOC', 'Module Lead', 'IT Application Head', 'CCB Secretary', 'CCB Member')),
             "assignedBy" text,
             "assignedAt" timestamptz NOT NULL DEFAULT now(),
             PRIMARY KEY (email, role)
@@ -113,7 +128,7 @@ async function initSchema() {
             mode text NOT NULL DEFAULT 'online' CHECK (mode IN ('online', 'offline', 'hybrid')),
             venue text NOT NULL DEFAULT '',
             "isEmergency" boolean NOT NULL DEFAULT false,
-            status text NOT NULL DEFAULT 'scheduled' CHECK (status IN (${sqlList(MEETING_STATUSES)})),
+            status text NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'in_progress', 'completed', 'cancelled')),
             minutes text NOT NULL DEFAULT '',
             "createdBy" text NOT NULL,
             "startedAt" timestamptz,
@@ -132,24 +147,24 @@ async function initSchema() {
             "brdReference" text NOT NULL DEFAULT '',
             description text NOT NULL,
             justification text NOT NULL,
-            "sapSystem" text NOT NULL CHECK ("sapSystem" IN (${sqlList(IT_AREAS)})),
+            "sapSystem" text NOT NULL CHECK ("sapSystem" IN ('SAP', 'Non-SAP', 'ERP', 'Application Development', 'Analytics', 'Infrastructure', 'Cybersecurity', 'Other')),
             "sapModules" text[] NOT NULL DEFAULT '{}',
-            category text NOT NULL CHECK (category IN (${sqlList(Object.keys(CATEGORIES))})),
+            category text NOT NULL CHECK (category IN ('major', 'financial', 'control', 'strategic', 'report', 'cosmetic')),
             "financialImpact" text NOT NULL DEFAULT '',
-            priority text NOT NULL CHECK (priority IN (${sqlList(PRIORITIES)})),
+            priority text NOT NULL CHECK (priority IN ('low', 'medium', 'high', 'critical')),
             "requiredBy" date,
             "isEmergency" boolean NOT NULL DEFAULT false,
             "emergencyReason" text NOT NULL DEFAULT '',
             "moduleLeadEmail" text,
-            status text NOT NULL DEFAULT 'draft' CHECK (status IN (${sqlList(STATUSES)})),
+            status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'module_lead_review', 'feasibility_review', 'awaiting_ccb', 'approved', 'rejected', 'withdrawn', 'terminated')),
             "loggedBy" text NOT NULL,
             "returnNote" text,
-            feasibility text CHECK (feasibility IN (${sqlList(FEASIBILITY)})),
+            feasibility text CHECK (feasibility IN ('feasible', 'feasible_with_conditions', 'not_feasible')),
             "crossModuleImpact" text,
             "reviewNotes" text,
             "reviewedBy" text,
             "reviewedAt" timestamptz,
-            "approvalRoute" text CHECK ("approvalRoute" IN (${sqlList(ROUTES_TAKEN)})),
+            "approvalRoute" text CHECK ("approvalRoute" IN ('ccb', 'out_of_scope', 'emergency')),
             decision text,
             "decisionNotes" text,
             "decidedBy" text,
@@ -235,7 +250,7 @@ async function initSchema() {
             id serial PRIMARY KEY,
             "meetingItemId" int NOT NULL REFERENCES ccb.meeting_items(id) ON DELETE CASCADE,
             email text NOT NULL,
-            position text NOT NULL CHECK (position IN (${sqlList(REVIEW_POSITIONS)})),
+            position text NOT NULL CHECK (position IN ('support', 'concerns', 'oppose')),
             note text NOT NULL DEFAULT '',
             "updatedAt" timestamptz NOT NULL DEFAULT now(),
             UNIQUE ("meetingItemId", email)
@@ -250,7 +265,7 @@ async function initSchema() {
             title text NOT NULL,
             owner text NOT NULL,
             "dueDate" date,
-            status text NOT NULL DEFAULT 'open' CHECK (status IN (${sqlList(ACTION_STATUSES)})),
+            status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'dropped')),
             "closeNote" text NOT NULL DEFAULT '',
             "createdBy" text NOT NULL,
             "createdAt" timestamptz NOT NULL DEFAULT now(),
@@ -265,11 +280,11 @@ async function initSchema() {
     // One-off move from the SAP-only vocabulary (ECC/BW systems, "SAP Module Lead") to IT-wide areas.
     await pool.query('ALTER TABLE ccb.requests DROP CONSTRAINT IF EXISTS "requests_sapSystem_check"');
     await pool.query(`UPDATE ccb.requests SET "sapSystem" = CASE WHEN "sapSystem" = 'BW' THEN 'Analytics' ELSE 'ERP' END WHERE "sapSystem" IN ('ECC', 'BW', 'ECC & BW')`);
-    await pool.query(`ALTER TABLE ccb.requests ADD CONSTRAINT "requests_sapSystem_check" CHECK ("sapSystem" IN (${sqlList(IT_AREAS)}))`);
+    await pool.query(`ALTER TABLE ccb.requests ADD CONSTRAINT "requests_sapSystem_check" CHECK ("sapSystem" IN ('SAP', 'Non-SAP', 'ERP', 'Application Development', 'Analytics', 'Infrastructure', 'Cybersecurity', 'Other'))`);
     await pool.query('ALTER TABLE ccb.roles DROP CONSTRAINT IF EXISTS roles_role_check');
     await pool.query(`DELETE FROM ccb.roles o WHERE o.role = 'SAP Module Lead' AND EXISTS (SELECT 1 FROM ccb.roles n WHERE n.email = o.email AND n.role = 'Module Lead')`);
     await pool.query(`UPDATE ccb.roles SET role = 'Module Lead' WHERE role = 'SAP Module Lead'`);
-    await pool.query(`ALTER TABLE ccb.roles ADD CONSTRAINT roles_role_check CHECK (role IN (${sqlList(ROLES)}))`);
+    await pool.query(`ALTER TABLE ccb.roles ADD CONSTRAINT roles_role_check CHECK (role IN ('IT SPOC', 'Module Lead', 'IT Application Head', 'CCB Secretary', 'CCB Member'))`);
     // Last Dev Tracker state the SPOC was told about (status / developer / overdue target) — see watchDelivery().
     await pool.query('ALTER TABLE ccb.requests ADD COLUMN IF NOT EXISTS "devSeen" jsonb');
     // People picked from the directory (Entra ID) keep their email and display name with the request.
@@ -278,7 +293,7 @@ async function initSchema() {
     await pool.query('ALTER TABLE ccb.requests ADD COLUMN IF NOT EXISTS "moduleLeadName" text');
     // Module Lead review sits between the IT SPOC's submission and the IT Application Head's feasibility review.
     await pool.query('ALTER TABLE ccb.requests DROP CONSTRAINT IF EXISTS requests_status_check');
-    await pool.query(`ALTER TABLE ccb.requests ADD CONSTRAINT requests_status_check CHECK (status IN (${sqlList(STATUSES)}))`);
+    await pool.query(`ALTER TABLE ccb.requests ADD CONSTRAINT requests_status_check CHECK (status IN ('draft', 'module_lead_review', 'feasibility_review', 'awaiting_ccb', 'approved', 'rejected', 'withdrawn', 'terminated'))`);
     await pool.query('ALTER TABLE ccb.requests ADD COLUMN IF NOT EXISTS "moduleLeadReviewedAt" timestamptz');
     await pool.query('ALTER TABLE ccb.requests ADD COLUMN IF NOT EXISTS "moduleLeadNotes" text');
     // Supporting documents (BRD, sign-offs, test evidence…) attached to a request at any stage.
@@ -1892,3 +1907,4 @@ module.exports.watchDelivery = watchDelivery;
 module.exports.sendReminders = sendReminders;
 module.exports.CATEGORIES = CATEGORIES;
 module.exports.ccbRolesAdminRouter = ccbRolesAdminRouter;
+module.exports.ddlListDrift = ddlListDrift;

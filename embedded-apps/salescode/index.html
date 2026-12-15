@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Salescode Data Centre</title>
 <link rel="icon" type="image/png" href="assets/emami-apps-logo.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
 <style>
   /* Salescode Data Centre — a sidebar shell plus tiles for every master and transactional dataset
      SAP shares with Salescode. The look is Dev Tracker's, ported to plain CSS: tokens from
@@ -1015,6 +1013,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="assets/vendor/purify.min.js"></script>
 <script>
   // Same hub login as every sibling embedded app (see e.g. payment-tracking/src/lib/hubEmailLogin.ts
   // and journal-anomaly-agent's HubGate.tsx): no login screen of its own. Served same-origin under
@@ -1116,7 +1115,20 @@
   ];
 
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Every HTML string this page renders goes through DOMPurify (assets/vendor/purify.min.js) before it
+  // reaches the DOM, on top of esc()/text() on every SAP value, and is inserted as DOM nodes.
+  // Table sections are parsed inside a <table> so their <tr>/<th>/<td> survive parsing.
+  function setHtml(el, html) {
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'thead' || tag === 'tbody' || tag === 'tfoot') {
+      const frag = DOMPurify.sanitize('<table><' + tag + '>' + String(html ?? '') + '</' + tag + '></table>', { RETURN_DOM_FRAGMENT: true });
+      const section = frag.querySelector(tag);
+      el.replaceChildren(...(section ? section.childNodes : []));
+    } else {
+      el.replaceChildren(DOMPurify.sanitize(String(html ?? ''), { RETURN_DOM_FRAGMENT: true }));
+    }
+  }
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   // ---- hub session ----
   function getCurrentUserEmail() {
@@ -1195,18 +1207,18 @@
 
   // ---- rendering ----
   function renderNav(activeId) {
-    $('nav').innerHTML = NAV.map((n) => `
+    setHtml($('nav'), NAV.map((n) => `
       ${n.section ? `<div class="sidebar-section">${n.section}</div>` : ''}
       <button type="button" class="sidebar-link${n.id === activeId ? ' is-active' : ''}" data-nav="${n.id}" style="--item:${n.color}"${n.id === activeId ? ' aria-current="page"' : ''}>
         <span class="sidebar-link-chip">${icon(n.icon, 15)}</span><span>${n.label}</span>
-      </button>`).join('');
+      </button>`).join(''));
     $('mobilePage').textContent = NAV.find((n) => n.id === activeId)?.label || '';
   }
 
   function renderGrid(el, items, query) {
     const q = query.trim().toLowerCase();
     const shown = items.filter((d) => !q || d.title.toLowerCase().includes(q) || d.desc.toLowerCase().includes(q));
-    el.innerHTML = shown.length
+    setHtml(el, shown.length
       ? shown.map((d, i) => `
           <button type="button" class="card" style="--hue:${HUES[d.hue]}; --i:${i}" data-title="${esc(d.title)}"${d.view ? ` data-view="${d.view}"` : ''}>
             <span class="card-icon">${icon(d.icon, 18)}</span>
@@ -1216,7 +1228,7 @@
             </span>
             <span class="card-corner">${icon('arrowRight', 11)}</span>
           </button>`).join('')
-      : '<div class="empty">No datasets match your search.</div>';
+      : '<div class="empty">No datasets match your search.</div>');
     return shown.length;
   }
 
@@ -1710,7 +1722,11 @@
   };
   function savePrefs() {
     ui.hidden[ds.id] = [...ds.hidden];
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(ui)); } catch { /* per-browser only */ }
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(ui)); } catch (e) {
+      toast(e && e.name === 'QuotaExceededError'
+        ? 'Couldn’t save your view settings: browser storage is full'
+        : 'Couldn’t save your view settings in this browser');
+    }
   }
   const states = {};
   function datasetState(id) {
@@ -1803,7 +1819,7 @@
   // ---- states ----
   function setDsState(html) {
     ds.stateHtml = html || null;
-    $('dsState').innerHTML = html;
+    setHtml($('dsState'), html);
     $('dsResults').hidden = Boolean(html);
   }
   function stateCard({ iconName, title, body, error = false, retry = false }) {
@@ -1823,10 +1839,10 @@
     setDsState('');
     $('dsCount').textContent = '';
     $('filterChips').hidden = true;
-    $('dsTable').tHead.innerHTML = `<tr>${cols.map((c) => `<th class="${NUMERIC.has(c.type) ? 'num' : ''}" style="top:0">${c.label}</th>`).join('')}</tr>`;
-    $('dsTable').tBodies[0].innerHTML = Array.from({ length: 8 }, () => `<tr>${cols.map(() => '<td><span class="skel"></span></td>').join('')}</tr>`).join('');
-    $('dsTable').tFoot.innerHTML = '';
-    $('dsJson').innerHTML = '';
+    setHtml($('dsTable').tHead, `<tr>${cols.map((c) => `<th class="${NUMERIC.has(c.type) ? 'num' : ''}" style="top:0">${c.label}</th>`).join('')}</tr>`);
+    setHtml($('dsTable').tBodies[0], Array.from({ length: 8 }, () => `<tr>${cols.map(() => '<td><span class="skel"></span></td>').join('')}</tr>`).join(''));
+    $('dsTable').tFoot.replaceChildren();
+    $('dsJson').replaceChildren();
     $('pageInfo').textContent = '';
     $('pageNum').textContent = '';
   }
@@ -1926,7 +1942,7 @@
   // Options are built from the loaded rows, so each list only holds values that actually occur
   // in this date range.
   function buildFilterPanel() {
-    $('filterGrid').innerHTML = ds.filters.map((f) => {
+    setHtml($('filterGrid'), ds.filters.map((f) => {
       const seen = new Map();
       ds.rows.forEach((r) => { const v = f.value(r); if (v != null && String(v).trim() !== '' && !seen.has(v)) seen.set(v, r); });
       const opts = [...seen.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0]), undefined, { numeric: true }));
@@ -1934,7 +1950,7 @@
         <option value="">All${opts.length ? ` (${opts.length})` : ''}</option>
         ${opts.map(([v, r]) => `<option value="${esc(String(v))}">${esc(f.option ? f.option(v, r) : String(v))}</option>`).join('')}
       </select></label>`;
-    }).join('');
+    }).join(''));
   }
   function filteredRows() {
     const q = ds.search.trim().toLowerCase();
@@ -1963,13 +1979,13 @@
   }
   const colGroups = () => Object.entries(ds.groups).filter(([g]) => ds.cols.some((c) => c.group === g));
   function renderSortControls() {
-    $('sortField').innerHTML = colGroups().map(([g, meta]) => `<optgroup label="${meta.label}">${ds.cols.filter((c) => c.group === g).map((c) => `<option value="${c.key}"${c.key === ds.sort.key ? ' selected' : ''}>${c.label}</option>`).join('')}</optgroup>`).join('');
+    setHtml($('sortField'), colGroups().map(([g, meta]) => `<optgroup label="${meta.label}">${ds.cols.filter((c) => c.group === g).map((c) => `<option value="${c.key}"${c.key === ds.sort.key ? ' selected' : ''}>${c.label}</option>`).join('')}</optgroup>`).join(''));
     const c = ds.cols.find((x) => x.key === ds.sort.key) || ds.cols[0];
     const up = ds.sort.dir > 0;
     $('sortDir').textContent = c.type === 'date' ? (up ? '↑ Oldest' : '↓ Newest') : NUMERIC.has(c.type) ? (up ? '↑ Low–high' : '↓ High–low') : (up ? '↑ A–Z' : '↓ Z–A');
   }
   function renderColumnsList() {
-    $('columnsList').innerHTML = colGroups().map(([g, meta]) => `<div class="col-group"><div class="col-group-title">${meta.label}</div>${ds.cols.filter((c) => c.group === g).map((c) => `<label><input type="checkbox" data-col="${c.key}"${c.pinned || !ds.hidden.has(c.key) ? ' checked' : ''}${c.pinned ? ' disabled' : ''}><span>${c.label}</span></label>`).join('')}</div>`).join('');
+    setHtml($('columnsList'), colGroups().map(([g, meta]) => `<div class="col-group"><div class="col-group-title">${meta.label}</div>${ds.cols.filter((c) => c.group === g).map((c) => `<label><input type="checkbox" data-col="${c.key}"${c.pinned || !ds.hidden.has(c.key) ? ' checked' : ''}${c.pinned ? ' disabled' : ''}><span>${c.label}</span></label>`).join('')}</div>`).join(''));
     $('columnsCount').textContent = `${visibleCols().length}/${ds.cols.length}`;
   }
   function renderDensity() {
@@ -1991,11 +2007,11 @@
     $('filterBadge').textContent = active.length;
     document.querySelectorAll('#filterGrid select').forEach((s) => { s.value = ds.filterValues[s.dataset.filter] ?? ''; s.classList.toggle('is-set', Boolean(s.value)); });
     $('filterChips').hidden = !active.length;
-    $('filterChips').innerHTML = active.map((f) => {
+    setHtml($('filterChips'), active.map((f) => {
       const sample = ds.rows.find((r) => String(f.value(r)) === ds.filterValues[f.key]);
       const shown = f.option && sample ? f.option(ds.filterValues[f.key], sample) : ds.filterValues[f.key];
       return `<span class="chip">${f.label}: <b>${esc(shown)}</b><button type="button" data-unfilter="${f.key}" aria-label="Remove ${f.label} filter">${icon('x', 12)}</button></span>`;
-    }).join('') + (active.length > 1 ? '<button type="button" class="btn-link" id="chipsClear">Clear all</button>' : '');
+    }).join('') + (active.length > 1 ? '<button type="button" class="btn-link" id="chipsClear">Clear all</button>' : ''));
 
     renderSortControls();
     renderColumnsList();
@@ -2016,7 +2032,7 @@
       const on = ds.sort.key === c.key;
       return `<th class="${NUMERIC.has(c.type) ? 'num' : ''}${on ? ' is-sorted' : ''}${i && starts.has(i) ? ' g-start' : ''}" data-sort="${c.key}" title="Sort by ${c.label}" aria-sort="${on ? (ds.sort.dir > 0 ? 'ascending' : 'descending') : 'none'}">${c.label}${on ? `<span class="sort-ind">${ds.sort.dir > 0 ? '↑' : '↓'}</span>` : ''}</th>`;
     }).join('')}</tr>`;
-    $('dsTable').tHead.innerHTML = groupRow + headRow;
+    setHtml($('dsTable').tHead, groupRow + headRow);
     const pin = $('dsTable').querySelector('thead tr:not(.groups) th');
     $('dsTable').style.setProperty('--pin-w', `${pin ? pin.offsetWidth : 0}px`);
 
@@ -2028,14 +2044,14 @@
     const pageRows = rows.slice(startRow, startRow + size);
     const bar = ds.conf.bar;
     const maxBar = bar ? Math.max(...rows.map((r) => num(r[bar]) || 0), 1) : 1;
-    $('dsTable').tBodies[0].innerHTML = pageRows.length
+    setHtml($('dsTable').tBodies[0], pageRows.length
       ? pageRows.map((r, ri) => { const cls = ds.conf.rowClass?.(r); return `<tr style="--r:${ri}"${cls ? ` class="${cls}"` : ''}>${cols.map((c, i) => {
         let content = cell(c, r) + (c.key === 'InvoiceNumber' && isFree(r) ? '<span class="free-tag">FREE</span>' : '');
         if (c.type === 'date') { const d = odataDate(r[c.key]); if (d) content = `<span class="cell-date"><b>${fmtDay(d)}</b><small>${fmtDay(d, { weekday: 'long' })}</small></span>`; }
         if (c.key === bar) { const n = num(r[bar]) || 0; content = `<span class="databar${n ? '' : ' is-zero'}" style="--w:${Math.max(0, (n / maxBar) * 100)}%">${moneyFmt.format(n)}</span>`; }
         return `<td class="${NUMERIC.has(c.type) ? 'num' : ''}${c.wide ? ' wide' : ''}${i && starts.has(i) ? ' g-start' : ''}"${c.wide ? ` title="${text(r[c.key])}"` : ''}>${content}</td>`;
       }).join('')}</tr>`; }).join('')
-      : `<tr><td colspan="${cols.length}" class="muted" style="text-align:center;padding:32px">No ${noun} match the current search and filters.</td></tr>`;
+      : `<tr><td colspan="${cols.length}" class="muted" style="text-align:center;padding:32px">No ${noun} match the current search and filters.</td></tr>`);
     renderJson(pageRows);
 
     // Totals over every filtered line (not just this page), for the master's `totals` columns.
@@ -2043,13 +2059,13 @@
     const units = new Set(rows.map((r) => r.Uom).filter(Boolean));
     const totals = { ...(ds.conf.totals || {}) };
     if (totals.Qty && units.size !== 1) delete totals.Qty;
-    $('dsTable').tFoot.innerHTML = rows.length ? `<tr>${cols.map((c, i) => {
+    setHtml($('dsTable').tFoot, rows.length ? `<tr>${cols.map((c, i) => {
       if (i === 0) return `<td><span class="tfoot-label">Total · ${qtyFmt.format(rows.length)} ${noun}</span></td>`;
       const kind = totals[c.key];
       if (!kind) return `<td class="${i && starts.has(i) ? 'g-start' : ''}"></td>`;
       const s = rows.reduce((a, r) => a + (num(r[c.key]) || 0), 0);
       return `<td class="num${starts.has(i) ? ' g-start' : ''}">${kind === 'money' ? moneyFmt.format(s) : `${qtyFmt.format(s)} <span class="unit">${esc([...units][0])}</span>`}</td>`;
-    }).join('')}</tr>` : '';
+    }).join('')}</tr>` : '');
 
     $('pageSize').value = String(ui.pageSize);
     $('pageInfo').textContent = rows.length ? `${qtyFmt.format(startRow + 1)}–${qtyFmt.format(startRow + pageRows.length)} of ${qtyFmt.format(rows.length)}` : '0 of 0';
@@ -2083,9 +2099,9 @@
       (m, str, colon, lit, punct) => (str ? `<span class="${colon ? 'jk' : 'js'}">${str}</span>${colon || ''}` : lit ? `<span class="jn">${lit}</span>` : `<span class="jp">${punct}</span>`));
   }
   function renderJson(pageRows) {
-    $('dsJson').innerHTML = pageRows.length
+    setHtml($('dsJson'), pageRows.length
       ? highlightJson(JSON.stringify(pageRows.map((r) => r.raw), null, 2))
-      : `<span class="json-head">No ${nouns()} match the current search and filters.</span>`;
+      : `<span class="json-head">No ${nouns()} match the current search and filters.</span>`);
   }
   function renderFormat() {
     document.querySelector('#dsResults .grid-card').classList.toggle('is-json', ui.format === 'json');
@@ -2127,7 +2143,7 @@
 
   // ---- wiring ----
   document.querySelectorAll('[data-icon]').forEach((el) => {
-    el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 20);
+    setHtml(el, icon(el.dataset.icon, Number(el.dataset.size) || 20));
     el.style.display = 'inline-flex';
   });
   setView(viewFromHash());
