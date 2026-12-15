@@ -2861,3 +2861,5 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-screen .bom-details-grid .bom-qty-row .field-label { display: block; height: 16px; line-height: 16px; margin: 0 0 4px; }
 .bom-screen .bom-details-grid .bom-qty-row > :last-child { padding-left: 36px; }
 .bom-screen .bom-details-grid .bom-qty-row .vh-input { width: 100%; }
+.bom-submit-row { display: flex; justify-content: flex-end; max-width: 900px; margin-top: 14px; }
+.bom-screen .bom-submit-row .btn { height: 34px; font-size: 13px; padding: 0 22px; }

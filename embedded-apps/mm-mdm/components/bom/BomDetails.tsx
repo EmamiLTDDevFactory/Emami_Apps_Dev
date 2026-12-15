@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { IconBom } from '../icons';
 import BomF4Field from './BomF4Field';
 import BomItems from './BomItems';
+import ErrorModal from '../setup/ErrorModal';
 import { useCodeText } from './useCodeText';
 
 /** A value shown as a read-only box under its label */
@@ -82,7 +83,14 @@ export default function BomDetails() {
   const usageDesc = get('usageDesc') || usageLooked;
 
   const [f, setF] = useState({ techType: '', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '' });
+  const [msg, setMsg] = useState<{ text: string; title: string } | null>(null);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
+
+  function submit() {
+    const missing = [!f.altText.trim() && 'Alt text', !f.baseQty.trim() && 'Base quantity'].filter(Boolean);
+    if (missing.length) setMsg({ title: 'Please fill in the required fields', text: missing.join(', ') });
+    else setMsg({ title: '', text: 'Submit is not connected to SAP yet: the SAP call for this step is not defined.' });
+  }
 
   return (
     <section className="card nr-card">
@@ -145,6 +153,10 @@ export default function BomDetails() {
       </div>
       <h4 className="bom-basic-title bom-basic-title-next">General</h4>
       <BomItems plant={plant} />
+      <div className="bom-submit-row">
+        <button type="button" className="btn btn-primary" onClick={submit}>Submit</button>
+      </div>
+      {msg && <ErrorModal icon="info" title={msg.title} message={msg.text} onClose={() => setMsg(null)} />}
       <p className="muted small bom-details-note">These boxes are not saved yet: the SAP call for this step is not defined.</p>
     </section>
   );
