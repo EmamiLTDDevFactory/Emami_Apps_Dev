@@ -3022,3 +3022,8 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 /* item dialog: the labels of the boxes and of the tick boxes (Item Text 1 and 2, Production Relevant, Spare Part Indicator, Costing Relevancy, Bulk Material, Prod. Storage Location) have one font, size and weight */
 .bom-item-dialog .field-label, .bom-item-dialog .vh-field .field-label, .bom-item-dialog .bom-item-tick { font-family: inherit; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--ink-2); }
 .bom-item-dialog .bom-item-tick input { width: 16px; height: 16px; }
+/* details page: a comment box below the items table, then the Submit button in the right corner */
+.bom-comment { max-width: 900px; margin-top: 14px; }
+.bom-comment textarea { width: 100%; font-size: 12px; font-family: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; background: #fff; color: var(--ink); }
+.bom-comment textarea:focus { outline: none; border-color: var(--accent); }
+.bom-screen .bom-comment .field-label { font-size: 10.5px; }

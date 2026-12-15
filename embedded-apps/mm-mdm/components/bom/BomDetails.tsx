@@ -72,7 +72,7 @@ export default function BomDetails() {
   const plantDesc = get('plantDesc');
   const usageDesc = get('usageDesc');
 
-  const [f, setF] = useState({ techType: 'M', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '01' });
+  const [f, setF] = useState({ techType: 'M', altText: '', comment: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '01' });
   const [tried, setTried] = useState(false);
   const need = (v: string) => (tried && !v.trim() ? 'Required' : '');
   const [msg, setMsg] = useState<{ text: string; title: string; error?: boolean } | null>(null);
@@ -156,6 +156,10 @@ export default function BomDetails() {
       </div>
       <h4 className="bom-basic-title bom-basic-title-next">General</h4>
       <BomItems plant={plant} />
+      <div className="field bom-comment">
+        <label htmlFor="d-comment" className="field-label">Comment</label>
+        <textarea id="d-comment" rows={3} value={f.comment} onChange={(e) => set('comment')(e.target.value)} maxLength={500} spellCheck />
+      </div>
       <div className="bom-submit-row">
         <button type="button" className="btn btn-primary" onClick={submit}>Submit</button>
       </div>
