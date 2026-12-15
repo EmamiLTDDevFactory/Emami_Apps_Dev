@@ -2841,3 +2841,7 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-item-additional .bom-item-tick { white-space: nowrap; }
 .bom-item-dialog-head .bom-basic-title { min-width: 0; }
 .bom-item-detail:disabled { opacity: .4; cursor: not-allowed; background: var(--subtle); color: var(--ink-2); }
+/* item dialog: one-letter and four-character codes get short boxes (Spare Part Indicator and Costing Relevancy side by side) */
+.bom-item-short-row { display: flex; gap: 16px; align-items: flex-end; }
+.bom-item-short-row > * { width: 120px; }
+.bom-item-short { width: 120px; }
