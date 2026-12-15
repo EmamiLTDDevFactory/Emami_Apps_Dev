@@ -90,7 +90,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* =====================================================================
    Shell: dark sidebar + light top bar
    ===================================================================== */
-.shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100vh; }
+/* height alone doesn't clip a grid container's auto-sized row when content wants to be taller -
+   without overflow: hidden, tall page content grows the whole shell (sidebar included) past the
+   viewport instead of letting .main scroll internally as intended. */
+.shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100vh; overflow: hidden; }
 
 .sidebar {
   display: flex; flex-direction: column; min-height: 0;
