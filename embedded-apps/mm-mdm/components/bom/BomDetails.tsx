@@ -81,7 +81,7 @@ export default function BomDetails() {
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
   function submit() {
-    const missing = [!f.altText.trim() && 'Alt text', !f.baseQty.trim() && 'Base quantity'].filter(Boolean);
+    const missing = [!f.altText.trim() && 'Alt text', !f.baseQty.trim() && 'Base quantity', !f.baseUnit.trim() && 'UOM'].filter(Boolean);
     if (missing.length) setMsg({ title: 'Please fill in the required fields', text: missing.join(', ') });
     else setMsg({ title: '', text: 'Submit is not connected to SAP yet: the SAP call for this step is not defined.' });
   }
@@ -140,7 +140,7 @@ export default function BomDetails() {
             <div className="bom-qty-row">
               <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
               <div className="bom-unit-field">
-                <BomF4Field id="d-baseunit" showAll label="UOM" value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch columns={['UOM', 'External UOM', 'Description']} load={() => getBomF4('uom', { material })} />
+                <BomF4Field id="d-baseunit" showAll label="UOM" required value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch columns={['UOM', 'External UOM', 'Description']} load={() => getBomF4('uom', { material })} />
               </div>
             </div>
           </div>
