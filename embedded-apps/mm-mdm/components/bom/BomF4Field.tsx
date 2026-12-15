@@ -32,6 +32,7 @@ export default function BomF4Field({ id, label, value, onChange, load, required,
 
   function openList() {
     setError('');
+    setOptions([]); // the list of the last time is not shown while SAP is asked again
     setOpen(true);
     setLoading(true);
     load()

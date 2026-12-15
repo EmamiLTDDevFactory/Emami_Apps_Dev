@@ -48,13 +48,14 @@ function DateField({ id, label, value, onChange }: { id: string; label: string; 
 }
 
 /** A box the user fills in */
-function EditField({ id, label, value, onChange, required, maxLength, align }: {
-  id: string; label: string; value: string; onChange: (v: string) => void; required?: boolean; maxLength?: number; align?: 'right';
+function EditField({ id, label, value, onChange, required, maxLength, align, error }: {
+  id: string; label: string; value: string; onChange: (v: string) => void; required?: boolean; maxLength?: number; align?: 'right'; error?: string;
 }) {
   return (
-    <div className="field">
+    <div className={`field ${error ? 'field-error' : ''}`}>
       <label htmlFor={id} className="field-label">{label}{required && <span className="req">*</span>}</label>
       <input id={id} value={value} onChange={(e) => onChange(e.target.value)} maxLength={maxLength} spellCheck={false} autoComplete="off" style={align ? { textAlign: align } : undefined} />
+      {error && <small className="err">{error}</small>}
     </div>
   );
 }
@@ -77,12 +78,15 @@ export default function BomDetails() {
   const usageDesc = get('usageDesc') || usageLooked;
 
   const [f, setF] = useState({ techType: 'M', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '01' });
-  const [msg, setMsg] = useState<{ text: string; title: string } | null>(null);
+  const [tried, setTried] = useState(false);
+  const need = (v: string) => (tried && !v.trim() ? 'Required' : '');
+  const [msg, setMsg] = useState<{ text: string; title: string; error?: boolean } | null>(null);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
   function submit() {
+    setTried(true);
     const missing = [!f.altText.trim() && 'Alt text', !f.baseQty.trim() && 'Base quantity', !f.baseUnit.trim() && 'UOM'].filter(Boolean);
-    if (missing.length) setMsg({ title: 'Please fill in the required fields', text: missing.join(', ') });
+    if (missing.length) setMsg({ title: 'Please fill in the required fields', text: missing.join(', '), error: true });
     else setMsg({ title: '', text: 'Submit is not connected to SAP yet: the SAP call for this step is not defined.' });
   }
 
@@ -124,7 +128,7 @@ export default function BomDetails() {
               <ReadDesc id="d-techtype-desc" label="Tech type description" value={TECH_TYPES.find((t) => t.value === f.techType.trim().toUpperCase())?.label ?? ''} />
             </div>
             <div className="bom-form-row bom-form-row-wide">
-              <EditField id="d-alttext" label="Alt text" value={f.altText} onChange={set('altText')} required maxLength={40} />
+              <EditField id="d-alttext" label="Alt text" value={f.altText} onChange={set('altText')} error={need(f.altText)} required maxLength={40} />
             </div>
             <div className="bom-form-row bom-form-row-even">
               <DateField id="d-validfrom" label="Valid From" value={f.validFrom} onChange={set('validFrom')} />
@@ -138,9 +142,9 @@ export default function BomDetails() {
           <h4 className="bom-basic-title">Quantity/Status</h4>
           <div className="bom-form">
             <div className="bom-qty-row">
-              <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
+              <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} error={need(f.baseQty)} required align="right" maxLength={14} />
               <div className="bom-unit-field">
-                <BomF4Field id="d-baseunit" showAll label="UOM" required value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch columns={['UOM', 'External UOM', 'Description']} load={() => getBomF4('uom', { material })} />
+                <BomF4Field id="d-baseunit" showAll label="UOM" required error={need(f.baseUnit)} value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch columns={['UOM', 'External UOM', 'Description']} load={() => getBomF4('uom', { material })} />
               </div>
             </div>
           </div>
@@ -160,7 +164,7 @@ export default function BomDetails() {
       <div className="bom-submit-row">
         <button type="button" className="btn btn-primary" onClick={submit}>Submit</button>
       </div>
-      {msg && <ErrorModal icon="info" title={msg.title} message={msg.text} onClose={() => setMsg(null)} />}
+      {msg && <ErrorModal icon={msg.error ? 'error' : 'info'} title={msg.title} message={msg.text} onClose={() => setMsg(null)} />}
       <p className="muted small bom-details-note">These boxes are not saved yet: the SAP call for this step is not defined.</p>
     </section>
   );
