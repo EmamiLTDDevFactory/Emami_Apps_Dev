@@ -2993,3 +2993,17 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-screen .bom-details-grid .bom-qty-row .vh-row, .bom-screen .bom-details-grid .bom-qty-row .vh-input { width: 110px; margin: 0; }
 /* a pick list with several columns (unit of measure): every value is bold and the same size and font */
 .vh-table td.vh-col-cell { font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ink); }
+/* Tech type (1 character) and BOM status (2 characters): short F4 boxes */
+.bom-screen .bom-details-grid .bom-form-row-short { grid-template-columns: 76px minmax(0, 1fr); }
+.bom-screen .bom-details-grid .bom-short-f4 { width: 76px; }
+.bom-screen .bom-details-grid .bom-short-f4 .vh-row, .bom-screen .bom-details-grid .bom-short-f4 .vh-input { width: 76px; }
+.bom-screen .bom-details-grid .bom-qty-row > .bom-short-f4 { width: 76px; }
+/* Item Category holds one character: a short column and a short F4 box (the heading wraps onto two lines) */
+.bom-items-table th.bom-item-cat { white-space: normal; line-height: 1.2; }
+.bom-items-table .bom-item-cat { width: 64px; min-width: 0; }
+.bom-items-table .bom-item-cat .vh-row, .bom-items-table .bom-item-cat .vh-input { width: 58px; }
+/* item dialog: one-character indicators get a short box (the label keeps its room above it); the 4-character storage location a little longer one */
+.bom-item-short-row > * { width: 128px; }
+.bom-item-short-row .vh-row, .bom-item-short-row .vh-input { width: 76px; }
+.bom-item-short { width: 128px; }
+.bom-item-short .vh-row, .bom-item-short .vh-input { width: 90px; }
