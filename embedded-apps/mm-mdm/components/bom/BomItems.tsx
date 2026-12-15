@@ -28,7 +28,7 @@ function ItemRow({ it, plant, onChange, onDetail }: { it: Item; plant: string; o
       <td><button type="button" className="bom-item-detail" onClick={onDetail} disabled={!it.component.trim()} aria-label={`Details of item ${it.item}`} title={it.component.trim() ? 'Details' : 'Select a component first'}>{DETAIL_ICON}</button></td>
       <td>{it.item}</td>
       <td className="bom-item-cat">
-        <BomF4Field id={`i-cat-${it.id}`} label="Item Category" compact value={it.itemCat} onChange={(v) => onChange({ itemCat: v })} hideDescSearch load={() => getBomF4('itemcat')} />
+        <BomF4Field id={`i-cat-${it.id}`} showAll label="Item Category" compact value={it.itemCat} onChange={(v) => onChange({ itemCat: v })} hideDescSearch load={() => getBomF4('itemcat')} />
       </td>
       <td className="bom-item-comp">
         <BomF4Field id={`i-comp-${it.id}`} label="Component" compact value={it.component} onChange={(v) => onChange({ component: v })} hideDescSearch

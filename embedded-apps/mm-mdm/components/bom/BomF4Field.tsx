@@ -9,10 +9,12 @@ import { ValueHelpDialog, VhIcon } from '../ValueHelp';
  * button to open the list. The list is read from SAP when F4 is pressed; when SAP cannot deliver it the error is shown under the field
  * and typing still works.
  */
-export default function BomF4Field({ id, label, value, onChange, load, required, error: fieldError, hideDescSearch, onPick, compact, columns }: {
+export default function BomF4Field({ id, label, value, onChange, load, required, error: fieldError, hideDescSearch, onPick, compact, columns, showAll }: {
   id: string; label: string;
   /** For a table cell: no label above the box (the label stays for screen readers) */
   compact?: boolean;
+  /** The pick list opens with an empty search, so every value is listed even when the box already holds one (a default) */
+  showAll?: boolean;
   /** Headings of a list with more than two columns */
   columns?: string[]; value: string; onChange: (v: string) => void;
   required?: boolean; error?: string;
@@ -54,7 +56,7 @@ export default function BomF4Field({ id, label, value, onChange, load, required,
       </div>
       {(error || fieldError) && <small className="err">{error || fieldError}</small>}
       {open && (
-        <ValueHelpDialog title={label} options={options} current={value} loading={loading} initialCode={value} hideDescSearch={hideDescSearch} columns={columns}
+        <ValueHelpDialog title={label} options={options} current={value} loading={loading} initialCode={showAll ? '' : value} hideDescSearch={hideDescSearch} columns={columns}
           onPick={(v, l) => { setOpen(false); setError(''); onChange(v); onPick?.(v, l); }} onClose={() => setOpen(false)} />
       )}
     </div>
