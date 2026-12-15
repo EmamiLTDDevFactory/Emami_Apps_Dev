@@ -371,8 +371,8 @@ function toBomF4(name, rows) {
         if (name === 'material') item = { key: noZeros(o.Matnr), text: String(o.Maktx ?? '') };
         else if (name === 'plant') item = { key: String(o.Werks ?? ''), text: String(o.Name1 ?? '') };
         else if (name === 'usage') item = { key: String(o.Stlan ?? ''), text: String(o.Antxt ?? '') };
-        // unit of measure: the unit (Msehi) and its text (Msehl, or the short text Mseht)
-        else if (name === 'uom') item = { key: String(o.Msehi ?? o.Meins ?? o.Uom ?? '').trim(), text: String(o.Msehl ?? o.Mseht ?? o.Msehtx ?? '').trim() };
+        // unit of measure (UOMF4Set: Msehi internal unit, Mseh3 the 3-character unit shown on screens, Msehl its text): the box takes the shown unit
+        else if (name === 'uom') item = { key: String(o.Mseh3 ?? o.Msehi ?? '').trim(), text: String(o.Msehl ?? '').trim() };
         else item = { key: noZeros(o.Stlnr), text: `Material ${noZeros(o.Matnr)} / Plant ${String(o.Werks ?? '')} / Usage ${String(o.Stlan ?? '')}` };
         const id = `${item.key}|${item.text}`;
         if (!item.key || seen.has(id)) continue;
