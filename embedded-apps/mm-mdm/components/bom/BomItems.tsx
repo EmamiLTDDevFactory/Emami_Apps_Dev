@@ -7,11 +7,11 @@ import BomF4Field from './BomF4Field';
 import { useCodeText } from './useCodeText';
 
 interface Item {
-  id: number; selected: boolean; item: number; component: string; quantity: string; scrap: string;
+  id: number; selected: boolean; item: number; itemCat: string; component: string; quantity: string; scrap: string;
   text1: string; text2: string; production: boolean; sparePart: string; costing: string; bulk: boolean; storageLoc: string;
 }
 
-const newItem = (n: number): Item => ({ id: n, selected: false, item: n * 10, component: '', quantity: '', scrap: '0.00', text1: '', text2: '', production: true, sparePart: '', costing: '', bulk: false, storageLoc: '' });
+const newItem = (n: number): Item => ({ id: n, selected: false, item: n * 10, itemCat: 'L', component: '', quantity: '', scrap: '0.00', text1: '', text2: '', production: true, sparePart: '', costing: '', bulk: false, storageLoc: '' });
 const FIRST_ROWS = 10;
 const DETAIL_ICON = (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -27,7 +27,9 @@ function ItemRow({ it, plant, onChange, onDetail }: { it: Item; plant: string; o
       <td className="bom-item-check"><input type="checkbox" checked={it.selected} onChange={(e) => onChange({ selected: e.target.checked })} aria-label={`Select item ${it.item}`} /></td>
       <td><button type="button" className="bom-item-detail" onClick={onDetail} disabled={!it.component.trim()} aria-label={`Details of item ${it.item}`} title={it.component.trim() ? 'Details' : 'Select a component first'}>{DETAIL_ICON}</button></td>
       <td>{it.item}</td>
-      <td>L</td>
+      <td className="bom-item-cat">
+        <BomF4Field id={`i-cat-${it.id}`} label="Item Category" compact value={it.itemCat} onChange={(v) => onChange({ itemCat: v })} hideDescSearch load={() => getBomF4('itemcat')} />
+      </td>
       <td className="bom-item-comp">
         <BomF4Field id={`i-comp-${it.id}`} label="Component" compact value={it.component} onChange={(v) => onChange({ component: v })} hideDescSearch
           load={() => getBomF4('material', { plant })} />

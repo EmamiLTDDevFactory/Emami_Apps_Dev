@@ -2934,3 +2934,4 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .wf-page .wf-pane-bar { background: var(--wfp-soft-2); border-bottom-color: var(--wfp-border); }
 .wf-page .wf-pane.wf-fold, .wf-page .wf-list.wf-pane { border-color: var(--wfp-border); border-radius: 12px; }
 .wf-page .wf-fold > summary::before { color: var(--wfp-primary); }
+.bom-items-table .bom-item-cat { width: 84px; }

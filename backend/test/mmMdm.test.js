@@ -279,6 +279,7 @@ test('BOM F4 lists: the set of each, narrowed by plant / usage / material (mater
     assert.equal(bomF4Url('material', { plant: 'UN13' }), "MaterialF4Set?$filter=Werks%20eq%20'UN13'");
     assert.equal(bomF4Url('bomno', {}), 'BomNoF4Set');
     assert.equal(bomF4Url('uom', {}), 'UOMF4Set');
+    assert.equal(bomF4Url('itemcat', {}), 'ItemCatF4Set');
     assert.equal(bomF4Url('uom', { material: '100000016' }), "UOMF4Set?$filter=Matnr%20eq%20'000000000100000016'");
     assert.equal(bomF4Url('bomno', { plant: 'un13', usage: '1' }), "BomNoF4Set?$filter=Werks%20eq%20'UN13'%20and%20Stlan%20eq%20'1'");
     assert.equal(
