@@ -92,23 +92,22 @@ export default function BomDetails() {
               <ReadDesc id="d-plant-desc" label="Plant description" value={plantDesc} />
             </div>
             <div className="bom-form-row">
-              <ReadField id="d-alternative" label="Alternative" value={alternative} />
-            </div>
-            <div className="bom-form-row">
               <ReadField id="d-usage" label="Usage" value={usage} />
               <ReadDesc id="d-usage-desc" label="Usage description" value={usageDesc} />
             </div>
+            <div className="bom-form-row bom-form-row-pair">
+              <ReadField id="d-alternative" label="Alternative" value={alternative} />
+              <ReadField id="d-extwg" label="Ext. Material Group" value={extMatlGroup} />
+            </div>
           </div>
-          <h4 className="bom-basic-title bom-basic-title-next">Quantity/Long text</h4>
+          <h4 className="bom-basic-title bom-basic-title-next">Quantity/Status</h4>
           <div className="bom-form">
-            <div className="bom-form-row">
+            <div className="bom-qty-row">
               <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
               <div className="field bom-unit-field">
                 <span className="field-label" aria-hidden style={{ visibility: 'hidden' }}>&nbsp;</span>
                 <input id="d-baseunit" value={f.baseUnit} onChange={(e) => set('baseUnit')(e.target.value.toUpperCase())} maxLength={3} aria-label="Unit of the base quantity" spellCheck={false} autoComplete="off" />
               </div>
-            </div>
-            <div className="bom-form-row">
               {/* the list is empty for now: the SAP list for the BOM status is not defined yet */}
               <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => []} />
             </div>
@@ -130,9 +129,6 @@ export default function BomDetails() {
             <div className="bom-form-row bom-form-row-even">
               <DateField id="d-validfrom" label="Valid From" value={f.validFrom} onChange={set('validFrom')} />
               <DateField id="d-validto" label="Valid To" value={f.validTo} onChange={set('validTo')} />
-            </div>
-            <div className="bom-form-row">
-              <ReadField id="d-extwg" label="Ext. Material Group" value={extMatlGroup} />
             </div>
           </div>
         </div>
