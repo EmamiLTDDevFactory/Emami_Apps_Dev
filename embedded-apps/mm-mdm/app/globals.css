@@ -2743,3 +2743,5 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 /* details page: Alternative and Ext. Material Group side by side (code boxes of the same width); the second heading keeps its space above */
 .bom-screen .bom-details-grid .bom-form-row-pair { grid-template-columns: minmax(80px, 110px) minmax(80px, 110px); }
 .bom-screen .bom-details-grid .bom-basic-title-next { margin-top: 22px; }
+/* details page: Base quantity, its unit and BOM status on one line */
+.bom-screen .bom-details-grid .bom-qty-row { display: grid; grid-template-columns: minmax(80px, 110px) 64px minmax(80px, 110px); gap: 10px; align-items: end; }
