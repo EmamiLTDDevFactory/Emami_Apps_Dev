@@ -2732,7 +2732,7 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-item-dialog .field > input { height: 28px; font-size: 11.5px; padding: 0 8px; }
 .bom-item-dialog .field-label { font-size: 10.5px; }
 .bom-item-dialog .vh-input, .bom-item-dialog .vh-input input { height: 28px; font-size: 11.5px; }
-.bom-item-sub { margin: 6px 0 0; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.bom-item-sub { margin: 10px 0 0; font-size: 15px; font-weight: 800; color: var(--ink); }
 .bom-item-tick { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .bom-item-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .bom-item-ok, .bom-item-cancel { width: 38px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; border: 1px solid transparent; }
@@ -2745,3 +2745,9 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-screen .bom-details-grid .bom-basic-title-next { margin-top: 22px; }
 /* details page: Base quantity, its unit and BOM status on one line */
 .bom-screen .bom-details-grid .bom-qty-row { display: grid; grid-template-columns: minmax(80px, 110px) 64px minmax(80px, 110px); gap: 10px; align-items: end; }
+/* item dialog: the tab name on the left and the item number on the right of one line; the Additional Data row: the tick box with the storage location beside it */
+.bom-item-dialog-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.bom-item-dialog-head .bom-basic-title { margin: 0; }
+.bom-item-dialog-head .bom-item-dialog-title { margin: 0; font-size: 14px; font-weight: 700; }
+.bom-item-additional { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: end; }
+.bom-item-additional .bom-item-tick { height: 28px; white-space: nowrap; }
