@@ -34,6 +34,9 @@ const UNITS = [
   { value: 'MM', label: 'Millimetre' }, { value: 'EA', label: 'Each' }, { value: 'BOX', label: 'Box' }, { value: 'SET', label: 'Set' },
 ];
 
+/** Technical types of a BOM (the fixed values of the SAP field): a blank code is a simple BOM */
+const TECH_TYPES = [{ value: '', label: 'Simple BOM' }, { value: 'V', label: 'Variant BOM' }, { value: 'M', label: 'Multiple BOM' }];
+
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** A date box (shown by the browser in the user's own format) */
@@ -75,7 +78,7 @@ export default function BomDetails() {
   const plantDesc = get('plantDesc') || plantLooked;
   const usageDesc = get('usageDesc') || usageLooked;
 
-  const [f, setF] = useState({ techType: '', techTypeDesc: '', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '' });
+  const [f, setF] = useState({ techType: '', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '' });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
   return (
@@ -125,10 +128,8 @@ export default function BomDetails() {
           <h4 className="bom-basic-title bom-title-ghost" aria-hidden>Basic Data</h4>
           <div className="bom-form">
             <div className="bom-form-row">
-              {/* the list is empty for now: the SAP list for the technical type is not defined yet */}
-              <BomF4Field id="d-techtype" label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch
-                load={async () => []} onPick={(_v, l) => set('techTypeDesc')(l)} />
-              <ReadDesc id="d-techtype-desc" label="Tech type description" value={f.techTypeDesc} />
+              <BomF4Field id="d-techtype" label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch load={async () => TECH_TYPES} />
+              <ReadDesc id="d-techtype-desc" label="Tech type description" value={TECH_TYPES.find((t) => t.value === f.techType.trim().toUpperCase())?.label ?? ''} />
             </div>
             <div className="bom-form-row bom-form-row-wide">
               <EditField id="d-alttext" label="Alt text" value={f.altText} onChange={set('altText')} required maxLength={40} />
