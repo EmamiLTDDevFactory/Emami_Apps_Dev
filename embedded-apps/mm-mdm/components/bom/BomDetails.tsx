@@ -109,7 +109,8 @@ export default function BomDetails() {
               </div>
             </div>
             <div className="bom-form-row">
-              <EditField id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} maxLength={2} />
+              {/* the list is empty for now: the SAP list for the BOM status is not defined yet */}
+              <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => []} />
             </div>
           </div>
 
@@ -132,12 +133,11 @@ export default function BomDetails() {
             </div>
             <div className="bom-form-row">
               <ReadField id="d-extwg" label="Ext. Material Group" value={extMatlGroup} />
-              <ReadDesc id="d-extwg-desc" label="Ext. Material Group description" value="" />
             </div>
           </div>
         </div>
       </div>
-      <h4 className="bom-basic-title bom-basic-title-next">Items</h4>
+      <h4 className="bom-basic-title bom-basic-title-next">General</h4>
       <BomItems plant={plant} />
       <p className="muted small bom-details-note">These boxes are not saved yet: the SAP call for this step is not defined.</p>
     </section>
