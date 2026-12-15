@@ -184,11 +184,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .role-switch select:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 
-/* .main is a grid item of .shell-main; without min-height: 0 a grid item's implicit min-height:
-   auto can force it to grow to fit tall content instead of scrolling internally, so the whole
-   document scrolls instead of just this pane. Most pages never hit this (their content fits the
-   viewport); Workflow maintenance with several panes expanded is tall enough to expose it. */
-.main { overflow-y: auto; min-width: 0; min-height: 0; scroll-behavior: smooth; }
+/* .main is a grid item of .shell-main. Two separate concerns, both needed:
+   - min-height: 0 - without it, a grid item's implicit min-height: auto can force it to grow to
+     fit tall content instead of scrolling internally, so the whole document scrolls instead of
+     just this pane (hit by pages with several expanded panes, e.g. Workflow maintenance).
+   - align-self: start + max-height: 100% - grid items stretch to fill their row by default, so
+     .main was always exactly one-viewport tall even when its actual content was short, leaving
+     dead blank space below short pages. align-self: start lets it size to its own content
+     instead; max-height: 100% still caps it at the available space so tall content keeps
+     scrolling internally rather than growing the whole document again. */
+.main { overflow-y: auto; min-width: 0; min-height: 0; align-self: start; max-height: 100%; scroll-behavior: smooth; }
 
 .statusbar { display: flex; align-items: center; gap: 10px; padding: 0 28px; background: rgba(255, 255, 255, 0.8); border-top: 1px solid var(--line); font-size: 12.5px; }
 .status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; box-shadow: 0 0 0 3px var(--ok-soft); vertical-align: 1px; }
