@@ -93,7 +93,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* height alone doesn't clip a grid container's auto-sized row when content wants to be taller -
    without overflow: hidden, tall page content grows the whole shell (sidebar included) past the
    viewport instead of letting .main scroll internally as intended. */
-.shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100vh; overflow: hidden; }
+/* .shell only ever defined its columns (sidebar + content), leaving a single implicit row. That
+   row sizes to its tallest child's natural content height first - height: 100vh + overflow:
+   hidden alone doesn't stop an implicit grid row from growing past the container's set size, it
+   only clips/scrolls after the fact. grid-template-rows: minmax(0, 1fr) forces the row itself to
+   respect .shell's 100vh, so .shell-main/.main's own overflow-y: auto can finally do its job
+   instead of the whole page (sidebar included) growing and scrolling together. */
+.shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100vh; overflow: hidden; }
 
 .sidebar {
   display: flex; flex-direction: column; min-height: 0;
