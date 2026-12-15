@@ -21,7 +21,7 @@ const DETAIL_ICON = (
 
 /** One row of the items table; the component description comes by itself once a component is typed or picked */
 function ItemRow({ it, plant, onChange, onDetail }: { it: Item; plant: string; onChange: (p: Partial<Item>) => void; onDetail: () => void }) {
-  const desc = useCodeText('material', it.component, plant);
+  const desc = useCodeText('component', it.component, plant);
   return (
     <tr className={it.selected ? 'bom-item-selected' : undefined}>
       <td className="bom-item-check"><input type="checkbox" checked={it.selected} onChange={(e) => onChange({ selected: e.target.checked })} aria-label={`Select item ${it.item}`} /></td>
@@ -32,7 +32,7 @@ function ItemRow({ it, plant, onChange, onDetail }: { it: Item; plant: string; o
       </td>
       <td className="bom-item-comp">
         <BomF4Field id={`i-comp-${it.id}`} label="Component" compact value={it.component} onChange={(v) => onChange({ component: v })} hideDescSearch
-          load={() => getBomF4('material', { plant })} />
+          load={() => getBomF4('component', { plant })} />
       </td>
       <td className="bom-item-desc" title={desc}>{desc}</td>
       <td><input className="bom-item-input bom-item-num" value={it.quantity} onChange={(e) => onChange({ quantity: e.target.value.replace(/[^0-9.,]/g, '') })} aria-label={`Quantity of item ${it.item}`} inputMode="decimal" maxLength={14} /></td>

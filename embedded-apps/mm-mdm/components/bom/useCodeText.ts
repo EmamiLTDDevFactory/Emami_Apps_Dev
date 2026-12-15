@@ -23,7 +23,7 @@ export function useCodeText(name: BomF4Name, code: string, plant = ''): string {
     if (!c) { setText(''); return undefined; }
     let alive = true;
     const t = window.setTimeout(() => {
-      const list = name === 'material' ? getBomF4('material', { material: c, plant }) : cachedList(name as 'plant' | 'usage');
+      const list = name === 'material' || name === 'component' ? getBomF4(name, { material: c, plant }) : cachedList(name as 'plant' | 'usage');
       list
         .then((rows) => { if (alive) setText(rows.find((o) => o.value.toUpperCase().replace(/^0+(?=.)/, '') === c)?.label ?? ''); })
         .catch(() => { if (alive) setText(''); });

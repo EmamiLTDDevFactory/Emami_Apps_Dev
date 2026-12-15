@@ -140,8 +140,7 @@ export default function BomDetails() {
             <div className="bom-qty-row">
               <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
               <div className="bom-unit-field">
-                <span className="field-label" aria-hidden style={{ visibility: 'hidden', display: 'block' }}>&nbsp;</span>
-                <BomF4Field id="d-baseunit" label="Unit of the base quantity" compact value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch columns={['UOM', 'External UOM', 'Description']} load={() => getBomF4('uom', { material })} />
+                <BomF4Field id="d-baseunit" label="UOM" value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch columns={['UOM', 'External UOM', 'Description']} load={() => getBomF4('uom', { material })} />
               </div>
             </div>
           </div>
