@@ -71,15 +71,15 @@ function ItemDialog({ it, onOk, onCancel }: { it: Item; onOk: (p: Partial<Item>)
             <input type="checkbox" checked disabled readOnly /> Production Relevant
           </label>
                     <div className="bom-item-short-row">
-            <BomF4Field id="id-spare" label="Spare Part Indicator" value={d.sparePart} onChange={(v) => setD({ ...d, sparePart: v })} hideDescSearch load={() => getBomF4('sparepart')} />
-            <BomF4Field id="id-costing" label="Costing Relevancy" value={d.costing} onChange={(v) => setD({ ...d, costing: v })} hideDescSearch load={() => getBomF4('costrel')} />
+            <BomF4Field id="id-spare" showAll label="Spare Part Indicator" value={d.sparePart} onChange={(v) => setD({ ...d, sparePart: v })} hideDescSearch load={() => getBomF4('sparepart')} />
+            <BomF4Field id="id-costing" showAll label="Costing Relevancy" value={d.costing} onChange={(v) => setD({ ...d, costing: v })} hideDescSearch load={() => getBomF4('costrel')} />
           </div>
           <h5 className="bom-item-sub">Additional Data</h5>
           <div className="bom-item-additional">
             <label className="bom-item-tick">
               <input type="checkbox" checked={d.bulk} onChange={(e) => setD({ ...d, bulk: e.target.checked })} /> Bulk Material
             </label>
-            <div className="bom-item-short"><BomF4Field id="id-storage" label="Prod. Storage Location" value={d.storageLoc} onChange={(v) => setD({ ...d, storageLoc: v })} hideDescSearch load={() => getBomF4('storloc')} /></div>
+            <div className="bom-item-short"><BomF4Field id="id-storage" showAll label="Prod. Storage Location" value={d.storageLoc} onChange={(v) => setD({ ...d, storageLoc: v })} hideDescSearch load={() => getBomF4('storloc')} /></div>
           </div>
         </div>
         <div className="bom-item-dialog-actions">
