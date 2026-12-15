@@ -52,7 +52,7 @@ function ItemDialog({ it, onOk, onCancel }: { it: Item; onOk: (p: Partial<Item>)
       <div className="bom-item-dialog" role="dialog" aria-modal="true" aria-label={`Item ${it.item}`} onClick={(e) => e.stopPropagation()}>
         <div className="bom-item-dialog-head">
           <h4 className="bom-basic-title">Status/Long Text</h4>
-          <h3 className="bom-item-dialog-title">Item No. {it.item}</h3>
+          <h4 className="bom-basic-title">Item {it.item}</h4>
         </div>
         <div className="bom-item-dialog-body">
           <h5 className="bom-item-sub">Item Text</h5>

@@ -2750,6 +2750,7 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-item-dialog-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .bom-item-dialog-head .bom-basic-title { margin: 0; }
 .bom-item-dialog-head .bom-item-dialog-title { margin: 0; font-size: 14px; font-weight: 700; }
-.bom-item-additional { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: end; }
-.bom-item-additional .bom-item-tick { height: 28px; white-space: nowrap; }
+.bom-item-additional { display: grid; gap: 8px; }
+.bom-item-additional .bom-item-tick { white-space: nowrap; }
+.bom-item-dialog-head .bom-basic-title { min-width: 0; }
 .bom-item-detail:disabled { opacity: .4; cursor: not-allowed; background: var(--subtle); color: var(--ink-2); }
