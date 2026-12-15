@@ -2740,3 +2740,89 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-item-cancel { background: #fff; color: #dc2626; border-color: #fca5a5; }
 /* details page: the right column starts level with the left one (its heading is only a spacer) */
 .bom-title-ghost { visibility: hidden; }
+
+/* =====================================================================
+   New Material Request (Material creation: key data + Organizational data) — premium
+   enterprise visual refinement. Scoped entirely to .new-request-page (unique to
+   components/material/NewRequest.tsx). Visual only: no markup logic changed.
+   ===================================================================== */
+.new-request-page {
+  --nrq-primary: #5546D8; --nrq-soft: #ECEAFB; --nrq-bg: #F6F7FB; --nrq-card: #FFFFFF;
+  --nrq-text: #252A40; --nrq-muted: #81879A; --nrq-success: #16A078; --nrq-border: #E7E9F1;
+  --nrq-shadow: 0 2px 10px -6px rgba(37, 42, 64, 0.14);
+  background: var(--nrq-bg); font-family: 'Inter', var(--sans, inherit); border-radius: 12px; padding: 16px;
+}
+.new-request-page .nr-card, .new-request-page .summary-card {
+  background: var(--nrq-card); border: 1px solid var(--nrq-border); border-radius: 12px; box-shadow: var(--nrq-shadow);
+}
+.new-request-page .btn, .new-request-page button { transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s; }
+
+/* Section headers (Material creation: key data / Organizational data) */
+.new-request-page .section-num { background: var(--nrq-soft); color: var(--nrq-primary); }
+.new-request-page .section-num-done { background: var(--nrq-success); color: #fff; }
+.new-request-page .section-head h3 { color: var(--nrq-text); }
+.new-request-page .section-head p { color: var(--nrq-muted); }
+.new-request-page .section-badge { color: var(--nrq-muted); }
+.new-request-page .section-badge-bar span { background: var(--nrq-primary); }
+.new-request-page .section-badge.is-done { color: var(--nrq-success); }
+.new-request-page .section-badge.is-done .section-badge-bar span { background: var(--nrq-success); }
+
+/* Classification / Commercial / Description / Plant and storage / Sales field-group headers */
+.new-request-page .fgroup { border-bottom: 1px solid var(--nrq-border); }
+.new-request-page .fgroup-icon { background: var(--nrq-soft); color: var(--nrq-primary); border: 0; border-radius: 8px; }
+.new-request-page .fgroup-head { color: var(--nrq-text); font-weight: 700; }
+
+/* Inputs: consistent 42px height, refined borders and focus state */
+.new-request-page .field-label { color: var(--nrq-muted); font-weight: 500; }
+.new-request-page .field input, .new-request-page .field select, .new-request-page .field textarea,
+.new-request-page .vh-input, .new-request-page .desc-input {
+  height: 42px; border-color: var(--nrq-border); border-radius: 10px; color: var(--nrq-text); font-weight: 600;
+}
+.new-request-page .field textarea { height: auto; }
+.new-request-page .field input::placeholder, .new-request-page .field textarea::placeholder { color: var(--nrq-muted); font-weight: 400; }
+.new-request-page .field input:focus, .new-request-page .field select:focus, .new-request-page .field textarea:focus,
+.new-request-page .vh-input:focus-within, .new-request-page .desc-input:focus-within {
+  border-color: var(--nrq-primary); box-shadow: 0 0 0 3px rgba(85, 70, 216, 0.14);
+}
+.new-request-page .field input:hover:not(:disabled), .new-request-page .vh-input:hover { border-color: #c7cbe0; }
+.new-request-page .field input:disabled, .new-request-page .field select:disabled, .new-request-page .display-value {
+  background: var(--nrq-bg); color: var(--nrq-muted); border-color: var(--nrq-border);
+}
+.new-request-page .req { color: #DC2626; margin-left: 1px; }
+.new-request-page .tech { color: #A7ACC0; }
+
+/* Value-help search button / F4 icon */
+.new-request-page .vh-btn { border-left-color: var(--nrq-border); }
+.new-request-page .vh-btn:hover:not(:disabled) { background: var(--nrq-soft); color: var(--nrq-primary); }
+.new-request-page .vh-btn-search { background: var(--nrq-primary); }
+.new-request-page .vh-btn-search:hover:not(:disabled) { background: #4536c4; }
+.new-request-page .vh-btn-plain { border-color: var(--nrq-border); border-radius: 10px; }
+
+/* Helper / validation messages stay semantic (red/amber) but align in size with the rest */
+.new-request-page .muted, .new-request-page small.muted { color: var(--nrq-muted); }
+.new-request-page .pill-accent { background: var(--nrq-soft); border-color: var(--nrq-border); color: var(--nrq-primary); }
+.new-request-page .pill-ok { background: #E3F6EF; border-color: #bfe8d3; color: var(--nrq-success); }
+
+/* Duplicate check cards */
+.new-request-page .dup-cards li { border-color: #f6d79a; }
+
+/* Right panel: completion ring, checklist, preview, actions */
+.new-request-page .summary-card { position: sticky; top: 0; }
+.new-request-page .progress strong { color: var(--nrq-text); }
+.new-request-page .progress small { color: var(--nrq-muted); }
+.new-request-page .ring { background: conic-gradient(var(--nrq-primary) calc(var(--p) * 1%), var(--nrq-border) 0); }
+.new-request-page .ring > span { color: var(--nrq-primary); }
+.new-request-page .ring-done { background: conic-gradient(var(--nrq-success) 100%, var(--nrq-success) 0); }
+.new-request-page .ring-done > span { color: var(--nrq-success); }
+.new-request-page .checklist button { color: var(--nrq-text); }
+.new-request-page .checklist .tick { border-color: var(--nrq-border); }
+.new-request-page .checklist .done button { color: var(--nrq-muted); }
+.new-request-page .checklist .done .tick { background: var(--nrq-success); border-color: var(--nrq-success); }
+.new-request-page .preview { background: var(--nrq-card); border: 1px solid var(--nrq-border); border-radius: 10px; }
+.new-request-page .preview-label { color: var(--nrq-muted); }
+.new-request-page .preview-desc { color: var(--nrq-text); }
+.new-request-page .preview-ph { color: var(--nrq-primary); }
+.new-request-page .side-actions .btn-primary { background: var(--nrq-primary); border-color: var(--nrq-primary); color: #fff; background-image: none; }
+.new-request-page .side-actions .btn-primary:hover:not(:disabled) { background: #4536c4; }
+.new-request-page .side-actions .btn-primary:disabled { background: #c3c6e8; border-color: #c3c6e8; }
+.new-request-page .side-actions .btn:not(.btn-primary):not(.btn-ghost) { border-color: var(--nrq-border); color: var(--nrq-text); }
