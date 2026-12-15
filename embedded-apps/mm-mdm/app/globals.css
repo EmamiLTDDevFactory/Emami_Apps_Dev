@@ -2947,3 +2947,5 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .wf-page .wf-pane.wf-fold, .wf-page .wf-list.wf-pane { border-color: var(--wfp-border); border-radius: 12px; }
 .wf-page .wf-fold > summary::before { color: var(--wfp-primary); }
 .bom-items-table .bom-item-cat { width: 84px; }
+.bom-screen .bom-details-grid .bom-qty-row { grid-template-columns: 110px 110px; }
+.bom-screen .bom-details-grid-qty { margin-top: 20px; }
