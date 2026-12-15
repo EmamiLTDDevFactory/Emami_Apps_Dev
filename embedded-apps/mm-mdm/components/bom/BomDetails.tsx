@@ -7,7 +7,6 @@ import { getBomF4 } from '@/lib/bomApi';
 import BomF4Field from './BomF4Field';
 import BomItems from './BomItems';
 import ErrorModal from '../setup/ErrorModal';
-import { useCodeText } from './useCodeText';
 
 /** A value shown as a read-only box under its label */
 function ReadField({ id, label, value }: { id: string; label: string; value: string }) {
@@ -69,13 +68,9 @@ export default function BomDetails() {
   const q = useSearchParams();
   const get = (k: string) => (q.get(k) ?? '').trim();
   const material = get('material'), plant = get('plant'), usage = get('usage'), alternative = get('alternative'), extMatlGroup = get('extMatlGroup');
-  // the lookups are only used for a description the Create screen did not hand over
-  const materialLooked = useCodeText('material', get('materialDesc') ? '' : material, plant);
-  const plantLooked = useCodeText('plant', get('plantDesc') ? '' : plant);
-  const usageLooked = useCodeText('usage', get('usageDesc') ? '' : usage);
-  const materialDesc = get('materialDesc') || materialLooked;
-  const plantDesc = get('plantDesc') || plantLooked;
-  const usageDesc = get('usageDesc') || usageLooked;
+  const materialDesc = get('materialDesc');
+  const plantDesc = get('plantDesc');
+  const usageDesc = get('usageDesc');
 
   const [f, setF] = useState({ techType: 'M', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '01' });
   const [tried, setTried] = useState(false);
