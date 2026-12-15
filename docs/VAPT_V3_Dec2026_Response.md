@@ -10,7 +10,7 @@ Status date: 2026-12-14. Fixes are on DEV (`Emami_Apps_Dev`), not yet committed 
 | Vulnerable dependencies | 13 (2 Critical, 10 Medium, 1 Low) | **Fixed** (all 13) |
 | SQL injection (string-built query) | 10 High | **Fixed** (SQL is now fixed text; behaviour verified identical) |
 | XSS (unsafe HTML injection) | 16 Medium | **Fixed** (no raw HTML sinks left; output verified identical) |
-| Weak hash (SHA-1) | 1 Medium | **False Positive** (non-security fingerprint, stored as a key) |
+| Weak hash (SHA-1) | 1 Medium | **Fixed** (SHA-256) |
 | Third-party stylesheet without SRI | 16 Low | **Fixed** (fonts self-hosted) |
 | Storage write errors silently ignored | 1 Low | **Fixed** |
 | No CSP declared in the page | 17 Info | **Fixed**: CSP header now enforced site-wide |
@@ -52,8 +52,10 @@ No `innerHTML`, `document.write` or `dangerouslySetInnerHTML` is left at any of 
 - **dispatch-tracker:** all 16 exported HTML pages are byte-identical (apart from the bundle hash).
 - **Print tabs:** checked in a browser: standards mode, same title, content and styles, and the print dialog is triggered.
 
-### 2.4 Weak Hash (SHA-1) — 1 location — False Positive
-`backend/costWatchCore.js:83`: unchanged since Dec 11. A 12-character fingerprint of the cost-watch parameters, stored in `cost_watch.run_snapshot.params_hash` to find the previous run's baseline. It is not used for passwords, tokens, signatures or integrity. Changing it would orphan all stored baselines.
+### 2.4 Weak Hash (SHA-1) — 1 location — Fixed
+`backend/costWatchCore.js:83` `paramsHash()` now uses **SHA-256**. The value is a 12-character key that groups like-for-like cost-watch runs in `cost_watch.run_snapshot.params_hash`; it does not protect passwords, tokens or signatures.
+
+Earlier this change was held back because it would orphan stored baselines. Before switching, both databases (DEV and PRD) were checked read-only: `cost_watch.run_snapshot` holds **0 rows** and `cost_watch.watch_item` holds 0 watches. No stored key depends on the old algorithm, so nothing is lost. Cost-watch tests: 20/20 pass.
 
 ### 2.5 Third-party stylesheet without SRI — 16 locations — Fixed
 Google Fonts' CSS changes per browser, so it cannot carry an SRI hash. IBM Plex is now self-hosted instead:
