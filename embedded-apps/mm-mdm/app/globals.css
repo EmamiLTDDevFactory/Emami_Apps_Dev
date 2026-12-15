@@ -2992,3 +2992,7 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-screen .bom-details-grid .bom-short-f4 { width: 76px; }
 .bom-screen .bom-details-grid .bom-short-f4 .vh-row, .bom-screen .bom-details-grid .bom-short-f4 .vh-input { width: 76px; }
 .bom-screen .bom-details-grid .bom-qty-row > .bom-short-f4 { width: 76px; }
+/* Item Category holds one character: a short column and a short F4 box (the heading wraps onto two lines) */
+.bom-items-table th.bom-item-cat { white-space: normal; line-height: 1.2; }
+.bom-items-table .bom-item-cat { width: 64px; min-width: 0; }
+.bom-items-table .bom-item-cat .vh-row, .bom-items-table .bom-item-cat .vh-input { width: 58px; }

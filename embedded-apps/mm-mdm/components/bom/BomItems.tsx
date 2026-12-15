@@ -108,7 +108,7 @@ export default function BomItems({ plant }: { plant: string }) {
           <thead>
             <tr>
               <th className="bom-item-check"><input type="checkbox" checked={allSelected} onChange={(e) => setRows((r) => r.map((x) => ({ ...x, selected: e.target.checked })))} aria-label="Select all items" /></th>
-              <th>Detail</th><th>Item</th><th>Item Category</th><th>Component</th><th>Component Description</th><th>Quantity</th><th>Component Scrap</th>
+              <th>Detail</th><th>Item</th><th className="bom-item-cat">Item Category</th><th>Component</th><th>Component Description</th><th>Quantity</th><th>Component Scrap</th>
             </tr>
           </thead>
           <tbody>
