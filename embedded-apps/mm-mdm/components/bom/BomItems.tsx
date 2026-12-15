@@ -8,10 +8,10 @@ import { useCodeText } from './useCodeText';
 
 interface Item {
   id: number; selected: boolean; item: number; component: string; quantity: string; scrap: string;
-  text1: string; text2: string; production: boolean; sparePart: string; costing: string;
+  text1: string; text2: string; production: boolean; sparePart: string; costing: string; bulk: boolean; storageLoc: string;
 }
 
-const newItem = (n: number): Item => ({ id: n, selected: false, item: n * 10, component: '', quantity: '', scrap: '0.00', text1: '', text2: '', production: true, sparePart: '', costing: '' });
+const newItem = (n: number): Item => ({ id: n, selected: false, item: n * 10, component: '', quantity: '', scrap: '0.00', text1: '', text2: '', production: true, sparePart: '', costing: '', bulk: false, storageLoc: '' });
 const FIRST_ROWS = 10;
 const DETAIL_ICON = (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -25,7 +25,7 @@ function ItemRow({ it, plant, onChange, onDetail }: { it: Item; plant: string; o
   return (
     <tr className={it.selected ? 'bom-item-selected' : undefined}>
       <td className="bom-item-check"><input type="checkbox" checked={it.selected} onChange={(e) => onChange({ selected: e.target.checked })} aria-label={`Select item ${it.item}`} /></td>
-      <td><button type="button" className="bom-item-detail" onClick={onDetail} aria-label={`Details of item ${it.item}`} title="Details">{DETAIL_ICON}</button></td>
+      <td><button type="button" className="bom-item-detail" onClick={onDetail} disabled={!it.component.trim()} aria-label={`Details of item ${it.item}`} title={it.component.trim() ? 'Details' : 'Select a component first'}>{DETAIL_ICON}</button></td>
       <td>{it.item}</td>
       <td>L</td>
       <td className="bom-item-comp">
@@ -41,7 +41,7 @@ function ItemRow({ it, plant, onChange, onDetail }: { it: Item; plant: string; o
 
 /** Status / long text of one item (opened with the Detail icon) */
 function ItemDialog({ it, onOk, onCancel }: { it: Item; onOk: (p: Partial<Item>) => void; onCancel: () => void }) {
-  const [d, setD] = useState({ text1: it.text1, text2: it.text2, sparePart: it.sparePart, costing: it.costing });
+  const [d, setD] = useState({ text1: it.text1, text2: it.text2, sparePart: it.sparePart, costing: it.costing, bulk: it.bulk, storageLoc: it.storageLoc });
   useEffect(() => {
     function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onCancel(); }
     window.addEventListener('keydown', onKey);
@@ -50,8 +50,10 @@ function ItemDialog({ it, onOk, onCancel }: { it: Item; onOk: (p: Partial<Item>)
   return (
     <div className="su-success-overlay" role="presentation" onClick={onCancel}>
       <div className="bom-item-dialog" role="dialog" aria-modal="true" aria-label={`Item ${it.item}`} onClick={(e) => e.stopPropagation()}>
-        <h3 className="bom-item-dialog-title">Item {it.item}</h3>
-        <h4 className="bom-basic-title">Status/Long Text</h4>
+        <div className="bom-item-dialog-head">
+          <h4 className="bom-basic-title">Status/Long Text</h4>
+          <h3 className="bom-item-dialog-title">Item No. {it.item}</h3>
+        </div>
         <div className="bom-item-dialog-body">
           <h5 className="bom-item-sub">Item Text</h5>
           <div className="field">
@@ -69,6 +71,14 @@ function ItemDialog({ it, onOk, onCancel }: { it: Item; onOk: (p: Partial<Item>)
           {/* the SAP lists for these two are not defined yet: the F4 lists are empty for now */}
           <BomF4Field id="id-spare" label="Spare Part Indicator" value={d.sparePart} onChange={(v) => setD({ ...d, sparePart: v })} hideDescSearch load={async () => []} />
           <BomF4Field id="id-costing" label="Costing Relevancy" value={d.costing} onChange={(v) => setD({ ...d, costing: v })} hideDescSearch load={async () => []} />
+          <h5 className="bom-item-sub">Additional Data</h5>
+          <div className="bom-item-additional">
+            <label className="bom-item-tick">
+              <input type="checkbox" checked={d.bulk} onChange={(e) => setD({ ...d, bulk: e.target.checked })} /> Bulk Material
+            </label>
+            {/* the list is empty for now: the SAP list of storage locations is not defined yet */}
+            <BomF4Field id="id-storage" label="Prod. Storage Location" value={d.storageLoc} onChange={(v) => setD({ ...d, storageLoc: v })} hideDescSearch load={async () => []} />
+          </div>
         </div>
         <div className="bom-item-dialog-actions">
           <button type="button" className="bom-item-ok" onClick={() => onOk(d)} aria-label="OK" title="OK"><IconCheck size={18} /></button>
