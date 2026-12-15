@@ -2751,3 +2751,4 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-item-dialog-head .bom-item-dialog-title { margin: 0; font-size: 14px; font-weight: 700; }
 .bom-item-additional { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: end; }
 .bom-item-additional .bom-item-tick { height: 28px; white-space: nowrap; }
+.bom-item-detail:disabled { opacity: .4; cursor: not-allowed; background: var(--subtle); color: var(--ink-2); }

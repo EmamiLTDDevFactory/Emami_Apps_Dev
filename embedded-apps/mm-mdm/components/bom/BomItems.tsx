@@ -25,7 +25,7 @@ function ItemRow({ it, plant, onChange, onDetail }: { it: Item; plant: string; o
   return (
     <tr className={it.selected ? 'bom-item-selected' : undefined}>
       <td className="bom-item-check"><input type="checkbox" checked={it.selected} onChange={(e) => onChange({ selected: e.target.checked })} aria-label={`Select item ${it.item}`} /></td>
-      <td><button type="button" className="bom-item-detail" onClick={onDetail} aria-label={`Details of item ${it.item}`} title="Details">{DETAIL_ICON}</button></td>
+      <td><button type="button" className="bom-item-detail" onClick={onDetail} disabled={!it.component.trim()} aria-label={`Details of item ${it.item}`} title={it.component.trim() ? 'Details' : 'Select a component first'}>{DETAIL_ICON}</button></td>
       <td>{it.item}</td>
       <td>L</td>
       <td className="bom-item-comp">
