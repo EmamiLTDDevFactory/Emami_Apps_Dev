@@ -2996,3 +2996,8 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-items-table th.bom-item-cat { white-space: normal; line-height: 1.2; }
 .bom-items-table .bom-item-cat { width: 64px; min-width: 0; }
 .bom-items-table .bom-item-cat .vh-row, .bom-items-table .bom-item-cat .vh-input { width: 58px; }
+/* item dialog: one-character indicators get a short box (the label keeps its room above it); the 4-character storage location a little longer one */
+.bom-item-short-row > * { width: 128px; }
+.bom-item-short-row .vh-row, .bom-item-short-row .vh-input { width: 76px; }
+.bom-item-short { width: 128px; }
+.bom-item-short .vh-row, .bom-item-short .vh-input { width: 90px; }
