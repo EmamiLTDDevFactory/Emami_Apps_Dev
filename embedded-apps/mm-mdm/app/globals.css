@@ -196,6 +196,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
    lets overflow-y: auto actually kick in and scroll internally for tall content, instead of the
    whole page/sidebar growing and scrolling together. */
 .main { flex: 0 1 auto; overflow-y: auto; min-width: 0; min-height: 0; scroll-behavior: smooth; }
+/* position: relative makes .main the containing block for absolutely positioned descendants that have no
+   positioned ancestor of their own (screen-reader-only labels such as .wf-sr / .sr-only / .dd-sr / .bom-sr-only).
+   Without it they are placed against the whole document at their in-flow spot deep inside the scrolled content,
+   escape .main's overflow clipping and make the browser page itself scroll - leaving blank space under the
+   100vh shell (seen on Workflow maintenance > View visibility, from the hidden "Copy tabs from" label). */
+.main { position: relative; }
 
 .statusbar { display: flex; align-items: center; gap: 10px; padding: 0 28px; background: rgba(255, 255, 255, 0.8); border-top: 1px solid var(--line); font-size: 12.5px; flex: 0 0 auto; }
 .status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; box-shadow: 0 0 0 3px var(--ok-soft); vertical-align: 1px; }
