@@ -119,8 +119,8 @@ export default function BomDetails() {
         <div>
           <h4 className="bom-basic-title bom-title-ghost" aria-hidden>Basic Data</h4>
           <div className="bom-form">
-            <div className="bom-form-row">
-              <BomF4Field id="d-techtype" showAll label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch load={async () => TECH_TYPES} />
+            <div className="bom-form-row bom-form-row-short">
+              <div className="bom-short-f4"><BomF4Field id="d-techtype" showAll label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch load={async () => TECH_TYPES} /></div>
               <ReadDesc id="d-techtype-desc" label="Tech type description" value={TECH_TYPES.find((t) => t.value === f.techType.trim().toUpperCase())?.label ?? ''} />
             </div>
             <div className="bom-form-row bom-form-row-wide">
@@ -150,7 +150,7 @@ export default function BomDetails() {
           <h4 className="bom-basic-title bom-title-ghost" aria-hidden>Quantity/Status</h4>
           <div className="bom-form">
             <div className="bom-qty-row">
-              <BomF4Field id="d-bomstatus" showAll label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => BOM_STATUSES} />
+              <div className="bom-short-f4"><BomF4Field id="d-bomstatus" showAll label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => BOM_STATUSES} /></div>
             </div>
           </div>
         </div>
