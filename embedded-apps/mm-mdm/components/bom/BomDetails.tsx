@@ -37,6 +37,9 @@ const UNITS = [
 /** Technical types of a BOM (the fixed values of the SAP field): a blank code is a simple BOM */
 const TECH_TYPES = [{ value: '', label: 'Simple BOM' }, { value: 'V', label: 'Variant BOM' }, { value: 'M', label: 'Multiple BOM' }];
 
+/** BOM statuses (code and description) */
+const BOM_STATUSES = [{ value: '01', label: 'Active' }, { value: '02', label: 'Inactive' }, { value: '03', label: 'Active with history requirement' }];
+
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** A date box (shown by the browser in the user's own format) */
@@ -118,8 +121,7 @@ export default function BomDetails() {
                 <span className="field-label" aria-hidden style={{ visibility: 'hidden', display: 'block' }}>&nbsp;</span>
                 <BomF4Field id="d-baseunit" label="Unit of the base quantity" compact value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch load={async () => UNITS} />
               </div>
-              {/* the list is empty for now: the SAP list for the BOM status is not defined yet */}
-              <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => []} />
+              <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => BOM_STATUSES} />
             </div>
           </div>
 
