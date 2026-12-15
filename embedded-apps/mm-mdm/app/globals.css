@@ -2505,7 +2505,7 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 /* Product Hierarchy landing: hero (pill + heading + stacked-layers illustration) then two wide
    cards below. Page background is deliberately left as the app's own --bg, not the reference's
    lavender tint - only this page's own hero/card elements use the purple/green design tokens. */
-.ph-landing { max-width: 1040px; margin: 0 auto; padding: 32px 24px 56px; }
+.ph-landing { max-width: 1040px; margin: 0 auto; padding: 32px 24px 56px; position: relative; isolation: isolate; overflow: hidden; }
 .ph-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
 .ph-hero-text { min-width: 280px; }
 .ph-pill {
@@ -2701,6 +2701,11 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .bom-screen .bom-details-grid input[type='date'] { font-size: 11.5px; }
 /* the read-only boxes (codes and descriptions) are greyed out like the descriptions, so only the boxes to fill in look white */
 .bom-screen .bom-details-grid .field > input[readonly] { background: var(--subtle); color: var(--ink-2); cursor: default; }
+
+/* Material Master landing reuses the .bom-tile look for its "Coming soon" tiles, rendered as <button>
+   instead of <Link> (no colour/background override here - .bom-tile-<color> still supplies those). */
+button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webkit-appearance: none; }
+
 /* Bill of materials, details page: the items table and the item dialog */
 .bom-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .bom-items { max-width: 900px; margin-top: 8px; }

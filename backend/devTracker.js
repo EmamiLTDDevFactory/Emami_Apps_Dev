@@ -1003,18 +1003,49 @@ async function requireDevTrackerAdmin(req, res, next) {
     }
 }
 
-// Which items column holds each master-data category's value (holiday is not assigned to items).
-// Column names come from this fixed map only, so interpolating them into SQL is safe.
-const USAGE_COLUMN = {
-    area: 'area', status: 'status', priority: 'priority', impact: 'impact', complexity: 'complexity',
-    devFactory: 'devFactory', reasonCategory: 'reasonCategory', requestingFunction: 'func',
+// Which items column holds each master-data category's value (holiday is not assigned to items), as
+// fixed SQL text per category: nothing is built into the SQL string, the value is always bound as $1.
+// count: assignments holding one value. group: usage counts of every value of the category.
+const USAGE_SQL = {
+    area: {
+        count: 'SELECT count(*)::int AS c FROM dev_tracker.items WHERE "area" = $1',
+        group: 'SELECT "area" AS v, count(*)::int AS c FROM dev_tracker.items WHERE "area" IS NOT NULL GROUP BY 1',
+    },
+    status: {
+        count: 'SELECT count(*)::int AS c FROM dev_tracker.items WHERE "status" = $1',
+        group: 'SELECT "status" AS v, count(*)::int AS c FROM dev_tracker.items WHERE "status" IS NOT NULL GROUP BY 1',
+    },
+    priority: {
+        count: 'SELECT count(*)::int AS c FROM dev_tracker.items WHERE "priority" = $1',
+        group: 'SELECT "priority" AS v, count(*)::int AS c FROM dev_tracker.items WHERE "priority" IS NOT NULL GROUP BY 1',
+    },
+    impact: {
+        count: 'SELECT count(*)::int AS c FROM dev_tracker.items WHERE "impact" = $1',
+        group: 'SELECT "impact" AS v, count(*)::int AS c FROM dev_tracker.items WHERE "impact" IS NOT NULL GROUP BY 1',
+    },
+    complexity: {
+        count: 'SELECT count(*)::int AS c FROM dev_tracker.items WHERE "complexity" = $1',
+        group: 'SELECT "complexity" AS v, count(*)::int AS c FROM dev_tracker.items WHERE "complexity" IS NOT NULL GROUP BY 1',
+    },
+    devFactory: {
+        count: 'SELECT count(*)::int AS c FROM dev_tracker.items WHERE "devFactory" = $1',
+        group: 'SELECT "devFactory" AS v, count(*)::int AS c FROM dev_tracker.items WHERE "devFactory" IS NOT NULL GROUP BY 1',
+    },
+    reasonCategory: {
+        count: 'SELECT count(*)::int AS c FROM dev_tracker.items WHERE "reasonCategory" = $1',
+        group: 'SELECT "reasonCategory" AS v, count(*)::int AS c FROM dev_tracker.items WHERE "reasonCategory" IS NOT NULL GROUP BY 1',
+    },
+    requestingFunction: {
+        count: 'SELECT count(*)::int AS c FROM dev_tracker.items WHERE "func" = $1',
+        group: 'SELECT "func" AS v, count(*)::int AS c FROM dev_tracker.items WHERE "func" IS NOT NULL GROUP BY 1',
+    },
 };
 
 /** How many assignments (and, for Requesting Function, change requests) carry this value. */
 async function masterDataUsage(category, value) {
-    const col = USAGE_COLUMN[category];
-    if (!col) return { assignments: 0, requests: 0 };
-    const a = await pool.query(`SELECT count(*)::int AS c FROM dev_tracker.items WHERE ${q(col)} = $1`, [value]);
+    const sql = USAGE_SQL[category];
+    if (!sql) return { assignments: 0, requests: 0 };
+    const a = await pool.query(sql.count, [value]);
     let requests = 0;
     if (category === 'requestingFunction') {
         try {
@@ -1033,15 +1064,15 @@ router.get('/master-data', requireDevTrackerAccess, async (req, res) => {
     try {
         const result = await pool.query('SELECT * FROM dev_tracker.master_data ORDER BY category, "sortOrder", value');
         const counts = {};
-        for (const [cat, col] of Object.entries(USAGE_COLUMN)) {
-            const r = await pool.query(`SELECT ${q(col)} AS v, count(*)::int AS c FROM dev_tracker.items WHERE ${q(col)} IS NOT NULL GROUP BY 1`);
+        for (const [cat, sql] of Object.entries(USAGE_SQL)) {
+            const r = await pool.query(sql.group);
             counts[cat] = new Map(r.rows.map((x) => [x.v, x.c]));
         }
         try {
             const r = await pool.query('SELECT "requestingFunction" AS v, count(*)::int AS c FROM ccb.requests GROUP BY 1');
             for (const x of r.rows) counts.requestingFunction.set(x.v, (counts.requestingFunction.get(x.v) || 0) + x.c);
         } catch { /* ccb schema not available */ }
-        res.json(result.rows.map((row) => (USAGE_COLUMN[row.category] ? { ...row, usedCount: counts[row.category].get(row.value) || 0 } : row)));
+        res.json(result.rows.map((row) => (USAGE_SQL[row.category] ? { ...row, usedCount: counts[row.category].get(row.value) || 0 } : row)));
     } catch (err) {
         console.error('[dev-tracker]', err);
         res.status(500).json({ error: 'Failed to load master data' });

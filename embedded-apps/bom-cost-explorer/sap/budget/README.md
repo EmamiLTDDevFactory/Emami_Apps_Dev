@@ -88,3 +88,9 @@ Request EDSK9B0F2U (`ZCL_PKG_BUDGET_CALC`, `ZCL_ZMM_BOM_COST_DPC_EXT`, `ZCL_BOM_
 - The delivery charge is per plant (the plant's own charge, else the overall average of the non-excluded plants of that country). `HO00` is India only.
 - One rule for RM approval, packing finalise (the scenario row's own plant is checked too), the History "Delivery Charges" and the plant-wise dialog.
 - Rows are still written only for plants where the material is extended (MARC, not flagged for deletion).
+
+## 14.12.2026 - CDS views on the budget tables (request EDSK9B0F3L)
+
+`ZI_BUD_FBUDCOST_SUM` (SQL view `ZVBUDFSUM`) on `ZMM_FBUDCOST_SUM` and `ZI_BUD_FBUDCOST_DET` (`ZVBUDFDET`) on `ZMM_FBUDCOST_DET`: every field of the table (all except `MANDT`),
+key fields as the table's keys, names in camel case (`COST_PERPC1` -> `CostPerpc1`, `ZSKUGRCODECRS` -> `Zskugrcodecrs`, as in the OData sets). Read only, no authorization check
+(`#NOT_REQUIRED`), no filter or join: they show the saved budget versions (status I = initiated, A = approved) as they are. Checked on EDS: 7 / 34 rows, same as the tables.

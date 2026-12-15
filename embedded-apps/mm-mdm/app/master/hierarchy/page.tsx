@@ -12,6 +12,8 @@ const CARDS: { href: string; label: string; color: 'purple' | 'green'; Icon: typ
 export default function Page() {
   return (
     <div className="ph-landing">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="bom-watermark" src={`${BASE}/emami-new-logo.avif`} alt="" aria-hidden draggable={false} />
       <div className="ph-hero">
         <div className="ph-hero-text">
           <span className="ph-pill"><IconLayers size={14} /> Product Management</span>

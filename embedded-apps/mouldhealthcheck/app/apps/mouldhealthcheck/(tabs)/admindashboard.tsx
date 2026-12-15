@@ -1103,6 +1103,26 @@ const exportMaterialsToExcel = async (materials: any[], filename: string) => {
   }
 };
 
+/**
+ * Loads a complete HTML document into a same-origin tab and opens the print dialog once it has loaded.
+ * The page is served from a Blob URL, so the browser parses it as a normal document (standards mode from
+ * its <!DOCTYPE>), with no document.write. Every value in the HTML is escaped by the caller.
+ */
+function showAndPrint(tab: Window, html: string) {
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  tab.location.href = url;
+  const started = Date.now();
+  const timer = setInterval(() => {
+    let ready = false;
+    try { ready = tab.location.href === url && tab.document.readyState === 'complete'; } catch { /* still navigating */ }
+    if (ready || tab.closed || Date.now() - started > 15_000) {
+      clearInterval(timer);
+      if (ready) { tab.focus(); tab.print(); }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
+  }, 100);
+}
+
 /** Opens a print-ready HTML table of the materials in a new tab (web only) and triggers the browser print dialog. */
 const printMaterials = (materials: any[], title: string) => {
   if (Platform.OS !== "web") {
@@ -1130,10 +1150,7 @@ const printMaterials = (materials: any[], title: string) => {
   </body></html>`;
   const win = window.open("", "_blank");
   if (!win) return;
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  win.print();
+  showAndPrint(win, html);
 };
 
 /** Export Excel + Print buttons shown next to a material list's "N Materials" header. */
