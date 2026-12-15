@@ -7,7 +7,6 @@ import { IconArrowRight, IconChevronDown, IconX } from '../icons';
 import ErrorModal from '../setup/ErrorModal';
 import SuccessModal from '../setup/SuccessModal';
 import BomF4Field from './BomF4Field';
-import { useCodeText } from './useCodeText';
 
 interface Key { material: string; plant: string; usage: string; extMatlGroup: string; brand: string }
 const REQUIRED: { key: keyof Key; label: string }[] = [
@@ -36,15 +35,10 @@ export default function BomNew() {
   const missing = (k: keyof Key) => !d[k].trim();
   const done = REQUIRED.filter((f) => !missing(f.key)).length;
   const err = (k: keyof Key) => (tried && REQUIRED.some((f) => f.key === k) && missing(k) ? `${REQUIRED.find((f) => f.key === k)!.label} is required` : undefined);
-  // A row chosen in an F4 list fills its description at once; a typed code is looked up in the list instead
+  // A row chosen in an F4 list fills its description at once; a typed code has no description (SAP is asked only when F4 is pressed, not while typing)
   const [picked, setPicked] = useState<Partial<Record<'material' | 'plant' | 'usage', { code: string; text: string }>>>({});
   const pick = (k: 'material' | 'plant' | 'usage') => (code: string, text: string) => setPicked((p) => ({ ...p, [k]: { code, text } }));
-  const looked = {
-    material: useCodeText('material', d.material, d.plant.trim()),
-    plant: useCodeText('plant', d.plant),
-    usage: useCodeText('usage', d.usage),
-  };
-  const descOf = (k: 'material' | 'plant' | 'usage') => (picked[k] && picked[k]!.code === d[k] ? picked[k]!.text : looked[k]);
+  const descOf = (k: 'material' | 'plant' | 'usage') => (picked[k] && picked[k]!.code === d[k] ? picked[k]!.text : '');
 
   const summary = [
     d.material.trim() && `Material ${d.material.trim()}`, d.plant.trim() && `Plant ${d.plant.trim()}`, d.usage.trim() && `Usage ${d.usage.trim()}`,

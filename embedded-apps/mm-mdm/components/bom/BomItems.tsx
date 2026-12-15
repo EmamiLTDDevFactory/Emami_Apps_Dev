@@ -4,14 +4,13 @@ import { useEffect, useState } from 'react';
 import { getBomF4 } from '@/lib/bomApi';
 import { IconCheck, IconX } from '../icons';
 import BomF4Field from './BomF4Field';
-import { useCodeText } from './useCodeText';
 
 interface Item {
-  id: number; selected: boolean; item: number; itemCat: string; component: string; quantity: string; scrap: string;
+  id: number; selected: boolean; item: number; itemCat: string; component: string; compDesc: string; quantity: string; scrap: string;
   text1: string; text2: string; production: boolean; sparePart: string; costing: string; bulk: boolean; storageLoc: string;
 }
 
-const newItem = (n: number): Item => ({ id: n, selected: false, item: n * 10, itemCat: 'L', component: '', quantity: '', scrap: '0.00', text1: '', text2: '', production: true, sparePart: '', costing: '', bulk: false, storageLoc: '' });
+const newItem = (n: number): Item => ({ id: n, selected: false, item: n * 10, itemCat: 'L', component: '', compDesc: '', quantity: '', scrap: '0.00', text1: '', text2: '', production: true, sparePart: '', costing: '', bulk: false, storageLoc: '' });
 const FIRST_ROWS = 10;
 const DETAIL_ICON = (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -21,7 +20,8 @@ const DETAIL_ICON = (
 
 /** One row of the items table; the component description comes by itself once a component is typed or picked */
 function ItemRow({ it, plant, onChange, onDetail }: { it: Item; plant: string; onChange: (p: Partial<Item>) => void; onDetail: () => void }) {
-  const desc = useCodeText('component', it.component, plant);
+  // the description comes from the F4 list (the row that was picked); a typed code has none and nothing is asked from SAP while typing
+  const desc = it.compDesc;
   return (
     <tr className={it.selected ? 'bom-item-selected' : undefined}>
       <td className="bom-item-check"><input type="checkbox" checked={it.selected} onChange={(e) => onChange({ selected: e.target.checked })} aria-label={`Select item ${it.item}`} /></td>
@@ -31,7 +31,7 @@ function ItemRow({ it, plant, onChange, onDetail }: { it: Item; plant: string; o
         <BomF4Field id={`i-cat-${it.id}`} showAll label="Item Category" compact value={it.itemCat} onChange={(v) => onChange({ itemCat: v })} hideDescSearch load={() => getBomF4('itemcat')} />
       </td>
       <td className="bom-item-comp">
-        <BomF4Field id={`i-comp-${it.id}`} showAll label="Component" compact value={it.component} onChange={(v) => onChange({ component: v })} hideDescSearch
+        <BomF4Field id={`i-comp-${it.id}`} showAll label="Component" compact value={it.component} onChange={(v) => onChange({ component: v, compDesc: '' })} onPick={(_v, l) => onChange({ compDesc: l })} hideDescSearch
           load={() => getBomF4('component', { plant })} />
       </td>
       <td className="bom-item-desc" title={desc}>{desc}</td>
