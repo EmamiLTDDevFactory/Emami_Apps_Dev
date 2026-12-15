@@ -2885,7 +2885,7 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .wf-page .btn { font-size: 14px; }
 
 /* 3. Filter section: label stacked above the field, taller inputs, clearer focus ring */
-.wf-page .wf-frow { grid-template-columns: 1fr; justify-items: start; gap: 4px; }
+.wf-page .wf-frow { grid-template-columns: 1fr; gap: 4px; }
 .wf-page .wf-frow > label, .wf-page .wf-frow > .field-label { text-align: left; }
 .wf-page .field input, .wf-page .field select, .wf-page .vh-input { height: 42px; border-radius: 10px; border-color: var(--wfp-border); }
 .wf-page select#wf-app { height: 42px; border-radius: 10px; border-color: var(--wfp-border); }
