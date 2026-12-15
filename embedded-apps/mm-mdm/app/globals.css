@@ -3019,3 +3019,6 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-items-table .bom-item-comp, .bom-items-table .bom-item-cat { text-align: center; }
 .bom-items-table .bom-item-comp .vh-field, .bom-items-table .bom-item-cat .vh-field { margin: 0 auto; }
 .bom-items-table .bom-item-comp .vh-row { margin: 0 auto; }
+/* item dialog: the labels of the boxes and of the tick boxes (Item Text 1 and 2, Production Relevant, Spare Part Indicator, Costing Relevancy, Bulk Material, Prod. Storage Location) have one font, size and weight */
+.bom-item-dialog .field-label, .bom-item-dialog .vh-field .field-label, .bom-item-dialog .bom-item-tick { font-family: inherit; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--ink-2); }
+.bom-item-dialog .bom-item-tick input { width: 16px; height: 16px; }
