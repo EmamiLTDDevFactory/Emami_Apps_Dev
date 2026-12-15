@@ -100,16 +100,14 @@ export default function BomDetails() {
               <ReadField id="d-extwg" label="Ext. Material Group" value={extMatlGroup} />
             </div>
           </div>
-          <h4 className="bom-basic-title bom-basic-title-next">Quantity/Long text</h4>
+          <h4 className="bom-basic-title bom-basic-title-next">Quantity/Status</h4>
           <div className="bom-form">
-            <div className="bom-form-row">
+            <div className="bom-qty-row">
               <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
               <div className="field bom-unit-field">
                 <span className="field-label" aria-hidden style={{ visibility: 'hidden' }}>&nbsp;</span>
                 <input id="d-baseunit" value={f.baseUnit} onChange={(e) => set('baseUnit')(e.target.value.toUpperCase())} maxLength={3} aria-label="Unit of the base quantity" spellCheck={false} autoComplete="off" />
               </div>
-            </div>
-            <div className="bom-form-row">
               {/* the list is empty for now: the SAP list for the BOM status is not defined yet */}
               <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => []} />
             </div>
