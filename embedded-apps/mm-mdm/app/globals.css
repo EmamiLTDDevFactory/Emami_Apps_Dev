@@ -3012,3 +3012,5 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-item-short-row .vh-row, .bom-item-short-row .vh-input { width: 76px; }
 .bom-item-short { width: 128px; }
 .bom-item-short .vh-row, .bom-item-short .vh-input { width: 90px; }
+/* items table: the component description is centred under its centred heading */
+.bom-items-table .bom-item-desc { text-align: center; }
