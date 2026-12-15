@@ -137,9 +137,6 @@ export default function FreightAnalysis() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="MIGO from date" hint="goods receipt posting date">{(id) => <input id={id} type="date" className={inputCls} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />}</Field>
           <Field label="MIGO to date">{(id) => <input id={id} type="date" className={inputCls} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />}</Field>
-          <Field label="Freight look-back (days)" hint="not used: SAP reads the MIGO dates above (only a run without dates falls back to this)">
-            {(id) => <input id={id} inputMode="numeric" className={inputCls} disabled value={freightDays} onChange={(e) => setFreightDays(e.target.value.replace(/\D/g, ''))} onBlur={() => setFreightDays(String(freightDaysValue(freightDays || DEFAULT_FREIGHT_DAYS)))} />}
-          </Field>
           <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={inclFrt} onChange={(e) => { setInclTouched(true); setInclPicked(e.target.checked); }} /> Include freight</label>
           <label className="flex items-center gap-2 self-end pb-2 text-sm" title={FREIGHT_ALL_ITEMS ? 'Only the latest PO date of each material, plant and freight condition. Applied here, no new SAP call.' : 'Only the latest PO line of each material is read. Leave unticked to analyse every PO line of the range.'}><input type="checkbox" checked={latestOnly} onChange={(e) => setLatestOnly(e.target.checked)} /> Latest only</label>
           <Field label="Purchase organisation(s)" hint="Optional: only the POs of these purchasing organisations, e.g. 1000, 2000">
