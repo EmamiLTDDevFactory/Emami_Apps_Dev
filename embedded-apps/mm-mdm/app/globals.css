@@ -2862,3 +2862,67 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-screen .bom-details-grid .vh-btn { width: 28px; }
 .bom-screen .bom-details-grid .vh-field, .bom-screen .bom-details-grid .bom-unit-field { margin: 0; }
 .bom-screen .bom-details-grid .bom-qty-row .field-label { margin-bottom: 3px; }
+
+/* =====================================================================
+   Workflow maintenance — enterprise lavender/purple visual redesign, matching a reference image.
+   Scoped entirely to .wf-page (unique to components/admin/WorkflowAdminScreen.tsx). Visual only -
+   no markup, event handlers, state, API calls or business rules changed.
+   ===================================================================== */
+.wf-page {
+  --wfp-primary: #6D4AEB; --wfp-primary-dark: #5B3BD1; --wfp-soft: #F0ECFF; --wfp-soft-2: #F7F5FF;
+  --wfp-text: #211F3D; --wfp-muted: #6B6F93; --wfp-border: #E6E3F5;
+  --wfp-green: #16A34A; --wfp-green-soft: #E3F8EC; --wfp-green-border: #BFE8D3;
+  --wfp-orange: #D97706; --wfp-orange-soft: #FDECD1; --wfp-orange-border: #FBD9A5;
+  font-family: 'Inter', var(--sans, inherit);
+}
+
+/* 2. Typography */
+.wf-page .wf-pane-bar h2 { font-size: 18px; font-weight: 700; color: var(--wfp-text); }
+.wf-page .field-label, .wf-page .wf-frow > label, .wf-page .wf-frow > .field-label { font-size: 13.5px; font-weight: 600; color: var(--wfp-text); }
+.wf-page .field input, .wf-page .field select, .wf-page .vh-input input { font-size: 14.5px; }
+.wf-page .wf-grid th { font-size: 13.5px; }
+.wf-page .wf-grid td { font-size: 14.5px; }
+.wf-page .btn { font-size: 14px; }
+
+/* 3. Filter section: label stacked above the field, taller inputs, clearer focus ring */
+.wf-page .wf-frow { grid-template-columns: 1fr; justify-items: start; gap: 4px; }
+.wf-page .wf-frow > label, .wf-page .wf-frow > .field-label { text-align: left; }
+.wf-page .field input, .wf-page .field select, .wf-page .vh-input { height: 42px; border-radius: 10px; border-color: var(--wfp-border); }
+.wf-page select#wf-app { height: 42px; border-radius: 10px; border-color: var(--wfp-border); }
+.wf-page .vh-input:focus-within, .wf-page .field input:focus, .wf-page .field select:focus {
+  border-color: var(--wfp-primary); box-shadow: 0 0 0 3px rgba(109, 74, 235, 0.14);
+}
+.wf-page .vh-btn { color: var(--wfp-muted); }
+.wf-page .vh-btn:hover:not(:disabled) { background: var(--wfp-soft); color: var(--wfp-primary); }
+
+/* 4. Action buttons: purple primary, soft green/orange/purple secondary, plain purple ghost links */
+.wf-page .wf-form-btns .btn-primary { background: var(--wfp-primary); border-color: var(--wfp-primary); color: #fff; background-image: none; }
+.wf-page .wf-form-btns .btn-primary:hover:not(:disabled) { background: var(--wfp-primary-dark); }
+.wf-page .wf-btn-new { background: var(--wfp-green-soft); border-color: var(--wfp-green-border); color: var(--wfp-green); }
+.wf-page .wf-btn-copy { background: var(--wfp-orange-soft); border-color: var(--wfp-orange-border); color: var(--wfp-orange); }
+.wf-page .wf-btn-mass { background: var(--wfp-soft); border-color: var(--wfp-border); color: var(--wfp-primary); }
+.wf-page .wf-btn-mass.on { background: var(--wfp-primary); border-color: var(--wfp-primary); color: #fff; }
+.wf-page .wf-form-btns .btn-ghost { color: var(--wfp-primary); }
+.wf-page .wf-form-btns .btn-ghost:hover:not(:disabled) { background: var(--wfp-soft); }
+
+/* 5. General Details table: tinted header, taller rows, soft purple selection, green OK pill, red delete */
+.wf-page .wf-grid th { background: var(--wfp-soft-2); color: var(--wfp-text); border-color: var(--wfp-border); }
+.wf-page .wf-grid td { border-color: var(--wfp-border); height: 42px; padding: 8px 10px; }
+.wf-page .wf-grid tbody tr:hover td { background: #FAF9FF; }
+.wf-page .wf-grid tbody tr.on td { background: var(--wfp-soft); }
+.wf-page .wf-grid tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--wfp-primary); }
+.wf-page .wf-pane-bar .muted { background: var(--wfp-soft); color: var(--wfp-primary); font-weight: 700; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; }
+.wf-page .badge-success { background: var(--wfp-green-soft); color: var(--wfp-green); border-color: var(--wfp-green-border); text-transform: uppercase; font-weight: 700; }
+.wf-page .badge-success::before { content: '\25CF'; font-size: 8px; }
+.wf-page .btn-danger-ghost { color: #DC2626; }
+.wf-page .btn-danger-ghost:hover:not(:disabled) { background: #FEE2E2; }
+
+/* 6. Material Creation information bar: bordered container, lavender identifier badge */
+.wf-page .wf-editor-bar { border-color: var(--wfp-border); border-radius: 12px; }
+.wf-page .wf-editor-title strong { background: var(--wfp-soft); color: var(--wfp-primary-dark); padding: 3px 10px; border-radius: 999px; font-size: 13px; }
+.wf-page .wf-editor-title span.muted { color: var(--wfp-muted); }
+
+/* 7. Shared pane header (Level Definition / Agent Assignment / View Visibility / General Details) */
+.wf-page .wf-pane-bar { background: var(--wfp-soft-2); border-bottom-color: var(--wfp-border); }
+.wf-page .wf-pane.wf-fold, .wf-page .wf-list.wf-pane { border-color: var(--wfp-border); border-radius: 12px; }
+.wf-page .wf-fold > summary::before { color: var(--wfp-primary); }
