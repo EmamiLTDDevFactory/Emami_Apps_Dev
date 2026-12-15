@@ -27,6 +27,13 @@ function ReadDesc({ id, label, value }: { id: string; label: string; value: stri
   );
 }
 
+/** Units of measure for the F4 of the base quantity: a fixed list for now (the SAP list of units is not connected yet) */
+const UNITS = [
+  { value: 'PC', label: 'Piece' }, { value: 'KG', label: 'Kilogram' }, { value: 'G', label: 'Gram' }, { value: 'MG', label: 'Milligram' },
+  { value: 'L', label: 'Litre' }, { value: 'ML', label: 'Millilitre' }, { value: 'M', label: 'Metre' }, { value: 'CM', label: 'Centimetre' },
+  { value: 'MM', label: 'Millimetre' }, { value: 'EA', label: 'Each' }, { value: 'BOX', label: 'Box' }, { value: 'SET', label: 'Set' },
+];
+
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** A date box (shown by the browser in the user's own format) */
@@ -104,9 +111,8 @@ export default function BomDetails() {
           <div className="bom-form">
             <div className="bom-qty-row">
               <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
-              <div className="field bom-unit-field">
-                <span className="field-label" aria-hidden style={{ visibility: 'hidden' }}>&nbsp;</span>
-                <input id="d-baseunit" value={f.baseUnit} onChange={(e) => set('baseUnit')(e.target.value.toUpperCase())} maxLength={3} aria-label="Unit of the base quantity" spellCheck={false} autoComplete="off" />
+              <div className="bom-unit-field">
+                <BomF4Field id="d-baseunit" label="Unit of the base quantity" compact value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch load={async () => UNITS} />
               </div>
               {/* the list is empty for now: the SAP list for the BOM status is not defined yet */}
               <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => []} />
