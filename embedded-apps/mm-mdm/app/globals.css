@@ -2970,6 +2970,12 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 /* Shared pane border radius (General Details / Level Definition / Agent Assignment / View Visibility) */
 .wf-page .wf-pane.wf-fold, .wf-page .wf-list.wf-pane { border-color: var(--line2); border-radius: 7px; }
 .wf-page .wf-fold > summary::before { color: var(--purple); }
+/* Level Definition / Agent Assignment / View Visibility bodies (wf-pane-body) had no height cap at
+   all (an older change removed it so they could show every row at once) - a long list, like a
+   view-visibility tab with many rows, then grows the whole shared page shell past the viewport
+   instead of scrolling in place, same root cause as the General Details table before it got its
+   own mc-table-scroll cap. Giving them the same treatment. */
+.wf-page .wf-pane-body { max-height: 340px; overflow: auto; }
 .bom-items-table .bom-item-cat { width: 84px; }
 .bom-screen .bom-details-grid .bom-qty-row { grid-template-columns: 110px 110px; }
 .bom-screen .bom-details-grid-qty { margin-top: 20px; }
