@@ -225,7 +225,7 @@ export default function NewRequest() {
   }
 
   return (
-    <>
+    <div className="new-request-page">
       <div className="nr-layout">
         <div className="new-request">
           <section className="card nr-card" id="sec-2">
@@ -399,7 +399,7 @@ export default function NewRequest() {
           onClose={() => { const id = success.transId; setSuccess(null); router.push(`/master/material/requests/view?id=${encodeURIComponent(id)}`); }}
         />
       )}
-    </>
+    </div>
   );
 }
 
