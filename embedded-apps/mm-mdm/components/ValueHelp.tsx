@@ -217,7 +217,7 @@ export function ValueHelpDialog({ title, options, current, currentLabel, blocked
                         aria-label={`${x.value} ${x.label}`}
                       />
                     </td>
-                    {x.cols && columns ? x.cols.map((c, i) => <td key={i} className={i === 0 ? 'matno' : undefined}>{c}</td>) : <><td className="matno">{x.value}</td>
+                    {x.cols && columns ? x.cols.map((c, i) => <td key={i} className="vh-col-cell">{c}</td>) : <><td className="matno">{x.value}</td>
                     <td>{x.label}{blocked && <small className="muted"> – {blocked}</small>}</td></>}
                   </tr>
                 );

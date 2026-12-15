@@ -2985,3 +2985,5 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-screen .bom-details-grid .bom-qty-row .err { position: absolute; top: 100%; left: 0; width: 220px; margin-top: 2px; }
 .bom-screen .bom-details-grid .bom-qty-row .vh-field .field-label, .bom-screen .bom-details-grid .bom-qty-row .field > .field-label { display: block; height: 16px; line-height: 16px; margin: 0 0 4px; font-size: 10.5px; }
 .bom-screen .bom-details-grid .bom-qty-row .vh-row, .bom-screen .bom-details-grid .bom-qty-row .vh-input { width: 110px; margin: 0; }
+/* a pick list with several columns (unit of measure): every value is bold and the same size and font */
+.vh-table td.vh-col-cell { font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ink); }
