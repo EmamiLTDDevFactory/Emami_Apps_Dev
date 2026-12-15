@@ -120,7 +120,7 @@ export default function BomDetails() {
           <h4 className="bom-basic-title bom-title-ghost" aria-hidden>Basic Data</h4>
           <div className="bom-form">
             <div className="bom-form-row">
-              <BomF4Field id="d-techtype" label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch load={async () => TECH_TYPES} />
+              <BomF4Field id="d-techtype" showAll label="Tech type" value={f.techType} onChange={set('techType')} hideDescSearch load={async () => TECH_TYPES} />
               <ReadDesc id="d-techtype-desc" label="Tech type description" value={TECH_TYPES.find((t) => t.value === f.techType.trim().toUpperCase())?.label ?? ''} />
             </div>
             <div className="bom-form-row bom-form-row-wide">
@@ -140,7 +140,7 @@ export default function BomDetails() {
             <div className="bom-qty-row">
               <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
               <div className="bom-unit-field">
-                <BomF4Field id="d-baseunit" label="UOM" value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch columns={['UOM', 'External UOM', 'Description']} load={() => getBomF4('uom', { material })} />
+                <BomF4Field id="d-baseunit" showAll label="UOM" value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch columns={['UOM', 'External UOM', 'Description']} load={() => getBomF4('uom', { material })} />
               </div>
             </div>
           </div>
@@ -150,7 +150,7 @@ export default function BomDetails() {
           <h4 className="bom-basic-title bom-title-ghost" aria-hidden>Quantity/Status</h4>
           <div className="bom-form">
             <div className="bom-qty-row">
-              <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => BOM_STATUSES} />
+              <BomF4Field id="d-bomstatus" showAll label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => BOM_STATUSES} />
             </div>
           </div>
         </div>
