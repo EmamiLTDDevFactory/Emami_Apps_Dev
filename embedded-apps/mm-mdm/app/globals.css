@@ -2176,6 +2176,11 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .wf-list, .wf-right, .wf-mid, .wf-editor-bar, .wf-editor-msgs, .wf-more, .wf-placeholder { grid-column: auto; grid-row: auto; width: 100%; }
 .wf-list-scroll, .wf-pane-body { max-height: none; }
 .wf-list-scroll { max-height: 420px; }
+/* round 6: Level Definition / Agent Assignment (<details class="card wf-pane wf-fold">, direct children
+   of .wf-mid) weren't stretching to match General Details' width - set explicitly rather than relying
+   on the flex chain (.wf-board > .wf-edit > .wf-editor > .wf-mid) to pass stretch sizing all the way down. */
+.wf-board, .wf-edit, .wf-editor, .wf-mid { width: 100%; box-sizing: border-box; }
+.wf-mid > .wf-pane.wf-fold { width: 100%; align-self: stretch; box-sizing: border-box; }
 .wf-fold > summary { list-style: none; cursor: pointer; user-select: none; }
 .wf-fold > summary::-webkit-details-marker { display: none; }
 .wf-fold > summary::before { content: '\25BE'; color: #1e2470; margin-right: 8px; font-size: 14px; transition: transform .15s; }
