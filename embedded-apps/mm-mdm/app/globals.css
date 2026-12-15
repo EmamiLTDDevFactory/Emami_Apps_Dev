@@ -2842,7 +2842,7 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-screen .bom-details-grid .bom-form-row-pair { grid-template-columns: minmax(80px, 110px) minmax(80px, 110px); }
 .bom-screen .bom-details-grid .bom-basic-title-next { margin-top: 22px; }
 /* details page: Base quantity, its unit and BOM status on one line */
-.bom-screen .bom-details-grid .bom-qty-row { display: grid; grid-template-columns: minmax(80px, 110px) 96px minmax(80px, 110px); gap: 10px; align-items: end; }
+.bom-screen .bom-details-grid .bom-qty-row { display: grid; grid-template-columns: 110px 110px 110px; gap: 10px; align-items: start; }
 .bom-screen .bom-details-grid .bom-unit-field { max-width: none; }
 /* item dialog: the tab name on the left and the item number on the right of one line; the Additional Data row: the tick box with the storage location beside it */
 .bom-item-dialog-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
@@ -2852,3 +2852,13 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-item-additional .bom-item-tick { white-space: nowrap; }
 .bom-item-dialog-head .bom-basic-title { min-width: 0; }
 .bom-item-detail:disabled { opacity: .4; cursor: not-allowed; background: var(--subtle); color: var(--ink-2); }
+/* item dialog: one-letter and four-character codes get short boxes (Spare Part Indicator and Costing Relevancy side by side) */
+.bom-item-short-row { display: flex; gap: 16px; align-items: flex-end; }
+.bom-item-short-row > * { width: 120px; }
+.bom-item-short { width: 120px; }
+/* details page: every box (typed, F4 or read-only) is the same height, font and width, so the rows line up */
+.bom-screen .bom-details-grid .vh-input, .bom-screen .bom-details-grid .vh-input input { height: 28px; }
+.bom-screen .bom-details-grid .vh-input input { font-size: 11.5px; font-family: inherit; padding: 0 8px; }
+.bom-screen .bom-details-grid .vh-btn { width: 28px; }
+.bom-screen .bom-details-grid .vh-field, .bom-screen .bom-details-grid .bom-unit-field { margin: 0; }
+.bom-screen .bom-details-grid .bom-qty-row .field-label { margin-bottom: 3px; }

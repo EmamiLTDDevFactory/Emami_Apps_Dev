@@ -112,6 +112,7 @@ export default function BomDetails() {
             <div className="bom-qty-row">
               <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
               <div className="bom-unit-field">
+                <span className="field-label" aria-hidden style={{ visibility: 'hidden', display: 'block' }}>&nbsp;</span>
                 <BomF4Field id="d-baseunit" label="Unit of the base quantity" compact value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch load={async () => UNITS} />
               </div>
               {/* the list is empty for now: the SAP list for the BOM status is not defined yet */}
