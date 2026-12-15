@@ -175,7 +175,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .role-switch select:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 
-.main { overflow-y: auto; min-width: 0; scroll-behavior: smooth; }
+/* .main is a grid item of .shell-main; without min-height: 0 a grid item's implicit min-height:
+   auto can force it to grow to fit tall content instead of scrolling internally, so the whole
+   document scrolls instead of just this pane. Most pages never hit this (their content fits the
+   viewport); Workflow maintenance with several panes expanded is tall enough to expose it. */
+.main { overflow-y: auto; min-width: 0; min-height: 0; scroll-behavior: smooth; }
 
 .statusbar { display: flex; align-items: center; gap: 10px; padding: 0 28px; background: rgba(255, 255, 255, 0.8); border-top: 1px solid var(--line); font-size: 12.5px; }
 .status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; box-shadow: 0 0 0 3px var(--ok-soft); vertical-align: 1px; }
@@ -2876,26 +2880,29 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
   font-family: 'Inter', var(--sans, inherit);
 }
 
-/* 2. Typography */
-.wf-page .wf-pane-bar h2 { font-size: 18px; font-weight: 700; color: var(--wfp-text); }
-.wf-page .field-label, .wf-page .wf-frow > label, .wf-page .wf-frow > .field-label { font-size: 13.5px; font-weight: 600; color: var(--wfp-text); }
-.wf-page .field input, .wf-page .field select, .wf-page .vh-input input { font-size: 14.5px; }
-.wf-page .wf-grid th { font-size: 13.5px; }
-.wf-page .wf-grid td { font-size: 14.5px; }
-.wf-page .btn { font-size: 14px; }
+/* 2. Typography - compact, matching the reference's density (small text, shallow controls) */
+.wf-page .wf-pane-bar h2 { font-size: 14.5px; font-weight: 700; color: var(--wfp-text); }
+.wf-page .field-label, .wf-page .wf-frow > label, .wf-page .wf-frow > .field-label { font-size: 11.5px; font-weight: 600; color: var(--wfp-text); }
+.wf-page .field input, .wf-page .field select, .wf-page .vh-input input { font-size: 12.5px; }
+.wf-page .wf-grid th { font-size: 11.5px; }
+.wf-page .wf-grid td { font-size: 12.5px; }
+.wf-page .btn { font-size: 12.5px; }
 
-/* 3. Filter section: label stacked above the field, taller inputs, clearer focus ring */
-.wf-page .wf-frow { grid-template-columns: 1fr; gap: 4px; }
+/* 3. Filter section: label stacked above the field, shallow inputs, clearer focus ring */
+.wf-page .wf-frow { grid-template-columns: 1fr; gap: 3px; }
 .wf-page .wf-frow > label, .wf-page .wf-frow > .field-label { text-align: left; }
-.wf-page .field input, .wf-page .field select, .wf-page .vh-input { height: 42px; border-radius: 10px; border-color: var(--wfp-border); }
-.wf-page select#wf-app { height: 42px; border-radius: 10px; border-color: var(--wfp-border); }
+.wf-page .field input, .wf-page .field select, .wf-page .vh-input { height: 32px; border-radius: 8px; border-color: var(--wfp-border); }
+.wf-page select#wf-app { height: 32px; border-radius: 8px; border-color: var(--wfp-primary); }
 .wf-page .vh-input:focus-within, .wf-page .field input:focus, .wf-page .field select:focus {
   border-color: var(--wfp-primary); box-shadow: 0 0 0 3px rgba(109, 74, 235, 0.14);
 }
 .wf-page .vh-btn { color: var(--wfp-muted); }
 .wf-page .vh-btn:hover:not(:disabled) { background: var(--wfp-soft); color: var(--wfp-primary); }
+.wf-page .wf-form-fields { gap: 4px 18px; }
+.wf-page .wf-head { padding: 10px 14px 0; }
 
 /* 4. Action buttons: purple primary, soft green/orange/purple secondary, plain purple ghost links */
+.wf-page .btn { height: 30px; padding: 0 12px; }
 .wf-page .wf-form-btns .btn-primary { background: var(--wfp-primary); border-color: var(--wfp-primary); color: #fff; background-image: none; }
 .wf-page .wf-form-btns .btn-primary:hover:not(:disabled) { background: var(--wfp-primary-dark); }
 .wf-page .wf-btn-new { background: var(--wfp-green-soft); border-color: var(--wfp-green-border); color: var(--wfp-green); }
@@ -2904,10 +2911,12 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .wf-page .wf-btn-mass.on { background: var(--wfp-primary); border-color: var(--wfp-primary); color: #fff; }
 .wf-page .wf-form-btns .btn-ghost { color: var(--wfp-primary); }
 .wf-page .wf-form-btns .btn-ghost:hover:not(:disabled) { background: var(--wfp-soft); }
+/* thin divider between "Where is a user used" and "Change History" */
+.wf-page .wf-form-btns .btn-ghost + .btn-ghost { border-left: 1px solid var(--wfp-border); border-radius: 0; padding-left: 12px; margin-left: 2px; }
 
-/* 5. General Details table: tinted header, taller rows, soft purple selection, green OK pill, red delete */
-.wf-page .wf-grid th { background: var(--wfp-soft-2); color: var(--wfp-text); border-color: var(--wfp-border); }
-.wf-page .wf-grid td { border-color: var(--wfp-border); height: 42px; padding: 8px 10px; }
+/* 5. General Details table: tinted header, dense rows, soft purple selection, green OK pill, red delete */
+.wf-page .wf-grid th { background: var(--wfp-soft-2); color: var(--wfp-text); border-color: var(--wfp-border); padding: 5px 8px; }
+.wf-page .wf-grid td { border-color: var(--wfp-border); height: 30px; padding: 4px 8px; }
 .wf-page .wf-grid tbody tr:hover td { background: #FAF9FF; }
 .wf-page .wf-grid tbody tr.on td { background: var(--wfp-soft); }
 .wf-page .wf-grid tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--wfp-primary); }
