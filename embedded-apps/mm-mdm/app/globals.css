@@ -3019,3 +3019,15 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-items-table .bom-item-comp, .bom-items-table .bom-item-cat { text-align: center; }
 .bom-items-table .bom-item-comp .vh-field, .bom-items-table .bom-item-cat .vh-field { margin: 0 auto; }
 .bom-items-table .bom-item-comp .vh-row { margin: 0 auto; }
+/* item dialog: the labels of the boxes and of the tick boxes (Item Text 1 and 2, Production Relevant, Spare Part Indicator, Costing Relevancy, Bulk Material, Prod. Storage Location) have one font, size and weight */
+.bom-item-dialog .field-label, .bom-item-dialog .vh-field .field-label, .bom-item-dialog .bom-item-tick { font-family: inherit; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--ink-2); }
+.bom-item-dialog .bom-item-tick input { width: 16px; height: 16px; }
+/* details page: a comment box below the items table, then the Submit button in the right corner */
+.bom-comment { max-width: 900px; margin-top: 14px; }
+.bom-comment textarea { width: 100%; font-size: 12px; font-family: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; background: #fff; color: var(--ink); }
+.bom-comment textarea:focus { outline: none; border-color: var(--accent); }
+.bom-screen .bom-comment .field-label { font-size: 10.5px; }
+/* the comment box is half the width of the table; the Submit button is on the same line, in the right corner (level with the bottom of the box) */
+.bom-bottom-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 900px; margin-top: 14px; }
+.bom-bottom-row .bom-comment { width: 50%; max-width: none; margin-top: 0; }
+.bom-bottom-row .bom-submit-row { margin-top: 0; max-width: none; }
