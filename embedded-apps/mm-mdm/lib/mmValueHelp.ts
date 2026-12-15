@@ -7,7 +7,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { getValueHelp } from './mmApi';
 import { fetchCrsVerticals } from './phApi';
 
-export interface Opt { value: string; label: string }
+export interface Opt { value: string; label: string; /** All the columns of a list with more than two (shown in the pick list instead of code and description) */ cols?: string[] }
 
 interface Entry { options?: Opt[]; error?: string; promise?: Promise<void> }
 const cache = new Map<string, Entry>();

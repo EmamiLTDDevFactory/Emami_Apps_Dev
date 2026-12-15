@@ -2872,7 +2872,6 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 /* details page, quantity line: the three fields are built alike (a label line of one fixed height, then a 28px box) so the boxes sit on one straight line; BOM status is set apart on the right */
 .bom-screen .bom-details-grid .bom-qty-row > * { display: flex; flex-direction: column; margin: 0; padding: 0; min-width: 0; }
 .bom-screen .bom-details-grid .bom-qty-row .field-label { display: block; height: 16px; line-height: 16px; margin: 0 0 4px; }
-.bom-screen .bom-details-grid .bom-qty-row > :last-child { padding-left: 36px; }
 .bom-screen .bom-details-grid .bom-qty-row .vh-input { width: 100%; }
 .bom-submit-row { display: flex; justify-content: flex-end; max-width: 900px; margin-top: 14px; }
 .bom-screen .bom-submit-row .btn { height: 34px; font-size: 13px; padding: 0 22px; }
@@ -2978,3 +2977,11 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
    own mc-table-scroll cap. Giving them the same treatment. */
 .wf-page .wf-pane-body { max-height: 340px; overflow: auto; }
 .bom-items-table .bom-item-cat { width: 84px; }
+.bom-screen .bom-details-grid .bom-qty-row { grid-template-columns: 110px 110px; }
+.bom-screen .bom-details-grid-qty { margin-top: 20px; }
+/* Quantity/Status: Base quantity and UOM side by side (same 110px boxes, a small gap); BOM status starts where Tech type starts. A box's error text does not push the other boxes. */
+.bom-screen .bom-details-grid .bom-qty-row { grid-template-columns: 110px 110px; gap: 14px; align-items: start; }
+.bom-screen .bom-details-grid .bom-qty-row > * { position: relative; }
+.bom-screen .bom-details-grid .bom-qty-row .err { position: absolute; top: 100%; left: 0; width: 220px; margin-top: 2px; }
+.bom-screen .bom-details-grid .bom-qty-row .vh-field .field-label, .bom-screen .bom-details-grid .bom-qty-row .field > .field-label { display: block; height: 16px; line-height: 16px; margin: 0 0 4px; font-size: 10.5px; }
+.bom-screen .bom-details-grid .bom-qty-row .vh-row, .bom-screen .bom-details-grid .bom-qty-row .vh-input { width: 110px; margin: 0; }
