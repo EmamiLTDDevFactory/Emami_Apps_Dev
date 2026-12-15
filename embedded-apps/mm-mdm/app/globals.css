@@ -2181,6 +2181,12 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
    on the flex chain (.wf-board > .wf-edit > .wf-editor > .wf-mid) to pass stretch sizing all the way down. */
 .wf-board, .wf-edit, .wf-editor, .wf-mid { width: 100%; box-sizing: border-box; }
 .wf-mid > .wf-pane.wf-fold { width: 100%; align-self: stretch; box-sizing: border-box; }
+/* round 7: header/data alignment - .num only had an effect under .table, not .wf-grid, so General
+   Details' R/A and Agents counts were left-aligned under a left-aligned header (looked fine, but
+   not the same right-aligned numeric convention the rest of the app uses); Active/Reviews/Approves/
+   Initiates headers were left-aligned text over a centered checkbox (.wf-c-chk). Both now match. */
+.wf-grid .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wf-grid th.wf-c-chk { text-align: center; }
 .wf-fold > summary { list-style: none; cursor: pointer; user-select: none; }
 .wf-fold > summary::-webkit-details-marker { display: none; }
 .wf-fold > summary::before { content: '\25BE'; color: #1e2470; margin-right: 8px; font-size: 14px; transition: transform .15s; }

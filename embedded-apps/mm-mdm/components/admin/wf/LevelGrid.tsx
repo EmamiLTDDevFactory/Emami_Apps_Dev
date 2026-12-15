@@ -32,7 +32,7 @@ export function LevelTable({ appId, base, levels, cfg, flagged, scope, setScope,
       </summary>
       <div className="wf-pane-body">
         <table className="wf-grid">
-          <thead><tr><th className="wf-c-sel" /><th>Level</th><th>Area</th><th>Type</th><th title="Approvals needed">Min. appr.</th>{cfg?.pirVisible && <th>PIR</th>}<th>Active</th><th /></tr></thead>
+          <thead><tr><th className="wf-c-sel" /><th>Level</th><th>Area</th><th>Type</th><th title="Approvals needed">Min. appr.</th>{cfg?.pirVisible && <th>PIR</th>}<th className="wf-c-chk">Active</th><th /></tr></thead>
           <tbody>
             <tr className={scope === 'L0' ? 'on' : ''} onClick={() => setScope('L0')}>
               <td className="wf-c-sel"><input type="radio" name="wf-lvl" checked={scope === 'L0'} onChange={() => setScope('L0')} aria-label="Initiator L0" /></td>
@@ -107,7 +107,7 @@ export function AgentTable({ onSave, canSave, saving, openToken, base, level, ap
         {level && (
           <>
             <table className="wf-grid wf-agents-grid">
-              <thead><tr><th>Order</th><th>{byMail ? 'Email ID' : 'SAP user'}</th><th>Name</th><th title="Gets a work item and counts">{level.typeLvl === 'A' ? 'Approves' : level.typeLvl === 'I' ? 'Initiates' : 'Reviews'}</th>{!byMail && <th>Mail id</th>}<th>From</th><th>Until</th><th>Department</th>{cfg?.deptVisible && <th>Vendor dept.</th>}<th>Active</th><th /></tr></thead>
+              <thead><tr><th>Order</th><th>{byMail ? 'Email ID' : 'SAP user'}</th><th>Name</th><th className="wf-c-chk" title="Gets a work item and counts">{level.typeLvl === 'A' ? 'Approves' : level.typeLvl === 'I' ? 'Initiates' : 'Reviews'}</th>{!byMail && <th>Mail id</th>}<th>From</th><th>Until</th><th>Department</th>{cfg?.deptVisible && <th>Vendor dept.</th>}<th className="wf-c-chk">Active</th><th /></tr></thead>
               <tbody>
                 {level.agents.map((a, i) => {
                   const expired = a.expired || (a.active && a.endDate && a.endDate < todayIso());
