@@ -80,7 +80,7 @@ export type BomF4Name = 'material' | 'plant' | 'usage' | 'bomno' | 'uom' | 'item
  * F4 lists of the BOM screen (GET <api>/me/mm-mdm/bom/f4/<name> -> SAP MaterialF4Set, PlantF4Set, UsageF4Set, BomNoF4Set): value = the code that goes
  * into the field, label = what is shown beside it in the list. `params` narrow the list (plant, usage, material); empty ones are left out.
  */
-export async function getBomF4(name: BomF4Name, params: { plant?: string; usage?: string; material?: string } = {}): Promise<{ value: string; label: string }[]> {
+export async function getBomF4(name: BomF4Name, params: { plant?: string; usage?: string; material?: string } = {}): Promise<{ value: string; label: string; cols?: string[] }[]> {
   const q = Object.entries(params).filter(([, v]) => (v ?? '').trim()).map(([k, v]) => `${k}=${encodeURIComponent((v ?? '').trim())}`).join('&');
   let res: Response;
   try {
@@ -97,7 +97,7 @@ export async function getBomF4(name: BomF4Name, params: { plant?: string; usage?
   try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (res.status === 404) throw new BomApiError('This list is not available yet.', 404);
   if (!res.ok) throw new BomApiError((body as { error?: string } | null)?.error || `The list answered HTTP ${res.status}.`, res.status);
-  return Array.isArray(body) ? (body as { key: string; text: string }[]).map((o) => ({ value: o.key, label: o.text })) : [];
+  return Array.isArray(body) ? (body as { key: string; text: string; cols?: string[] }[]).map((o) => ({ value: o.key, label: o.text, ...(o.cols ? { cols: o.cols } : {}) })) : [];
 }
 
 /** kind: success / warning = the BOM was created; question = information that asks Yes / No; error = it was not created */

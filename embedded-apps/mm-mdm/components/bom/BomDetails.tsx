@@ -76,7 +76,7 @@ export default function BomDetails() {
   const plantDesc = get('plantDesc') || plantLooked;
   const usageDesc = get('usageDesc') || usageLooked;
 
-  const [f, setF] = useState({ techType: '', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '' });
+  const [f, setF] = useState({ techType: 'M', altText: '', validFrom: todayIso(), validTo: '9999-12-31', baseQty: '1.000', baseUnit: '', bomStatus: '01' });
   const [msg, setMsg] = useState<{ text: string; title: string } | null>(null);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
@@ -115,18 +115,6 @@ export default function BomDetails() {
               <ReadField id="d-extwg" label="Ext. Material Group" value={extMatlGroup} />
             </div>
           </div>
-          <h4 className="bom-basic-title bom-basic-title-next">Quantity/Status</h4>
-          <div className="bom-form">
-            <div className="bom-qty-row">
-              <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
-              <div className="bom-unit-field">
-                <span className="field-label" aria-hidden style={{ visibility: 'hidden', display: 'block' }}>&nbsp;</span>
-                <BomF4Field id="d-baseunit" label="Unit of the base quantity" compact value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch load={() => getBomF4('uom', { material })} />
-              </div>
-              <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => BOM_STATUSES} />
-            </div>
-          </div>
-
         </div>
         <div>
           <h4 className="bom-basic-title bom-title-ghost" aria-hidden>Basic Data</h4>
@@ -141,6 +129,29 @@ export default function BomDetails() {
             <div className="bom-form-row bom-form-row-even">
               <DateField id="d-validfrom" label="Valid From" value={f.validFrom} onChange={set('validFrom')} />
               <DateField id="d-validto" label="Valid To" value={f.validTo} onChange={set('validTo')} />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="bom-details-grid bom-details-grid-qty">
+        <div>
+          <h4 className="bom-basic-title">Quantity/Status</h4>
+          <div className="bom-form">
+            <div className="bom-qty-row">
+              <EditField id="d-baseqty" label="Base quantity" value={f.baseQty} onChange={set('baseQty')} required align="right" maxLength={14} />
+              <div className="bom-unit-field">
+                <span className="field-label" aria-hidden style={{ visibility: 'hidden', display: 'block' }}>&nbsp;</span>
+                <BomF4Field id="d-baseunit" label="Unit of the base quantity" compact value={f.baseUnit} onChange={set('baseUnit')} hideDescSearch columns={['UOM', 'External UOM', 'Description']} load={() => getBomF4('uom', { material })} />
+              </div>
+            </div>
+          </div>
+
+        </div>
+        <div>
+          <h4 className="bom-basic-title bom-title-ghost" aria-hidden>Quantity/Status</h4>
+          <div className="bom-form">
+            <div className="bom-qty-row">
+              <BomF4Field id="d-bomstatus" label="BOM status" value={f.bomStatus} onChange={set('bomStatus')} hideDescSearch load={async () => BOM_STATUSES} />
             </div>
           </div>
         </div>

@@ -2972,3 +2972,5 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .wf-page .wf-pane.wf-fold, .wf-page .wf-list.wf-pane { border-color: var(--line2); border-radius: 7px; }
 .wf-page .wf-fold > summary::before { color: var(--purple); }
 .bom-items-table .bom-item-cat { width: 84px; }
+.bom-screen .bom-details-grid .bom-qty-row { grid-template-columns: 110px 110px; }
+.bom-screen .bom-details-grid-qty { margin-top: 20px; }
