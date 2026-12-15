@@ -70,18 +70,16 @@ function ItemDialog({ it, onOk, onCancel }: { it: Item; onOk: (p: Partial<Item>)
           <label className="bom-item-tick">
             <input type="checkbox" checked disabled readOnly /> Production Relevant
           </label>
-          {/* the SAP lists for these two are not defined yet: the F4 lists are empty for now */}
-          <div className="bom-item-short-row">
-            <BomF4Field id="id-spare" label="Spare Part Indicator" value={d.sparePart} onChange={(v) => setD({ ...d, sparePart: v })} hideDescSearch load={async () => []} />
-            <BomF4Field id="id-costing" label="Costing Relevancy" value={d.costing} onChange={(v) => setD({ ...d, costing: v })} hideDescSearch load={async () => []} />
+                    <div className="bom-item-short-row">
+            <BomF4Field id="id-spare" label="Spare Part Indicator" value={d.sparePart} onChange={(v) => setD({ ...d, sparePart: v })} hideDescSearch load={() => getBomF4('sparepart')} />
+            <BomF4Field id="id-costing" label="Costing Relevancy" value={d.costing} onChange={(v) => setD({ ...d, costing: v })} hideDescSearch load={() => getBomF4('costrel')} />
           </div>
           <h5 className="bom-item-sub">Additional Data</h5>
           <div className="bom-item-additional">
             <label className="bom-item-tick">
               <input type="checkbox" checked={d.bulk} onChange={(e) => setD({ ...d, bulk: e.target.checked })} /> Bulk Material
             </label>
-            {/* the list is empty for now: the SAP list of storage locations is not defined yet */}
-            <div className="bom-item-short"><BomF4Field id="id-storage" label="Prod. Storage Location" value={d.storageLoc} onChange={(v) => setD({ ...d, storageLoc: v })} hideDescSearch load={async () => []} /></div>
+            <div className="bom-item-short"><BomF4Field id="id-storage" label="Prod. Storage Location" value={d.storageLoc} onChange={(v) => setD({ ...d, storageLoc: v })} hideDescSearch load={() => getBomF4('storloc')} /></div>
           </div>
         </div>
         <div className="bom-item-dialog-actions">
@@ -108,7 +106,7 @@ export default function BomItems({ plant }: { plant: string }) {
           <thead>
             <tr>
               <th className="bom-item-check"><input type="checkbox" checked={allSelected} onChange={(e) => setRows((r) => r.map((x) => ({ ...x, selected: e.target.checked })))} aria-label="Select all items" /></th>
-              <th>Detail</th><th>Item</th><th>Item Category</th><th>Component</th><th>Component Description</th><th>Quantity</th><th>Component Scrap</th>
+              <th>Detail</th><th>Item</th><th className="bom-item-cat">Item Category</th><th>Component</th><th>Component Description</th><th>Quantity</th><th>Component Scrap</th>
             </tr>
           </thead>
           <tbody>

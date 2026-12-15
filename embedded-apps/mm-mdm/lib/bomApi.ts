@@ -74,7 +74,7 @@ export function exportBomCsv(rows: BomRow[]) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export type BomF4Name = 'material' | 'plant' | 'usage' | 'bomno' | 'uom' | 'itemcat' | 'component';
+export type BomF4Name = 'material' | 'plant' | 'usage' | 'bomno' | 'uom' | 'itemcat' | 'component' | 'costrel' | 'sparepart' | 'storloc';
 
 /**
  * F4 lists of the BOM screen (GET <api>/me/mm-mdm/bom/f4/<name> -> SAP MaterialF4Set, PlantF4Set, UsageF4Set, BomNoF4Set): value = the code that goes
