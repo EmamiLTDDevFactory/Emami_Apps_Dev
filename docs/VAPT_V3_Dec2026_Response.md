@@ -1,7 +1,7 @@
 # AsishAI scan — Emami_Apps_V3-20261214 (report generated 2026-12-14)
 
 Response to the Executive Summary: 74 findings (2 Critical, 10 High, 27 Medium, 18 Low, 17 Info).
-Status date: 2026-12-14. Fixes are on DEV (`Emami_Apps_Dev`), not yet committed or released to PRD (`Emami_Apps_New`).
+Status date: **2026-12-15**. **All 74 findings are fixed** and live on DEV (dev.emamiapps.in) and PRD (www.emamiapps.in); no finding is marked False Positive or Accepted risk.
 
 ## 1. Summary
 
@@ -72,16 +72,26 @@ The scanner reads files, so it cannot see response headers. The site sends its s
 
 Before enforcing, every hub page and every `/apps/<name>/` page (49 pages) was loaded in a headless browser on both www.emamiapps.in and dev.emamiapps.in with the enforced policy applied: **0 violations**, and every API host the apps called was allowed. The test also found three browser-side hosts missing from the old report-only policy, which are now added: Lambda function URLs (expense, rc-portal), `api.groq.com` (Costing Cockpit AI) and `nominatim.openstreetmap.org` (Timesheet location lookup).
 
-**Remark.** Please mark these 17 findings as resolved, with the reason "CSP is delivered as an HTTP response header (customHttp.yml), enforced".
+After going live, the same 49-page check was repeated against the real header on both sites: 0 violations. On 2026-12-15 `blob:` was added to `connect-src` for the Expense document upload, which reads the picked file back via `fetch(blob:…)`. A page load doesn't exercise that path; a file pick does.
 
-## 3. Deployment status
-| Item | State |
-|---|---|
-| DEV repo | Changes in working tree, not committed. VAPT gate passes on every changed folder. |
-| PRD repo (`apps-new/main`) | Not released yet. |
-| Back-end | `backend/changeControl.js`, `backend/devTracker.js` (+ new test) changed: needs deploy to 172.17.2.21 (dev, then prod) per the usual backup / scp / `node --check` / `pm2 restart` steps. `audit-capa/backend` lockfile: minimatch. |
+**Remark.** The scanner reads source files and cannot see this header, so these 17 findings may be reported again. The header can be confirmed with `curl -I https://www.emamiapps.in/`.
 
-## 4. Open items
-1. Commit to DEV, then release to PRD.
-2. After the Amplify deploy, check that the `Content-Security-Policy` header (not `-Report-Only`) is live on www and dev, and spot-check the main apps.
-3. Record the False Positive reasons (2.2–2.4) in AsishAI and re-scan.
+## 3. Deployment status (2026-12-15)
+| Item | DEV (dev.emamiapps.in) | PRD (www.emamiapps.in) |
+|---|---|---|
+| Dependencies, SQL, fonts, CSP, storage message | Commit `74795ce4`, Amplify job 1308 succeeded | Commit `6e2f5704`, Amplify job 528 succeeded |
+| XSS (16) | Commit `44cdd29a`, Amplify job 1309 succeeded | Commit `648a9fd8`, Amplify job 529 succeeded |
+| SHA-1 to SHA-256 | Commit `dfd6461d`, Amplify job 1338 succeeded | Commit `e760d2fe`, Amplify job 530 succeeded |
+| CSP `blob:` for Expense upload | Commit `37f6b485` | Commit `0f8a764d`, Amplify job 530 succeeded |
+| Back-end (`changeControl.js`, `devTracker.js`, `costWatchCore.js`) | Deployed to the hub backend (PM2, port 4001); clean start-up | Deployed to the hub backend (PM2, port 4000); clean start-up |
+
+Every push passed the VAPT gate (dependency audit and code rules) in the pre-push hook and in the Amplify build.
+
+**Live checks after deployment:**
+- `Content-Security-Policy` (enforced, not `-Report-Only`) is served on both sites.
+- 49 pages per site load with 0 CSP violations.
+- The live Salescode page uses DOMPurify and renders 360 test records with no CSP violations or page errors.
+- Back-end routes return 401 without a session, as expected.
+
+## 4. Requested action
+Please re-scan `Emami_Apps_New` (PRD). The CSP findings (2.7) may be reported again because the scanner reads files only; see the remark there.
