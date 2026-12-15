@@ -150,18 +150,18 @@ export default function GroupEditor({ target, cfg, meta, onDirty, onSaved, onDel
 
   return (
     <div className="wf-editor" ref={ref} aria-label={isNew ? 'New combination' : keyText(group)}>
-      <div className="wf-editor-bar">
-        <div className="wf-editor-title">
-          <strong>{isNew ? 'New combination' : keyText(group) || 'Combination'}</strong>
+      <div className="wf-editor-bar mc-panel mc-bar">
+        <div className="wf-editor-title mc-record">
+          <strong className="mc-chip">{isNew ? 'New combination' : keyText(group) || 'Combination'}</strong>
           <span className="muted">{cfg?.text || appId}{cfg?.wfId ? ` · template ${cfg.wfId}` : ''}{open > 0 ? ` · ${open} request${open === 1 ? '' : 's'} running` : ''}</span>
         </div>
-        <div className="wf-actions">
+        <div className="wf-actions mc-actions">
           {dirty && <span className="badge badge-warn wf-unsaved" role="status">● Unsaved changes{changes && changes.total > 0 ? `: ${[changes.lv && `${changes.lv} level`, changes.ag && `${changes.ag} agent`, changes.vw && `${changes.vw} view`].filter(Boolean).join(', ')}` : ''}</span>}
-          {!isNew && <button type="button" className="btn btn-sm" onClick={() => onCopy(keyOf(group))} disabled={dirty} title={dirty ? 'Save or discard first' : ''}><IconCopy size={14} /> Copy</button>}
-          {!isNew && <button type="button" className="btn btn-sm" onClick={load} disabled={saving}><IconRefresh size={14} /> Reload</button>}
-          {dirty && !isNew && <button type="button" className="btn btn-sm" onClick={load} disabled={saving}><IconUndo size={14} /> Discard</button>}
-          {isNew && <button type="button" className="btn btn-sm" onClick={onCancelNew} disabled={saving}>Cancel</button>}
-          <button type="button" className="btn btn-sm btn-primary" onClick={save} disabled={!canSave}><IconSave size={14} /> {saving ? 'Saving…' : 'Save'}</button>
+          {!isNew && <button type="button" className="btn btn-sm mc-btn" onClick={() => onCopy(keyOf(group))} disabled={dirty} title={dirty ? 'Save or discard first' : ''}><IconCopy size={14} /> Copy</button>}
+          {!isNew && <button type="button" className="btn btn-sm mc-btn" onClick={load} disabled={saving}><IconRefresh size={14} /> Reload</button>}
+          {dirty && !isNew && <button type="button" className="btn btn-sm mc-btn" onClick={load} disabled={saving}><IconUndo size={14} /> Discard</button>}
+          {isNew && <button type="button" className="btn btn-sm mc-btn" onClick={onCancelNew} disabled={saving}>Cancel</button>}
+          <button type="button" className="btn btn-sm btn-primary mc-btn mc-primary" onClick={save} disabled={!canSave}><IconSave size={14} /> {saving ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
 

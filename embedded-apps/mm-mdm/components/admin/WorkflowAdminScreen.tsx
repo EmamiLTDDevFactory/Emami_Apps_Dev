@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { WfCfg, WfKey, WfMeta, WfSummary, emptyKey, wfApi } from '@/lib/admin/wfApi';
 import { keyText, sameKey, visibleKeyFields } from '@/lib/admin/wfLogic';
 import { IconAlert, IconCopy, IconGrid, IconPlus, IconSearch, IconTrash } from '../icons';
@@ -72,25 +72,40 @@ export default function WorkflowAdminScreen() {
 
   return (
     <div className="wf-page">
-      <section className="card wf-head">
+      <section className="card wf-head mc-panel mc-filters">
         <form className="wf-form" onSubmit={(e) => { e.preventDefault(); search(appId, filter); }}>
-          <div className="wf-form-fields">
-            <div className="wf-frow">
+          <div className="wf-form-fields mc-filter-grid">
+            <div className="wf-frow mc-field">
               <label htmlFor="wf-app"><span className="req" aria-hidden>* </span>Application Id</label>
               <select id="wf-app" value={appId} onChange={(e) => chooseApp(e.target.value)}>
                 <option value="">Choose…</option>
                 {apps.map((a) => <option key={a.appId} value={a.appId}>{a.appId} - {a.text} ({a.groupCount})</option>)}
               </select>
             </div>
-            {fields.map((f) => <VhInput key={f.field} id={`wf-f-${f.field}`} label={f.label} kind={f.vh} appId={appId} value={filter[f.field]} onChange={(v) => setFilter({ ...filter, [f.field]: v })} placeholder="any, * allowed" className="wf-frow" />)}
+            {/* The reference puts the last filter field (Brand, for Material Creation) on its own row below -
+                matched positionally since the field set/labels are config-driven per application, not fixed keys. */}
+            {fields.slice(0, -1).map((f) => <VhInput key={f.field} id={`wf-f-${f.field}`} label={f.label} kind={f.vh} appId={appId} value={filter[f.field]} onChange={(v) => setFilter({ ...filter, [f.field]: v })} placeholder="any, * allowed" className="wf-frow mc-field" />)}
           </div>
-          <div className="wf-form-btns">
-            <button type="submit" className="btn btn-sm btn-primary" disabled={!appId || busy}><IconSearch size={14} /> Search</button>
-            <button type="button" className="btn btn-sm wf-btn-new" disabled={!appId} onClick={() => guard(() => { setTarget({ kind: 'new', appId }); setDirty(false); setTop('groups'); })}><IconPlus size={14} /> New</button>
-            <button type="button" className="btn btn-sm wf-btn-copy" disabled={!appId || !filter.genType} title="Copy all combinations of the type in the filter" onClick={() => guard(() => setCopy({ key: { ...emptyKey(appId), genType: filter.genType }, mode: 'type' }))}><IconCopy size={14} /> Copy type</button>
-            <button type="button" className={`btn btn-sm wf-btn-mass ${top === 'mass' ? 'on' : ''}`} onClick={() => setTop(top === 'mass' ? 'groups' : 'mass')}>Mass Agent Change</button>
-            <span className="wf-form-sep" />
-            {TOPS.filter(([id]) => id !== 'groups' && id !== 'mass').map(([id, label]) => <button key={id} type="button" className={`btn btn-sm btn-ghost ${top === id ? 'on' : ''}`} onClick={() => setTop(top === id ? 'groups' : id)}>{label}</button>)}
+          {fields.slice(-1).map((f) => (
+            <div key={f.field} className="wf-brand mc-brand">
+              <VhInput id={`wf-f-${f.field}`} label={f.label} kind={f.vh} appId={appId} value={filter[f.field]} onChange={(v) => setFilter({ ...filter, [f.field]: v })} placeholder="any, * allowed" className="wf-frow mc-field" />
+            </div>
+          ))}
+          <div className="wf-form-btns mc-toolbar">
+            <div className="mc-actions">
+              <button type="submit" className="btn btn-sm btn-primary mc-btn mc-primary" disabled={!appId || busy}><IconSearch size={14} /> Search</button>
+              <button type="button" className="btn btn-sm wf-btn-new mc-btn mc-new" disabled={!appId} onClick={() => guard(() => { setTarget({ kind: 'new', appId }); setDirty(false); setTop('groups'); })}><IconPlus size={14} /> New</button>
+              <button type="button" className="btn btn-sm wf-btn-copy mc-btn mc-copy-type" disabled={!appId || !filter.genType} title="Copy all combinations of the type in the filter" onClick={() => guard(() => setCopy({ key: { ...emptyKey(appId), genType: filter.genType }, mode: 'type' }))}><IconCopy size={14} /> Copy type</button>
+              <button type="button" className={`btn btn-sm wf-btn-mass mc-btn mc-lavender ${top === 'mass' ? 'on' : ''}`} onClick={() => setTop(top === 'mass' ? 'groups' : 'mass')}>Mass Agent Change</button>
+            </div>
+            <div className="mc-actions mc-toolbar-links">
+              {TOPS.filter(([id]) => id !== 'groups' && id !== 'mass').map(([id, label], i) => (
+                <Fragment key={id}>
+                  {i > 0 && <span className="mc-divider" aria-hidden="true" />}
+                  <button type="button" className={`btn btn-sm btn-ghost mc-btn mc-link ${top === id ? 'on' : ''}`} onClick={() => setTop(top === id ? 'groups' : id)}>{label}</button>
+                </Fragment>
+              ))}
+            </div>
           </div>
         </form>
         {cfg && !cfg.wfId && <p className="wf-warn-text wf-appinfo">No workflow template (key WF_ID): requests cannot start</p>}
@@ -98,15 +113,23 @@ export default function WorkflowAdminScreen() {
 
       {top === 'groups' && (
         <div className="wf-board">
-          <details className="card wf-list wf-pane wf-fold" aria-label="General details" open>
-            <summary className="wf-pane-bar"><h2><span className="wf-pane-icon" aria-hidden><IconGrid size={13} /></span>General Details</h2><span className="muted">{list ? `${list.length} found` : ''}</span></summary>
+          <details className="card wf-list wf-pane wf-fold mc-panel mc-details" aria-label="General details" open>
+            <summary className="wf-pane-bar mc-details-header"><h2><span className="wf-pane-icon" aria-hidden><IconGrid size={13} /></span>General Details</h2><span className="muted mc-count">{list ? `${list.length} found` : ''}</span></summary>
             <MessageBox error={err} />
             {!appId && <div className="empty"><p>Choose an application to see its combinations.</p></div>}
             {busy && <LoadingState text="Reading the combinations from SAP…" />}
             {!busy && list && list.length === 0 && <div className="empty"><p>No combination found. Create one with New.</p></div>}
             {!busy && list && list.length > 0 && (
-              <div className="wf-list-scroll">
-                <table className="wf-grid wf-list-grid">
+              <div className="wf-list-scroll mc-table-scroll">
+                <table className="wf-grid wf-list-grid mc-table">
+                  <colgroup>
+                    {(() => {
+                      const FIELD_COL_TOTAL = 103 + 118 + 127 + 81 + 77; // reference proportion for the material-group columns combined
+                      const widths = [31, ...fields.map(() => FIELD_COL_TOTAL / Math.max(fields.length, 1)), 58, 72, 104, 39];
+                      const sum = widths.reduce((a, b) => a + b, 0);
+                      return widths.map((w, i) => <col key={i} style={{ width: `${(w / sum) * 100}%` }} />);
+                    })()}
+                  </colgroup>
                   <thead><tr><th className="wf-c-sel" />{fields.map((f) => <th key={f.field}>{f.label}</th>)}<th className="num" title="Reviewer / Approver levels">R / A</th><th className="num">Agents</th><th>Status</th><th /></tr></thead>
                   <tbody>
                     {list.map((g) => {
@@ -117,8 +140,8 @@ export default function WorkflowAdminScreen() {
                           {fields.map((f) => <td key={f.field}>{g[f.field] || <span className="muted">-</span>}</td>)}
                           <td className="num">{g.reviewerLevels} / {g.approverLevels}</td>
                           <td className="num">{g.countedAgents}</td>
-                          <td>{g.issues.length ? <span className="badge badge-warn" title={g.issues.join('\n')}>{g.issues.length} issue{g.issues.length === 1 ? '' : 's'}</span> : <span className="badge badge-success">ok</span>}</td>
-                          <td className="wf-c-chk"><button type="button" className="btn btn-sm btn-danger-ghost" aria-label={`Delete ${keyText(g)}`} title="Delete this combination" onClick={(e) => { e.stopPropagation(); setDelKey(g); setDelForce(''); setDelErr(null); }}><IconTrash size={13} /></button></td>
+                          <td>{g.issues.length ? <span className="badge badge-warn" title={g.issues.join('\n')}>{g.issues.length} issue{g.issues.length === 1 ? '' : 's'}</span> : <span className="badge badge-success mc-status-ok">ok</span>}</td>
+                          <td className="wf-c-chk"><button type="button" className="btn btn-sm btn-danger-ghost mc-delete" aria-label={`Delete ${keyText(g)}`} title="Delete this combination" onClick={(e) => { e.stopPropagation(); setDelKey(g); setDelForce(''); setDelErr(null); }}><IconTrash size={13} /></button></td>
                         </tr>
                       );
                     })}
