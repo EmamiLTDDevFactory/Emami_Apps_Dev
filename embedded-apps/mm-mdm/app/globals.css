@@ -3014,3 +3014,8 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .bom-item-short .vh-row, .bom-item-short .vh-input { width: 90px; }
 /* items table: the component description is centred under its centred heading */
 .bom-items-table .bom-item-desc { text-align: center; }
+/* items table: the values in the Item Category and Component boxes sit in the centre of the box, and the boxes in the centre of their columns */
+.bom-items-table .vh-input input { text-align: center; }
+.bom-items-table .bom-item-comp, .bom-items-table .bom-item-cat { text-align: center; }
+.bom-items-table .bom-item-comp .vh-field, .bom-items-table .bom-item-cat .vh-field { margin: 0 auto; }
+.bom-items-table .bom-item-comp .vh-row { margin: 0 auto; }
