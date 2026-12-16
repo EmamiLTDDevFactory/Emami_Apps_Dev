@@ -4,17 +4,25 @@
 /** key: Budgetid */
 export interface Budget {
   Budgetid: string;
+  /** Legacy pool flag from before EDSK9B0F51 - a pool budget is now Capextype === 'COMMONPOOL'
+   * instead. Kept for the 22 old (not migrated) budgets; check both when deciding "is this a pool". */
   IsCommonpool: string;
   MetricsOn: string;
   PlantName: string;
   CategoryText: string;
   Fiscalyear: string;
+  /** Server-computed: approved - committed - spent - carried. Always read this instead of
+   * recomputing client-side, since the carried component isn't otherwise visible to the client. */
   AmtAvailable: string;
   Title: string;
   /** New fields (EDSK9B0EQW, 2026-11-27) - optional until SEGW regenerates Classification/Department
    * on BudgetSet; older/unregenerated responses simply omit them. */
   Classification?: string;
   Department?: string;
+  /** EDSK9B0F51 (2026-12-16): BUDGETED / COMMONPOOL / PROJECTS. The 22 pre-redesign budgets keep
+   * their old IT/MANUFACTURING/MOULDS values (not migrated) - a screen must not assume one or the
+   * other value set. The server can change this on create/update/submit (see Budget Create's
+   * auto-common-pool rule) - always re-read it from the response rather than trusting what was sent. */
   Capextype: string;
   CurrLevel: string;
   Category: string;
@@ -40,6 +48,24 @@ export interface Budget {
   Payback: string;
   FundingSrc: string;
   SrcAufnr: string;
+  /** EDSK9B0F51 - client, only meaningful when Capextype='PROJECTS': the approved COMMONPOOL budget
+   * this one draws from. Empty = stand-alone project budget. Dropped by the server on a non-PROJECTS
+   * type. */
+  RefBudgetid: string;
+  /** EDSK9B0F51 - client, 'X' = carry the unused amount to next fiscal year (checkbox). */
+  CarryFwd: string;
+  /** EDSK9B0F51 - server-owned, read only. On a pool: total blocked by approved PROJECTS budgets
+   * that reference it. Never sent by the client. */
+  AmtBlocked: string;
+  /** EDSK9B0F51 - server-owned, read only. Unused amount already carried out of this budget. Never
+   * sent by the client. */
+  AmtCarried: string;
+  /** EDSK9B0F51 - server-owned, read only, set on the NEW budget a carry-forward created: the budget
+   * it was carried from. Never sent by the client. */
+  CfFromBudgetid: string;
+  /** EDSK9B0F51 - server-owned, read only, set on the OLD budget once carried forward: the budget it
+   * was carried to. Never sent by the client. */
+  CfToBudgetid: string;
   CreatedBy: string;
   CreatedOn: string;
   CreatedAt: string;
@@ -48,7 +74,6 @@ export interface Budget {
   ChangedAt: string;
   BudgetToCashFlows?: unknown;
   BudgetToCPEs?: unknown;
-  BudgetToItems?: unknown;
 }
 
 /** key: Budgetid, Yearnr */
@@ -500,22 +525,6 @@ export interface Config {
 export interface Vend {
   Name1: string;
   Lifnr: string;
-}
-
-/** key: Budgetid, Itemno */
-export interface BudgetItem {
-  Budgetid: string;
-  Itemno: string;
-  ItemTitle: string;
-  Amount: string;
-  Waers: string;
-  Remarks: string;
-  CreatedBy: string;
-  CreatedOn: string;
-  CreatedAt: string;
-  ChangedBy: string;
-  ChangedOn: string;
-  ChangedAt: string;
 }
 
 /** key: Doctype, Docid, Docseq */

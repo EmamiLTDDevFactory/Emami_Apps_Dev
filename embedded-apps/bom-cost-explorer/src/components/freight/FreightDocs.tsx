@@ -4,7 +4,7 @@
  * line with its MIGO and its MIRO side by side (paired by quantity, see lib/freight/docs.ts). The dashboard follows the selection; a click on a row of
  * a dashboard table narrows the list to it (drill down), and a click on a line opens the PO line with every posting.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { Button, Card, Empty, Field, Stat, cx, inputCls } from '../ui';
 import type { FreightRow } from '@/lib/sap/fields';
@@ -14,6 +14,9 @@ import { categoryOf, type MatGroup, type MisCategory } from '@/lib/freight/mis';
 import { fetchMatGroups } from '@/lib/freight/misReport';
 import type { PoLineKey } from '@/lib/freight/poBreakup';
 import { fmtNum } from '@/lib/format';
+import { MIGO_COLS, fetchMigoMany, migoKey, type MigoDoc, type MigoRow } from '@/lib/freight/migo';
+
+const LR_NO = MIGO_COLS.find((c) => c.key === 'lr')!, LR_DT = MIGO_COLS.find((c) => c.key === 'lrdt')!;
 
 const th = 'sticky top-0 whitespace-nowrap bg-sunken px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted';
 const thN = `${th} text-right`;
@@ -83,18 +86,46 @@ export default function FreightDocs({ rows, components, plant, loaded, onOpenLin
   const picked = Object.entries(pick) as [Dim, string][];
 
   const outside = from && to && (to < loaded.from || from > loaded.to);
-  const csv = () => {
+  const csv = async () => {
+    setBusy(true);
+    try { await loadLr(docsOf(list)); } catch { /* the CSV still downloads, LR columns stay empty for lines SAP did not answer */ }
+    setBusy(false);
     const cols: [string, (r: DocPair) => string | number][] = [
       ['Plant', (r) => r.plant], ['Component', (r) => r.material], ['Description', (r) => r.text], ['Purchase order', (r) => r.po], ['PO line', (r) => r.line], ['Unit', (r) => r.uom],
       ['MIGO document', (r) => r.migo?.document ?? ''], ['MIGO year', (r) => r.migo?.fiscalYear ?? ''], ['MIGO posting date', (r) => r.migo?.date ?? ''], ['MIGO quantity', (r) => r.migo?.qty ?? ''], ['MIGO value (INR)', (r) => r.migo?.value ?? ''],
       ['MIRO document', (r) => r.miro?.document ?? ''], ['MIRO year', (r) => r.miro?.fiscalYear ?? ''], ['MIRO posting date', (r) => r.miro?.date ?? ''], ['MIRO quantity', (r) => r.miro?.qty ?? ''], ['MIRO value (INR)', (r) => r.miro?.value ?? ''],
       ['Freight vendor', (r) => `${r.vendor} ${r.vendorName}`.trim()], ['Mode of transport', (r) => r.mode], ['Mode text', (r) => r.modeText], ['Reference', (r) => r.miro?.reference ?? ''],
+      ['LR no.', (r) => { const m = r.migo ? migoRef.current.get(migoKey(r.migo.document, r.migo.fiscalYear)) : undefined; return m ? LR_NO.text(m) : ''; }], ['LR date', (r) => { const m = r.migo ? migoRef.current.get(migoKey(r.migo.document, r.migo.fiscalYear)) : undefined; return m ? LR_DT.text(m) : ''; }],
     ];
     const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const body = [cols.map((c) => q(c[0])).join(','), ...list.map((r) => cols.map((c) => q(c[1](r))).join(','))].join('\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`﻿${body}`], { type: 'text/csv;charset=utf-8' })); a.download = `freight-migo-miro-${kind.toLowerCase()}-${from}-${to}.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
   const shown = list.slice(0, SHOW);
+
+  // LR no. and LR date come from the MIGO details (MigoDtlSet) of the goods receipt of each line: read for the lines on screen, progressively
+  const [migo, setMigo] = useState<Map<string, MigoRow>>(new Map());
+  const asked = useRef<Set<string>>(new Set());
+  const migoRef = useRef<Map<string, MigoRow>>(new Map()); // same data as `migo`, readable right after an await (the CSV)
+  const docsOf = (l: DocPair[]): MigoDoc[] => l.flatMap((r) => (r.migo ? [{ doc: r.migo.document, year: r.migo.fiscalYear }] : []));
+  const loadLr = async (docs: MigoDoc[], signal?: AbortSignal) => {
+    const missing = docs.filter((d) => !asked.current.has(migoKey(d.doc, d.year)));
+    if (!missing.length) return;
+    await fetchMigoMany(missing, { signal, onPart: (part, a) => {
+      if (signal?.aborted) return;
+      for (const d of a) asked.current.add(migoKey(d.doc, d.year));
+      for (const [k, v] of part) migoRef.current.set(k, v);
+      if (part.size) setMigo((m) => { const n = new Map(m); for (const [k, v] of part) n.set(k, v); return n; });
+    } });
+  };
+  useEffect(() => {
+    const ac = new AbortController();
+    loadLr(docsOf(shown), ac.signal).catch(() => undefined);
+    return () => ac.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list]);
+  const lrOf = (r: DocPair) => { const m = r.migo ? migo.get(migoKey(r.migo.document, r.migo.fiscalYear)) : undefined; return { no: m ? LR_NO.text(m) : '', dt: m ? LR_DT.text(m) : '' }; };
+  const [busy, setBusy] = useState(false);
 
   return (
     <div className="space-y-3">
@@ -103,7 +134,7 @@ export default function FreightDocs({ rows, components, plant, loaded, onOpenLin
           <Field label="Posting date of">{(id) => <select id={id} className={cx(inputCls, 'w-36')} value={kind} onChange={(e) => setKind(e.target.value as DocKind)}><option value="MIGO">MIGO (goods receipt)</option><option value="MIRO">MIRO (invoice)</option></select>}</Field>
           <Field label="From">{(id) => <input id={id} type="date" className={cx(inputCls, 'w-40')} value={from} onChange={(e) => setFrom(e.target.value)} />}</Field>
           <Field label="To">{(id) => <input id={id} type="date" className={cx(inputCls, 'w-40')} value={to} onChange={(e) => setTo(e.target.value)} />}</Field>
-          <Button size="sm" onClick={csv} disabled={!list.length}><Download size={14} /> CSV</Button>
+          <Button size="sm" onClick={() => void csv()} disabled={!list.length || busy}><Download size={14} /> {busy ? 'Reading LR…' : 'CSV'}</Button>
         </div>
         <p className="mt-2 text-xs text-muted">Lists the PO line items whose {kind === 'MIGO' ? 'goods receipt (MIGO)' : 'invoice (MIRO)'} was posted in this period, with the MIGO and the MIRO of the line side by side (paired by quantity). PO dates loaded: {loaded.from} to {loaded.to}; a PO outside that range is not in the data.{plant ? ` Plant ${plant} only.` : ''}</p>
         {outside && <p className="mt-1 text-xs text-warn">The posting dates chosen lie outside the loaded PO date range, so few or no lines can match.</p>}
@@ -138,12 +169,12 @@ export default function FreightDocs({ rows, components, plant, loaded, onOpenLin
               <thead>
                 <tr>
                   <th className={th} rowSpan={2}>Plant</th><th className={th} rowSpan={2}>Component</th><th className={th} rowSpan={2}>PO</th><th className={th} rowSpan={2}>Line</th>
-                  <th className={cx(th, 'border-l border-line text-center')} colSpan={4}>MIGO (goods receipt)</th>
+                  <th className={cx(th, 'border-l border-line text-center')} colSpan={6}>MIGO (goods receipt)</th>
                   <th className={cx(th, 'border-l border-line text-center')} colSpan={4}>MIRO (invoice)</th>
                   <th className={cx(th, 'border-l border-line')} rowSpan={2}>Freight vendor</th><th className={th} rowSpan={2}>Mode</th>
                 </tr>
                 <tr>
-                  <th className={cx(th, 'top-[26px] border-l border-line')}>Document</th><th className={cx(th, 'top-[26px]')}>Posted</th><th className={cx(thN, 'top-[26px]')}>Qty</th><th className={cx(thN, 'top-[26px]')}>Value</th>
+                  <th className={cx(th, 'top-[26px] border-l border-line')}>Document</th><th className={cx(th, 'top-[26px]')}>Posted</th><th className={cx(thN, 'top-[26px]')}>Qty</th><th className={cx(thN, 'top-[26px]')}>Value</th><th className={cx(th, 'top-[26px]')}>LR no.</th><th className={cx(th, 'top-[26px]')}>LR date</th>
                   <th className={cx(th, 'top-[26px] border-l border-line')}>Document</th><th className={cx(th, 'top-[26px]')}>Posted</th><th className={cx(thN, 'top-[26px]')}>Qty</th><th className={cx(thN, 'top-[26px]')}>Value</th>
                 </tr>
               </thead>
@@ -154,7 +185,7 @@ export default function FreightDocs({ rows, components, plant, loaded, onOpenLin
                     <td className={cx(td, 'font-mono')}>{r.plant}</td>
                     <td className={cx(td, 'max-w-[16rem] truncate')} title={`${r.material} ${r.text}`}><span className="font-mono font-semibold text-accent">{r.material}</span> <span className="text-muted">{r.text}</span></td>
                     <td className={cx(td, 'font-mono font-semibold')}>{r.po || '—'}</td><td className={cx(td, 'font-mono')}>{r.line || '—'}</td>
-                    <td className={cx(td, 'border-l border-line/60')}>{docCell(r.migo)}</td><td className={td}>{r.migo?.date || '—'}</td><td className={tdN}>{r.migo ? fmtNum(r.migo.qty, 3) : '—'}</td><td className={tdN}>{r.migo ? fmtNum(r.migo.value, 2) : '—'}</td>
+                    <td className={cx(td, 'border-l border-line/60')}>{docCell(r.migo)}</td><td className={td}>{r.migo?.date || '—'}</td><td className={tdN}>{r.migo ? fmtNum(r.migo.qty, 3) : '—'}</td><td className={tdN}>{r.migo ? fmtNum(r.migo.value, 2) : '—'}</td><td className={td}>{lrOf(r).no || '—'}</td><td className={td}>{lrOf(r).dt || '—'}</td>
                     <td className={cx(td, 'border-l border-line/60')}>{docCell(r.miro)}</td><td className={td}>{r.miro?.date || '—'}</td><td className={tdN}>{r.miro ? fmtNum(r.miro.qty, 3) : '—'}</td><td className={tdN}>{r.miro ? fmtNum(r.miro.value, 2) : '—'}</td>
                     <td className={cx(td, 'max-w-[14rem] truncate border-l border-line/60')} title={`${r.vendor} ${r.vendorName}`.trim()}>{r.vendor || r.vendorName ? <><span className="font-mono font-semibold">{r.vendor}</span> {r.vendorName}</> : '—'}</td>
                     <td className={td} title={r.modeText}>{r.mode ? <><span className="font-mono font-semibold">{r.mode}</span> <span className="text-muted">{r.modeText}</span></> : '—'}</td>

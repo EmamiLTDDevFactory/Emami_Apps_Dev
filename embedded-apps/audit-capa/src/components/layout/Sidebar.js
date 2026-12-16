@@ -9,6 +9,7 @@ import {
     IconButton,
     Tooltip,
     Button,
+    Drawer,
 } from "@mui/material";
 
 import DashboardIcon from "@mui/icons-material/Dashboard";
@@ -32,12 +33,14 @@ import emamiAppsLogo from "../../assets/emami-apps-logo.png";
 import { EMAMI_APPS_URL } from "./emamiAppsUrl";
 import { isDepotSideUser } from "../../utils/roles";
 
-export default function Sidebar() {
+export default function Sidebar({ mobile = false, open = false, onClose = () => {} }) {
     const location = useLocation();
     const navigate = useNavigate();
 
-    const [collapsed, setCollapsed] =
+    const [collapsedState, setCollapsed] =
         useState(false);
+    // On a phone the sidebar is a slide-in drawer and is never icon-collapsed.
+    const collapsed = mobile ? false : collapsedState;
     const currentUser =
         JSON.parse(
             localStorage.getItem(
@@ -157,15 +160,15 @@ export default function Sidebar() {
     //     },
     // ];
 
-    return (
+    const content = (
         <Box
             sx={{
                 position: "relative",
                 display: "flex",
                 flexDirection: "column",
                 flexShrink: 0,
-                width: collapsed ? 80 : 240,
-                height: "100vh",
+                width: mobile ? "100%" : collapsed ? 80 : 240,
+                height: mobile ? "100%" : "100vh",
                 bgcolor: "#fff",
                 color: "#1E293B",
                 boxShadow: 1,
@@ -187,6 +190,11 @@ export default function Sidebar() {
             >
                 <IconButton
                     onClick={() => {
+                        if (mobile) {
+                            onClose();
+                            return;
+                        }
+
                         setCollapsed(!collapsed);
 
                         setTimeout(() => {
@@ -287,6 +295,7 @@ export default function Sidebar() {
                         <ListItemButton
                             component={Link}
                             to={item.path}
+                            onClick={mobile ? onClose : undefined}
                             selected={
                                 location.pathname ===
                                 item.path
@@ -481,4 +490,20 @@ export default function Sidebar() {
                 </Button> */}
         </Box>
     );
+
+    if (mobile) {
+        return (
+            <Drawer
+                variant="temporary"
+                open={open}
+                onClose={onClose}
+                ModalProps={{ keepMounted: false }}
+                PaperProps={{ sx: { width: 270, maxWidth: "85vw" } }}
+            >
+                {content}
+            </Drawer>
+        );
+    }
+
+    return content;
 }

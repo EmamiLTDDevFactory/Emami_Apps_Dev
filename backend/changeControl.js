@@ -34,6 +34,8 @@ const { recordAccessChange } = require('./accessHistory');
                           approved, can log requests too, and gets the same updates as the IT SPOC
      IT Application Head  (does not log requests) feasibility review, recommend / return / reject, out-of-scope and
                           emergency approval, edit requests after CCB discussion, terminate
+     SAP Delivery Head    (does not log requests) out-of-scope requests only (reports / cosmetic, any IT area): approve,
+                          return or reject at feasibility review. In-scope requests stay with the IT Application Head.
      CCB Secretary        schedule meetings, run them (attendance, decisions, minutes)
      CCB Member           counts toward quorum
    Segregation of duties: nobody reviews or approves a request they logged themselves.
@@ -54,9 +56,8 @@ function verifiedHubEmail(req) {
 }
 
 const q = (col) => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(col))) throw new Error('Invalid column name'); return `"${col}"`; };
-const sqlList = (arr) => arr.map((v) => `'${String(v).replace(/'/g, "''")}'`).join(', ');
 
-const ROLES = ['IT SPOC', 'Module Lead', 'IT Application Head', 'CCB Secretary', 'CCB Member'];
+const ROLES = ['IT SPOC', 'Module Lead', 'IT Application Head', 'SAP Delivery Head', 'CCB Secretary', 'CCB Member'];
 // Only IT SPOCs and Module Leads log requests — the IT Application Head reviews them, never raises them.
 const LOGGER_ROLES = ['IT SPOC', 'Module Lead'];
 const CATEGORIES = {
@@ -90,14 +91,30 @@ const ACTION_STATUSES = ['open', 'done', 'dropped'];
 const BOARD_ROLES = ['CCB Member', 'CCB Secretary', 'IT Application Head'];
 const OPEN_MEETING = `('scheduled', 'in_progress')`;
 
+// The CHECK lists in initSchema() are written out as fixed SQL text (no values are built into the SQL
+// string). These are the constants each of those lists must match: if one is changed here without the
+// SQL in initSchema() (or the other way round), ddlListDrift() names it. initSchema() logs it and
+// test/changeControlDdl.test.js fails, so the two cannot silently drift apart.
+const DDL_LISTS = {
+    ROLES, MEETING_STATUSES, IT_AREAS, CATEGORIES: Object.keys(CATEGORIES), PRIORITIES, STATUSES,
+    FEASIBILITY, ROUTES_TAKEN, REVIEW_POSITIONS, ACTION_STATUSES,
+};
+const quotedList = (arr) => arr.map((v) => "'" + String(v).replace(/'/g, "''") + "'").join(', ');
+function ddlListDrift() {
+    const src = initSchema.toString();
+    return Object.entries(DDL_LISTS).filter(([, arr]) => !src.includes('(' + quotedList(arr) + ')')).map(([name]) => name);
+}
+
 async function initSchema() {
+    const drift = ddlListDrift();
+    if (drift.length) console.error('[change-control] CHECK lists in initSchema() no longer match the constants:', drift.join(', '));
     await pool.query('CREATE SCHEMA IF NOT EXISTS ccb');
     await pool.query('CREATE SEQUENCE IF NOT EXISTS ccb.cr_no_seq START 1');
     await pool.query('CREATE SEQUENCE IF NOT EXISTS ccb.meeting_no_seq START 1');
     await pool.query(`
         CREATE TABLE IF NOT EXISTS ccb.roles (
             email text NOT NULL,
-            role text NOT NULL CHECK (role IN (${sqlList(ROLES)})),
+            role text NOT NULL CHECK (role IN ('IT SPOC', 'Module Lead', 'IT Application Head', 'SAP Delivery Head', 'CCB Secretary', 'CCB Member')),
             "assignedBy" text,
             "assignedAt" timestamptz NOT NULL DEFAULT now(),
             PRIMARY KEY (email, role)
@@ -113,7 +130,7 @@ async function initSchema() {
             mode text NOT NULL DEFAULT 'online' CHECK (mode IN ('online', 'offline', 'hybrid')),
             venue text NOT NULL DEFAULT '',
             "isEmergency" boolean NOT NULL DEFAULT false,
-            status text NOT NULL DEFAULT 'scheduled' CHECK (status IN (${sqlList(MEETING_STATUSES)})),
+            status text NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'in_progress', 'completed', 'cancelled')),
             minutes text NOT NULL DEFAULT '',
             "createdBy" text NOT NULL,
             "startedAt" timestamptz,
@@ -132,24 +149,24 @@ async function initSchema() {
             "brdReference" text NOT NULL DEFAULT '',
             description text NOT NULL,
             justification text NOT NULL,
-            "sapSystem" text NOT NULL CHECK ("sapSystem" IN (${sqlList(IT_AREAS)})),
+            "sapSystem" text NOT NULL CHECK ("sapSystem" IN ('SAP', 'Non-SAP', 'ERP', 'Application Development', 'Analytics', 'Infrastructure', 'Cybersecurity', 'Other')),
             "sapModules" text[] NOT NULL DEFAULT '{}',
-            category text NOT NULL CHECK (category IN (${sqlList(Object.keys(CATEGORIES))})),
+            category text NOT NULL CHECK (category IN ('major', 'financial', 'control', 'strategic', 'report', 'cosmetic')),
             "financialImpact" text NOT NULL DEFAULT '',
-            priority text NOT NULL CHECK (priority IN (${sqlList(PRIORITIES)})),
+            priority text NOT NULL CHECK (priority IN ('low', 'medium', 'high', 'critical')),
             "requiredBy" date,
             "isEmergency" boolean NOT NULL DEFAULT false,
             "emergencyReason" text NOT NULL DEFAULT '',
             "moduleLeadEmail" text,
-            status text NOT NULL DEFAULT 'draft' CHECK (status IN (${sqlList(STATUSES)})),
+            status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'module_lead_review', 'feasibility_review', 'awaiting_ccb', 'approved', 'rejected', 'withdrawn', 'terminated')),
             "loggedBy" text NOT NULL,
             "returnNote" text,
-            feasibility text CHECK (feasibility IN (${sqlList(FEASIBILITY)})),
+            feasibility text CHECK (feasibility IN ('feasible', 'feasible_with_conditions', 'not_feasible')),
             "crossModuleImpact" text,
             "reviewNotes" text,
             "reviewedBy" text,
             "reviewedAt" timestamptz,
-            "approvalRoute" text CHECK ("approvalRoute" IN (${sqlList(ROUTES_TAKEN)})),
+            "approvalRoute" text CHECK ("approvalRoute" IN ('ccb', 'out_of_scope', 'emergency')),
             decision text,
             "decisionNotes" text,
             "decidedBy" text,
@@ -235,7 +252,7 @@ async function initSchema() {
             id serial PRIMARY KEY,
             "meetingItemId" int NOT NULL REFERENCES ccb.meeting_items(id) ON DELETE CASCADE,
             email text NOT NULL,
-            position text NOT NULL CHECK (position IN (${sqlList(REVIEW_POSITIONS)})),
+            position text NOT NULL CHECK (position IN ('support', 'concerns', 'oppose')),
             note text NOT NULL DEFAULT '',
             "updatedAt" timestamptz NOT NULL DEFAULT now(),
             UNIQUE ("meetingItemId", email)
@@ -250,7 +267,7 @@ async function initSchema() {
             title text NOT NULL,
             owner text NOT NULL,
             "dueDate" date,
-            status text NOT NULL DEFAULT 'open' CHECK (status IN (${sqlList(ACTION_STATUSES)})),
+            status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'dropped')),
             "closeNote" text NOT NULL DEFAULT '',
             "createdBy" text NOT NULL,
             "createdAt" timestamptz NOT NULL DEFAULT now(),
@@ -265,11 +282,11 @@ async function initSchema() {
     // One-off move from the SAP-only vocabulary (ECC/BW systems, "SAP Module Lead") to IT-wide areas.
     await pool.query('ALTER TABLE ccb.requests DROP CONSTRAINT IF EXISTS "requests_sapSystem_check"');
     await pool.query(`UPDATE ccb.requests SET "sapSystem" = CASE WHEN "sapSystem" = 'BW' THEN 'Analytics' ELSE 'ERP' END WHERE "sapSystem" IN ('ECC', 'BW', 'ECC & BW')`);
-    await pool.query(`ALTER TABLE ccb.requests ADD CONSTRAINT "requests_sapSystem_check" CHECK ("sapSystem" IN (${sqlList(IT_AREAS)}))`);
+    await pool.query(`ALTER TABLE ccb.requests ADD CONSTRAINT "requests_sapSystem_check" CHECK ("sapSystem" IN ('SAP', 'Non-SAP', 'ERP', 'Application Development', 'Analytics', 'Infrastructure', 'Cybersecurity', 'Other'))`);
     await pool.query('ALTER TABLE ccb.roles DROP CONSTRAINT IF EXISTS roles_role_check');
     await pool.query(`DELETE FROM ccb.roles o WHERE o.role = 'SAP Module Lead' AND EXISTS (SELECT 1 FROM ccb.roles n WHERE n.email = o.email AND n.role = 'Module Lead')`);
     await pool.query(`UPDATE ccb.roles SET role = 'Module Lead' WHERE role = 'SAP Module Lead'`);
-    await pool.query(`ALTER TABLE ccb.roles ADD CONSTRAINT roles_role_check CHECK (role IN (${sqlList(ROLES)}))`);
+    await pool.query(`ALTER TABLE ccb.roles ADD CONSTRAINT roles_role_check CHECK (role IN ('IT SPOC', 'Module Lead', 'IT Application Head', 'SAP Delivery Head', 'CCB Secretary', 'CCB Member'))`);
     // Last Dev Tracker state the SPOC was told about (status / developer / overdue target) — see watchDelivery().
     await pool.query('ALTER TABLE ccb.requests ADD COLUMN IF NOT EXISTS "devSeen" jsonb');
     // People picked from the directory (Entra ID) keep their email and display name with the request.
@@ -278,7 +295,7 @@ async function initSchema() {
     await pool.query('ALTER TABLE ccb.requests ADD COLUMN IF NOT EXISTS "moduleLeadName" text');
     // Module Lead review sits between the IT SPOC's submission and the IT Application Head's feasibility review.
     await pool.query('ALTER TABLE ccb.requests DROP CONSTRAINT IF EXISTS requests_status_check');
-    await pool.query(`ALTER TABLE ccb.requests ADD CONSTRAINT requests_status_check CHECK (status IN (${sqlList(STATUSES)}))`);
+    await pool.query(`ALTER TABLE ccb.requests ADD CONSTRAINT requests_status_check CHECK (status IN ('draft', 'module_lead_review', 'feasibility_review', 'awaiting_ccb', 'approved', 'rejected', 'withdrawn', 'terminated'))`);
     await pool.query('ALTER TABLE ccb.requests ADD COLUMN IF NOT EXISTS "moduleLeadReviewedAt" timestamptz');
     await pool.query('ALTER TABLE ccb.requests ADD COLUMN IF NOT EXISTS "moduleLeadNotes" text');
     // Supporting documents (BRD, sign-offs, test evidence…) attached to a request at any stage.
@@ -409,6 +426,9 @@ function availableActions(r, req) {
     const email = req.verifiedEmail;
     const own = r.loggedBy === email;
     const head = has(req, 'IT Application Head');
+    const outOfScope = !CATEGORIES[r.category]?.inScope;
+    // SAP Delivery Head: a second approver for out-of-scope requests only.
+    const delivery = !head && outOfScope && has(req, 'SAP Delivery Head');
     const out = [];
     switch (r.status) {
         case 'draft':
@@ -424,6 +444,7 @@ function availableActions(r, req) {
                 out.push(CATEGORIES[r.category]?.inScope ? 'recommend' : 'approve_out_of_scope');
                 if (CATEGORIES[r.category]?.inScope) out.push('approve_emergency');
             }
+            if (delivery && !own) out.push('return', 'reject', 'approve_out_of_scope');
             if (own) out.push('withdraw');
             break;
         case 'awaiting_ccb':
@@ -454,7 +475,7 @@ async function createDevTrackerAssignment(db, r, approverEmail) {
     const names = await namesFor([r.loggedBy, approverEmail, r.moduleLeadEmail]);
     const nameOf = (e) => (e ? names[e] || e : null);
     const approver = nameOf(approverEmail);
-    const route = { ccb: 'CCB approval', out_of_scope: 'IT Application Head approval (outside CCB scope)', emergency: 'Emergency approval by IT Application Head (CCB ratification pending)' }[r.approvalRoute];
+    const route = { ccb: 'CCB approval', out_of_scope: 'Approval outside CCB scope (IT Application Head / SAP Delivery Head)', emergency: 'Emergency approval by IT Application Head (CCB ratification pending)' }[r.approvalRoute];
     const description = [
         r.description,
         `Business justification:\n${r.justification}`,
@@ -495,7 +516,8 @@ async function createDevTrackerAssignment(db, r, approverEmail) {
         reporter: approver,
         startDate: istToday(),
         targetDate: r.requiredBy ? new Date(r.requiredBy).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) : null,
-        labels: ['CCB', r.crNo, ...(r.changeTypes || [])].join(', '),
+        // Out-of-scope approvals never went to the board: label them Non-CCB (Dev Tracker's banner reads this too).
+        labels: [r.approvalRoute === 'out_of_scope' ? 'Non-CCB' : 'CCB', r.crNo, ...(r.changeTypes || [])].join(', '),
         remarks: `Auto-created from ${r.crNo} — ${route}.`,
         rank: Date.now(),
     };
@@ -545,7 +567,7 @@ router.get('/me', async (req, res) => {
         success: true,
         me: {
             email: req.verifiedEmail, name: names[req.verifiedEmail] || req.verifiedEmail, roles: req.roles, isAdmin: req.isAdmin,
-            can: { log: has(req, ...LOGGER_ROLES), review: has(req, 'IT Application Head'), runMeetings: canRunMeetings(req), manageRoles: req.isAdmin, assignRoles: false, reviewAgenda: has(req, ...BOARD_ROLES) },
+            can: { log: has(req, ...LOGGER_ROLES), review: has(req, 'IT Application Head', 'SAP Delivery Head'), reviewOutOfScopeOnly: !has(req, 'IT Application Head') && has(req, 'SAP Delivery Head'), runMeetings: canRunMeetings(req), manageRoles: req.isAdmin, assignRoles: false, reviewAgenda: has(req, ...BOARD_ROLES) },
         },
         categories: CATEGORIES,
     });
@@ -1764,7 +1786,7 @@ async function sendReminders() {
             if (r.status === 'module_lead_review' && r.moduleLeadEmail) {
                 notify({ ...n, appId: HOST_APP_ID, email: r.moduleLeadEmail, title: `${r.crNo}: Module Lead review overdue`, body: `${r.title}\nWaiting since ${istDateTime(since)} (target ${settings.reviewSlaDays} business days). Please send it on or return it.` });
             } else if (r.status === 'feasibility_review') {
-                await notifyRoles(['IT Application Head'], { ...n, title: `${r.crNo}: feasibility review overdue`, body: `${r.title}\nWaiting since ${istDateTime(since)} (target ${settings.reviewSlaDays} business days).` }, [r.loggedBy]);
+                await notifyRoles(reviewerRoles(r), { ...n, title: `${r.crNo}: feasibility review overdue`, body: `${r.title}\nWaiting since ${istDateTime(since)} (target ${settings.reviewSlaDays} business days).` }, [r.loggedBy]);
             } else if (r.status === 'awaiting_ccb') {
                 await notifyRoles(['CCB Secretary'], { ...n, title: `${r.crNo}: waiting for the CCB beyond ${settings.ccbSlaDays} days`, body: `${r.title}\nRecommended on ${istDateTime(since)}. Please take it up at the next meeting.` });
             }
@@ -1774,11 +1796,14 @@ async function sendReminders() {
     }
 }
 
-/** A request reaching feasibility review is announced to the IT Application Head(s). */
+/** Who reviews a request at feasibility review: the IT Application Head, plus the SAP Delivery Head for out-of-scope requests. */
+const reviewerRoles = (r) => (CATEGORIES[r.category]?.inScope ? ['IT Application Head'] : ['IT Application Head', 'SAP Delivery Head']);
+
+/** A request reaching feasibility review is announced to its reviewers (see reviewerRoles). */
 async function notifyNextReviewer(action, r, actorEmail) {
     if (r.status !== 'feasibility_review') return;
     try {
-        const { rows } = await pool.query(`SELECT email FROM ccb.roles WHERE role = 'IT Application Head'`);
+        const { rows } = await pool.query('SELECT DISTINCT email FROM ccb.roles WHERE role = ANY($1)', [reviewerRoles(r)]);
         for (const { email } of rows) {
             if (email === actorEmail || email === r.loggedBy) continue;
             notify({ email, appId: HOST_APP_ID, kind: 'action', title: `${r.crNo}: ready for feasibility review`, body: `${r.title}\n${r.requestingFunction} · logged by ${r.loggedBy}`, link: requestPath(r), refKey: `ccb:${r.id}:feasibility:${new Date(r.updatedAt).getTime()}` });
@@ -1814,7 +1839,7 @@ function notifyAction(action, r, actorEmail, note) {
         return: { kind: 'action', title: 'returned for clarification', body: `Please update and resubmit.\n${note}` },
         reject: { kind: 'bad', title: 'rejected at feasibility review', body: note, requester: true },
         recommend: { kind: 'info', title: 'recommended to the CCB', body: 'It is on the agenda for the next CCB meeting.' },
-        approve_out_of_scope: { kind: 'good', title: 'approved', body: `Approved by the IT Application Head (outside CCB scope).${assignment}`, requester: true },
+        approve_out_of_scope: { kind: 'good', title: 'approved', body: `Approved outside CCB scope.${assignment}`, requester: true },
         approve_emergency: { kind: 'good', title: 'emergency approval given', body: `Approved by the IT Application Head; to be ratified at the next CCB meeting.${assignment}`, requester: true },
         terminate: { kind: 'bad', title: 'development terminated', body: note },
         withdraw: { kind: 'bad', title: 'withdrawn', body: note },
@@ -1892,3 +1917,4 @@ module.exports.watchDelivery = watchDelivery;
 module.exports.sendReminders = sendReminders;
 module.exports.CATEGORIES = CATEGORIES;
 module.exports.ccbRolesAdminRouter = ccbRolesAdminRouter;
+module.exports.ddlListDrift = ddlListDrift;

@@ -5,7 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import claimsRouter from './routes/claims.js';
 import sharp from 'sharp';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync, readFileSync, unlinkSync } from 'node:fs';
+import { writeFileSync, readFileSync, unlinkSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -98,7 +98,10 @@ async function extractWithClaude(mimeType, data, isImage) {
   return response.parsed_output;
 }
 
-async function extractWithGroq(mimeType, data) {
+// `images` is always an array of one or more base64-encoded pictures of the same document (one
+// per PDF page, or a single-element array for a photo/scan upload) - Groq's vision endpoint takes
+// multiple image_url blocks in one message, so every page reaches the model in a single request.
+async function extractWithGroq(mimeType, images) {
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' },
@@ -108,7 +111,7 @@ async function extractWithGroq(mimeType, data) {
         {
           role: 'user',
           content: [
-            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${data}` } },
+            ...images.map((img) => ({ type: 'image_url', image_url: { url: `data:${mimeType};base64,${img}` } })),
             { type: 'text', text: JSON_EXTRACTION_PROMPT },
           ],
         },
@@ -130,22 +133,36 @@ async function extractWithGroq(mimeType, data) {
   };
 }
 
-// GLM/Ollama only accepts images, not raw PDF bytes - renders the PDF's first page (the only page
-// a receipt/invoice ever needs) to a PNG via poppler's pdftoppm, already installed on this box,
-// same way Claude's own 'document' content type isn't available here. Temp files are per-request
-// (randomUUID) and always cleaned up, success or failure.
-function pdfToImageBase64(pdfDataBase64) {
+// Groq and GLM/Ollama only accept images, not raw PDF bytes - renders every page of the PDF to its
+// own PNG via poppler's pdftoppm (already installed on this box), same way Claude's own 'document'
+// content type isn't available here. A single-page PDF still produces exactly one image, so this
+// costs nothing extra for the common case; a multi-page one now lets the model see every page
+// instead of only the first. Temp files are per-request (randomUUID) and always cleaned up.
+// Groq's qwen/qwen3.8-27b hard-caps a request at 3 images - confirmed live: a 9-page document sent
+// as 9 images came back 400 "Too many images provided. This model supports up to 3 images", which
+// failed the whole request (no partial read) and fell through to the (currently dead) Claude key.
+// Capping here means a document within this limit still gets every page read; one longer than this
+// only gets its first MAX_PAGES_PER_REQUEST pages, which beats failing outright on all of them.
+const MAX_PAGES_PER_REQUEST = 3;
+
+function pdfToImagesBase64(pdfDataBase64) {
   const id = randomUUID();
   const pdfPath = join(tmpdir(), `${id}.pdf`);
   const imgPrefix = join(tmpdir(), id);
-  const imgPath = `${imgPrefix}.png`;
   writeFileSync(pdfPath, Buffer.from(pdfDataBase64, 'base64'));
+  let imgPaths = [];
   try {
-    execFileSync('pdftoppm', ['-png', '-f', '1', '-l', '1', '-singlefile', pdfPath, imgPrefix]);
-    return readFileSync(imgPath).toString('base64');
+    execFileSync('pdftoppm', ['-png', pdfPath, imgPrefix]);
+    imgPaths = readdirSync(tmpdir())
+      .filter((f) => f.startsWith(`${id}-`) && f.endsWith('.png'))
+      .sort((a, b) => Number(a.match(/-(\d+)\.png$/)?.[1] ?? 0) - Number(b.match(/-(\d+)\.png$/)?.[1] ?? 0))
+      .slice(0, MAX_PAGES_PER_REQUEST)
+      .map((f) => join(tmpdir(), f));
+    return imgPaths.map((p) => readFileSync(p).toString('base64'));
   } finally {
     try { unlinkSync(pdfPath) } catch {}
-    try { unlinkSync(imgPath) } catch {}
+    // Every rendered page is cleaned up, including ones past the cap that were never read into imgPaths.
+    for (const f of readdirSync(tmpdir())) { if (f.startsWith(`${id}-`) && f.endsWith('.png')) { try { unlinkSync(join(tmpdir(), f)) } catch {} } }
   }
 }
 
@@ -172,15 +189,15 @@ async function upscaleIfSmall(imageBase64) {
 }
 
 async function extractWithGlm(mimeType, data) {
-  const converted = mimeType === 'application/pdf' ? pdfToImageBase64(data) : data;
-  const imageData = await upscaleIfSmall(converted);
+  const pages = mimeType === 'application/pdf' ? pdfToImagesBase64(data) : [data];
+  const images = await Promise.all(pages.map(upscaleIfSmall));
   const res = await fetch(`${GLM_SERVICE_URL}/api/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: GLM_MODEL,
       prompt: JSON_EXTRACTION_PROMPT,
-      images: [imageData],
+      images,
       stream: false,
     }),
   });
@@ -230,11 +247,13 @@ app.post('/api/expense/extract-document', async (req, res) => {
 
   if (EXTRACTION_PROVIDER === 'groq' && GROQ_API_KEY && (isImage || isPdf)) {
     try {
-      // Groq's vision endpoint doesn't take PDFs either - convert the same way GLM does (first page
-      // only, via pdftoppm) before sending it on, instead of letting PDFs skip straight to Claude.
+      // Groq's vision endpoint doesn't take PDFs either - convert the same way GLM does (every
+      // page, via pdftoppm) before sending it on, instead of letting PDFs skip straight to Claude.
+      // A single-page PDF still produces exactly one image, so this is the same cost as before for
+      // the common case.
       const groqMime = isPdf ? 'image/png' : mimeType;
-      const groqData = isPdf ? await upscaleIfSmall(pdfToImageBase64(data)) : processedData;
-      return res.json(await extractWithGroq(groqMime, groqData));
+      const groqImages = isPdf ? await Promise.all(pdfToImagesBase64(data).map(upscaleIfSmall)) : [processedData];
+      return res.json(await extractWithGroq(groqMime, groqImages));
     } catch (err) {
       console.error('[extract-document] Groq failed, falling back to Claude:', err.message);
     }

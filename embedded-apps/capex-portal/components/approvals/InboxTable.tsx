@@ -1,11 +1,10 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { list, odataKey } from '@/lib/api';
 import { fmtDate, inLakhs, priorityTone, slaLabel, slaState, slaTone } from '@/lib/format';
-import type { ApprovalInbox, BudgetItem } from '@/lib/entities';
-import { Button, Card, Chip, Empty, Modal, Spinner, useToast } from '@/components/ui';
-import { docIdOf, isBudgetRow } from './logic';
+import type { ApprovalInbox } from '@/lib/entities';
+import { Button, Card, Chip, Empty, Spinner } from '@/components/ui';
+import { docIdOf } from './logic';
 
 export interface InboxTableProps {
   budget: boolean; title: string; idHeader: string; titleHeader: string; amountHeader: string; emptyText: string;
@@ -22,10 +21,7 @@ const PAGE = 20; // Fiori growingThreshold
 
 export default function InboxTable(p: InboxTableProps) {
   const router = useRouter();
-  const toast = useToast();
   const [shown, setShown] = useState(PAGE);
-  const [itemsFor, setItemsFor] = useState<{ id: string; title: string } | null>(null);
-  const [items, setItems] = useState<BudgetItem[] | null>(null);
   const visible = p.rows.slice(0, shown);
   const selectable = p.rows.map(docIdOf).filter((id) => !p.stale.has(id));
 
@@ -43,13 +39,6 @@ export default function InboxTable(p: InboxTableProps) {
     p.onSelect(new Set(selectable), p.rows.map(docIdOf).filter((id) => p.stale.has(id)));
   };
   const allOn = selectable.length > 0 && selectable.every((id) => p.selected.has(id));
-
-  const showItems = async (r: ApprovalInbox) => {
-    const id = docIdOf(r);
-    setItemsFor({ id, title: r.Title }); setItems(null);
-    try { setItems((await list<BudgetItem>(`BudgetSet${odataKey(id)}/BudgetToItems`)).rows); }
-    catch (e) { setItemsFor(null); toast(e instanceof Error ? e.message : 'Could not load the line items.', 'error'); }
-  };
 
   const th = 'px-3 py-2 text-[11px] font-bold';
   const td = 'border-b border-sap-line px-3 py-2 align-middle';
@@ -95,7 +84,6 @@ export default function InboxTable(p: InboxTableProps) {
                     <td className={`${td} hidden md:table-cell`}><Chip tone={r.CurrLevel && r.CurrLevel === p.myRole ? 'success' : 'neutral'}>{r.CurrLevel || '-'}</Chip></td>
                     <td className={`${td} text-right`}><Chip tone={slaTone(st)}>{slaLabel(r.DaysPending, p.warn, p.breach)}</Chip></td>
                     <td className={`${td} whitespace-nowrap text-right`} onClick={(e) => e.stopPropagation()}>
-                      {p.budget && isBudgetRow(r) && <Button className="mr-1" aria-label={`Line items of ${id}`} onClick={() => showItems(r)}>Items</Button>}
                       <Button variant="primary" onClick={() => open(r)}>Review</Button>
                     </td>
                   </tr>
@@ -106,14 +94,6 @@ export default function InboxTable(p: InboxTableProps) {
           {p.rows.length > shown && <div className="p-3 text-center"><Button onClick={() => setShown((n) => n + PAGE)}>Show more ({p.rows.length - shown} left)</Button></div>}
         </div>
       )}
-      <Modal open={!!itemsFor} title={itemsFor ? `${itemsFor.id} · ${itemsFor.title}` : ''} onClose={() => setItemsFor(null)} wide>
-        {items === null ? <Spinner /> : items.length === 0 ? <Empty>No line items.</Empty> : (
-          <table className="glass-table w-full border-separate border-spacing-0 text-[12px]">
-            <thead><tr><th className={`${th} text-left`}>Item</th><th className={`${th} text-left`}>Title</th><th className={`${th} text-right`}>Amount</th></tr></thead>
-            <tbody>{items.map((i) => <tr key={i.Itemno}><td className={td}>{i.Itemno}</td><td className={td}>{i.ItemTitle}</td><td className={`${td} text-right`}>{inLakhs(i.Amount)}</td></tr>)}</tbody>
-          </table>
-        )}
-      </Modal>
     </Card>
   );
 }

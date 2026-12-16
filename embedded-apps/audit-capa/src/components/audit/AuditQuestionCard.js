@@ -17,6 +17,7 @@ import UploadFileIcon from "@mui/icons-material/UploadFile";
 import EvidenceList from "../common/EvidenceList";
 import { getChecklistEvidences } from "../../utils/storage";
 import useMediaQuery from "@mui/material/useMediaQuery";
+import { useIsMobile } from "../../utils/useBreakpoints";
 import { isDepotSideUser } from "../../utils/roles";
 
 const EVIDENCE_ACCEPT =
@@ -51,6 +52,10 @@ export default function AuditQuestionCard({
             "(min-width:768px) and (max-width:1200px)"
         );
 
+    // Phones (< 768px): every role gets the compact layout the CQA tablet uses,
+    // plus the mobile tweaks keyed off isMobile.
+    const isMobile = useIsMobile();
+
     const isDepot =
         isDepotSideUser(currentUser);
 
@@ -61,7 +66,7 @@ export default function AuditQuestionCard({
         isDesktopAudit && isDepot;
 
     const isAuditorTablet =
-        !isDepot && isTablet;
+        (!isDepot && isTablet) || isMobile;
 
     const isNA =
         item.status === "NA";
@@ -369,6 +374,12 @@ export default function AuditQuestionCard({
                         alignItems: "center",
                         gap: 1,
                         flexShrink: 0,
+                        // Phones: chips wrap instead of running off the card.
+                        "@media (max-width:767px)": {
+                            flexWrap: "wrap",
+                            flexShrink: 1,
+                            minWidth: 0,
+                        },
                     }}
                 >
                     {/* Finding No. — shown on non-compliant questions once CAPA is generated */}

@@ -3,7 +3,7 @@
  * of a date range. Only raw / packing material types (ROH, PKGN, VERP). Pure logic, decimal.js throughout.
  *
  * Input: the components (RmPmRowSet rows: Material, Mtart, Plant) and the PO freight lines (FreightRowSet rows, many
- * per component). Per plant and component, over the PO lines whose PO date lies in the range:
+ * per component). Per plant and component, over the PO lines whose MIGO date lies in the range:
  *   actual / unit   = sum(actual delivery cost x FxInr) / sum(actual delivery quantity)
  *   standard / unit = sum(standard delivery cost x FxInr) / sum(standard delivery quantity)
  * (weighted by quantity, INR per base unit; lines SAP marks EXCLUDED are left out). A component with no actual
@@ -40,6 +40,8 @@ const isExcluded = (r: Pick<FreightRow, 'UsedSrc'>) => String(r.UsedSrc ?? '').t
 const tx = (v: string | null | undefined) => String(v ?? '').trim();
 const n = (v: Decimal | null, dp = 6): number | null => (v ? Number(v.toFixed(dp)) : null);
 const day = (v: string | null | undefined) => String(v ?? '').slice(0, 10);
+/** The date the From / To range works on: the MIGO (goods receipt posting) date SAP sends as Migodate; an older SAP without it falls back to the PO date. */
+const rangeDay = (r: FreightRow) => day(r.Migodate) || day(r.Podate);
 
 /** Sign of a posting from its side and Shkzg (user rule, 26.11.2026): on the STANDARD side a debit (Dr, S) is the minus, on the ACTUAL side a credit (Cr, H) is
  * the minus; the other indicator (and no Shkzg) is plus. This matches SAP: the goods receipt credits the freight clearing (Standard = H) and the invoice debits it
@@ -96,7 +98,8 @@ export function analyseFreight(components: Component[], freight: FreightRow[], r
     const k = keyOf(r.Plant, r.Material);
     if (!known.has(k)) continue;
     const d = day(r.Podate);
-    if (!d || d < range.from || d > range.to) continue;
+    const rd = rangeDay(r);
+    if (!d || !rd || rd < range.from || rd > range.to) continue;
     const a = byKey.get(k) ?? { aq: ZERO, aa: ZERO, sq: ZERO, sa: ZERO, pos: new Set<string>(), last: '', unit: '' };
     const fx = D(r.FxInr).gt(0) ? D(r.FxInr) : D(1);
     const aq = D(r.Actualdelvquantity);
@@ -147,6 +150,8 @@ export interface PoLine {
   fgMaterial: string;
   /** YYYY-MM-DD */
   poDate: string;
+  /** MIGO date (or the PO date when SAP sends none): what the From / To range is applied to */
+  rangeDate?: string;
   /** freight condition type of the line (for example ZFR1) */
   cond: string;
   unit: string;
@@ -179,7 +184,8 @@ export function poLines(components: Component[], freight: FreightRow[], range: D
     const c = info.get(k);
     if (!c) return;
     const d = day(r.Podate);
-    if (!d || d < range.from || d > range.to) return;
+    const rd = rangeDay(r);
+    if (!d || !rd || rd < range.from || rd > range.to) return;
     const fx = D(r.FxInr).gt(0) ? D(r.FxInr) : D(1);
     const aq = D(r.Actualdelvquantity);
     const sq = D(r.Stddelvquantity);
@@ -191,7 +197,7 @@ export function poLines(components: Component[], freight: FreightRow[], range: D
     const variance = actual && standard ? actual.minus(standard) : null;
     out.push({
       key: `${k}|${r.Purchasedocument}|${r.Purchaseline}|${r.Conditiontype}|${i}`, plant: c.plant, material: c.material, text: c.text, mtart: c.mtart,
-      po: String(r.Purchasedocument ?? '').trim(), line: String(r.Purchaseline ?? '').trim(), poDate: d, cond: String(r.Conditiontype ?? '').trim(),
+      po: String(r.Purchasedocument ?? '').trim(), line: String(r.Purchaseline ?? '').trim(), poDate: d, rangeDate: rd, cond: String(r.Conditiontype ?? '').trim(),
       vendor: tx(r.Lifnr), vendorName: tx(r.Name1), gstPartner: tx(r.GstPart), placeOfSupply: tx(r.PlcSup), transportMode: tx(r.Ztmode), purchOrg: tx(r.Ekorg), shkzg: tx(r.Shkzg).toUpperCase(),
       accDoc: tx(r.Belnr), reference: tx(r.Xblnr), companyCode: tx(r.Bukrs), fgMaterial: tx(r.FgMatnr),
       unit: r.Baseunit || r.Matuom || '', src: String(r.UsedSrc ?? '').trim().toUpperCase(),
@@ -209,8 +215,8 @@ export const ALL_DATES: DateRange = { from: '0000-01-01', to: '9999-12-31' };
 /** PO lines of the components that SAP returned but the chosen date range hides (EXCLUDED lines never count). */
 export function linesOutsideRange(components: Component[], freight: FreightRow[], range: DateRange): { returned: number; inRange: number; outside: number; earliest: string; latest: string } {
   const all = poLines(components, freight, ALL_DATES);
-  const inRange = all.filter((l) => l.poDate >= range.from && l.poDate <= range.to).length;
-  const dates = all.map((l) => l.poDate).sort();
+  const inRange = all.filter((l) => (l.rangeDate ?? l.poDate) >= range.from && (l.rangeDate ?? l.poDate) <= range.to).length;
+  const dates = all.map((l) => l.rangeDate ?? l.poDate).sort();
   return { returned: all.length, inRange, outside: all.length - inRange, earliest: dates[0] ?? '', latest: dates[dates.length - 1] ?? '' };
 }
 
@@ -393,7 +399,8 @@ export function postings(components: Component[], freight: FreightRow[], range: 
     const c = info.get(k);
     if (!c) return;
     const d = day(r.Podate);
-    if (!d || d < range.from || d > range.to) return;
+    const rd = rangeDay(r);
+    if (!d || !rd || rd < range.from || rd > range.to) return;
     const f = postingFigures(r);
     out.push({
       key: `${k}|${tx(r.Purchasedocument)}|${tx(r.Purchaseline)}|${tx(r.Conditiontype)}|${i}`, plant: c.plant, material: c.material, text: c.text,

@@ -1,4 +1,4 @@
-import { addDays, countWorkingDays, countWorkingDaysUpTo, monthDays, monthEndDate, toISODate } from './date.js'
+import { addDays, countWorkingDays, countWorkingDaysUpTo, isWorkingDay, monthDays, monthEndDate, toISODate } from './date.js'
 
 export const STATUS = {
   DRAFT: 'Draft',
@@ -34,8 +34,14 @@ export const STATUS_STYLES = {
 // Expected hours for a month = 8h for every working day in it (Mon-Fri, plus
 // working Saturdays - the 1st/3rd/5th of the month, plus any the manager has
 // individually flipped to working - see date.js's `overrides` param).
-export function expectedMonthlyHours(monthStartIso, overrides) {
-  return countWorkingDays(monthStartIso, overrides) * HOURS_PER_WEEKDAY
+// A day the employee marks as a Public Holiday (passed as `entries`) is not worked, so it
+// comes off the expected hours too - e.g. 25 Dec as a holiday makes 200h into 192h. Only
+// holidays that fall on a working day count (a holiday on a weekly off was never expected),
+// and each date counts once. Leave days are left alone: they are tracked separately.
+export function expectedMonthlyHours(monthStartIso, overrides, entries = []) {
+  const workingDates = new Set(monthDays(monthStartIso).filter((d) => isWorkingDay(d, overrides)).map((d) => toISODate(d)))
+  const holidayDates = new Set(entries.filter((e) => e.leaveType === 'Public Holiday' && workingDates.has(e.date)).map((e) => e.date))
+  return (countWorkingDays(monthStartIso, overrides) - holidayDates.size) * HOURS_PER_WEEKDAY
 }
 
 // Whether an Approved timesheet is past the mock payroll cutoff and should be

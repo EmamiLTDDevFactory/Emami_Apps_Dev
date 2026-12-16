@@ -47,7 +47,7 @@ export const FEASIBILITY_META = {
 
 export const ROUTE_META = {
   ccb: { label: 'Approved by CCB', tone: 'green' },
-  out_of_scope: { label: 'Approved by IT Application Head (outside CCB scope)', tone: 'teal' },
+  out_of_scope: { label: 'Approved outside CCB scope', tone: 'teal' },
   emergency: { label: 'Emergency approval by IT Application Head', tone: 'purple' },
 };
 
@@ -71,10 +71,14 @@ export const ROLE_META = {
   'IT SPOC': { tone: 'blue', duty: 'Reviews the requirement, logs it in the CCB application and categorises it against the CCB scope for the next meeting. Reports to a Module Lead.' },
   'Module Lead': { tone: 'teal', duty: 'Upline of the IT SPOCs in their module or system. Named on each request, assigns the developer once it is approved, and follows the team’s requests through delivery.' },
   'IT Application Head': { tone: 'purple', duty: 'Checks scope and feasibility, including the impact on other systems and modules; recommends and puts items up to the CCB; updates requests after CCB discussion and initiates or terminates development.' },
+  'SAP Delivery Head': { tone: 'amber', duty: 'Approves change requests outside CCB scope (reports and cosmetic changes, any IT area) alongside the IT Application Head: approve, return for clarification or reject at the feasibility review. In-scope requests stay with the IT Application Head and the CCB.' },
   'CCB Secretary': { tone: 'indigo', duty: 'Schedules and runs CCB meetings: agenda, attendance and minutes, and records the Board’s decision on each item.' },
   'CCB Member': { tone: 'green', duty: 'Reviews in-scope change requests and records a view (support, concerns or oppose); the Board decides together in the meeting — approve, reject or modify. Counts toward quorum.' },
 };
 export const ROLES = Object.keys(ROLE_META);
+
+/** Who reviews a request at feasibility review: out-of-scope requests can also be decided by the SAP Delivery Head. */
+export const reviewerOf = (r) => (CATEGORY_META[r?.category]?.inScope === false ? 'IT Application Head / SAP Delivery Head' : 'IT Application Head');
 
 // IT area of a request (stored in the request's "sapSystem" column) and suggested systems / modules for
 // each — the CCB covers every IT change, not only ERP. Users can also type their own.
@@ -106,7 +110,7 @@ export const PROCESS_STEPS = [
   { key: 'log', label: 'IT SPOC logs request', sub: 'in the CCB application', isNew: true },
   { key: 'categorise', label: 'Categorised against CCB scope', sub: 'IT SPOC', isNew: true },
   { key: 'moduleLead', label: 'Module Lead review', sub: 'send on or return', isNew: true },
-  { key: 'feasibility', label: 'Scope & feasibility check', sub: 'IT Application Head', isNew: true },
+  { key: 'feasibility', label: 'Scope & feasibility check', sub: 'IT Application Head (out of scope: or SAP Delivery Head)', isNew: true },
   { key: 'ccb', label: 'CCB decision', sub: 'approve, reject or modify', isNew: true },
   { key: 'assign', label: 'Developer assigned', sub: 'Module Lead' },
   { key: 'build', label: 'Developer builds the change', sub: 'config, code, unit test' },
@@ -127,7 +131,7 @@ export function processState(r) {
   if (r.status === 'draft') { doneUpTo('categorise'); set('categorise', 'current', r.returnNote ? 'Returned for correction' : 'Draft'); return s; }
   if (r.status === 'module_lead_review') { doneUpTo('moduleLead'); set('moduleLead', 'current', r.moduleLeadName ? `With ${r.moduleLeadName}` : 'With the Module Lead'); return s; }
   if (r.status === 'withdrawn') { stoppedAt(r.reviewedAt ? 'ccb' : r.moduleLeadReviewedAt || moduleLeadSkipped ? 'feasibility' : 'moduleLead', 'Withdrawn'); return s; }
-  if (r.status === 'feasibility_review') { doneUpTo('feasibility'); set('feasibility', 'current', 'With IT Application Head'); return s; }
+  if (r.status === 'feasibility_review') { doneUpTo('feasibility'); set('feasibility', 'current', `With ${reviewerOf(r)}`); return s; }
   if (r.status === 'rejected' && !r.meetingId) { stoppedAt('feasibility', 'Rejected at feasibility'); return s; }
   if (r.status === 'awaiting_ccb') { doneUpTo('ccb'); set('ccb', 'current', 'On the CCB agenda'); return s; }
   if (r.status === 'rejected') { stoppedAt('ccb', 'Rejected by CCB'); return s; }

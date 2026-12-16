@@ -681,7 +681,10 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
       ls_marm_b-volume = ls_marm_st-volum.
       ls_marm_b-volumeunit = ls_marm_st-voleh.
       ls_marm_b-volumeunit_iso = ls_marm_st-voleh.
-      ls_marm_b-gross_wt = ls_mara-brgew.
+      "gross weight (MARA-BRGEW) is a base-unit value: BAPI_MARA has no field for it, it is posted on the base-unit MARM row
+      IF ls_marm_st-meinh = ls_mara-meins.
+        ls_marm_b-gross_wt = ls_mara-brgew.
+      ENDIF.
       ls_marm_b-unit_of_wt = ls_mara-gewei.
       ls_marm_b-unit_of_wt_iso = ls_mara-gewei.
       ls_marm_b-sub_uom = ls_marm_st-mesub.
@@ -695,6 +698,23 @@ CLASS ZCL_MM_MDM_POSTER IMPLEMENTATION.
       APPEND ls_marm_b TO mt_marm_b.
       APPEND ls_marm_x TO mt_marm_x.
     ENDLOOP.
+    "no base-unit row in the unit table: add it, otherwise the gross weight never reaches SAP
+    IF ls_mara-brgew IS NOT INITIAL AND ls_mara-meins IS NOT INITIAL
+       AND NOT line_exists( mt_marm_b[ alt_unit = ls_mara-meins ] ).
+      DATA ls_base_b TYPE bapi_marm.
+      DATA ls_base_x TYPE bapi_marmx.
+      CLEAR: ls_base_b, ls_base_x.
+      ls_base_b-alt_unit = ls_mara-meins.
+      ls_base_b-alt_unit_iso = ls_mara-meins.
+      ls_base_b-numerator = 1.
+      ls_base_b-denominatr = 1.
+      ls_base_b-gross_wt = ls_mara-brgew.
+      ls_base_b-unit_of_wt = ls_mara-gewei.
+      ls_base_b-unit_of_wt_iso = ls_mara-gewei.
+      set_flags( EXPORTING is_data = ls_base_b CHANGING cs_x = ls_base_x ).
+      APPEND ls_base_b TO mt_marm_b.
+      APPEND ls_base_x TO mt_marm_x.
+    ENDIF.
     LOOP AT mt_mean ASSIGNING FIELD-SYMBOL(<me>).
       APPEND VALUE #( unit = <me>-meinh unit_iso = <me>-meinh ean_upc = <me>-ean11 ean_cat = <me>-eantp ) TO mt_mean_b.
     ENDLOOP.

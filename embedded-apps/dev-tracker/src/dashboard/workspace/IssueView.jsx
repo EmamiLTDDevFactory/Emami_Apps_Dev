@@ -782,12 +782,15 @@ function Comment({ c, canDelete, onSave, onDelete, onError }) {
 // Assignments created by a Change Control Board approval carry their CR number as a label
 // (backend/changeControl.js) — link back to the request, its decision and audit trail.
 function CcbLink({ item }) {
-  const crNo = parseLabels(item.labels).find((l) => /^CCB-\d{4}-\d+$/i.test(l));
+  const labels = parseLabels(item.labels);
+  const crNo = labels.find((l) => /^CCB-\d{4}-\d+$/i.test(l));
   if (!crNo) return null;
+  // Reports and cosmetic changes are approved outside the board (label Non-CCB).
+  const outOfScope = labels.some((l) => /^non-ccb$/i.test(l));
   return (
     <a className="pm-ccb-link" href={`${ROUTES.ccbRequests}?cr=${encodeURIComponent(crNo)}`}>
       <GavelIcon size={14} />
-      <span>Approved through the Change Control Board · <b>{crNo}</b></span>
+      <span>{outOfScope ? 'Approved outside CCB scope' : 'Approved through the Change Control Board'} · <b>{crNo}</b></span>
       <span className="pm-ccb-link-go">View request →</span>
     </a>
   );

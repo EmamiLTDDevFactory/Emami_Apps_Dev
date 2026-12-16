@@ -134,9 +134,11 @@ export function VhIcon() {
 /* Value help dialog ("Select: Material Type")                          */
 /* ------------------------------------------------------------------ */
 
-export function ValueHelpDialog({ title, options, current, currentLabel, blockedReason, loading, initialCode = '', initialDesc = '', hideDescSearch, onPick, onClose }: {
+export function ValueHelpDialog({ title, options, current, currentLabel, blockedReason, loading, initialCode = '', initialDesc = '', hideDescSearch, columns, onPick, onClose }: {
   title: string;
   options: Opt[];
+  /** Headings of a list with more than two columns (the options then carry `cols`) */
+  columns?: string[];
   current: string;
   /** Description of the current value: the same code can sit under several descriptions, only that row is marked */
   currentLabel?: string;
@@ -167,7 +169,7 @@ export function ValueHelpDialog({ title, options, current, currentLabel, blocked
       if (!q.includes('*')) return t.includes(q);
       return new RegExp(`^${q.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(t);
     };
-    return options.filter((x) => match(x.value, c) && match(x.label, d));
+    return options.filter((x) => (match(x.value, c) || (!!x.cols && match(x.cols[0] ?? '', c))) && match(x.label, d));
   }, [options, code, desc]);
 
   return (
@@ -193,7 +195,7 @@ export function ValueHelpDialog({ title, options, current, currentLabel, blocked
         <div className="vh-table-wrap">
           <table className="table vh-table">
             <thead>
-              <tr><th aria-label="Select" /><th>{title}</th><th>Description</th></tr>
+              <tr><th aria-label="Select" />{columns ? columns.map((h) => <th key={h}>{h}</th>) : <><th>{title}</th><th>Description</th></>}</tr>
             </thead>
             <tbody>
               {rows.map((x, ix) => {
@@ -215,12 +217,12 @@ export function ValueHelpDialog({ title, options, current, currentLabel, blocked
                         aria-label={`${x.value} ${x.label}`}
                       />
                     </td>
-                    <td className="matno">{x.value}</td>
-                    <td>{x.label}{blocked && <small className="muted"> – {blocked}</small>}</td>
+                    {x.cols && columns ? x.cols.map((c, i) => <td key={i} className="vh-col-cell">{c}</td>) : <><td className="matno">{x.value}</td>
+                    <td>{x.label}{blocked && <small className="muted"> – {blocked}</small>}</td></>}
                   </tr>
                 );
               })}
-              {rows.length === 0 && <tr><td colSpan={3} className="empty">{loading ? 'Loading the values from SAP…' : 'No values match.'}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={(columns?.length ?? 2) + 1} className="empty">{loading ? 'Loading the values from SAP…' : 'No values match.'}</td></tr>}
             </tbody>
           </table>
         </div>

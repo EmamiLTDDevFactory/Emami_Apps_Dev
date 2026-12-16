@@ -135,11 +135,8 @@ export default function FreightAnalysis() {
           </Field>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="From date">{(id) => <input id={id} type="date" className={inputCls} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />}</Field>
-          <Field label="To date">{(id) => <input id={id} type="date" className={inputCls} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />}</Field>
-          <Field label="Freight look-back (days)" hint="days back from today, sent to SAP as typed">
-            {(id) => <input id={id} inputMode="numeric" className={inputCls} value={freightDays} onChange={(e) => setFreightDays(e.target.value.replace(/\D/g, ''))} onBlur={() => setFreightDays(String(freightDaysValue(freightDays || DEFAULT_FREIGHT_DAYS)))} />}
-          </Field>
+          <Field label="MIGO from date" hint="goods receipt posting date">{(id) => <input id={id} type="date" className={inputCls} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />}</Field>
+          <Field label="MIGO to date">{(id) => <input id={id} type="date" className={inputCls} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />}</Field>
           <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={inclFrt} onChange={(e) => { setInclTouched(true); setInclPicked(e.target.checked); }} /> Include freight</label>
           <label className="flex items-center gap-2 self-end pb-2 text-sm" title={FREIGHT_ALL_ITEMS ? 'Only the latest PO date of each material, plant and freight condition. Applied here, no new SAP call.' : 'Only the latest PO line of each material is read. Leave unticked to analyse every PO line of the range.'}><input type="checkbox" checked={latestOnly} onChange={(e) => setLatestOnly(e.target.checked)} /> Latest only</label>
           <Field label="Purchase organisation(s)" hint="Optional: only the POs of these purchasing organisations, e.g. 1000, 2000">
@@ -196,7 +193,7 @@ export default function FreightAnalysis() {
       )}
       {runner.status === 'running' && !runner.data && <p className="text-sm text-muted">{step || 'Working…'} {fmtMs(runner.elapsed)}</p>}
       {runner.data && ran && <Results data={runner.data} ran={ran} rule={rule} latestOnly={latestOnly} stale={runner.status === 'running'} />}
-      {runner.status === 'idle' && <Empty title="No analysis yet">Pick materials (ROH, PKGN, VERP) or plants, set the PO date range, then choose Execute.</Empty>}
+      {runner.status === 'idle' && <Empty title="No analysis yet">Pick materials (ROH, PKGN, VERP) or plants, set the MIGO date range, then choose Execute.</Empty>}
     </PlanFrame>
   );
 }
@@ -410,7 +407,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
         ['Report', view === 'plant' ? 'Plant wise freight: standard (GRN) vs actual, INR, net of debit and credit' : view === 'material' ? 'Material wise weighted average freight per unit (net of debit and credit), INR' : view === 'posting' ? 'One row per posting of the components, INR' : poView ? 'Purchase order wise freight lines of the components, INR per unit' : 'Component standard vs actual freight, plant wise, INR per unit'],
         ...(basisText as [string, string][]),
         ['Materials', ran.materials.length ? ran.materials.join(', ') : 'all components of the chosen plants'], ['Purchase organisation', ran.purchOrgs?.length ? ran.purchOrgs.join(', ') : 'all'], ['Amounts', 'net: Standard Dr (S) is minus, Actual Cr (H) is minus, quantity and value'], ['Plants', plant || (ran.plants.length ? ran.plants.join(', ') : 'all plants you can use')], ['Material types', ran.types.join(', ')],
-        ['PO date range', allDates ? `all dates SAP returned (${hidden.earliest} to ${hidden.latest})` : `${ran.range.from} to ${ran.range.to}`], ['Latest only', (FREIGHT_ALL_ITEMS ? latestOnly : ran.latestOnly) ? 'yes' : 'no'], ['Alert rule', ruleText(rule)],
+        ['MIGO date range', allDates ? `all dates SAP returned (${hidden.earliest} to ${hidden.latest})` : `${ran.range.from} to ${ran.range.to}`], ['Latest only', (FREIGHT_ALL_ITEMS ? latestOnly : ran.latestOnly) ? 'yes' : 'no'], ['Alert rule', ruleText(rule)],
         ['Rows', String(view === 'plant' ? plantRows.length : view === 'material' ? matRows.length : view === 'posting' ? postingRows.length : poView ? poList.length : rows.length)], ...(view === 'posting' ? [] : [['Rows in alert', String(view === 'material' ? matFlagged : poView ? poFlagged : totals.flagged)] as [string, string]]),
       ],
       messages: data.messages,
@@ -438,7 +435,7 @@ function Results({ data, ran, rule, latestOnly, stale }: { data: AnalysisData; r
       )}
       {hidden.outside > 0 && (
         <p role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-warn/30 bg-warn/5 px-3 py-2 text-sm text-warn">
-          <span>SAP returned {hidden.returned} PO line(s) for these components; {allDates ? 'all of them are shown' : `${hidden.inRange} fall in the PO date range ${ran.range.from} to ${ran.range.to} and ${hidden.outside} are hidden`} (PO dates {hidden.earliest} to {hidden.latest}).</span>
+          <span>SAP returned {hidden.returned} PO line(s) for these components; {allDates ? 'all of them are shown' : `${hidden.inRange} fall in the MIGO date range ${ran.range.from} to ${ran.range.to} and ${hidden.outside} are hidden`} (MIGO dates {hidden.earliest} to {hidden.latest}).</span>
           <Button size="sm" variant="ghost" onClick={() => setAllDates((v) => !v)}>{allDates ? 'Back to the date range' : `Show all ${hidden.returned} lines`}</Button>
         </p>
       )}

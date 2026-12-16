@@ -74,6 +74,14 @@ export default function AssistantChat() {
                         bottom: 88,
                         width: 340,
                         maxHeight: 440,
+                        // Phones: fit the screen and clear the floating button.
+                        "@media (max-width:767px)": {
+                            right: 12,
+                            left: 12,
+                            width: "auto",
+                            bottom: 144,
+                            maxHeight: "60vh",
+                        },
                         display: "flex",
                         flexDirection: "column",
                         bgcolor: "#fff",
@@ -152,6 +160,13 @@ export default function AssistantChat() {
                     bottom: 24,
                     width: 56,
                     height: 56,
+                    // Phones: sit above the sticky Save / Generate bar.
+                    "@media (max-width:767px)": {
+                        right: 12,
+                        bottom: 84,
+                        width: 48,
+                        height: 48,
+                    },
                     bgcolor: "#2563EB",
                     color: "#fff",
                     boxShadow: 6,

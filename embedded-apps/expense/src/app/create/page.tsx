@@ -629,7 +629,16 @@ function CreateClaimInner() {
     const mobileTypeNames = new Set(expenseTypes.filter((et) => et.isMobile).map((et) => et.name));
     const set = new Set<string>();
     claims.forEach((c: any) => {
-      if (mobileTypeNames.has(c.expenseType) && c.expenseDate) {
+      if (!mobileTypeNames.has(c.expenseType)) return;
+      // A rejected claim's month is available again for a fresh claim - same rule the SAP-wide
+      // check below already applies (sap.Status === 'R' there), just missing here until now.
+      if (c.status === 'Rejected') return;
+      // A multi-month mobile claim carries every month in claimedMonthKeys (one per CLAIMNAV
+      // line) - expenseDate alone only ever holds the first line's month, which otherwise let the
+      // 2nd/3rd month of a multi-month claim keep showing as available here.
+      if (Array.isArray(c.claimedMonthKeys) && c.claimedMonthKeys.length > 0) {
+        c.claimedMonthKeys.forEach((mk: string) => set.add(mk));
+      } else if (c.expenseDate) {
         set.add(String(c.expenseDate).slice(0, 7));
       }
     });
@@ -840,7 +849,12 @@ function CreateClaimInner() {
   };
 
   const removeMonthAttachment = (monthKey: string) => {
-    setMonthClaims((prev) => ({ ...prev, [monthKey]: { ...getMonthEntry(monthKey), attachment: null, dateMismatchWarning: null, invoiceNumber: null, duplicateInvoiceWarning: null } }));
+    // claimAmount is read from the invoice during extraction (see the extract-document response
+    // handler above) - clearing the file but leaving the extracted amount behind let a stale number
+    // sit in Claim Amount with nothing to back it up. eligibleAmount/category are deliberately left
+    // alone here - they come from EligibilitySet (employee + month only), not from this file, so
+    // they stay correct regardless of which document is attached.
+    setMonthClaims((prev) => ({ ...prev, [monthKey]: { ...getMonthEntry(monthKey), attachment: null, claimAmount: '', dateMismatchWarning: null, invoiceNumber: null, duplicateInvoiceWarning: null } }));
   };
 
   const setMonthClaimAmount = (monthKey: string, value: string) => {

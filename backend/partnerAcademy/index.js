@@ -1801,19 +1801,93 @@ admin.put('/config', editor, wrap(async (req, res) => {
     res.json({ config: next, enrolled });
 }));
 
-admin.post('/master/:kind', editor, superOnly, wrap(async (req, res) => {
-    const kind = req.params.kind;
-    if (!MASTER_KINDS.has(kind)) throw fail(400, 'Unknown master list.');
+/** Bulk upload of master data from the Excel template. Body: { dryRun, dept: [], ptype: [], spoc: [], org: [] }, each row
+    named by text (Department, Type of Partner) so one file can add a department and the contacts in it. Matched by name:
+    an existing name updates that item, a new name adds one. Lists run in order dept -> ptype -> spoc -> org. All or nothing. */
+const MASTER_ORDER = ['dept', 'ptype', 'spoc', 'org'];
+const yesNo = (v) => { const t = String(v ?? '').trim().toLowerCase(); return !t ? null : ['no', 'n', 'inactive', 'false', '0'].includes(t) ? false : true; };
+admin.post('/master/import', editor, superOnly, wrap(async (req, res) => {
     const b = req.body || {};
+    const dryRun = !!b.dryRun;
+    const cur = await getMaster();
+    // working copy: rows checked earlier in the file are visible to later rows (a new department for a new contact)
+    const work = { dept: [...cur.dept], ptype: [...cur.ptype], spoc: [...cur.spoc], org: [...cur.org] };
+    const byName = (kind, name) => work[kind].find((x) => x.name.toLowerCase() === String(name || '').trim().toLowerCase());
+    const results = [];
+    const plan = [];
+    let total = 0;
+    for (const kind of MASTER_ORDER) {
+        const input = Array.isArray(b[kind]) ? b[kind].slice(0, 2000) : [];
+        total += input.length;
+        const seen = new Set();
+        for (let i = 0; i < input.length; i += 1) {
+            const r = input[i] || {};
+            const label = clean(r.name, 120);
+            let error = '';
+            let action = 'error';
+            try {
+                if (seen.has(label.toLowerCase())) throw fail(400, 'Duplicate name in this sheet.');
+                const item = { name: r.name };
+                if (kind === 'spoc') {
+                    const dept = byName('dept', r.dept);
+                    if (!dept) throw fail(400, r.dept ? `Department "${clean(r.dept, 80)}" is not in master data or the Departments sheet.` : 'Department is missing.');
+                    Object.assign(item, { deptId: dept.id, email: r.email, phone: r.phone });
+                }
+                if (kind === 'org') {
+                    const pt = r.ptype ? byName('ptype', r.ptype) : null;
+                    if (r.ptype && !pt) throw fail(400, `Type of partner "${clean(r.ptype, 80)}" is not in master data or the Types of Partner sheet.`);
+                    Object.assign(item, { ptypeId: pt?.id || null, domains: r.domains });
+                }
+                const existing = byName(kind, label);
+                const { name, data } = masterData(kind, item, work, existing?.id || null);
+                const active = yesNo(r.active) ?? (existing ? existing.active : true);
+                if (existing && existing.name === name && existing.active === active && JSON.stringify(Object.fromEntries(Object.keys(data).map((k) => [k, existing[k] ?? null]))) === JSON.stringify(Object.fromEntries(Object.keys(data).map((k) => [k, data[k] ?? null])))) action = 'same';
+                else action = existing ? 'update' : 'add';
+                const id = existing ? existing.id : newId(kind.slice(0, 1).toUpperCase());
+                const next = { id, name, active, ...data };
+                if (existing) work[kind][work[kind].indexOf(existing)] = next; else work[kind].push(next);
+                if (action !== 'same') plan.push({ kind, action, id, name, data, active });
+                seen.add(name.toLowerCase());
+            } catch (e) {
+                if (!e.status) throw e;
+                error = e.message;
+            }
+            results.push({ kind, row: Number.isInteger(r.row) && r.row > 0 ? r.row : i + 2, name: label, action, error });
+        }
+    }
+    if (!total) throw fail(400, 'No rows found. Use the Master Data template and keep the sheet names and column headings.');
+    if (dryRun || results.some((r) => r.error)) return res.json({ results, saved: false });
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        for (const p of plan) {
+            if (p.action === 'add') await client.query(`INSERT INTO ${S}.master (id, kind, name, data, active) VALUES ($1,$2,$3,$4,$5)`, [p.id, p.kind, p.name, JSON.stringify(p.data), p.active]);
+            else await client.query(`UPDATE ${S}.master SET name=$3, data=$4, active=$5, updated_at=now() WHERE id=$1 AND kind=$2`, [p.id, p.kind, p.name, JSON.stringify(p.data), p.active]);
+        }
+        await client.query('COMMIT');
+    } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        if (e.code === '23505') throw fail(409, 'A name in the file already exists. Check the file and try again.');
+        throw e;
+    } finally { client.release(); }
+    const count = (a) => plan.filter((p) => p.action === a).length;
+    await audit(req.actor, 'master.import', null, { added: count('add'), updated: count('update') });
+    res.json({ results, saved: true, added: count('add'), updated: count('update'), master: await getMaster() });
+}));
+
+/** Checks one master item against the current lists. Returns { name, data } or throws a 400. */
+/** selfId: the item being edited, so it does not clash with itself. */
+function masterData(kind, b, m, selfId = null) {
     const name = clean(b.name, 120);
     if (name.length < 2) throw fail(400, 'Enter a name.');
     const data = {};
-    const m = await getMaster();
     if (kind === 'spoc') {
         if (!m.dept.some((d) => d.id === b.deptId)) throw fail(400, 'Choose the department first (set up departments in step 1).');
         data.deptId = b.deptId;
         data.email = core.normEmail(b.email);
         if (data.email && !core.EMAIL_RE.test(data.email)) throw fail(400, 'Enter a valid email for the contact.');
+        const sameEmail = data.email && m.spoc.find((x) => x.id !== selfId && (x.email || '').toLowerCase() === data.email);
+        if (sameEmail) throw fail(400, `${data.email} is already used by the Emami contact "${sameEmail.name}".`);
         data.phone = core.normPhone(b.phone);
         if (!core.phoneOk(data.phone)) throw fail(400, 'Contact phone must be 10 digits.');
     }
@@ -1824,10 +1898,21 @@ admin.post('/master/:kind', editor, superOnly, wrap(async (req, res) => {
         for (const d of domains) {
             if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) throw fail(400, `"${d}" is not a valid domain.`);
             if (core.PERSONAL_DOMAINS.has(d)) throw fail(400, `@${d} is a personal email domain and cannot be used.`);
+            const owner = m.org.find((x) => x.id !== selfId && (x.domains || []).includes(d));
+            if (owner) throw fail(400, `@${d} already belongs to the organisation "${owner.name}". A domain can belong to only one organisation.`);
         }
         if (!domains.length) throw fail(400, 'Add at least one email domain for the organisation (for example @vendor.com).');
         data.domains = domains;
     }
+    return { name, data };
+}
+
+admin.post('/master/:kind', editor, superOnly, wrap(async (req, res) => {
+    const kind = req.params.kind;
+    if (!MASTER_KINDS.has(kind)) throw fail(400, 'Unknown master list.');
+    const b = req.body || {};
+    const m = await getMaster();
+    const { name, data } = masterData(kind, b, m, b.id ? String(b.id) : null);
     const active = b.active !== false;
     const id = b.id ? String(b.id) : newId(kind.slice(0, 1).toUpperCase());
     try {

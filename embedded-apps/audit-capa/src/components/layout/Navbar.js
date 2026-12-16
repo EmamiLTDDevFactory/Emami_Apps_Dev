@@ -5,6 +5,8 @@ import {
     IconButton,
     Badge,
 } from "@mui/material";
+import MenuIcon from "@mui/icons-material/Menu";
+import { useIsMobile } from "../../utils/useBreakpoints";
 // import { Box } from "@mui/system";
 import { useNavigate } from "react-router-dom";
 
@@ -17,7 +19,8 @@ import {
 
 import { useState, useEffect } from "react";
 
-export default function Navbar() {
+export default function Navbar({ onMenuClick }) {
+    const isMobile = useIsMobile();
 
     const navigate = useNavigate();
     const currentUser =
@@ -100,14 +103,28 @@ export default function Navbar() {
         >
 
             <Toolbar>
+                {isMobile && (
+                    <IconButton
+                        edge="start"
+                        color="inherit"
+                        aria-label="Open menu"
+                        onClick={onMenuClick}
+                        sx={{ mr: 1 }}
+                    >
+                        <MenuIcon />
+                    </IconButton>
+                )}
+
                 <Typography
-                    variant="h5"
+                    variant={isMobile ? "subtitle1" : "h5"}
+                    noWrap={isMobile}
                     sx={{
                         flexGrow: 1,
                         fontWeight: 600,
+                        minWidth: 0,
                     }}
                 >
-                    QUALITY MANAGEMENT SYSTEM
+                    {isMobile ? "QUALITY MANAGEMENT" : "QUALITY MANAGEMENT SYSTEM"}
                 </Typography>
 
                 <IconButton

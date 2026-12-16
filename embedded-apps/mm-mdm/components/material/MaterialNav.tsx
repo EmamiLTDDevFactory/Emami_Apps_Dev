@@ -2,33 +2,16 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useMdm } from '@/lib/store';
+import { IconArrowLeft } from '../icons';
+import { BOM_BACK } from '@/lib/bomStyles';
 
+/** Top of every Material Master page except the landing page (tiles): a Back button to the landing page */
 export default function MaterialNav() {
-  const path = usePathname();
-  const { waiting } = useMdm();
-  // Each tab gets its own identity colour (separated chips, not one grouped pill) - same per-tab
-  // accent pattern the Expense app's tab bar uses.
-  const tabs = [
-    { href: '/master/material', label: 'Home', exact: true, count: waiting, color: 'green' },
-    { href: '/master/material/new', label: 'New material request', exact: false, count: 0, color: 'blue' },
-    { href: '/master/material/requests', label: 'Requests', exact: false, count: 0, color: 'orange' },
-    // Change (MX) and extension (ME) start from a posted material
-    { href: '/master/material/data', label: 'Material master data', exact: false, count: 0, also: ['/master/material/change', '/master/material/extend'], color: 'violet' },
-  ];
+  const path = (usePathname() || '').replace(/\/$/, '');
+  if (path.endsWith('/master/material')) return null;
   return (
     <div className="page-top">
-      <nav className="tabs page-tabs" aria-label="Material master">
-        {tabs.map((t) => {
-          const active = t.exact ? path === t.href : [t.href, ...(t.also ?? [])].some((p) => path.startsWith(p));
-          return (
-            <Link key={t.href} href={t.href} className={`tab tab-c-${t.color} ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
-              {t.label}
-              {t.count > 0 && <span className="tab-count">{t.count}</span>}
-            </Link>
-          );
-        })}
-      </nav>
+      <Link href="/master/material" className={BOM_BACK}><IconArrowLeft size={14} /> Back</Link>
     </div>
   );
 }

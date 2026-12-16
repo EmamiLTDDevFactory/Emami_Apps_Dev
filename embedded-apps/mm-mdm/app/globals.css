@@ -7,6 +7,7 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @source "./";
 @source "../components";
+@source "../lib";
 
 /* =====================================================================
    Design tokens
@@ -90,10 +91,24 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* =====================================================================
    Shell: dark sidebar + light top bar
    ===================================================================== */
-.shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100vh; }
+/* height alone doesn't clip a grid container's auto-sized row when content wants to be taller -
+   without overflow: hidden, tall page content grows the whole shell (sidebar included) past the
+   viewport instead of letting .main scroll internally as intended. */
+/* .shell only ever defined its columns (sidebar + content), leaving a single implicit row. That
+   row sizes to its tallest child's natural content height first - height: 100vh + overflow:
+   hidden alone doesn't stop an implicit grid row from growing past the container's set size, it
+   only clips/scrolls after the fact. grid-template-rows: minmax(0, 1fr) forces the row itself to
+   respect .shell's 100vh, so .shell-main/.main's own overflow-y: auto can finally do its job
+   instead of the whole page (sidebar included) growing and scrolling together. */
+/* Rewritten from CSS Grid to flexbox: grid's implicit row/column track sizing kept producing
+   edge cases (a row growing past the container's set height instead of respecting it, items
+   stretching to fill their track regardless of content) across several rounds of fixes. Flexbox's
+   flex-basis/flex-grow/flex-shrink model is the standard, predictable pattern for this exact
+   "sidebar + scrollable content + footer, capped at the viewport" shape. */
+.shell { display: flex; height: 100vh; overflow: hidden; }
 
 .sidebar {
-  display: flex; flex-direction: column; min-height: 0;
+  display: flex; flex-direction: column; flex: 0 0 248px; min-height: 0;
   background: #ffffff; color: var(--ink-2);
   border-right: 1px solid var(--line); box-shadow: 1px 0 0 rgba(15, 23, 42, 0.02);
 }
@@ -141,9 +156,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .nav-reset:hover { color: var(--ink); border-color: #cbd5e1; background: var(--subtle); }
 .nav-backdrop { display: none; }
 
-.shell-main { display: grid; grid-template-rows: 64px minmax(0, 1fr) 36px; min-width: 0; min-height: 0; }
+.shell-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
 .topbar {
-  display: flex; align-items: center; gap: 16px; padding: 0 28px; position: relative; z-index: 5;
+  display: flex; align-items: center; gap: 16px; padding: 0 28px; position: relative; z-index: 5; flex: 0 0 auto;
   background: rgba(255, 255, 255, 0.72);  border-bottom: 1px solid var(--line);
 }
 .nav-toggle { display: none; background: none; border: 0; color: var(--ink); cursor: pointer; padding: 6px; border-radius: 8px; }
@@ -175,9 +190,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .role-switch select:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 
-.main { overflow-y: auto; min-width: 0; scroll-behavior: smooth; }
+/* .main is a flex item of .shell-main (column direction). flex: 0 1 auto means: don't grow past
+   its own content (a short page stays short, no forced-fill blank space below it), but do allow
+   shrinking below that content size when the flex container doesn't have room (combined with
+   min-height: 0, which lifts flexbox's own "don't shrink below content" default) - that's what
+   lets overflow-y: auto actually kick in and scroll internally for tall content, instead of the
+   whole page/sidebar growing and scrolling together. */
+.main { flex: 0 1 auto; overflow-y: auto; min-width: 0; min-height: 0; scroll-behavior: smooth; }
+/* position: relative makes .main the containing block for absolutely positioned descendants that have no
+   positioned ancestor of their own (screen-reader-only labels such as .wf-sr / .sr-only / .dd-sr / .bom-sr-only).
+   Without it they are placed against the whole document at their in-flow spot deep inside the scrolled content,
+   escape .main's overflow clipping and make the browser page itself scroll - leaving blank space under the
+   100vh shell (seen on Workflow maintenance > View visibility, from the hidden "Copy tabs from" label). */
+.main { position: relative; }
 
-.statusbar { display: flex; align-items: center; gap: 10px; padding: 0 28px; background: rgba(255, 255, 255, 0.8); border-top: 1px solid var(--line); font-size: 12.5px; }
+.statusbar { display: flex; align-items: center; gap: 10px; padding: 0 28px; background: rgba(255, 255, 255, 0.8); border-top: 1px solid var(--line); font-size: 12.5px; flex: 0 0 auto; }
 .status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; box-shadow: 0 0 0 3px var(--ok-soft); vertical-align: 1px; }
 .status-icon { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: #fff; flex: none; }
 .status-success { background: var(--ok-soft); } .status-success .status-icon { background: var(--ok); }
@@ -1234,7 +1261,6 @@ tr.badge-forward { box-shadow: inset 4px 0 0 var(--violet); }
   .task-cta { margin-left: 56px; }
   .pv { flex-basis: 100%; }
   .action-bar { bottom: 8px; }
-  .shell { grid-template-columns: 1fr; }
   .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: 272px; z-index: 60; transform: translateX(-100%); transition: transform 0.22s ease; box-shadow: var(--shadow-lg); }
   .sidebar.open { transform: none; }
   .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(15, 23, 42, 0.45); }
@@ -1873,7 +1899,7 @@ body { font-size: 14px; line-height: 1.5; font-feature-settings: normal; }
 button:not(:disabled), [role='button'], [role='tab'], summary, select, label[for] { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bottom: 8px; }
-.shell { grid-template-columns: 248px minmax(0, 1fr); height: 100vh; height: 100dvh; background: var(--bg); }
+.shell { height: 100vh; height: 100dvh; background: var(--bg); }
 
 /* ---- side pane ---- */
 .sidebar { position: relative; background: #fff; color: var(--ink-2); border-right: 1px solid var(--line); box-shadow: none; overflow: hidden; }
@@ -1904,7 +1930,7 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .avatar { background: var(--accent-soft); color: var(--accent); width: 30px; height: 30px; font-size: 11px; }
 
 /* ---- page header ---- */
-.shell-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 28px; background: var(--bg); }
+.shell-main { background: var(--bg); }
 .topbar { display: block; padding: 0; background: none; border: 0; }
 .banner-line { display: none; }
 .banner { display: flex; align-items: center; gap: 12px; padding: 10px 20px; color: #fff; background: var(--accent); border-bottom: 1px solid transparent; }
@@ -1960,7 +1986,6 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 
 /* ---- tablet and phone ---- */
 @media (max-width: 1024px) {
-  .shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: 280px; max-width: 86vw; z-index: 60; transform: translateX(-100%); transition: transform 0.22s ease; box-shadow: var(--shadow-lg); }
   .sidebar.open { transform: none; }
   .nav-close { display: block; }
@@ -2176,6 +2201,17 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .wf-list, .wf-right, .wf-mid, .wf-editor-bar, .wf-editor-msgs, .wf-more, .wf-placeholder { grid-column: auto; grid-row: auto; width: 100%; }
 .wf-list-scroll, .wf-pane-body { max-height: none; }
 .wf-list-scroll { max-height: 420px; }
+/* round 6: Level Definition / Agent Assignment (<details class="card wf-pane wf-fold">, direct children
+   of .wf-mid) weren't stretching to match General Details' width - set explicitly rather than relying
+   on the flex chain (.wf-board > .wf-edit > .wf-editor > .wf-mid) to pass stretch sizing all the way down. */
+.wf-board, .wf-edit, .wf-editor, .wf-mid { width: 100%; box-sizing: border-box; }
+.wf-mid > .wf-pane.wf-fold { width: 100%; align-self: stretch; box-sizing: border-box; }
+/* round 7: header/data alignment - .num only had an effect under .table, not .wf-grid, so General
+   Details' R/A and Agents counts were left-aligned under a left-aligned header (looked fine, but
+   not the same right-aligned numeric convention the rest of the app uses); Active/Reviews/Approves/
+   Initiates headers were left-aligned text over a centered checkbox (.wf-c-chk). Both now match. */
+.wf-grid .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wf-grid th.wf-c-chk { text-align: center; }
 .wf-fold > summary { list-style: none; cursor: pointer; user-select: none; }
 .wf-fold > summary::-webkit-details-marker { display: none; }
 .wf-fold > summary::before { content: '\25BE'; color: #1e2470; margin-right: 8px; font-size: 14px; transition: transform .15s; }
@@ -2402,110 +2438,12 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .admin-page:has(> .rules-screen) { max-width: none; }
 .rules-screen.card { box-shadow: var(--shadow-md); }
 
-/* Bill of materials (ZMDM_BOM) */
-.bom-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.bom-dates { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
-.bom-to { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
-.bom-type { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.bom-type-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.bom-radio { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; cursor: pointer; font-size: 13px; }
-.bom-radio input { margin: 0; accent-color: var(--accent); }
-.bom-radio small { color: var(--muted); font-size: 11.5px; }
-.bom-radio.on { background: var(--ink); border-color: var(--ink); color: #fff; }
-.bom-radio.on small { color: #cbd5e1; }
-.bom-results { margin-top: 18px; }
-.bom-results-title { display: flex; align-items: center; gap: 10px; }
-.bom-results-actions { display: flex; align-items: center; gap: 8px; }
-.bom-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
-.bom-actions-note { display: inline-flex; align-items: center; gap: 6px; }
-.bom-actions-btns { display: inline-flex; align-items: center; gap: 8px; }
-@media (max-width: 1100px) { .bom-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 640px) { .bom-grid-3 { grid-template-columns: 1fr; } }
-.bom-check { width: 36px; text-align: center; }
-.bom-check input { width: 15px; height: 15px; accent-color: var(--accent); }
-.table tbody tr.bom-picked { background: var(--accent-soft); }
-.bom-note { text-align: center; padding: 32px 16px; }
-/* the five tiles share one line (equal columns, never wider than 1120px); only a really narrow window lets them wrap */
-.bom-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; width: min(1120px, 100%); margin: 0 auto; align-items: stretch; }
-@media (max-width: 720px) { .bom-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }
-.bom-tile {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 150px; padding: 16px 10px; text-align: center; line-height: 1.3;
-  border: 1px solid; border-radius: var(--radius-lg); font-size: 14px; font-weight: 600; box-shadow: var(--shadow-sm); transition: transform 0.15s, box-shadow 0.15s;
-}
-.bom-tile:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
-.bom-tile-icon { width: 62px; height: 62px; border-radius: 18px; display: grid; place-items: center; background: #fff; box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.25), var(--shadow-sm); transition: transform 0.2s; }
-.bom-tile:hover .bom-tile-icon { transform: scale(1.08) rotate(-3deg); }
-.bom-tile-icon svg { width: 32px; height: 32px; }
-.bom-tile-green { color: var(--ok); background: var(--ok-soft); border-color: #bfe8d3; }
-.bom-tile-blue { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
-.bom-tile-orange { color: var(--orange); background: var(--orange-soft); border-color: #fed7aa; }
-.bom-tile-violet { color: var(--violet); background: var(--violet-soft); border-color: #ddd0fb; }
-.bom-back {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
-  color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); transition: background 0.15s, color 0.15s, transform 0.15s;
-}
-.bom-back:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
-.bom-back:hover svg { transform: translateX(-2px); }
-.bom-back svg { transition: transform 0.15s; }
-.bom-find-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.bom-find-toggle:hover { color: var(--accent); }
-.bom-find-toggle:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 6px; }
-.bom-chevron { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--subtle); border: 1px solid var(--line); color: var(--muted); transition: transform 0.2s; }
-.bom-chevron.is-closed { transform: rotate(-90deg); }
-.bom-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.bom-find-collapsed .section-head { margin-bottom: 0; }
-.bom-go { align-self: end; }
-/* Bill of materials: a tighter top so the Back button takes little room */
-.page.bom-screen { padding-top: 8px; }
-.bom-screen .page-top { margin-bottom: 6px; }
-.bom-back { height: 24px; font-size: 12px; padding: 0 10px 0 8px; }
-.bom-landing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; min-height: calc(100vh - 190px); }
-.bom-landing-title {
-  position: relative; margin: 0; padding-bottom: 14px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); text-align: center;
-}
-.bom-landing-title::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 56px; height: 4px; margin-left: -28px; border-radius: 4px; background: var(--grad); }
 .vh-row.vh-no-desc .vh-input { flex: 1 1 auto; }
-/* Bill of materials: tighter spacing so the table gets the room */
-.page.bom-screen { padding: 8px 14px 16px; max-width: none; }
-.bom-screen .card { margin-bottom: 10px; }
-.bom-screen .nr-card { padding: 12px 16px; }
-.bom-screen .section-head { margin-bottom: 8px; gap: 10px; }
-.bom-screen .section-num { width: 26px; height: 26px; }
-.bom-screen .grid-form { gap: 8px 14px; margin-bottom: 6px; }
-.bom-screen .bom-find-collapsed .section-head { margin-bottom: 0; }
-.bom-screen .bom-results { margin-top: 0; }
-.bom-screen .card-bar { padding: 8px 14px; }
-.bom-screen .table th { padding: 7px 12px; }
-.bom-screen .table td { padding: 6px 12px; }
-.bom-screen .bom-note { padding: 18px 12px; }
-.bom-screen .alert { margin: 6px 0 0; padding: 8px 12px; }
-/* Bill of materials: the table scrolls inside its card and the header row stays in view */
-.bom-screen .bom-results .table-wrap { max-height: calc(100vh - 320px); min-height: 160px; overflow: auto; }
-.bom-screen .bom-find-collapsed + .bom-results .table-wrap { max-height: calc(100vh - 190px); }
-.bom-screen .bom-results .table thead th { position: sticky; top: 0; z-index: 2; background: #fff; box-shadow: 0 1px 0 var(--line); }
-/* Bill of materials search: Material, Plant, Usage, Valid from / to, BOM No. and Go on one line (they wrap on a narrow window) */
-.bom-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-bottom: 4px; }
-.bom-row > .field { flex: 1 1 130px; min-width: 118px; }
-.bom-row > .bom-dates-field { flex: 2 1 280px; min-width: 250px; }
-.bom-row > .bom-go { flex: 0 0 auto; }
-.bom-row .field-label { font-size: 12px; }
-/* Bill of materials results: centred columns and a search box above the table */
-.bom-screen .bom-results .table th, .bom-screen .bom-results .table td { text-align: center; }
-.bom-filter { position: relative; display: inline-flex; align-items: center; }
-.bom-filter svg { position: absolute; left: 10px; color: var(--faint); pointer-events: none; }
-.bom-filter input { height: 30px; width: 240px; padding: 0 10px 0 30px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font-size: 13px; }
-.bom-filter input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
-.bom-filter input:disabled { background: var(--subtle); cursor: not-allowed; }
-/* Bill of materials landing: the Emami logo (a picture with a transparent background) as a large, faint watermark behind the heading and tiles */
-.bom-landing { position: relative; isolation: isolate; overflow: hidden; }
-.bom-watermark {
-  position: absolute; left: 50%; top: 63%; width: 100%; height: 92%; object-fit: contain; transform: translate(-50%, -50%); z-index: -1;
-  opacity: 0.16; pointer-events: none; user-select: none;
-}
+
 /* Product Hierarchy landing: hero (pill + heading + stacked-layers illustration) then two wide
    cards below. Page background is deliberately left as the app's own --bg, not the reference's
    lavender tint - only this page's own hero/card elements use the purple/green design tokens. */
-.ph-landing { max-width: 1040px; margin: 0 auto; padding: 32px 24px 56px; }
+.ph-landing { max-width: 1040px; margin: 0 auto; padding: 32px 24px 56px; position: relative; isolation: isolate; overflow: hidden; }
 .ph-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
 .ph-hero-text { min-width: 280px; }
 .ph-pill {
@@ -2553,48 +2491,276 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
   .ph-card { flex: 1 1 100%; }
 }
 .vh-filters.vh-filters-one { grid-template-columns: 1fr; }
-/* Bill of materials search: the date boxes are as tall and as round as the F4 boxes beside them, so the whole row lines up */
-.bom-row .bom-dates input[type='date'] { height: 34px; padding: 0 10px; font-size: 13px; border-radius: var(--radius); }
-.bom-row .bom-dates { gap: 10px; }
-.bom-row .bom-to { line-height: 34px; }
-/* Bill of materials, new request: the key data on one line, with a description box after each code */
-.bom-desc-field input { background: var(--subtle); color: var(--ink-2); font-size: 13px; text-overflow: ellipsis; cursor: default; }
-.bom-desc-field input:focus { box-shadow: none; border-color: var(--line); }
-/* the tiles let the watermark show through, so the whole logo and "emami GROUP" read behind them */
-.bom-tile-green { background: color-mix(in srgb, var(--ok-soft) 74%, transparent); }
-.bom-tile-blue { background: color-mix(in srgb, var(--accent-soft) 74%, transparent); }
-.bom-tile-orange { background: color-mix(in srgb, var(--orange-soft) 74%, transparent); }
-.bom-tile-violet { background: color-mix(in srgb, var(--violet-soft) 74%, transparent); }
-/* Bill of materials, new request: a form, each code with its description beside it, one pair per row */
-.bom-form { display: grid; gap: 12px; max-width: 780px; }
-.bom-form-row { display: grid; grid-template-columns: minmax(200px, 290px) minmax(0, 1fr); gap: 14px; align-items: start; }
-.bom-form-actions { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
-@media (max-width: 640px) { .bom-form-row { grid-template-columns: 1fr; } }
-/* Bill of materials: compact sizes, so the screens look neat at 100% (boxes 34px, text 13px, small labels) */
-.bom-screen .vh-input { height: 34px; }
-.bom-screen .vh-btn { width: 32px; }
-.bom-screen .vh-desc { height: 34px; line-height: 32px; font-size: 13px; }
-.bom-screen .bom-row .field > input, .bom-screen .bom-form .field > input { height: 34px; font-size: 13px; padding: 0 10px; }
-.bom-screen .field-label, .bom-screen .bom-row .field-label { font-size: 11.5px; }
-.bom-screen .bom-go .btn, .bom-screen .bom-form-actions .btn { height: 34px; font-size: 13px; padding: 0 16px; }
-.bom-screen .section-head h3 { font-size: 15px; }
-.bom-screen .section-num { width: 24px; height: 24px; font-size: 12px; }
-.bom-screen .bom-chevron { width: 22px; height: 22px; }
-.bom-screen .bom-form { gap: 10px; }
-.bom-screen .bom-results .table th { font-size: 11.5px; }
-.bom-screen .bom-results .table td { font-size: 12.5px; }
-.bom-screen .bom-results .card-bar h2 { font-size: 14px; }
-.bom-screen .bom-results-actions .btn { height: 30px; font-size: 12.5px; padding: 0 12px; }
-.bom-screen .bom-filter input { height: 30px; font-size: 12.5px; }
-/* Bill of materials, details page: Basic Data with the values chosen on the Create screen */
-.bom-basic-title { margin: 6px 0 10px; font-size: 13px; font-weight: 700; color: var(--ink-2); text-transform: none; letter-spacing: 0; padding-bottom: 6px; border-bottom: 2px solid var(--accent-line); width: max-content; min-width: 120px; }
-.bom-read { background: var(--subtle); color: var(--ink); cursor: default; }
-.bom-read:focus { box-shadow: none; border-color: var(--line); }
-.bom-details-note { margin-top: 14px; }
-.bom-details-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; align-items: start; }
-.bom-details-grid .bom-form { max-width: none; }
-.bom-basic-title-next { margin-top: 26px; }
-/* a lone box (no description beside it) is as wide as the code boxes; the text boxes use the full row */
-.bom-form-row-wide { grid-template-columns: minmax(0, 1fr); }
-.bom-unit-field { max-width: 90px; }
-@media (max-width: 980px) { .bom-details-grid { grid-template-columns: minmax(0, 1fr); gap: 22px; } }
+
+/* =====================================================================
+   Material Request review page — refined white-surface / indigo-accent look.
+   Scoped entirely to .req-page (unique to components/material/RequestPage.tsx)
+   so no other mm-mdm screen is affected. Visual only: no markup logic changed.
+   ===================================================================== */
+.req-page {
+  --rp-primary: #6258D9; --rp-soft: #F0EEFF; --rp-bg: #F7F8FC; --rp-card: #FFFFFF;
+  --rp-text: #20243A; --rp-muted: #858BA0; --rp-success: #16A36A; --rp-border: #E8E9F1;
+  --rp-shadow: 0 2px 10px -6px rgba(32, 36, 58, 0.14);
+  background: var(--rp-bg); font-family: 'Inter', var(--sans, inherit);
+}
+.req-page .keydata, .req-page .orgdata {
+  background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; box-shadow: var(--rp-shadow);
+}
+.req-page .block-icon { background: var(--rp-soft); color: var(--rp-primary); border-radius: 10px; }
+.req-page .block-head { margin-bottom: 18px; }
+.req-page .block-head h3 { color: var(--rp-text); }
+
+/* Key data / Organizational data field cards: clean white surfaces, not filled tiles */
+.req-page .kv-tiles > div {
+  background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; padding: 10px 14px;
+  box-shadow: var(--rp-shadow); transition: border-color 0.15s, box-shadow 0.15s;
+}
+.req-page .kv-tiles > div:hover { border-color: var(--rp-primary); }
+.req-page .kv-tiles dt { color: var(--rp-muted); font-weight: 500; }
+.req-page .kv-tiles dd { color: var(--rp-text); font-weight: 700; }
+
+.req-page .ph-block { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; }
+.req-page .ph-block-label { color: var(--rp-muted); display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.req-page .ph-trail li {
+  background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 10px; box-shadow: var(--rp-shadow);
+  transition: border-color 0.15s;
+}
+.req-page .ph-trail li:hover { border-color: var(--rp-primary); }
+.req-page .ph-trail li + li::before { content: '→'; color: var(--rp-primary); font-weight: 600; font-size: 13px; }
+.req-page .ph-trail small { color: var(--rp-muted); }
+.req-page .ph-trail span { color: var(--rp-primary); font-weight: 700; }
+
+.req-page .desc-longtext-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; }
+.req-page .desc-longtext-row > .dlt-card {
+  flex: 1 1 260px; min-width: 0; margin: 0; padding: 14px 16px; border-radius: 12px;
+  border: 1px solid var(--rp-border); background: var(--rp-card); box-shadow: var(--rp-shadow);
+}
+.req-page .desc-longtext-row .dlt-card p { margin: 8px 0 0; font-size: 13.5px; color: var(--rp-text); font-weight: 600; }
+
+.req-page .req-side .card.view-nav { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; }
+.req-page .vn-group { padding-bottom: 8px; border-bottom: 1px solid var(--rp-border); }
+.req-page .vn-group:last-child { border-bottom: 0; padding-bottom: 0; }
+.req-page .vn-cat { color: var(--rp-muted); }
+.req-page .vn-item { color: var(--rp-text); transition: background 0.15s, color 0.15s; }
+.req-page .vn-item.active { background: var(--rp-soft); color: var(--rp-primary); box-shadow: none; }
+.req-page .vn-item.editable .vn-label::before { background: var(--rp-success); }
+
+/* Material views card (Classification / Emami Business Specific Data / Emami IMD Data / Other data /
+   every SAP view group), and the Comments card below it — same refined palette, no logic change. */
+.req-page .views-card { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; }
+.req-page .view-title h3 { color: var(--rp-text); }
+.req-page .mode-pill { background: var(--rp-card); border-color: var(--rp-border); color: var(--rp-muted); }
+.req-page .mode-pill.is-edit { background: var(--rp-soft); border-color: var(--rp-border); color: var(--rp-primary); }
+.req-page .section-badge-bar span { background: var(--rp-primary); }
+.req-page .section-badge.is-done { color: var(--rp-success); }
+.req-page .section-badge.is-done .section-badge-bar span { background: var(--rp-success); }
+
+.req-page .vgroup { background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 12px; }
+.req-page .vgroup-title { color: var(--rp-primary); border-bottom-color: var(--rp-border); }
+.req-page .vgroup-fields .field:not(.field-ref) {
+  background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 10px; padding: 8px 10px;
+  transition: border-color 0.15s;
+}
+.req-page .vgroup-fields .field:not(.field-ref):focus-within { border-color: var(--rp-primary); }
+.req-page .vgroup-fields .field-label { color: var(--rp-muted); font-weight: 500; }
+.req-page .vgroup-fields .display-value { color: var(--rp-text); font-weight: 700; }
+
+.req-page .ftable-wrap { border-color: var(--rp-border); border-radius: 12px; }
+.req-page .ftable th { background: var(--rp-card); color: var(--rp-muted); border-bottom-color: var(--rp-border); }
+.req-page .ftable td { border-bottom-color: var(--rp-border); }
+
+.req-page .view-pager { border-top-color: var(--rp-border); }
+.req-page .count-chip { background: var(--rp-soft); color: var(--rp-primary); border-color: var(--rp-border); }
+
+.req-page .card h3 { color: var(--rp-text); }
+.req-page blockquote, .req-page .comments-bare blockquote { margin: 8px 0 0; padding: 8px 12px; background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 8px; border-left: 3px solid var(--rp-primary); font-size: 13px; color: var(--rp-text); }
+.req-page .btn, .req-page button { transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s; }
+
+/* =====================================================================
+   New Material Request (Material creation: key data + Organizational data) — premium
+   enterprise visual refinement. Scoped entirely to .new-request-page (unique to
+   components/material/NewRequest.tsx). Visual only: no markup logic changed.
+   ===================================================================== */
+.new-request-page {
+  --nrq-primary: #5546D8; --nrq-soft: #ECEAFB; --nrq-bg: #F6F7FB; --nrq-card: #FFFFFF;
+  --nrq-text: #252A40; --nrq-muted: #81879A; --nrq-success: #16A078; --nrq-border: #E7E9F1;
+  --nrq-shadow: 0 2px 10px -6px rgba(37, 42, 64, 0.14);
+  background: var(--nrq-bg); font-family: 'Inter', var(--sans, inherit); border-radius: 12px; padding: 16px;
+}
+.new-request-page .nr-card, .new-request-page .summary-card {
+  background: var(--nrq-card); border: 1px solid var(--nrq-border); border-radius: 12px; box-shadow: var(--nrq-shadow);
+}
+.new-request-page .btn, .new-request-page button { transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s; }
+
+/* Section headers (Material creation: key data / Organizational data) */
+.new-request-page .section-num { background: var(--nrq-soft); color: var(--nrq-primary); }
+.new-request-page .section-num-done { background: var(--nrq-success); color: #fff; }
+.new-request-page .section-head h3 { color: var(--nrq-text); }
+.new-request-page .section-head p { color: var(--nrq-muted); }
+.new-request-page .section-badge { color: var(--nrq-muted); }
+.new-request-page .section-badge-bar span { background: var(--nrq-primary); }
+.new-request-page .section-badge.is-done { color: var(--nrq-success); }
+.new-request-page .section-badge.is-done .section-badge-bar span { background: var(--nrq-success); }
+
+/* Classification / Commercial / Description / Plant and storage / Sales field-group headers */
+.new-request-page .fgroup { border-bottom: 1px solid var(--nrq-border); }
+.new-request-page .fgroup-icon { background: var(--nrq-soft); color: var(--nrq-primary); border: 0; border-radius: 8px; }
+.new-request-page .fgroup-head { color: var(--nrq-text); font-weight: 700; }
+
+/* Inputs: consistent 42px height, refined borders and focus state */
+.new-request-page .field-label { color: var(--nrq-muted); font-weight: 500; }
+.new-request-page .field input, .new-request-page .field select, .new-request-page .field textarea,
+.new-request-page .vh-input, .new-request-page .desc-input {
+  height: 42px; border-color: var(--nrq-border); border-radius: 10px; color: var(--nrq-text); font-weight: 600;
+}
+.new-request-page .field textarea { height: auto; }
+.new-request-page .field input::placeholder, .new-request-page .field textarea::placeholder { color: var(--nrq-muted); font-weight: 400; }
+.new-request-page .field input:focus, .new-request-page .field select:focus, .new-request-page .field textarea:focus,
+.new-request-page .vh-input:focus-within, .new-request-page .desc-input:focus-within {
+  border-color: var(--nrq-primary); box-shadow: 0 0 0 3px rgba(85, 70, 216, 0.14);
+}
+.new-request-page .field input:hover:not(:disabled), .new-request-page .vh-input:hover { border-color: #c7cbe0; }
+.new-request-page .field input:disabled, .new-request-page .field select:disabled, .new-request-page .display-value {
+  background: var(--nrq-bg); color: var(--nrq-muted); border-color: var(--nrq-border);
+}
+.new-request-page .req { color: #DC2626; margin-left: 1px; }
+.new-request-page .tech { color: #A7ACC0; }
+
+/* Value-help search button / F4 icon */
+.new-request-page .vh-btn { border-left-color: var(--nrq-border); }
+.new-request-page .vh-btn:hover:not(:disabled) { background: var(--nrq-soft); color: var(--nrq-primary); }
+.new-request-page .vh-btn-search { background: var(--nrq-primary); }
+.new-request-page .vh-btn-search:hover:not(:disabled) { background: #4536c4; }
+.new-request-page .vh-btn-plain { border-color: var(--nrq-border); border-radius: 10px; }
+
+/* Helper / validation messages stay semantic (red/amber) but align in size with the rest */
+.new-request-page .muted, .new-request-page small.muted { color: var(--nrq-muted); }
+.new-request-page .pill-accent { background: var(--nrq-soft); border-color: var(--nrq-border); color: var(--nrq-primary); }
+.new-request-page .pill-ok { background: #E3F6EF; border-color: #bfe8d3; color: var(--nrq-success); }
+
+/* Duplicate check cards */
+.new-request-page .dup-cards li { border-color: #f6d79a; }
+
+/* Right panel: completion ring, checklist, preview, actions */
+.new-request-page .summary-card { position: sticky; top: 0; }
+.new-request-page .progress strong { color: var(--nrq-text); }
+.new-request-page .progress small { color: var(--nrq-muted); }
+.new-request-page .ring { background: conic-gradient(var(--nrq-primary) calc(var(--p) * 1%), var(--nrq-border) 0); }
+.new-request-page .ring > span { color: var(--nrq-primary); }
+.new-request-page .ring-done { background: conic-gradient(var(--nrq-success) 100%, var(--nrq-success) 0); }
+.new-request-page .ring-done > span { color: var(--nrq-success); }
+.new-request-page .checklist button { color: var(--nrq-text); }
+.new-request-page .checklist .tick { border-color: var(--nrq-border); }
+.new-request-page .checklist .done button { color: var(--nrq-muted); }
+.new-request-page .checklist .done .tick { background: var(--nrq-success); border-color: var(--nrq-success); }
+.new-request-page .preview { background: var(--nrq-card); border: 1px solid var(--nrq-border); border-radius: 10px; }
+.new-request-page .preview-label { color: var(--nrq-muted); }
+.new-request-page .preview-desc { color: var(--nrq-text); }
+.new-request-page .preview-ph { color: var(--nrq-primary); }
+.new-request-page .side-actions .btn-primary { background: var(--nrq-primary); border-color: var(--nrq-primary); color: #fff; background-image: none; }
+.new-request-page .side-actions .btn-primary:hover:not(:disabled) { background: #4536c4; }
+.new-request-page .side-actions .btn-primary:disabled { background: #c3c6e8; border-color: #c3c6e8; }
+.new-request-page .side-actions .btn:not(.btn-primary):not(.btn-ghost) { border-color: var(--nrq-border); color: var(--nrq-text); }
+
+/* =====================================================================
+   Workflow maintenance — matches a provided exact reference (JSX shape + CSS values).
+   Scoped entirely to .wf-page (unique to components/admin/WorkflowAdminScreen.tsx). Visual only -
+   no markup logic, event handlers, state, API calls or business rules changed; the .mc-* classes
+   below are added alongside the existing wf-*/btn-* classes on the same real elements.
+   ===================================================================== */
+.wf-page {
+  --purple: #6239D5; --ink: #1d1638; --line2: #dedcf0; --lavender: #efecfc; --selected: #e1dff9;
+  font: 500 14.5px/1.4 Inter, var(--sans, system-ui), sans-serif;
+  background: #f6f5fc; color: var(--ink);
+}
+.wf-page .mc-btn, .wf-page .mc-control, .wf-page select, .wf-page input { font: inherit; }
+
+/* Panels: filters / General Details / info bar / Level Definition all share this bordered look */
+.wf-page .mc-panel { min-width: 0; border: 1px solid var(--line2); border-radius: 9px; background: #fcfcfe; }
+.wf-page .mc-filters { padding: 10px 17px 11px; background: linear-gradient(#f7f6fc, #fff); }
+
+/* Filter grid: label stacked above a shallow control, five-ish even columns */
+.wf-page .wf-form-fields.mc-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 24px; padding-left: 10px; }
+.wf-page .mc-field { display: grid; gap: 5px; min-width: 0; }
+.wf-page .mc-field > label, .wf-page .mc-field > .field-label { font-size: 14.5px; font-weight: 700; color: var(--ink); text-align: left; }
+.wf-page .mc-field .vh-input, .wf-page .mc-field select, .wf-page select#wf-app {
+  height: 35px; min-height: 35px; border: 1px solid #d4d1e7; border-radius: 7px; background: #fcfcfe; font-size: 14.5px;
+}
+.wf-page .mc-field .vh-input input { height: 100%; font-size: 14.5px; padding: 0 11px; }
+.wf-page .mc-field select, .wf-page select#wf-app { padding: 0 11px; }
+.wf-page .mc-field:first-child .vh-input, .wf-page select#wf-app { border-color: #9879ef; }
+.wf-page .vh-input:focus-within, .wf-page .mc-field select:focus, .wf-page select#wf-app:focus {
+  border-color: var(--purple); box-shadow: 0 0 0 3px rgba(98, 57, 213, 0.14);
+}
+.wf-page .vh-btn { width: 30px; color: #77728e; }
+.wf-page .vh-btn:hover:not(:disabled) { background: var(--lavender); color: var(--purple); }
+.wf-page .mc-brand { display: flex; align-items: center; gap: 27px; margin: 12px 0 11px 11px; }
+.wf-page .mc-brand .mc-field { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.wf-page .mc-brand .vh-input, .wf-page .mc-brand select { width: 225px; }
+.wf-page .wf-head.mc-filters { padding-top: 8px; }
+
+/* Toolbar: two action groups, buttons recolored, thin divider between the two right-side links */
+.wf-page .wf-form-btns.mc-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 9px; min-height: 40px; padding-top: 8px; border-top: 1px solid #f0eef8; }
+.wf-page .mc-actions { display: flex; align-items: center; gap: 10px; }
+.wf-page .mc-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 35px;
+  padding: 0 14px; white-space: nowrap; border: 1px solid #d9d6ec; border-radius: 8px; background: #fcfbff;
+  font-weight: 650; font-size: 14.5px;
+}
+.wf-page .mc-toolbar .mc-btn { height: 39px; padding-inline: 16px; }
+.wf-page button.mc-btn.mc-primary {
+  background-color: #6239D5 !important; background-image: none !important; color: #fff !important; border-color: transparent !important;
+}
+.wf-page button.mc-btn.mc-primary:hover:not(:disabled) { background-color: #5024b8 !important; }
+.wf-page button.mc-btn.mc-primary:disabled { background-color: #c3c6e8 !important; color: #fff !important; }
+.wf-page .mc-btn.mc-new { background: #caf7df; color: #134f3b; border-color: transparent; }
+.wf-page .mc-btn.mc-copy-type { background: #fff0df; color: #a64c00; border-color: transparent; }
+.wf-page .mc-btn.mc-lavender { background: #e8dcff; color: #5424ba; border-color: transparent; }
+.wf-page .mc-btn.mc-lavender.on { background: var(--purple); color: #fff; }
+.wf-page .mc-btn.mc-link { background: transparent; border: 0; color: #5424ba; padding-inline: 6px; }
+.wf-page .mc-btn:disabled { background: #ebeaf7; color: #77728e; border-color: transparent; }
+.wf-page .mc-divider { width: 1px; height: 16px; background: #cdc8e5; }
+
+/* General Details: tinted header, dense scrollable table, soft-purple selection, green OK pill, red delete */
+.wf-page .mc-details { padding: 0 10px 11px; background: #f8f7fd; }
+.wf-page .mc-details-header { padding: 0 6px 0 12px; min-height: 40px; }
+.wf-page .mc-details-header h2 { font-size: 16.5px; font-weight: 750; color: var(--ink); }
+.wf-page .mc-details-header h2 .wf-pane-icon { background: transparent; color: var(--purple); width: 21px; height: 21px; }
+.wf-page .mc-count { padding: 6px 11px; border-radius: 7px; background: #e8e4fb; color: var(--purple); font-weight: 700; font-size: 14px; }
+.wf-page .mc-table-scroll { max-height: 310px; overflow: auto; border: 1px solid var(--line2); border-radius: 8px; }
+.wf-page .mc-table { width: 100%; min-width: 820px; table-layout: fixed; border-collapse: separate; border-spacing: 0; background: #fff; }
+.wf-page .mc-table th, .wf-page .mc-table td { font-size: 14.5px; padding: 0 15px; border-right: 1px solid var(--line2); border-bottom: 1px solid var(--line2); line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-page .mc-table th { position: sticky; top: 0; z-index: 1; height: 35px; background: #eeebfb; color: var(--ink); font-weight: 750; }
+.wf-page .mc-table td { height: 32px; }
+.wf-page .mc-table tbody tr:hover td { background: #faf9ff; }
+.wf-page .mc-table tr.wf-sel td, .wf-page .mc-table tr.on td { background: var(--selected); font-weight: 700; }
+.wf-page .mc-table tr.wf-sel td:first-child, .wf-page .mc-table tr.on td:first-child { box-shadow: inset 3px 0 0 var(--purple); }
+.wf-page .mc-table th:last-child, .wf-page .mc-table td:last-child { border-right: 0; }
+.wf-page .mc-table .wf-c-sel, .wf-page .mc-table .wf-c-chk { padding: 0; text-align: center; }
+.wf-page .mc-table input[type='radio'] { width: 15px; height: 15px; margin: 0; vertical-align: middle; accent-color: var(--purple); }
+.wf-page .mc-status-ok { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px; border-radius: 10px; background: #d4f8e4; color: #166139; font-weight: 700; text-transform: uppercase; font-size: 13px; }
+.wf-page .mc-status-ok::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #19a550; }
+.wf-page .mc-delete { display: inline-grid; place-items: center; width: 32px; height: 24px; min-height: 0; padding: 0; border: 1px solid #f3ccd3; border-radius: 6px; background: #fffafb; color: #d62945; }
+.wf-page .mc-delete:hover:not(:disabled) { background: #ffeef0; }
+
+/* Info bar (selected-record chip + Copy/Reload/Save) and Level Definition header share this flex-row style */
+.wf-page .mc-bar { display: flex; align-items: center; justify-content: space-between; gap: 9px; min-height: 47px; padding: 8px 12px 8px 16px; background: var(--lavender); border-bottom: 0; }
+.wf-page .mc-record { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.wf-page .mc-record .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #564f70; font-size: 14px; }
+.wf-page .mc-chip { padding: 6px 11px; border-radius: 7px; background: #e4d8ff; color: #5424ba; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.wf-page .mc-level { background: var(--lavender); }
+.wf-page .mc-level .mc-bar, .wf-page .mc-level summary.wf-pane-bar { min-height: 40px; padding-block: 6px; background: transparent; }
+.wf-page .mc-level summary h2 { font-size: 16.5px; font-weight: 750; }
+
+/* Shared pane border radius (General Details / Level Definition / Agent Assignment / View Visibility) */
+.wf-page .wf-pane.wf-fold, .wf-page .wf-list.wf-pane { border-color: var(--line2); border-radius: 7px; }
+.wf-page .wf-fold > summary::before { color: var(--purple); }
+/* Level Definition / Agent Assignment / View Visibility bodies (wf-pane-body) had no height cap at
+   all (an older change removed it so they could show every row at once) - a long list, like a
+   view-visibility tab with many rows, then grows the whole shared page shell past the viewport
+   instead of scrolling in place, same root cause as the General Details table before it got its
+   own mc-table-scroll cap. Giving them the same treatment. */
+.wf-page .wf-pane-body { max-height: 360px; overflow: auto; }
+/* a pick list with several columns (unit of measure): every value is bold and the same size and font */
+.vh-table td.vh-col-cell { font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ink); }
+

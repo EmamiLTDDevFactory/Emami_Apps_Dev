@@ -3,7 +3,7 @@ import { ccbApi } from './api.js';
 import RequestForm from './RequestForm.jsx';
 import RequestDetail from './RequestDetail.jsx';
 import { Blocker, Button, Card, CcbShell, ChangeTypePills, Empty, LandscapePill, Loading, Meta, PageHeader, Person, Pill, ScopePill, Tabs, useCcbMe, useToast } from './ui.jsx';
-import { CATEGORY_META, CHANGE_TYPES, LANDSCAPES, PRIORITY_META, PROCESS_STEPS, SLA_TONE, STATUS_META, currentStepIndex, dateOnly, fmtDate, isClosed, isDelivered, isInDelivery, relative, requestLink, slaOf, stageLabel, todayIso } from './model.js';
+import { CATEGORY_META, CHANGE_TYPES, LANDSCAPES, PRIORITY_META, PROCESS_STEPS, SLA_TONE, STATUS_META, reviewerOf, currentStepIndex, dateOnly, fmtDate, isClosed, isDelivered, isInDelivery, relative, requestLink, slaOf, stageLabel, todayIso } from './model.js';
 import { BoltIcon, ClipboardIcon, ClockIcon, DownloadIcon, PlusIcon, SearchIcon } from '../shared/icons.jsx';
 
 const TABS = [
@@ -247,7 +247,7 @@ function withWhom(r, nameOf, me) {
   switch (r.status) {
     case 'draft': return r.loggedBy === me.email ? (r.returnNote ? 'You — returned for correction' : 'You — draft') : 'IT SPOC — draft';
     case 'module_lead_review': return r.moduleLeadEmail === me.email ? 'You — Module Lead review' : `Module Lead${r.moduleLeadName ? ` (${r.moduleLeadName})` : ''} — review`;
-    case 'feasibility_review': return 'IT Application Head — feasibility review';
+    case 'feasibility_review': return `${reviewerOf(r)} — feasibility review`;
     case 'awaiting_ccb': return 'Change Control Board — next meeting';
     case 'approved':
       if (r.devStatus === 'User Testing') return `You & ${r.requestedBy} (${r.requestingFunction}) — UAT`;

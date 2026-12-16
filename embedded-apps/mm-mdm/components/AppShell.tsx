@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { FormEvent, ReactNode, useState } from 'react';
 import { useMdm } from '@/lib/store';
 import { CRS_PATH, CRS_TCODE, DOMAINS, SETUP_PATH, SETUP_TCODE, resolveTcode } from '@/lib/tcodes';
-import { DOMAIN_ICONS, IconBuilding, IconChart, IconCheck, IconClock, IconGrid, IconHome, IconLayers, IconMenu, IconTree } from './icons';
+import { DOMAIN_ICONS, IconBuilding, IconChart, IconCheck, IconClock, IconGrid, IconHome, IconLayers, IconMenu, IconSearch, IconTree } from './icons';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
@@ -109,6 +109,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <span className="nav-tcode">{a.tcode}</span>
             </Link>
           ))}
+          {/* Material Master's request search moved here from its own tile screen; kept as a plain link
+              (not an ADMIN_LINKS entry) so it doesn't hijack the page title on /requests/view, which
+              Work Inbox links into and which should keep showing "Material Master" as its title. */}
+          <Link href="/master/material/requests" className={`nav-item ${pathname.startsWith('/master/material/requests') ? 'active' : ''}`} onClick={() => setNavOpen(false)}>
+            <span className="nav-icon"><IconSearch /></span>
+            <span className="nav-label">Material requests</span>
+            <span className="nav-tcode">MDM_MREQ</span>
+          </Link>
         </div>
 
         <div className="nav-foot">
@@ -157,6 +165,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
 
+        {/* on the BOM Master screens the bar is hidden while it only carries the SAP session error (the BOM calls show their own errors) */}
+        {!(pathname.startsWith('/master/bom') && !message && sessionState === 'error') && (
         <footer className={`statusbar ${message ? `status-${message.type}` : sessionState === 'error' ? 'status-error' : ''}`} role="status" aria-live="polite">
           {message ? (
             <>
@@ -176,6 +186,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             )
           )}
         </footer>
+        )}
       </div>
     </div>
   );

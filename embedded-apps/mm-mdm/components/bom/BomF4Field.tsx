@@ -9,8 +9,16 @@ import { ValueHelpDialog, VhIcon } from '../ValueHelp';
  * button to open the list. The list is read from SAP when F4 is pressed; when SAP cannot deliver it the error is shown under the field
  * and typing still works.
  */
-export default function BomF4Field({ id, label, value, onChange, load, required, error: fieldError, hideDescSearch, onPick }: {
-  id: string; label: string; value: string; onChange: (v: string) => void;
+export default function BomF4Field({ id, label, value, onChange, load, required, error: fieldError, hideDescSearch, onPick, compact, columns, showAll, className = '' }: {
+  id: string; label: string;
+  /** Extra classes of the field (its size in the row it sits in) */
+  className?: string;
+  /** For a table cell: no label above the box (the label stays for screen readers) */
+  compact?: boolean;
+  /** The pick list opens with an empty search, so every value is listed even when the box already holds one (a default) */
+  showAll?: boolean;
+  /** Headings of a list with more than two columns */
+  columns?: string[]; value: string; onChange: (v: string) => void;
   required?: boolean; error?: string;
   /** The F4 popup has only the code search box (no Description search) */
   hideDescSearch?: boolean;
@@ -26,6 +34,7 @@ export default function BomF4Field({ id, label, value, onChange, load, required,
 
   function openList() {
     setError('');
+    setOptions([]); // the list of the last time is not shown while SAP is asked again
     setOpen(true);
     setLoading(true);
     load()
@@ -39,8 +48,8 @@ export default function BomF4Field({ id, label, value, onChange, load, required,
   }
 
   return (
-    <div className={`field vh-field ${error || fieldError ? 'field-error' : ''}`}>
-      <label htmlFor={id} className="field-label">{label}{required && <span className="req">*</span>}</label>
+    <div className={`field vh-field ${error || fieldError ? 'field-error' : ''} ${className}`}>
+      <label htmlFor={id} className={compact ? 'sr-only' : 'field-label'}>{label}{required && <span className="req">*</span>}</label>
       <div className="vh-row vh-no-desc">
         <div className="vh-input">
           <input id={id} value={value} spellCheck={false} autoComplete="off" onKeyDown={onKey}
@@ -50,7 +59,7 @@ export default function BomF4Field({ id, label, value, onChange, load, required,
       </div>
       {(error || fieldError) && <small className="err">{error || fieldError}</small>}
       {open && (
-        <ValueHelpDialog title={label} options={options} current={value} loading={loading} initialCode={value} hideDescSearch={hideDescSearch}
+        <ValueHelpDialog title={label} options={options} current={value} loading={loading} initialCode={showAll ? '' : value} hideDescSearch={hideDescSearch} columns={columns}
           onPick={(v, l) => { setOpen(false); setError(''); onChange(v); onPick?.(v, l); }} onClose={() => setOpen(false)} />
       )}
     </div>

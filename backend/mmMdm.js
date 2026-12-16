@@ -9,7 +9,7 @@
      POST /requests/:id/{validate|submit|approve|sendback|reject|forward}
      GET  /bom/search?usage&plant&material&bomNumber&validFrom&validTo   Bill of materials: BOMSearchSet(six keys)?$expand=NAV_SearchToList -> rows
      GET  /bom/create?usage&material&plant   Create the BOM: CreateSelSet(Usage,Material,Plant) -> { ok, type (MsgType), message, alternative }
-     GET  /bom/f4/{material|plant|usage|bomno}?plant&usage&material   F4 lists of the BOM service (MaterialF4Set, PlantF4Set, UsageF4Set, BomNoF4Set) -> [{ key, text }]
+     GET  /bom/f4/{material|plant|usage|bomno|uom|itemcat|component|costrel|sparepart|storloc}?plant&usage&material   F4 lists of the BOM service (MaterialF4Set, PlantF4Set, UsageF4Set, BomNoF4Set) -> [{ key, text }]
      GET  /fieldcontrol?type&level     GET /valuehelp/:name?...     POST /duplicates   POST /description   GET /hsn?text
 
    Every call needs a hub session (Bearer token, same check as the rest of /api/me) and a Material master grant in Manage
@@ -344,6 +344,12 @@ const BOM_F4 = {
     plant: { set: 'PlantF4Set' },
     usage: { set: 'UsageF4Set' },
     bomno: { set: 'BomNoF4Set' },
+    uom: { set: 'UOMF4Set' },
+    itemcat: { set: 'ItemCatF4Set' },
+    component: { set: 'ComponentF4Set' },
+    costrel: { set: 'CostRelF4Set' },
+    sparepart: { set: 'SparepartF4Set' },
+    storloc: { set: 'StorLocF4Set' },
 };
 const padMatnr = (v) => (/^\d+$/.test(v) ? v.padStart(18, '0') : v);
 function bomF4Url(name, q = {}) {
@@ -356,9 +362,9 @@ function bomF4Url(name, q = {}) {
     };
     const plant = val(q.plant, 4), usage = val(q.usage, 1), material = val(q.material, 18);
     const f = [];
-    if ((name === 'material' || name === 'bomno') && plant) f.push(`Werks eq ${enc(plant)}`);
+    if ((name === 'material' || name === 'bomno' || name === 'component') && plant) f.push(`Werks eq ${enc(plant)}`);
     if (name === 'bomno' && usage) f.push(`Stlan eq ${enc(usage)}`);
-    if ((name === 'material' || name === 'bomno') && material) f.push(`Matnr eq ${enc(padMatnr(material))}`);
+    if ((name === 'material' || name === 'bomno' || name === 'uom' || name === 'component') && material) f.push(`Matnr eq ${enc(padMatnr(material))}`);
     return f.length ? `${cfg.set}?$filter=${encodeURIComponent(f.join(' and '))}` : cfg.set;
 }
 /** F4 rows -> [{ key, text }] (a value listed once): the code that goes into the field and the text shown beside it in the list */
@@ -367,9 +373,17 @@ function toBomF4(name, rows) {
     const out = [];
     for (const o of rows) {
         let item;
-        if (name === 'material') item = { key: noZeros(o.Matnr), text: String(o.Maktx ?? '') };
+        if (name === 'material' || name === 'component') item = { key: noZeros(o.Matnr), text: String(o.Maktx ?? '') };
         else if (name === 'plant') item = { key: String(o.Werks ?? ''), text: String(o.Name1 ?? '') };
         else if (name === 'usage') item = { key: String(o.Stlan ?? ''), text: String(o.Antxt ?? '') };
+        // unit of measure (UOMF4Set: Msehi internal unit, Mseh3 the 3-character unit shown on screens, Msehl its text): the box takes the shown unit
+        // item category (ItemCatF4Set: Postp the category, Ptext its text)
+        else if (name === 'itemcat') item = { key: String(o.Postp ?? '').trim(), text: String(o.Ptext ?? '').trim() };
+        // cost relevancy (CostRelF4Set: Sanka, Text), spare part indicator (SparepartF4Set: Erskz, Text), storage location (StorLocF4Set: Lgort, Lgobe)
+        else if (name === 'costrel') item = { key: String(o.Sanka ?? '').trim(), text: String(o.Text ?? '').trim() };
+        else if (name === 'sparepart') item = { key: String(o.Erskz ?? '').trim(), text: String(o.Text ?? '').trim() };
+        else if (name === 'storloc') item = { key: String(o.Lgort ?? '').trim(), text: String(o.Lgobe ?? '').trim() };
+        else if (name === 'uom') item = { key: String(o.Mseh3 ?? o.Msehi ?? '').trim(), text: String(o.Msehl ?? '').trim(), cols: [String(o.Msehi ?? '').trim(), String(o.Mseh3 ?? '').trim(), String(o.Msehl ?? '').trim()] };
         else item = { key: noZeros(o.Stlnr), text: `Material ${noZeros(o.Matnr)} / Plant ${String(o.Werks ?? '')} / Usage ${String(o.Stlan ?? '')}` };
         const id = `${item.key}|${item.text}`;
         if (!item.key || seen.has(id)) continue;
