@@ -1,16 +1,17 @@
 'use client';
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { PageHeader, Card, Button, Chip, Kpi, Tabs, DataTable, Modal, Spinner, ErrorBox, Empty, useAction, type Column, type Tone } from '@/components/ui';
+import { PageHeader, Card, Button, Chip, Kpi, Tabs, DataTable, Modal, Spinner, ErrorBox, Empty, useAction, useToast, type Column, type Tone } from '@/components/ui';
 import { ApiError, fn, get, isOk, list, odataKey, q } from '@/lib/api';
-import type { AuditLog, Budget, BudgetCashFlow, BudgetItem, CPE, DoaRule } from '@/lib/entities';
+import type { AuditLog, Budget, BudgetCashFlow, CPE, DoaRule } from '@/lib/entities';
 import { num, fmtInr, fmtInrFull, inLakhs, fmtDate, fmtDateTime, fyLabel, statusLabel, statusTone, orDash, yesNo, irrTone, npvTone, paybackTone, balanceTone, isStatus } from '@/lib/format';
 import { resolveDOA } from '@/lib/rules';
 import { listDocuments, type CapexDocument } from '@/lib/documents';
 import DocActions from '@/components/documents/DocActions';
+import { canCarryForward as carryForwardAvailable } from './features';
 
-interface Loaded { budget: Budget; flows: BudgetCashFlow[]; items: BudgetItem[]; cpes: CPE[]; cpeError: string; audit: AuditLog[]; auditError: string; docs: CapexDocument[]; docsError: string }
+interface Loaded { budget: Budget; flows: BudgetCashFlow[]; cpes: CPE[]; cpeError: string; audit: AuditLog[]; auditError: string; docs: CapexDocument[]; docsError: string }
 
 const errMsg = (e: unknown, fallback: string) => (e instanceof ApiError || e instanceof Error ? e.message : fallback);
 const TONE_CLASS = { good: 'text-emerald-700', warn: 'text-amber-700', bad: 'text-red-700', none: 'text-sap-ink' } as const;
@@ -22,6 +23,7 @@ export default function BudgetDetail() {
 function Inner() {
   const id = useSearchParams().get('id') ?? '';
   const router = useRouter();
+  const toast = useToast();
   const { busy, run } = useAction();
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState('');
@@ -37,9 +39,8 @@ function Inner() {
       const key = `BudgetSet${odataKey(id)}`;
       const budget = await get<Budget>(key);
       if (!budget) { setError(`Record ${id} could not be found.`); setData(null); return; }
-      const [flows, items, cpes, audit, docs] = await Promise.allSettled([
+      const [flows, cpes, audit, docs] = await Promise.allSettled([
         list<BudgetCashFlow>(`${key}/BudgetToCashFlows`),
-        list<BudgetItem>(`${key}/BudgetToItems`),
         list<CPE>(`${key}/BudgetToCPEs`),
         list<AuditLog>('AuditLogSet', { $filter: `Docid eq ${q(id)}` }),
         listDocuments('BUD', id),
@@ -47,7 +48,6 @@ function Inner() {
       setData({
         budget,
         flows: flows.status === 'fulfilled' ? flows.value.rows.slice().sort((a, b) => a.Yearnr.localeCompare(b.Yearnr)) : [],
-        items: items.status === 'fulfilled' ? items.value.rows.slice().sort((a, b) => a.Itemno.localeCompare(b.Itemno)) : [],
         cpes: cpes.status === 'fulfilled' ? cpes.value.rows : [],
         cpeError: cpes.status === 'rejected' ? errMsg(cpes.reason, 'Could not load the linked CPEs.') : '',
         audit: audit.status === 'fulfilled' ? audit.value.rows.filter((a) => a.Docid === id) : [],
@@ -87,14 +87,33 @@ function Inner() {
     if (ok) router.push('/budget/');
   }
 
+  // EDSK9B0F51 section 5: only for an approved, CarryFwd-flagged budget with an internal order that
+  // hasn't already been carried. Creates a new DRAFT in FY+1 (same internal order) - the user then
+  // submits that new draft through the normal flow, it is not auto-submitted here.
+  async function carryForward() {
+    if (!b) return;
+    const newId = await run(async () => {
+      const r = await fn('CarryForward', { BudgetId: b.Budgetid });
+      if (!isOk(r)) throw new Error(r.Message || 'Could not carry this budget forward.');
+      return String(r.Docid || '');
+    });
+    if (newId === null) return;
+    toast(`Carried forward to new draft budget ${newId || ''}.`, 'success');
+    if (newId) router.push(`/budget/create/?id=${encodeURIComponent(newId)}`);
+    else void load();
+  }
+
   if (loading && !data) return <><PageHeader title="Budget Details" back={{ href: '/budget/', label: 'Budgets' }} /><Spinner /></>;
   if (error || !b || !data) return <><PageHeader title="Budget Details" back={{ href: '/budget/', label: 'Budgets' }} /><ErrorBox message={error || 'Budget not found.'} onRetry={load} /></>;
 
   const approved = num(b.AmtApproved);
   const committed = num(b.AmtCommitted);
   const spent = num(b.AmtSpent);
-  const available = approved - committed - spent;
+  // AmtAvailable is server-computed (approved - committed - spent - carried) - read it directly
+  // rather than recomputing, since the carried component isn't otherwise visible here.
+  const available = num(b.AmtAvailable);
   const pct = (v: number) => (approved ? Math.max(0, Math.min(100, (v / approved) * 100)) : 0);
+  const canCarryForward = carryForwardAvailable() && isApproved && b.CarryFwd === 'X' && !!b.Aufnr && !b.CfToBudgetid;
 
   return (
     <>
@@ -126,7 +145,7 @@ function Inner() {
       ]} />
 
       {tab === 'details' && <>
-        <DetailsTab b={b} items={data.items} />
+        <DetailsTab b={b} />
         <div className="mt-4"><AttachmentsCard docs={data.docs} error={data.docsError} /></div>
       </>}
       {tab === 'financials' && <FinancialsTab b={b} flows={data.flows} />}
@@ -163,6 +182,7 @@ function Inner() {
         {isDraft && <Link href={`/budget/create/?id=${encodeURIComponent(b.Budgetid)}`} className="btn btn-secondary">Edit</Link>}
         {isDraft && <Button variant="primary" disabled={busy} onClick={() => { void openSubmit(); }}>Submit</Button>}
         {isApproved && <Link href={`/cpe/create/?budget=${encodeURIComponent(b.Budgetid)}`} className="btn btn-primary">+ New CPE</Link>}
+        {canCarryForward && <Button disabled={busy} onClick={() => { void carryForward(); }}>Carry Forward</Button>}
         <Button onClick={() => window.print()}>Print</Button>
         <Link href="/budget/" className="btn btn-secondary">Back</Link>
       </div>
@@ -176,13 +196,17 @@ function Inner() {
   );
 }
 
-function DetailsTab({ b, items }: { b: Budget; items: BudgetItem[] }) {
-  const rows: Array<[string, string]> = [
+function DetailsTab({ b }: { b: Budget }) {
+  const isPool = b.IsCommonpool === 'X' || b.Capextype === 'COMMONPOOL';
+  const rows: Array<[string, ReactNode]> = [
     ['Budget ID', b.Budgetid], ['Capex Type', b.Capextype], ['Plant', b.PlantName], ['Category', b.CategoryText || b.Category],
-    ['Internal Order', orDash(b.Aufnr)], ['Common Pool Bucket', yesNo(b.IsCommonpool === 'X')],
+    ['Internal Order', orDash(b.Aufnr)], ['Common Pool Bucket', yesNo(isPool)],
+    ...(b.RefBudgetid ? [['Reference Budget', <Link key="ref" href={`/budget/detail/?id=${encodeURIComponent(b.RefBudgetid)}`} className="font-bold text-plum">{b.RefBudgetid}</Link>] as [string, ReactNode]] : []),
+    ['Carry Forward', yesNo(b.CarryFwd === 'X')],
+    ...(b.CfFromBudgetid ? [['Carried Forward From', <Link key="from" href={`/budget/detail/?id=${encodeURIComponent(b.CfFromBudgetid)}`} className="font-bold text-plum">{b.CfFromBudgetid}</Link>] as [string, ReactNode]] : []),
+    ...(b.CfToBudgetid ? [['Carried Forward To', <Link key="to" href={`/budget/detail/?id=${encodeURIComponent(b.CfToBudgetid)}`} className="font-bold text-plum">{b.CfToBudgetid}</Link>] as [string, ReactNode]] : []),
     ['Submitted By', orDash(b.SubmittedByName || b.SubmittedBy)], ['Submitted On', fmtDate(b.SubmittedOn)], ['Approved On', fmtDate(b.ApprovedOn)],
   ];
-  const total = items.reduce((n, i) => n + num(i.Amount), 0);
   return (
     <Card>
       <dl className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
@@ -194,18 +218,6 @@ function DetailsTab({ b, items }: { b: Budget; items: BudgetItem[] }) {
         <h3 className="mt-4 text-[11px] font-bold uppercase tracking-wide text-sap-muted">Expected Benefit</h3>
         <p className="mt-1 whitespace-pre-wrap text-[12px]">{b.ExpectedBenefit}</p>
       </>}
-      {items.length > 0 && (
-        <div className="mt-5">
-          <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-sap-muted">Budget Line Items</h3>
-          <DataTable rows={items} rowKey={(i) => i.Itemno} columns={[
-            { key: 'n', header: 'Item No.', render: (i: BudgetItem) => i.Itemno },
-            { key: 't', header: 'Title', render: (i: BudgetItem) => i.ItemTitle },
-            { key: 'a', header: 'Amount', align: 'right', render: (i: BudgetItem) => inLakhs(i.Amount) },
-            { key: 'r', header: 'Remarks', hideBelow: 'sm', render: (i: BudgetItem) => orDash(i.Remarks) },
-          ]} />
-          <p className="mt-1.5 text-[11px] text-sap-muted">{fmtInrFull(total)} ({items.length} item{items.length === 1 ? '' : 's'})</p>
-        </div>
-      )}
     </Card>
   );
 }

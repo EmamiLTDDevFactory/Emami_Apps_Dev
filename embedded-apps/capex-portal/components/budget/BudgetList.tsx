@@ -2,12 +2,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { PageHeader, Card, Button, Field, Input, Select, Chip, DataTable, ErrorBox, Modal, Spinner, useToast, type Column } from '@/components/ui';
+import { PageHeader, Card, Button, Field, Input, Select, Chip, DataTable, ErrorBox, useToast, type Column } from '@/components/ui';
 import { useList } from '@/lib/useData';
-import { list } from '@/lib/api';
 import { useSession } from '@/lib/session';
-import type { Budget, BudgetItem } from '@/lib/entities';
-import { num, fmtInr, inLakhs, fyDigits, fyLabel, statusLabel, statusTone, orDash } from '@/lib/format';
+import type { Budget } from '@/lib/entities';
+import { num, inLakhs, fyDigits, fyLabel, statusLabel, statusTone, orDash } from '@/lib/format';
 import Combo from './Combo';
 import { useBudgetOptions } from './useOptions';
 import { guardRow, textOf } from './logic';
@@ -15,10 +14,12 @@ import { guardRow, textOf } from './logic';
 const PAGE = 15;
 const STATUSES = [['DRAFT', 'Draft'], ['IN_APPROVAL', 'In Approval'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected']] as const;
 
-const available = (b: Budget) => num(b.AmtApproved) - num(b.AmtCommitted) - num(b.AmtSpent);
+// AmtAvailable is server-computed (approved - committed - spent - carried) - read it directly
+// rather than recomputing client-side, since the carried component (EDSK9B0F51) isn't otherwise
+// visible here.
 function availTone(b: Budget): string {
   const approved = num(b.AmtApproved);
-  const avail = available(b);
+  const avail = num(b.AmtAvailable);
   if (approved === 0) return 'text-sap-ink';
   if (avail <= 0) return 'text-red-700';
   if (avail / approved < 0.2) return 'text-amber-700';
@@ -39,7 +40,6 @@ export default function BudgetList() {
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
   const [shown, setShown] = useState(PAGE);
-  const [itemsFor, setItemsFor] = useState<Budget | null>(null);
 
   const effFy = fy ?? fyDigits(fiscalYear);
   const years = useMemo(() => {
@@ -65,7 +65,7 @@ export default function BudgetList() {
     const head = ['Budget ID', 'Fiscal Year', 'Title', 'Plant', 'Category', 'Capex Type', 'Classification', 'Department', 'Approved', 'Committed', 'Spent', 'Available', 'Internal Order', 'Status'];
     const aoa = [head, ...filtered.map((b) => guardRow([b.Budgetid, fyLabel(b.Fiscalyear), b.Title, b.PlantName, b.CategoryText || b.Category, b.Capextype,
       textOf(classifications, b.Classification || ''), textOf(departments, b.Department || ''),
-      num(b.AmtApproved), num(b.AmtCommitted), num(b.AmtSpent), available(b), b.Aufnr, statusLabel(b.Status)]))];
+      num(b.AmtApproved), num(b.AmtCommitted), num(b.AmtSpent), num(b.AmtAvailable), b.Aufnr, statusLabel(b.Status)]))];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Budgets');
     XLSX.writeFile(wb, 'Budgets.xlsx');
@@ -73,19 +73,16 @@ export default function BudgetList() {
 
   const columns: Column<Budget>[] = [
     { key: 'id', header: 'Budget ID', width: '9rem', render: (b) => <><div className="font-bold text-plum">{b.Budgetid}</div><div className="text-[11px] text-sap-muted">{b.Fiscalyear}</div></> },
-    { key: 'title', header: 'Budget Title', render: (b) => <>{b.Title}{b.IsCommonpool === 'X' && <span className="ml-2"><Chip tone="info">Common Pool Bucket</Chip></span>}</> },
+    { key: 'title', header: 'Budget Title', render: (b) => <>{b.Title}{(b.IsCommonpool === 'X' || b.Capextype === 'COMMONPOOL') && <span className="ml-2"><Chip tone="info">Common Pool Bucket</Chip></span>}</> },
     { key: 'plant', header: 'Plant', hideBelow: 'md', render: (b) => b.PlantName },
     { key: 'cat', header: 'Category', hideBelow: 'lg', render: (b) => b.CategoryText || b.Category },
     { key: 'classif', header: 'Classification', hideBelow: 'lg', render: (b) => orDash(textOf(classifications, b.Classification || '')) },
     { key: 'dept', header: 'Department', hideBelow: 'lg', render: (b) => orDash(textOf(departments, b.Department || '')) },
     { key: 'appr', header: 'Approved', align: 'right', hideBelow: 'sm', render: (b) => inLakhs(b.AmtApproved) },
     { key: 'comm', header: 'Committed', align: 'right', hideBelow: 'lg', render: (b) => inLakhs(b.AmtCommitted) },
-    { key: 'avail', header: 'Available', align: 'right', hideBelow: 'sm', render: (b) => <span className={`font-bold ${availTone(b)}`}>{inLakhs(available(b))}</span> },
+    { key: 'avail', header: 'Available', align: 'right', hideBelow: 'sm', render: (b) => <span className={`font-bold ${availTone(b)}`}>{inLakhs(b.AmtAvailable)}</span> },
     { key: 'io', header: 'Internal Order', hideBelow: 'lg', render: (b) => orDash(b.Aufnr) },
     { key: 'status', header: 'Status', align: 'right', width: '9rem', render: (b) => <Chip tone={statusTone(b.Status)}>{statusLabel(b.Status)}</Chip> },
-    { key: 'items', header: '', align: 'center', width: '3rem', render: (b) => (
-      <button type="button" aria-label="View line items" title="View line items" className="rounded px-1.5 py-0.5 text-sap-muted hover:bg-plum-soft hover:text-plum"
-        onClick={(e) => { e.stopPropagation(); setItemsFor(b); }}>{'☰'}</button>) },
   ];
 
   return (
@@ -129,35 +126,6 @@ export default function BudgetList() {
           empty="No records found" onRowClick={(b) => router.push(`/budget/detail/?id=${encodeURIComponent(b.Budgetid)}`)} />
         {filtered.length > shown && <div className="mt-3 text-center"><Button onClick={() => setShown((s) => s + PAGE)}>Show more ({filtered.length - shown} more)</Button></div>}
       </Card>
-
-      <ItemsModal budget={itemsFor} onClose={() => setItemsFor(null)} />
     </>
-  );
-}
-
-/** The Fiori line-items popover: sub-budgets of one budget (BudgetToItems), read when opened. */
-function ItemsModal({ budget, onClose }: { budget: Budget | null; onClose: () => void }) {
-  const [state, setState] = useState<{ id: string; rows: BudgetItem[]; error: string } | null>(null);
-  const id = budget?.Budgetid ?? '';
-  useEffect(() => {
-    if (!id) return;
-    let live = true;
-    list<BudgetItem>(`BudgetSet('${id.replace(/'/g, "''")}')/BudgetToItems`)
-      .then((r) => { if (live) setState({ id, rows: r.rows, error: '' }); })
-      .catch((e) => { if (live) setState({ id, rows: [], error: e instanceof Error ? e.message : 'Could not load the line items.' }); });
-    return () => { live = false; };
-  }, [id]);
-  const ready = state && state.id === id;
-  return (
-    <Modal open={!!budget} onClose={onClose} title={budget ? `Line items - ${budget.Title}` : ''} wide footer={<Button onClick={onClose}>Close</Button>}>
-      {!ready ? <Spinner /> : state.error ? <ErrorBox message={state.error} /> : state.rows.length === 0 ? <p className="text-[12px] text-sap-muted">This budget has no line items.</p> : (
-        <DataTable columns={[
-          { key: 'no', header: 'Item No.', render: (r: BudgetItem) => r.Itemno },
-          { key: 't', header: 'Title', render: (r: BudgetItem) => r.ItemTitle },
-          { key: 'a', header: 'Amount', align: 'right', render: (r: BudgetItem) => fmtInr(r.Amount) },
-          { key: 'r', header: 'Remarks', hideBelow: 'sm', render: (r: BudgetItem) => orDash(r.Remarks) },
-        ]} rows={state.rows} rowKey={(r) => r.Itemno} />
-      )}
-    </Modal>
   );
 }
