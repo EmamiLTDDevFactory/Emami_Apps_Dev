@@ -52,10 +52,10 @@ export default function BudgetApproval({ id }: { id: string }) {
   const heroLine = [`${b.PlantName} · ${b.Capextype}`, classificationText, departmentText, `raised by ${raisedBy}`].filter(Boolean).join(' · ');
 
   const actions: DecisionAction[] = [
-    { key: 'reject', label: 'Reject', variant: 'danger', commentRequired: true, requiredVerb: 'reject a budget', confirmLabel: 'Reject', confirmTitle: 'Reject budget',
+    { key: 'reject', label: 'Reject', variant: 'danger', commentRequired: true, requiredVerb: 'reject a budget', commentLabel: 'Rejection Reason', confirmLabel: 'Reject', confirmTitle: 'Reject budget',
       confirmText: `Reject budget ${id} and return it to ${raisedBy}?`,
       run: async (c) => { await act('RejectDocument', { DocType: 'BUD', DocId: id, Comment: c }); return `Budget ${id} rejected.`; } },
-    { key: 'approve', label: 'Approve', variant: 'success', confirmLabel: 'Approve', confirmTitle: 'Approve budget',
+    { key: 'approve', label: 'Approve', variant: 'success', commentLabel: 'Approval Comment', confirmLabel: 'Approve', confirmTitle: 'Approve budget',
       confirmText: final ? 'This is the final approval. On confirming, the SAP Internal Order will be created automatically.' : next ? `Approve and route to ${next}?` : `Approve budget ${id} and route it to the next DOA level?`,
       run: async (c) => { await act('ApproveDocument', { DocType: 'BUD', DocId: id, Comment: c || 'Approved.' }); return final ? `Budget ${id} approved. The SAP Internal Order is being created.` : next ? `Budget ${id} approved and routed to ${next}.` : `Budget ${id} approved and routed to the next level.`; } },
   ];

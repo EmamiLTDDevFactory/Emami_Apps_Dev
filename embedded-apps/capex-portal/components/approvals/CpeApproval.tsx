@@ -54,16 +54,16 @@ export default function CpeApproval({ id }: { id: string }) {
   const raisedBy = cpe.CreatedByName || cpe.CreatedBy;
 
   const actions: DecisionAction[] = [
-    { key: 'rollout', label: 'Rollout', variant: 'secondary', confirmLabel: 'Flag rollout', confirmTitle: 'Capex rollout',
+    { key: 'rollout', label: 'Rollout', variant: 'secondary', commentLabel: 'Rollout Comment', confirmLabel: 'Flag rollout', confirmTitle: 'Capex rollout',
       confirmText: `Mark ${id} for capex rollout?\n\nThe CPE is approved at this level and flagged for rollout to other units. It continues through the remaining DOA levels.`,
       run: async (c) => { await act('RolloutCPE', { CpeId: id, Comment: c || 'Marked for capex rollout.' }); return `${id} flagged for capex rollout.`; } },
-    { key: 'hold', label: 'Hold', variant: 'secondary', commentRequired: true, requiredVerb: 'place a CPE on hold', confirmLabel: 'Place on hold', confirmTitle: 'Place on hold',
+    { key: 'hold', label: 'Hold', variant: 'secondary', commentRequired: true, requiredVerb: 'place a CPE on hold', commentLabel: 'Hold Reason', confirmLabel: 'Place on hold', confirmTitle: 'Place on hold',
       confirmText: `Place ${id} on hold?\n\n${raisedBy} will be notified and the SLA clock paused until the clarification is provided.`,
       run: async (c) => { await act('HoldCPE', { CpeId: id, Comment: c }); return `${id} placed on hold.`; } },
-    { key: 'reject', label: 'Reject', variant: 'danger', commentRequired: true, requiredVerb: 'reject a CPE', confirmLabel: 'Reject', confirmTitle: 'Reject CPE',
+    { key: 'reject', label: 'Reject', variant: 'danger', commentRequired: true, requiredVerb: 'reject a CPE', commentLabel: 'Rejection Reason', confirmLabel: 'Reject', confirmTitle: 'Reject CPE',
       confirmText: `Reject ${id} and return it to ${raisedBy}?\n\nThe committed amount will be released back to budget ${cpe.Budgetid}.`,
       run: async (c) => { await act('RejectCPE', { CpeId: id, Comment: c }); return `${id} rejected and returned to the initiator.`; } },
-    { key: 'approve', label: 'Approve', variant: 'success', confirmLabel: 'Approve', confirmTitle: 'Approve CPE',
+    { key: 'approve', label: 'Approve', variant: 'success', commentLabel: 'Approval Comment', confirmLabel: 'Approve', confirmTitle: 'Approve CPE',
       confirmText: final ? 'This is the final approval. On confirming, the SAP Internal Order and CWIP will be created automatically.' : next ? `Approve and route to ${next}?` : `Approve ${id} and route it to the next DOA level?`,
       run: async (c) => { await act('ApproveCPE', { CpeId: id, Comment: c || 'Approved.' }); return final ? `${id} approved. The SAP Internal Order and CWIP are being created.` : next ? `${id} approved and routed to ${next}.` : `${id} approved and routed to the next level.`; } },
   ];
