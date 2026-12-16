@@ -516,7 +516,8 @@ async function createDevTrackerAssignment(db, r, approverEmail) {
         reporter: approver,
         startDate: istToday(),
         targetDate: r.requiredBy ? new Date(r.requiredBy).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) : null,
-        labels: ['CCB', r.crNo, ...(r.changeTypes || [])].join(', '),
+        // Out-of-scope approvals never went to the board: label them Non-CCB (Dev Tracker's banner reads this too).
+        labels: [r.approvalRoute === 'out_of_scope' ? 'Non-CCB' : 'CCB', r.crNo, ...(r.changeTypes || [])].join(', '),
         remarks: `Auto-created from ${r.crNo} — ${route}.`,
         rank: Date.now(),
     };
