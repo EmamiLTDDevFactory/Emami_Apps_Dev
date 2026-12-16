@@ -10,6 +10,11 @@
    Uploaded budgets are held per company x reporting row x header group (x site, optional) with 12 monthly amounts
    (straight-line when the file has none). They are added to the report as budget-only rows (IsBudget, no G/L, zero
    actuals), so a budget shows even where nothing has been spent yet; the budget fields of the SAP rows are set to 0.
+
+   Previous year (PY) budget: the active upload of fiscal year n-1 for the same periods, worked out by the server
+   (PYOBAnnualAmount, PYRBAnnualAmount, PYOBYTDAmount, PYRBYTDAmount) - nobody types a PY YTD. Until year n-1 is uploaded
+   (user decision 2026-12-16) the PY budget is dummy, seeded from the PY actuals, whatever the budget source; the screens
+   say so (meta.pyBudget = 'mock').
 */
 const { rng } = require('./mock');
 const { headerGroup } = require('./config');
@@ -46,6 +51,22 @@ function applyMockBudget(rows, fy, periods) {
         row.OBYTDAmount = r2((row.OBAnnualAmount * p) / 12);
         row.RBYTDAmount = r2((row.RBAnnualAmount * p) / 12);
         row.CYvsRBYTDDeviation = r2(row.CYYTDAmount - row.RBYTDAmount);
+    }
+    return applyMockPyBudget(rows, fy, periods);
+}
+
+/** Dummy PY budget (year n-1, same periods) seeded from the PY actuals, until that year is uploaded. Budget-only rows get 0. */
+function applyMockPyBudget(rows, fy, periods) {
+    const p = selected(periods).length || 12;
+    for (const row of rows) {
+        if (row.IsBudget) continue;
+        const q = rng(`budget|${Number(fy) - 1}|${row.ReportingKey}|${row.HeaderGroup || row.ReportHeader}`);
+        const g1 = 0.95 + q() * 0.3; const g2 = 0.85 + q() * 0.25;
+        const pyRate = ((row.PYYTDAmount > 0 ? row.PYYTDAmount : 0) / p) * 12;
+        row.PYOBAnnualAmount = r2(pyRate * g1);
+        row.PYRBAnnualAmount = r2(pyRate * g1 * g2);
+        row.PYOBYTDAmount = r2((row.PYOBAnnualAmount * p) / 12);
+        row.PYRBYTDAmount = r2((row.PYRBAnnualAmount * p) / 12);
     }
     return rows;
 }
@@ -131,19 +152,31 @@ function validateUpload(input, known, mapping) {
 
 // ---------------------------------------------------------------- apply uploaded versions
 
+/** Budget fields of the selected year (cy) and of the year before (py). */
+const FIELDS = {
+    cy: { oba: 'OBAnnualAmount', rba: 'RBAnnualAmount', oby: 'OBYTDAmount', rby: 'RBYTDAmount' },
+    py: { oba: 'PYOBAnnualAmount', rba: 'PYRBAnnualAmount', oby: 'PYOBYTDAmount', rby: 'PYRBYTDAmount' },
+};
+const PY_FIELDS = Object.values(FIELDS.py);
+
 /**
- * Set the SAP rows' budget fields to 0 and add one budget-only row per company x reporting row x header x site.
- * active: { OB?: { lines }, RB?: { lines } }. Rows are already enriched (HeaderGroup etc.). periods = the selected
- * periods (budget "YTD" = their monthly budget added up) or a single period n (= 1..n).
+ * Set the SAP rows' budget fields (of year cy or py) to 0 and add one budget-only row per company x reporting row x
+ * header x site (a budget-only row made for the other year is reused). active: { OB?: { lines }, RB?: { lines } }.
+ * Rows are already enriched (HeaderGroup etc.). periods = the selected periods (budget "YTD" = their monthly budget
+ * added up) or a single period n (= 1..n). year 'py' = the upload of fiscal year n-1, same periods.
  */
-function applyUploadedBudget(rows, active, periods, mapping) {
+function applyUploadedBudget(rows, active, periods, mapping, year = 'cy') {
     const sel = selected(periods);
+    const F = FIELDS[year] || FIELDS.cy;
     const tmpl = new Map();
+    const out = new Map();
     for (const r of rows) {
-        r.OBAnnualAmount = 0; r.RBAnnualAmount = 0; r.OBYTDAmount = 0; r.RBYTDAmount = 0; r.CYvsRBYTDDeviation = r.CYYTDAmount;
+        if (r.IsBudget) { if (r._bk) out.set(r._bk, r); continue; }
+        r[F.oba] = 0; r[F.rba] = 0; r[F.oby] = 0; r[F.rby] = 0;
+        if (year === 'cy') r.CYvsRBYTDDeviation = r.CYYTDAmount;
         if (!tmpl.has(r.ReportingKey)) tmpl.set(r.ReportingKey, r);
     }
-    const out = new Map();
+    const added = [];
     for (const kind of ['OB', 'RB']) {
         for (const l of active[kind]?.lines || []) {
             const k = `${l.companyCode}|${l.reportingKey}|${l.headerGroup}|${l.site}`;
@@ -159,16 +192,31 @@ function applyUploadedBudget(rows, active, periods, mapping) {
                     Product: t?.Product ?? l.labels?.line ?? l.reportingKey, MISHeading: t?.MISHeading ?? l.labels?.line ?? l.reportingKey, VisibleInMIS: t?.VisibleInMIS ?? 'X',
                     Currency: t?.Currency ?? 'INR', CYYTDAmount: 0, PYYTDAmount: 0, CYPeriodAmount: 0, PYPeriodAmount: 0, CYvsPYVariance: 0,
                     OBAnnualAmount: 0, RBAnnualAmount: 0, OBYTDAmount: 0, RBYTDAmount: 0, CYvsRBYTDDeviation: 0,
-                    HeaderGroup: g.id, HeaderLabel: g.label, SpendClass: g.cls, InMIS: g.mis, Medium: '', Unmapped: false, IsBudget: true,
+                    PYOBAnnualAmount: 0, PYRBAnnualAmount: 0, PYOBYTDAmount: 0, PYRBYTDAmount: 0,
+                    HeaderGroup: g.id, HeaderLabel: g.label, SpendClass: g.cls, InMIS: g.mis, Medium: '', Unmapped: false, IsBudget: true, _bk: k,
                 };
-                out.set(k, b);
+                out.set(k, b); added.push(b);
             }
             const ytd = sel.reduce((a, q) => a + (Number(l.months[q - 1]) || 0), 0);
-            if (kind === 'OB') { b.OBAnnualAmount = r2(b.OBAnnualAmount + l.annual); b.OBYTDAmount = r2(b.OBYTDAmount + ytd); }
-            else { b.RBAnnualAmount = r2(b.RBAnnualAmount + l.annual); b.RBYTDAmount = r2(b.RBYTDAmount + ytd); b.CYvsRBYTDDeviation = r2(-b.RBYTDAmount); }
+            if (kind === 'OB') { b[F.oba] = r2(b[F.oba] + l.annual); b[F.oby] = r2(b[F.oby] + ytd); }
+            else { b[F.rba] = r2(b[F.rba] + l.annual); b[F.rby] = r2(b[F.rby] + ytd); if (year === 'cy') b.CYvsRBYTDDeviation = r2(-b.RBYTDAmount); }
         }
     }
-    return [...rows, ...out.values()];
+    return [...rows, ...added];
 }
 
-module.exports = { applyMockBudget, envBudgetSource, validateUpload, applyUploadedBudget, UNIT };
+/** A fiscal year cell of the template ("2026", 2026, "2026-27", "FY 2026-27", "FY'27"); null = blank (the selected year), NaN = not a year. */
+function fyCell(v) {
+    if (v === null || v === undefined || String(v).trim() === '') return null;
+    if (typeof v === 'number') return Number.isInteger(v) ? v : NaN;
+    const s = String(v).trim();
+    let m = /(20\d\d)/.exec(s);
+    if (m) return Number(m[1]);
+    m = /^FY\s*'?\s*(\d\d)$/i.exec(s); // FY'27 = the year ending March 2027 = fiscal year 2026 (as the app labels it)
+    if (m) return 2000 + Number(m[1]) - 1;
+    m = /^(?:FY\s*'?\s*)?(\d\d)\s*-\s*(\d\d)$/i.exec(s);
+    if (m) return 2000 + Number(m[1]);
+    return NaN;
+}
+
+module.exports = { applyMockBudget, applyMockPyBudget, envBudgetSource, validateUpload, applyUploadedBudget, fyCell, PY_FIELDS, UNIT };

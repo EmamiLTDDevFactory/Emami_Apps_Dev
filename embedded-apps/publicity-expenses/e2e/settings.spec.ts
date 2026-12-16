@@ -112,6 +112,8 @@ test('budget upload: template -> fill -> check -> save as a version -> report us
   const ws = wb.Sheets.Budget;
   const rows = XLSX.utils.sheet_to_json<(string | number | null)[]>(ws, { header: 1, defval: null });
   const head = rows[0] as string[];
+  expect(head[0]).toBe('Fiscal year');
+  expect(rows[1][0]).toBe(2026);
   const ai = head.indexOf('Annual'); const apr = head.indexOf('Apr');
   for (let i = 1; i <= 30; i++) rows[i][ai] = 12;
   for (let m = 0; m < 12; m++) rows[1][apr + m] = m === 6 ? 2 : 10 / 11;
@@ -126,13 +128,16 @@ test('budget upload: template -> fill -> check -> save as a version -> report us
   await expect(check).toContainText('ready to save');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/d-budget-check.png`, fullPage: true });
   await page.getByLabel('Version note').fill('E2E RB');
-  await page.getByRole('button', { name: /Save as RB version/ }).click();
+  await page.getByRole('button', { name: /Save as RB FY'27 v\d+/ }).click();
   await expect(page.getByText(/RB FY'27 version \d+ saved and active/)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Budget: mock')).toHaveCount(0);
 
   await page.getByRole('button', { name: /Budget vs actual/ }).click();
   await expect(page.getByText('mock figures')).toHaveCount(0);
   await expect(page.getByText(/Utilisation/).first()).toBeVisible();
+  // PY budget: FY'26 not uploaded -> dummy, said on the screen; the KPI compares RB with the PY RB of the same periods.
+  await expect(page.getByTestId('py-budget-dummy')).toBeVisible();
+  await expect(page.getByText(/RB budget vs/)).toBeVisible();
 });
 
 test('mapping: a header group can change spend class', async ({ page }, info) => {

@@ -21,7 +21,7 @@ and net sales value from `ZC_ATLBTL_NSV` / `ZC_ATLBTL_NSV_DETAIL` (folder `NSV`)
 | Spend vs sales | Net sales next to the spend (see *Net sales value* below): NSV, A&P % of NSV, ATL and BTL % of NSV, working media % of NSV, A&P growth vs NSV growth, incremental A&P ratio, rolling 12-month A&P %, full-year NSV run-rate and the A&P % the RB implies on it; NSV and A&P % by month; a quadrant (NSV growth vs A&P % NSV, dot size = NSV) and share of A&P vs share of NSV by category / family / brand / report row; an effectiveness table with the investment index and Excel export; NSV by channel and sales org; mapped vs unallocated sales with the reasons |
 | Brands | Category / brand family / brand: share of spend and its shift (pp), YoY, Pareto (how many brands make 80 %), top-5 share, ATL : BTL mix per brand, RB used |
 | Media mix | ATL media split (TV, digital, print, radio, cinema, sponsorship) and digital share of ATL, BTL activity split (free issue & sampling, visibility, consumer & trade promotion, e-commerce, research), mix shift vs PY, top G/L accounts |
-| Budget vs actual | OB / RB, utilisation, OB → RB revision, projected full year vs RB FY, over-running and under-utilised brands |
+| Budget vs actual | OB / RB, utilisation, OB → RB revision, projected full year vs RB FY, PY RB (year n-1, same periods) with budget growth and PY utilisation, over-running and under-utilised brands |
 | Cost centres | HO vs Units, cost-centre type, mapping rule, top cost centres, segments, non-brand and unmapped spend, excluded by rule, G/L = report + excluded |
 | Settings (Admin) | Exclusion rules, budget upload (OB / RB versions), mapping overrides, **brand access**, audit log - see below |
 
@@ -48,6 +48,18 @@ Stored in Postgres schema `publicity_expenses` (created on first use, additive o
   unknown keys as warnings, totals vs the active version), then saved as a **new version**; earlier versions can be made
   active again (rollback) or switched off (back to mock / SAP). Budget lines show as budget-only rows, so a budget
   appears even where nothing has been spent yet. Exclusions do not change budgets.
+- **Fiscal year column and PY budget (added 2026-12-16)** - the template's first column is *Fiscal year* (e.g. 2026 =
+  FY'27, April 2026 - March 2027; "2026-27", "FY 2026-27" and "FY'27" are read too; blank = the selected year). *Years
+  in template* = the selected year, or the year before + the selected year: each prefilled with the active version of
+  that year, so budgets uploaded earlier come back with their year (the version download carries the year as well).
+  One file may hold up to 3 years; each year is checked and saved as its own version (audit `budget.upload` per year,
+  with the years of the file); a year with no amounts is not saved and its active budget stays. The screens always use
+  the active (latest, unless rolled back) version of each year. **PY budget** = the active upload of fiscal year n-1
+  for the same periods, worked out by the server from its months (`PYOBAnnualAmount`, `PYRBAnnualAmount`,
+  `PYOBYTDAmount`, `PYRBYTDAmount`): nobody types a PY YTD. Until year n-1 is uploaded the PY budget is **dummy**
+  (seeded from the PY spend; `meta.pyBudget = 'mock'`) and Budget vs actual says so (user decision 2026-12-16).
+  Budget vs actual shows *PY RB* (same periods), *Budget growth* and PY utilisation. Existing data needed no change:
+  every stored version already carries its fiscal year (dev, checked 2026-12-16: OB FY'27 v1, 146 lines, active).
 - **Mappings** - spend class (ATL / BTL / other) and GR Total MIS membership of each header group, a group for report
   headers SAP sends that the app does not know, and the media / activity bucket of any G/L.
 - **Brand access** - which brands each user sees (see *Brand access* below).
@@ -162,6 +174,15 @@ Row-level access by brand, for users who look after some brands only (e.g. Navra
 - **Cockpit**: users with role and status, a search, the access of each user with its coverage (% of spend and of NSV
   of the selected year), copy access from a colleague, a preview of what the user will see, a note (why, approved by),
   an access review export (Excel), and a notice for entries of users who no longer have the app.
+- **Excel template (added 2026-12-16)**: *Template (Excel)* downloads everyone's current access (sheet "Brand access":
+  Email, Access "All brands" / "Chosen brands", Categories, Brand families, Brands "FAMILY > BRAND", Excluded G/L, Note;
+  several values separated by `;`), the valid values found in the data (sheet "Lists") and instructions ("Read me").
+  *Upload (Excel)* reads the file (or the access review export), matches values to the known ones case-insensitively
+  (unknown values are warned, not refused), and `POST /access/bulk` checks every row first (`dryRun`): user must have
+  the app, one row per user, no Admin restrictions, G/Ls only with chosen brands. The screen shows per user new /
+  changed / back to all brands / unchanged; Save applies all of it or nothing (any error = nothing saved). Users not in
+  the file keep their access; the same file twice changes nothing. Audited as `access.bulk` (file, counts, before /
+  after per changed user). At most 2,000 rows.
 - **Audit**: every change is in the audit log (`access.save`, before / after). Stored in `publicity_expenses.setting`
   (key `brandAccess`); takes effect on the user's next screen.
 - Matching: category = `ItemCategory`, family = `ProductRange`, single brand = family + `ProductType`, case-insensitive.

@@ -10,6 +10,11 @@ export interface Amounts {
   OBYTDAmount: number;
   RBYTDAmount: number;
   CYvsRBYTDDeviation: number;
+  /** PY budget: the active upload of fiscal year n-1, same periods (server); 0 where there is none. */
+  PYOBAnnualAmount?: number;
+  PYRBAnnualAmount?: number;
+  PYOBYTDAmount?: number;
+  PYRBYTDAmount?: number;
 }
 
 export interface SummaryRow extends Amounts {
@@ -129,6 +134,9 @@ export interface Meta {
   source: 'sap' | 'mock';
   budget: 'sap' | 'mock' | 'upload';
   budgetVersions?: Record<string, { id: number; version: number; uploadedBy: string; uploadedAt: string; total: number }>;
+  /** Where the PY budget (fiscal year n-1) comes from: an upload of that year, mock, or none (0). */
+  pyBudget?: 'upload' | 'mock' | 'none';
+  pyBudgetVersions?: Record<string, { id: number; version: number; uploadedBy: string; uploadedAt: string; total: number }>;
   system: string;
   fy: string;
   /** Latest selected period. */
@@ -175,6 +183,15 @@ export interface AccessInfo {
   options: { categories: AccessOption[]; ranges: AccessOption[]; types: AccessOption[]; gls: AccessOption[] };
 }
 
+/** One user of the brand-access Excel upload, as sent to POST /access/bulk. */
+export interface AccessBulkRow { row: number; email: string; access: string; categories: string[]; ranges: string[]; types: string[]; excludeGls: string[]; note: string }
+export interface AccessBulkResult {
+  errors: { row: number; message: string }[];
+  results: { row: number; email: string; status: 'new' | 'changed' | 'unchanged' | 'cleared'; note?: string }[];
+  counts: Partial<Record<'new' | 'changed' | 'unchanged' | 'cleared', number>>;
+  saved: boolean;
+}
+
 export interface Rule {
   id: number; dimension: string; values: string[]; pattern: string;
   fromFy: number; fromPeriod: number; toFy: number | null; toPeriod: number | null;
@@ -187,10 +204,13 @@ export interface Candidate { value: string; name: string; info: string; cy: numb
 export interface BudgetVersion { id: number; fy: number; kind: 'OB' | 'RB'; version: number; status: 'active' | 'superseded'; note: string | null; fileName: string | null; unit: string; phasing: string; lineCount: number; total: number; uploadedBy: string; uploadedAt: string; byHeader?: Record<string, number> }
 export interface BudgetStatus { source: 'upload' | 'mock' | 'sap'; active: Partial<Record<'OB' | 'RB', BudgetVersion>>; versions: BudgetVersion[] }
 export interface TemplateLine { key: string; company: string; header: string; headerLabel: string; site: string; category: string; range: string; brand: string; line: string; cy: number; py: number; annual: number | null; months: number[] | null }
-export interface UploadRow { row: number; key: string; header: string; site?: string; company?: string; annual?: number | string | null; months?: (number | string | null)[]; labels?: { category?: string; range?: string; brand?: string; line?: string } }
+export interface UploadRow { row: number; fy?: number | string | null; key: string; header: string; site?: string; company?: string; annual?: number | string | null; months?: (number | string | null)[]; labels?: { category?: string; range?: string; brand?: string; line?: string } }
 export interface UploadResult {
   errors: { row: number; message: string }[]; errorCount: number; warnings: { row: number; message: string }[]; lineCount: number; skipped: number;
   totals: { total: number; byHeader: Record<string, number> }; phasing: string; previous: { version: number; total: number; byHeader: Record<string, number> } | null; saved: BudgetVersion | null;
+  /** One entry per fiscal year in the file (column "Fiscal year"; blank = the selected year); save = false: no amounts, not saved. */
+  years?: { fy: number; lineCount: number; skipped: number; totals: { total: number; byHeader: Record<string, number> }; phasing: string; previous: { version: number; total: number; byHeader: Record<string, number> } | null; save: boolean }[];
+  savedAll?: BudgetVersion[];
 }
 export interface BudgetLine { companyCode: string; reportingKey: string; headerGroup: string; site: string; annual: number; months: number[]; labels: Record<string, string> }
 

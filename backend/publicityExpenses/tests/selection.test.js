@@ -382,3 +382,20 @@ test('G/L drill-down: SAP sends the G/L without leading zeros (507926) - a G/L c
         if (keep.d === undefined) delete process.env.PUBEXP_SAP_DETAIL_BASE; else process.env.PUBEXP_SAP_DETAIL_BASE = keep.d;
     }
 });
+
+test('budget: fiscal year cells and the PY budget fields', () => {
+    const { fyCell, applyUploadedBudget: apply, applyMockBudget: mock } = require('../budget');
+    assert.equal(fyCell(2026), 2026); assert.equal(fyCell('2025'), 2025); assert.equal(fyCell('FY 2025-26'), 2025); assert.equal(fyCell('2025-26'), 2025);
+    assert.equal(fyCell("FY'27"), 2026, "FY'27 is how the app labels fiscal year 2026"); assert.equal(fyCell('25-26'), 2025);
+    assert.equal(fyCell(''), null); assert.equal(fyCell(null), null); assert.ok(Number.isNaN(fyCell('next year'))); assert.ok(Number.isNaN(fyCell(2025.5)));
+    const line = (annual) => ({ companyCode: '1000', reportingKey: 'BR001', headerGroup: 'ATL', site: '', annual, months: Array(12).fill(annual / 12), labels: {} });
+    let rows = apply([{ ReportingKey: 'BR001', CompanyCode: '1000', CYYTDAmount: 5, PYYTDAmount: 4 }], { RB: { lines: [line(120)] } }, [1, 2, 3], null);
+    rows = apply(rows, { RB: { lines: [line(240)] }, OB: { lines: [line(60)] } }, [1, 2, 3], null, 'py');
+    const b = rows.filter((r) => r.IsBudget);
+    assert.equal(b.length, 1, 'the PY lines join the budget-only row of the same key');
+    assert.equal(b[0].RBYTDAmount, 30); assert.equal(b[0].PYRBYTDAmount, 60); assert.equal(b[0].PYRBAnnualAmount, 240); assert.equal(b[0].PYOBYTDAmount, 15);
+    assert.equal(rows[0].PYRBYTDAmount, 0); assert.equal(rows[0].RBYTDAmount, 0);
+    const m = mock([{ ReportingKey: 'X', HeaderGroup: 'ATL', CYYTDAmount: 70, PYYTDAmount: 60 }], 2026, 7)[0];
+    assert.ok(m.PYRBYTDAmount > 0 && Math.abs(m.PYRBYTDAmount - (m.PYRBAnnualAmount * 7) / 12) < 0.02, 'mock PY budget from the PY actuals');
+});
+

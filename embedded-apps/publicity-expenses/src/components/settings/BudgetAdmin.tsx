@@ -1,8 +1,11 @@
 'use client';
 /**
- * Budget upload: OB (opening) and RB (revised) budget per reporting row x report header (x site, optional), annual or
- * by month. Template prefilled from the report rows (and the active version, for round-trip edits); every upload is
- * checked first (dry run), then saved as a new version; any earlier version can be made active again.
+ * Budget upload: OB (opening) and RB (revised) budget per fiscal year x reporting row x report header (x site, optional),
+ * annual or by month. Template prefilled from the report rows and the active version of each year (budgets uploaded
+ * earlier come back with their year); it can carry the selected year and the year before, and one file can hold
+ * several years (column "Fiscal year", blank = the selected year): one version per year. Every upload is checked first
+ * (dry run), then saved; any earlier version can be made active again. The PY budget on the screens is the upload of
+ * year n-1 for the same periods - worked out by the server, nobody types a PY YTD.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Download, FileSpreadsheet, History, RotateCcw, Upload } from 'lucide-react';
@@ -20,6 +23,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 const delta = (x: number) => (Math.abs(x) < 0.5 ? '–' : `${x > 0 ? '+' : '−'}${short(Math.abs(x))}`);
 
 const COLUMNS: Record<string, string[]> = {
+  fy: ['Fiscal year', 'FY', 'Year', 'Fiscal Year'],
   key: ['Reporting key', 'Key', 'ReportingKey'], company: ['Company', 'Company code'], category: ['Category'], range: ['Range', 'Brand family'],
   brand: ['Brand'], line: ['Report row', 'Row', 'Item'], header: ['Header', 'Report header', 'Header group'], site: ['Site'], annual: ['Annual', 'Annual budget', 'FY total'],
   ...Object.fromEntries(MONTHS.map((m, i) => [`m${i}`, [m, `P${String(i + 1).padStart(2, '0')}`]])),
@@ -29,6 +33,9 @@ export default function BudgetAdmin() {
   const { q, filters, config, refreshAll, sel } = useApp();
   const [status, setStatus] = useState<BudgetStatus | { error: string } | null>(null);
   const [kind, setKind] = useState<Kind>('RB');
+  const [years, setYears] = useState<'cy' | 'both'>('cy');
+  const [pyStatus, setPyStatus] = useState<BudgetStatus | null>(null);
+  const pyFy = String(Number(filters.fy) - 1);
   const [unit, setUnit] = useState<Unit>('lakh');
   const [file, setFile] = useState<{ name: string; rows: UploadRow[] } | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
@@ -37,35 +44,47 @@ export default function BudgetAdmin() {
   const [msg, setMsg] = useState<{ tone: 'good' | 'bad' | 'warn'; text: string } | null>(null);
   const label = (id: string) => config.groups.find((g) => g.id === id)?.label ?? id;
 
-  const load = useCallback(() => { setStatus(null); api.budget(filters.fy).then(setStatus).catch((e: ApiError) => setStatus({ error: e.message })); }, [filters.fy]);
+  const load = useCallback(() => {
+    setStatus(null);
+    api.budget(filters.fy).then(setStatus).catch((e: ApiError) => setStatus({ error: e.message }));
+    api.budget(pyFy).then(setPyStatus).catch(() => setPyStatus(null));
+  }, [filters.fy, pyFy]);
   useEffect(load, [load]);
-  useEffect(() => { setFile(null); setResult(null); }, [kind, unit, filters.fy]);
+  // Open on the budget type that is uploaded (RB first), so the figures uploaded earlier are what the template brings back.
+  const uploadedKinds = status && !('error' in status) ? (Object.keys(status.active) as Kind[]) : [];
+  const kindKey = uploadedKinds.sort().join(',');
+  useEffect(() => { if (kindKey && !kindKey.includes('RB')) setKind('OB'); }, [kindKey]);
+  useEffect(() => { setFile(null); setResult(null); }, [kind, unit, filters.fy, years]);
 
   async function template() {
     setBusy('template'); setMsg(null);
     try {
-      const lines = await api.budgetTemplate(q, kind);
+      // The year before first, then the selected year; each prefilled with the active version of that year (uploaded earlier).
+      const fys = years === 'both' ? [pyFy, filters.fy] : [filters.fy];
+      const sets = await Promise.all(fys.map((y) => api.budgetTemplate({ ...q, fy: y }, kind).then((lines) => ({ y, lines }))));
       const div = UNIT_DIV[unit];
       const v = (x: number | null | undefined) => (x === null || x === undefined ? null : r2(x / div));
       const rows: Cell[][] = [
-        ['Reporting key', 'Company', 'Category', 'Range', 'Brand', 'Report row', 'Header', 'Site', 'Annual', ...MONTHS, `PY ${sel.py} (ref)`, `CY ${sel.cy} (ref)`],
-        ...lines.map((l) => [l.key, l.company, l.category, l.range, l.brand, l.line, l.headerLabel, l.site, v(l.annual), ...(l.months ? l.months.map((m) => v(m)) : MONTHS.map(() => null)), v(l.py), v(l.cy)]),
+        ['Fiscal year', 'Reporting key', 'Company', 'Category', 'Range', 'Brand', 'Report row', 'Header', 'Site', 'Annual', ...MONTHS, `Actual ${sel.cy.replace(/\s*FY.*$/, '')} of that year (ref)`, `Actual same periods, year before (ref)`],
+        ...sets.flatMap(({ y, lines }) => lines.map((l) => [Number(y), l.key, l.company, l.category, l.range, l.brand, l.line, l.headerLabel, l.site, v(l.annual), ...(l.months ? l.months.map((m) => v(m)) : MONTHS.map(() => null)), v(l.cy), v(l.py)])),
       ];
       const readMe: Cell[][] = [
-        [`${KIND_LABEL[kind]} · ${fyLabel(filters.fy)} (fiscal year ${filters.fy}, April - March) · amounts in ${UNIT_LABEL[unit]}`],
+        [`${KIND_LABEL[kind]} · ${fys.map((y) => `${fyLabel(y)} (fiscal year ${y}, April ${y} - March ${Number(y) + 1})`).join(' and ')} · amounts in ${UNIT_LABEL[unit]}`],
         [],
+        ['Fiscal year', `The year of the line, like ${filters.fy} (= ${fyLabel(filters.fy)}, April ${filters.fy} - March ${Number(filters.fy) + 1}). One file can hold several years (at most 3); each year is saved as its own version. Blank = the year selected in the app. Lines already uploaded come prefilled with their year and amounts.`],
+        ['PY budget', `Not typed: when ${fyLabel(filters.fy)} is selected, the previous-year budget is the upload of ${pyFy} (${fyLabel(pyFy)}) for the same periods, worked out by the app from its months.`],
         ['Reporting key + Header', 'Identify the budget line (one row of the MIS x one report header). Keep the keys as they are; add rows for new lines.'],
         ['Header', `One of: ${config.groups.map((g) => g.label).join(', ')}`],
         ['Site', 'Optional: HO or UN (Units). Blank = the whole row.'],
         ['Company', 'Optional company code; blank = the company of the report row.'],
         ['Annual', `Budget for the year in ${UNIT_LABEL[unit]}.`],
         ['Apr ... Mar', 'Optional monthly phasing. If given, the months must add up to Annual (or leave Annual blank). Without months the year is phased straight-line (1/12 a month).'],
-        ['Zero / blank', 'Lines with no budget are skipped.'],
-        ['Reference columns', 'PY and CY YTD actuals are for reference only and are not read.'],
+        ['Zero / blank', 'Lines with no budget are skipped. A year with no amounts at all is not saved - its active budget stays.'],
+        ['Reference columns', 'The actuals of that year and of the year before, same periods - for reference only, not read.'],
         ['Upload', 'Settings > Budget upload: choose the same budget type and unit, pick the file, check, then save. Each upload becomes a new version; earlier versions can be made active again.'],
       ];
-      await writeBook(`publicity-expenses-budget-${fyLabel(filters.fy).replace("'", '')}-${kind}-${unit}.xlsx`, [
-        { name: 'Budget', rows, widths: [12, 8, 22, 22, 22, 30, 14, 6, 12, ...MONTHS.map(() => 10), 14, 14], freeze: { rows: 1, cols: 1 } },
+      await writeBook(`publicity-expenses-budget-${fys.map((y) => fyLabel(y).replace("'", '')).join('+')}-${kind}-${unit}.xlsx`, [
+        { name: 'Budget', rows, widths: [10, 12, 8, 22, 22, 22, 30, 14, 6, 12, ...MONTHS.map(() => 10), 16, 16], freeze: { rows: 1, cols: 2 } },
         { name: 'Read me', rows: readMe, widths: [24, 120] },
       ]);
     } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }); } finally { setBusy(''); }
@@ -88,8 +107,9 @@ export default function BudgetAdmin() {
         const months = MONTHS.map((_, m) => g(r, `m${m}`) as number | string | null);
         const key = String(g(r, 'key') ?? '').trim();
         if (!key && g(r, 'annual') === null && months.every((m) => m === null || m === '')) return;
+        const fyIn = g(r, 'fy');
         out.push({
-          row: headerRow + i + 2, key, header: String(g(r, 'header') ?? '').trim(), site: String(g(r, 'site') ?? '').trim(), company: String(g(r, 'company') ?? '').trim(),
+          row: headerRow + i + 2, fy: fyIn === null || fyIn === '' ? null : (fyIn as number | string), key, header: String(g(r, 'header') ?? '').trim(), site: String(g(r, 'site') ?? '').trim(), company: String(g(r, 'company') ?? '').trim(),
           annual: g(r, 'annual') as number | string | null, months: months.some((m) => m !== null && m !== '') ? months : undefined,
           labels: { category: String(g(r, 'category') ?? ''), range: String(g(r, 'range') ?? ''), brand: String(g(r, 'brand') ?? ''), line: String(g(r, 'line') ?? '') },
         });
@@ -104,8 +124,9 @@ export default function BudgetAdmin() {
     setBusy('save');
     try {
       const res = await api.uploadBudget({ fy: Number(filters.fy), kind, unit, rows: file.rows, fileName: file.name, note, dryRun: false });
-      if (res.saved) {
-        setMsg({ tone: 'good', text: `${kind} ${fyLabel(filters.fy)} version ${res.saved.version} saved and active: ${short(res.saved.total)} in ${res.saved.lineCount} lines.` });
+      const all = res.savedAll?.length ? res.savedAll : res.saved ? [res.saved] : [];
+      if (all.length) {
+        setMsg({ tone: 'good', text: all.map((v) => `${kind} ${fyLabel(v.fy)} version ${v.version} saved and active: ${short(v.total)} in ${v.lineCount} lines.`).join(' ') });
         setFile(null); setResult(null); setNote(''); load(); refreshAll();
       } else setResult(res);
     } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }); } finally { setBusy(''); }
@@ -129,16 +150,18 @@ export default function BudgetAdmin() {
       const lines = await api.budgetLines(v.id);
       const div = UNIT_DIV.lakh;
       await writeBook(`publicity-expenses-budget-${fyLabel(v.fy).replace("'", '')}-${v.kind}-v${v.version}-lakh.xlsx`, [{
-        name: 'Budget', freeze: { rows: 1, cols: 1 }, widths: [12, 8, 22, 22, 22, 30, 14, 6, 12, ...MONTHS.map(() => 10)],
-        rows: [['Reporting key', 'Company', 'Category', 'Range', 'Brand', 'Report row', 'Header', 'Site', 'Annual', ...MONTHS],
-          ...lines.map((l) => [l.reportingKey, l.companyCode, l.labels?.category ?? '', l.labels?.range ?? '', l.labels?.brand ?? '', l.labels?.line ?? '', label(l.headerGroup), l.site, r2(l.annual / div), ...l.months.map((m) => r2(m / div))])],
+        name: 'Budget', freeze: { rows: 1, cols: 2 }, widths: [10, 12, 8, 22, 22, 22, 30, 14, 6, 12, ...MONTHS.map(() => 10)],
+        rows: [['Fiscal year', 'Reporting key', 'Company', 'Category', 'Range', 'Brand', 'Report row', 'Header', 'Site', 'Annual', ...MONTHS],
+          ...lines.map((l) => [Number(v.fy), l.reportingKey, l.companyCode, l.labels?.category ?? '', l.labels?.range ?? '', l.labels?.brand ?? '', l.labels?.line ?? '', label(l.headerGroup), l.site, r2(l.annual / div), ...l.months.map((m) => r2(m / div))])],
       }]);
     } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }); } finally { setBusy(''); }
   }
 
   if (!status) return <Card><Skeleton rows={8} /></Card>;
   if ('error' in status) return <Notice>{status.error}</Notice>;
-  const headers = result ? [...new Set([...Object.keys(result.totals.byHeader), ...Object.keys(result.previous?.byHeader ?? {})])] : [];
+  const yearList = result ? (result.years?.length ? result.years : [{ fy: Number(filters.fy), lineCount: result.lineCount, skipped: result.skipped, totals: result.totals, phasing: result.phasing, previous: result.previous, save: true }]) : [];
+  const nextVersion = (y: number) => (y === Number(filters.fy) ? status && !('error' in status) ? status.versions : [] : y === Number(pyFy) ? pyStatus?.versions ?? [] : null);
+  const pyActive = pyStatus ? (['OB', 'RB'] as Kind[]).filter((k) => pyStatus.active[k]) : [];
 
   return (
     <div className="space-y-3">
@@ -162,9 +185,14 @@ export default function BudgetAdmin() {
         })}
       </div>
 
-      <Card title="Upload a budget" sub="1. download the template  2. fill Annual (and months if phased)  3. pick the file - it is checked first  4. save as a new version">
+      <p className="text-2xs text-muted" data-testid="py-budget-status">
+        PY budget for the screens ({fyLabel(pyFy)}, fiscal year {pyFy}, same periods): {pyActive.length ? pyActive.map((k) => `${k} v${pyStatus?.active[k]?.version} (${short(pyStatus?.active[k]?.total ?? 0)})`).join(' · ') : 'not uploaded - dummy figures (from the PY spend) until it is'}. Worked out by the app from the upload of that year; to add it, choose &quot;{fyLabel(pyFy)} + {fyLabel(filters.fy)}&quot; for the template.
+      </p>
+
+      <Card title="Upload a budget" sub="1. download the template  2. fill Annual (and months if phased), keep the Fiscal year  3. pick the file - it is checked first  4. save (one version per year)">
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Budget type"><Tabs<Kind> label="Budget type" value={kind} onChange={setKind} tabs={[{ id: 'OB', label: 'OB · opening' }, { id: 'RB', label: 'RB · revised' }]} /></Field>
+          <Field label="Years in template"><Tabs<'cy' | 'both'> label="Years in template" value={years} onChange={setYears} tabs={[{ id: 'cy', label: fyLabel(filters.fy) }, { id: 'both', label: `${fyLabel(pyFy)} + ${fyLabel(filters.fy)}` }]} /></Field>
           <Field label="Amounts in"><Select label="Unit" value={unit} onChange={(v) => setUnit(v as Unit)} options={(Object.keys(UNIT_LABEL) as Unit[]).map((u) => ({ value: u, label: UNIT_LABEL[u] }))} className="w-[8rem]" /></Field>
           <Button onClick={template} disabled={!!busy}><FileSpreadsheet size={14} /> {busy === 'template' ? 'Preparing…' : `Template (${kind}, ${UNIT_LABEL[unit]})`}</Button>
           <label className={cx('inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-panel px-3.5 text-sm font-semibold hover:bg-sunken', busy && 'pointer-events-none opacity-50')}>
@@ -176,7 +204,7 @@ export default function BudgetAdmin() {
         {result && file && (
           <div className="mt-4 space-y-3 border-t border-line pt-3" data-testid="budget-check">
             <Notice tone={result.errorCount ? 'bad' : 'good'}>
-              {file.name}: {result.lineCount} budget line{result.lineCount === 1 ? '' : 's'}, {short(result.totals.total)} for {fyLabel(filters.fy)} {kind}
+              {file.name}: {result.lineCount} budget line{result.lineCount === 1 ? '' : 's'} - {yearList.filter((y) => y.save).map((y) => `${short(y.totals.total)} for ${fyLabel(y.fy)}`).join(', ') || 'no amounts'} {kind}
               {result.errorCount ? ` - ${result.errorCount} row${result.errorCount === 1 ? '' : 's'} with errors, nothing saved. Fix them and pick the file again.` : ' - ready to save.'}
             </Notice>
             {result.warnings.map((w, i) => <Notice key={i} tone="warn">{w.message}</Notice>)}
@@ -190,21 +218,27 @@ export default function BudgetAdmin() {
             )}
             {result.errorCount === 0 && (
               <>
-                <div className="scroll-thin overflow-x-auto">
-                  <table className="w-full min-w-[28rem] text-left text-xs">
-                    <thead><tr className="border-b border-line text-2xs uppercase tracking-wide text-muted"><th className="py-1.5">Header</th><th className="text-right">This file</th><th className="text-right">{result.previous ? `Active v${result.previous.version}` : 'Active'}</th><th className="text-right">Change</th></tr></thead>
-                    <tbody className="divide-y divide-line">
-                      {headers.map((h) => { const a = result.totals.byHeader[h] ?? 0; const b = result.previous?.byHeader[h] ?? 0; return (
-                        <tr key={h}><td className="py-1.5 font-semibold">{label(h)}</td><td className="num text-right">{short(a)}</td><td className="num text-right text-muted">{result.previous ? short(b) : '–'}</td><td className={cx('num text-right', a - b > 0 ? 'text-warn' : a - b < 0 ? 'text-good' : '')}>{result.previous ? delta(a - b) : '–'}</td></tr>
-                      ); })}
-                      <tr className="font-bold"><td className="py-1.5">Total</td><td className="num text-right">{short(result.totals.total)}</td><td className="num text-right">{result.previous ? short(result.previous.total) : '–'}</td><td className="num text-right">{result.previous ? delta(result.totals.total - result.previous.total) : '–'}</td></tr>
-                    </tbody>
-                  </table>
-                </div>
+                {yearList.filter((y) => y.save).map((y) => {
+                  const hs = [...new Set([...Object.keys(y.totals.byHeader), ...Object.keys(y.previous?.byHeader ?? {})])];
+                  return (
+                    <div key={y.fy} className="scroll-thin overflow-x-auto">
+                      {yearList.length > 1 && <p className="pb-1 text-2xs font-bold uppercase tracking-wide text-muted">{fyLabel(y.fy)} (fiscal year {y.fy}) · {y.lineCount} lines</p>}
+                      <table className="w-full min-w-[28rem] text-left text-xs">
+                        <thead><tr className="border-b border-line text-2xs uppercase tracking-wide text-muted"><th className="py-1.5">Header</th><th className="text-right">This file</th><th className="text-right">{y.previous ? `Active v${y.previous.version}` : 'Active'}</th><th className="text-right">Change</th></tr></thead>
+                        <tbody className="divide-y divide-line">
+                          {hs.map((h) => { const a = y.totals.byHeader[h] ?? 0; const b = y.previous?.byHeader[h] ?? 0; return (
+                            <tr key={h}><td className="py-1.5 font-semibold">{label(h)}</td><td className="num text-right">{short(a)}</td><td className="num text-right text-muted">{y.previous ? short(b) : '–'}</td><td className={cx('num text-right', a - b > 0 ? 'text-warn' : a - b < 0 ? 'text-good' : '')}>{y.previous ? delta(a - b) : '–'}</td></tr>
+                          ); })}
+                          <tr className="font-bold"><td className="py-1.5">Total</td><td className="num text-right">{short(y.totals.total)}</td><td className="num text-right">{y.previous ? short(y.previous.total) : '–'}</td><td className="num text-right">{y.previous ? delta(y.totals.total - y.previous.total) : '–'}</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })}
                 <Field label="Note for this version (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} className={inputCls} placeholder="e.g. RB after Q2 review" aria-label="Version note" /></Field>
                 <div className="flex justify-end gap-2">
                   <Button onClick={() => { setFile(null); setResult(null); }}>Cancel</Button>
-                  <Button variant="primary" onClick={save} disabled={!!busy}><CheckCircle2 size={14} /> {busy === 'save' ? 'Saving…' : `Save as ${kind} version ${(status.versions.filter((v) => v.kind === kind).reduce((m, v) => Math.max(m, v.version), 0)) + 1}`}</Button>
+                  <Button variant="primary" onClick={save} disabled={!!busy}><CheckCircle2 size={14} /> {busy === 'save' ? 'Saving…' : `Save as ${yearList.filter((y) => y.save).map((y) => { const vs = nextVersion(y.fy); return `${kind} ${fyLabel(y.fy)}${vs ? ` v${vs.filter((x) => x.kind === kind).reduce((m, x) => Math.max(m, x.version), 0) + 1}` : ''}`; }).join(' + ')}`}</Button>
                 </div>
               </>
             )}

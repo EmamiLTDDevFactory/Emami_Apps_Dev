@@ -163,6 +163,38 @@ test('routes: a scoped user gets only the brands of the scope on every answer; a
         await call('PUT', '/access', 'adm@emamigroup.com', { email: 'brand@emamigroup.com', scope: scopeIn, excludeGls: [] });
         assert.ok(near(spendOf((await call('GET', `/summary?${Q}`, 'brand@emamigroup.com')).body.rows), spendOf(mine.rows), 0.1));
 
+        // Excel template upload (POST /access/bulk): checked first, all or nothing, idempotent, audited.
+        assert.equal((await call('POST', '/access/bulk', 'brand@emamigroup.com', { rows: [{ email: 'all@emamigroup.com' }], dryRun: true })).status, 403);
+        const brandRow = { row: 5, email: 'brand@emamigroup.com', access: 'Chosen brands', ranges: pick, types: typePick, note: 'test' };
+        const bad = (await call('POST', '/access/bulk', 'adm@emamigroup.com', { dryRun: false, fileName: 't.xlsx', rows: [
+            brandRow,
+            { row: 6, email: 'adm@emamigroup.com', access: 'Chosen brands', ranges: pick },
+            { row: 7, email: 'nobody@emamigroup.com', access: 'All brands' },
+            { row: 8, email: 'brand@emamigroup.com', access: 'All brands' },
+            { row: 9, email: 'all@emamigroup.com', access: 'All brands', excludeGls: glPick },
+        ] })).body;
+        assert.deepEqual(bad.errors.map((e) => e.row), [6, 7, 8, 9], JSON.stringify(bad.errors));
+        assert.equal(bad.saved, false);
+        assert.equal((await call('GET', '/me', 'all@emamigroup.com')).body.scope, null, 'nothing saved on errors');
+        const typeGt = typePick.replace(A.SEP, ' > ');
+        const good = [brandRow, { row: 6, email: 'All@EmamiGroup.com', access: 'Chosen brands', ranges: [pick], types: `${typeGt}`, excludeGls: `${glPick} G/L name; `, note: 'bulk' }, { row: 7, email: 'adm@emamigroup.com', access: 'All brands' }];
+        const check = (await call('POST', '/access/bulk', 'adm@emamigroup.com', { rows: good, dryRun: true })).body;
+        assert.deepEqual(check.errors, []); assert.equal(check.saved, false);
+        assert.deepEqual(check.results.map((x) => x.status), ['unchanged', 'new', 'unchanged']);
+        assert.equal((await call('GET', '/me', 'all@emamigroup.com')).body.scope, null, 'the check saves nothing');
+        const done = (await call('POST', '/access/bulk', 'adm@emamigroup.com', { rows: good, dryRun: false, fileName: 'access.xlsx' })).body;
+        assert.equal(done.saved, true); assert.equal(done.counts.new, 1);
+        const meAll = (await call('GET', '/me', 'all@emamigroup.com')).body;
+        assert.deepEqual(meAll.scope.ranges, [pick]); assert.deepEqual(meAll.scope.types, [typePick]); assert.deepEqual(meAll.excludeGls, [glPick]);
+        assert.ok((await call('GET', `/summary?${Q}`, 'all@emamigroup.com')).body.rows.every((r) => A.predicate(meAll.scope)(r)));
+        const again = (await call('POST', '/access/bulk', 'adm@emamigroup.com', { rows: good, dryRun: false })).body;
+        assert.equal(again.saved, false); assert.ok(again.results.every((x) => x.status === 'unchanged'), 'same file twice = no change');
+        const back = (await call('POST', '/access/bulk', 'adm@emamigroup.com', { rows: [{ email: 'all@emamigroup.com', access: 'All brands' }], dryRun: false })).body;
+        assert.equal(back.results[0].status, 'cleared'); assert.equal(back.saved, true);
+        assert.equal((await call('GET', `/summary?${Q}`, 'all@emamigroup.com')).body.rows.length, full.length);
+        assert.equal((await call('POST', '/access/bulk', 'adm@emamigroup.com', { rows: [] })).status, 400);
+        assert.equal((await call('GET', '/audit', 'adm@emamigroup.com')).body.entries.filter((e) => e.action === 'access.bulk').length, 2);
+
         // Sales org filter narrows net sales and the company denominators alike.
         const org = nAll.salesOrgs[0].code;
         const nOrg = (await call('GET', `/nsv?${Q}&salesOrgs=${org}`, 'all@emamigroup.com')).body;

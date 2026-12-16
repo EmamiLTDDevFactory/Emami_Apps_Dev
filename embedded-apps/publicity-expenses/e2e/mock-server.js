@@ -7,6 +7,10 @@
 process.env.HUB_AUTH_JWT_SECRET = process.env.HUB_AUTH_JWT_SECRET || 'local-e2e-secret';
 process.env.PUBEXP_SOURCE = 'mock';
 process.env.PUBEXP_STORE = 'memory';
+// One test user drives every screen back to back: the per-user limits are for real users, not this local test server.
+process.env.PUBEXP_RATE_USER_PER_MIN = process.env.PUBEXP_RATE_USER_PER_MIN || '5000';
+process.env.PUBEXP_RATE_DETAIL_PER_MIN = process.env.PUBEXP_RATE_DETAIL_PER_MIN || '1000';
+process.env.PUBEXP_RATE_CHANGE_PER_MIN = process.env.PUBEXP_RATE_CHANGE_PER_MIN || '1000';
 const path = require('path');
 const backend = path.join(__dirname, '..', '..', '..', 'backend');
 const express = require(path.join(backend, 'node_modules', 'express'));

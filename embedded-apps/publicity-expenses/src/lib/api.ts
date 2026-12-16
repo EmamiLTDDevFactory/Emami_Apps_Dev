@@ -8,7 +8,7 @@ import { compactPeriods } from './format';
 import { getHubToken } from './hub';
 import type {
   AppConfig, AuditEntry, Breakdown, BudgetLine, BudgetStatus, Candidate, DrillRequest, DrillResult, Impact, MappingInfo, Mapping, Me, Meta, Rule, RuleWithImpact,
-  SummaryRow, TemplateLine, TrendMonth, UploadResult, UploadRow, ExclusionMeta, Dimension, NsvDrillRequest, NsvDrillResult, NsvSlice, NsvSummary, AccessInfo, BrandScope,
+  SummaryRow, TemplateLine, TrendMonth, UploadResult, UploadRow, ExclusionMeta, Dimension, NsvDrillRequest, NsvDrillResult, NsvSlice, NsvSummary, AccessInfo, BrandScope, AccessBulkRow, AccessBulkResult,
 } from './types';
 
 const API_HOST = 'https://audit-capa-api.emamiapps.in';
@@ -86,5 +86,7 @@ export const api = {
   audit: () => get<{ entries: AuditEntry[] }>('/audit').then((b) => b.entries),
   access: (p: Period) => get<AccessInfo>('/access', qp(p)),
   /** scope null = all brands; excludeGls = G/L accounts taken out of the user's spend (provisional spend). */
+  /** Brand access from the Excel template: dryRun = check only; otherwise all or nothing. */
+  bulkAccess: (rows: AccessBulkRow[], dryRun: boolean, fileName: string) => call<AccessBulkResult>('POST', '/access/bulk', {}, { rows, dryRun, fileName }),
   saveAccess: (email: string, scope: Omit<BrandScope, 'updatedBy' | 'updatedAt'> | null, excludeGls: string[]) => call<{ email: string; scope: BrandScope | null; excludeGls: string[] }>('PUT', '/access', {}, { email, scope, excludeGls }),
 };

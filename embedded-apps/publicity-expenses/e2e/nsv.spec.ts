@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 // Net sales value (Spend vs sales page, MIS report NSV columns, NSV drill-down) and brand access (Settings > Brand access,
@@ -133,4 +135,52 @@ test('Excluded G/L: with chosen brands, the viewer spend (Spend vs sales too) le
   await drawer.getByRole('button', { name: 'Save access' }).click();
   await expect(page.getByText('e2e.viewer@emamigroup.com now sees all brands.')).toBeVisible();
   await expect(row.getByTestId('access-gls')).toHaveCount(0);
+});
+
+test('Brand access Excel: template downloads prefilled; same file back = nothing to change; edited file saves after the check', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile-360', 'desktop flow');
+  const XLSX = await import('xlsx');
+  await signIn(page, 'admin');
+  await page.goto(`${BASE}?v=settings&${Q}`);
+  await page.getByRole('tab', { name: /Brand access/ }).or(page.getByRole('button', { name: /Brand access/ })).first().click();
+  await expect(page.getByTestId('access-table')).toBeVisible({ timeout: 60_000 });
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('access-template').click()]);
+  const file = await dl.path();
+  const wb = XLSX.read(readFileSync(file), { type: 'buffer' });
+  expect(wb.SheetNames).toEqual(['Brand access', 'Lists', 'Read me']);
+  const rows = XLSX.utils.sheet_to_json<(string | null)[]>(wb.Sheets['Brand access'], { header: 1, defval: null });
+  expect(rows[3]?.[0]).toBe('Email');
+  const vi = rows.findIndex((r) => r?.[0] === 'e2e.viewer@emamigroup.com');
+  expect(vi).toBeGreaterThan(3);
+
+  // The same file back: checked, nothing to change.
+  await page.getByTestId('access-upload-open').click();
+  await page.getByLabel('Brand access file').setInputFiles(file);
+  await expect(page.getByTestId('access-upload-summary')).toContainText('nothing to change', { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
+  // Viewer -> one brand family (first value of the Lists sheet), saved after the check.
+  const lists = XLSX.utils.sheet_to_json<(string | null)[]>(wb.Sheets.Lists, { header: 1, defval: null });
+  const family = String(lists[3]?.[2] ?? '');
+  expect(family).not.toBe('');
+  rows[vi][1] = 'Chosen brands'; rows[vi][3] = family;
+  const out = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(out, XLSX.utils.aoa_to_sheet(rows), 'Brand access');
+  const edited = info.outputPath('brand-access-edited.xlsx');
+  mkdirSync(dirname(edited), { recursive: true });
+  writeFileSync(edited, XLSX.write(out, { type: 'buffer', bookType: 'xlsx' }));
+  await page.getByTestId('access-upload-open').click();
+  await page.getByLabel('Brand access file').setInputFiles(edited);
+  await expect(page.getByTestId('access-upload-summary')).toContainText('1 new', { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Save 1 change' }).click();
+  await expect(page.getByText(/Brand access saved from brand-access-edited\.xlsx: 1 new/)).toBeVisible();
+  const row = page.getByTestId('access-table').locator('tr', { hasText: 'e2e.viewer@emamigroup.com' });
+  await expect(row).toContainText(family);
+
+  // Back to all brands.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const drawer = page.getByTestId('access-edit');
+  await drawer.getByRole('button', { name: 'All brands' }).or(drawer.getByRole('tab', { name: 'All brands' })).first().click();
+  await drawer.getByRole('button', { name: 'Save access' }).click();
+  await expect(page.getByText('e2e.viewer@emamigroup.com now sees all brands.')).toBeVisible();
 });
