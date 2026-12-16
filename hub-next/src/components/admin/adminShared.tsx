@@ -24,7 +24,7 @@ export const auditCapaRoleNeedsDepot = (role: string | null | undefined) => role
 const PAYMENT_TRACKING_APP_ID = 'payment-tracking';
 /** Apps that only take a single hub-level grant — their real screen roles come from SAP or the
  * app's own DB (PO Approval, Audit Tool, Shelf Life Deviation). */
-const SINGLE_GRANT_APP_IDS = new Set(['fm-po-deviation', 'audit-tool', 'shelf-life-deviation']);
+const SINGLE_GRANT_APP_IDS = new Set(['fm-po-deviation', 'audit-tool', 'shelf-life-deviation', 'my-day']);
 /** Apps that manage their own role internally — the hub grant is only generic access to them. */
 export const ROLE_MANAGED_INTERNALLY = new Set(['audit-capa', 'finance', 'market-rate', 'inventory', 'expense', 'hr']);
 
