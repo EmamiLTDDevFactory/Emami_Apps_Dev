@@ -849,7 +849,12 @@ function CreateClaimInner() {
   };
 
   const removeMonthAttachment = (monthKey: string) => {
-    setMonthClaims((prev) => ({ ...prev, [monthKey]: { ...getMonthEntry(monthKey), attachment: null, dateMismatchWarning: null, invoiceNumber: null, duplicateInvoiceWarning: null } }));
+    // claimAmount is read from the invoice during extraction (see the extract-document response
+    // handler above) - clearing the file but leaving the extracted amount behind let a stale number
+    // sit in Claim Amount with nothing to back it up. eligibleAmount/category are deliberately left
+    // alone here - they come from EligibilitySet (employee + month only), not from this file, so
+    // they stay correct regardless of which document is attached.
+    setMonthClaims((prev) => ({ ...prev, [monthKey]: { ...getMonthEntry(monthKey), attachment: null, claimAmount: '', dateMismatchWarning: null, invoiceNumber: null, duplicateInvoiceWarning: null } }));
   };
 
   const setMonthClaimAmount = (monthKey: string, value: string) => {
