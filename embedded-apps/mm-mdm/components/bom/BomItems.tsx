@@ -107,7 +107,7 @@ function ItemDialog({ it, onOk, onCancel }: { it: Item; onOk: (p: Partial<Item>)
             <label className={`${TICK} whitespace-nowrap`}>
               <input type="checkbox" checked={d.bulk} onChange={(e) => setD({ ...d, bulk: e.target.checked })} /> Bulk Material
             </label>
-            <div className="w-[128px] [&_.vh-row]:!w-[90px] [&_.vh-row_.vh-input]:!w-[90px]"><BomF4Field id="id-storage" showAll label="Prod. Storage Location" value={d.storageLoc} onChange={(v) => setD({ ...d, storageLoc: v })} hideDescSearch load={() => getBomF4('storloc')} /></div>
+            <div className="w-max [&_.field-label]:!whitespace-nowrap [&_.vh-row]:!w-[90px] [&_.vh-row_.vh-input]:!w-[90px]"><BomF4Field id="id-storage" showAll label="Prod. Storage Location" value={d.storageLoc} onChange={(v) => setD({ ...d, storageLoc: v })} hideDescSearch load={() => getBomF4('storloc')} /></div>
           </div>
         </div>
         <div className="flex justify-end gap-[8px] mt-[14px]">

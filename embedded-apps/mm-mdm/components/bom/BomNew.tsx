@@ -116,17 +116,17 @@ export default function BomNew() {
         <div id="bom-new-form" hidden={!open}>
           <div className={FORM}>
             <div className={FORM_ROW}>
-              <BomF4Field id="k-material" label="Material" value={d.material} onChange={set('material')} required error={err('material')}
+              <BomF4Field showAll id="k-material" label="Material" value={d.material} onChange={set('material')} required error={err('material')}
                 load={() => getBomF4('material', { plant: d.plant })} onPick={pick('material')} />
               <DescField id="k-material-desc" label="Material Desc." value={descOf('material')} />
             </div>
             <div className={FORM_ROW}>
-              <BomF4Field id="k-plant" label="Plant" value={d.plant} onChange={set('plant')} required error={err('plant')}
+              <BomF4Field showAll id="k-plant" label="Plant" value={d.plant} onChange={set('plant')} required error={err('plant')}
                 load={() => getBomF4('plant')} onPick={pick('plant')} />
               <DescField id="k-plant-desc" label="Plant Desc." value={descOf('plant')} />
             </div>
             <div className={FORM_ROW}>
-              <BomF4Field id="k-usage" label="Usage" value={d.usage} onChange={set('usage')} required error={err('usage')}
+              <BomF4Field showAll id="k-usage" label="Usage" value={d.usage} onChange={set('usage')} required error={err('usage')}
                 load={() => getBomF4('usage')} onPick={pick('usage')} />
               <DescField id="k-usage-desc" label="Usage Desc." value={descOf('usage')} />
             </div>

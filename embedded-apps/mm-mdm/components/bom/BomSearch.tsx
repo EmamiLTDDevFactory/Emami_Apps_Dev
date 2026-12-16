@@ -83,11 +83,11 @@ export default function BomSearch() {
         </div>
         <form id="bom-find-form" hidden={!open} onSubmit={(e) => { e.preventDefault(); void run(); }}>
           <div className={`flex flex-wrap items-end gap-x-[12px] gap-y-[8px] mb-[4px] ${BOX_34}`}>
-            <BomF4Field className="!min-w-[118px] flex-[1_1_130px]" hideDescSearch id="b-matnr" label="Material" value={c.material} onChange={set('material')}
+            <BomF4Field className="!min-w-[118px] flex-[1_1_130px]" showAll hideDescSearch id="b-matnr" label="Material" value={c.material} onChange={set('material')}
               load={() => getBomF4('material', { plant: c.plant })} />
-            <BomF4Field className="!min-w-[118px] flex-[1_1_130px]" hideDescSearch id="b-plant" label="Plant" value={c.plant} onChange={set('plant')} required
+            <BomF4Field className="!min-w-[118px] flex-[1_1_130px]" showAll hideDescSearch id="b-plant" label="Plant" value={c.plant} onChange={set('plant')} required
               error={tried && !c.plant.trim() ? 'Plant is required' : undefined} load={() => getBomF4('plant')} />
-            <BomF4Field className="!min-w-[118px] flex-[1_1_130px]" hideDescSearch id="b-usage" label="Usage" value={c.usage} onChange={set('usage')} required
+            <BomF4Field className="!min-w-[118px] flex-[1_1_130px]" showAll hideDescSearch id="b-usage" label="Usage" value={c.usage} onChange={set('usage')} required
               error={tried && !c.usage.trim() ? 'Usage is required' : undefined} load={() => getBomF4('usage')} />
             <div className="field !min-w-[250px] flex-[2_1_280px]">
               <label htmlFor="b-from" className="field-label">Valid from</label>
@@ -97,7 +97,7 @@ export default function BomSearch() {
                 <input id="b-to" className={DATE_BOX} type="date" value={c.validTo} onChange={(e) => set('validTo')(e.target.value)} aria-label="Valid to" />
               </div>
             </div>
-            <BomF4Field className="!min-w-[118px] flex-[1_1_130px]" hideDescSearch id="b-stlnr" label="BOM No." value={c.bomNumber} onChange={set('bomNumber')}
+            <BomF4Field className="!min-w-[118px] flex-[1_1_130px]" showAll hideDescSearch id="b-stlnr" label="BOM No." value={c.bomNumber} onChange={set('bomNumber')}
               load={() => getBomF4('bomno', { plant: c.plant, usage: c.usage, material: c.material })} />
             <div className="flex-none [align-self:end]">
               <button type="submit" className="btn btn-primary !h-[34px] !text-[13px] !px-[16px] !py-0" disabled={state === 'loading'}>{state === 'loading' ? 'Searching…' : 'Go'}</button>
