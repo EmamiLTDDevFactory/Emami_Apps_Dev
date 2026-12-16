@@ -553,6 +553,12 @@ export default function CreateAudit() {
                             display: "flex",
                             justifyContent: "space-between",
                             mt: 4,
+                            // Phones: buttons wrap to full-width rows.
+                            "@media (max-width:767px)": {
+                                flexDirection: "column",
+                                gap: 1.5,
+                                "& button": { width: "100%" },
+                            },
                         }}
                     >
                         <Button
@@ -562,7 +568,16 @@ export default function CreateAudit() {
                             Save Draft
                         </Button>
 
-                        <Box>
+                        <Box
+                            sx={{
+                                "@media (max-width:767px)": {
+                                    display: "flex",
+                                    flexDirection: "column-reverse",
+                                    gap: 1.5,
+                                    "& button": { width: "100%", mr: 0 },
+                                },
+                            }}
+                        >
                             <Button
                                 variant="outlined"
                                 sx={{ mr: 2 }}

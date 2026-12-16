@@ -7,6 +7,7 @@ import Sidebar from "./Sidebar";
 import Navbar from "./Navbar";
 import { apiPost } from "../../api/client";
 import { EMAMI_APPS_URL } from "./emamiAppsUrl";
+import { useIsMobile } from "../../utils/useBreakpoints";
 
 // AsyncStorage's web backend writes straight to localStorage under this exact key, unprefixed —
 // see the hub's src/context/AuthContext.tsx. Audit & CAPA runs same-origin under /apps/audit-capa
@@ -50,6 +51,8 @@ const backBarButtonSx = {
 export default function Layout() {
   const [status, setStatus] = useState("checking");
   const [errorMessage, setErrorMessage] = useState("");
+  const isMobile = useIsMobile();
+  const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => {
     if (status !== "checking") return;
@@ -190,8 +193,12 @@ export default function Layout() {
   }
 
   return (
-    <Box sx={{ display: "flex", height: "100vh" }}>
-      <Sidebar />
+    <Box sx={{ display: "flex", height: isMobile ? "100dvh" : "100vh" }}>
+      <Sidebar
+        mobile={isMobile}
+        open={navOpen}
+        onClose={() => setNavOpen(false)}
+      />
 
       <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
         <Box
@@ -204,7 +211,7 @@ export default function Layout() {
             Back
           </ButtonBase>
         </Box>
-        <Navbar />
+        <Navbar onMenuClick={() => setNavOpen(true)} />
 
         <Box
           component="main"
@@ -212,7 +219,7 @@ export default function Layout() {
             flex: 1,
             minWidth: 0,
             bgcolor: "#F8FAFC",
-            p: 3,
+            p: isMobile ? 1.5 : 3,
             overflow: "auto",
           }}
         >

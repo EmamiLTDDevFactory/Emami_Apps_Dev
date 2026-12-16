@@ -11,3 +11,29 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
 }
+
+/* ---------------------------------------------------------------------------
+   Mobile (< 768px). Desktop and tablet are untouched.
+   MUI 9's Grid ignores the old `item xs md` props, so grid items size to their
+   content; on a phone every grid item is a full-width row instead.
+   --------------------------------------------------------------------------- */
+@media (max-width: 767px) {
+  .MuiGrid-container:not(.keep-grid) > .MuiGrid-root {
+    flex-basis: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* A grid that should stay a single row of equal cells (e.g. summary stats). */
+  .MuiGrid-container.keep-grid > .MuiGrid-root {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Page banners / headings scaled down for a phone. */
+  main .MuiTypography-h3 { font-size: 1.85rem; line-height: 1.2; }
+  main .MuiTypography-h4 { font-size: 1.55rem; line-height: 1.25; }
+  main .MuiTypography-h5 { font-size: 1.2rem; }
+}
