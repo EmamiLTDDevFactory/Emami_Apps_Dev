@@ -457,8 +457,8 @@ function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, 
           <Field label="Budget Amount (₹) *" error={showErr && !(amount > 0) ? 'Enter an amount greater than zero' : undefined} hint={amountHint(draft.amount) || <>&nbsp;</>}>
             <Input type="text" inputMode="decimal" placeholder="0" value={draft.amount} onChange={(e) => onChange('amount', sanitizeAmountInput(e.target.value))} />
           </Field>
-          <Field label="Currency"><div className="flex h-8 items-center text-[12px] font-semibold">{draft.currency || 'INR'}</div></Field>
-          <Field label="Funding Source"><div className="flex h-8 items-center text-[12px] font-semibold">New Budget Allocation</div></Field>
+          <Field label="Currency"><div className="field flex items-center bg-gray-50 font-semibold">{draft.currency || 'INR'}</div></Field>
+          <Field label="Funding Source"><div className="field flex items-center bg-gray-50 font-semibold">New Budget Allocation</div></Field>
           <Field label={classifications.length ? 'Classification *' : 'Classification'}
             error={showErr && classifications.length > 0 && !draft.classification ? 'Required' : undefined}>
             <Select value={draft.classification} onChange={(e) => onChange('classification', e.target.value)} disabled={classifications.length === 0}>
