@@ -6,7 +6,13 @@ import { BomApiError, BomCreateResult, createBom, getBomF4 } from '@/lib/bomApi'
 import { IconArrowRight, IconChevronDown, IconX } from '../icons';
 import ErrorModal from '../setup/ErrorModal';
 import SuccessModal from '../setup/SuccessModal';
+import { BOM_DESC_INPUT, BOM_FIND_TOGGLE, BOM_SUMMARY, bomChevron, bomCollapsed } from '@/lib/bomStyles';
 import BomF4Field from './BomF4Field';
+
+/** A form row: the code on the left, its description beside it (one pair per row) */
+const FORM_ROW = 'grid grid-cols-[minmax(200px,290px)_minmax(0,1fr)] items-start gap-[14px] max-[640px]:grid-cols-1';
+/** The boxes of the form (also the search box of the F4 pop-up that opens from it) */
+const FORM = 'grid gap-[10px] max-w-[780px] [&_.field>input]:!h-[34px] [&_.field>input]:!text-[13px] [&_.field>input]:!px-[10px] [&_.field>input]:!py-0';
 
 interface Key { material: string; plant: string; usage: string; extMatlGroup: string; brand: string }
 const REQUIRED: { key: keyof Key; label: string }[] = [
@@ -16,10 +22,10 @@ const REQUIRED: { key: keyof Key; label: string }[] = [
 /** The description beside a code field: filled in from the list, not typed, and without a label of its own */
 function DescField({ id, label, value }: { id: string; label: string; value: string }) {
   return (
-    <div className="field bom-desc-field">
+    <div className="field">
       {/* an invisible label keeps the box level with the code input beside it */}
       <span className="field-label" aria-hidden style={{ visibility: 'hidden' }}>&nbsp;</span>
-      <input id={id} value={value} readOnly tabIndex={-1} aria-readonly="true" aria-label={label} />
+      <input id={id} className={BOM_DESC_INPUT} value={value} readOnly tabIndex={-1} aria-readonly="true" aria-label={label} />
     </div>
   );
 }
@@ -89,56 +95,56 @@ export default function BomNew() {
 
   return (
     <>
-      <section className={`card nr-card ${open ? '' : 'bom-find-collapsed'}`}>
+      <section className={`card nr-card${bomCollapsed(open)}`}>
         <div className="section-head">
           <span className="section-num" aria-hidden>2</span>
           <div className="section-head-text">
             <h3>
-              <button type="button" className="bom-find-toggle" aria-expanded={open} aria-controls="bom-new-form" onClick={() => setOpen((o) => !o)}>
+              <button type="button" className={BOM_FIND_TOGGLE} aria-expanded={open} aria-controls="bom-new-form" onClick={() => setOpen((o) => !o)}>
                 New BOM request: key data
-                <span className={`bom-chevron ${open ? '' : 'is-closed'}`} aria-hidden><IconChevronDown size={16} /></span>
+                <span className={bomChevron(open)} aria-hidden><IconChevronDown size={16} /></span>
                 <span className="sr-only">{open ? ' – collapse' : ' – expand to change the key data'}</span>
               </button>
             </h3>
             {!open && (
-              <p className="bom-summary">
+              <p className={BOM_SUMMARY}>
                 {summary.length ? summary.map((t) => <span key={t} className="pill">{t}</span>) : <span className="muted">No key data entered</span>}
               </p>
             )}
           </div>
         </div>
         <div id="bom-new-form" hidden={!open}>
-          <div className="bom-form">
-            <div className="bom-form-row">
+          <div className={FORM}>
+            <div className={FORM_ROW}>
               <BomF4Field id="k-material" label="Material" value={d.material} onChange={set('material')} required error={err('material')}
                 load={() => getBomF4('material', { plant: d.plant })} onPick={pick('material')} />
               <DescField id="k-material-desc" label="Material Desc." value={descOf('material')} />
             </div>
-            <div className="bom-form-row">
+            <div className={FORM_ROW}>
               <BomF4Field id="k-plant" label="Plant" value={d.plant} onChange={set('plant')} required error={err('plant')}
                 load={() => getBomF4('plant')} onPick={pick('plant')} />
               <DescField id="k-plant-desc" label="Plant Desc." value={descOf('plant')} />
             </div>
-            <div className="bom-form-row">
+            <div className={FORM_ROW}>
               <BomF4Field id="k-usage" label="Usage" value={d.usage} onChange={set('usage')} required error={err('usage')}
                 load={() => getBomF4('usage')} onPick={pick('usage')} />
               <DescField id="k-usage-desc" label="Usage Desc." value={descOf('usage')} />
             </div>
-            <div className="bom-form-row">
+            <div className={FORM_ROW}>
               <div className="field">
                 <label htmlFor="k-extwg" className="field-label">Ext. Material Group</label>
                 <input id="k-extwg" value={d.extMatlGroup} onChange={(e) => set('extMatlGroup')(e.target.value.toUpperCase())} spellCheck={false} autoComplete="off" maxLength={18} />
               </div>
             </div>
-            <div className="bom-form-row">
+            <div className={FORM_ROW}>
               <div className="field">
                 <label htmlFor="k-brand" className="field-label">Brand</label>
                 <input id="k-brand" value={d.brand} onChange={(e) => set('brand')(e.target.value)} spellCheck={false} autoComplete="off" maxLength={10} />
               </div>
             </div>
-            <div className="bom-form-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => router.push('/master/bom/search')}><IconX size={14} /> Cancel</button>
-              <button type="button" className="btn btn-primary" onClick={() => void create()} disabled={busy}>{busy ? 'Creating…' : <>Create <IconArrowRight size={15} /></>}</button>
+            <div className="flex items-center gap-[8px] pt-[4px]">
+              <button type="button" className="btn btn-ghost !h-[34px] !text-[13px] !px-[16px] !py-0" onClick={() => router.push('/master/bom/search')}><IconX size={14} /> Cancel</button>
+              <button type="button" className="btn btn-primary !h-[34px] !text-[13px] !px-[16px] !py-0" onClick={() => void create()} disabled={busy}>{busy ? 'Creating…' : <>Create <IconArrowRight size={15} /></>}</button>
             </div>
           </div>
           {tried && done < REQUIRED.length && <div className="alert alert-error" role="alert"><p>Fill Material, Plant, Usage first.</p></div>}
