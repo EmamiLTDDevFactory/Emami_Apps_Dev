@@ -16,6 +16,7 @@ import {
 } from "@mui/material";
 import AssignmentIcon from "@mui/icons-material/Assignment";
 import { KpiSegment, KpiBar } from "../components/common/KpiBar";
+import AuditExportButton from "../components/audit/AuditExportButton";
 // import {
 //     getCertification
 // } from "../utils/certificationUtils";
@@ -563,8 +564,8 @@ export default function AuditList() {
             field: "actions",
             headerName: "Actions",
             flex: 1,
-            // Room for View + Edit + Delete (three icon buttons).
-            minWidth: 160,
+            // Room for View + Export + Edit + Delete (four icon buttons).
+            minWidth: 210,
             sortable: false,
 
             renderCell: (params) => (
@@ -592,6 +593,11 @@ export default function AuditList() {
                             <VisibilityIcon />
                         </IconButton>
                     </Tooltip>
+
+                    <AuditExportButton
+                        auditId={params.row.id}
+                        size={isCQATablet ? "large" : "medium"}
+                    />
 
                     {canEditAudit(params.row) && (
                         <Tooltip title="Edit Audit">
