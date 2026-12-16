@@ -6,7 +6,7 @@ import {
   Blocker, Button, Card, DefinitionList, Field, Loading, Meta, Modal, Person, Pill, ProcessStepper, Prose, ScopePill, useToast, LandscapeAreas } from './ui.jsx';
 import {
   CATEGORY_META, DECISION_META, FEASIBILITY_META, PRIORITY_META, ROUTE_META, STATUS_META,
-  devTrackerLink, fmtDate, fmtDateTime, informOverdue, meetingLink, relative, stageLabel,
+  devTrackerLink, fmtDate, fmtDateTime, informOverdue, meetingLink, relative, reviewerOf, stageLabel,
 } from './model.js';
 import { ROUTES } from '../shared/routes.js';
 import {
@@ -147,7 +147,7 @@ export default function RequestDetail({ crKey, me, onBack }) {
 
           <AttachmentsCard request={r} attachments={attachments} canAttach={canAttach} nameOf={nameOf} onChanged={load} showToast={showToast} />
 
-          <Card title="Scope & feasibility review" sub="Step 4 · IT Application Head">
+          <Card title="Scope & feasibility review" sub={`Step 4 · ${reviewerOf(r)}`}>
             {r.reviewedAt ? (
               <DefinitionList rows={[
                 ['Feasibility', <Meta meta={FEASIBILITY_META} value={r.feasibility} />],
@@ -157,12 +157,12 @@ export default function RequestDetail({ crKey, me, onBack }) {
               ]} />
             ) : (
               <p className="ccb-muted" style={{ margin: 0, fontSize: 12.5 }}>
-                {r.status === 'draft' ? 'Not yet submitted.' : r.status === 'feasibility_review' ? 'With the IT Application Head for review.' : 'No review recorded.'}
+                {r.status === 'draft' ? 'Not yet submitted.' : r.status === 'feasibility_review' ? `With the ${reviewerOf(r)} for review.` : 'No review recorded.'}
               </p>
             )}
           </Card>
 
-          <Card title="Decision" sub={category?.inScope ? 'Step 5 · Change Control Board' : 'Outside CCB scope · IT Application Head'}>
+          <Card title="Decision" sub={category?.inScope ? 'Step 5 · Change Control Board' : 'Outside CCB scope · IT Application Head / SAP Delivery Head'}>
             {r.decidedAt ? (
               <DefinitionList rows={[
                 ['Outcome', <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}><Meta meta={DECISION_META} value={r.decision} strong />{r.approvalRoute && <Meta meta={ROUTE_META} value={r.approvalRoute} />}</span>],

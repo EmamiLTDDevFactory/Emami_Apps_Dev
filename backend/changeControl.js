@@ -34,6 +34,8 @@ const { recordAccessChange } = require('./accessHistory');
                           approved, can log requests too, and gets the same updates as the IT SPOC
      IT Application Head  (does not log requests) feasibility review, recommend / return / reject, out-of-scope and
                           emergency approval, edit requests after CCB discussion, terminate
+     SAP Delivery Head    (does not log requests) out-of-scope requests only (reports / cosmetic, any IT area): approve,
+                          return or reject at feasibility review. In-scope requests stay with the IT Application Head.
      CCB Secretary        schedule meetings, run them (attendance, decisions, minutes)
      CCB Member           counts toward quorum
    Segregation of duties: nobody reviews or approves a request they logged themselves.
@@ -55,7 +57,7 @@ function verifiedHubEmail(req) {
 
 const q = (col) => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(col))) throw new Error('Invalid column name'); return `"${col}"`; };
 
-const ROLES = ['IT SPOC', 'Module Lead', 'IT Application Head', 'CCB Secretary', 'CCB Member'];
+const ROLES = ['IT SPOC', 'Module Lead', 'IT Application Head', 'SAP Delivery Head', 'CCB Secretary', 'CCB Member'];
 // Only IT SPOCs and Module Leads log requests — the IT Application Head reviews them, never raises them.
 const LOGGER_ROLES = ['IT SPOC', 'Module Lead'];
 const CATEGORIES = {
@@ -112,7 +114,7 @@ async function initSchema() {
     await pool.query(`
         CREATE TABLE IF NOT EXISTS ccb.roles (
             email text NOT NULL,
-            role text NOT NULL CHECK (role IN ('IT SPOC', 'Module Lead', 'IT Application Head', 'CCB Secretary', 'CCB Member')),
+            role text NOT NULL CHECK (role IN ('IT SPOC', 'Module Lead', 'IT Application Head', 'SAP Delivery Head', 'CCB Secretary', 'CCB Member')),
             "assignedBy" text,
             "assignedAt" timestamptz NOT NULL DEFAULT now(),
             PRIMARY KEY (email, role)
@@ -284,7 +286,7 @@ async function initSchema() {
     await pool.query('ALTER TABLE ccb.roles DROP CONSTRAINT IF EXISTS roles_role_check');
     await pool.query(`DELETE FROM ccb.roles o WHERE o.role = 'SAP Module Lead' AND EXISTS (SELECT 1 FROM ccb.roles n WHERE n.email = o.email AND n.role = 'Module Lead')`);
     await pool.query(`UPDATE ccb.roles SET role = 'Module Lead' WHERE role = 'SAP Module Lead'`);
-    await pool.query(`ALTER TABLE ccb.roles ADD CONSTRAINT roles_role_check CHECK (role IN ('IT SPOC', 'Module Lead', 'IT Application Head', 'CCB Secretary', 'CCB Member'))`);
+    await pool.query(`ALTER TABLE ccb.roles ADD CONSTRAINT roles_role_check CHECK (role IN ('IT SPOC', 'Module Lead', 'IT Application Head', 'SAP Delivery Head', 'CCB Secretary', 'CCB Member'))`);
     // Last Dev Tracker state the SPOC was told about (status / developer / overdue target) — see watchDelivery().
     await pool.query('ALTER TABLE ccb.requests ADD COLUMN IF NOT EXISTS "devSeen" jsonb');
     // People picked from the directory (Entra ID) keep their email and display name with the request.
@@ -424,6 +426,9 @@ function availableActions(r, req) {
     const email = req.verifiedEmail;
     const own = r.loggedBy === email;
     const head = has(req, 'IT Application Head');
+    const outOfScope = !CATEGORIES[r.category]?.inScope;
+    // SAP Delivery Head: a second approver for out-of-scope requests only.
+    const delivery = !head && outOfScope && has(req, 'SAP Delivery Head');
     const out = [];
     switch (r.status) {
         case 'draft':
@@ -439,6 +444,7 @@ function availableActions(r, req) {
                 out.push(CATEGORIES[r.category]?.inScope ? 'recommend' : 'approve_out_of_scope');
                 if (CATEGORIES[r.category]?.inScope) out.push('approve_emergency');
             }
+            if (delivery && !own) out.push('return', 'reject', 'approve_out_of_scope');
             if (own) out.push('withdraw');
             break;
         case 'awaiting_ccb':
@@ -469,7 +475,7 @@ async function createDevTrackerAssignment(db, r, approverEmail) {
     const names = await namesFor([r.loggedBy, approverEmail, r.moduleLeadEmail]);
     const nameOf = (e) => (e ? names[e] || e : null);
     const approver = nameOf(approverEmail);
-    const route = { ccb: 'CCB approval', out_of_scope: 'IT Application Head approval (outside CCB scope)', emergency: 'Emergency approval by IT Application Head (CCB ratification pending)' }[r.approvalRoute];
+    const route = { ccb: 'CCB approval', out_of_scope: 'Approval outside CCB scope (IT Application Head / SAP Delivery Head)', emergency: 'Emergency approval by IT Application Head (CCB ratification pending)' }[r.approvalRoute];
     const description = [
         r.description,
         `Business justification:\n${r.justification}`,
@@ -560,7 +566,7 @@ router.get('/me', async (req, res) => {
         success: true,
         me: {
             email: req.verifiedEmail, name: names[req.verifiedEmail] || req.verifiedEmail, roles: req.roles, isAdmin: req.isAdmin,
-            can: { log: has(req, ...LOGGER_ROLES), review: has(req, 'IT Application Head'), runMeetings: canRunMeetings(req), manageRoles: req.isAdmin, assignRoles: false, reviewAgenda: has(req, ...BOARD_ROLES) },
+            can: { log: has(req, ...LOGGER_ROLES), review: has(req, 'IT Application Head', 'SAP Delivery Head'), reviewOutOfScopeOnly: !has(req, 'IT Application Head') && has(req, 'SAP Delivery Head'), runMeetings: canRunMeetings(req), manageRoles: req.isAdmin, assignRoles: false, reviewAgenda: has(req, ...BOARD_ROLES) },
         },
         categories: CATEGORIES,
     });
@@ -1779,7 +1785,7 @@ async function sendReminders() {
             if (r.status === 'module_lead_review' && r.moduleLeadEmail) {
                 notify({ ...n, appId: HOST_APP_ID, email: r.moduleLeadEmail, title: `${r.crNo}: Module Lead review overdue`, body: `${r.title}\nWaiting since ${istDateTime(since)} (target ${settings.reviewSlaDays} business days). Please send it on or return it.` });
             } else if (r.status === 'feasibility_review') {
-                await notifyRoles(['IT Application Head'], { ...n, title: `${r.crNo}: feasibility review overdue`, body: `${r.title}\nWaiting since ${istDateTime(since)} (target ${settings.reviewSlaDays} business days).` }, [r.loggedBy]);
+                await notifyRoles(reviewerRoles(r), { ...n, title: `${r.crNo}: feasibility review overdue`, body: `${r.title}\nWaiting since ${istDateTime(since)} (target ${settings.reviewSlaDays} business days).` }, [r.loggedBy]);
             } else if (r.status === 'awaiting_ccb') {
                 await notifyRoles(['CCB Secretary'], { ...n, title: `${r.crNo}: waiting for the CCB beyond ${settings.ccbSlaDays} days`, body: `${r.title}\nRecommended on ${istDateTime(since)}. Please take it up at the next meeting.` });
             }
@@ -1789,11 +1795,14 @@ async function sendReminders() {
     }
 }
 
-/** A request reaching feasibility review is announced to the IT Application Head(s). */
+/** Who reviews a request at feasibility review: the IT Application Head, plus the SAP Delivery Head for out-of-scope requests. */
+const reviewerRoles = (r) => (CATEGORIES[r.category]?.inScope ? ['IT Application Head'] : ['IT Application Head', 'SAP Delivery Head']);
+
+/** A request reaching feasibility review is announced to its reviewers (see reviewerRoles). */
 async function notifyNextReviewer(action, r, actorEmail) {
     if (r.status !== 'feasibility_review') return;
     try {
-        const { rows } = await pool.query(`SELECT email FROM ccb.roles WHERE role = 'IT Application Head'`);
+        const { rows } = await pool.query('SELECT DISTINCT email FROM ccb.roles WHERE role = ANY($1)', [reviewerRoles(r)]);
         for (const { email } of rows) {
             if (email === actorEmail || email === r.loggedBy) continue;
             notify({ email, appId: HOST_APP_ID, kind: 'action', title: `${r.crNo}: ready for feasibility review`, body: `${r.title}\n${r.requestingFunction} · logged by ${r.loggedBy}`, link: requestPath(r), refKey: `ccb:${r.id}:feasibility:${new Date(r.updatedAt).getTime()}` });
@@ -1829,7 +1838,7 @@ function notifyAction(action, r, actorEmail, note) {
         return: { kind: 'action', title: 'returned for clarification', body: `Please update and resubmit.\n${note}` },
         reject: { kind: 'bad', title: 'rejected at feasibility review', body: note, requester: true },
         recommend: { kind: 'info', title: 'recommended to the CCB', body: 'It is on the agenda for the next CCB meeting.' },
-        approve_out_of_scope: { kind: 'good', title: 'approved', body: `Approved by the IT Application Head (outside CCB scope).${assignment}`, requester: true },
+        approve_out_of_scope: { kind: 'good', title: 'approved', body: `Approved outside CCB scope.${assignment}`, requester: true },
         approve_emergency: { kind: 'good', title: 'emergency approval given', body: `Approved by the IT Application Head; to be ratified at the next CCB meeting.${assignment}`, requester: true },
         terminate: { kind: 'bad', title: 'development terminated', body: note },
         withdraw: { kind: 'bad', title: 'withdrawn', body: note },
