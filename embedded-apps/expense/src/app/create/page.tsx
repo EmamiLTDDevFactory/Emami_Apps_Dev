@@ -630,6 +630,9 @@ function CreateClaimInner() {
     const set = new Set<string>();
     claims.forEach((c: any) => {
       if (!mobileTypeNames.has(c.expenseType)) return;
+      // A rejected claim's month is available again for a fresh claim - same rule the SAP-wide
+      // check below already applies (sap.Status === 'R' there), just missing here until now.
+      if (c.status === 'Rejected') return;
       // A multi-month mobile claim carries every month in claimedMonthKeys (one per CLAIMNAV
       // line) - expenseDate alone only ever holds the first line's month, which otherwise let the
       // 2nd/3rd month of a multi-month claim keep showing as available here.
