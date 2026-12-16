@@ -2,7 +2,7 @@ import {
   Landmark, Truck, Activity, Receipt, Home, LayoutGrid, Star,
   HelpCircle, CircleUserRound, ShieldCheck, ClipboardCheck, TrendingUp, Code2, PackageSearch, Wallet,
   CalendarClock, FileCheck2, HeartPulse, LineChart, ScanSearch, ShieldAlert, FileSpreadsheet, FileSearch, Gavel, Calculator, Hourglass,
-  Database, Bot, DoorOpen, UserCog, LifeBuoy, Layers, Contact, MessageSquareReply, Route, Megaphone, KeyRound, ShoppingCart, Eye, GraduationCap,
+  Database, Bot, DoorOpen, UserCog, LifeBuoy, Layers, Contact, MessageSquareReply, Route, Megaphone, KeyRound, ShoppingCart, Eye, GraduationCap, Sunrise,
 } from 'lucide-react';
 import type { AppItem, NavItem, CategoryFilter } from '../types';
 
@@ -63,6 +63,7 @@ export const EMBEDDED_APP_URLS: Record<string, string> = {
   // a PM2 process on 172.17.2.21 behind nginx (/api/trinetra/) — see backend/DEPLOY.md. The
   // frontend's API base is hardcoded in embedded-apps/trinetra/lib/apiBase.ts.
   trinetra: '/apps/trinetra', // Trinetra
+  'my-day': '/apps/my-day', // My Day (emails needing a reply, meeting invites, today's meetings, Teams, Emami Apps items; backend/myDay.js, each person connects their own Outlook)
   'partner-academy': '/apps/partner-academy', // Emami Partner Academy (LMS for non-payroll partner staff; backend/partnerAcademy, SCORM player served by the API)
 };
 
@@ -100,6 +101,7 @@ const RAW_APPS: AppItem[] = [
   { id: 'publicity-expenses', name: 'Marketing Spend Analysis', desc: 'ATL / BTL marketing (A&P) spend analysis from SAP — brand-wise report with G/L drill-down to cost centre and SKU, A&P dashboards, media mix, budget vs actual and reconciliation.', cat: 'Finance', icon: Megaphone, uses: 0, stage: 'WIP' },
   { id: 'order-to-cash', name: 'Order to Cash', desc: 'Customer POs from PDF, Excel, image or email read by AI, validated in SAP with auto amendment, sales orders created, then back orders, appointments, ASN, GRN, invoices, cash application, deductions and disputes.', cat: 'Sales', icon: ShoppingCart, uses: 0, stage: 'WIP' },
   { id: 'partner-academy', name: 'Emami Partner Academy', desc: 'Learning management for vendor partners, retainers, off-roll and subsidiary staff: SCORM and video courses, email one-time-code sign-in, assignments with due dates, automatic reminders, annual mandatory cycle, certificates and compliance reports.', cat: 'IT', icon: GraduationCap, uses: 0, stage: 'WIP' },
+  { id: 'my-day', name: 'My Day', desc: 'Everything waiting on you in one place: emails that need your reply, meeting invitations to answer, today\'s meetings, Teams chats and your open Emami Apps items. Connect your own Outlook once.', cat: 'Cross-Function', icon: Sunrise, uses: 0, stage: 'WIP' },
   { id: 'trinetra', name: 'Trinetra', desc: 'External Impact Dashboard — monitors regulatory, competitor, market, and currency signals affecting Emami brands.', cat: 'Cross-Function', icon: Eye, uses: 0 },
 ];
 
