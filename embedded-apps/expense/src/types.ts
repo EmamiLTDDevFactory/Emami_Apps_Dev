@@ -37,6 +37,11 @@ export interface ExpenseClaim {
   createdOn?: string;
   createdTime?: string;
   expenseDate?: string;
+  // Non-CTC: Mobile Exp claims can cover several months in one claim (one CLAIMNAV line per
+  // month) - expenseDate above only ever holds the first line's month. This holds every line's
+  // month (YYYY-MM), so "already claimed" checks (e.g. the Create Claim month dropdown) don't miss
+  // the 2nd/3rd month of a multi-month claim. Undefined for non-mobile / single-month claims.
+  claimedMonthKeys?: string[];
   expenseType: string;
   itemNo?: string;
   amount: number;

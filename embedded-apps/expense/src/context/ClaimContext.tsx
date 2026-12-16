@@ -185,6 +185,13 @@ const toODataDate = (dateStr?: string | null): string | null => {
   return Number.isNaN(ms) ? null : `/Date(${ms})/`;
 };
 
+// ClaimHeaderSet can return the same claim twice (once as "pending for me" as approver/finance and
+// again as "my claim" when the viewer is also the claimant) - keep the first occurrence per claim id.
+const dedupeClaimsById = (list: ExpenseClaim[]): ExpenseClaim[] => {
+  const seen = new Set<string>();
+  return list.filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
+};
+
 // Single source of truth for raw SAP Status -> display ClaimStatus, used by fetchClaims and by
 // every action (approveClaim, releasePayment) that needs to trust a POST response's returned
 // Status instead of guessing the next state locally — see the DOA handover's "read the result, do
@@ -238,6 +245,15 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
     receiptNo = firstLine.ReceiptNo || '';
   }
 
+  // Non-CTC: Mobile Exp - a multi-month claim has one CLAIMNAV line per month, but expenseDate
+  // above only keeps the first line's. Collect every line's month here so "already claimed" checks
+  // don't miss the 2nd/3rd month of a multi-month claim (see claimedMonthKeys on ExpenseClaim).
+  const claimedMonthKeysSet = new Set<string>();
+  claimNavResults.forEach((line: any) => {
+    if (line.ExpenseDate) claimedMonthKeysSet.add(String(line.ExpenseDate).slice(0, 7));
+  });
+  const claimedMonthKeys = claimedMonthKeysSet.size > 0 ? Array.from(claimedMonthKeysSet) : undefined;
+
   // Handle ClaimDate (use CreatedOn as fallback if ClaimDate is null)
   let claimDateStr = '';
   const dateToParse = sap.ClaimDate || sap.CreatedOn;
@@ -283,6 +299,7 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
     createdOn: sap.CreatedOn || sap.ClaimDate || '',
     createdTime: sap.CreatedTime || '',
     expenseDate,
+    claimedMonthKeys,
     expenseType,
     itemNo,
     amount: parseFloat(sap.TotalAmount) || 0,
@@ -416,7 +433,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       if (response.status >= 200 && response.status < 300) {
         const sapClaims = extractSapResults(response.data);
-        const mappedClaims: ExpenseClaim[] = sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes));
+        const mappedClaims: ExpenseClaim[] = dedupeClaimsById(sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes)));
         // Replace the existing claims with the latest fetched set (clear when SAP returns empty)
         setClaims(mappedClaims);
         return;
@@ -434,7 +451,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const fallback = await sapClient.get(`${SAP_BASE_URL}/ClaimHeaderSet?$filter=${filter}&$expand=CLAIMNAV&$format=json`);
         if (fallback.status < 200 || fallback.status >= 300) return;
         const sapClaims = extractSapResults(fallback.data);
-        const mappedClaims: ExpenseClaim[] = sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes));
+        const mappedClaims: ExpenseClaim[] = dedupeClaimsById(sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes)));
         setClaims(mappedClaims);
       }
     } catch (err) {

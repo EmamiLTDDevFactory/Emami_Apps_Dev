@@ -21,6 +21,8 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
   const closeRef = useRef<HTMLButtonElement>(null);
   const [ph, setPh] = useState<PhRequest | null>(null);
   const [crs, setCrs] = useState<CrsRequest | null>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const skipTabScroll = useRef(true);
 
   const load = useCallback(() => {
     setState('loading');
@@ -49,6 +51,15 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
     document.addEventListener('keydown', k);
     return () => document.removeEventListener('keydown', k);
   }, [onClose]);
+  // Steps and Change log hold very different amounts of content, so the drawer's own scroll
+  // position would otherwise get silently clamped by the browser when switching to the shorter
+  // one - that's the "buttons jump" effect. Anchoring the tab row to the top of the drawer's
+  // scroll area on every switch keeps it in the same place no matter how long either tab's
+  // content is, instead of only "usually" working like a reserved min-height would.
+  useEffect(() => {
+    if (skipTabScroll.current) { skipTabScroll.current = false; return; }
+    tabsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [tab]);
 
   const r = d?.request;
   return (
@@ -107,7 +118,7 @@ export default function DetailDrawer({ transId, onClose }: { transId: string; on
                 <button type="button" className="btn btn-ghost btn-sm" onClick={load}><IconRefresh size={14} /> Refresh</button>
               </div>
 
-              <div className="tabs" role="tablist" aria-label="Request details">
+              <div className="tabs" role="tablist" aria-label="Request details" ref={tabsRef}>
                 <button role="tab" aria-selected={tab === 'steps'} className={`tab ${tab === 'steps' ? 'active' : ''}`} onClick={() => setTab('steps')}>Steps</button>
                 <button role="tab" aria-selected={tab === 'log'} className={`tab ${tab === 'log' ? 'active' : ''}`} onClick={() => setTab('log')}>Change log</button>
               </div>
