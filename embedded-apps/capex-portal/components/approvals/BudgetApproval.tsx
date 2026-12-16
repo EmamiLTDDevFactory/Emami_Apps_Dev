@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { get, list, odataKey } from '@/lib/api';
-import { fmtDate, inLakhs, num, rupees, statusLabel, statusTone } from '@/lib/format';
-import type { Budget, BudgetCashFlow, BudgetItem } from '@/lib/entities';
+import { fmtDate, inLakhs, num, statusLabel, statusTone } from '@/lib/format';
+import type { Budget, BudgetCashFlow } from '@/lib/entities';
 import { useSession } from '@/lib/session';
 import { listDocuments, type CapexDocument } from '@/lib/documents';
 import DocActions from '@/components/documents/DocActions';
@@ -16,17 +16,16 @@ import Timeline, { useApprovalChain } from './Timeline';
 import { DEFAULT_COMMENT_MIN, buildCashFlowRows, canActOn, nextRole } from './logic';
 import { useDoc } from './useDoc';
 
-interface Bundle { budget: Budget; items: BudgetItem[]; flows: BudgetCashFlow[]; docs: CapexDocument[] }
+interface Bundle { budget: Budget; flows: BudgetCashFlow[]; docs: CapexDocument[] }
 
 async function load(id: string): Promise<Bundle | null> {
   const budget = await get<Budget>(`BudgetSet${odataKey(id)}`);
   if (!budget) return null;
-  const [items, flows, docs] = await Promise.all([
-    list<BudgetItem>(`BudgetSet${odataKey(id)}/BudgetToItems`).then((r) => r.rows).catch(() => [] as BudgetItem[]),
+  const [flows, docs] = await Promise.all([
     list<BudgetCashFlow>(`BudgetSet${odataKey(id)}/BudgetToCashFlows`).then((r) => r.rows).catch(() => [] as BudgetCashFlow[]),
     listDocuments('BUD', id).catch(() => [] as CapexDocument[]),
   ]);
-  return { budget, items: items.sort((a, b) => Number(a.Itemno) - Number(b.Itemno)), flows: flows.sort((a, b) => Number(a.Yearnr) - Number(b.Yearnr)), docs };
+  return { budget, flows: flows.sort((a, b) => Number(a.Yearnr) - Number(b.Yearnr)), docs };
 }
 
 export default function BudgetApproval({ id }: { id: string }) {
@@ -41,12 +40,11 @@ export default function BudgetApproval({ id }: { id: string }) {
   if (error) return <><PageHeader title={id} back={back} /><ErrorBox message={error} onRetry={reload} /></>;
   if (!data || !b) return <><PageHeader title={id} back={back} /><ErrorBox message={`${id} was not found, or you do not have access to it.`} /></>;
 
-  const { items, flows, docs } = data;
+  const { flows, docs } = data;
   const canAct = canActOn(b, s);
   const min = s.cfgNum('COMMENT_MIN_CHARS', DEFAULT_COMMENT_MIN);
   const metricsOn = b.MetricsOn === 'X';
   const rows = buildCashFlowRows(flows.map((f) => num(f.Amount)), num(b.HurdleRate), num(b.Investment));
-  const itemsTotal = items.reduce((n, i) => n + num(i.Amount), 0);
   const raisedBy = b.SubmittedByName || b.SubmittedBy;
   const { final, next } = nextRole(chain);
   const classificationText = textOf(classifications, b.Classification || '');
@@ -79,22 +77,9 @@ export default function BudgetApproval({ id }: { id: string }) {
 
       <Section title="Justification"><p className="whitespace-pre-line text-[12.5px]">{dash(b.Justification)}</p></Section>
 
-      {items.length > 0 && (
-        <Section title="Budget Items">
-          <div className="scroll-glass overflow-x-auto">
-            <table className="glass-table w-full min-w-[480px] border-separate border-spacing-0 text-[12px]">
-              <thead><tr><th className="px-3 py-2 text-left">Item</th><th className="px-3 py-2 text-left">Title</th><th className="px-3 py-2 text-right">Amount</th><th className="hidden px-3 py-2 text-left md:table-cell">Remarks</th></tr></thead>
-              <tbody>
-                {items.map((i) => (
-                  <tr key={i.Itemno}>
-                    <td className="border-b border-sap-line px-3 py-2">{i.Itemno}</td><td className="border-b border-sap-line px-3 py-2">{i.ItemTitle}</td>
-                    <td className="border-b border-sap-line px-3 py-2 text-right">{inLakhs(i.Amount)}</td><td className="hidden border-b border-sap-line px-3 py-2 md:table-cell">{dash(i.Remarks)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-2 text-[11px] text-sap-muted">{rupees(itemsTotal)} ({items.length} item{items.length === 1 ? '' : 's'})</p>
+      {b.RefBudgetid && (
+        <Section title="Reference Budget">
+          <p className="text-[12.5px]">Draws from common pool budget <Link href={`/budget/detail/?id=${encodeURIComponent(b.RefBudgetid)}`} className="font-bold text-plum">{b.RefBudgetid}</Link>.</p>
         </Section>
       )}
 
