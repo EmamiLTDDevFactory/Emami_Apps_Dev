@@ -185,6 +185,13 @@ const toODataDate = (dateStr?: string | null): string | null => {
   return Number.isNaN(ms) ? null : `/Date(${ms})/`;
 };
 
+// ClaimHeaderSet can return the same claim twice (once as "pending for me" as approver/finance and
+// again as "my claim" when the viewer is also the claimant) - keep the first occurrence per claim id.
+const dedupeClaimsById = (list: ExpenseClaim[]): ExpenseClaim[] => {
+  const seen = new Set<string>();
+  return list.filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
+};
+
 // Single source of truth for raw SAP Status -> display ClaimStatus, used by fetchClaims and by
 // every action (approveClaim, releasePayment) that needs to trust a POST response's returned
 // Status instead of guessing the next state locally — see the DOA handover's "read the result, do
@@ -416,7 +423,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       if (response.status >= 200 && response.status < 300) {
         const sapClaims = extractSapResults(response.data);
-        const mappedClaims: ExpenseClaim[] = sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes));
+        const mappedClaims: ExpenseClaim[] = dedupeClaimsById(sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes)));
         // Replace the existing claims with the latest fetched set (clear when SAP returns empty)
         setClaims(mappedClaims);
         return;
@@ -434,7 +441,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const fallback = await sapClient.get(`${SAP_BASE_URL}/ClaimHeaderSet?$filter=${filter}&$expand=CLAIMNAV&$format=json`);
         if (fallback.status < 200 || fallback.status >= 300) return;
         const sapClaims = extractSapResults(fallback.data);
-        const mappedClaims: ExpenseClaim[] = sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes));
+        const mappedClaims: ExpenseClaim[] = dedupeClaimsById(sapClaims.map((sap: any) => mapSapClaimToExpenseClaim(sap, expenseTypes)));
         setClaims(mappedClaims);
       }
     } catch (err) {
