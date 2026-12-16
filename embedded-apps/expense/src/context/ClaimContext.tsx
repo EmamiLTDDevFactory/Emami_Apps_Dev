@@ -245,6 +245,15 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
     receiptNo = firstLine.ReceiptNo || '';
   }
 
+  // Non-CTC: Mobile Exp - a multi-month claim has one CLAIMNAV line per month, but expenseDate
+  // above only keeps the first line's. Collect every line's month here so "already claimed" checks
+  // don't miss the 2nd/3rd month of a multi-month claim (see claimedMonthKeys on ExpenseClaim).
+  const claimedMonthKeysSet = new Set<string>();
+  claimNavResults.forEach((line: any) => {
+    if (line.ExpenseDate) claimedMonthKeysSet.add(String(line.ExpenseDate).slice(0, 7));
+  });
+  const claimedMonthKeys = claimedMonthKeysSet.size > 0 ? Array.from(claimedMonthKeysSet) : undefined;
+
   // Handle ClaimDate (use CreatedOn as fallback if ClaimDate is null)
   let claimDateStr = '';
   const dateToParse = sap.ClaimDate || sap.CreatedOn;
@@ -290,6 +299,7 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
     createdOn: sap.CreatedOn || sap.ClaimDate || '',
     createdTime: sap.CreatedTime || '',
     expenseDate,
+    claimedMonthKeys,
     expenseType,
     itemNo,
     amount: parseFloat(sap.TotalAmount) || 0,

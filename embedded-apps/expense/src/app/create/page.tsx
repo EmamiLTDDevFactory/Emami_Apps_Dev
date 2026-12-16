@@ -629,7 +629,13 @@ function CreateClaimInner() {
     const mobileTypeNames = new Set(expenseTypes.filter((et) => et.isMobile).map((et) => et.name));
     const set = new Set<string>();
     claims.forEach((c: any) => {
-      if (mobileTypeNames.has(c.expenseType) && c.expenseDate) {
+      if (!mobileTypeNames.has(c.expenseType)) return;
+      // A multi-month mobile claim carries every month in claimedMonthKeys (one per CLAIMNAV
+      // line) - expenseDate alone only ever holds the first line's month, which otherwise let the
+      // 2nd/3rd month of a multi-month claim keep showing as available here.
+      if (Array.isArray(c.claimedMonthKeys) && c.claimedMonthKeys.length > 0) {
+        c.claimedMonthKeys.forEach((mk: string) => set.add(mk));
+      } else if (c.expenseDate) {
         set.add(String(c.expenseDate).slice(0, 7));
       }
     });
