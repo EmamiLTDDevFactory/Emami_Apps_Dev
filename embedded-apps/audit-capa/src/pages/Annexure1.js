@@ -33,6 +33,7 @@ import { useEffect } from "react";
 import ChecklistIcon from "@mui/icons-material/Checklist";
 
 import AuditQuestionCard from "../components/audit/AuditQuestionCard";
+import AuditExportButton from "../components/audit/AuditExportButton";
 import { useNavigate } from "react-router-dom";
 import {
     Accordion,
@@ -2041,16 +2042,30 @@ export default function Annexure1() {
             >
                 <CardContent sx={{ p: isAuditorTablet ? 2 : 3 }}>
 
-                    <Typography
-                        variant={isAuditorTablet ? "h6" : "h5"}
-                        fontWeight={700}
+                    <Box
                         sx={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 2,
                             mb: 3,
-                            color: "#1E293B",
                         }}
                     >
-                        General Information
-                    </Typography>
+                        <Typography
+                            variant={isAuditorTablet ? "h6" : "h5"}
+                            fontWeight={700}
+                            sx={{ color: "#1E293B" }}
+                        >
+                            General Information
+                        </Typography>
+
+                        {selectedAudit?.id && (
+                            <AuditExportButton
+                                auditId={selectedAudit.id}
+                                variant="button"
+                            />
+                        )}
+                    </Box>
 
                     <Grid container spacing={2.5}>
 
