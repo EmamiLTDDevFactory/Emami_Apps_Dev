@@ -339,11 +339,13 @@ export default function AuditList() {
             field: "auditNo",
             headerName: "Audit Number",
             flex: 2,
+            minWidth: 200,
         },
         {
             field: "createdDate",
             headerName: "Creation Date",
             flex: 1,
+            minWidth: 125,
             // Display only; the raw value is kept so sorting stays by real date.
             renderCell: (params) => formatDate(params.value),
         },
@@ -351,12 +353,14 @@ export default function AuditList() {
             field: "auditDate",
             headerName: "Audit Date",
             flex: 1,
+            minWidth: 125,
             renderCell: (params) => formatDate(params.value),
         },
         {
             field: "dueDate",
             headerName: "Due Date",
             flex: 1,
+            minWidth: 125,
             renderCell: (params) => formatDate(params.value),
         },
 
@@ -375,6 +379,7 @@ export default function AuditList() {
             field: "overdue",
             headerName: "Overdue",
             flex: 1,
+            minWidth: 110,
 
             renderCell: (params) => {
 
@@ -412,22 +417,26 @@ export default function AuditList() {
             field: "depot",
             headerName: "Depot",
             flex: 1,
+            minWidth: 140,
         },
         {
             field: "auditor",
             headerName: "Auditor",
             flex: 1,
+            minWidth: 160,
         },
         {
             field: "auditType",
             headerName: "Audit Type",
             flex: 1,
+            minWidth: 115,
         },
 
         {
             field: "compliance",
             headerName: "Compliance %",
             flex: 1,
+            minWidth: 140,
 
             renderCell: (params) => (
                 <Chip
@@ -513,9 +522,10 @@ export default function AuditList() {
             field: "status",
             headerName: "Status",
             flex: 1,
+            minWidth: 230,
 
             renderCell: (params) => (
-                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, height: "100%" }}>
+                <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.5, height: "100%" }}>
                     <Chip
                         label={params.value}
                         color={
@@ -666,7 +676,7 @@ export default function AuditList() {
             field: "activation",
             headerName: "Activate / Deactivate",
             flex: 1.2,
-            minWidth: 170,
+            minWidth: 190,
             sortable: false,
             renderCell: (params) => renderActivationControl(params.row),
         },
@@ -1458,6 +1468,8 @@ export default function AuditList() {
                             >
                                 <DataGrid
                                     rowHeight={52}
+                                    // Rows grow to fit long text (names, addresses) instead of cutting it.
+                                    getRowHeight={() => "auto"}
                                     rows={filteredAudits}
                                     columns={columns}
                                     pageSizeOptions={[5, 10, 20]}
@@ -1480,9 +1492,23 @@ export default function AuditList() {
                                             filter: "grayscale(1)",
                                         },
 
+                                        "& .MuiDataGrid-cell": {
+                                            whiteSpace: "normal",
+                                            wordBreak: "break-word",
+                                            lineHeight: 1.4,
+                                            py: 1,
+                                            minHeight: 52,
+                                            display: "flex",
+                                            alignItems: "center",
+                                        },
+
                                         "& .MuiDataGrid-columnHeaders": {
                                             backgroundColor: "#f5f5f5",
                                             fontWeight: 700,
+                                        },
+                                        "& .MuiDataGrid-columnHeaderTitle": {
+                                            whiteSpace: "normal",
+                                            lineHeight: 1.2,
                                         },
                                     }}
                                 />
