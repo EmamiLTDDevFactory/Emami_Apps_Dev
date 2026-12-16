@@ -9,8 +9,10 @@ import { ValueHelpDialog, VhIcon } from '../ValueHelp';
  * button to open the list. The list is read from SAP when F4 is pressed; when SAP cannot deliver it the error is shown under the field
  * and typing still works.
  */
-export default function BomF4Field({ id, label, value, onChange, load, required, error: fieldError, hideDescSearch, onPick, compact, columns, showAll }: {
+export default function BomF4Field({ id, label, value, onChange, load, required, error: fieldError, hideDescSearch, onPick, compact, columns, showAll, className = '' }: {
   id: string; label: string;
+  /** Extra classes of the field (its size in the row it sits in) */
+  className?: string;
   /** For a table cell: no label above the box (the label stays for screen readers) */
   compact?: boolean;
   /** The pick list opens with an empty search, so every value is listed even when the box already holds one (a default) */
@@ -46,8 +48,8 @@ export default function BomF4Field({ id, label, value, onChange, load, required,
   }
 
   return (
-    <div className={`field vh-field ${error || fieldError ? 'field-error' : ''}`}>
-      <label htmlFor={id} className={compact ? 'bom-sr-only' : 'field-label'}>{label}{required && <span className="req">*</span>}</label>
+    <div className={`field vh-field ${error || fieldError ? 'field-error' : ''} ${className}`}>
+      <label htmlFor={id} className={compact ? 'sr-only' : 'field-label'}>{label}{required && <span className="req">*</span>}</label>
       <div className="vh-row vh-no-desc">
         <div className="vh-input">
           <input id={id} value={value} spellCheck={false} autoComplete="off" onKeyDown={onKey}

@@ -7,6 +7,7 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @source "./";
 @source "../components";
+@source "../lib";
 
 /* =====================================================================
    Design tokens
@@ -2437,106 +2438,8 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .admin-page:has(> .rules-screen) { max-width: none; }
 .rules-screen.card { box-shadow: var(--shadow-md); }
 
-/* Bill of materials (ZMDM_BOM) */
-.bom-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.bom-dates { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
-.bom-to { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
-.bom-type { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.bom-type-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.bom-radio { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; cursor: pointer; font-size: 13px; }
-.bom-radio input { margin: 0; accent-color: var(--accent); }
-.bom-radio small { color: var(--muted); font-size: 11.5px; }
-.bom-radio.on { background: var(--ink); border-color: var(--ink); color: #fff; }
-.bom-radio.on small { color: #cbd5e1; }
-.bom-results { margin-top: 18px; }
-.bom-results-title { display: flex; align-items: center; gap: 10px; }
-.bom-results-actions { display: flex; align-items: center; gap: 8px; }
-.bom-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
-.bom-actions-note { display: inline-flex; align-items: center; gap: 6px; }
-.bom-actions-btns { display: inline-flex; align-items: center; gap: 8px; }
-@media (max-width: 1100px) { .bom-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 640px) { .bom-grid-3 { grid-template-columns: 1fr; } }
-.bom-check { width: 36px; text-align: center; }
-.bom-check input { width: 15px; height: 15px; accent-color: var(--accent); }
-.table tbody tr.bom-picked { background: var(--accent-soft); }
-.bom-note { text-align: center; padding: 32px 16px; }
-/* the five tiles share one line (equal columns, never wider than 1120px); only a really narrow window lets them wrap */
-.bom-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; width: min(1120px, 100%); margin: 0 auto; align-items: stretch; }
-@media (max-width: 720px) { .bom-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }
-.bom-tile {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 150px; padding: 16px 10px; text-align: center; line-height: 1.3;
-  border: 1px solid; border-radius: var(--radius-lg); font-size: 14px; font-weight: 600; box-shadow: var(--shadow-sm); transition: transform 0.15s, box-shadow 0.15s;
-}
-.bom-tile:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
-.bom-tile-icon { width: 62px; height: 62px; border-radius: 18px; display: grid; place-items: center; background: #fff; box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.25), var(--shadow-sm); transition: transform 0.2s; }
-.bom-tile:hover .bom-tile-icon { transform: scale(1.08) rotate(-3deg); }
-.bom-tile-icon svg { width: 32px; height: 32px; }
-.bom-tile-green { color: var(--ok); background: var(--ok-soft); border-color: #bfe8d3; }
-.bom-tile-blue { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
-.bom-tile-orange { color: var(--orange); background: var(--orange-soft); border-color: #fed7aa; }
-.bom-tile-violet { color: var(--violet); background: var(--violet-soft); border-color: #ddd0fb; }
-.bom-back {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
-  color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); transition: background 0.15s, color 0.15s, transform 0.15s;
-}
-.bom-back:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
-.bom-back:hover svg { transform: translateX(-2px); }
-.bom-back svg { transition: transform 0.15s; }
-.bom-find-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.bom-find-toggle:hover { color: var(--accent); }
-.bom-find-toggle:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 6px; }
-.bom-chevron { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--subtle); border: 1px solid var(--line); color: var(--muted); transition: transform 0.2s; }
-.bom-chevron.is-closed { transform: rotate(-90deg); }
-.bom-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.bom-find-collapsed .section-head { margin-bottom: 0; }
-.bom-go { align-self: end; }
-/* Bill of materials: a tighter top so the Back button takes little room */
-.page.bom-screen { padding-top: 8px; }
-.bom-screen .page-top { margin-bottom: 6px; }
-.bom-back { height: 24px; font-size: 12px; padding: 0 10px 0 8px; }
-.bom-landing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; min-height: calc(100vh - 190px); }
-.bom-landing-title {
-  position: relative; margin: 0; padding-bottom: 14px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); text-align: center;
-}
-.bom-landing-title::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 56px; height: 4px; margin-left: -28px; border-radius: 4px; background: var(--grad); }
 .vh-row.vh-no-desc .vh-input { flex: 1 1 auto; }
-/* Bill of materials: tighter spacing so the table gets the room */
-.page.bom-screen { padding: 8px 14px 16px; max-width: none; }
-.bom-screen .card { margin-bottom: 10px; }
-.bom-screen .nr-card { padding: 12px 16px; }
-.bom-screen .section-head { margin-bottom: 8px; gap: 10px; }
-.bom-screen .section-num { width: 26px; height: 26px; }
-.bom-screen .grid-form { gap: 8px 14px; margin-bottom: 6px; }
-.bom-screen .bom-find-collapsed .section-head { margin-bottom: 0; }
-.bom-screen .bom-results { margin-top: 0; }
-.bom-screen .card-bar { padding: 8px 14px; }
-.bom-screen .table th { padding: 7px 12px; }
-.bom-screen .table td { padding: 6px 12px; }
-.bom-screen .bom-note { padding: 18px 12px; }
-.bom-screen .alert { margin: 6px 0 0; padding: 8px 12px; }
-/* Bill of materials: the table scrolls inside its card and the header row stays in view */
-.bom-screen .bom-results .table-wrap { max-height: calc(100vh - 320px); min-height: 160px; overflow: auto; }
-.bom-screen .bom-find-collapsed + .bom-results .table-wrap { max-height: calc(100vh - 190px); }
-.bom-screen .bom-results .table thead th { position: sticky; top: 0; z-index: 2; background: #fff; box-shadow: 0 1px 0 var(--line); }
-/* Bill of materials search: Material, Plant, Usage, Valid from / to, BOM No. and Go on one line (they wrap on a narrow window) */
-.bom-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-bottom: 4px; }
-.bom-row > .field { flex: 1 1 130px; min-width: 118px; }
-.bom-row > .bom-dates-field { flex: 2 1 280px; min-width: 250px; }
-.bom-row > .bom-go { flex: 0 0 auto; }
-.bom-row .field-label { font-size: 12px; }
-/* Bill of materials results: centred columns and a search box above the table */
-.bom-screen .bom-results .table th, .bom-screen .bom-results .table td { text-align: center; }
-.bom-filter { position: relative; display: inline-flex; align-items: center; }
-.bom-filter svg { position: absolute; left: 10px; color: var(--faint); pointer-events: none; }
-.bom-filter input { height: 30px; width: 240px; padding: 0 10px 0 30px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font-size: 13px; }
-.bom-filter input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
-.bom-filter input:disabled { background: var(--subtle); cursor: not-allowed; }
-/* Bill of materials landing: the Emami logo (a picture with a transparent background) as a large, faint watermark behind the heading and tiles */
-.bom-landing { position: relative; isolation: isolate; overflow: hidden; }
-.bom-watermark {
-  position: absolute; left: 50%; top: 63%; width: 100%; height: 92%; object-fit: contain; transform: translate(-50%, -50%); z-index: -1;
-  opacity: 0.16; pointer-events: none; user-select: none;
-}
+
 /* Product Hierarchy landing: hero (pill + heading + stacked-layers illustration) then two wide
    cards below. Page background is deliberately left as the app's own --bg, not the reference's
    lavender tint - only this page's own hero/card elements use the purple/green design tokens. */
@@ -2588,50 +2491,6 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
   .ph-card { flex: 1 1 100%; }
 }
 .vh-filters.vh-filters-one { grid-template-columns: 1fr; }
-/* Bill of materials search: the date boxes are as tall and as round as the F4 boxes beside them, so the whole row lines up */
-.bom-row .bom-dates input[type='date'] { height: 34px; padding: 0 10px; font-size: 13px; border-radius: var(--radius); }
-.bom-row .bom-dates { gap: 10px; }
-.bom-row .bom-to { line-height: 34px; }
-/* Bill of materials, new request: the key data on one line, with a description box after each code */
-.bom-desc-field input { background: var(--subtle); color: var(--ink-2); font-size: 13px; text-overflow: ellipsis; cursor: default; }
-.bom-desc-field input:focus { box-shadow: none; border-color: var(--line); }
-/* the tiles let the watermark show through, so the whole logo and "emami GROUP" read behind them */
-.bom-tile-green { background: color-mix(in srgb, var(--ok-soft) 74%, transparent); }
-.bom-tile-blue { background: color-mix(in srgb, var(--accent-soft) 74%, transparent); }
-.bom-tile-orange { background: color-mix(in srgb, var(--orange-soft) 74%, transparent); }
-.bom-tile-violet { background: color-mix(in srgb, var(--violet-soft) 74%, transparent); }
-/* Bill of materials, new request: a form, each code with its description beside it, one pair per row */
-.bom-form { display: grid; gap: 12px; max-width: 780px; }
-.bom-form-row { display: grid; grid-template-columns: minmax(200px, 290px) minmax(0, 1fr); gap: 14px; align-items: start; }
-.bom-form-actions { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
-@media (max-width: 640px) { .bom-form-row { grid-template-columns: 1fr; } }
-/* Bill of materials: compact sizes, so the screens look neat at 100% (boxes 34px, text 13px, small labels) */
-.bom-screen .vh-input { height: 34px; }
-.bom-screen .vh-btn { width: 32px; }
-.bom-screen .vh-desc { height: 34px; line-height: 32px; font-size: 13px; }
-.bom-screen .bom-row .field > input, .bom-screen .bom-form .field > input { height: 34px; font-size: 13px; padding: 0 10px; }
-.bom-screen .field-label, .bom-screen .bom-row .field-label { font-size: 11.5px; }
-.bom-screen .bom-go .btn, .bom-screen .bom-form-actions .btn { height: 34px; font-size: 13px; padding: 0 16px; }
-.bom-screen .section-head h3 { font-size: 15px; }
-.bom-screen .section-num { width: 24px; height: 24px; font-size: 12px; }
-.bom-screen .bom-chevron { width: 22px; height: 22px; }
-.bom-screen .bom-form { gap: 10px; }
-.bom-screen .bom-results .table th { font-size: 11.5px; }
-.bom-screen .bom-results .table td { font-size: 12.5px; }
-.bom-screen .bom-results .card-bar h2 { font-size: 14px; }
-.bom-screen .bom-results-actions .btn { height: 30px; font-size: 12.5px; padding: 0 12px; }
-.bom-screen .bom-filter input { height: 30px; font-size: 12.5px; }
-/* Bill of materials, details page: Basic Data with the values chosen on the Create screen */
-.bom-basic-title { margin: 6px 0 10px; font-size: 13px; font-weight: 700; color: var(--ink-2); text-transform: none; letter-spacing: 0; padding-bottom: 6px; border-bottom: 2px solid var(--accent-line); width: max-content; min-width: 120px; }
-.bom-read { background: var(--subtle); color: var(--ink); cursor: default; }
-.bom-read:focus { box-shadow: none; border-color: var(--line); }
-.bom-details-note { margin-top: 14px; }
-.bom-details-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; align-items: start; }
-.bom-details-grid .bom-form { max-width: none; }
-.bom-basic-title-next { margin-top: 26px; }
-/* a lone box (no description beside it) is as wide as the code boxes; the text boxes use the full row */
-.bom-form-row-wide { grid-template-columns: minmax(0, 1fr); }
-.bom-unit-field { max-width: 90px; }
 
 /* =====================================================================
    Material Request review page — refined white-surface / indigo-accent look.
@@ -2716,65 +2575,6 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin-bot
 .req-page .card h3 { color: var(--rp-text); }
 .req-page blockquote, .req-page .comments-bare blockquote { margin: 8px 0 0; padding: 8px 12px; background: var(--rp-card); border: 1px solid var(--rp-border); border-radius: 8px; border-left: 3px solid var(--rp-primary); font-size: 13px; color: var(--rp-text); }
 .req-page .btn, .req-page button { transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s; }
-
-/* on the details page the code box is small and the description beside it takes the rest of the row */
-.bom-details-grid .bom-form-row { grid-template-columns: minmax(96px, 150px) minmax(0, 1fr); }
-.bom-details-grid .bom-form-row-wide { grid-template-columns: minmax(0, 1fr); }
-.bom-details-grid .bom-form-row-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.bom-details-grid .bom-desc-field input { text-overflow: ellipsis; }
-@media (max-width: 980px) { .bom-details-grid { grid-template-columns: minmax(0, 1fr); gap: 22px; } }
-/* Bill of materials, details page: smaller text and boxes, so it reads like the page at 80% zoom */
-.bom-screen .bom-details-grid { gap: 28px; max-width: 900px; }
-.bom-screen .bom-details-grid .bom-form { gap: 8px; }
-.bom-screen .bom-details-grid .bom-form-row { grid-template-columns: minmax(80px, 110px) minmax(0, 1fr); gap: 10px; }
-.bom-screen .bom-details-grid .bom-form-row-wide { grid-template-columns: minmax(0, 1fr); }
-.bom-screen .bom-details-grid .bom-form-row-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.bom-screen .bom-details-grid .field > input { height: 28px; font-size: 11.5px; padding: 0 8px; border-radius: 8px; }
-.bom-screen .bom-details-grid .field-label { font-size: 10.5px; margin-bottom: 3px; }
-.bom-screen .bom-details-grid .bom-basic-title { font-size: 11.5px; margin: 4px 0 8px; padding-bottom: 4px; min-width: 100px; }
-.bom-screen .bom-details-grid .bom-unit-field { max-width: 64px; }
-.bom-screen .bom-details-grid input[type='date'] { font-size: 11.5px; }
-/* the read-only boxes (codes and descriptions) are greyed out like the descriptions, so only the boxes to fill in look white */
-.bom-screen .bom-details-grid .field > input[readonly] { background: var(--subtle); color: var(--ink-2); cursor: default; }
-
-/* Material Master landing reuses the .bom-tile look for its "Coming soon" tiles, rendered as <button>
-   instead of <Link> (no colour/background override here - .bom-tile-<color> still supplies those). */
-button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webkit-appearance: none; }
-
-/* Bill of materials, details page: the items table and the item dialog */
-.bom-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.bom-items { max-width: 900px; margin-top: 8px; }
-.bom-items-wrap { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
-.bom-items-table th { position: sticky; top: 0; z-index: 1; background: var(--subtle); font-size: 11px; padding: 7px 8px; text-align: center; white-space: nowrap; }
-.bom-items-table td { padding: 3px 6px; font-size: 11.5px; text-align: center; vertical-align: middle; }
-.bom-items-table .bom-item-check { width: 32px; }
-.bom-items-table .bom-item-selected { background: var(--accent-soft); }
-.bom-items-table .bom-item-comp { width: 170px; text-align: left; }
-.bom-items-table .bom-item-desc { text-align: left; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }
-.bom-items-table .vh-field { margin: 0; }
-.bom-items-table .vh-input { height: 26px; }
-.bom-items-table .vh-input input { height: 26px; font-size: 11.5px; padding: 0 6px; }
-.bom-items-table .vh-btn { width: 26px; }
-.bom-item-input { height: 24px; width: 62px; font-size: 11.5px; padding: 0 6px; border-radius: 7px; border: 1px solid var(--line); background: #fff; color: var(--ink); outline: none; box-shadow: none; }
-.bom-item-input:focus { border-color: var(--accent); }
-.bom-item-num { text-align: right; }
-.bom-item-detail { height: 26px; width: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 7px; background: var(--card, #fff); color: var(--ink-2); cursor: pointer; }
-.bom-item-detail:hover { background: var(--accent-soft); color: var(--accent); }
-.bom-items-add { margin-top: 8px; height: 30px; font-size: 12px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; }
-.bom-item-dialog { background: #fff; border-radius: 14px; padding: 18px 22px 16px; width: min(440px, 92vw); box-shadow: 0 20px 50px rgba(15, 23, 42, .25); }
-.bom-item-dialog-title { margin: 0 0 6px; font-size: 14px; }
-.bom-item-dialog-body { display: grid; gap: 8px; }
-.bom-item-dialog .field > input { height: 28px; font-size: 11.5px; padding: 0 8px; }
-.bom-item-dialog .field-label { font-size: 10.5px; }
-.bom-item-dialog .vh-input, .bom-item-dialog .vh-input input { height: 28px; font-size: 11.5px; }
-.bom-item-sub { margin: 10px 0 0; font-size: 15px; font-weight: 800; color: var(--ink); }
-.bom-item-tick { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.bom-item-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-.bom-item-ok, .bom-item-cancel { width: 38px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; border: 1px solid transparent; }
-.bom-item-ok { background: #16a34a; color: #fff; }
-.bom-item-cancel { background: #fff; color: #dc2626; border-color: #fca5a5; }
-/* details page: the right column starts level with the left one (its heading is only a spacer) */
-.bom-title-ghost { visibility: hidden; }
 
 /* =====================================================================
    New Material Request (Material creation: key data + Organizational data) — premium
@@ -2861,38 +2661,6 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
 .new-request-page .side-actions .btn-primary:hover:not(:disabled) { background: #4536c4; }
 .new-request-page .side-actions .btn-primary:disabled { background: #c3c6e8; border-color: #c3c6e8; }
 .new-request-page .side-actions .btn:not(.btn-primary):not(.btn-ghost) { border-color: var(--nrq-border); color: var(--nrq-text); }
-
-/* details page: Alternative and Ext. Material Group side by side (code boxes of the same width); the second heading keeps its space above */
-.bom-screen .bom-details-grid .bom-form-row-pair { grid-template-columns: minmax(80px, 110px) minmax(80px, 110px); }
-.bom-screen .bom-details-grid .bom-basic-title-next { margin-top: 22px; }
-/* details page: Base quantity, its unit and BOM status on one line */
-.bom-screen .bom-details-grid .bom-qty-row { display: grid; grid-template-columns: 110px 110px 146px; gap: 10px; align-items: start; }
-.bom-screen .bom-details-grid .bom-unit-field { max-width: none; }
-/* item dialog: the tab name on the left and the item number on the right of one line; the Additional Data row: the tick box with the storage location beside it */
-.bom-item-dialog-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-.bom-item-dialog-head .bom-basic-title { margin: 0; }
-.bom-item-dialog-head .bom-item-dialog-title { margin: 0; font-size: 14px; font-weight: 700; }
-.bom-item-additional { display: grid; gap: 8px; }
-.bom-item-additional .bom-item-tick { white-space: nowrap; }
-.bom-item-dialog-head .bom-basic-title { min-width: 0; }
-.bom-item-detail:disabled { opacity: .4; cursor: not-allowed; background: var(--subtle); color: var(--ink-2); }
-/* item dialog: one-letter and four-character codes get short boxes (Spare Part Indicator and Costing Relevancy side by side) */
-.bom-item-short-row { display: flex; gap: 16px; align-items: flex-end; }
-.bom-item-short-row > * { width: 120px; }
-.bom-item-short { width: 120px; }
-/* details page: every box (typed, F4 or read-only) is the same height, font and width, so the rows line up */
-.bom-screen .bom-details-grid .vh-input, .bom-screen .bom-details-grid .vh-input input { height: 28px; }
-.bom-screen .bom-details-grid .vh-input input { font-size: 11.5px; font-family: inherit; padding: 0 8px; }
-.bom-screen .bom-details-grid .vh-btn { width: 28px; }
-.bom-screen .bom-details-grid .vh-field, .bom-screen .bom-details-grid .bom-unit-field { margin: 0; }
-.bom-screen .bom-details-grid .bom-qty-row .field-label { margin-bottom: 3px; }
-/* details page, quantity line: the three fields are built alike (a label line of one fixed height, then a 28px box) so the boxes sit on one straight line; BOM status is set apart on the right */
-.bom-screen .bom-details-grid .bom-qty-row > * { display: flex; flex-direction: column; margin: 0; padding: 0; min-width: 0; }
-.bom-screen .bom-details-grid .bom-qty-row .field-label { display: block; height: 16px; line-height: 16px; margin: 0 0 4px; }
-.bom-screen .bom-details-grid .bom-qty-row .vh-input { width: 100%; }
-.bom-submit-row { display: flex; justify-content: flex-end; max-width: 900px; margin-top: 14px; }
-.bom-screen .bom-submit-row .btn { height: 34px; font-size: 13px; padding: 0 22px; }
-
 
 /* =====================================================================
    Workflow maintenance — matches a provided exact reference (JSX shape + CSS values).
@@ -2993,47 +2761,6 @@ button.bom-tile { font-family: inherit; cursor: pointer; appearance: none; -webk
    instead of scrolling in place, same root cause as the General Details table before it got its
    own mc-table-scroll cap. Giving them the same treatment. */
 .wf-page .wf-pane-body { max-height: 360px; overflow: auto; }
-.bom-items-table .bom-item-cat { width: 84px; }
-.bom-screen .bom-details-grid .bom-qty-row { grid-template-columns: 110px 110px; }
-.bom-screen .bom-details-grid-qty { margin-top: 20px; }
-/* Quantity/Status: Base quantity and UOM side by side (same 110px boxes, a small gap); BOM status starts where Tech type starts. A box's error text does not push the other boxes. */
-.bom-screen .bom-details-grid .bom-qty-row { grid-template-columns: 110px 110px; gap: 14px; align-items: start; }
-.bom-screen .bom-details-grid .bom-qty-row > * { position: relative; }
-.bom-screen .bom-details-grid .bom-qty-row .err { position: absolute; top: 100%; left: 0; width: 220px; margin-top: 2px; }
-.bom-screen .bom-details-grid .bom-qty-row .vh-field .field-label, .bom-screen .bom-details-grid .bom-qty-row .field > .field-label { display: block; height: 16px; line-height: 16px; margin: 0 0 4px; font-size: 10.5px; }
-.bom-screen .bom-details-grid .bom-qty-row .vh-row, .bom-screen .bom-details-grid .bom-qty-row .vh-input { width: 110px; margin: 0; }
 /* a pick list with several columns (unit of measure): every value is bold and the same size and font */
 .vh-table td.vh-col-cell { font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ink); }
-/* Tech type (1 character) and BOM status (2 characters): short F4 boxes */
-.bom-screen .bom-details-grid .bom-form-row-short { grid-template-columns: 76px minmax(0, 1fr); }
-.bom-screen .bom-details-grid .bom-short-f4 { width: 76px; }
-.bom-screen .bom-details-grid .bom-short-f4 .vh-row, .bom-screen .bom-details-grid .bom-short-f4 .vh-input { width: 76px; }
-.bom-screen .bom-details-grid .bom-qty-row > .bom-short-f4 { width: 76px; }
-/* Item Category holds one character: a short column and a short F4 box (the heading wraps onto two lines) */
-.bom-items-table th.bom-item-cat { white-space: normal; line-height: 1.2; }
-.bom-items-table .bom-item-cat { width: 64px; min-width: 0; }
-.bom-items-table .bom-item-cat .vh-row, .bom-items-table .bom-item-cat .vh-input { width: 58px; }
-/* item dialog: one-character indicators get a short box (the label keeps its room above it); the 4-character storage location a little longer one */
-.bom-item-short-row > * { width: 128px; }
-.bom-item-short-row .vh-row, .bom-item-short-row .vh-input { width: 76px; }
-.bom-item-short { width: 128px; }
-.bom-item-short .vh-row, .bom-item-short .vh-input { width: 90px; }
-/* items table: the component description is centred under its centred heading */
-.bom-items-table .bom-item-desc { text-align: center; }
-/* items table: the values in the Item Category and Component boxes sit in the centre of the box, and the boxes in the centre of their columns */
-.bom-items-table .vh-input input { text-align: center; }
-.bom-items-table .bom-item-comp, .bom-items-table .bom-item-cat { text-align: center; }
-.bom-items-table .bom-item-comp .vh-field, .bom-items-table .bom-item-cat .vh-field { margin: 0 auto; }
-.bom-items-table .bom-item-comp .vh-row { margin: 0 auto; }
-/* item dialog: the labels of the boxes and of the tick boxes (Item Text 1 and 2, Production Relevant, Spare Part Indicator, Costing Relevancy, Bulk Material, Prod. Storage Location) have one font, size and weight */
-.bom-item-dialog .field-label, .bom-item-dialog .vh-field .field-label, .bom-item-dialog .bom-item-tick { font-family: inherit; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--ink-2); }
-.bom-item-dialog .bom-item-tick input { width: 16px; height: 16px; }
-/* details page: a comment box below the items table, then the Submit button in the right corner */
-.bom-comment { max-width: 900px; margin-top: 14px; }
-.bom-comment textarea { width: 100%; font-size: 12px; font-family: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; background: #fff; color: var(--ink); }
-.bom-comment textarea:focus { outline: none; border-color: var(--accent); }
-.bom-screen .bom-comment .field-label { font-size: 10.5px; }
-/* the comment box is half the width of the table; the Submit button is on the same line, in the right corner (level with the bottom of the box) */
-.bom-bottom-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 900px; margin-top: 14px; }
-.bom-bottom-row .bom-comment { width: 50%; max-width: none; margin-top: 0; }
-.bom-bottom-row .bom-submit-row { margin-top: 0; max-width: none; }
+

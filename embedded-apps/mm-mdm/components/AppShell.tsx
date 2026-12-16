@@ -165,6 +165,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
 
+        {/* on the BOM Master screens the bar is hidden while it only carries the SAP session error (the BOM calls show their own errors) */}
+        {!(pathname.startsWith('/master/bom') && !message && sessionState === 'error') && (
         <footer className={`statusbar ${message ? `status-${message.type}` : sessionState === 'error' ? 'status-error' : ''}`} role="status" aria-live="polite">
           {message ? (
             <>
@@ -184,6 +186,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             )
           )}
         </footer>
+        )}
       </div>
     </div>
   );
