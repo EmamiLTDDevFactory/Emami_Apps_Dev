@@ -246,6 +246,7 @@ export const FREIGHT_ROW = def({
   Vgabe: ['Vgabe', 's'], // 1 goods receipt, 2 or 3 invoice
   Buzei: ['Buzei', 's'],
   Gjahr: ['Gjahr', 's'],
+  Migodate: ['Migodate', 't'], // MIGO date: latest goods receipt posting of the PO line inside the From / To range (absent on an older SAP)
   Shkzg: ['Shkzg', 's'], // S debit, H credit
   // NWP spells these Ismaxdate / Islatestpo (checked on a live answer, 5 Nov 2026); OData names are case sensitive
   IsMaxDate: ['Ismaxdate', 'f'], // 'X' = on the max posting date of its PO line and side
@@ -359,7 +360,7 @@ export type RateOption = RowOf<typeof RATE_OPTION>;
 export type CostLine = RowOf<typeof COST_LINE> & { RateOptions?: RateOption[] };
 export type RateRow = RowOf<typeof RATE_ROW>;
 /** The posting fields only exist on a SAP service with the AllItems change; the normaliser fills them in, but a row built by hand may leave them out. */
-type FreightPostingKeys = 'Ekorg' | 'Cpudt' | 'Vgabe' | 'Buzei' | 'Gjahr' | 'Shkzg' | 'IsMaxDate' | 'IsLatestPo';
+type FreightPostingKeys = 'Ekorg' | 'Cpudt' | 'Vgabe' | 'Buzei' | 'Gjahr' | 'Shkzg' | 'IsMaxDate' | 'IsLatestPo' | 'Migodate';
 /** IsNet is not a SAP property: groupPoLines sets it on a summed PO line whose amounts are already net of debit and credit. */
 export type FreightRow = Omit<RowOf<typeof FREIGHT_ROW>, FreightPostingKeys> & Partial<Pick<RowOf<typeof FREIGHT_ROW>, FreightPostingKeys>> & { IsNet?: boolean };
 export type RmPmRow = RowOf<typeof RMPM_ROW>;

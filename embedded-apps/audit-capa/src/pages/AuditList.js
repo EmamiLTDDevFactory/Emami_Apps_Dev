@@ -16,6 +16,7 @@ import {
 } from "@mui/material";
 import AssignmentIcon from "@mui/icons-material/Assignment";
 import { KpiSegment, KpiBar } from "../components/common/KpiBar";
+import AuditExportButton from "../components/audit/AuditExportButton";
 // import {
 //     getCertification
 // } from "../utils/certificationUtils";
@@ -24,6 +25,7 @@ import { KpiSegment, KpiBar } from "../components/common/KpiBar";
 
 // import MoreVertIcon from "@mui/icons-material/MoreVert";
 import useMediaQuery from "@mui/material/useMediaQuery";
+import { useIsMobile } from "../utils/useBreakpoints";
 import { DataGrid } from "@mui/x-data-grid";
 import {
     useAppContext,
@@ -95,8 +97,12 @@ export default function AuditList() {
             "(min-width:768px) and (max-width:1200px)"
         );
 
+    // Phones (< 768px): every role gets the compact layout the CQA tablet uses,
+    // plus the mobile tweaks keyed off isMobile.
+    const isMobile = useIsMobile();
+
     const isCQATablet =
-        !isDepot && isTablet;
+        (!isDepot && isTablet) || isMobile;
 
     const visibleAudits =
         isDepot && !seesAllDepots(currentUser)
@@ -338,11 +344,13 @@ export default function AuditList() {
             field: "auditNo",
             headerName: "Audit Number",
             flex: 2,
+            minWidth: 135,
         },
         {
             field: "createdDate",
             headerName: "Creation Date",
             flex: 1,
+            minWidth: 86,
             // Display only; the raw value is kept so sorting stays by real date.
             renderCell: (params) => formatDate(params.value),
         },
@@ -350,12 +358,14 @@ export default function AuditList() {
             field: "auditDate",
             headerName: "Audit Date",
             flex: 1,
+            minWidth: 86,
             renderCell: (params) => formatDate(params.value),
         },
         {
             field: "dueDate",
             headerName: "Due Date",
             flex: 1,
+            minWidth: 86,
             renderCell: (params) => formatDate(params.value),
         },
 
@@ -374,6 +384,7 @@ export default function AuditList() {
             field: "overdue",
             headerName: "Overdue",
             flex: 1,
+            minWidth: 66,
 
             renderCell: (params) => {
 
@@ -411,22 +422,26 @@ export default function AuditList() {
             field: "depot",
             headerName: "Depot",
             flex: 1,
+            minWidth: 95,
         },
         {
             field: "auditor",
             headerName: "Auditor",
             flex: 1,
+            minWidth: 105,
         },
         {
             field: "auditType",
             headerName: "Audit Type",
             flex: 1,
+            minWidth: 85,
         },
 
         {
             field: "compliance",
             headerName: "Compliance %",
             flex: 1,
+            minWidth: 86,
 
             renderCell: (params) => (
                 <Chip
@@ -512,9 +527,10 @@ export default function AuditList() {
             field: "status",
             headerName: "Status",
             flex: 1,
+            minWidth: 100,
 
             renderCell: (params) => (
-                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, height: "100%" }}>
+                <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.5, height: "100%" }}>
                     <Chip
                         label={params.value}
                         color={
@@ -562,17 +578,23 @@ export default function AuditList() {
         {
             field: "actions",
             headerName: "Actions",
-            flex: 1,
-            // Room for View + Edit + Delete (three icon buttons).
-            minWidth: 160,
+            // View / Export / Edit / Delete in a 2 x 2 block of small icons.
+            flex: 0,
+            width: 68,
+            minWidth: 68,
             sortable: false,
 
             renderCell: (params) => (
                 <Box
                     sx={{
-                        display: "flex",
+                        display: "grid",
+                        gridTemplateColumns: "repeat(2, 28px)",
+                        gridAutoRows: 28,
                         alignItems: "center",
-                        gap: 1,
+                        justifyItems: "center",
+                        gap: 0,
+                        "& .MuiIconButton-root": { p: 0.5 },
+                        "& .MuiIconButton-root svg": { fontSize: 19 },
                     }}
                 >
                     <Tooltip title="View Checklist">
@@ -592,6 +614,11 @@ export default function AuditList() {
                             <VisibilityIcon />
                         </IconButton>
                     </Tooltip>
+
+                    <AuditExportButton
+                        auditId={params.row.id}
+                        size={isCQATablet ? "large" : "medium"}
+                    />
 
                     {canEditAudit(params.row) && (
                         <Tooltip title="Edit Audit">
@@ -660,7 +687,7 @@ export default function AuditList() {
             field: "activation",
             headerName: "Activate / Deactivate",
             flex: 1.2,
-            minWidth: 170,
+            minWidth: 108,
             sortable: false,
             renderCell: (params) => renderActivationControl(params.row),
         },
@@ -1358,6 +1385,8 @@ export default function AuditList() {
                                                     display: "flex",
                                                     justifyContent: "space-between",
                                                     alignItems: "center",
+                                                    flexWrap: "wrap",
+                                                    gap: 1,
                                                 }}
                                             >
                                                 <Chip
@@ -1384,6 +1413,10 @@ export default function AuditList() {
                                                     >
                                                         <VisibilityIcon />
                                                     </IconButton>
+
+                                                    <AuditExportButton
+                                                        auditId={audit.id}
+                                                    />
 
                                                     {/* {!isDepot && (
                                                         <IconButton
@@ -1452,6 +1485,8 @@ export default function AuditList() {
                             >
                                 <DataGrid
                                     rowHeight={52}
+                                    // Rows grow to fit long text (names, addresses) instead of cutting it.
+                                    getRowHeight={() => "auto"}
                                     rows={filteredAudits}
                                     columns={columns}
                                     pageSizeOptions={[5, 10, 20]}
@@ -1474,9 +1509,28 @@ export default function AuditList() {
                                             filter: "grayscale(1)",
                                         },
 
+                                        "& .MuiDataGrid-cell": {
+                                            whiteSpace: "normal",
+                                            wordBreak: "break-word",
+                                            lineHeight: 1.4,
+                                            py: 1,
+                                            minHeight: 52,
+                                            display: "flex",
+                                            alignItems: "center",
+                                        },
+
+                                        // Tighter gap between columns (less sideways scrolling).
+                                        "& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader": {
+                                            px: 0.5,
+                                        },
+
                                         "& .MuiDataGrid-columnHeaders": {
                                             backgroundColor: "#f5f5f5",
                                             fontWeight: 700,
+                                        },
+                                        "& .MuiDataGrid-columnHeaderTitle": {
+                                            whiteSpace: "normal",
+                                            lineHeight: 1.2,
                                         },
                                     }}
                                 />

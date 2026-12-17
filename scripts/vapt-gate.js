@@ -416,6 +416,20 @@ function runGate({ dirs = null, changed = null, all = false, label = '' } = {}) 
     if (soft.length > 40) console.log(`    · ... ${soft.length - 40} more`);
   }
 
+  // 3. CSP <meta> in the source index.html pages must equal the customHttp.yml header (VAPT V4).
+  //    A narrower meta would block production traffic the header allows; a missing one re-opens
+  //    the scanner finding. Cheap, so it runs on every gate regardless of scope.
+  try {
+    const cspProblems = require('./csp-meta').checkPages();
+    if (cspProblems.length) {
+      failed = true;
+      console.log(`\n  CSP <meta> — ${cspProblems.length} blocking (run: node scripts/csp-meta.js --write):`);
+      for (const p of cspProblems) console.log(`    ✗ ${p.file}  ${p.problem}`);
+    }
+  } catch (e) {
+    console.log(`  ! CSP <meta> check could not run: ${e.message}`);
+  }
+
   if (failed) {
     console.log(
       `\n  VAPT gate FAILED. Fix the ✗ items (docs/VAPT_STANDARDS.md says how).` +

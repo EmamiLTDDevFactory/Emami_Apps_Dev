@@ -135,6 +135,15 @@ export const sendReminders = (items: { learnerId: string; courseId: string }[] |
 
 export const saveConfig = (c: Partial<Config> & { applyAnnual?: boolean }) => call<{ config: Config; enrolled: number }>('/admin/config', { method: 'PUT', body: c });
 export const saveMaster = (kind: keyof Master, b: Record<string, unknown>) => call<{ id: string; master: Master }>(`/admin/master/${kind}`, { method: 'POST', body: b });
+export type MasterImport = {
+  dept: { row: number; name: string; active: string }[];
+  ptype: { row: number; name: string; active: string }[];
+  spoc: { row: number; name: string; dept: string; email: string; phone: string; active: string }[];
+  org: { row: number; name: string; ptype: string; domains: string; active: string }[];
+};
+export type MasterImportResult = { kind: keyof Master; row: number; name: string; action: 'add' | 'update' | 'same' | 'error'; error: string };
+export const importMaster = (rows: MasterImport, dryRun: boolean) =>
+  call<{ results: MasterImportResult[]; saved: boolean; added?: number; updated?: number; master?: Master }>('/admin/master/import', { method: 'POST', body: { ...rows, dryRun } });
 export const outbox = () => call<{ id: number; to_addr: string; cc: string | null; subject: string; kind: string; status: string; error: string | null; created_at: string }[]>('/admin/outbox');
 export const auditLog = () => call<{ id: number; at: string; actor: string; action: string; target: string | null; detail: Record<string, unknown> }[]>('/admin/audit');
 export type ModuleReportRow = { learnerId: string; name: string; email: string; orgId: string | null; courseId: string; course: string; no: number; module: string; type: string; status: string; score: number | null; totalSec: number; launches: number; firstLaunch: string | null; lastAccess: string | null; completedAt: string | null };

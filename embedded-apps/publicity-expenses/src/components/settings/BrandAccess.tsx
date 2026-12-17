@@ -11,12 +11,13 @@
  * the provisions. Net sales are not touched.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, Download, FilterX, Lock, Search, ShieldCheck, Unlock, Users } from 'lucide-react';
+import { Copy, Download, FileSpreadsheet, FilterX, Lock, Search, ShieldCheck, Unlock, Upload, Users } from 'lucide-react';
 import { api, type ApiError } from '@/lib/api';
 import { useApp } from '@/lib/context';
 import { writeBook, type Cell as XCell } from '@/lib/excel';
 import { fmtDateTime, pctPlain, share, short } from '@/lib/format';
 import type { AccessInfo, AccessOption, BrandScope } from '@/lib/types';
+import { AccessUpload, downloadAccessTemplate } from './BrandAccessExcel';
 import { Button, Card, Drawer, Empty, Field, Kpi, MultiSelect, Notice, Pill, Select, Skeleton, Tabs, cx, inputBase, textareaCls } from '../ui';
 
 const SEP = ' › ';
@@ -46,6 +47,7 @@ export default function BrandAccess() {
   const [show, setShow] = useState<Show>('all');
   const [edit, setEdit] = useState<U | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [upload, setUpload] = useState(false);
   const load = () => { setInfo(null); api.access(q).then(setInfo).catch((e: ApiError) => setInfo({ error: e.message })); };
   useEffect(load, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -85,7 +87,13 @@ export default function BrandAccess() {
       {msg && <Notice tone="good" onClose={() => setMsg(null)}>{msg}</Notice>}
       {r.orphans.length > 0 && <Notice tone="warn">Brand access is saved for {r.orphans.length} people who no longer have the app in Manage Access ({r.orphans.slice(0, 5).join(', ')}{r.orphans.length > 5 ? ' …' : ''}). It does nothing until they get the app again.</Notice>}
       <Card title="Brand access" sub="Who sees which brands - on every screen, drill-down, export and net sales. The server sends a user only the rows of their brands; non-brand spend (Misc HO / Units, IBD …) and unallocated sales are outside every brand."
-        bodyClass="p-0" actions={<button type="button" onClick={exportXlsx} className="inline-flex items-center gap-1 text-2xs font-bold text-accent hover:underline"><Download size={12} /> Access review (Excel)</button>}>
+        bodyClass="p-0" actions={(
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => downloadAccessTemplate(r, me.email)} className="inline-flex items-center gap-1 text-2xs font-bold text-accent hover:underline" data-testid="access-template"><FileSpreadsheet size={12} /> Template (Excel)</button>
+            <button type="button" onClick={() => setUpload(true)} className="inline-flex items-center gap-1 text-2xs font-bold text-accent hover:underline" data-testid="access-upload-open"><Upload size={12} /> Upload (Excel)</button>
+            <button type="button" onClick={exportXlsx} className="inline-flex items-center gap-1 text-2xs font-bold text-accent hover:underline"><Download size={12} /> Access review (Excel)</button>
+          </div>
+        )}>
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
           <label className={cx('flex h-8 min-w-[12rem] flex-1 items-center gap-1.5 sm:max-w-[20rem]', inputBase)}>
             <Search size={13} className="text-faint" />
@@ -132,7 +140,8 @@ export default function BrandAccess() {
           </div>
         )}
       </Card>
-      <p className="px-1 text-2xs text-muted">Users get the app in Emami Apps Admin Center (Manage Access); here you narrow what a User sees. A brand family covers every brand in it, also new ones; a category covers its families. Brand lists come from the spend and net sales of the selected year and periods. Excluded G/L accounts (provisional spend) go with chosen brands: taken out of that brand team member&apos;s spend on every screen, Spend vs sales included. Everyone else sees spend including the provisions; net sales are not touched.</p>
+      <p className="px-1 text-2xs text-muted">Users get the app in Emami Apps Admin Center (Manage Access); here you narrow what a User sees. A brand family covers every brand in it, also new ones; a category covers its families. Brand lists come from the spend and net sales of the selected year and periods. For many users at once: download the template (prefilled with everyone&apos;s access), edit it, upload it - checked before anything is saved. Excluded G/L accounts (provisional spend) go with chosen brands: taken out of that brand team member&apos;s spend on every screen, Spend vs sales included. Everyone else sees spend including the provisions; net sales are not touched.</p>
+      <AccessUpload open={upload} info={r} onClose={() => setUpload(false)} onDone={(m) => { setUpload(false); setMsg(m); load(); }} />
       {edit && <EditScope user={edit} info={r} totals={totals} onClose={() => setEdit(null)} onSaved={(m) => { setEdit(null); setMsg(m); load(); }} />}
     </div>
   );

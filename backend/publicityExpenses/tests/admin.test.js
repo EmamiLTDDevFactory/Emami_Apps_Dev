@@ -209,6 +209,34 @@ test('admin routes: users cannot change settings; rules, budget versions and map
         const bad = (await call('POST', '/budget/upload', A, { fy: 2026, kind: 'RB', unit: 'lakh', rows: [{ row: 2, key: 'BR001', header: 'NOPE', annual: 1 }] })).body;
         assert.equal(bad.errorCount, 1); assert.equal(bad.saved, null);
 
+        // Fiscal year column: one file, two years -> one version per year; the PY budget (n-1, same periods) comes by itself.
+        const twoYears = [...rows.map((r) => ({ ...r, fy: 2026, annual: 24 })), ...rows.slice(0, 10).map((r, i) => ({ ...r, row: 100 + i, fy: 'FY 2025-26', annual: 12 })),
+            ...rows.slice(10, 12).map((r, i) => ({ ...r, row: 200 + i, fy: 2024, annual: '' }))];
+        const dry2 = (await call('POST', '/budget/upload', A, { fy: 2026, kind: 'RB', unit: 'lakh', rows: twoYears, dryRun: true })).body;
+        assert.equal(dry2.errorCount, 0, JSON.stringify(dry2.errors));
+        assert.deepEqual(dry2.years.map((y) => [y.fy, y.lineCount, y.save]), [[2024, 0, false], [2025, 10, true], [2026, 40, true]]);
+        assert.ok(dry2.warnings.some((w) => /FY 2024: no amounts/.test(w.message)), 'a blank year is not saved');
+        assert.equal(dry2.totals.total, 40 * 24e5, 'the headline is the selected year');
+        const saved2 = (await call('POST', '/budget/upload', A, { fy: 2026, kind: 'RB', unit: 'lakh', rows: twoYears, fileName: 'two.xlsx' })).body;
+        assert.deepEqual(saved2.savedAll.map((v) => Number(v.fy)).sort(), [2025, 2026]);
+        assert.equal(Number(saved2.saved.fy), 2026);
+        assert.equal((await call('GET', '/budget?fy=2024', A)).body.versions.length, 0, 'blank year left alone');
+        const py = (await call('GET', `/summary?${P}`, U)).body;
+        assert.equal(py.meta.pyBudget, 'upload');
+        assert.ok(near(sum(py.rows, 'PYRBAnnualAmount'), 10 * 12e5, 1), 'PY RB FY = the 2025 upload');
+        assert.ok(near(sum(py.rows, 'PYRBYTDAmount'), 10 * 7e5, 1), 'PY RB YTD = same periods (P01-P07), worked out by the server');
+        assert.ok(near(sum(py.rows, 'RBYTDAmount'), 40 * 14e5, 1), 'CY RB YTD unchanged by the PY upload');
+        assert.equal(sum(py.rows, 'PYOBAnnualAmount'), 0, 'PY OB not uploaded -> 0');
+        const badYear = (await call('POST', '/budget/upload', A, { fy: 2026, kind: 'RB', unit: 'lakh', rows: [{ row: 2, key: rows[0].key, header: rows[0].header, annual: 1, fy: 'next year' }] })).body;
+        assert.equal(badYear.errorCount, 1); assert.match(badYear.errors[0].message, /Fiscal year/);
+        const blank = (await call('POST', '/budget/upload', A, { fy: 2026, kind: 'RB', unit: 'lakh', rows: [{ row: 2, key: rows[0].key, header: rows[0].header, annual: '' }] })).body;
+        assert.equal(blank.errorCount, 1, 'no amounts at all = nothing to save');
+        await call('POST', '/budget/deactivate', A, { fy: 2026, kind: 'RB' });
+        await call('POST', '/budget/deactivate', A, { fy: 2025, kind: 'RB' });
+        const dummy = (await call('GET', `/summary?${P}`, U)).body;
+        assert.equal(dummy.meta.pyBudget, 'mock', 'no FY 2025 upload -> dummy PY budget, flagged');
+        assert.ok(sum(dummy.rows, 'PYRBYTDAmount') > 0, 'dummy PY budget seeded from the PY spend');
+
         // Mapping overrides
         const map = (await call('GET', `/settings/mapping?${P}`, A)).body;
         assert.ok(map.gls.length > 20 && map.headersSeen.length >= 6);

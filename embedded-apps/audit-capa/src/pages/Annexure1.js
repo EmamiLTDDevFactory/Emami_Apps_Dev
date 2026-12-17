@@ -33,6 +33,7 @@ import { useEffect } from "react";
 import ChecklistIcon from "@mui/icons-material/Checklist";
 
 import AuditQuestionCard from "../components/audit/AuditQuestionCard";
+import AuditExportButton from "../components/audit/AuditExportButton";
 import { useNavigate } from "react-router-dom";
 import {
     Accordion,
@@ -62,6 +63,7 @@ import SignatureCanvas
 
 import useMediaQuery
     from "@mui/material/useMediaQuery";
+import { useIsMobile } from "../utils/useBreakpoints";
 import { useAppContext } from "../context/AppContext";
 import DeleteIcon from "@mui/icons-material/Delete";
 import IconButton from "@mui/material/IconButton";
@@ -318,8 +320,12 @@ export default function Annexure1() {
             "(min-width:768px) and (max-width:1200px)"
         );
 
+    // Phones (< 768px): every role gets the compact layout the CQA tablet uses,
+    // plus the mobile tweaks keyed off isMobile.
+    const isMobile = useIsMobile();
+
     const isAuditorTablet =
-        !isDepot && isTablet;
+        (!isDepot && isTablet) || isMobile;
 
 
 
@@ -2041,16 +2047,30 @@ export default function Annexure1() {
             >
                 <CardContent sx={{ p: isAuditorTablet ? 2 : 3 }}>
 
-                    <Typography
-                        variant={isAuditorTablet ? "h6" : "h5"}
-                        fontWeight={700}
+                    <Box
                         sx={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 2,
                             mb: 3,
-                            color: "#1E293B",
                         }}
                     >
-                        General Information
-                    </Typography>
+                        <Typography
+                            variant={isAuditorTablet ? "h6" : "h5"}
+                            fontWeight={700}
+                            sx={{ color: "#1E293B" }}
+                        >
+                            General Information
+                        </Typography>
+
+                        {selectedAudit?.id && (
+                            <AuditExportButton
+                                auditId={selectedAudit.id}
+                                variant="button"
+                            />
+                        )}
+                    </Box>
 
                     <Grid container spacing={2.5}>
 
@@ -2431,7 +2451,7 @@ export default function Annexure1() {
                                 py: 1,
                             }}
                         >
-                            <Grid container spacing={2}>
+                            <Grid container spacing={2} className="keep-grid">
                                 <Grid item xs={4}>
                                     <Typography variant="caption">
                                         Questions
@@ -2618,7 +2638,7 @@ export default function Annexure1() {
                                 </Box>
                             </AccordionSummary>
 
-                            <AccordionDetails>
+                            <AccordionDetails sx={isMobile ? { px: 0.5, py: 1 } : undefined}>
                                 {/* {!isDepot && (
                                     <Button
 
@@ -3300,9 +3320,10 @@ export default function Annexure1() {
                     display: "flex",
 
                     flexDirection:
-                        isAuditorTablet
+                        isAuditorTablet && !isMobile
                             ? "column"
                             : "row",
+                    ...(isMobile && { p: 1, mt: 2, gap: 1, flexWrap: "wrap" }),
 
                     gap: 2,
 
@@ -3324,11 +3345,12 @@ export default function Annexure1() {
                         display: "flex",
 
                         flexDirection:
-                            isAuditorTablet
+                            isAuditorTablet && !isMobile
                                 ? "column"
                                 : "row",
 
                         gap: 1,
+                        ...(isMobile && { "& > button": { flex: 1, minWidth: 0 } }),
 
                         width:
                             isAuditorTablet

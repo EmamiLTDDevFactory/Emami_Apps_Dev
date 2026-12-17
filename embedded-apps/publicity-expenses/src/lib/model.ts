@@ -145,8 +145,9 @@ export const isZero = (n: Node) => [...n.byGroup.values()].every((m) => Math.abs
 
 // ---------------------------------------------------------------- roll-ups for dashboards
 
-export interface Roll { key: string; label: string; cy: number; py: number; cyP: number; pyP: number; rby: number; rba: number; oby: number; oba: number; ho: number; un: number }
-const emptyRoll = (key: string, label: string): Roll => ({ key, label, cy: 0, py: 0, cyP: 0, pyP: 0, rby: 0, rba: 0, oby: 0, oba: 0, ho: 0, un: 0 });
+/** pyrby / pyrba / pyoby / pyoba = the PY budget (fiscal year n-1, same periods), from the server. */
+export interface Roll { key: string; label: string; cy: number; py: number; cyP: number; pyP: number; rby: number; rba: number; oby: number; oba: number; ho: number; un: number; pyrby: number; pyrba: number; pyoby: number; pyoba: number }
+const emptyRoll = (key: string, label: string): Roll => ({ key, label, cy: 0, py: 0, cyP: 0, pyP: 0, rby: 0, rba: 0, oby: 0, oba: 0, ho: 0, un: 0, pyrby: 0, pyrba: 0, pyoby: 0, pyoba: 0 });
 
 export function rollup(rows: SummaryRow[], keyOf: (r: SummaryRow) => string, labelOf: (r: SummaryRow) => string = keyOf): Roll[] {
   const m = new Map<string, Roll>();
@@ -155,6 +156,7 @@ export function rollup(rows: SummaryRow[], keyOf: (r: SummaryRow) => string, lab
     const x = m.get(k) ?? emptyRoll(k, labelOf(r));
     x.cy += r.CYYTDAmount; x.py += r.PYYTDAmount; x.cyP += r.CYPeriodAmount; x.pyP += r.PYPeriodAmount;
     x.rby += r.RBYTDAmount; x.rba += r.RBAnnualAmount; x.oby += r.OBYTDAmount; x.oba += r.OBAnnualAmount;
+    x.pyrby += r.PYRBYTDAmount ?? 0; x.pyrba += r.PYRBAnnualAmount ?? 0; x.pyoby += r.PYOBYTDAmount ?? 0; x.pyoba += r.PYOBAnnualAmount ?? 0;
     if (r.Site === 'UN') x.un += r.CYYTDAmount; else x.ho += r.CYYTDAmount;
     m.set(k, x);
   }

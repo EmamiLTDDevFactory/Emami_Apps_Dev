@@ -9,6 +9,10 @@ export interface DecisionAction {
   key: string; label: string; variant: 'primary' | 'secondary' | 'success' | 'danger';
   /** reject/hold: a comment of COMMENT_MIN_CHARS is mandatory */
   commentRequired?: boolean; requiredVerb?: string;
+  /** Label shown on the shared Comment field once this action is the one being confirmed (e.g.
+   * "Rejection Reason" for Reject) - purely cosmetic, same field/validation/storage either way.
+   * Falls back to the generic "Comment" before any action button is clicked. */
+  commentLabel?: string;
   confirmTitle: string; confirmText: ReactNode; confirmLabel: string;
   /** performs the SAP call(s); receives the trimmed comment. Must throw on failure. Returns the success toast. */
   run: (comment: string) => Promise<string>;
@@ -52,7 +56,7 @@ export default function DecisionBar({ actions, commentMin, placeholder, reload }
   return (
     <>
       <Card title="Your Decision">
-        <Field label="Comment" error={err} hint={`Optional for approval. Mandatory when rejecting or holding. ${comment.length}/${COMMENT_MAX}`}>
+        <Field label={pending?.commentLabel || 'Comment'} error={err} hint={`Optional for approval. Mandatory when rejecting or holding. ${comment.length}/${COMMENT_MAX}`}>
           <TextArea value={comment} maxLength={COMMENT_MAX} rows={3} placeholder={placeholder} onChange={(e) => { setComment(e.target.value); if (err) setErr(''); }} />
         </Field>
         <div className="mt-3 flex flex-wrap justify-end gap-2">

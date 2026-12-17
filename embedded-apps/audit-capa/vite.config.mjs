@@ -9,6 +9,14 @@ import { fileURLToPath } from 'node:url';
 //    are inlined at build time the way CRA's DefinePlugin did (amplify.yml writes
 //    REACT_APP_API_URL into this app's .env before the build)
 //  - JSX lives in plain .js files, as CRA allowed
+// The CSP <meta> in index.html mirrors the production header (scripts/csp-meta.js). Drop it from
+// `vite dev` only: local backends and Vite's HMR are not in the production policy. Builds keep it.
+const cspMetaBuildOnly = {
+  name: 'csp-meta-build-only',
+  apply: 'serve',
+  transformIndexHtml: (html) => html.replace(/\s*<meta\s+http-equiv="Content-Security-Policy"[^\n]*\/>/i, ''),
+};
+
 const PUBLIC_PATH = '/apps/audit-capa';
 const APP_DIR = fileURLToPath(new URL('.', import.meta.url));
 
@@ -51,7 +59,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
 
   return {
     base: isBuildLayout ? `${PUBLIC_PATH}/` : '/',
-    plugins: [jsxInJsFiles(command), react()],
+    plugins: [jsxInJsFiles(command), react(), cspMetaBuildOnly],
     define,
     optimizeDeps: {
       rolldownOptions: {

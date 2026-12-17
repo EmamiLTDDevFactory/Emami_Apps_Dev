@@ -79,8 +79,10 @@ const queryString = (params) => Object.entries(params).filter(([, v]) => v !== u
 const isLeaf = (r) => !r.Haschild || String(r.Haschild).trim() === '' || String(r.Sobsl ?? '').trim() === '30';
 const wavg = (a, aq, b, bq) => (aq + bq === 0n ? b : Dec.div(Dec.mul(a, aq) + Dec.mul(b, bq), aq + bq));
 
+// Key that groups like-for-like runs in cost_watch.run_snapshot.params_hash (not a security control). SHA-256 since
+// Dec 2026 (VAPT V3; was SHA-1). Switched when both databases held no snapshots, so no stored baseline used the old key.
 function paramsHash(p) {
-    return crypto.createHash('sha1').update(JSON.stringify([p.system, (p.prio || []).join(','), p.lookback, p.donor || '', String(p.qty), p.inclFrt !== false, !!p.stdFrt])).digest('hex').slice(0, 12);
+    return crypto.createHash('sha256').update(JSON.stringify([p.system, (p.prio || []).join(','), p.lookback, p.donor || '', String(p.qty), p.inclFrt !== false, !!p.stdFrt])).digest('hex').slice(0, 12);
 }
 
 /** Sources whose rate already includes freight (env FREIGHT_INCLUDED_SOURCES, default CONSUMP,MBEW; empty = none). */

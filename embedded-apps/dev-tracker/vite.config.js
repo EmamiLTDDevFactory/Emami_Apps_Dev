@@ -3,6 +3,14 @@ import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
 
+// The CSP <meta> in index.html mirrors the production header (scripts/csp-meta.js). Drop it from
+// `vite dev` only: local backends and Vite's HMR are not in the production policy. Builds keep it.
+const cspMetaBuildOnly = {
+  name: 'csp-meta-build-only',
+  apply: 'serve',
+  transformIndexHtml: (html) => html.replace(/\s*<meta\s+http-equiv="Content-Security-Policy"[^\n]*\/>/i, ''),
+};
+
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
 // Dev Tracker is one of several "embedded apps" served under /apps/dev-tracker/
@@ -12,7 +20,7 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url));
 // resource-utilization/index.html) — this config reproduces that exact shape,
 // just with each entry now being a small React app instead of hand-written JS.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), cspMetaBuildOnly],
   base: '/apps/dev-tracker/',
   // The old vanilla-JS app's leftover public/*.html (admin.html, dashboard.html,
   // resource-utilization.html) are unused by this React build, but Vite copies the

@@ -7,6 +7,8 @@ import { PH_LIVE_SEGMENTS, phCached } from './phApi';
 export interface Opt {
   value: string;
   label: string;
+  /** All the columns of a list with more than two (shown in the pick list instead of code and description) */
+  cols?: string[];
 }
 
 /**

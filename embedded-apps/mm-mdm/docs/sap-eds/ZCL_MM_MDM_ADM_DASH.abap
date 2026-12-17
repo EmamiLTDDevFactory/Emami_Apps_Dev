@@ -751,6 +751,7 @@ CLASS ZCL_MM_MDM_ADM_DASH IMPLEMENTATION.
 
   METHOD add_levels.
     DATA lt_tops TYPE STANDARD TABLE OF swwwihead-wi_id WITH DEFAULT KEY.
+    DATA lv_lt TYPE /inowits/wf_def-type_lvl.
     LOOP AT ct_row ASSIGNING FIELD-SYMBOL(<i>) WHERE r-pending_items > 0.
       APPEND CONV swwwihead-wi_id( <i>-r-top_wi_id ) TO lt_tops.
     ENDLOOP.
@@ -764,12 +765,18 @@ CLASS ZCL_MM_MDM_ADM_DASH IMPLEMENTATION.
         EXIT.
       ENDLOOP.
       " The container LEVEL stays on the last reviewer level when the approver block takes over: the approver waits at the NEXT level
-      IF <i>-r-pending_type = 'Approver' AND <i>-r-pending_level CP 'L*' AND strlen( <i>-r-pending_level ) = 2.
+      DATA(lv_pl) = CONV string( <i>-r-pending_level ).
+      IF <i>-r-pending_type = 'Approver' AND strlen( lv_pl ) = 2 AND lv_pl(1) = 'L' AND lv_pl+1(1) CO '0123456789'.
+        DATA(lv_app) = <i>-r-app_id.
+        DATA(lv_gty) = <i>-r-material_type.
+        DATA(lv_lvl) = CONV /inowits/wf_def-lvl( lv_pl ).
+        CLEAR lv_lt.
         SELECT SINGLE type_lvl FROM /inowits/wf_def
-          WHERE app_id = @<i>-r-app_id AND gen_type = @<i>-r-material_type AND lvl = @<i>-r-pending_level AND active = 'X'
-          INTO @DATA(lv_lt).
+          WHERE app_id = @lv_app AND gen_type = @lv_gty AND lvl = @lv_lvl AND active = 'X'
+          INTO @lv_lt.
         IF sy-subrc = 0 AND lv_lt = 'R'.
-          <i>-r-pending_level = |L{ CONV i( <i>-r-pending_level+1(1) ) + 1 }|.
+          DATA(lv_nx) = CONV i( lv_pl+1(1) ) + 1.
+          <i>-r-pending_level = |L{ lv_nx }|.
         ENDIF.
       ENDIF.
       IF <i>-r-pending_dept IS INITIAL AND <i>-r-pending_level IS NOT INITIAL AND <i>-r-pending_type <> 'Initiator'.

@@ -25,7 +25,7 @@
      POST   /exclusions/bulk                          Excel upload of rules ({ rows, dryRun })
      GET    /budget ?fy                               source, active OB / RB versions, version history
      GET    /budget/template ?fy&kind&period          lines to prefill the Excel template
-     POST   /budget/upload                            { fy, kind, unit, rows, fileName, note, dryRun }
+     POST   /budget/upload                            { fy, kind, unit, rows (each may carry fy), fileName, note, dryRun }
      GET    /budget/versions/:id/lines                lines of one version (download)
      POST   /budget/versions/:id/activate             make an earlier version active again (rollback)
      POST   /budget/deactivate                        { fy, kind }: no active upload -> back to the default source
@@ -48,7 +48,7 @@ const { JWT_SECRET } = require('../sessionAuth');
 const sap = require('./sap');
 const mock = require('./mock');
 const { headerGroup, medium, publicConfig, isUnmapped, validateMapping } = require('./config');
-const { applyMockBudget, envBudgetSource, validateUpload, applyUploadedBudget } = require('./budget');
+const { applyMockBudget, applyMockPyBudget, envBudgetSource, validateUpload, applyUploadedBudget, fyCell, PY_FIELDS } = require('./budget');
 const R = require('./rules');
 const S = require('./selection');
 const G = require('./guard');
@@ -394,15 +394,21 @@ async function reportRows(p, { asOf, mapping, rules, budget = true } = {}) {
             rows = out.rows; excluded = out.excluded;
         }
     }
-    let b = { source: envBudgetSource(), versions: {} };
+    let b = { source: envBudgetSource(), versions: {}, pySource: 'mock', pyVersions: {} };
     if (budget) {
-        const active = await activeBudget(p.fy);
+        // The selected year's budget, and the year before's (n-1, same periods) for the PY budget columns.
+        const [active, activePy] = await Promise.all([activeBudget(p.fy), activeBudget(Number(p.fy) - 1)]);
+        const versionsOf = (a) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, { id: v.version.id, version: v.version.version, uploadedBy: v.version.uploadedBy, uploadedAt: v.version.uploadedAt, total: v.version.total }]));
         if (Object.keys(active).length) {
             rows = applyUploadedBudget(rows, active, p.periods, mapping);
-            // Budget-only rows of other companies leave with the company filter (a line without company stays).
-            if (p.companies.length) rows = rows.filter((r) => !r.IsBudget || !r.CompanyCode || p.companies.includes(r.CompanyCode));
-            b = { source: 'upload', versions: Object.fromEntries(Object.entries(active).map(([k, v]) => [k, { id: v.version.id, version: v.version.version, uploadedBy: v.version.uploadedBy, uploadedAt: v.version.uploadedAt, total: v.version.total }])) };
+            b = { ...b, source: 'upload', versions: versionsOf(active) };
         } else if (b.source === 'mock') applyMockBudget(rows, p.fy, p.periods);
+        if (Object.keys(activePy).length) {
+            rows = applyUploadedBudget(rows, activePy, p.periods, mapping, 'py');
+            b = { ...b, pySource: 'upload', pyVersions: versionsOf(activePy) };
+        } else if (b.source !== 'mock') applyMockPyBudget(rows, p.fy, p.periods); // dummy until year n-1 is uploaded (mock already set it)
+        // Budget-only rows of other companies leave with the company filter (a line without company stays).
+        if (p.companies.length) rows = rows.filter((r) => !r.IsBudget || !r.CompanyCode || p.companies.includes(r.CompanyCode));
     }
     // After the budget: a row carrying budget (SAP / mock budget) keeps it with its actuals at zero.
     const glOut = cutGls(rows, p.glOut);
@@ -541,14 +547,19 @@ router.get('/summary', handle('summary', async (req) => {
     // What the user's excluded G/L accounts took out (their own brands only).
     const removed = req.inScope ? out.glRemoved.filter(req.inScope) : out.glRemoved;
     const glExcluded = req.glOut ? { gls: [...req.glOut], cy: r2(removed.reduce((a, r) => a + (Number(r.CYYTDAmount) || 0), 0)), py: r2(removed.reduce((a, r) => a + (Number(r.PYYTDAmount) || 0), 0)), rows: removed.length } : null;
-    return { rows: rows.map(summaryRow), meta: meta(p, { sourceRows: out.rawCount, companiesInData, budget: out.budget.source, budgetVersions: out.budget.versions, exclusions: req.inScope ? { ...excl, cy: 0, py: 0, cyP: 0, lines: 0, byRule: [], scoped: true } : excl, scoped: !!req.inScope, company, glExcluded }) };
+    return { rows: rows.map(summaryRow), meta: meta(p, { sourceRows: out.rawCount, companiesInData, budget: out.budget.source, budgetVersions: out.budget.versions, pyBudget: out.budget.pySource, pyBudgetVersions: out.budget.pyVersions, exclusions: req.inScope ? { ...excl, cy: 0, py: 0, cyP: 0, lines: 0, byRule: [], scoped: true } : excl, scoped: !!req.inScope, company, glExcluded }) };
 }));
 
 /** What the report needs of a summary row (the CDS sends ~40 more technical fields; they never reach the browser). */
 const SUMMARY_FIELDS = ['CompanyCode', 'ReportingKey', 'GLAccount', 'Site', 'GLAccountName', 'ReportHeader', 'ReportHeaderSequence', 'FSVItem', 'ProductGroup', 'SerialNo',
     'ItemCategory', 'T1', 'ProductRange', 'T2', 'ProductType', 'T3', 'Product', 'MISHeading', 'VisibleInMIS', 'Currency', 'HeaderGroup', 'HeaderLabel', 'SpendClass',
     'InMIS', 'Medium', 'Unmapped', 'IsBudget', ...sap.AMOUNTS];
-const summaryRow = (r) => { const o = {}; for (const f of SUMMARY_FIELDS) if (r[f] !== undefined) o[f] = r[f]; return o; };
+const summaryRow = (r) => {
+    const o = {};
+    for (const f of SUMMARY_FIELDS) if (r[f] !== undefined) o[f] = r[f];
+    for (const f of PY_FIELDS) o[f] = Number(r[f]) || 0; // PY budget (year n-1, same periods); 0 where there is none
+    return o;
+};
 
 /** What a drill-down line sends to the browser: the posting-line fields, the selection totals, one amount per selected period. */
 const DRILL_FIELDS = ['CompanyCode', 'ReportingKey', 'GLAccount', 'GLAccountName', 'Site', 'HeaderGroup', 'HeaderLabel', 'CostCenter', 'CostCenterName', 'CostCenterType',
@@ -687,11 +698,14 @@ router.post('/nsv/detail', handle('nsv-detail', nsvDrill));
    GET /access ?fy&periods   users with the app (Manage Access) and their brand scope; the categories, brand families
                              and brands found in the spend and sales of the selection (to pick from), with amounts.
    PUT /access { email, scope | null }   set or clear a user's scope (null / { all: true } = all brands). Audited.
+   POST /access/bulk                     the same from the Excel template (below).
 */
+/** Users with the app in Manage Access, with role and active flag (cockpit and template upload). */
+const appUsers = () => pool.query('SELECT a.email, a.role, u.is_active FROM emami_apps.authorized_user_apps a LEFT JOIN emami_apps.authorized_users u ON u.email = a.email WHERE a.app_id = $1 ORDER BY a.email', [APP_ID]);
 router.get('/access', requireAdmin, handle('access', async (req) => {
     const p = params(req.query);
     const [users, saved, spend, nsvAll] = await Promise.all([
-        pool.query('SELECT a.email, a.role, u.is_active FROM emami_apps.authorized_user_apps a LEFT JOIN emami_apps.authorized_users u ON u.email = a.email WHERE a.app_id = $1 ORDER BY a.email', [APP_ID]),
+        appUsers(),
         store().settings.get(A.SETTING),
         selectionSummary(p),
         N.summary(p, {}).catch(() => null),
@@ -746,6 +760,72 @@ router.put('/access', requireAdmin, handle('access-save', async (req) => {
     await audit(req, 'access.save', { email, before, after: users[email] ?? null });
     const e = users[email] ?? null;
     return { email, scope: e && !e.all ? e : null, excludeGls: e?.excludeGls ?? [] };
+}));
+
+/*
+   POST /access/bulk { rows, dryRun, fileName }   brand access from the Excel template (Settings -> Brand access ->
+   Upload). One row per user: email, access ("All brands" / "Chosen brands"), categories, brand families, brands
+   ("family › brand"; ">" accepted), excluded G/Ls (with chosen brands only), note. All or nothing: any error = nothing
+   saved; the check (dryRun) says per row what would change. Users not in the file keep their access; uploading the
+   same file again changes nothing. Audited as access.bulk (before / after of every changed user).
+*/
+const MAX_BULK = 2000;
+const cellList = (v) => (Array.isArray(v) ? v : String(v ?? '').split(/[;\n]/)).map((x) => String(x ?? '').trim()).filter(Boolean);
+const sameEntry = (a, b) => JSON.stringify([a?.categories ?? [], a?.ranges ?? [], a?.types ?? [], a?.excludeGls ?? [], a?.note ?? ''])
+    === JSON.stringify([b?.categories ?? [], b?.ranges ?? [], b?.types ?? [], b?.excludeGls ?? [], b?.note ?? '']);
+router.post('/access/bulk', requireAdmin, handle('access-bulk', async (req) => {
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    if (!rows.length || rows.length > MAX_BULK) throw new BadInput(`Upload 1 to ${MAX_BULK} users.`);
+    const fileName = String(req.body?.fileName ?? '').slice(0, 120);
+    const [users, saved] = await Promise.all([
+        appUsers(),
+        store().settings.get(A.SETTING),
+    ]);
+    const roleOf = new Map(users.rows.map((u) => [String(u.email).toLowerCase(), u.role === 'Admin' ? 'Admin' : 'User']));
+    const current = { ...(saved?.users || {}) };
+    const next = { ...current };
+    const errors = []; const results = []; const seen = new Map();
+    rows.forEach((r, i) => {
+        const rowNo = Number.isInteger(Number(r?.row)) && Number(r.row) > 0 ? Number(r.row) : i + 2;
+        const fail = (message) => errors.push({ row: rowNo, message });
+        const email = String(r?.email ?? '').trim().toLowerCase();
+        if (!A.validEmail(email)) return fail('Give a valid e-mail address.');
+        if (seen.has(email)) return fail(`${email} is also on row ${seen.get(email)} - one row per user.`);
+        seen.set(email, rowNo);
+        const role = roleOf.get(email);
+        if (!role) return fail(`${email} does not have Marketing Spend Analysis in Manage Access - give the app first (Admin Center).`);
+        const categories = cellList(r.categories); const ranges = cellList(r.ranges);
+        const types = cellList(r.types).map((t) => t.replace(/\s*(›|>)\s*/, A.SEP));
+        const g = A.validateGls(cellList(r.excludeGls).map((x) => (/^\d+/.exec(x) || [x])[0]));
+        if (g.error) return fail(g.error);
+        const accessText = String(r?.access ?? '').trim().toLowerCase();
+        const chosen = accessText ? /chosen|restrict|some|selected/.test(accessText) : categories.length + ranges.length + types.length > 0;
+        if (accessText && !chosen && !/^all/.test(accessText)) return fail('Access must be "All brands" or "Chosen brands".');
+        const before = current[email] ?? null;
+        if (role === 'Admin') {
+            if (chosen || g.gls.length) return fail(`${email} has the Admin role: always every brand, spend including provisions. Change the role in Manage Access first.`);
+            results.push({ row: rowNo, email, status: 'unchanged', note: 'Admin - every brand' });
+            return;
+        }
+        if (!chosen) {
+            if (g.gls.length) return fail('Excluded G/L accounts go with chosen brands only - set Access to "Chosen brands" or clear the G/Ls.');
+            results.push({ row: rowNo, email, status: before && !before.all ? 'cleared' : 'unchanged' });
+            delete next[email];
+            return;
+        }
+        const v = A.validateScope({ categories, ranges, types, note: r.note });
+        if (v.error) return fail(v.error);
+        const entry = { ...v.scope, excludeGls: g.gls };
+        if (before && !before.all && sameEntry(before, entry)) { results.push({ row: rowNo, email, status: 'unchanged' }); return; }
+        results.push({ row: rowNo, email, status: before && !before.all ? 'changed' : 'new' });
+        next[email] = { ...entry, updatedBy: req.email, updatedAt: new Date().toISOString() };
+    });
+    const counts = results.reduce((o, x) => { o[x.status] = (o[x.status] || 0) + 1; return o; }, {});
+    const changes = results.filter((x) => x.status !== 'unchanged').map((x) => ({ email: x.email, before: current[x.email] ?? null, after: next[x.email] ?? null }));
+    if (req.body?.dryRun || errors.length || !changes.length) return { errors, results, counts, saved: false };
+    await store().settings.set(A.SETTING, { users: next }, req.email);
+    await audit(req, 'access.bulk', { fileName, rows: rows.length, counts, changes });
+    return { errors: [], results, counts, saved: true };
 }));
 
 // ---------------------------------------------------------------- admin: exclusions
@@ -909,26 +989,62 @@ router.get('/budget/template', requireAdmin, handle('budget-template', async (re
 router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) => {
     const b = req.body || {};
     const fy = Number(b.fy);
-    const mapping = await mappingNow();
-    // Reporting keys known in SAP for the year (period 12 = every row that has postings in the year so far or last year).
-    const known = new Map();
-    if (okFy(fy)) {
-        for (const r of await rawSummary({ fy: String(fy), period: 12 }).catch(() => [])) {
-            if (!known.has(r.ReportingKey)) known.set(r.ReportingKey, { key: r.ReportingKey, companyCode: r.CompanyCode });
-            if (!known.has(r.ReportingKey.toUpperCase())) known.set(r.ReportingKey.toUpperCase(), { key: r.ReportingKey, companyCode: r.CompanyCode });
-        }
-    }
-    const v = validateUpload(b, known, mapping);
-    const active = okFy(fy) ? await store().budget.active(fy) : {};
     const kind = String(b.kind || '').toUpperCase();
-    const prev = active[kind];
-    const previous = prev ? { version: prev.version.version, total: prev.version.total, byHeader: prev.lines.reduce((o, l) => { o[l.headerGroup] = r2((o[l.headerGroup] || 0) + l.annual); return o; }, {}) } : null;
-    const summary = { errors: v.errors.slice(0, 500), errorCount: v.errors.length, warnings: v.warnings, lineCount: v.lines.length, skipped: v.skipped, totals: v.totals, phasing: v.phasing, previous };
-    if (b.dryRun || v.errors.length) return { ...summary, saved: null };
+    const mapping = await mappingNow();
+    const input = Array.isArray(b.rows) ? b.rows : [];
+    // One file may carry several fiscal years (column "Fiscal year"; blank = the selected year): one version per year.
+    const yearErrors = [];
+    const groups = new Map();
+    for (const [i, r] of input.entries()) {
+        const y = fyCell(r?.fy) ?? fy;
+        if (!okFy(y)) { yearErrors.push({ row: Number(r?.row) || i + 2, message: `Fiscal year "${r?.fy ?? ''}" must be a year like 2026 (April 2026 - March 2027).` }); continue; }
+        if (!groups.has(y)) groups.set(y, []);
+        groups.get(y).push(r);
+    }
+    if (groups.size > 3) yearErrors.push({ row: 0, message: `At most 3 fiscal years per file (found ${[...groups.keys()].sort().join(', ')}).` });
+    if (input.length > 20000) yearErrors.push({ row: 0, message: 'At most 20000 lines per upload.' });
+    if (!groups.size && !yearErrors.length) groups.set(fy, []);
+    const years = [];
+    for (const [y, rows] of [...groups.entries()].sort((a, c) => a[0] - c[0])) {
+        // Reporting keys known in SAP for the year (period 12 = every row with postings in the year so far or last year).
+        const known = new Map();
+        if (okFy(y)) {
+            for (const r of await rawSummary({ fy: String(y), period: 12 }).catch(() => [])) {
+                if (!known.has(r.ReportingKey)) known.set(r.ReportingKey, { key: r.ReportingKey, companyCode: r.CompanyCode });
+                if (!known.has(r.ReportingKey.toUpperCase())) known.set(r.ReportingKey.toUpperCase(), { key: r.ReportingKey, companyCode: r.CompanyCode });
+            }
+        }
+        const v = validateUpload({ ...b, fy: y, rows }, known, mapping);
+        const active = okFy(y) ? await store().budget.active(y) : {};
+        const prev = active[kind];
+        const previous = prev ? { version: prev.version.version, total: prev.version.total, byHeader: prev.lines.reduce((o, l) => { o[l.headerGroup] = r2((o[l.headerGroup] || 0) + l.annual); return o; }, {}) } : null;
+        years.push({ fy: y, v, previous });
+    }
+    const many = years.length > 1;
+    const errors = [...yearErrors, ...years.flatMap((y) => y.v.errors.map((e) => (e.row === 0 && many ? { ...e, message: `FY ${y.fy}: ${e.message}` } : e)))].sort((a, c) => a.row - c.row);
+    // A year whose lines are all blank / zero is not saved (the active budget of that year stays); a file with no amounts at all is an error.
+    const filled = years.filter((y) => y.v.lines.length);
+    if (!errors.length && !filled.length) errors.push({ row: 0, message: 'The file has no budget amounts - fill Annual (or the months) for at least one line.' });
+    const warnings = [
+        ...years.flatMap((y) => y.v.warnings.map((w) => (many ? { ...w, message: `FY ${y.fy}: ${w.message}` } : w))),
+        ...(many ? years.filter((y) => !y.v.lines.length).map((y) => ({ row: 0, message: `FY ${y.fy}: no amounts in the file - not saved, the active ${kind} of that year stays.` })) : []),
+    ];
+    const main = years.find((y) => y.fy === fy) || filled[0] || years[0];
+    const yearOut = years.map((y) => ({ fy: y.fy, lineCount: y.v.lines.length, skipped: y.v.skipped, totals: y.v.totals, phasing: y.v.phasing, previous: y.previous, save: y.v.lines.length > 0 }));
+    const summary = {
+        errors: errors.slice(0, 500), errorCount: errors.length, warnings,
+        lineCount: years.reduce((s, y) => s + y.v.lines.length, 0), skipped: years.reduce((s, y) => s + y.v.skipped, 0),
+        totals: main ? main.v.totals : { total: 0, byHeader: {} }, phasing: main ? main.v.phasing : 'straight', previous: main ? main.previous : null, years: yearOut,
+    };
+    if (b.dryRun || errors.length) return { ...summary, saved: null, savedAll: [] };
     const note = String(b.note || '').trim().slice(0, 300);
-    const version = await store().budget.create({ fy, kind, note, fileName: String(b.fileName || '').slice(0, 120), unit: String(b.unit).toLowerCase(), phasing: v.phasing }, v.lines, req.email);
-    await audit(req, 'budget.upload', { fy, kind, version: version.version, id: version.id, lines: v.lines.length, total: v.totals.total, fileName: version.fileName, note });
-    return { ...summary, saved: version };
+    const savedAll = [];
+    for (const y of filled) {
+        const version = await store().budget.create({ fy: y.fy, kind, note, fileName: String(b.fileName || '').slice(0, 120), unit: String(b.unit).toLowerCase(), phasing: y.v.phasing }, y.v.lines, req.email);
+        await audit(req, 'budget.upload', { fy: y.fy, kind, version: version.version, id: version.id, lines: y.v.lines.length, total: y.v.totals.total, fileName: version.fileName, note, yearsInFile: years.map((x) => x.fy) });
+        savedAll.push(version);
+    }
+    return { ...summary, saved: savedAll.find((v) => Number(v.fy) === fy) || savedAll[0] || null, savedAll };
 }));
 
 router.get('/budget/versions/:id/lines', requireAdmin, handle('budget-lines', async (req) => {

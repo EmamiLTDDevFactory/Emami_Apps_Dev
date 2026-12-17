@@ -156,7 +156,7 @@ export default function RequestForm({ request, attachments = [], onClose, onSave
 
       <div className="ccb-form-section">
         <h4><span className="ccb-step-badge">3</span>CCB categorisation</h4>
-        <p>Decides the approval route: in-scope requests go to the CCB; reports and cosmetic changes are approved by the IT Application Head.</p>
+        <p>Decides the approval route: in-scope requests go to the CCB; reports and cosmetic changes are approved by the IT Application Head or the SAP Delivery Head.</p>
         <div className="ccb-cat-grid">
           {Object.entries(CATEGORY_META).map(([key, c]) => (
             <button key={key} type="button" className={`ccb-cat ${c.inScope ? 'in' : 'out'}${form.category === key ? ' on' : ''}`} onClick={() => set('category')(key)}>
@@ -171,7 +171,7 @@ export default function RequestForm({ request, attachments = [], onClose, onSave
             <InfoIcon size={15} />
             <span>{cat.inScope
               ? <>After the feasibility review this request goes on the <strong>next CCB meeting agenda</strong> for a decision.</>
-              : <>Outside CCB scope: the <strong>IT Application Head approves it directly</strong> after the feasibility review.</>}
+              : <>Outside CCB scope: the <strong>IT Application Head or the SAP Delivery Head approves it directly</strong> after the feasibility review.</>}
             </span>
           </div>
         )}

@@ -23,16 +23,32 @@ export async function openPdf(reqNo: string) {
     try {
       const d = await getEntry(reqNo);
       if (!d.entries.length) throw new GateError(404, 'NOT_FOUND', `Gate entry ${reqNo} not found`);
-      tab.document.open();
-      tab.document.write(gatePassHtml(d));
-      tab.document.close();
-      tab.focus();
-      tab.print();
+      showAndPrint(tab, gatePassHtml(d));
     } catch (e2) {
       tab.close();
       throw e2;
     }
   }
+}
+
+/**
+ * Loads a complete HTML document into a same-origin tab and opens the print dialog once it has loaded.
+ * The page is served from a Blob URL, so the browser parses it as a normal document (standards mode from
+ * its <!DOCTYPE>), with no document.write. Every value in the HTML is escaped by the caller.
+ */
+function showAndPrint(tab: Window, html: string) {
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  tab.location.href = url;
+  const started = Date.now();
+  const timer = setInterval(() => {
+    let ready = false;
+    try { ready = tab.location.href === url && tab.document.readyState === 'complete'; } catch { /* still navigating */ }
+    if (ready || tab.closed || Date.now() - started > 15_000) {
+      clearInterval(timer);
+      if (ready) { tab.focus(); tab.print(); }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
+  }, 100);
 }
 
 const esc = (v: string | null | undefined) =>

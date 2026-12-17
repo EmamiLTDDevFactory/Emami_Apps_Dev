@@ -4,7 +4,7 @@ import RequestForm from './RequestForm.jsx';
 import { Blocker, Button, Card, CcbShell, Empty, KpiTile, Loading, Meta, PageHeader, Person, Pill, RoleBadge, useCcbMe } from './ui.jsx';
 import {
   DECISION_META, MEETING_STATUS_META, PROCESS_STEPS, STATUS_META, currentStepIndex, daysUntil, devTrackerLink, fiscalYearStart, fmtDate, fmtTime,
-  informOverdue, isClosed, isInDelivery, meetingLink, nextThirdFriday, relative, requestLink, stageLabel, slaOf, SLA_TONE, actionOverdue,
+  informOverdue, isClosed, isInDelivery, meetingLink, nextThirdFriday, relative, requestLink, stageLabel, slaOf, SLA_TONE, actionOverdue, CATEGORY_META,
 } from './model.js';
 import { ROUTES } from '../shared/routes.js';
 import {
@@ -75,9 +75,10 @@ function Dashboard({ me, ov, onCreate }) {
     const mineDraft = requests.filter((r) => r.status === 'draft' && r.loggedBy === me.email);
     mineDraft.forEach((r) => out.push({ r, tone: r.returnNote ? 'amber' : 'gray', icon: PencilIcon, text: r.returnNote ? 'Returned — clarify and resubmit' : 'Draft — complete and submit' }));
     if (me.can.review) {
-      requests.filter((r) => r.status === 'feasibility_review' && r.loggedBy !== me.email)
-        .forEach((r) => out.push({ r, tone: 'amber', icon: SearchIcon, text: 'Scope & feasibility review' }));
-      requests.filter((r) => r.approvalRoute === 'emergency' && !r.ccbInformedAt && r.status === 'approved')
+      // The SAP Delivery Head decides only requests outside CCB scope.
+      requests.filter((r) => r.status === 'feasibility_review' && r.loggedBy !== me.email && !(me.can.reviewOutOfScopeOnly && CATEGORY_META[r.category]?.inScope))
+        .forEach((r) => out.push({ r, tone: 'amber', icon: SearchIcon, text: me.can.reviewOutOfScopeOnly ? 'Out-of-scope request — approve, return or reject' : 'Scope & feasibility review' }));
+      if (!me.can.reviewOutOfScopeOnly) requests.filter((r) => r.approvalRoute === 'emergency' && !r.ccbInformedAt && r.status === 'approved')
         .forEach((r) => out.push({ r, tone: informOverdue(r) ? 'red' : 'purple', icon: BoltIcon, text: `Inform CCB of emergency approval by ${fmtDate(r.informDueBy)}` }));
     }
     openActions.filter((a) => a.owner === me.email).forEach((a) => out.push({
@@ -125,7 +126,7 @@ function Dashboard({ me, ov, onCreate }) {
       )}
 
       <div className="ccb-kpis">
-        <KpiTile tone="amber" icon={SearchIcon} label="Feasibility review" value={k.review} sub="With IT Application Head" href={`${ROUTES.ccbRequests}?tab=review`} />
+        <KpiTile tone="amber" icon={SearchIcon} label="Feasibility review" value={k.review} sub="With IT Application Head / SAP Delivery Head" href={`${ROUTES.ccbRequests}?tab=review`} />
         <KpiTile tone="indigo" icon={GavelIcon} label="Awaiting CCB" value={k.awaiting} sub={next ? `Next meeting ${fmtDate(next.scheduledAt)}` : 'No meeting scheduled'} href={`${ROUTES.ccbRequests}?tab=ccb`} />
         <KpiTile tone="green" icon={CheckCircleIcon} label="Approved this FY" value={k.approvedFy} sub={`${k.rejectedFy} rejected · FY from ${fmtDate(fyStart)}`} href={ROUTES.ccbRequests} />
         <KpiTile tone="blue" icon={BoardIcon} label="In delivery" value={k.delivery} sub="Open in Dev Tracker" href={`${ROUTES.ccbRequests}?tab=delivery`} />

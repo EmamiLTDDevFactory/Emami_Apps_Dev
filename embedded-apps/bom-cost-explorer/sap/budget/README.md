@@ -88,3 +88,13 @@ Request EDSK9B0F2U (`ZCL_PKG_BUDGET_CALC`, `ZCL_ZMM_BOM_COST_DPC_EXT`, `ZCL_BOM_
 - The delivery charge is per plant (the plant's own charge, else the overall average of the non-excluded plants of that country). `HO00` is India only.
 - One rule for RM approval, packing finalise (the scenario row's own plant is checked too), the History "Delivery Charges" and the plant-wise dialog.
 - Rows are still written only for plants where the material is extended (MARC, not flagged for deletion).
+
+## 14.12.2026 - CDS views on the budget tables (request EDSK9B0F3L)
+
+`ZI_BUD_FBUDCOST_SUM` (SQL view `ZVBUDFSUM`) on `ZMM_FBUDCOST_SUM` and `ZI_BUD_FBUDCOST_DET` (`ZVBUDFDET`) on `ZMM_FBUDCOST_DET`: every field of the table (all except `MANDT`),
+key fields as the table's keys, names in camel case (`COST_PERPC1` -> `CostPerpc1`, `ZSKUGRCODECRS` -> `Zskugrcodecrs`, as in the OData sets). Read only, no authorization check
+(`#NOT_REQUIRED`), no filter or join: they show the saved budget versions (status I = initiated, A = approved) as they are. Checked on EDS: 7 / 34 rows, same as the tables.
+
+**Summary total = split total (2026-12-15, request EDSK9B0F4J, class ZCL_MM_BUDGET_COST):** "Remove manufactured WIP / FRT2 lines" (check1) deletes the manufactured (XTLTY M) rows from the split AFTER the roll-up, so a manufactured WIP row that has its own ZCOMPONENT rate was still counted in the summary (on top of its children) while the split no longer showed it. `step_rollup_summary` now skips exactly the rows check1 will delete (same rule incl. the `ZMM_BUD_REMOVE_WIP_FRT2_ONLY` switch), so every summary cost column, plan cost and WIP cost equal the sum of the split rows. WIP row data (WIP code, base / used qty) is still read from that row. Checked on EDS (plant UN11, FG 400001790, temporary rates, removed afterwards): option on 65.333 = 65.333, option off 65.833 = 65.833.
+
+**Job-work / subcontracted FGs without a production version (2026-12-16, request EDSK9B0F5A, class ZCL_MM_BUDGET_COST `step_explode_bom`):** a BOM was exploded only when the FG had a valid, unlocked production version (MKAL, usage 1) or special procurement key 30. A job-work FG made without process orders has no production version, so it came out with no components. Now an FG with NO production version at all (no MKAL row for the plant) is exploded from its active BOM (ZBOMACT). An FG whose production versions exist but are locked or expired is still left out, as before. Checked on EDS in a rolled-back test: FG 400000095 UN13 with its production version removed: before the change summary 0 / split 0, after 1 / 5 (same as with the production version); FG 400001790 with the FG and its WIP item both without production version: split 5 = 5.

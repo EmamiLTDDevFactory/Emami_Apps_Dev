@@ -15,6 +15,9 @@
     "@testing-library/user-event": "^13.5.0",
     "axios": "^1.20.0",
     "dayjs": "^1.11.21",
+    "exceljs": "^4.4.0",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.7",
@@ -45,5 +48,9 @@
     "jsdom": "^31.0.1",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "unzipper": "0.12.5",
+    "uuid": "^11.1.1"
   }
 }
