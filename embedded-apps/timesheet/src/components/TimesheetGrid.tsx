@@ -308,6 +308,8 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
   // Manager review: flagged days (blank / under 8h) ticked for regularising, and the confirm popup.
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirmRegularise, setConfirmRegularise] = useState(false);
+  // Date whose Clock In ✕ was tapped - the reset waits for the employee to confirm it.
+  const [resetInDate, setResetInDate] = useState<string | null>(null);
   // Manager review filters: show only the missing days and / or only the under-8h days.
   const [filterBlank, setFilterBlank] = useState(false);
   const [filterShort, setFilterShort] = useState(false);
@@ -914,6 +916,24 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
           </div>
         </div>
       )}
+      {resetInDate && dayMap[resetInDate]?.inTime && (
+        <ConfirmDialog
+          title="Reset clock-in?"
+          message={
+            dayMap[resetInDate].outTime
+              ? `This clears your clock-in at ${dayMap[resetInDate].inTime} and your clock-out at ${dayMap[resetInDate].outTime}. You'll need to clock in and out again.`
+              : `Your clock-in at ${dayMap[resetInDate].inTime} will be cleared. The next time you clock in, it will record the current time.`
+          }
+          confirmLabel={dayMap[resetInDate].outTime ? 'Reset both' : 'Reset'}
+          cancelLabel="Keep it"
+          danger={!!dayMap[resetInDate].outTime}
+          onConfirm={() => {
+            resetPunch(resetInDate, 'in');
+            setResetInDate(null);
+          }}
+          onCancel={() => setResetInDate(null)}
+        />
+      )}
       {confirmRegularise && (
         <ConfirmDialog
           title="Regularise selected days?"
@@ -1103,7 +1123,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                           )
                         ) : dateIso === todayIso ? (
                           row.inTime ? (
-                            <PunchResult time={row.inTime} location={row.inLocation} onReset={() => resetPunch(dateIso, 'in')} />
+                            <PunchResult time={row.inTime} location={row.inLocation} onReset={() => setResetInDate(dateIso)} />
                           ) : (
                             <PunchButton label="Clock In" tone="in" locating={locatingKey === `${dateIso}_in`} onClick={() => punch(dateIso, 'in')} />
                           )
@@ -1382,7 +1402,7 @@ const TimesheetGrid = forwardRef<{ loadEntries: (entries: AnyRecord[]) => void }
                         )
                       ) : dateIso === todayIso ? (
                         row.inTime ? (
-                          <PunchResult time={row.inTime} location={row.inLocation} onReset={() => resetPunch(dateIso, 'in')} compact />
+                          <PunchResult time={row.inTime} location={row.inLocation} onReset={() => setResetInDate(dateIso)} compact />
                         ) : (
                           <PunchButton label="Clock In" tone="in" compact locating={locatingKey === `${dateIso}_in`} onClick={() => punch(dateIso, 'in')} />
                         )
