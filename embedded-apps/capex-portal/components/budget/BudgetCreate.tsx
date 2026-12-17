@@ -6,7 +6,7 @@ import { ApiError, create, fn, get, isOk, list, odataKey } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { useList } from '@/lib/useData';
 import type { Budget, BudgetCashFlow, DoaRule } from '@/lib/entities';
-import { amountHint, num, fmtInr, fmtInrFull, inLakhs, fyDigits, currentFiscalYear, isStatus, sanitizeAmountInput } from '@/lib/format';
+import { amountHint, num, fmtInr, fmtInrFull, inLakhs, fyDigits, currentFiscalYear, isStatus, sanitizeAmountInput, toIsoDate } from '@/lib/format';
 import { metricsForDisplay, metricWarnings } from '@/lib/finance';
 import { resolveDOA } from '@/lib/rules';
 import { listDocuments, uploadDocument, validateFile, DOC_MAX_MB, DOC_EXTENSIONS, type CapexDocument } from '@/lib/documents';
@@ -16,7 +16,7 @@ import { useBudgetOptions } from './useOptions';
 import {
   HURDLE_RATE, DEFAULT_JUSTIF_MIN_CHARS, BUDGET_TITLE_MAX, JUSTIFICATION_MAX,
   buildBudgetPayload, buildTemplateSheets, draftFromParsed, effectiveAmount, emptyCashFlows, usesPoolReference,
-  newDraft, parseBudgetSheet, validateDraft, type BudgetDraft, type MetricValues, type Option,
+  newDraft, parseBudgetSheet, todayIso, validateDraft, type BudgetDraft, type MetricValues, type Option,
 } from './logic';
 
 const msg = (e: unknown, fallback: string) => (e instanceof ApiError || e instanceof Error ? e.message : fallback);
@@ -120,6 +120,7 @@ function Inner() {
           classification: b.Classification || '', department: b.Department || '',
           amount: String(num(b.Investment) || num(b.AmtApproved) || ''), currency: b.Waers || 'INR', carryFwd: b.CarryFwd === 'X',
           justification: b.Justification, expectedBenefit: b.ExpectedBenefit || '', metricsEnabled: b.MetricsOn === 'X', cf,
+          targetDate: toIsoDate(b.TargetDate),
         };
         const row = newRow(draft);
         row.budgetId = b.Budgetid;
@@ -437,7 +438,7 @@ function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, 
             <Combo options={plants} value={draft.plant} onChange={(k) => onChange('plant', k)} placeholder="Search by plant code or name" invalid={showErr && !draft.plant} />
           </Field>
           <Field label="Capex Type *">
-            <Select value={draft.capexType} onChange={(e) => { const v = e.target.value; onChange('capexType', v); if (v !== 'PROJECTS') onChange('refBudgetid', ''); }}>
+            <Select value={draft.capexType} onChange={(e) => { const v = e.target.value; onChange('capexType', v); if (!usesPoolReference(v)) onChange('refBudgetid', ''); }}>
               {!capexTypes.some((o) => o.key === draft.capexType) && <option value={draft.capexType}>{draft.capexType}</option>}
               {capexTypes.map((o) => <option key={o.key} value={o.key}>{o.text}</option>)}
             </Select>
@@ -472,6 +473,10 @@ function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, 
               <option value="">{departments.length ? 'Select…' : 'Not configured'}</option>
               {departments.map((o) => <option key={o.key} value={o.key}>{o.text}</option>)}
             </Select>
+          </Field>
+          <Field label="Target Completion Date *"
+            error={showErr && !draft.targetDate ? 'Required' : showErr && draft.targetDate < todayIso() ? 'Cannot be in the past' : undefined}>
+            <Input type="date" min={todayIso()} value={draft.targetDate} onChange={(e) => onChange('targetDate', e.target.value)} />
           </Field>
         </div>
 

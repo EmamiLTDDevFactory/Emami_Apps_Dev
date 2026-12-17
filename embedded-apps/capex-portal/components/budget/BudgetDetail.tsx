@@ -201,7 +201,12 @@ function DetailsTab({ b }: { b: Budget }) {
   const rows: Array<[string, ReactNode]> = [
     ['Budget ID', b.Budgetid], ['Capex Type', b.Capextype], ['Plant', b.PlantName], ['Category', b.CategoryText || b.Category],
     ['Internal Order', orDash(b.Aufnr)], ['Common Pool Bucket', yesNo(isPool)],
+    ['Target Completion Date', fmtDate(b.TargetDate)],
     ...(b.RefBudgetid ? [['Reference Budget', <Link key="ref" href={`/budget/detail/?id=${encodeURIComponent(b.RefBudgetid)}`} className="font-bold text-plum">{b.RefBudgetid}</Link>] as [string, ReactNode]] : []),
+    // AmtBlocked is only meaningful on a pool - the amount blocked by APPROVED PROJECTS/ADDITIONAL
+    // budgets that reference it (EDSK9B0F51, 2026-12-17 gap report item #5: typed since the
+    // redesign landed, never actually shown until now).
+    ...(isPool ? [['Blocked (by linked budgets)', fmtInr(b.AmtBlocked)] as [string, ReactNode]] : []),
     ['Carry Forward', yesNo(b.CarryFwd === 'X')],
     ...(b.CfFromBudgetid ? [['Carried Forward From', <Link key="from" href={`/budget/detail/?id=${encodeURIComponent(b.CfFromBudgetid)}`} className="font-bold text-plum">{b.CfFromBudgetid}</Link>] as [string, ReactNode]] : []),
     ...(b.CfToBudgetid ? [['Carried Forward To', <Link key="to" href={`/budget/detail/?id=${encodeURIComponent(b.CfToBudgetid)}`} className="font-bold text-plum">{b.CfToBudgetid}</Link>] as [string, ReactNode]] : []),

@@ -5,6 +5,8 @@
  * EDSK9B0F51 redesign (2026-12-16): BudgetItem/BudgetItemSet is gone - one budget = one row, one plain amount,
  * no line items. Unit-tested in tests/budget-logic.test.ts.
  */
+import { todayIso } from '@/lib/format';
+export { todayIso };
 
 /** Discount / hurdle rate is a fixed company figure (log #45), not the ConfigSet DEFAULT_HURDLE_RATE row. */
 export const HURDLE_RATE = 8;
@@ -53,6 +55,10 @@ export interface BudgetDraft {
   metricsEnabled: boolean;
   /** cash flow years 1..10 as typed */
   cf: string[];
+  /** EDSK9B0F51 (2026-12-17 gap report): "yyyy-mm-dd" for <input type="date">, '' = not set yet.
+   * SAP now refuses Submit without it ("Target completion date is required"); Save Draft doesn't
+   * check it. Sent as "<value>T00:00:00" per the handoff doc - see buildBudgetPayload. */
+  targetDate: string;
 }
 
 export const emptyCashFlows = (): string[] => Array.from({ length: CASHFLOW_YEARS }, () => '');
@@ -62,8 +68,10 @@ export function newDraft(defaultPlant: string, defaults: { capexType?: string; c
     title: '', plant: defaultPlant, capexType: defaults.capexType ?? 'BUDGETED', refBudgetid: '', category: defaults.category ?? 'PM',
     classification: defaults.classification ?? '', department: defaults.department ?? '',
     amount: '', currency: 'INR', carryFwd: false, justification: '', expectedBenefit: '', metricsEnabled: true, cf: emptyCashFlows(),
+    targetDate: '',
   };
 }
+
 
 const n0 = (v: unknown) => Number(v) || 0;
 
@@ -98,6 +106,8 @@ export function validateDraft(
   if (!d.category) errors.push('Category is required.');
   if ((lists?.classifications?.length ?? 0) > 0 && !d.classification) errors.push('Classification is required.');
   if ((lists?.departments?.length ?? 0) > 0 && !d.department) errors.push('Department is required.');
+  if (!d.targetDate) errors.push('Target completion date is required.');
+  else if (d.targetDate < todayIso()) errors.push('Target completion date cannot be in the past.');
   if (!(effectiveAmount(d) > 0)) errors.push('Budget amount must be greater than zero.');
   if (d.justification.trim().length < justifMinChars) errors.push(`Business justification must be at least ${justifMinChars} characters.`);
   else if (d.justification.trim().length > JUSTIFICATION_MAX) errors.push(`Business justification must be ${JUSTIFICATION_MAX} characters or fewer (currently ${d.justification.trim().length}).`);
@@ -112,6 +122,7 @@ export interface BudgetPayload {
   Justification: string; ExpectedBenefit: string; AmtApproved: string; Investment: string; HurdleRate: string;
   Irr: string; Npv: string; Payback: string; MetricsOn: string; FundingSrc: string; SrcAufnr: string;
   RefBudgetid: string; CarryFwd: string;
+  TargetDate: string;
   BudgetToCashFlows: CashFlowRow[];
 }
 
@@ -146,6 +157,9 @@ export function buildBudgetPayload(d: BudgetDraft, m: MetricValues, fiscalYearDi
     MetricsOn: d.metricsEnabled ? 'X' : '', FundingSrc: 'NEW', SrcAufnr: '',
     RefBudgetid: usesPoolReference(d.capexType) ? d.refBudgetid.trim() : '',
     CarryFwd: d.carryFwd ? 'X' : '',
+    // Doc-specified literal format ('2027-03-31T00:00:00'), not toSapDate()'s "/Date(ms)/" - SAP's
+    // write side for this field takes the ISO literal directly (confirmed live, 2026-12-17 handoff).
+    TargetDate: d.targetDate ? `${d.targetDate}T00:00:00` : '',
     BudgetToCashFlows: buildCashFlowPayload(d),
   };
   if (d.budgetId) payload.Budgetid = d.budgetId;
@@ -275,11 +289,13 @@ export function parseBudgetSheet(aoa: unknown[][], ctx: ParseContext): SheetPars
   return { kind: 'budgets', budgets: data.map(build) };
 }
 
-/** A parsed budget as a draft (for the bulk/Add-row-import path). */
+/** A parsed budget as a draft (for the bulk/Add-row-import path). The Excel template has no Target
+ * Date column, so this is always '' on import - the row's own form still blocks Submit on it until
+ * the person fills it in manually (same validateDraft rule as any other row). */
 export function draftFromParsed(p: ParsedBudget): BudgetDraft {
   return {
     title: p.title, plant: p.plant, capexType: p.capexType, refBudgetid: p.refBudgetid, category: p.category,
-    classification: p.classification, department: p.department,
+    classification: p.classification, department: p.department, targetDate: '',
     amount: p.amount, currency: p.currency || 'INR', carryFwd: p.carryFwd,
     justification: p.justification, expectedBenefit: p.expectedBenefit,
     metricsEnabled: p.metricsEnabled, cf: p.cf,

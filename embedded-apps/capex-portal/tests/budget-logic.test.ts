@@ -2,8 +2,13 @@ import { describe, it, expect } from 'vitest';
 import {
   TEMPLATE_COLUMNS, BUDGET_TITLE_MAX, JUSTIFICATION_MAX,
   parseBudgetSheet, buildBudgetPayload, buildCashFlowPayload, validateDraft, guardCell, buildTemplateSheets,
-  newDraft, effectiveAmount, draftFromParsed, resolveKey, textOf, usesPoolReference, type ParseContext,
+  newDraft, effectiveAmount, draftFromParsed, resolveKey, textOf, usesPoolReference, todayIso, type ParseContext,
 } from '../components/budget/logic';
+
+/** A safely-future date for tests that aren't about TargetDate itself - keeps those tests isolated
+ * from the "Target completion date is required" rule the same way a valid title/amount/justification
+ * already does for their own rules. */
+const FAR_FUTURE = '2099-01-01';
 
 const ctx: ParseContext = {
   plants: [{ key: 'UN13', text: 'EMAMI LTD, Pachoria' }, { key: 'A021', text: 'Emami Limited Amazon' }],
@@ -115,6 +120,11 @@ describe('payload', () => {
     expect(buildBudgetPayload(withBoth, { irr: null, npv: null, payback: null }, '2026').Classification).toBe('STRATEGIC');
     expect(buildBudgetPayload(withBoth, { irr: null, npv: null, payback: null }, '2026').Department).toBe('QA');
   });
+  it('TargetDate sent as the doc-specified literal ("<date>T00:00:00"), blank when not set', () => {
+    expect(buildBudgetPayload(d, { irr: null, npv: null, payback: null }, '2026').TargetDate).toBe('');
+    const withDate = { ...d, targetDate: '2027-03-31' };
+    expect(buildBudgetPayload(withDate, { irr: null, npv: null, payback: null }, '2026').TargetDate).toBe('2027-03-31T00:00:00');
+  });
   it('RefBudgetid only sent for Projects type, dropped (not just left stale) on any other type', () => {
     const projects = { ...d, capexType: 'PROJECTS', refBudgetid: 'B-2026-001' };
     expect(buildBudgetPayload(projects, { irr: null, npv: null, payback: null }, '2026').RefBudgetid).toBe('B-2026-001');
@@ -136,32 +146,39 @@ describe('payload', () => {
 describe('validateDraft', () => {
   it('lists every problem', () => {
     const e = validateDraft(newDraft(''), 20);
-    expect(e).toEqual(['Budget title is required.', 'Plant / unit is required.', 'Budget amount must be greater than zero.', 'Business justification must be at least 20 characters.']);
+    expect(e).toEqual(['Budget title is required.', 'Plant / unit is required.', 'Target completion date is required.', 'Budget amount must be greater than zero.', 'Business justification must be at least 20 characters.']);
   });
   it('Projects type without a reference budget is rejected', () => {
-    const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: 'y'.repeat(30), capexType: 'PROJECTS', refBudgetid: '' };
+    const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: 'y'.repeat(30), capexType: 'PROJECTS', refBudgetid: '', targetDate: FAR_FUTURE };
     expect(validateDraft(d)).toEqual(['Reference budget (the common pool to draw from) is required for a Projects or Additional budget.']);
     expect(validateDraft({ ...d, refBudgetid: 'B-2026-001' })).toEqual([]);
   });
   it('Additional type without a reference budget is rejected too (same rule as Projects)', () => {
-    const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: 'y'.repeat(30), capexType: 'ADDITIONAL', refBudgetid: '' };
+    const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: 'y'.repeat(30), capexType: 'ADDITIONAL', refBudgetid: '', targetDate: FAR_FUTURE };
     expect(validateDraft(d)).toEqual(['Reference budget (the common pool to draw from) is required for a Projects or Additional budget.']);
     expect(validateDraft({ ...d, refBudgetid: 'B-2026-001' })).toEqual([]);
   });
   it('Budget Title over SAP\'s Budget.Title MaxLength=100 (previously the client allowed 120, looser than SAP)', () => {
     const over = 'x'.repeat(BUDGET_TITLE_MAX + 1);
-    const d = { ...newDraft('UN13'), title: over, amount: '100', justification: 'y'.repeat(30) };
+    const d = { ...newDraft('UN13'), title: over, amount: '100', justification: 'y'.repeat(30), targetDate: FAR_FUTURE };
     expect(validateDraft(d)).toEqual([`Budget title must be ${BUDGET_TITLE_MAX} characters or fewer (currently ${over.length}).`]);
     expect(validateDraft({ ...d, title: 'x'.repeat(BUDGET_TITLE_MAX) })).toEqual([]);
   });
   it('Justification over SAP\'s Budget.Justification MaxLength=255 (previously the client allowed 1000, looser than SAP)', () => {
     const over = 'x'.repeat(JUSTIFICATION_MAX + 1);
-    const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: over };
+    const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: over, targetDate: FAR_FUTURE };
     expect(validateDraft(d)).toEqual([`Business justification must be ${JUSTIFICATION_MAX} characters or fewer (currently ${over.length}).`]);
     expect(validateDraft({ ...d, justification: 'x'.repeat(JUSTIFICATION_MAX) })).toEqual([]);
   });
+  it('Target completion date: required, and cannot be in the past', () => {
+    const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: 'y'.repeat(30) };
+    expect(validateDraft(d)).toEqual(['Target completion date is required.']);
+    expect(validateDraft({ ...d, targetDate: '2020-01-01' })).toEqual(['Target completion date cannot be in the past.']);
+    expect(validateDraft({ ...d, targetDate: todayIso() })).toEqual([]);
+    expect(validateDraft({ ...d, targetDate: FAR_FUTURE })).toEqual([]);
+  });
   it('Classification/Department are required on Submit only once that domain actually has values configured (EDSK9B0EQW)', () => {
-    const d = { ...newDraft('UN13'), title: 'T', amount: '1000', justification: 'z'.repeat(25) };
+    const d = { ...newDraft('UN13'), title: 'T', amount: '1000', justification: 'z'.repeat(25), targetDate: FAR_FUTURE };
     // No lists passed at all (existing call sites, pre-regen) -> no new errors, same as before this feature existed.
     expect(validateDraft(d, 20)).toEqual([]);
     // Lists passed but both empty (ValueHelpSet has no rows yet) -> still not required.

@@ -76,7 +76,7 @@ describe('attachment matrix', () => {
 describe('validateDraft', () => {
   const base = (): CpeDraft => ({
     ...emptyDraft('B1'), title: 'Press', amount: '500000', specs: 'a long enough specification',
-    vendors: withRanks([v('V1', '400000', { selected: true })]),
+    vendors: withRanks([v('V1', '400000', { selected: true })]), targetDate: '2099-01-01',
   });
   const rules = { budgetSufficient: true, documentsEnabled: false };
   it('passes a complete draft and skips documents while disabled', () => {
@@ -84,6 +84,10 @@ describe('validateDraft', () => {
   });
   it('enforces documents only when enabled', () => {
     expect(validateDraft(base(), { ...rules, documentsEnabled: true })).toHaveLength(1);
+  });
+  it('target completion date: required, and cannot be in the past (EDSK9B0F51, 2026-12-17 gap report)', () => {
+    expect(validateDraft({ ...base(), targetDate: '' }, rules)).toEqual(['Target completion date is required.']);
+    expect(validateDraft({ ...base(), targetDate: '2020-01-01' }, rules)).toEqual(['Target completion date cannot be in the past.']);
   });
   it('needs three quotes above the limit and a Single Vendor justification', () => {
     const d = { ...base(), amount: '2000000', singleCpe: true };
@@ -123,6 +127,10 @@ describe('buildCpePayload', () => {
     expect(p.CPEToCashFlows.results.map((c: any) => c.Yearnr)).toEqual(['01', '02', '03', '04', '05']);
     expect(p.CPEToCashFlows.results[1].Amount).toBe('500000.000');
   });
+  it('TargetDate sent as the doc-specified literal ("<date>T00:00:00"), blank when not set', () => {
+    expect(p.TargetDate).toBe('');
+    expect((buildCpePayload({ ...d, targetDate: '2027-03-31' }, '2026', draftMetrics(d)) as any).TargetDate).toBe('2027-03-31T00:00:00');
+  });
   it('Single Vendor justification only when ticked', () => {
     expect(p.SingleVendJust).toBe('');
     expect((buildCpePayload({ ...d, singleCpe: true, singleVendorJustification: 'sole source' }, '2026', draftMetrics(d)) as any).SingleVendJust).toBe('sole source');
@@ -140,7 +148,7 @@ describe('draftFromCpe (edit mode, EDSK9B0EQW)', () => {
   const cpe: CPE = {
     BudgetTitle: '', TechCompliant: '', SingleVendJust: 'sole source available', Banfn: '', IsQuota: '', Cpeid: 'CPE-0050', MetricsOn: 'X',
     Budgetid: 'B1', RolloutFlag: '', Fiscalyear: '2026', PlantName: 'EMAMI LTD, Pachoria', Title: 'Packing line', CategoryText: 'Plant & Machinery',
-    Werks: 'UN13', Capextype: 'MANUFACTURING', DaysPending: 0, Category: 'PM', SlaState: '', Amount: '1500000.000', TechBy: '', TechOn: '',
+    Werks: 'UN13', Capextype: 'MANUFACTURING', DaysPending: 0, Category: 'PM', TargetDate: '/Date(1806883200000)/', SlaState: '', Amount: '1500000.000', TechBy: '', TechOn: '',
     Waers: 'INR', Status: 'DRAFT', CurrLevel: '', HurdleRate: '8.00', Investment: '1500000.000', Specs: 'specs here', Irr: '0.00', Terms: 'terms here',
     DeliveryWeeks: 12, Npv: '0.000', Payback: '0.00', PoolBudgetid: '', TechRemark: '', PoolAmount: '0.000', SelVendor: '0001', BlockReason: '',
     Nonl1Justif: '', Doaid: '', SavingVsL1: '', SubmittedBy: '', SubmittedOn: '', ApprovedOn: '', CreatedBy: '', CreatedByName: '', CreatedOn: '',
@@ -164,6 +172,7 @@ describe('draftFromCpe (edit mode, EDSK9B0EQW)', () => {
     expect(d.singleCpe).toBe(true);
     expect(d.singleVendorJustification).toBe('sole source available');
     expect(d.amount).toBe('1500000');
+    expect(d.targetDate).toBe('2027-04-05');
   });
   it('rebuilds vendors and 5-slot cash flows from the expanded nav properties', () => {
     expect(d.vendors).toHaveLength(1);

@@ -3,7 +3,7 @@
  * Money rules (ranking, three-quote rule, non-L1, budget check, DOA) live in lib/rules.ts and are only called from here.
  */
 import { metricsForDisplay } from '@/lib/finance';
-import { currentFiscalYear, fyDigits, inLakhs, isStatus, num } from '@/lib/format';
+import { currentFiscalYear, fyDigits, inLakhs, isStatus, num, toIsoDate, todayIso } from '@/lib/format';
 import { compareToL1, isNonL1Selection, rankVendors, validateCpe, CPE_TECH_REMARK_MAX, CPE_NONL1_MAX, type CpeValidationConfig } from '@/lib/rules';
 import type { CPE, CpeCashFlow, Vendor } from '@/lib/entities';
 
@@ -51,6 +51,9 @@ export interface CpeDraft {
   specs: string;
   terms: string;
   deliveryWeeks: string;
+  /** EDSK9B0F51 (2026-12-17 gap report): "yyyy-mm-dd" for <input type="date">, same rule as
+   * Budget.targetDate - required and not in the past at Submit, Save Draft doesn't check it. */
+  targetDate: string;
   metricsEnabled: boolean;
   /** fixed company policy figure, not editable (log #45) */
   hurdleRate: number;
@@ -94,7 +97,7 @@ export function resizeAttachmentSlots(att: Attachments, single: boolean): Attach
 export function emptyDraft(budgetId = ''): CpeDraft {
   return {
     budgetId, title: '', plant: '', plantName: '', capexType: '', category: '', categoryCode: '',
-    amount: '', specs: '', terms: '', deliveryWeeks: '',
+    amount: '', specs: '', terms: '', deliveryWeeks: '', targetDate: '',
     metricsEnabled: true, hurdleRate: HURDLE_RATE, cf: ['', '', '', '', ''],
     vendors: [], nonL1Justification: '', singleCpe: false, singleVendorJustification: '',
     attachments: buildEmptyAttachments(),
@@ -216,13 +219,17 @@ export function missingCategories(uploadedCategories: Iterable<string>, vendorCo
 
 export interface DraftRules extends CpeValidationConfig { budgetSufficient: boolean; documentsEnabled: boolean }
 
-/** CPECreate._validate: shared rules + the attachment check (skipped while document upload is disabled). */
+/** CPECreate._validate: shared rules + the target date check (EDSK9B0F51, 2026-12-17 gap report -
+ * mirrors Budget's own rule exactly) + the attachment check (skipped while document upload is
+ * disabled). */
 export function validateDraft(d: CpeDraft, r: DraftRules): string[] {
   const errs = validateCpe({
     budgetId: d.budgetId, title: d.title, amount: num(d.amount), specs: d.specs, terms: d.terms, budgetSufficient: r.budgetSufficient,
     vendors: d.vendors.map(toQuote), nonL1Justification: d.nonL1Justification, singleCpe: d.singleCpe,
     singleVendorJustification: d.singleVendorJustification,
   }, r);
+  if (!d.targetDate) errs.push('Target completion date is required.');
+  else if (d.targetDate < todayIso()) errs.push('Target completion date cannot be in the past.');
   return r.documentsEnabled ? errs.concat(missingDocuments(d.attachments, d.vendors.length)) : errs;
 }
 
@@ -236,6 +243,7 @@ export function fieldErrors(d: CpeDraft, cfg: CpeValidationConfig): Record<strin
     specs: d.specs.trim().length < specsMin,
     nonL1: nonL1Selected(d.vendors) && d.nonL1Justification.trim().length < nonL1Min,
     single: d.singleCpe && !d.singleVendorJustification.trim(),
+    targetDate: !d.targetDate || d.targetDate < todayIso(),
   };
 }
 
@@ -282,6 +290,9 @@ export function buildCpePayload(d: CpeDraft, fiscalYear: string, m: MetricsView)
     Specs: d.specs || '',
     Terms: d.terms || '',
     DeliveryWeeks: Math.trunc(num(d.deliveryWeeks)),
+    // Doc-specified literal format ('2027-03-31T00:00:00'), not "/Date(ms)/" - same as
+    // Budget.TargetDate, confirmed live against DEV (2026-12-17 handoff).
+    TargetDate: d.targetDate ? `${d.targetDate}T00:00:00` : '',
     SelVendor: selIdx > -1 ? vendorRows[selIdx].Vendorseq : '',
     Nonl1Justif: d.nonL1Justification || '',
     SingleVendJust: d.singleCpe ? d.singleVendorJustification || '' : '',
@@ -390,6 +401,7 @@ export function draftFromCpe(cpe: CPE, docs: Array<{ Category: string; Filename:
     capexType: cpe.Capextype, category: cpe.CategoryText || cpe.Category, categoryCode: cpe.Category,
     amount: num(cpe.Investment || cpe.Amount) ? String(num(cpe.Investment || cpe.Amount)) : '',
     specs: cpe.Specs || '', terms: cpe.Terms || '', deliveryWeeks: cpe.DeliveryWeeks ? String(cpe.DeliveryWeeks) : '',
+    targetDate: toIsoDate(cpe.TargetDate),
     metricsEnabled: cpe.MetricsOn === 'X', hurdleRate: num(cpe.HurdleRate) || HURDLE_RATE, cf,
     vendors, nonL1Justification: cpe.Nonl1Justif || '', singleCpe, singleVendorJustification: cpe.SingleVendJust || '',
     attachments,

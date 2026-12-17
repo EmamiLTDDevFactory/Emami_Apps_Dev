@@ -87,20 +87,50 @@ Already done (budget side only) before this session started:
       unit test and a new "Additional type without a reference budget is rejected too" test, mirroring the
       existing Projects one). `npx vitest run tests/budget-logic.test.ts`: **24/24 passed.**
       `npx tsc --noEmit`: clean across the whole app.
-- [ ] `TargetDate` on Budget: type, create-form field, mandatory-on-submit validation (not empty, not in
-      the past), payload wiring. **Not started.**
-- [ ] `TargetDate` on CPE: same, CPE side. **Not started.**
-- [ ] `AmtBlocked` displayed read-only on `BudgetDetail.tsx` for pool-type budgets. **Not started.**
-- [ ] Auto-COMMONPOOL notice on budget create/edit (§1.2 — "the UI only shows the result"). **Not started.**
-- [ ] CPE side of §1.6: `Classification`/`Department` added to the `CPE` interface; all four fields
-      (`Capextype`/`Category`/`Classification`/`Department`) editable on the CPE form under
-      COMMONPOOL/ADDITIONAL/PROJECTS budgets, read-only under BUDGETED. **Not started.**
+- [x] **Two more docs arrived from the backend team** (2026-12-17): `CAPEX_UI_GAP_REPORT_2026-12-17.md`
+      and `CAPEX_UI_HANDOFF_2026-12-17.md` (Downloads folder) — an independent code audit confirming
+      this session's `capexMeta.json` work is exactly correct against live DEV, and flagging
+      `TargetDate` as a **live blocker**: DEV now refuses Submit on both Budget and CPE without it
+      ("400 Target completion date is required"). Read these before anything else if picking this up
+      fresh — they supersede guesswork on field names with values independently verified live.
+- [x] `TargetDate` on Budget: type (`lib/entities.ts`), `BudgetDraft.targetDate`, create-form date
+      input (`BudgetCreate.tsx`, with `min={todayIso()}`), validation (required + not in the past),
+      payload (`'<date>T00:00:00'` literal, per the doc - NOT `toSapDate()`'s `/Date(ms)/` format),
+      edit-mode population, Excel-import path (`draftFromParsed`, always '' - no Target Date column
+      in the template, so an imported row's own form still blocks Submit until filled in), and display
+      on `BudgetDetail.tsx`. Also fixed a second stale `v !== 'PROJECTS'` check in `BudgetCreate.tsx`
+      (clearing the pool reference when switching type) that should have used `usesPoolReference`.
+- [x] `TargetDate` on CPE: same, mirrored exactly - `CpeDraft.targetDate`, `CpeCreate.tsx` date input,
+      `validateDraft`/`fieldErrors`, payload, `draftFromCpe` edit-mode population, display on
+      `CpeDetail.tsx`. `todayIso()` moved to `lib/format.ts` as a shared utility (budget's `logic.ts`
+      re-exports it so nothing else needed to change) so Budget and CPE share one definition of
+      "today" instead of duplicating it.
+      Tests: 4 new (budget) + 3 new (CPE) covering required/not-in-past/payload-format/round-trip;
+      **26 + 35 = 61 tests in those two files, 214/214 across the whole suite.**
+- [x] `AmtBlocked` displayed read-only on `BudgetDetail.tsx` for pool-type budgets (gap report #5) -
+      done alongside TargetDate since it was a one-line addition in the same file/same spot.
+- [x] **Re-checked gap report #6 (auto-COMMONPOOL notice) against the actual code - it's NOT missing.**
+      `BudgetCreate.tsx`'s `capextypeChanged`/`finalCapextype` state (set after create/update, read
+      back from SAP's response) already implements exactly this, just under a generic name the
+      external code audit didn't think to search for. No action needed; flagging here so this isn't
+      redone or doubted next time without checking first.
+- [x] Types added to `lib/entities.ts` per the 2026-12-17 handoff's §2 table: `CPE.Classification`,
+      `CPE.Department` (both optional, same "may be absent on an old response" convention as Budget's
+      own Classification/Department), `DoaRule.Doctype`, and new `ReportData`/`AdminData` interfaces.
+      `CPE.TargetDate` added as part of the TargetDate work above. **Types only** - no screen reads or
+      sends any of these five yet except TargetDate.
+- [ ] CPE side of §1.6: all four fields (`Capextype`/`Category`/`Classification`/`Department`) editable
+      on the CPE form under COMMONPOOL/ADDITIONAL/PROJECTS budgets, read-only under BUDGETED, with
+      `Classification`/`Department` added to `buildCpePayload`. **Not started** (types exist, screen
+      doesn't use them yet).
 - [ ] Vendor creation link (§1.7, `VENDOR_CREATE_URL` via `ConfigSet`). **Not started.**
 - [ ] All 7 new function imports: frontend wiring (bulk-select + Bulk Approve on the approval inbox;
       Rollback dialogs with mandatory comment; Cancel/Admin-edit/Change-value on document detail for
-      admins; Common Pool upload admin page). Backend side is done (see above). **Not started.**
-- [ ] `ReportDataSet` + the `ReportData` TypeScript type, and all three reports (CJN print, CPE sanction
-      print, scorecard + Excel export) — handoff §4. **Not started.**
+      admins; Common Pool upload admin page, using the new `AdminData` type for its preview/result).
+      Backend side is done (see above). **Not started.**
+- [ ] The three reports (CJN print, CPE sanction print, scorecard + Excel export) on `ReportDataSet`,
+      using the new `ReportData` type (type exists; no screen reads `ReportDataSet` yet) — handoff §4.
+      **Not started.**
 
 ## For a fresh Claude (or continuation) picking this up
 

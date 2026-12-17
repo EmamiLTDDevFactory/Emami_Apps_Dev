@@ -190,6 +190,7 @@ export default function CpeDetail() {
               <KV k="Created by">{cpe.CreatedByName || cpe.CreatedBy}</KV>
               <KV k="Created on">{fmtDate(cpe.CreatedOn)}</KV>
               <KV k="Delivery (weeks)">{cpe.DeliveryWeeks ? cpe.DeliveryWeeks : '-'}</KV>
+              <KV k="Target completion date">{fmtDate(cpe.TargetDate)}</KV>
               <KV k="Technical compliance">{cpe.TechCompliant === 'X' ? <Chip tone="success">Compliant</Chip> : <Chip tone="warning">Pending sign-off</Chip>}</KV>
               <KV k="Purchase Requisition">{orDash(cpe.Banfn)}</KV>
               <KV k="Purchase Order">{poNumber ? <Link href={`/po/detail/?id=${encodeURIComponent(poNumber)}`} className="text-plum hover:underline">{poNumber}</Link> : (cpe.Banfn ? <span className="text-amber-700">PR created, PO failed - <Link href={`/cwip/create/?cpe=${encodeURIComponent(cpe.Cpeid)}`} className="underline">retry the push</Link></span> : orDash(''))}</KV>

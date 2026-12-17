@@ -79,6 +79,14 @@ export function toIsoDate(v: string | Date | null | undefined): string {
   return p.y + '-' + pad2(p.m + 1) + '-' + pad2(p.d);
 }
 
+/** Today's date as "yyyy-mm-dd" (local time) - EDSK9B0F51's TargetDate rule (Budget and CPE, both
+ * required at Submit, neither in the past) reads "today" from here so the <input type="date"> min
+ * attribute and validateDraft's not-in-the-past check can never disagree. */
+export function todayIso(): string {
+  const d = new Date();
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+
 /** SAP decimals arrive as strings ("1234.50"). NaN/null/'' -> 0. */
 export function num(v: unknown): number {
   if (v === null || v === undefined || v === '') return 0;

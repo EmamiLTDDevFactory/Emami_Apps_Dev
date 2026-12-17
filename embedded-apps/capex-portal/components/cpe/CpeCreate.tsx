@@ -9,7 +9,7 @@ import { useList } from '@/lib/useData';
 import { useSession } from '@/lib/session';
 import { documentsEnabled, listDocuments, type CapexDocument } from '@/lib/documents';
 import type { Budget, CPE } from '@/lib/entities';
-import { amountHint, fmtDays, inLakhs, isStatus, num, sanitizeAmountInput } from '@/lib/format';
+import { amountHint, fmtDays, inLakhs, isStatus, num, sanitizeAmountInput, todayIso } from '@/lib/format';
 import { budgetAvailable, checkBudget, resolveDOA, skipUnitTechnical, CPE_SPECS_MAX, CPE_TERMS_MAX, CPE_NONL1_MAX } from '@/lib/rules';
 import { MetricTiles, Strip, useDoaRules } from './Bits';
 import AttachmentMatrix from './AttachmentMatrix';
@@ -266,6 +266,9 @@ export default function CpeCreate() {
                 <Field label="Capex type"><Input readOnly className="bg-[#F6F7FD]" value={draft.capexType} /></Field>
                 <Field label="Category"><Input readOnly className="bg-[#F6F7FD]" value={draft.category} /></Field>
                 <Field label="Delivery (weeks)"><Input className="w-32" type="number" inputMode="numeric" min="0" placeholder="0" value={draft.deliveryWeeks} onChange={(e) => set('deliveryWeeks', e.target.value)} /></Field>
+                <Field label="Target completion date *" error={bad.targetDate ? (draft.targetDate ? 'Cannot be in the past.' : 'Target completion date is required.') : undefined}>
+                  <Input className={bad.targetDate ? 'border-red-400' : ''} type="date" min={todayIso()} value={draft.targetDate} onChange={(e) => set('targetDate', e.target.value)} />
+                </Field>
               </div>
               <Field className="mt-3" label="Technical specifications *" error={bad.specs ? `Technical specifications are required (at least ${rules.specsMinChars} characters).` : undefined} hint={`${draft.specs.length}/${CPE_SPECS_MAX}`}>
                 <TextArea className={bad.specs ? 'border-red-400' : ''} rows={3} maxLength={CPE_SPECS_MAX} placeholder="Capacity, make, model, certification, utilities, interfaces." value={draft.specs} onChange={(e) => set('specs', e.target.value)} />
