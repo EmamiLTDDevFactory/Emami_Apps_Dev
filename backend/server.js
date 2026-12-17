@@ -110,9 +110,6 @@ apiRouter.use('/me/cockpit-ai', require('./cockpitAi'));
 apiRouter.use('/me/cascade-pricing', require('./cascadePricing'));
 // Order to Cash (JAVIS-style PO -> SO -> delivery -> cash) -> SAP ZSD_O2C_SRV + Groq PO reading. Rides /api/me; see orderToCash.js.
 apiRouter.use('/me/order-to-cash', require('./orderToCash'));
-// My Day: emails needing a reply, meeting invites, today's meetings, Teams and Emami Apps items. Each person connects
-// their own Outlook (delegated Microsoft sign-in). See myDay.js.
-apiRouter.use('/me/my-day', require('./myDay'));
 // CAPEX Portal (Fiori ZCAPEX_PORTAL -> Emami Apps) -> SAP ZCAPEX_PORTAL_SRV; identity travels as zcpxmail/zcpxkey. Rides /api/me; see capex.js.
 apiRouter.use('/me/capex', require('./capex'));
 // Material master requests -> SAP ZMM_MDM_SRV (server side; the app is static). Rides /api/me; see mmMdm.js.
@@ -221,7 +218,7 @@ async function requireAccessManager(req, res, next) {
  * (fm-po-deviation) has no Admin/User distinction — everyone granted access gets the single
  * 'User' role. Costing Cockpit (bom-cost-explorer) adds Planner: may upload and edit production plans
  * (Admin may too; SAP's own authority check still applies). */
-const VALID_ROLES_BY_APP = { 'my-day': ['User'], 'audit-capa': ['CQA', 'Depot', 'View'], 'payment-tracking': ['User', 'Admin', 'Finance', 'Super Admin'], 'fm-po-deviation': ['User'], 'bom-cost-explorer': ['User', 'Admin', 'Planner'], 'samadhan': ['Agent', 'Supervisor', 'Admin', 'Requester'], 'partner-academy': ['Super Admin', 'Admin', 'View'] };
+const VALID_ROLES_BY_APP = { 'audit-capa': ['CQA', 'Depot', 'View'], 'payment-tracking': ['User', 'Admin', 'Finance', 'Super Admin'], 'fm-po-deviation': ['User'], 'bom-cost-explorer': ['User', 'Admin', 'Planner'], 'samadhan': ['Agent', 'Supervisor', 'Admin', 'Requester'], 'partner-academy': ['Super Admin', 'Admin', 'View'] };
 const { APP_TILES, normalizeTiles } = require('./appTiles');
 const DEFAULT_VALID_ROLES = ['User', 'Admin'];
 function validRolesForApp(appId) {
