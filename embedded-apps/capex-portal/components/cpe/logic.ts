@@ -47,6 +47,13 @@ export interface CpeDraft {
   capexType: string;
   category: string;
   categoryCode: string;
+  /** EDSK9B0F51 (2026-12-17 gap report §3): under a COMMONPOOL/ADDITIONAL/PROJECTS budget these two
+   * (plus capexType/categoryCode above) are the CPE's own, editable, value-help-backed fields -
+   * prefilled from the budget on applyBudget, then free to change. Under a BUDGETED budget they stay
+   * exactly what the budget copied in (the screen renders them read-only, same as capexType/category
+   * already were) - see cpeFieldsEditable(). */
+  classification: string;
+  department: string;
   amount: string;
   specs: string;
   terms: string;
@@ -97,6 +104,7 @@ export function resizeAttachmentSlots(att: Attachments, single: boolean): Attach
 export function emptyDraft(budgetId = ''): CpeDraft {
   return {
     budgetId, title: '', plant: '', plantName: '', capexType: '', category: '', categoryCode: '',
+    classification: '', department: '',
     amount: '', specs: '', terms: '', deliveryWeeks: '', targetDate: '',
     metricsEnabled: true, hurdleRate: HURDLE_RATE, cf: ['', '', '', '', ''],
     vendors: [], nonL1Justification: '', singleCpe: false, singleVendorJustification: '',
@@ -215,6 +223,16 @@ export function missingCategories(uploadedCategories: Iterable<string>, vendorCo
   return requiredDocumentCategories(vendorCount).filter((c) => !have.has(c));
 }
 
+/** EDSK9B0F51 (2026-12-17 gap report §3): does the CPE get its own Capextype/Category/
+ * Classification/Department, editable and value-help-backed, instead of a read-only copy from the
+ * budget? True for COMMONPOOL, ADDITIONAL and PROJECTS budgets. False for BUDGETED, and for the
+ * legacy pre-redesign types (IT/MANUFACTURING/MOULDS) - the handoff doc never grants those the new
+ * behaviour, so they keep the original copied/read-only treatment rather than guessing they should
+ * change too. */
+export function cpeFieldsEditable(budgetCapexType: string): boolean {
+  return budgetCapexType === 'COMMONPOOL' || budgetCapexType === 'ADDITIONAL' || budgetCapexType === 'PROJECTS';
+}
+
 // ---------------------------------------------------------------- validation
 
 export interface DraftRules extends CpeValidationConfig { budgetSufficient: boolean; documentsEnabled: boolean }
@@ -293,6 +311,8 @@ export function buildCpePayload(d: CpeDraft, fiscalYear: string, m: MetricsView)
     // Doc-specified literal format ('2027-03-31T00:00:00'), not "/Date(ms)/" - same as
     // Budget.TargetDate, confirmed live against DEV (2026-12-17 handoff).
     TargetDate: d.targetDate ? `${d.targetDate}T00:00:00` : '',
+    Classification: d.classification || '',
+    Department: d.department || '',
     SelVendor: selIdx > -1 ? vendorRows[selIdx].Vendorseq : '',
     Nonl1Justif: d.nonL1Justification || '',
     SingleVendJust: d.singleCpe ? d.singleVendorJustification || '' : '',
@@ -399,6 +419,7 @@ export function draftFromCpe(cpe: CPE, docs: Array<{ Category: string; Filename:
   return {
     cpeId: cpe.Cpeid, budgetId: cpe.Budgetid, title: cpe.Title, plant: cpe.Werks, plantName: cpe.PlantName,
     capexType: cpe.Capextype, category: cpe.CategoryText || cpe.Category, categoryCode: cpe.Category,
+    classification: cpe.Classification || '', department: cpe.Department || '',
     amount: num(cpe.Investment || cpe.Amount) ? String(num(cpe.Investment || cpe.Amount)) : '',
     specs: cpe.Specs || '', terms: cpe.Terms || '', deliveryWeeks: cpe.DeliveryWeeks ? String(cpe.DeliveryWeeks) : '',
     targetDate: toIsoDate(cpe.TargetDate),

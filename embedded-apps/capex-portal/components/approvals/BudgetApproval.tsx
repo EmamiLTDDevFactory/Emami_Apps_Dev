@@ -12,6 +12,7 @@ import { textOf } from '@/components/budget/logic';
 import { act } from './actions';
 import DecisionBar, { type DecisionAction } from './DecisionBar';
 import { Hero, Metric, Section, dash, irrText, paybackText } from './Parts';
+import RollbackDialog from './RollbackDialog';
 import Timeline, { useApprovalChain } from './Timeline';
 import { DEFAULT_COMMENT_MIN, buildCashFlowRows, canActOn, nextRole } from './logic';
 import { useDoc } from './useDoc';
@@ -127,7 +128,14 @@ export default function BudgetApproval({ id }: { id: string }) {
       </Section>
 
       {canAct
-        ? <DecisionBar actions={actions} commentMin={min} reload={reload} placeholder="Optional for approval. Mandatory when rejecting." />
+        ? (
+          <>
+            <DecisionBar actions={actions} commentMin={min} reload={reload} placeholder="Optional for approval. Mandatory when rejecting." />
+            <div className="mt-3 flex justify-end">
+              <RollbackDialog docType="BUD" docId={id} chain={chain} commentMin={min} reload={reload} />
+            </div>
+          </>
+        )
         : (
           <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-[12px] text-blue-800">
             This budget is currently with {dash(b.CurrLevel)} ({statusLabel(b.Status)}). You are viewing it in read-only mode.

@@ -10,7 +10,7 @@ import { act, readLive } from '@/components/approvals/actions';
 import ConfirmModal from '@/components/approvals/ConfirmModal';
 import InboxTable from '@/components/approvals/InboxTable';
 import {
-  NO_FILTERS, docIdOf, filterRows, isGenericBackendError, isStale, planBulk, runBudgetBulk, splitByType, summarize,
+  NO_FILTERS, docIdOf, filterRows, isGenericBackendError, isStale, planBulk, splitByType, summarize,
   type BulkPlan, type InboxFilters, type LiveState,
 } from '@/components/approvals/logic';
 
@@ -105,14 +105,14 @@ function Inbox() {
         reloadAll(); clear();
         toast(String(r.Message || `${plan.valid.length} CPE${plan.valid.length > 1 ? 's' : ''} approved and routed to the next level.`), 'success');
       } else {
-        const res = await runBudgetBulk(plan.valid, who, { readLive: (id) => readLive('BUD', id), approve: async (id) => { await act('ApproveDocument', { DocType: 'BUD', DocId: id, Comment: 'Bulk approved.' }); } });
+        // EDSK9B0F51 (2026-12-17 handoff §3): one batch call, same pattern as CPE's BulkApprove just
+        // above - replaces the old runBudgetBulk one-at-a-time loop. Each id is handled independently
+        // by SAP, so the result message itself carries the per-document outcome; shown as is rather
+        // than re-derived here.
+        const r = await act('BulkApproveDocument', { DocType: 'BUD', DocIds: plan.valid.join(','), Comment: 'Bulk approved.' });
         reloadAll(); clear();
-        const skipped = res.skipped.length ? ` ${res.skipped.join(', ')} already moved on and ${res.skipped.length > 1 ? 'were' : 'was'} skipped.` : '';
-        if (res.failed) {
-          toast(isGenericBackendError(res.failed.error)
-            ? `${res.failed.id} was likely just acted on by someone else - the list has been refreshed.${res.approved.length ? ` ${res.approved.length} approved before it.` : ''}`
-            : `Bulk approval stopped at ${res.failed.id}: ${res.failed.error instanceof Error ? res.failed.error.message : 'SAP rejected it.'}${res.approved.length ? ` ${res.approved.length} approved before it.` : ''}`, 'error');
-        } else toast(`${res.approved.length} Budget${res.approved.length === 1 ? '' : 's'} approved and routed to the next level.${skipped}`, res.approved.length ? 'success' : 'warning');
+        const skipped = plan.stale.length ? ` ${plan.stale.join(', ')} already moved on and ${plan.stale.length > 1 ? 'were' : 'was'} skipped.` : '';
+        toast(String(r.Message || `${plan.valid.length} Budget${plan.valid.length > 1 ? 's' : ''} approved and routed to the next level.`) + skipped, 'success');
       }
     } catch (e) {
       reloadAll(); clear();
@@ -165,8 +165,7 @@ function Inbox() {
       <ConfirmModal open={!!pending} title={`Bulk approve ${noun}s`} confirmLabel="Approve" busy={busy} onConfirm={confirmBulk} onClose={() => setPending(null)}>
         {pending && (
           <>
-            {`Approve ${n} ${noun}${n > 1 ? 's' : ''} totalling ${inLakhs(pending.value)}?\n\n${pending.plan.valid.join(', ')}\n\nEach will move to the next DOA level automatically.`}
-            {pending.kind === 'BUD' && ' They are approved one at a time; if one fails, the rest stop so it is clear which one needs attention.'}
+            {`Approve ${n} ${noun}${n > 1 ? 's' : ''} totalling ${inLakhs(pending.value)}?\n\n${pending.plan.valid.join(', ')}\n\nEach will move to the next DOA level automatically. Each is handled independently, so one failing never blocks the others.`}
             {pending.plan.stale.length > 0 && `\n\n${pending.plan.stale.join(', ')} already moved on and will be skipped.`}
           </>
         )}

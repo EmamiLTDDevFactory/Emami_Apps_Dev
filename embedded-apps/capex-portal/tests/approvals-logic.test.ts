@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ApprovalInbox, ApprovalStep, DoaChain } from '@/lib/entities';
 import {
   buildCashFlowRows, buildDoaChain, buildStepChain, canActOn, commentError, docIdOf, filterRows, isGenericBackendError, isStale, nextRole,
-  planBulk, runBudgetBulk, savingVsL1, skipUnitTechnical, splitByType, summarize,
+  planBulk, rollbackLevelOptions, runBudgetBulk, savingVsL1, skipUnitTechnical, splitByType, summarize, type ChainStep,
 } from '@/components/approvals/logic';
 
 const row = (o: Partial<ApprovalInbox>): ApprovalInbox => ({ Cpeid: 'CPE-1', Doctype: 'CPE', Priority: 'High', Budgetid: 'B-1', PlantName: 'P', SubmittedByName: 'A', Title: 'Press line', ReachedOn: '', Werks: 'UN13', Capextype: '', DueOn: '', Category: '', DaysPending: 1, Amount: '100000', SlaState: '', Waers: 'INR', Status: 'IN_APPROVAL', CurrLevel: 'HOD', SubmittedBy: 'a', SubmittedOn: '', ...o });
@@ -99,6 +99,21 @@ describe('chain', () => {
     expect(c.map((s) => s.reachedOn)).toEqual(['2026-11-01', '2026-11-06']);
     // A level never reached yet has neither a reachedOn nor an actedOn.
     expect(buildDoaChain([{ Doaid: 'D', Seqnr: '1', Role: 'HOD' } as any], 'HOD', 'IN_APPROVAL').map((s) => s.reachedOn)).toEqual(['']);
+  });
+});
+
+describe('rollbackLevelOptions (EDSK9B0F51, 2026-12-17 handoff)', () => {
+  const step = (level: number, role: string, status: ChainStep['status']): ChainStep => ({ level, role, status, approver: '', actedOn: '', comment: '', slaDays: 0, reachedOn: '' });
+  it('always offers the initiator, plus one option per APPROVED level - never a pending, rejected, hold or waiting one', () => {
+    const chain = [step(1, 'HOD', 'APPROVED'), step(2, 'Plant Head', 'APPROVED'), step(3, 'CFO', 'PENDING'), step(4, 'CEO', 'WAITING')];
+    expect(rollbackLevelOptions(chain)).toEqual([
+      { key: '0', text: 'Initiator (send back to start)' },
+      { key: '1', text: 'Level 1 - HOD' },
+      { key: '2', text: 'Level 2 - Plant Head' },
+    ]);
+  });
+  it('is just the initiator when nothing has been approved yet', () => {
+    expect(rollbackLevelOptions([step(1, 'HOD', 'PENDING')])).toEqual([{ key: '0', text: 'Initiator (send back to start)' }]);
   });
 });
 

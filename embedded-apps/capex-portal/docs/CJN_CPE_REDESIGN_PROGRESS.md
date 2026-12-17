@@ -119,18 +119,55 @@ Already done (budget side only) before this session started:
       own Classification/Department), `DoaRule.Doctype`, and new `ReportData`/`AdminData` interfaces.
       `CPE.TargetDate` added as part of the TargetDate work above. **Types only** - no screen reads or
       sends any of these five yet except TargetDate.
-- [ ] CPE side of §1.6: all four fields (`Capextype`/`Category`/`Classification`/`Department`) editable
-      on the CPE form under COMMONPOOL/ADDITIONAL/PROJECTS budgets, read-only under BUDGETED, with
-      `Classification`/`Department` added to `buildCpePayload`. **Not started** (types exist, screen
-      doesn't use them yet).
-- [ ] Vendor creation link (§1.7, `VENDOR_CREATE_URL` via `ConfigSet`). **Not started.**
-- [ ] All 7 new function imports: frontend wiring (bulk-select + Bulk Approve on the approval inbox;
-      Rollback dialogs with mandatory comment; Cancel/Admin-edit/Change-value on document detail for
-      admins; Common Pool upload admin page, using the new `AdminData` type for its preview/result).
-      Backend side is done (see above). **Not started.**
+- [x] CPE side of §1.6: added `cpeFieldsEditable(budgetCapexType)` (true for COMMONPOOL/ADDITIONAL/
+      PROJECTS) to `components/cpe/logic.ts`; `CpeDraft.classification`/`department`; `applyBudget` in
+      `CpeCreate.tsx` now also prefills them from the budget; the form renders Capex type/Category/
+      Classification/Department as editable `Select`s (reusing `useBudgetOptions()`, the same
+      value-help hook Budget already had) when `cpeFieldsEditable` is true, read-only `Input`s
+      otherwise - unchanged from before. Added to `buildCpePayload` and `draftFromCpe`. Tests: 2 new
+      (`cpeFieldsEditable` true/false cases, payload Classification/Department) + round-trip assertion
+      added to the existing `draftFromCpe` test.
+- [x] Vendor creation link (§1.7): `config.VENDOR_CREATE_URL` is already loaded globally by
+      `useSession()` (no new data-loading code needed) - added a conditional link next to "+ Add
+      vendor quote" on `CpeCreate.tsx`'s Vendor Comparison card, hidden entirely when the config row
+      is empty/unset.
+- [x] All 7 new function imports, frontend wiring:
+      - `BulkApproveDocument`: replaced the old `runBudgetBulk` one-at-a-time loop in
+        `app/approvals/page.tsx` with a single batch call (CPE's own `BulkApprove` already did this
+        correctly). Updated the confirm dialog's copy to match (no longer "stops at the first
+        failure" - each document is independent now). Left `runBudgetBulk` and its test in
+        `components/approvals/logic.ts`/`tests/approvals-logic.test.ts` in place but unused, rather
+        than deleting a working, tested function as a side effect of this change.
+      - `RollbackDocument`/`RollbackCPE`: new `components/approvals/RollbackDialog.tsx` (target-level
+        select built from the real approval chain via new `rollbackLevelOptions()` + mandatory
+        comment), wired onto both `BudgetApproval.tsx` and `CpeApproval.tsx` next to the existing
+        Approve/Reject decision bar. CPE uses its own dedicated `RollbackCPE` action, not
+        `RollbackDocument` + `DocType='CPE'` - the handoff doc lists them as two separate function
+        imports, not one generic one covering both.
+      - `CancelDocument`: new `components/admin/CancelDocumentDialog.tsx` (reason mandatory), wired on
+        both `BudgetDetail.tsx` and `CpeDetail.tsx` - visible to the document's own initiator only
+        while it's a DRAFT (compares `SubmittedBy`/`CreatedBy` to the signed-in email), or to an admin
+        (`s.hubAdmin` - the Emami Apps "Admin role for this app" grant the backend's own `needAdmin()`
+        checks, not SAP's own `IsAdmin` flag which means something different elsewhere in this app) on
+        anything not already CANCELLED.
+      - `ChangeBudgetValue`: new `components/admin/ChangeBudgetValueDialog.tsx` (new amount + reason,
+        both validated client-side before the call), wired on `BudgetDetail.tsx` only, admin + APPROVED
+        budgets only.
+      - `AdminEditDocument`: new `components/admin/AdminEditDocumentDialog.tsx`, one shared component
+        for both doc types (shows BUD-only or CPE-only fields based on a `docType` prop), only sends
+        JSON keys that actually changed from their starting value (per the doc's "only filled JSON
+        fields change"), wired on both detail screens, admin-only.
+      - `UploadCommonPool`: new `components/admin/CommonPoolUploadCard.tsx` + pure
+        `components/admin/commonPoolLogic.ts` (Excel template download/parse, mirrors
+        `components/budget/logic.ts`'s own Excel pattern exactly, including reusing its `guardRow`
+        formula-injection guard), added to the Maintenance page (`app/admin/doa/page.tsx`). Shows
+        SAP's own per-row result message as is.
+      5 new tests (`rollbackLevelOptions` x2, `common-pool-logic.test.ts` x5 across template/parse/
+      upload-JSON-building) on top of everything already covered by existing tests for the screens
+      these were added to.
 - [ ] The three reports (CJN print, CPE sanction print, scorecard + Excel export) on `ReportDataSet`,
       using the new `ReportData` type (type exists; no screen reads `ReportDataSet` yet) — handoff §4.
-      **Not started.**
+      **Not started - this is the only item left.**
 
 ## For a fresh Claude (or continuation) picking this up
 

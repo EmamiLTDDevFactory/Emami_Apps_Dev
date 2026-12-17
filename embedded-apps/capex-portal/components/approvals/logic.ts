@@ -197,3 +197,16 @@ export async function runBudgetBulk(ids: string[], who: Actor, deps: BudgetBulkD
 
 /** The gateway's catch-all text (log #1 / #110): used to soften a race with another approver into a calm message. */
 export const isGenericBackendError = (e: unknown): boolean => /unknown internal server error/i.test(e instanceof Error ? e.message : String(e ?? ''));
+
+// ------------------------------------------------------------------ rollback (EDSK9B0F51, 2026-12-17 handoff §3)
+
+/** RollbackDocument/RollbackCPE's TargetLevel choices for this document's own chain: "0" (back to the
+ * initiator, same as Send Back) plus one option per level the chain actually shows as APPROVED -
+ * never a level that was never reached, rejected, on hold or still pending, since the backend's own
+ * rule is "an earlier APPROVED level of the current cycle". */
+export function rollbackLevelOptions(chain: ChainStep[]): { key: string; text: string }[] {
+  return [
+    { key: '0', text: 'Initiator (send back to start)' },
+    ...chain.filter((s) => s.status === 'APPROVED').map((s) => ({ key: String(s.level), text: `Level ${s.level} - ${s.role}` })),
+  ];
+}

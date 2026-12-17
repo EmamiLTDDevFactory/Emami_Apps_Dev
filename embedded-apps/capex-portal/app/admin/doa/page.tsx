@@ -12,6 +12,7 @@ import UsersCard from '@/components/admin/UsersCard';
 import ConfigCard from '@/components/admin/ConfigCard';
 import ValueHelpCard from '@/components/admin/ValueHelpCard';
 import { QuotaCard, SapSyncCard, SlaCard } from '@/components/admin/SettingsCards';
+import CommonPoolUploadCard from '@/components/admin/CommonPoolUploadCard';
 import { capexTypeOptions, type MatrixRule } from '@/components/admin/doaLogic';
 
 /** Maintenance (Fiori DOAMatrix + Admin scope): users, DOA rules, SLA and quota settings. Only for the app's Admins in Emami Apps. */
@@ -44,6 +45,7 @@ export default function Page() {
       <QuotaCard config={s.config} onSaved={s.reload} />
       <ValueHelpCard rows={vhRows.rows} loading={vhRows.loading} error={vhRows.error} onRetry={vhRows.reload} onSaved={() => { vhRows.reload(); vh.reload(); }} />
       <ConfigCard rows={configRows.rows} loading={configRows.loading} error={configRows.error} onRetry={configRows.reload} onSaved={() => { configRows.reload(); s.reload(); }} />
+      <CommonPoolUploadCard />
       <SapSyncCard />
     </div>
   );

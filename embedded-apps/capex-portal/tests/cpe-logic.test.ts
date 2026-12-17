@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildCpePayload, buildEmptyAttachments, canEvaluate, draftFromCpe, draftMetrics, emptyDraft, inFiscalYear, matchesStatus, mapVendor,
+  buildCpePayload, buildEmptyAttachments, canEvaluate, cpeFieldsEditable, draftFromCpe, draftMetrics, emptyDraft, inFiscalYear, matchesStatus, mapVendor,
   missingCategories, missingDocuments, newVendor, nextId, nonL1Narrative, nonL1Selected, patchVendor, requiredDocumentCategories,
   resizeAttachmentSlots, savingVsL1, selectVendor, statusCounts, submitCpeParams, validateDraft, validateEvaluation, withRanks,
   type CpeDraft, type DraftVendor,
@@ -100,6 +100,19 @@ describe('validateDraft', () => {
   });
 });
 
+describe('cpeFieldsEditable (EDSK9B0F51, 2026-12-17 gap report §3)', () => {
+  it('true for COMMONPOOL/ADDITIONAL/PROJECTS, false for BUDGETED and the legacy types', () => {
+    expect(cpeFieldsEditable('COMMONPOOL')).toBe(true);
+    expect(cpeFieldsEditable('ADDITIONAL')).toBe(true);
+    expect(cpeFieldsEditable('PROJECTS')).toBe(true);
+    expect(cpeFieldsEditable('BUDGETED')).toBe(false);
+    expect(cpeFieldsEditable('IT')).toBe(false);
+    expect(cpeFieldsEditable('MANUFACTURING')).toBe(false);
+    expect(cpeFieldsEditable('MOULDS')).toBe(false);
+    expect(cpeFieldsEditable('')).toBe(false);
+  });
+});
+
 describe('buildCpePayload', () => {
   const d: CpeDraft = {
     ...emptyDraft('B1'), plant: 'UN13', capexType: 'MANUFACTURING', categoryCode: 'PM', category: 'Plant & Machinery', title: 'T',
@@ -131,6 +144,13 @@ describe('buildCpePayload', () => {
     expect(p.TargetDate).toBe('');
     expect((buildCpePayload({ ...d, targetDate: '2027-03-31' }, '2026', draftMetrics(d)) as any).TargetDate).toBe('2027-03-31T00:00:00');
   });
+  it('Classification/Department sent as plain strings, blank when not set (EDSK9B0F51 gap report §3)', () => {
+    expect(p.Classification).toBe('');
+    expect(p.Department).toBe('');
+    const withBoth = { ...d, classification: 'STRATEGIC', department: 'PROD' };
+    expect((buildCpePayload(withBoth, '2026', draftMetrics(d)) as any).Classification).toBe('STRATEGIC');
+    expect((buildCpePayload(withBoth, '2026', draftMetrics(d)) as any).Department).toBe('PROD');
+  });
   it('Single Vendor justification only when ticked', () => {
     expect(p.SingleVendJust).toBe('');
     expect((buildCpePayload({ ...d, singleCpe: true, singleVendorJustification: 'sole source' }, '2026', draftMetrics(d)) as any).SingleVendJust).toBe('sole source');
@@ -148,7 +168,7 @@ describe('draftFromCpe (edit mode, EDSK9B0EQW)', () => {
   const cpe: CPE = {
     BudgetTitle: '', TechCompliant: '', SingleVendJust: 'sole source available', Banfn: '', IsQuota: '', Cpeid: 'CPE-0050', MetricsOn: 'X',
     Budgetid: 'B1', RolloutFlag: '', Fiscalyear: '2026', PlantName: 'EMAMI LTD, Pachoria', Title: 'Packing line', CategoryText: 'Plant & Machinery',
-    Werks: 'UN13', Capextype: 'MANUFACTURING', DaysPending: 0, Category: 'PM', TargetDate: '/Date(1806883200000)/', SlaState: '', Amount: '1500000.000', TechBy: '', TechOn: '',
+    Werks: 'UN13', Capextype: 'MANUFACTURING', DaysPending: 0, Category: 'PM', Classification: 'STRATEGIC', Department: 'PROD', TargetDate: '/Date(1806883200000)/', SlaState: '', Amount: '1500000.000', TechBy: '', TechOn: '',
     Waers: 'INR', Status: 'DRAFT', CurrLevel: '', HurdleRate: '8.00', Investment: '1500000.000', Specs: 'specs here', Irr: '0.00', Terms: 'terms here',
     DeliveryWeeks: 12, Npv: '0.000', Payback: '0.00', PoolBudgetid: '', TechRemark: '', PoolAmount: '0.000', SelVendor: '0001', BlockReason: '',
     Nonl1Justif: '', Doaid: '', SavingVsL1: '', SubmittedBy: '', SubmittedOn: '', ApprovedOn: '', CreatedBy: '', CreatedByName: '', CreatedOn: '',
@@ -173,6 +193,8 @@ describe('draftFromCpe (edit mode, EDSK9B0EQW)', () => {
     expect(d.singleVendorJustification).toBe('sole source available');
     expect(d.amount).toBe('1500000');
     expect(d.targetDate).toBe('2027-04-05');
+    expect(d.classification).toBe('STRATEGIC');
+    expect(d.department).toBe('PROD');
   });
   it('rebuilds vendors and 5-slot cash flows from the expanded nav properties', () => {
     expect(d.vendors).toHaveLength(1);
