@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import Anthropic from '@anthropic-ai/sdk';
 import claimsRouter from './routes/claims.js';
+import assistantRouter from './routes/assistant.js';
 import sharp from 'sharp';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, readFileSync, unlinkSync, readdirSync } from 'node:fs';
@@ -276,6 +277,7 @@ app.post('/api/expense/extract-document', async (req, res) => {
 });
 
 app.use('/api/expense', claimsRouter);
+app.use('/api/expense', assistantRouter);
 
 app.get('/api/expense/health', (req, res) => {
   res.json({ ok: true, extractionConfigured: !!anthropic });
