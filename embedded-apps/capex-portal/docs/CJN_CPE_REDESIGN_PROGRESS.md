@@ -165,14 +165,54 @@ Already done (budget side only) before this session started:
       5 new tests (`rollbackLevelOptions` x2, `common-pool-logic.test.ts` x5 across template/parse/
       upload-JSON-building) on top of everything already covered by existing tests for the screens
       these were added to.
-- [ ] The three reports (CJN print, CPE sanction print, scorecard + Excel export) on `ReportDataSet`,
-      using the new `ReportData` type (type exists; no screen reads `ReportDataSet` yet) — handoff §4.
-      **Not started - this is the only item left.**
+- [x] The three reports (handoff §4), all on `ReportDataSet` via new `components/reports/reportData.ts`
+      (`fetchCjnReport`/`fetchCpeReport`/`fetchScorecard`, always with a `$filter` per the doc's own
+      examples; a plain `JSON.parse` of the `Json` column, typed by new `CjnReport`/`CpeReport`/
+      `ScorecardReport` interfaces local to that file - these are ad-hoc JSON shapes, not real OData
+      entity properties, so they don't belong in `lib/entities.ts`):
+      - **CJN print**: new route `app/reports/cjn/?id=<budgetId>` (`components/reports/CjnPrint.tsx`).
+        Title, header fields, amount (₹ + lakh + words), EBITDA impact, payback, brief description,
+        justification, target completion date, approvals table. "Target Date of Order Placement" and
+        "Other Remarks" are left out entirely (not shown blank) - the doc says they're not held
+        anywhere in SAP. Linked from `BudgetDetail.tsx` ("Print Justification Note").
+      - **CPE sanction print**: new route `app/reports/cpe/?id=<cpeId>` (`components/reports/CpePrint.tsx`).
+        Same pattern; proposed-expenditure table (Capital/Revenue="N/A"/Total); "Project Start-up
+        Date" and "EPCG" shown as "N/A" (not left out) since the doc describes a fixed printed field
+        for them, unlike CJN's two hidden-entirely fields. Linked from `CpeDetail.tsx` ("Print
+        Sanction Form").
+      - **Scorecard**: new `components/reports/ScorecardCard.tsx`, added to the existing
+        `components/reports/Reports.tsx` (the old report catalogue screen the gap report found - not
+        replaced, this is a new card on the same page). Fiscal year + calendar month (1-12,
+        independent of fiscal year numbering per the doc's own "Jan 2027 is FiscalYear 2026, Month 1"
+        example) pickers, a unit table + total row, "Export to Excel" building the .xlsx client-side
+        with the `xlsx` library (same one Budget's own Excel template/upload already uses).
+      - Both print pages reuse the existing `.no-print` CSS class (`components/Shell.tsx` already
+        hides the sidebar/header on `window.print()` for the Budget/CPE detail screens' own existing
+        Print button) rather than needing any new print-layout plumbing.
+      - New `printDate()` in `reportData.ts`: the report JSON's own `"YYYY-MM-DD"` strings reformatted
+        to `DD-MMM-YYYY` per the doc's §4.4 ("format dates as DD-MMM-YYYY on paper") - a plain
+        reformat, NOT `parseSapDate`/`toSapDate`, since these are JSON strings SAP already built for
+        print, not the OData wire `/Date(ms)/` format every other date field in this app uses.
+      - 2 new tests (`printDate`, valid + unrecognised/blank cases).
+      **This was the last item on the handoff's checklist - nothing from the doc or the gap report is
+      left unbuilt**, except the three items explicitly flagged as out of scope for the UI (QA/PRD
+      config rows not transported, the two SAP-side fields with no data to show, the IO/PR/PO push
+      that can't be tested on DEV).
+
+## Everything from the handoff doc and gap report is now built
+
+Total this session: 36 files changed/added across three commits, 225/225 tests passing, `npx tsc
+--noEmit` clean, VAPT gate passed on every commit. **Not yet done, deliberately, pending explicit
+confirmation**: deploying `backend/capex.js`/`backend/capexMeta.json` to the live server process (the
+code is pushed to the dev repo; the live Node process behind the CAPEX Portal still runs the old
+version until it's redeployed and restarted there, same two-step pattern as every other app in this
+project - git push updates the repo, a separate manual step updates the running server).
 
 ## For a fresh Claude (or continuation) picking this up
 
 1. Read the handoff doc (path above) in full — it's the spec.
-2. Read the Status section above — only the unchecked items are left.
+2. Read the Status section above - if every item is checked, the UI work is done; check the section
+   just above this one for what's still pending before anything is actually *live*.
 3. Don't re-verify `$metadata` reachability or re-litigate the token-budget decision — both already settled
    above. Do re-check a live read (real user email) before trusting an exact field spelling if something
    behaves oddly.

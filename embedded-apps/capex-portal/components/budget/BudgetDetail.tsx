@@ -210,6 +210,7 @@ function Inner() {
         )}
         {canCancel && <CancelDocumentDialog docType="BUD" docId={b.Budgetid} isDraft={isDraft} onDone={() => router.push('/budget/')} />}
         <Button onClick={() => window.print()}>Print</Button>
+        <Link href={`/reports/cjn/?id=${encodeURIComponent(b.Budgetid)}`} className="btn btn-secondary">Print Justification Note</Link>
         <Link href="/budget/" className="btn btn-secondary">Back</Link>
       </div>
 
