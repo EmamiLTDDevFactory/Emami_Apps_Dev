@@ -28,20 +28,22 @@ type Texts = Pick<NsvKey, 'SerialNo' | 'ItemCategory' | 'T1' | 'ProductRange' | 
 export const nsvCategory = (k: Texts) => k.ItemCategory || NON_BRAND_CATEGORY;
 export const nsvRange = (k: Texts) => k.ProductRange || 'Unassigned';
 export const nsvType = (k: Texts) => k.ProductType || 'Unassigned';
+/** Product (ZNET_SALE_MASTER-PRODUCT) of an NSV key; the same fall-back as the spend's productOf. */
+export const nsvProduct = (k: Texts & { key?: string }) => (k.Product || '').trim() || k.MISHeading || k.key || 'Unassigned';
 
 /**
  * NSV keys of the selection with the spend's own texts where the spend has the key (one name per report row on every
- * screen), narrowed by the category / brand family filters. Site, header group and G/L filters are spend-only (sales
+ * screen), narrowed by the category / brand family / product filters. Site, header group and G/L filters are spend-only (sales
  * have none of them) and leave NSV as it is.
  */
-export function nsvKeys(nsv: NsvSummary, allSpend: SummaryRow[], f: Pick<Filters, 'categories' | 'brands'>): NsvKey[] {
+export function nsvKeys(nsv: NsvSummary, allSpend: SummaryRow[], f: Pick<Filters, 'categories' | 'brands'> & { products?: string[] }): NsvKey[] {
   const texts = new Map<string, SummaryRow>();
   for (const r of allSpend) if (r.SerialNo && !texts.has(r.ReportingKey)) texts.set(r.ReportingKey, r);
-  const cats = new Set(f.categories); const brands = new Set(f.brands);
+  const cats = new Set(f.categories); const brands = new Set(f.brands); const products = new Set(f.products ?? []);
   return nsv.keys.map((k) => {
     const s = texts.get(k.key);
     return s ? { ...k, SerialNo: s.SerialNo, ItemCategory: s.ItemCategory, T1: s.T1, ProductRange: s.ProductRange, T2: s.T2, ProductType: s.ProductType, T3: s.T3, Product: s.Product, MISHeading: s.MISHeading } : k;
-  }).filter((k) => (!cats.size || cats.has(nsvCategory(k))) && (!brands.size || brands.has(nsvRange(k))));
+  }).filter((k) => (!cats.size || cats.has(nsvCategory(k))) && (!brands.size || brands.has(nsvRange(k))) && (!products.size || products.has(nsvProduct(k))));
 }
 
 export interface Pair { cy: number; py: number }

@@ -147,7 +147,7 @@ export default function Report() {
   const fy = fyLabel(filters.fy); const ytd = sel.cy; const pyYtd = sel.py;
 
   /*
-     NSV per node: the reporting keys under it. The grand total takes every NSV key of the selection (also brands without
+     NSV per node: the reporting keys under it. The grand total takes every NSV key of the selection (also products without
      spend rows and Unallocated sales), so the total A&P % is on the company's whole net sales.
   */
   const nsvData = nsv.kind === 'ready' ? nsv.data : null;
@@ -278,7 +278,7 @@ export default function Report() {
           </Button>
         )}
         <Tabs<string> label="Rows down to" value={String(depth)} onChange={(v) => { setDepth(Number(v) as Depth); setToggled(new Set()); }}
-          tabs={[{ id: '0', label: 'Categories' }, { id: '1', label: 'Ranges' }, { id: '2', label: 'Brands' }, { id: '3', label: 'All rows' }]} />
+          tabs={[{ id: '0', label: 'Categories' }, { id: '1', label: 'Brand families' }, { id: '2', label: 'Product types' }, { id: '3', label: 'Products' }]} />
         <Button size="sm" data-testid="nsv-toggle" variant={showNsv ? 'primary' : 'secondary'} disabled={!nsvInfo} onClick={() => startTransition(() => setShowNsv((x) => !x))}
           title={nsv.kind === 'error' ? `Net sales could not be read: ${nsv.message}` : nsv.kind === 'loading' ? 'Net sales are being read…' : 'Net sales value and A&P % of NSV next to the spend'}>
           <IndianRupee size={14} /> {showNsv ? 'Hide NSV' : nsv.kind === 'loading' ? 'NSV…' : 'Show NSV'}

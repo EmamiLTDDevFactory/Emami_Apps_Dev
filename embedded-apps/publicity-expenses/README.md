@@ -23,7 +23,7 @@ and net sales value from `ZC_ATLBTL_NSV` / `ZC_ATLBTL_NSV_DETAIL` (folder `NSV`)
 | Media mix | ATL media split (TV, digital, print, radio, cinema, sponsorship) and digital share of ATL, BTL activity split (free issue & sampling, visibility, consumer & trade promotion, e-commerce, research), mix shift vs PY, top G/L accounts |
 | Budget vs actual | OB / RB, utilisation, OB → RB revision, projected full year vs RB FY, PY RB (year n-1, same periods) with budget growth and PY utilisation, over-running and under-utilised brands |
 | Cost centres | HO vs Units, cost-centre type, mapping rule, top cost centres, segments, non-brand and unmapped spend, excluded by rule, G/L = report + excluded |
-| Settings (Admin) | Exclusion rules, budget upload (OB / RB versions), mapping overrides, **brand access**, audit log - see below |
+| Settings (Admin) | Exclusion rules, budget upload (OB / RB versions), mapping overrides, **product access** (product-wise authorization, add user), audit log - see below |
 
 ## Settings (Manage Access role Admin; role User only views)
 
@@ -62,7 +62,7 @@ Stored in Postgres schema `publicity_expenses` (created on first use, additive o
   every stored version already carries its fiscal year (dev, checked 2026-12-16: OB FY'27 v1, 146 lines, active).
 - **Mappings** - spend class (ATL / BTL / other) and GR Total MIS membership of each header group, a group for report
   headers SAP sends that the app does not know, and the media / activity bucket of any G/L.
-- **Brand access** - which brands each user sees (see *Brand access* below).
+- **Product access** - which products each user sees, and adding a person to the app (see *Product access* below).
 - **Audit log** - who changed what, when.
 
 ## Filters (one row above every screen, kept in the URL)
@@ -159,13 +159,27 @@ the drawer says so (`skuError`). Older clients sending `skus: true` get the SKUs
 - **Spend is not affected**: no expense object, route or figure changes; the tests check that `/summary` is identical
   before and after NSV reads.
 
-## Brand access (backend/publicityExpenses/access.js)
+## Product access (backend/publicityExpenses/access.js, users.js)
 
-Row-level access by brand, for users who look after some brands only (e.g. Navratna Oil and Boroplus Cream).
+Row-level access by product (product-wise authorization), for users who look after some products only. Replaced brand
+access on 2026-12-17.
 
-- **Who**: users get the app in Admin Center -> Manage Access as before. In Settings -> Brand access an Admin narrows a
-  user to **categories** (everything in them), **brand families** (all brands of the family, new ones included) and / or
-  **single brands** (a brand without the rest of its family). No entry = all brands (as before); Admins always see all.
+- **Hierarchy** (ZNET_SALE_MASTER, CDS 03_ZI_ATLBTL_NETSALEMASTER): `ITEM_CAT` category > `PRD_RNG` **brand family** >
+  `PRD_TYP` product type > `PRODUCT` product. Everywhere the app showed "Brand" (the product type level) it now shows
+  **Product**: the Products page (levels category / brand family / product), the Product filter (after Brand family;
+  URL `pr=`), Spend vs sales, Overview top 10 and watch list, Budget (by product), MIS report tab "Products".
+- **Who**: users get the app in Admin Center -> Manage Access, or with **Add user** here (below). In Settings -> Product
+  access an Admin picks the user's **products**; the category, brand family and product type of each are assigned
+  automatically and shown. Optionally a whole **brand family** or **category** (covers new products too). No entry =
+  all products (as before); Admins always see all.
+- **Earlier brand grants** (product type within a family, saved before 2026-12-17) keep working unchanged and are shown
+  as such; *Convert to products* replaces them with the products under them today.
+- **Add user** (added 2026-12-17, `POST /access/users`, Admin only): e-mail, products (or all products), G/Ls in one
+  step. The person gets this app only, role **User** (never Admin; `ON CONFLICT DO NOTHING`, an existing role is never
+  changed). A person with an Emami Apps login gets the app; a deactivated login is refused; a person without a login gets
+  one like Admin Center *Add user* (first name required, letters only) - only for addresses in `PUBEXP_NEW_LOGIN_DOMAINS`
+  (default `emamigroup.com`), others are added in Admin Center first. The product scope is saved **before** the app is
+  granted, so nobody ever has the app without the intended restriction. One transaction; audited `access.user.add`.
 - **Where it applies**: on the server, before any answer - Overview, MIS report, every drill-down, trend, Brands, Media
   mix, Budget, Cost centres, Spend vs sales, NSV and NSV drill-down, and every Excel export (which is built from those
   answers). Unallocated sales and spend on non-brand rows are not shown to a restricted user. The exclusion banner shows
@@ -174,18 +188,21 @@ Row-level access by brand, for users who look after some brands only (e.g. Navra
 - **Cockpit**: users with role and status, a search, the access of each user with its coverage (% of spend and of NSV
   of the selected year), copy access from a colleague, a preview of what the user will see, a note (why, approved by),
   an access review export (Excel), and a notice for entries of users who no longer have the app.
-- **Excel template (added 2026-12-16)**: *Template (Excel)* downloads everyone's current access (sheet "Brand access":
-  Email, Access "All brands" / "Chosen brands", Categories, Brand families, Brands "FAMILY > BRAND", Excluded G/L, Note;
-  several values separated by `;`), the valid values found in the data (sheet "Lists") and instructions ("Read me").
+- **Excel template (added 2026-12-16)**: *Template (Excel)* downloads everyone's current access (sheet "Product access":
+  Email, Access "All products" / "Chosen products", Products, Brand families, Categories, Earlier brand grants
+  "FAMILY > TYPE", Excluded G/L, Note, First name / Last name (new users); several values separated by `;`), the valid
+  values found in the data (sheet "Lists": each product with its category, brand family and type) and instructions
+  ("Read me"). A row for a person without the app adds them (role User) when Access is given; older brand files are read too.
   *Upload (Excel)* reads the file (or the access review export), matches values to the known ones case-insensitively
   (unknown values are warned, not refused), and `POST /access/bulk` checks every row first (`dryRun`): user must have
-  the app, one row per user, no Admin restrictions, G/Ls only with chosen brands. The screen shows per user new /
-  changed / back to all brands / unchanged; Save applies all of it or nothing (any error = nothing saved). Users not in
+  the app (or is added, as above), one row per user, no Admin restrictions, G/Ls only with chosen products. The screen
+  shows per user new user / new / changed / back to all products / unchanged; Save applies all of it or nothing (any error = nothing saved). Users not in
   the file keep their access; the same file twice changes nothing. Audited as `access.bulk` (file, counts, before /
   after per changed user). At most 2,000 rows.
 - **Audit**: every change is in the audit log (`access.save`, before / after). Stored in `publicity_expenses.setting`
   (key `brandAccess`); takes effect on the user's next screen.
-- Matching: category = `ItemCategory`, family = `ProductRange`, single brand = family + `ProductType`, case-insensitive.
+- Matching: category = `ItemCategory`, brand family = `ProductRange`, product = `Product`, earlier brand grant = family +
+  `ProductType`, case-insensitive.
 - **Excluded G/L accounts** (added 2026-12-14): part of a chosen-brands scope, for brand team members who must not see
   provisional spend. The G/Ls picked are taken out of that user's **spend** on the server, before any answer: MIS
   report, Overview, every drill-down, trend, Brands, Media mix, Cost centres, **Spend vs sales** (A&P, A&P % of NSV,

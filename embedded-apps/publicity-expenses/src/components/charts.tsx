@@ -159,7 +159,7 @@ export function SplitBar({ parts, fmt }: { parts: { label: string; value: number
   );
 }
 
-/** Horizontal 100 % stacked bars per row (e.g. media mix per brand), 2px gaps between segments. */
+/** Horizontal 100 % stacked bars per row (e.g. media mix per product), 2px gaps between segments. */
 export function StackedRows({ rows, series, fmt }: {
   rows: { key: string; label: string; parts: Record<string, number> }[]; series: { key: string; label: string; color: string }[]; fmt: (v: number) => string;
 }) {
@@ -209,7 +209,7 @@ export function Pareto({ rows, fmt, height = 200, onPick }: { rows: { key: strin
         <span>100%</span><span>50%</span><span>0%</span>
       </div>
       <div ref={setBox} className="relative min-w-0 flex-1" onMouseLeave={() => setHover(null)}>
-        <svg viewBox={`0 0 100 ${h}`} preserveAspectRatio="none" className="block w-full overflow-visible" style={{ height: h }} role="img" aria-label="Share of spend by brand with cumulative share">
+        <svg viewBox={`0 0 100 ${h}`} preserveAspectRatio="none" className="block w-full overflow-visible" style={{ height: h }} role="img" aria-label="Share of spend with cumulative share">
           <line x1="0" x2="100" y1={h * 0.2} y2={h * 0.2} stroke="rgb(var(--bad))" strokeDasharray="1.5 1.5" strokeWidth="0.4" vectorEffect="non-scaling-stroke" />
           <line x1="0" x2="100" y1={h / 2} y2={h / 2} stroke="rgb(var(--line))" strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />
           {shown.map((r, i) => {

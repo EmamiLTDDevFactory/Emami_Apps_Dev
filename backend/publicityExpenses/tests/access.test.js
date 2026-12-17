@@ -40,6 +40,21 @@ test('predicate: category, family, or brand within its family; case-insensitive;
     assert.equal(A.predicate(null), null);
 });
 
+test('products (ZNET_SALE_MASTER-PRODUCT): picked by name, case-insensitive; earlier brand grants still honoured', () => {
+    const ok = A.validateScope({ products: [' Navratna  Cool Oil 100ml ', 'navratna cool oil 100ml'] });
+    assert.deepEqual(ok.scope.products, ['Navratna Cool Oil 100ml', 'navratna cool oil 100ml'].slice(0, 2).filter((v, i, a) => a.indexOf(v) === i));
+    const p = A.predicate({ categories: [], ranges: [], products: ['NAVRATNA COOL OIL 100ML'], types: [] });
+    assert.ok(p({ ItemCategory: 'HAIR', ProductRange: 'NAVRATNA OIL', ProductType: 'NR COOL', Product: 'Navratna Cool Oil 100ml' }));
+    assert.ok(!p({ ItemCategory: 'HAIR', ProductRange: 'NAVRATNA OIL', ProductType: 'NR COOL', Product: 'Navratna Cool Oil 200ml' }));
+    assert.ok(!p({ ItemCategory: '', ProductRange: '', ProductType: '', Product: 'Navratna Cool Oil 100ml', ProductGroup: 'Misc' }), 'non-product rows stay outside');
+    // A grant saved before 2026-12-16 (types only, no products key) gives exactly what it gave before.
+    const old = A.predicate({ categories: [], ranges: [], types: [`BOROPLUS${A.SEP}BP CREAM`] });
+    assert.ok(old({ ItemCategory: 'SKIN', ProductRange: 'Boroplus', ProductType: 'BP Cream', Product: 'Boroplus Cream 20ml' }));
+    assert.ok(!old({ ItemCategory: 'SKIN', ProductRange: 'Boroplus', ProductType: 'BP Lotion', Product: 'Boroplus Lotion' }));
+    assert.deepEqual(A.scopeOut({ categories: ['X'], ranges: [], types: [] }).products, [], 'old entries get an empty product list on read');
+    assert.equal(A.scopeOut(null), null);
+});
+
 test('validateGls: digits only, leading zeros dropped, unique, sorted', () => {
     assert.deepEqual(A.validateGls(['0000507926', '507926', ' 400100 ']), { gls: ['400100', '507926'] });
     assert.match(A.validateGls(['50A']).error, /digits/);
@@ -53,12 +68,21 @@ test('routes: a scoped user gets only the brands of the scope on every answer; a
     resetMemoryStore();
     G.resetLimits();
     const ROLES = { 'adm@emamigroup.com': 'Admin', 'brand@emamigroup.com': 'User', 'all@emamigroup.com': 'User' };
-    const realQuery = db.pool.query;
-    db.pool.query = async (sql, args) => {
+    // Emami Apps logins: the three above, one person with a login but not the app, one deactivated login.
+    const LOGINS = { 'adm@emamigroup.com': true, 'brand@emamigroup.com': true, 'all@emamigroup.com': true, 'has.login@emamigroup.com': true, 'gone@emamigroup.com': false };
+    const realQuery = db.pool.query; const realConnect = db.pool.connect;
+    const stub = async (sql, args) => {
+        if (/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return { rows: [] };
+        if (sql.includes('INSERT INTO emami_apps.authorized_users')) { LOGINS[args[0]] = true; return { rows: [] }; }
+        if (sql.includes('INSERT INTO emami_apps.authorized_user_apps')) { if (!ROLES[args[0]]) ROLES[args[0]] = 'User'; return { rows: [] }; }
         if (sql.includes('LEFT JOIN')) return { rows: Object.entries(ROLES).map(([email, role]) => ({ email, role, is_active: true })) };
+        if (sql.includes('= ANY(')) return { rows: args[0].filter((e) => e in LOGINS).map((e) => ({ email: e, is_active: LOGINS[e] })) };
+        if (sql.includes('FOR UPDATE')) return { rows: args[0] in LOGINS ? [{ is_active: LOGINS[args[0]] }] : [] };
         if (sql.includes('authorized_user_apps')) return { rows: ROLES[args[0]] ? [{ role: ROLES[args[0]] }] : [] };
         return { rows: [{ is_active: true }] };
     };
+    db.pool.query = stub;
+    db.pool.connect = async () => ({ query: stub, release: () => {} });
     const app = express();
     app.use(express.json({ limit: '6mb' }));
     app.use('/x', router);
@@ -201,14 +225,58 @@ test('routes: a scoped user gets only the brands of the scope on every answer; a
         assert.ok(near(nOrg.total.cy, nAll.salesOrgs[0].cy, 1) && near(nOrg.company.cy, nOrg.total.cy, 1));
         assert.equal(nOrg.salesOrgs.length, nAll.salesOrgs.length, 'the sales org list stays whole');
 
+        // Product-wise authorization: products picked, category / family / type come with them (options carry them).
+        const prodRow = full.find((r) => r.SerialNo && r.Product && r.ProductRange !== pick);
+        const prodOpt = cockpit.options.products.find((o) => o.value === prodRow.Product.trim());
+        assert.ok(prodOpt && prodOpt.range && prodOpt.category !== undefined && prodOpt.type !== undefined, 'each product brings its ITEM_CAT / PRD_RNG / PRD_TYP');
+        const ps = await call('PUT', '/access', 'adm@emamigroup.com', { email: 'all@emamigroup.com', scope: { products: [prodRow.Product.toUpperCase()] }, excludeGls: [] });
+        assert.equal(ps.status, 200); assert.deepEqual(ps.body.scope.products, [prodRow.Product.toUpperCase()]);
+        assert.deepEqual((await call('GET', '/me', 'all@emamigroup.com')).body.scope.products, [prodRow.Product.toUpperCase()]);
+        const pr = (await call('GET', `/summary?${Q}`, 'all@emamigroup.com')).body.rows;
+        assert.ok(pr.length > 0 && pr.every((r) => r.Product.trim().toUpperCase() === prodRow.Product.trim().toUpperCase()), 'only that product');
+        const pn = (await call('GET', `/nsv?${Q}`, 'all@emamigroup.com')).body;
+        assert.ok(pn.keys.every((k) => String(k.Product).trim().toUpperCase() === prodRow.Product.trim().toUpperCase()), 'net sales: only that product');
+        assert.equal((await call('PUT', '/access', 'adm@emamigroup.com', { email: 'all@emamigroup.com', scope: null })).status, 200);
+
+        // Add a person from the cockpit: role User for this app only, scope saved in the same step.
+        const addU = (body) => call('POST', '/access/users', 'adm@emamigroup.com', body);
+        assert.equal((await call('POST', '/access/users', 'brand@emamigroup.com', { email: 'x@emamigroup.com', scope: null })).status, 403, 'admins only');
+        assert.equal((await addU({ email: 'all@emamigroup.com', scope: null })).status, 400, 'already has the app');
+        assert.match((await addU({ email: 'new.person@emamigroup.com', scope: { products: [prodRow.Product] } })).body.error, /First name/);
+        assert.match((await addU({ email: 'someone@gmail.com', firstName: 'Some', scope: null })).body.error, /Admin Center/);
+        assert.match((await addU({ email: 'gone@emamigroup.com', scope: null })).body.error, /deactivated/);
+        assert.equal((await addU({ email: 'new.person@emamigroup.com', firstName: '<b>', scope: null })).status, 400, 'names checked');
+        assert.equal(ROLES['new.person@emamigroup.com'], undefined, 'nothing given on errors');
+        const added = await addU({ email: 'New.Person@EmamiGroup.com', firstName: 'New', lastName: 'Person', scope: { products: [prodRow.Product] }, excludeGls: [] });
+        assert.equal(added.status, 200, JSON.stringify(added.body)); assert.equal(added.body.createdLogin, true);
+        assert.equal(ROLES['new.person@emamigroup.com'], 'User'); assert.equal(LOGINS['new.person@emamigroup.com'], true);
+        const np = (await call('GET', `/summary?${Q}`, 'new.person@emamigroup.com')).body.rows;
+        assert.ok(np.length > 0 && np.every((r) => r.Product.trim().toUpperCase() === prodRow.Product.trim().toUpperCase()), 'the new user sees only the products given');
+        const hl = await addU({ email: 'has.login@emamigroup.com', scope: null });
+        assert.equal(hl.status, 200); assert.equal(hl.body.createdLogin, false); assert.equal(ROLES['has.login@emamigroup.com'], 'User');
+        assert.equal((await call('GET', '/audit', 'adm@emamigroup.com')).body.entries.filter((e) => e.action === 'access.user.add').length, 2);
+
+        // The Excel upload adds people too, when the row says the access; an Admin is never made here.
+        const bulkAdd = (rowsIn, dryRun) => call('POST', '/access/bulk', 'adm@emamigroup.com', { rows: rowsIn, dryRun });
+        const noAccess = (await bulkAdd([{ row: 5, email: 'bulk.one@emamigroup.com', products: prodRow.Product, firstName: 'Bulk' }], true)).body;
+        assert.match(noAccess.errors[0].message, /say the Access/);
+        const bulkRows = [{ row: 5, email: 'bulk.one@emamigroup.com', access: 'Chosen products', products: prodRow.Product, firstName: 'Bulk', lastName: 'One' }, { row: 6, email: 'outsider@gmail.com', access: 'All products' }];
+        assert.deepEqual((await bulkAdd(bulkRows, true)).body.errors.map((e) => e.row), [6]);
+        const bk = (await bulkAdd(bulkRows.slice(0, 1), true)).body;
+        assert.deepEqual(bk.results.map((x) => x.status), ['added']); assert.equal(ROLES['bulk.one@emamigroup.com'], undefined, 'the check gives nothing');
+        const bs = (await bulkAdd(bulkRows.slice(0, 1), false)).body;
+        assert.equal(bs.saved, true); assert.equal(ROLES['bulk.one@emamigroup.com'], 'User');
+        assert.deepEqual((await call('GET', '/me', 'bulk.one@emamigroup.com')).body.scope.products, [prodRow.Product]);
+        assert.ok((await bulkAdd(bulkRows.slice(0, 1), false)).body.results.every((x) => x.status === 'unchanged'), 'same file twice = no change');
+
         // Clearing the scope gives every brand back at once; the change is audited.
         await call('PUT', '/access', 'adm@emamigroup.com', { email: 'brand@emamigroup.com', scope: null });
         assert.equal((await call('GET', `/summary?${Q}`, 'brand@emamigroup.com')).body.rows.length, full.length);
         const audit = (await call('GET', '/audit', 'adm@emamigroup.com')).body.entries;
-        assert.equal(audit.filter((e) => e.action === 'access.save').length, 5);
+        assert.equal(audit.filter((e) => e.action === 'access.save').length, 7);
     } finally {
         server.close();
-        db.pool.query = realQuery;
+        db.pool.query = realQuery; db.pool.connect = realConnect;
     }
 });
 const near = (a, b, tol = 0.1) => Math.abs(a - b) < tol;

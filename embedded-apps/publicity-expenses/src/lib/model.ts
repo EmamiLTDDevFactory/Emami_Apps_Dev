@@ -27,6 +27,8 @@ export const categoryOf = (r: SummaryRow) => r.ItemCategory || NON_BRAND_CATEGOR
 export const rangeOf = (r: SummaryRow) => r.ProductRange || r.ProductGroup || 'Unassigned';
 export const typeOf = (r: SummaryRow) => r.ProductType || r.ProductGroup || 'Unassigned';
 export const lineOf = (r: SummaryRow) => r.MISHeading || r.Product || r.ProductGroup || r.ReportingKey;
+/** Product (ZNET_SALE_MASTER-PRODUCT); rows without one (non-product spend) fall back to their report row name. */
+export const productOf = (r: SummaryRow) => (r.Product || '').trim() || lineOf(r);
 
 // ---------------------------------------------------------------- filters
 
@@ -35,10 +37,10 @@ export const actuals = (rows: SummaryRow[]) => rows.filter((r) => !r.IsBudget);
 
 /** Dimension filters (the company and periods are applied by the server). A G/L filter leaves the budget-only rows out (budget has no G/L). */
 export function applyFilters(rows: SummaryRow[], f: Filters): SummaryRow[] {
-  const site = new Set(f.site); const groups = new Set(f.groups); const cats = new Set(f.categories); const brands = new Set(f.brands); const gls = new Set(f.gls);
+  const site = new Set(f.site); const groups = new Set(f.groups); const cats = new Set(f.categories); const brands = new Set(f.brands); const products = new Set(f.products ?? []); const gls = new Set(f.gls);
   return rows.filter((r) =>
     (!site.size || site.has(r.Site) || (r.IsBudget && !r.Site)) && (!groups.size || groups.has(r.HeaderGroup))
-    && (!cats.size || cats.has(categoryOf(r))) && (!brands.size || brands.has(rangeOf(r))) && (!gls.size || gls.has(r.GLAccount)));
+    && (!cats.size || cats.has(categoryOf(r))) && (!brands.size || brands.has(rangeOf(r))) && (!products.size || products.has(productOf(r))) && (!gls.size || gls.has(r.GLAccount)));
 }
 
 /** Reporting keys of the report rows under a node (one key for a row, all of them for the grand total). */

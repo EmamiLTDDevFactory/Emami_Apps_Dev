@@ -24,8 +24,8 @@ const delta = (x: number) => (Math.abs(x) < 0.5 ? '–' : `${x > 0 ? '+' : '−'
 
 const COLUMNS: Record<string, string[]> = {
   fy: ['Fiscal year', 'FY', 'Year', 'Fiscal Year'],
-  key: ['Reporting key', 'Key', 'ReportingKey'], company: ['Company', 'Company code'], category: ['Category'], range: ['Range', 'Brand family'],
-  brand: ['Brand'], line: ['Report row', 'Row', 'Item'], header: ['Header', 'Report header', 'Header group'], site: ['Site'], annual: ['Annual', 'Annual budget', 'FY total'],
+  key: ['Reporting key', 'Key', 'ReportingKey'], company: ['Company', 'Company code'], category: ['Category'], range: ['Brand family', 'Range'],
+  brand: ['Product type', 'Brand'], line: ['Product (report row)', 'Report row', 'Row', 'Item', 'Product'], header: ['Header', 'Report header', 'Header group'], site: ['Site'], annual: ['Annual', 'Annual budget', 'FY total'],
   ...Object.fromEntries(MONTHS.map((m, i) => [`m${i}`, [m, `P${String(i + 1).padStart(2, '0')}`]])),
 };
 
@@ -65,7 +65,7 @@ export default function BudgetAdmin() {
       const div = UNIT_DIV[unit];
       const v = (x: number | null | undefined) => (x === null || x === undefined ? null : r2(x / div));
       const rows: Cell[][] = [
-        ['Fiscal year', 'Reporting key', 'Company', 'Category', 'Range', 'Brand', 'Report row', 'Header', 'Site', 'Annual', ...MONTHS, `Actual ${sel.cy.replace(/\s*FY.*$/, '')} of that year (ref)`, `Actual same periods, year before (ref)`],
+        ['Fiscal year', 'Reporting key', 'Company', 'Category', 'Brand family', 'Product type', 'Product (report row)', 'Header', 'Site', 'Annual', ...MONTHS, `Actual ${sel.cy.replace(/\s*FY.*$/, '')} of that year (ref)`, `Actual same periods, year before (ref)`],
         ...sets.flatMap(({ y, lines }) => lines.map((l) => [Number(y), l.key, l.company, l.category, l.range, l.brand, l.line, l.headerLabel, l.site, v(l.annual), ...(l.months ? l.months.map((m) => v(m)) : MONTHS.map(() => null)), v(l.cy), v(l.py)])),
       ];
       const readMe: Cell[][] = [
@@ -151,7 +151,7 @@ export default function BudgetAdmin() {
       const div = UNIT_DIV.lakh;
       await writeBook(`publicity-expenses-budget-${fyLabel(v.fy).replace("'", '')}-${v.kind}-v${v.version}-lakh.xlsx`, [{
         name: 'Budget', freeze: { rows: 1, cols: 2 }, widths: [10, 12, 8, 22, 22, 22, 30, 14, 6, 12, ...MONTHS.map(() => 10)],
-        rows: [['Fiscal year', 'Reporting key', 'Company', 'Category', 'Range', 'Brand', 'Report row', 'Header', 'Site', 'Annual', ...MONTHS],
+        rows: [['Fiscal year', 'Reporting key', 'Company', 'Category', 'Brand family', 'Product type', 'Product (report row)', 'Header', 'Site', 'Annual', ...MONTHS],
           ...lines.map((l) => [Number(v.fy), l.reportingKey, l.companyCode, l.labels?.category ?? '', l.labels?.range ?? '', l.labels?.brand ?? '', l.labels?.line ?? '', label(l.headerGroup), l.site, r2(l.annual / div), ...l.months.map((m) => r2(m / div))])],
       }]);
     } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }); } finally { setBusy(''); }

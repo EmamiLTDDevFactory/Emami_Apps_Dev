@@ -229,7 +229,7 @@ export default function DetailDrawer({ cell, onClose }: { cell: Cell; onClose: (
   /** The line's SKU group in ZNET_SALE_MASTER: one cell per master column (codes: the first, "+n" more, all in the tooltip). */
   const skuCells = (l: DrillLine) => {
     const sk = skusOf(l);
-    const none = l.SkuGroupKey ? (ready?.skuGroups ? `SKU group ${l.SkuGroupKey} is not in ZNET_SALE_MASTER` : '') : 'No SKU group: the cost centre is not mapped to a brand';
+    const none = l.SkuGroupKey ? (ready?.skuGroups ? `SKU group ${l.SkuGroupKey} is not in ZNET_SALE_MASTER` : '') : 'No SKU group: the cost centre is not mapped to a product';
     return SKU_COLS.map((c, i) => {
       const vals = skuValues(sk, c.key);
       return (

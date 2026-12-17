@@ -30,7 +30,7 @@ export default function Settings() {
           { id: 'exclusions', label: <span className="inline-flex items-center gap-1.5"><FilterX size={13} /> Exclusions</span> },
           { id: 'budget', label: <span className="inline-flex items-center gap-1.5"><Upload size={13} /> Budget upload</span> },
           { id: 'mappings', label: <span className="inline-flex items-center gap-1.5"><Network size={13} /> Mappings</span> },
-          { id: 'access', label: <span className="inline-flex items-center gap-1.5"><Lock size={13} /> Brand access</span> },
+          { id: 'access', label: <span className="inline-flex items-center gap-1.5"><Lock size={13} /> Product access</span> },
           { id: 'audit', label: <span className="inline-flex items-center gap-1.5"><FileClock size={13} /> Audit log</span> },
         ]} />
         <div className="flex-1" />

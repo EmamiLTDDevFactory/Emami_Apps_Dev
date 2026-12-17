@@ -2,14 +2,14 @@
 /**
  * Executive overview - FMCG A&P KPIs on the expense side:
  * total A&P (GR Total LR) and MIS spend YTD with growth, ATL : BTL ratio and its shift, budget utilisation against RB YTD,
- * month spend vs the same month last year, full-year run-rate against RB, monthly trend, header-group and brand roll-ups.
+ * month spend vs the same month last year, full-year run-rate against RB, monthly trend, header-group and product roll-ups.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarRange, Gauge, IndianRupee, Megaphone, Percent, Scale, ShoppingCart, TrendingUp } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/context';
 import { growth, pct, pctPlain, periodLabel, share, short } from '@/lib/format';
-import { actuals, projectFY, rangeOf, rollup, total } from '@/lib/model';
+import { actuals, productOf, projectFY, rollup, total } from '@/lib/model';
 import { apPct, nsvKeys, ppChange, ppText, ratioText } from '@/lib/nsv';
 import type { TrendMonth } from '@/lib/types';
 import { BarList, CLASS_COLOR, SERIES, SplitBar, TrendBars } from '../charts';
@@ -37,12 +37,12 @@ export default function Overview() {
   }, [rows]);
 
   const groups = useMemo(() => rollup(rows, (r) => r.HeaderGroup, (r) => r.HeaderLabel), [rows]);
-  const brands = useMemo(() => rollup(rows.filter((r) => r.SerialNo), rangeOf), [rows]);
+  const products = useMemo(() => rollup(rows.filter((r) => r.SerialNo), productOf), [rows]);
   const sites = useMemo(() => rollup(actuals(rows), (r) => r.Site), [rows]);
-  const watch = useMemo(() => brands.filter((b) => b.cy > k.all.cy * 0.005).map((b) => ({ ...b, g: growth(b.cy, b.py), u: b.rby ? (b.cy / b.rby) * 100 : null }))
-    .filter((b) => (b.g !== null && Math.abs(b.g) >= 25) || (b.u !== null && b.u > 110)).slice(0, 8), [brands, k.all.cy]);
+  const watch = useMemo(() => products.filter((b) => b.cy > k.all.cy * 0.005).map((b) => ({ ...b, g: growth(b.cy, b.py), u: b.rby ? (b.cy / b.rby) * 100 : null }))
+    .filter((b) => (b.g !== null && Math.abs(b.g) >= 25) || (b.u !== null && b.u > 110)).slice(0, 8), [products, k.all.cy]);
 
-  const dimFiltered = filters.site.length + filters.categories.length + filters.brands.length > 0;
+  const dimFiltered = filters.site.length + filters.categories.length + filters.brands.length + filters.products.length > 0;
   const months = Array.isArray(trend) ? trend.map((m) => {
     const picked = filters.groups.length ? filters.groups : null;
     const pick = (f: 'cy' | 'py') => (picked ? picked.reduce((s, g) => s + (m.byGroup[g]?.[f] ?? 0), 0) : m[f]);
@@ -88,7 +88,7 @@ export default function Overview() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        <Card className="lg:col-span-2" title="Monthly spend - current vs previous year" sub={`${dimFiltered ? 'Header filter applied; site / category / brand / G/L filters do not apply to the trend' : 'All brands, by fiscal period'}${sel.n < sel.latest ? ' · faded = not in the selection' : ''}`}>
+        <Card className="lg:col-span-2" title="Monthly spend - current vs previous year" sub={`${dimFiltered ? 'Header filter applied; site / category / brand family / product / G/L filters do not apply to the trend' : 'All brands, by fiscal period'}${sel.n < sel.latest ? ' · faded = not in the selection' : ''}`}>
           {trend === null && <Skeleton rows={6} />}
           {trend === 'error' && <Notice>Could not load the monthly trend.</Notice>}
           {Array.isArray(trend) && <TrendBars months={months} fmt={fmt} />}
@@ -111,16 +111,16 @@ export default function Overview() {
         <Card title="By report header" sub={`CY ${sel.cy} · tick = PY ${sel.py}`}>
           <BarList rows={groups.map((g) => ({ key: g.key, label: g.label, value: g.cy, compare: g.py, detail: `${pct(growth(g.cy, g.py))} YoY` }))} fmt={fmt} compareLabel="PY" onPick={(key) => go('report', { groups: [key] })} />
         </Card>
-        <Card title="Top 10 brands" sub={`Brand family · CY ${sel.cy} · tick = PY`} actions={<button type="button" className="text-2xs font-bold text-accent hover:underline" onClick={() => go('brands')}>All brands</button>}>
-          <BarList rows={brands.slice(0, 10).map((b) => ({ key: b.key, label: b.label, value: b.cy, compare: b.py, detail: `${pctPlain(share(b.cy, meta?.company?.lr.cy ?? k.all.cy))} of spend · ${pct(growth(b.cy, b.py))} YoY` }))} fmt={fmt} compareLabel="PY" onPick={(key) => go('brands', { brands: [key] })} />
+        <Card title="Top 10 products" sub={`Product · CY ${sel.cy} · tick = PY`} actions={<button type="button" className="text-2xs font-bold text-accent hover:underline" onClick={() => go('brands')}>All products</button>}>
+          <BarList rows={products.slice(0, 10).map((b) => ({ key: b.key, label: b.label, value: b.cy, compare: b.py, detail: `${pctPlain(share(b.cy, meta?.company?.lr.cy ?? k.all.cy))} of spend · ${pct(growth(b.cy, b.py))} YoY` }))} fmt={fmt} compareLabel="PY" onPick={(key) => go('report', { products: [key] })} />
         </Card>
       </div>
 
       {watch.length > 0 && (
-        <Card title="Watch list" sub={`Brands above 0.5 % of spend with YoY growth beyond ±25 % or more than 110 % of RB for ${sel.cy} used`}>
+        <Card title="Watch list" sub={`Products above 0.5 % of spend with YoY growth beyond ±25 % or more than 110 % of RB for ${sel.cy} used`}>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {watch.map((b) => (
-              <button key={b.key} type="button" onClick={() => go('report', { brands: [b.key] })} className="rounded-xl border border-line p-3 text-left transition hover:border-accent/40 hover:bg-sunken">
+              <button key={b.key} type="button" onClick={() => go('report', { products: [b.key] })} className="rounded-xl border border-line p-3 text-left transition hover:border-accent/40 hover:bg-sunken">
                 <div className="truncate text-sm font-bold">{b.label}</div>
                 <div className="num text-2xs text-muted">{fmt(b.cy)} CY · {fmt(b.py)} PY</div>
                 <div className="mt-1 flex flex-wrap gap-1">

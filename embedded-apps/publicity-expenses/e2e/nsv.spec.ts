@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-// Net sales value (Spend vs sales page, MIS report NSV columns, NSV drill-down) and brand access (Settings > Brand access,
+// Net sales value (Spend vs sales page, MIS report NSV columns, NSV drill-down) and product-wise authorization (Settings > Product access, add user,
 // enforced by the server) against the mock backend.
 const BASE = '/apps/publicity-expenses/';
 const Q = 'fy=2026&pp=1-7';
@@ -44,76 +44,68 @@ test('MIS report: Show NSV adds the columns; the TOTAL NSV drills to lines that 
   await expect(page.getByTestId('nsv-drill-check')).toBeVisible({ timeout: 30_000 });
 });
 
-test('Brand access: an admin limits the viewer to one brand family; the viewer sees only it; reset to all brands', async ({ page, browser }, info) => {
-  test.skip(info.project.name === 'mobile-360', 'desktop flow');
+/** Settings > Product access, as admin. */
+async function openAccess(page: Page) {
   await signIn(page, 'admin');
   await page.goto(`${BASE}?v=settings&${Q}`);
-  await page.getByRole('tab', { name: /Brand access/ }).or(page.getByRole('button', { name: /Brand access/ })).first().click();
+  await page.getByRole('tab', { name: /Product access/ }).or(page.getByRole('button', { name: /Product access/ })).first().click();
   await expect(page.getByTestId('access-table')).toBeVisible({ timeout: 60_000 });
+}
+/** Pick the first product in the drawer; returns its name. The list is closed by a click on neutral text (Escape closes the drawer). */
+async function pickProduct(page: Page) {
+  const drawer = page.getByTestId('access-edit');
+  await drawer.getByTestId('product-access').locator('button[aria-haspopup="listbox"]').click();
+  const first = page.getByRole('listbox', { name: 'Product' }).getByRole('option').first();
+  const product = ((await first.textContent()) || '').split(' · ')[0].trim();
+  await first.click();
+  await drawer.getByText('The user will see').click();
+  return product;
+}
+async function backToAll(page: Page, email: string) {
+  const row = page.getByTestId('access-table').locator('tr', { hasText: email });
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const drawer = page.getByTestId('access-edit');
+  await drawer.getByRole('button', { name: 'All products' }).or(drawer.getByRole('tab', { name: 'All products' })).first().click();
+  await drawer.getByRole('button', { name: 'Save access' }).click();
+  await expect(page.getByText(`${email} now sees all products.`)).toBeVisible();
+}
+
+test('Product access: the admin picks a product, its category / brand family / type come with it; the viewer sees only it; reset', async ({ page, browser }, info) => {
+  test.skip(info.project.name === 'mobile-360', 'desktop flow');
+  await openAccess(page);
   const row = page.getByTestId('access-table').locator('tr', { hasText: 'e2e.viewer@emamigroup.com' });
   await row.getByRole('button', { name: 'Edit' }).click();
   const drawer = page.getByTestId('access-edit');
-  await drawer.getByRole('button', { name: 'Chosen brands only' }).or(drawer.getByRole('tab', { name: 'Chosen brands only' })).first().click();
-  await drawer.locator('button[aria-haspopup="listbox"]', { hasText: 'Family' }).click();
-  const first = page.getByRole('listbox', { name: 'Family' }).getByRole('option').first();
-  const family = ((await first.textContent()) || '').split(' · ')[0].trim();
-  await first.click();
-  await expect(drawer.getByTestId('access-preview')).toContainText('1 brand family');
+  await drawer.getByRole('button', { name: 'Chosen products only' }).or(drawer.getByRole('tab', { name: 'Chosen products only' })).first().click();
+  const product = await pickProduct(page);
+  const derived = drawer.getByTestId('access-derived');
+  await expect(derived).toContainText(product);
+  const cells = derived.locator('tbody tr').first().locator('td');
+  for (const k of [1, 2, 3]) await expect(cells.nth(k)).not.toHaveText('–'); // ITEM_CAT, PRD_RNG, PRD_TYP assigned automatically
+  await expect(drawer.getByTestId('access-preview')).toContainText('1 product in 1 brand family');
   await drawer.getByRole('button', { name: 'Save access' }).click();
-  await expect(page.getByText(`e2e.viewer@emamigroup.com now sees only: ${family}`)).toBeVisible();
+  await expect(page.getByText(`e2e.viewer@emamigroup.com now sees only: ${product}`)).toBeVisible();
 
-  // The viewer: badge, and the brand table holds that family only.
+  // The viewer: badge, and the product table holds that product only.
   const ctx = await browser.newContext();
   const vp = await ctx.newPage();
   await signIn(vp, 'viewer');
   await vp.goto(`${BASE}?v=brands&${Q}`);
-  await expect(vp.getByTestId('scope-badge')).toContainText(family, { timeout: 60_000 });
-  await expect(vp.getByText('Portfolio table · 1 brand families')).toBeVisible();
+  await expect(vp.getByTestId('scope-badge')).toContainText(product.slice(0, 12), { timeout: 60_000 });
+  await expect(vp.getByText('Portfolio table · 1 products')).toBeVisible();
   await ctx.close();
-
-  // Back to all brands.
-  await row.getByRole('button', { name: 'Edit' }).click();
-  await drawer.getByRole('button', { name: 'All brands' }).or(drawer.getByRole('tab', { name: 'All brands' })).first().click();
-  await drawer.getByRole('button', { name: 'Save access' }).click();
-  await expect(page.getByText('e2e.viewer@emamigroup.com now sees all brands.')).toBeVisible();
+  await backToAll(page, 'e2e.viewer@emamigroup.com');
 });
 
-test('Sales org filter: EM01 + EM02 by default, so=all = every org; several sales orgs picked narrow net sales on Spend vs sales; the URL keeps them', async ({ page }, info) => {
+test('Excluded G/L: with chosen products, the viewer spend (Spend vs sales too) leaves the G/L out; reset to all products', async ({ page, browser }, info) => {
   test.skip(info.project.name === 'mobile-360', 'desktop flow');
-  await signIn(page, 'admin');
-  await page.goto(`${BASE}?v=sales&${Q}`);
-  await expect(page.getByTestId('sales-table')).toBeVisible({ timeout: 60_000 });
-  // Opens on EM01 + EM02 by default.
-  await expect(page.getByTestId('selection-line')).toContainText('net sales of sales org EM01, EM02');
-  await expect(page).toHaveURL(/so=EM01(%7C|\|)EM02/);
-  await page.goto(`${BASE}?v=sales&${Q}&so=all`);
-  await expect(page.getByTestId('sales-table')).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId('sales-org-note')).toHaveCount(0);
-  await page.locator('button[aria-haspopup="listbox"]', { hasText: 'Sales org' }).click();
-  const opts = page.getByRole('listbox', { name: 'Sales org' }).getByRole('option');
-  expect(await opts.count()).toBeGreaterThan(1);
-  await opts.nth(0).click();
-  await opts.nth(1).click();
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('sales-org-note')).toBeVisible();
-  await expect(page.getByTestId('selection-line')).toContainText('net sales of sales org');
-  await expect(page).toHaveURL(/so=[A-Z0-9]+%7C[A-Z0-9]+|so=[A-Z0-9]+\|[A-Z0-9]+/);
-});
-
-test('Excluded G/L: with chosen brands, the viewer spend (Spend vs sales too) leaves the G/L out; reset to all brands', async ({ page, browser }, info) => {
-  test.skip(info.project.name === 'mobile-360', 'desktop flow');
-  await signIn(page, 'admin');
-  await page.goto(`${BASE}?v=settings&${Q}`);
-  await page.getByRole('tab', { name: /Brand access/ }).or(page.getByRole('button', { name: /Brand access/ })).first().click();
-  await expect(page.getByTestId('access-table')).toBeVisible({ timeout: 60_000 });
+  await openAccess(page);
   const row = page.getByTestId('access-table').locator('tr', { hasText: 'e2e.viewer@emamigroup.com' });
   await row.getByRole('button', { name: 'Edit' }).click();
   const drawer = page.getByTestId('access-edit');
-  await expect(drawer.getByTestId('access-gl-edit')).toHaveCount(0); // all brands: no G/L exclusion
-  await drawer.getByRole('button', { name: 'Chosen brands only' }).or(drawer.getByRole('tab', { name: 'Chosen brands only' })).first().click();
-  await drawer.locator('button[aria-haspopup="listbox"]', { hasText: 'Family' }).click();
-  await page.getByRole('listbox', { name: 'Family' }).getByRole('option').first().click();
-  await drawer.getByText('The user will see').click(); // closes the list (Escape would close the drawer)
+  await expect(drawer.getByTestId('access-gl-edit')).toHaveCount(0); // all products: no G/L exclusion
+  await drawer.getByRole('button', { name: 'Chosen products only' }).or(drawer.getByRole('tab', { name: 'Chosen products only' })).first().click();
+  await pickProduct(page);
   await drawer.locator('button[aria-haspopup="listbox"]', { hasText: 'Exclude G/L' }).click();
   const first = page.getByRole('listbox', { name: 'Exclude G/L' }).getByRole('option').first();
   const gl = ((await first.textContent()) || '').split(' · ')[0].trim();
@@ -129,58 +121,70 @@ test('Excluded G/L: with chosen brands, the viewer spend (Spend vs sales too) le
   await vp.goto(`${BASE}?v=sales&${Q}`);
   await expect(vp.getByTestId('gl-excluded-line')).toBeVisible({ timeout: 60_000 });
   await ctx.close();
-
-  await row.getByRole('button', { name: 'Edit' }).click();
-  await drawer.getByRole('button', { name: 'All brands' }).or(drawer.getByRole('tab', { name: 'All brands' })).first().click();
-  await drawer.getByRole('button', { name: 'Save access' }).click();
-  await expect(page.getByText('e2e.viewer@emamigroup.com now sees all brands.')).toBeVisible();
+  await backToAll(page, 'e2e.viewer@emamigroup.com');
   await expect(row.getByTestId('access-gls')).toHaveCount(0);
 });
 
-test('Brand access Excel: template downloads prefilled; same file back = nothing to change; edited file saves after the check', async ({ page }, info) => {
+test('Add user: a new company address gets the app (role User, new login) with one product in one step', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile-360', 'desktop flow');
+  await openAccess(page);
+  const email = `e2e.new${Date.now() % 100000}@emamigroup.com`;
+  await page.getByTestId('access-add-user').click();
+  const drawer = page.getByTestId('access-edit');
+  await drawer.getByLabel('New user e-mail').fill(email);
+  await drawer.getByLabel('First name').fill('Test');
+  await drawer.getByLabel('Last name').fill('New');
+  const product = await pickProduct(page);
+  await expect(drawer.getByTestId('access-derived')).toContainText(product);
+  await drawer.getByRole('button', { name: 'Add user', exact: true }).click();
+  await expect(page.getByText(`${email} added to Marketing Spend Analysis (role User, new Emami Apps login)`)).toBeVisible({ timeout: 30_000 });
+  const row = page.getByTestId('access-table').locator('tr', { hasText: email });
+  await expect(row).toContainText(product);
+  await expect(row).toContainText('User');
+  // Adding the same person again is refused in the form.
+  await page.getByTestId('access-add-user').click();
+  await drawer.getByLabel('New user e-mail').fill(email);
+  await expect(drawer.getByText('This person already has the app')).toBeVisible();
+  await drawer.getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('Product access Excel: template downloads prefilled; same file back = nothing to change; edited file saves after the check', async ({ page }, info) => {
   test.skip(info.project.name === 'mobile-360', 'desktop flow');
   const XLSX = await import('xlsx');
-  await signIn(page, 'admin');
-  await page.goto(`${BASE}?v=settings&${Q}`);
-  await page.getByRole('tab', { name: /Brand access/ }).or(page.getByRole('button', { name: /Brand access/ })).first().click();
-  await expect(page.getByTestId('access-table')).toBeVisible({ timeout: 60_000 });
+  await openAccess(page);
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('access-template').click()]);
   const file = await dl.path();
   const wb = XLSX.read(readFileSync(file), { type: 'buffer' });
-  expect(wb.SheetNames).toEqual(['Brand access', 'Lists', 'Read me']);
-  const rows = XLSX.utils.sheet_to_json<(string | null)[]>(wb.Sheets['Brand access'], { header: 1, defval: null });
-  expect(rows[3]?.[0]).toBe('Email');
+  expect(wb.SheetNames).toEqual(['Product access', 'Lists', 'Read me']);
+  const rows = XLSX.utils.sheet_to_json<(string | null)[]>(wb.Sheets['Product access'], { header: 1, defval: null });
+  expect(rows[3]?.slice(0, 3)).toEqual(['Email', 'Access', 'Products']);
   const vi = rows.findIndex((r) => r?.[0] === 'e2e.viewer@emamigroup.com');
   expect(vi).toBeGreaterThan(3);
 
   // The same file back: checked, nothing to change.
   await page.getByTestId('access-upload-open').click();
-  await page.getByLabel('Brand access file').setInputFiles(file);
+  await page.getByLabel('Product access file').setInputFiles(file);
   await expect(page.getByTestId('access-upload-summary')).toContainText('nothing to change', { timeout: 30_000 });
   await page.getByRole('button', { name: 'Cancel' }).click();
 
-  // Viewer -> one brand family (first value of the Lists sheet), saved after the check.
+  // Viewer -> one product (first of the Lists sheet, with its category / family / type there), saved after the check.
   const lists = XLSX.utils.sheet_to_json<(string | null)[]>(wb.Sheets.Lists, { header: 1, defval: null });
-  const family = String(lists[3]?.[2] ?? '');
-  expect(family).not.toBe('');
-  rows[vi][1] = 'Chosen brands'; rows[vi][3] = family;
+  expect(lists[2]?.slice(0, 4)).toEqual(['Product (PRODUCT)', 'Its category (ITEM_CAT)', 'Its brand family (PRD_RNG)', 'Its product type (PRD_TYP)']);
+  const product = String(lists[3]?.[0] ?? '');
+  expect(product).not.toBe('');
+  expect(String(lists[3]?.[2] ?? '')).not.toBe('');
+  rows[vi][1] = 'Chosen products'; rows[vi][2] = product.toLowerCase(); // case does not matter
   const out = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(out, XLSX.utils.aoa_to_sheet(rows), 'Brand access');
-  const edited = info.outputPath('brand-access-edited.xlsx');
+  XLSX.utils.book_append_sheet(out, XLSX.utils.aoa_to_sheet(rows), 'Product access');
+  const edited = info.outputPath('product-access-edited.xlsx');
   mkdirSync(dirname(edited), { recursive: true });
   writeFileSync(edited, XLSX.write(out, { type: 'buffer', bookType: 'xlsx' }));
   await page.getByTestId('access-upload-open').click();
-  await page.getByLabel('Brand access file').setInputFiles(edited);
-  await expect(page.getByTestId('access-upload-summary')).toContainText('1 new', { timeout: 30_000 });
+  await page.getByLabel('Product access file').setInputFiles(edited);
+  await expect(page.getByTestId('access-upload-summary')).toContainText('1 new access', { timeout: 30_000 });
   await page.getByRole('button', { name: 'Save 1 change' }).click();
-  await expect(page.getByText(/Brand access saved from brand-access-edited\.xlsx: 1 new/)).toBeVisible();
+  await expect(page.getByText(/Product access saved from product-access-edited\.xlsx: 0 new users, 1 new access/)).toBeVisible();
   const row = page.getByTestId('access-table').locator('tr', { hasText: 'e2e.viewer@emamigroup.com' });
-  await expect(row).toContainText(family);
-
-  // Back to all brands.
-  await row.getByRole('button', { name: 'Edit' }).click();
-  const drawer = page.getByTestId('access-edit');
-  await drawer.getByRole('button', { name: 'All brands' }).or(drawer.getByRole('tab', { name: 'All brands' })).first().click();
-  await drawer.getByRole('button', { name: 'Save access' }).click();
-  await expect(page.getByText('e2e.viewer@emamigroup.com now sees all brands.')).toBeVisible();
+  await expect(row).toContainText(product);
+  await backToAll(page, 'e2e.viewer@emamigroup.com');
 });

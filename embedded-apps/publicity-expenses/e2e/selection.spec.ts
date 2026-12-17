@@ -69,9 +69,9 @@ test('a sub-total drills down to posting lines with one column per selected peri
   await page.goto(`${BASE}?v=report&fy=2026&pp=4-6,8&cc=1000|EM01`);
   const grid = page.getByTestId('mis-grid');
   await expect(grid).toBeVisible({ timeout: 60_000 });
-  // Brands level: every line is a sub-total (a brand over its report rows).
+  // Product types level: every line is a sub-total (a product type over its report rows).
   if (info.project.name === 'mobile-360') await page.getByRole('tab', { name: 'MIS layout' }).click();
-  await page.getByRole('tab', { name: 'Brands' }).click();
+  await page.getByRole('tab', { name: 'Product types' }).click();
   const fig = grid.locator('tbody button[data-drill="total"]').first();
   await expect(fig).toBeVisible();
   const shown = (await fig.innerText()).trim();

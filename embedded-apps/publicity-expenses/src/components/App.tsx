@@ -23,7 +23,7 @@ import { Avatar, Button, Empty, Notice, Skeleton, cx } from './ui';
 const NAV: { id: View; label: string; hint: string; icon: LucideIcon; admin?: boolean }[] = [
   { id: 'overview', label: 'Overview', hint: 'A&P spend at a glance', icon: LayoutDashboard },
   { id: 'report', label: 'MIS report', hint: 'Summary + G/L drill-down', icon: Table2 },
-  { id: 'brands', label: 'Brands', hint: 'Portfolio, growth, Pareto', icon: Tags },
+  { id: 'brands', label: 'Products', hint: 'Portfolio, growth, Pareto', icon: Tags },
   { id: 'sales', label: 'Spend vs sales', hint: 'Net sales, A&P % NSV, ROI', icon: Scale },
   { id: 'media', label: 'Media mix', hint: 'ATL / BTL, media, G/L', icon: PieChart },
   { id: 'budget', label: 'Budget vs actual', hint: 'OB / RB utilisation', icon: Gauge },
@@ -41,7 +41,9 @@ const VIEWS = new Set<View>(NAV.map((n) => n.id));
 const DEFAULT_COMPANIES = ['1000', 'EM01'];
 /** Net sales open on the domestic consumer + health care sales orgs; so=all = every sales org. */
 const DEFAULT_SALES_ORGS = ['EM01', 'EM02'];
-const LIST_KEYS = ['site', 'groups', 'categories', 'brands', 'gls'] as const;
+const LIST_KEYS = ['site', 'groups', 'categories', 'brands', 'products', 'gls'] as const;
+/** URL names of the list filters (brands = brand family, kept from older links; pr = products). */
+const URL_KEY: Record<(typeof LIST_KEYS)[number], string> = { site: 'site', groups: 'groups', categories: 'categories', brands: 'brands', products: 'pr', gls: 'gl' };
 function readUrl(): { view: View; filters: Filters; unit: Unit } {
   const def = defaultSelection(); // YTD up to the previous period (n-1)
   const q = typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
@@ -63,7 +65,7 @@ function readUrl(): { view: View; filters: Filters; unit: Unit } {
       fy: fyQ || def.fy,
       periods,
       companies: cc === 'ALL' ? [] : cc ? cc.split(/[|,]/).filter((c) => /^[A-Z0-9]{4}$/.test(c)) : DEFAULT_COMPANIES,
-      site: list('site'), groups: list('groups'), categories: list('categories'), brands: list('brands'), gls: list('gl'), salesOrgs: so === 'ALL' ? [] : so ? so.split(/[|,]/).filter((o) => /^[A-Z0-9]{1,4}$/.test(o)) : DEFAULT_SALES_ORGS,
+      site: list('site'), groups: list('groups'), categories: list('categories'), brands: list('brands'), products: list('pr'), gls: list('gl'), salesOrgs: so === 'ALL' ? [] : so ? so.split(/[|,]/).filter((o) => /^[A-Z0-9]{1,4}$/.test(o)) : DEFAULT_SALES_ORGS,
       excl: q.get('x') !== '0',
     },
   };
@@ -75,7 +77,7 @@ function writeUrl(view: View, f: Filters, unit: Unit) {
   if (unit !== 'lakh') q.set('u', unit);
   if (!f.excl) q.set('x', '0');
   q.set('so', f.salesOrgs.length ? f.salesOrgs.join('|') : 'all');
-  for (const k of LIST_KEYS) if (f[k].length) q.set(k === 'gls' ? 'gl' : k, f[k].join('|'));
+  for (const k of LIST_KEYS) if (f[k].length) q.set(URL_KEY[k], f[k].join('|'));
   try { window.history.replaceState(null, '', `${window.location.pathname}?${q}`); } catch { /* sandboxed */ }
 }
 
@@ -231,8 +233,8 @@ export default function App() {
           )}
           {me?.scope && (
             <span className="rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-bold text-accent" data-testid="scope-badge"
-              title={`You see only these brands (set by a Marketing Spend Analysis admin): ${[...me.scope.categories, ...me.scope.ranges, ...me.scope.types].join(', ')}`}>
-              Your brands: {(() => { const all = [...me.scope.categories, ...me.scope.ranges, ...me.scope.types.map((t) => t.split(' › ')[1] ?? t)]; return all.length > 2 ? `${all.slice(0, 2).join(', ')} +${all.length - 2}` : all.join(', '); })()}
+              title={`You see only these products (set by a Marketing Spend Analysis admin): ${[...(me.scope.products ?? []), ...me.scope.ranges, ...me.scope.categories, ...me.scope.types].join(', ')}`}>
+              Your products: {(() => { const all = [...(me.scope.products ?? []), ...me.scope.ranges, ...me.scope.categories, ...me.scope.types.map((t) => t.split(' › ')[1] ?? t)]; return all.length > 2 ? `${all.slice(0, 2).join(', ')} +${all.length - 2}` : all.join(', '); })()}
             </span>
           )}
           {load.kind === 'ready' && load.meta.budget === 'mock' && (

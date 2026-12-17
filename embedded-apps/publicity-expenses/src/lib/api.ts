@@ -88,5 +88,8 @@ export const api = {
   /** scope null = all brands; excludeGls = G/L accounts taken out of the user's spend (provisional spend). */
   /** Brand access from the Excel template: dryRun = check only; otherwise all or nothing. */
   bulkAccess: (rows: AccessBulkRow[], dryRun: boolean, fileName: string) => call<AccessBulkResult>('POST', '/access/bulk', {}, { rows, dryRun, fileName }),
+  /** Add a person to the app (role User) with their products in one step; creates the login for company addresses. */
+  addAccessUser: (body: { email: string; firstName?: string; lastName?: string; scope: Omit<BrandScope, 'updatedBy' | 'updatedAt'> | null; excludeGls: string[] }) =>
+    call<{ email: string; createdLogin: boolean; scope: BrandScope | null; excludeGls: string[] }>('POST', '/access/users', {}, body),
   saveAccess: (email: string, scope: Omit<BrandScope, 'updatedBy' | 'updatedAt'> | null, excludeGls: string[]) => call<{ email: string; scope: BrandScope | null; excludeGls: string[] }>('PUT', '/access', {}, { email, scope, excludeGls }),
 };

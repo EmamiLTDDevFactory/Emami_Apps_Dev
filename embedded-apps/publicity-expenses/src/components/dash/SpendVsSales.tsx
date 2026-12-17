@@ -4,7 +4,7 @@
  *  - A&P % of NSV (A&P intensity; A&P = GR Total MIS heads), ATL % and BTL % of NSV, working vs non-working media % NSV
  *  - NSV growth against A&P growth (gap in pp), incremental A&P ratio (extra spend per extra rupee of sales)
  *  - rolling 12-month A&P % (smooths seasonality), full-year NSV run-rate and the A&P % the RB implies on it
- *  - investment index (share of A&P / share of NSV x 100) and the spend-vs-sales quadrant per brand
+ *  - investment index (share of A&P / share of NSV x 100) and the spend-vs-sales quadrant per product
  *  - share of spend next to share of sales, NSV by channel and sales organisation (names from SAP), unallocated sales
  * Ratios: ratio of sums, the same periods and filters on both sides, "n/m" below NSV_MIN. Every NSV figure opens the
  * PRODHA lines behind it (NsvDrawer), to be checked in SE16N ZFI_NSV.
@@ -14,19 +14,19 @@ import { AlertTriangle, ArrowDownUp, CalendarClock, Download, Gauge, IndianRupee
 import { api, type ApiError } from '@/lib/api';
 import { useApp } from '@/lib/context';
 import { growth, pct, pctPlain, periodLabel, range, share, short, UNIT_DIV, UNIT_LABEL } from '@/lib/format';
-import { categoryOf, lineOf, projectFY, rangeOf, typeOf } from '@/lib/model';
-import { apPct, nsvCategory, nsvKeys, nsvRange, nsvType, NSV_MIN, ppChange, ppText, ratioText, UNALLOCATED } from '@/lib/nsv';
+import { categoryOf, lineOf, productOf, projectFY, rangeOf } from '@/lib/model';
+import { apPct, nsvCategory, nsvKeys, nsvProduct, nsvRange, NSV_MIN, ppChange, ppText, ratioText, UNALLOCATED } from '@/lib/nsv';
 import type { NsvDrillResult, NsvKey, SummaryRow, TrendMonth } from '@/lib/types';
 import { writeBook, type Cell as XCell } from '@/lib/excel';
 import { BarList, Quadrant, RatioLines, TrendBars } from '../charts';
 import NsvDrawer, { type NsvCell } from '../NsvDrawer';
 import { Card, Empty, Kpi, Notice, Pill, Skeleton, Tabs, cx } from '../ui';
 
-type Level = 'category' | 'range' | 'type' | 'row';
+type Level = 'category' | 'range' | 'product' | 'row';
 /** Production work, not reaching consumers: the non-working part of A&P (industry standard split). */
 const NON_WORKING = new Set(['FILM PROD', 'MODELLING', 'CREATIVE']);
-const SPEND_KEY: Record<Level, (r: SummaryRow) => string> = { category: categoryOf, range: rangeOf, type: (r) => `${rangeOf(r)} › ${typeOf(r)}`, row: (r) => r.ReportingKey };
-const NSV_KEY: Record<Level, (k: NsvKey) => string> = { category: nsvCategory, range: nsvRange, type: (k) => `${nsvRange(k)} › ${nsvType(k)}`, row: (k) => k.key };
+const SPEND_KEY: Record<Level, (r: SummaryRow) => string> = { category: categoryOf, range: rangeOf, product: productOf, row: (r) => r.ReportingKey };
+const NSV_KEY: Record<Level, (k: NsvKey) => string> = { category: nsvCategory, range: nsvRange, product: nsvProduct, row: (k) => k.key };
 type SortKey = 'label' | 'spend' | 'nsv' | 'nsvG' | 'spG' | 'gap' | 'ap' | 'apPy' | 'dpp' | 'shS' | 'shN' | 'idx';
 const ZONES = { tl: 'Review: heavy spend, weak sales', tr: 'Investing for growth', bl: 'Under-supported?', br: 'Efficient growth' };
 const zoneOf = (g: number | null, a: number | null, mg: number, ma: number) => (g === null || a === null ? '' : g >= mg ? (a >= ma ? ZONES.tr : ZONES.br) : a >= ma ? ZONES.tl : ZONES.bl);
@@ -56,7 +56,7 @@ export default function SpendVsSales() {
 
   const misIds = useMemo(() => new Set(config.groups.filter((g) => g.mis).map((g) => g.id)), [config]);
   const keys = useMemo(() => (data ? nsvKeys(data, all, filters) : []), [data, all, filters]);
-  const filteredNsv = filters.categories.length + filters.brands.length > 0;
+  const filteredNsv = filters.categories.length + filters.brands.length + filters.products.length > 0;
 
   const k = useMemo(() => {
     const sum = (rs: SummaryRow[], f: 'CYYTDAmount' | 'PYYTDAmount') => rs.reduce((s, r) => s + r[f], 0);
@@ -134,7 +134,7 @@ export default function SpendVsSales() {
     );
   }
 
-  const levelName = level === 'category' ? 'categories' : level === 'range' ? 'brand families' : level === 'type' ? 'brands' : 'report rows';
+  const levelName = level === 'category' ? 'categories' : level === 'range' ? 'brand families' : level === 'product' ? 'products' : 'report rows';
   const allKeys = keys.map((x) => x.key);
   const drill = (c: NsvCell) => setCell(c);
   const quad = sorted.filter((o) => o.nsv >= NSV_MIN && o.ap !== null && o.nsvG !== null).sort((a, b) => b.nsv - a.nsv).slice(0, 40);
@@ -148,14 +148,14 @@ export default function SpendVsSales() {
     const div = UNIT_DIV[unit];
     const v = (x: number) => Math.round((x / div) * 100) / 100;
     const n1 = (x: number | null) => (x === null ? 'n/m' : Math.round(x * 10) / 10);
-    const head = [level === 'row' ? 'Report row' : level === 'category' ? 'Category' : level === 'range' ? 'Brand family' : 'Brand', `A&P (MIS) CY ${sel.cy}`, `A&P PY ${sel.py}`, `NSV CY ${sel.cy}`, `NSV PY ${sel.py}`,
+    const head = [level === 'row' ? 'Report row' : level === 'category' ? 'Category' : level === 'range' ? 'Brand family' : 'Product', `A&P (MIS) CY ${sel.cy}`, `A&P PY ${sel.py}`, `NSV CY ${sel.cy}`, `NSV PY ${sel.py}`,
       'NSV growth %', 'A&P growth %', 'Gap (A&P - NSV growth) pp', 'A&P % NSV CY', 'A&P % NSV PY', 'Change pp', 'Share of A&P %', 'Share of NSV %', 'Investment index', 'Zone'];
     await writeBook(`Spend-vs-sales-${levelName.replace(/ /g, '-')}-${sel.cy.replace(/[^A-Za-z0-9'-]+/g, '-')}.xlsx`, [{
       name: 'Spend vs sales',
       rows: [[`Marketing Spend Analysis - spend vs sales · ${sel.cy} vs ${sel.py} · ${UNIT_LABEL[unit]}`],
-        [`A&P = GR Total MIS heads, brand rows; NSV = ZFI_NSV (CDS ZC_ATLBTL_NSV), mapped on PRODHA; n/m = NSV below Rs 1 lakh. Company codes: ${q.companies.join(', ') || 'all'}${filters.salesOrgs.length ? ` · NSV of sales org ${filters.salesOrgs.join(', ')}` : ''}${meta?.glExcluded ? ` · A&P without G/L ${meta.glExcluded.gls.join(', ')} (provisional spend)` : ''}`], [], head,
+        [`A&P = GR Total MIS heads, product rows; NSV = ZFI_NSV (CDS ZC_ATLBTL_NSV), mapped on PRODHA; n/m = NSV below Rs 1 lakh. Company codes: ${q.companies.join(', ') || 'all'}${filters.salesOrgs.length ? ` · NSV of sales org ${filters.salesOrgs.join(', ')}` : ''}${meta?.glExcluded ? ` · A&P without G/L ${meta.glExcluded.gls.join(', ')} (provisional spend)` : ''}`], [], head,
         ...sorted.map((o) => [o.label, v(o.spend), v(o.spendPy), v(o.nsv), v(o.nsvPy), n1(o.nsvG), n1(o.spG), n1(o.gap), n1(o.ap), n1(o.apPy), n1(o.dpp), n1(o.shS), n1(o.shN), n1(o.idx), zoneOf(o.nsvG, o.ap, totalG, totalAp)]),
-        [], ['Unallocated sales (not in any brand)', '', '', v(k.un.cy), v(k.un.py)], ['Total NSV', '', '', v(k.nCy), v(k.nPy)]] as XCell[][],
+        [], ['Unallocated sales (not in any product)', '', '', v(k.un.cy), v(k.un.py)], ['Total NSV', '', '', v(k.nCy), v(k.nPy)]] as XCell[][],
       widths: [30, 13, 13, 14, 14, 10, 10, 12, 10, 10, 9, 10, 10, 10, 28], freeze: { rows: 4 },
     }]);
   }
@@ -176,7 +176,7 @@ export default function SpendVsSales() {
       {data.otherCompanies.cy !== 0 && (
         <Notice tone="warn">{fmt(data.otherCompanies.cy)} of net sales belong to company code {data.otherCompanies.companies.join(', ')}, outside the company filter, and are left out.</Notice>
       )}
-      {filteredNsv && <p className="text-2xs text-muted">Category / brand filter applied to sales as well. Site, header group and G/L filters apply to the spend only (sales have none of them).</p>}
+      {filteredNsv && <p className="text-2xs text-muted">Category / brand family / product filter applied to sales as well. Site, header group and G/L filters apply to the spend only (sales have none of them).</p>}
       {filters.salesOrgs.length > 0 && <p className="text-2xs text-muted" data-testid="sales-org-note">Net sales of sales organisation {filters.salesOrgs.join(', ')} only (shares of company NSV too). SAP spend carries no sales organisation, so the A&amp;P stays the spend of the company codes picked.</p>}
       {meta?.glExcluded && <p className="text-2xs text-muted" data-testid="gl-excluded-note">A&amp;P here leaves out {meta.glExcluded.gls.length} G/L account{meta.glExcluded.gls.length === 1 ? '' : 's'} excluded for you (provisional spend: {meta.glExcluded.gls.join(', ')}){meta.glExcluded.cy ? ` - ${fmt(meta.glExcluded.cy)} CY, ${fmt(meta.glExcluded.py)} PY` : ''}.</p>}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -187,15 +187,15 @@ export default function SpendVsSales() {
         <Kpi icon={TrendingUp} tone={k.gA !== null && k.gN !== null && k.gA - k.gN > 15 ? 'warn' : 'good'} label="A&P growth vs NSV growth"
           value={k.gA === null || k.gN === null ? '–' : ppText(k.gA - k.gN)} sub={`A&P ${pct(k.gA)} · NSV ${pct(k.gN)}${k.gA !== null && k.gN !== null && k.gA - k.gN > 15 ? ' · spend outgrowing sales' : ''}`} />
         <Kpi icon={Repeat} label="Incremental A&P ratio" value={k.incr === null ? 'n/m' : `₹ ${k.incr.toFixed(2)}`} sub={k.incr === null ? 'NSV did not grow - no incremental sales to compare' : 'extra A&P per ₹ 1 of extra NSV vs PY'} />
-        <Kpi icon={CalendarClock} label={`Rolling 12 months A&P % · to ${periodLabel(filters.fy, sel.latest)}`} value={monthly ? ratioText(monthly.rolling) : year === 'error' ? '–' : '…'} sub={monthly ? `NSV last 12 months ${short(monthly.rollingNsv)}${filteredNsv ? ' · all brands' : ''}` : 'reading the 12 months…'} />
+        <Kpi icon={CalendarClock} label={`Rolling 12 months A&P % · to ${periodLabel(filters.fy, sel.latest)}`} value={monthly ? ratioText(monthly.rolling) : year === 'error' ? '–' : '…'} sub={monthly ? `NSV last 12 months ${short(monthly.rollingNsv)}${filteredNsv ? ' · all products' : ''}` : 'reading the 12 months…'} />
         <Kpi icon={Gauge} label="Full-year NSV run-rate" value={short(projN)} sub={k.rba ? `RB FY A&P ${short(k.rba)} = ${ratioText(apPct(k.rba, projN))} of it` : `${sel.n === 1 ? 'this month' : `average of ${sel.n} periods`} × 12`} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <Card title="Net sales by month - current vs previous year" sub={`NSV, fiscal year ${filters.fy}${filteredNsv ? ' · all brands' : ''}`}>
+        <Card title="Net sales by month - current vs previous year" sub={`NSV, fiscal year ${filters.fy}${filteredNsv ? ' · all products' : ''}`}>
           <TrendBars months={data.months.map((m) => ({ label: periodLabel(filters.fy, m.period), cy: m.cy, py: m.py, dim: sel.n === sel.latest ? m.period > sel.latest : !sel.periods.includes(m.period) }))} fmt={fmt} />
         </Card>
-        <Card title="A&P % of NSV by month" sub={`${filters.groups.length ? 'Header groups picked' : 'GR Total MIS heads'} ÷ NSV of the same month${filteredNsv ? ' · all brands' : ''}`}>
+        <Card title="A&P % of NSV by month" sub={`${filters.groups.length ? 'Header groups picked' : 'GR Total MIS heads'} ÷ NSV of the same month${filteredNsv ? ' · all products' : ''}`}>
           {year === null && <Skeleton rows={5} />}
           {year === 'error' && <Notice>Could not read the monthly spend.</Notice>}
           {monthly && <RatioLines months={monthly.pts} />}
@@ -203,7 +203,7 @@ export default function SpendVsSales() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs label="Level" value={level} onChange={setLevel} tabs={[{ id: 'category', label: 'Category' }, { id: 'range', label: 'Brand family' }, { id: 'type', label: 'Brand' }, { id: 'row', label: 'Report row' }]} />
+        <Tabs label="Level" value={level} onChange={setLevel} tabs={[{ id: 'category', label: 'Category' }, { id: 'range', label: 'Brand family' }, { id: 'product', label: 'Product' }, { id: 'row', label: 'Report row' }]} />
         <p className="text-2xs text-muted">Brand rows only: non-brand spend (Misc HO, Units, IBD) has no brand sales and counts in the total ratio only. {pctPlain(table.coverage)} of brand A&P has sales on its row.</p>
       </div>
 
@@ -213,7 +213,7 @@ export default function SpendVsSales() {
             cx={totalG} cy={totalAp} zones={ZONES} onPick={(key) => { const o = quad.find((x) => x.key === key); if (o) drill({ label: o.label, keys: o.keys, value: o.nsv }); }} />
             : <Empty title="Not enough sales to compare">No {levelName} with NSV above ₹ 1 lakh in both years.</Empty>}
         </Card>
-        <Card className="lg:col-span-2" title="Share of A&P vs share of NSV" sub={`Top 12 by A&P · of the company's brand totals · bar = share of A&P, tick = share of NSV · over-invested where the bar passes the tick`}>
+        <Card className="lg:col-span-2" title="Share of A&P vs share of NSV" sub={`Top 12 by A&P · of the company's product totals · bar = share of A&P, tick = share of NSV · over-invested where the bar passes the tick`}>
           <BarList rows={[...table.list].sort((a, b) => b.spend - a.spend).slice(0, 12).map((o) => ({ key: o.key, label: o.label, value: o.shS, compare: o.shN, detail: `index ${o.idx === null ? 'n/m' : o.idx.toFixed(0)} · A&P ${ratioText(o.ap)} of NSV` }))}
             fmt={(v) => `${v.toFixed(1)}%`} valueLabel="A&P share" compareLabel="NSV share" onPick={(key) => { const o = table.list.find((x) => x.key === key); if (o) drill({ label: o.label, keys: o.keys, value: o.nsv }); }} />
         </Card>
@@ -236,7 +236,7 @@ export default function SpendVsSales() {
                 return (
                   <tr key={o.key} className="hover:bg-sunken">
                     <td className="max-w-[16rem] truncate px-2 py-1.5 font-semibold" title={o.label}>
-                      {level === 'row' ? o.label : <button type="button" className="truncate hover:text-accent hover:underline" title="Open in the MIS report" onClick={() => (level === 'category' ? go('report', { categories: [o.key] }) : go('report', { brands: [o.key.split(' › ')[0]] }))}>{o.label}</button>}
+                      {level === 'row' ? o.label : <button type="button" className="truncate hover:text-accent hover:underline" title="Open in the MIS report" onClick={() => (level === 'category' ? go('report', { categories: [o.key] }) : level === 'range' ? go('report', { brands: [o.key] }) : go('report', { products: [o.key] }))}>{o.label}</button>}
                     </td>
                     <td className="num px-2 py-1.5 text-right">{fmt(o.spend)}</td>
                     <td className="num px-2 py-1.5 text-right font-semibold">{o.keys.length ? <NsvBtn c={{ label: o.label, keys: o.keys, value: o.nsv }}>{fmt(o.nsv)}</NsvBtn> : fmt(o.nsv)}</td>
@@ -262,7 +262,7 @@ export default function SpendVsSales() {
         {[['Net sales by distribution channel', 'Channel names from SAP (TVTWT)', data.channels, 'channels'] as const, ['Net sales by sales organisation', 'Names from SAP (TVKOT)', data.salesOrgs, 'salesOrgs'] as const].map(([title, sub, list, kind]) => {
           const tot = list.reduce((s, c) => s + c.cy, 0);
           return (
-            <Card key={kind} title={title} sub={`${sub} · ${sel.cy}${filteredNsv ? ' · all brands' : ''} · click for the sales lines`} bodyClass="p-0">
+            <Card key={kind} title={title} sub={`${sub} · ${sel.cy}${filteredNsv ? ' · all products' : ''} · click for the sales lines`} bodyClass="p-0">
               <table className="w-full text-left text-[12px]" data-testid={`nsv-${kind}`}>
                 <thead><tr className="border-b border-line text-2xs uppercase tracking-wide text-muted"><th className="px-3 py-2">Code · name</th><th className="px-2 py-2 text-right">NSV CY</th><th className="px-2 py-2 text-right">Growth</th><th className="px-3 py-2 text-right">Share</th></tr></thead>
                 <tbody className="divide-y divide-line">
@@ -281,11 +281,11 @@ export default function SpendVsSales() {
         })}
         <Card title="Sales mapping (data quality)" sub="NSV is mapped on PRODHA → ZPROD_HIERARCHY → ZNET_SALE_MASTER; the rest is Unallocated sales">
           <div className="space-y-2 text-[12px]">
-            <div className="flex justify-between"><span>Mapped to a brand row</span><b className="num">{fmt(k.nCy - k.un.cy)}</b></div>
+            <div className="flex justify-between"><span>Mapped to a product row</span><b className="num">{fmt(k.nCy - k.un.cy)}</b></div>
             <div className="flex justify-between"><span className="inline-flex items-center gap-1">{k.un.cy ? <AlertTriangle size={12} className="text-warn" /> : null}Unallocated sales</span>
               <b className="num">{k.un.cy ? <NsvBtn c={{ label: 'Unallocated sales', keys: [UNALLOCATED], value: k.un.cy }}>{fmt(k.un.cy)}</NsvBtn> : fmt(0)}</b></div>
             <div className="flex justify-between border-t border-line pt-2 font-bold"><span>Total NSV (= ZFI_NSV)</span><span className="num">{fmt(k.nCy)}</span></div>
-            <p className="text-2xs text-muted">{pctPlain(share(k.un.cy, k.nCy))} unallocated in {sel.cy}. Fixing ZPROD_HIERARCHY / ZNET_SALE_MASTER moves these sales to their brand without any change in the app.</p>
+            <p className="text-2xs text-muted">{pctPlain(share(k.un.cy, k.nCy))} unallocated in {sel.cy}. Fixing ZPROD_HIERARCHY / ZNET_SALE_MASTER moves these sales to their product without any change in the app.</p>
             {unalloc === 'error' && <p className="text-2xs text-warn">The reasons could not be read just now.</p>}
             {unalloc && unalloc !== 'error' && unalloc.meta.detailFallback && <p className="text-2xs text-warn">Reasons appear once the SAP detail service ZC_ATLBTL_NSV_DETAIL_CDS is available.</p>}
             {reasons.length > 0 && (

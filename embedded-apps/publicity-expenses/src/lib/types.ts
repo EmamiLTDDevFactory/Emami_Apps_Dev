@@ -172,23 +172,30 @@ export interface AppConfig {
   dimensions: Dimension[];
 }
 
-/** Brand access of a user (server-enforced): categories, brand families, brands as "FAMILY › BRAND". null = all brands. */
-export interface BrandScope { categories: string[]; ranges: string[]; types: string[]; note?: string; updatedBy?: string; updatedAt?: string }
+/**
+ * Product-wise authorization of a user (server-enforced): products (ZNET_SALE_MASTER-PRODUCT), brand families (PRD_RNG),
+ * categories (ITEM_CAT); types = brand grants saved before 2026-12-16 ("FAMILY › PRODUCT TYPE"), still honoured. null = all.
+ */
+export interface BrandScope { categories: string[]; ranges: string[]; products: string[]; types: string[]; note?: string; updatedBy?: string; updatedAt?: string }
 export interface Me { email: string; role: 'Admin' | 'User'; admin: boolean; scope?: BrandScope | null; /** G/L accounts taken out of this user's spend (provisional spend). */ excludeGls?: string[] }
-export interface AccessOption { value: string; spend: number; nsv: number; category?: string; range?: string; brand?: string; name?: string; header?: string }
+/** A value to pick; a product carries its category / brand family / product type (paths > 1: under more than one). */
+export interface AccessOption { value: string; spend: number; nsv: number; category?: string; range?: string; type?: string; paths?: number; brand?: string; name?: string; header?: string }
 export interface AccessInfo {
-  users: { email: string; role: 'Admin' | 'User'; active: boolean; scope: BrandScope | null; /** With chosen brands only. */ excludeGls: string[] }[];
+  users: { email: string; role: 'Admin' | 'User'; active: boolean; scope: BrandScope | null; /** With chosen products only. */ excludeGls: string[] }[];
   /** Saved scopes of people who no longer have the app in Manage Access. */
   orphans: string[];
-  options: { categories: AccessOption[]; ranges: AccessOption[]; types: AccessOption[]; gls: AccessOption[] };
+  options: { categories: AccessOption[]; ranges: AccessOption[]; products: AccessOption[]; types: AccessOption[]; gls: AccessOption[] };
+  /** E-mail domains for which adding a person also creates the Emami Apps login. */
+  newLoginDomains?: string[];
 }
 
-/** One user of the brand-access Excel upload, as sent to POST /access/bulk. */
-export interface AccessBulkRow { row: number; email: string; access: string; categories: string[]; ranges: string[]; types: string[]; excludeGls: string[]; note: string }
+/** One user of the product-access Excel upload, as sent to POST /access/bulk. */
+export interface AccessBulkRow { row: number; email: string; access: string; products: string[]; categories: string[]; ranges: string[]; types: string[]; excludeGls: string[]; note: string; firstName?: string; lastName?: string }
+export type AccessBulkStatus = 'new' | 'changed' | 'unchanged' | 'cleared' | 'added';
 export interface AccessBulkResult {
   errors: { row: number; message: string }[];
-  results: { row: number; email: string; status: 'new' | 'changed' | 'unchanged' | 'cleared'; note?: string }[];
-  counts: Partial<Record<'new' | 'changed' | 'unchanged' | 'cleared', number>>;
+  results: { row: number; email: string; status: AccessBulkStatus; note?: string }[];
+  counts: Partial<Record<AccessBulkStatus, number>>;
   saved: boolean;
 }
 
@@ -295,7 +302,8 @@ export interface Filters {
   site: string[]; // HO / UN
   groups: string[]; // HeaderGroup ids
   categories: string[]; // ItemCategory
-  brands: string[]; // ProductRange (brand family)
+  brands: string[]; // ProductRange (PRD_RNG, brand family)
+  products: string[]; // Product (ZNET_SALE_MASTER-PRODUCT)
   gls: string[]; // GLAccount (as SAP sends it, 10 digits)
   /** Sales organisations (VKORG); empty = all. Net sales only: spend carries no sales organisation. */
   salesOrgs: string[];

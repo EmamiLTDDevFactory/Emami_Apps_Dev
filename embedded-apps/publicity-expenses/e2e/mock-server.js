@@ -17,10 +17,19 @@ const express = require(path.join(backend, 'node_modules', 'express'));
 const jwt = require(path.join(backend, 'node_modules', 'jsonwebtoken'));
 const db = require(path.join(backend, 'db'));
 const ROLES = { 'e2e.user@emamigroup.com': 'Admin', 'e2e.viewer@emamigroup.com': 'User' };
-db.pool.query = async (sql, args) => {
-    if (sql.includes('LEFT JOIN')) return { rows: Object.entries(ROLES).map(([email, role]) => ({ email, role, is_active: true })) }; // brand access cockpit
+// Emami Apps logins + app roles in memory, so "Add user" in product-wise authorization works end to end.
+const LOGINS = { 'e2e.user@emamigroup.com': true, 'e2e.viewer@emamigroup.com': true };
+const stub = async (sql, args) => {
+    if (/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return { rows: [] };
+    if (sql.includes('INSERT INTO emami_apps.authorized_users')) { LOGINS[args[0]] = true; return { rows: [] }; }
+    if (sql.includes('INSERT INTO emami_apps.authorized_user_apps')) { if (!ROLES[args[0]]) ROLES[args[0]] = 'User'; return { rows: [] }; }
+    if (sql.includes('LEFT JOIN')) return { rows: Object.entries(ROLES).map(([email, role]) => ({ email, role, is_active: true })) }; // access cockpit
+    if (sql.includes('= ANY(')) return { rows: args[0].filter((e) => e in LOGINS).map((e) => ({ email: e, is_active: LOGINS[e] })) };
+    if (sql.includes('FOR UPDATE')) return { rows: args[0] in LOGINS ? [{ is_active: LOGINS[args[0]] }] : [] };
     return sql.includes('authorized_user_apps') ? { rows: ROLES[args[0]] ? [{ role: ROLES[args[0]] }] : [] } : { rows: [{ is_active: true }] };
 };
+db.pool.query = stub;
+db.pool.connect = async () => ({ query: stub, release: () => {} });
 const router = require(path.join(backend, 'publicityExpenses'));
 
 const app = express();

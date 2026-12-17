@@ -28,7 +28,7 @@ test('every screen loads without errors and the page never scrolls sideways', as
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await signIn(page);
   const mobile = info.project.name === 'mobile-360';
-  for (const [view, text] of [['overview', 'Total A&P spend'], ['report', 'MIS layout'], ['brands', 'Spend concentration'], ['sales', 'Effectiveness table'], ['media', 'ATL media mix'], ['budget', 'Over-running brands'], ['costcentres', 'G/L = report + excluded'], ['settings', 'Exclusion rules']] as const) {
+  for (const [view, text] of [['overview', 'Total A&P spend'], ['report', 'MIS layout'], ['brands', 'Spend concentration'], ['sales', 'Effectiveness table'], ['media', 'ATL media mix'], ['budget', 'Over-running products'], ['costcentres', 'G/L = report + excluded'], ['settings', 'Exclusion rules']] as const) {
     await open(page, view, mobile, view);
     await expect(page.getByText(text).first()).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(600); // charts settle (bar widths animate)
@@ -68,7 +68,7 @@ test('defaults: year to date up to the previous period (n-1) and the MIS report 
   const want = period === 1 ? { fy: fy - 1, pp: '1-12' } : { fy, pp: period - 1 === 1 ? '1' : `1-${period - 1}` };
   await expect.poll(() => new URL(page.url()).searchParams.get('pp')).toBe(want.pp);
   expect(new URL(page.url()).searchParams.get('fy')).toBe(String(want.fy));
-  await expect(page.getByRole('tab', { name: 'Ranges' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Brand families' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('MIS report: G/L columns open, a figure drills down and the drill-down adds up to it', async ({ page }, info) => {
@@ -79,7 +79,7 @@ test('MIS report: G/L columns open, a figure drills down and the drill-down adds
   await open(page, 'report', info.project.name === 'mobile-360', 'report-start');
   // The report opens at range level (phones also on the compact layout): switch to the MIS layout with every row.
   if (info.project.name === 'mobile-360') await page.getByRole('tab', { name: 'MIS layout' }).click();
-  await page.getByRole('tab', { name: 'All rows' }).click();
+  await page.getByRole('tab', { name: 'Products', exact: true }).click();
   const grid = page.getByTestId('mis-grid');
   const cols = () => grid.locator('thead tr').nth(1).locator('th').count();
   const before = await cols();

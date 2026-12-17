@@ -1,24 +1,25 @@
 'use client';
 /**
- * Brand portfolio: share of A&P spend and its shift vs PY, YoY growth, spend concentration (Pareto / top-5 share),
- * ATL : BTL mix per brand and budget utilisation per brand. Levels: category, brand family (range), brand (product type).
+ * Product portfolio: share of A&P spend and its shift vs PY, YoY growth, spend concentration (Pareto / top-5 share),
+ * ATL : BTL mix and budget utilisation. Levels: category (ITEM_CAT), brand family (PRD_RNG), product
+ * (ZNET_SALE_MASTER-PRODUCT; replaced the brand / product type level on 2026-12-17, user decision).
  */
 import { useMemo, useState } from 'react';
 import { ArrowDownUp, Download, Layers, PieChart, Tags, TrendingUp } from 'lucide-react';
 import { useApp } from '@/lib/context';
 import { growth, pct, pctPlain, share, short, UNIT_LABEL } from '@/lib/format';
-import { categoryOf, pareto, rangeOf, rollup, typeOf } from '@/lib/model';
+import { categoryOf, pareto, productOf, rangeOf, rollup } from '@/lib/model';
 import type { SummaryRow } from '@/lib/types';
 import { CLASS_COLOR, Pareto, StackedRows } from '../charts';
 import { Card, Kpi, Tabs, cx } from '../ui';
 
-type Level = 'category' | 'range' | 'type';
-const KEY: Record<Level, (r: SummaryRow) => string> = { category: categoryOf, range: rangeOf, type: (r) => `${rangeOf(r)} › ${typeOf(r)}` };
+type Level = 'category' | 'range' | 'product';
+const KEY: Record<Level, (r: SummaryRow) => string> = { category: categoryOf, range: rangeOf, product: productOf };
 type SortKey = 'label' | 'cy' | 'py' | 'g' | 'sh' | 'shd' | 'atl' | 'u';
 
 export default function Brands() {
   const { rows, fmt, go, unit, sel, meta } = useApp();
-  const [level, setLevel] = useState<Level>('range');
+  const [level, setLevel] = useState<Level>('product');
   const [sort, setSort] = useState<{ k: SortKey; desc: boolean }>({ k: 'cy', desc: true });
   const branded = useMemo(() => rows.filter((r) => r.SerialNo), [rows]);
   const base = level === 'category' ? rows : branded;
@@ -47,21 +48,22 @@ export default function Brands() {
   const active = data.list.filter((r) => r.cy > 0).length;
   const top5 = data.p.rows.slice(0, 5).reduce((s, r) => s + r.cy, 0);
   const growing = data.list.filter((r) => r.g !== null && r.g > 0).length;
-  const levelName = level === 'category' ? 'categories' : level === 'range' ? 'brand families' : 'brands';
+  const levelName = level === 'category' ? 'categories' : level === 'range' ? 'brand families' : 'products';
   const pick = (key: string) => {
     if (level === 'category') go('report', { categories: [key] });
-    else go('report', { brands: [key.split(' › ')[0]] });
+    else if (level === 'range') go('report', { brands: [key] });
+    else go('report', { products: [key] });
   };
 
   async function exportXlsx() {
     const XLSX = await import('xlsx');
     const div = unit === 'lakh' ? 1e5 : unit === 'crore' ? 1e7 : 1;
     const r2 = (v: number) => Math.round((v / div) * 100) / 100;
-    const out = [[level === 'category' ? 'Category' : level === 'range' ? 'Brand family' : 'Brand', `CY ${sel.cy} (${UNIT_LABEL[unit]})`, `PY ${sel.py} (${UNIT_LABEL[unit]})`, 'Growth %', 'Share of spend %', 'Share change pp', 'ATL share %', `RB ${sel.cy} (${UNIT_LABEL[unit]})`, 'Utilised %'],
+    const out = [[level === 'category' ? 'Category' : level === 'range' ? 'Brand family' : 'Product', `CY ${sel.cy} (${UNIT_LABEL[unit]})`, `PY ${sel.py} (${UNIT_LABEL[unit]})`, 'Growth %', 'Share of spend %', 'Share change pp', 'ATL share %', `RB ${sel.cy} (${UNIT_LABEL[unit]})`, 'Utilised %'],
       ...sorted.map((r) => [r.label, r2(r.cy), r2(r.py), r.g === null ? '' : +r.g.toFixed(1), +r.sh.toFixed(2), +r.shd.toFixed(2), r.atl === null ? '' : +r.atl.toFixed(1), r2(r.rby), r.u === null ? '' : +r.u.toFixed(1)])];
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(out), 'Brands');
-    XLSX.writeFile(wb, `ATL-BTL-brands-${sel.cy.replace(/[^A-Za-z0-9'-]+/g, '-')}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(out), 'Products');
+    XLSX.writeFile(wb, `ATL-BTL-products-${sel.cy.replace(/[^A-Za-z0-9'-]+/g, '-')}.xlsx`);
   }
 
   const Th = ({ k, children, right = true }: { k: SortKey; children: React.ReactNode; right?: boolean }) => (
@@ -75,8 +77,8 @@ export default function Brands() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs label="Level" value={level} onChange={setLevel} tabs={[{ id: 'category', label: 'Category' }, { id: 'range', label: 'Brand family' }, { id: 'type', label: 'Brand' }]} />
-        <p className="text-2xs text-muted">{level === 'category' ? 'All rows incl. non-brand groups' : 'Brand rows only (non-brand groups are on the Cost centres screen)'}</p>
+        <Tabs label="Level" value={level} onChange={setLevel} tabs={[{ id: 'category', label: 'Category' }, { id: 'range', label: 'Brand family' }, { id: 'product', label: 'Product' }]} />
+        <p className="text-2xs text-muted">{level === 'category' ? 'All rows incl. non-product groups' : 'Product rows only (non-product groups are on the Cost centres screen)'}</p>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi icon={Tags} label={`Active ${levelName}`} value={String(active)} sub={`with spend in ${sel.cy}`} />
@@ -88,7 +90,7 @@ export default function Brands() {
         <Card title="Spend concentration (Pareto)" sub={`Top 20 ${levelName} · share of CY ${sel.cy} spend and cumulative share`}>
           <Pareto rows={data.p.rows} fmt={fmt} onPick={pick} />
         </Card>
-        <Card title="ATL : BTL mix by brand" sub="Top 12 by spend · share of each brand's ATL + BTL spend">
+        <Card title={`ATL : BTL mix by ${level === 'category' ? 'category' : level === 'range' ? 'brand family' : 'product'}`} sub="Top 12 by spend · share of each one's ATL + BTL spend">
           <StackedRows fmt={fmt}
             rows={data.list.slice(0, 12).map((r) => ({ key: r.key, label: r.label, parts: { ATL: r.atlAmt, BTL: r.btlAmt } }))}
             series={[{ key: 'ATL', label: 'ATL', color: CLASS_COLOR.ATL }, { key: 'BTL', label: 'BTL', color: CLASS_COLOR.BTL }]} />

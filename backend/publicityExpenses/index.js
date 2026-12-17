@@ -55,6 +55,7 @@ const G = require('./guard');
 const { getStore } = require('./store');
 const { createNsv } = require('./nsv');
 const A = require('./access');
+const U = require('./users');
 
 const APP_ID = 'publicity-expenses';
 const TTL = 10 * 60 * 1000;
@@ -518,7 +519,7 @@ router.get('/health', handle('health', async (req) => ({
     ok: true, source: source(), budget: envBudgetSource(), system: source() === 'sap' ? sap.systemLabel() : 'Mock data',
     ...(req.role === 'Admin' ? { sapReads: G.sapStats(), monthFields: { ...months }, detailSelect: !!detailSelect(), reads: { ...readStats }, nsv: N.stats() } : {}),
 })));
-router.get('/me', handle('me', async (req) => ({ email: req.email, role: req.role, admin: req.role === 'Admin', scope: req.scope ? { categories: req.scope.categories, ranges: req.scope.ranges, types: req.scope.types } : null, excludeGls: req.glOut ? [...req.glOut] : [] })));
+router.get('/me', handle('me', async (req) => ({ email: req.email, role: req.role, admin: req.role === 'Admin', scope: req.scope ? (({ updatedBy, updatedAt, ...x }) => x)(A.scopeOut(req.scope)) : null, excludeGls: req.glOut ? [...req.glOut] : [] })));
 router.get('/config', handle('config', async () => ({ config: { ...publicConfig(await mappingNow()), dimensions: Object.entries(R.DIMENSIONS).map(([id, d]) => ({ id, label: d.label, level: d.level })) } })));
 
 /** Selection of a data route with the user's excluded G/L accounts (access.js). */
@@ -692,16 +693,18 @@ const nsvDrill = async (req) => { const src = req.method === 'POST' ? (req.body 
 router.get('/nsv/detail', handle('nsv-detail', nsvDrill));
 router.post('/nsv/detail', handle('nsv-detail', nsvDrill));
 
-// ---------------------------------------------------------------- admin: brand access (access.js)
+// ---------------------------------------------------------------- admin: product-wise authorization (access.js, users.js)
 
 /*
-   GET /access ?fy&periods   users with the app (Manage Access) and their brand scope; the categories, brand families
-                             and brands found in the spend and sales of the selection (to pick from), with amounts.
-   PUT /access { email, scope | null }   set or clear a user's scope (null / { all: true } = all brands). Audited.
-   POST /access/bulk                     the same from the Excel template (below).
+   GET /access ?fy&periods   users with the app (Manage Access) and their scope; the products (ZNET_SALE_MASTER-PRODUCT,
+                             each with its ITEM_CAT / PRD_RNG / PRD_TYP), brand families and categories found in the spend
+                             and sales of the selection (to pick from), with amounts.
+   PUT /access { email, scope | null, excludeGls }   set or clear a user's scope (null = all products). Audited.
+   POST /access/users { email, firstName, lastName, scope | null, excludeGls }   add a person to the app (role User) and
+                             give the scope in one step (users.js: least privilege). Audited.
+   POST /access/bulk         the same from the Excel template (below); can add people too.
 */
-/** Users with the app in Manage Access, with role and active flag (cockpit and template upload). */
-const appUsers = () => pool.query('SELECT a.email, a.role, u.is_active FROM emami_apps.authorized_user_apps a LEFT JOIN emami_apps.authorized_users u ON u.email = a.email WHERE a.app_id = $1 ORDER BY a.email', [APP_ID]);
+const appUsers = () => U.appUsers(pool, APP_ID);
 router.get('/access', requireAdmin, handle('access', async (req) => {
     const p = params(req.query);
     const [users, saved, spend, nsvAll] = await Promise.all([
@@ -711,11 +714,20 @@ router.get('/access', requireAdmin, handle('access', async (req) => {
         N.summary(p, {}).catch(() => null),
     ]);
     const scopes = saved?.users || {};
-    const opts = { categories: new Map(), ranges: new Map(), types: new Map() };
-    const add = (m, k, extra, spendCy, nsvCy) => { if (!k) return; const o = m.get(k) || { value: k, ...extra, spend: 0, nsv: 0 }; o.spend += spendCy; o.nsv += nsvCy; m.set(k, o); };
+    const opts = { categories: new Map(), ranges: new Map(), products: new Map(), types: new Map() };
+    // A product under more than one family / type (rare) keeps its first one and says how many it has (paths).
+    const add = (m, k, extra, spendCy, nsvCy) => {
+        if (!k) return;
+        let o = m.get(k);
+        if (!o) { o = { value: k, ...extra, spend: 0, nsv: 0, seen: new Set() }; m.set(k, o); }
+        if (extra.range) o.seen.add(`${extra.range}|${extra.type}`);
+        o.spend += spendCy; o.nsv += nsvCy;
+    };
     const feed = (r, s, n) => {
         add(opts.categories, r.ItemCategory, {}, s, n);
         if (r.ProductRange) add(opts.ranges, r.ProductRange, { category: r.ItemCategory || '' }, s, n);
+        // Product (ZNET_SALE_MASTER-PRODUCT): the pick; its category, brand family and product type come with it.
+        if (r.ProductRange && r.Product) add(opts.products, String(r.Product).trim(), { category: r.ItemCategory || '', range: r.ProductRange, type: r.ProductType || '' }, s, n);
         if (r.ProductRange && r.ProductType) add(opts.types, `${r.ProductRange}${A.SEP}${r.ProductType}`, { range: r.ProductRange, brand: r.ProductType }, s, n);
     };
     const gls = new Map();
@@ -725,66 +737,92 @@ router.get('/access', requireAdmin, handle('access', async (req) => {
         if (g) { const o = gls.get(g) || { value: g, name: r.GLAccountName || '', header: r.ReportHeader || '', spend: 0, nsv: 0 }; o.spend += Number(r.CYYTDAmount) || 0; gls.set(g, o); }
     }
     for (const k of nsvAll?.keys || []) feed(k, 0, k.cy);
-    const out = (m) => [...m.values()].map((o) => ({ ...o, spend: r2(o.spend), nsv: r2(o.nsv) })).sort((a, b) => a.value.localeCompare(b.value));
+    const out = (m) => [...m.values()].map(({ seen, ...o }) => ({ ...o, ...(seen?.size > 1 ? { paths: seen.size } : {}), spend: r2(o.spend), nsv: r2(o.nsv) })).sort((a, b) => a.value.localeCompare(b.value));
     return {
         users: users.rows.map((u) => {
             const e = scopes[String(u.email).toLowerCase()] ?? null;
-            const scope = u.role === 'Admin' || !e || e.all ? null : e;
-            return { email: u.email, role: u.role === 'Admin' ? 'Admin' : 'User', active: u.is_active !== false, scope, excludeGls: scope?.excludeGls ?? [] };
+            const scope = u.role === 'Admin' ? null : A.scopeOut(e);
+            return { email: u.email, role: u.role === 'Admin' ? 'Admin' : 'User', active: u.is_active !== false, scope, excludeGls: scope ? e.excludeGls ?? [] : [] };
         }),
         orphans: Object.keys(scopes).filter((e) => !users.rows.some((u) => String(u.email).toLowerCase() === e)),
-        options: { categories: out(opts.categories), ranges: out(opts.ranges), types: out(opts.types), gls: out(gls).sort((a, b) => a.value.localeCompare(b.value, 'en', { numeric: true })) },
+        options: { categories: out(opts.categories), ranges: out(opts.ranges), products: out(opts.products), types: out(opts.types), gls: out(gls).sort((a, b) => a.value.localeCompare(b.value, 'en', { numeric: true })) },
+        newLoginDomains: U.newLoginDomains(),
     };
 }));
+
+/** Scope + excluded G/Ls of a request body -> { scope, excludeGls } (throws BadInput). before = the saved entry. */
+function scopeFromBody(body, before) {
+    const v = A.validateScope(body?.scope);
+    if (v.error) throw new BadInput(v.error);
+    let excludeGls = before?.excludeGls ?? [];
+    if (body?.excludeGls !== undefined) {
+        const g = A.validateGls(body.excludeGls);
+        if (g.error) throw new BadInput(g.error);
+        excludeGls = g.gls;
+    }
+    // Excluded G/Ls go with chosen products only (brand team members); all products = spend including the provisions.
+    if (!v.scope && body?.excludeGls !== undefined && excludeGls.length) throw new BadInput('Excluded G/L accounts can be set only for a user with chosen products. Pick the products first.');
+    return { scope: v.scope, excludeGls };
+}
 
 router.put('/access', requireAdmin, handle('access-save', async (req) => {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     if (!A.validEmail(email)) throw new BadInput('Give a valid e-mail address.');
-    const v = A.validateScope(req.body?.scope);
-    if (v.error) throw new BadInput(v.error);
     const saved = (await store().settings.get(A.SETTING)) || { users: {} };
     const users = { ...(saved.users || {}) };
     const before = users[email] ?? null;
-    // Excluded G/L accounts: kept as saved when the request does not send them (older screens).
-    let excludeGls = before?.excludeGls ?? [];
-    if (req.body?.excludeGls !== undefined) {
-        const g = A.validateGls(req.body.excludeGls);
-        if (g.error) throw new BadInput(g.error);
-        excludeGls = g.gls;
-    }
-    // Excluded G/Ls go with chosen brands only (brand team members); all brands = spend including the provisions.
-    if (!v.scope && req.body?.excludeGls !== undefined && excludeGls.length) throw new BadInput('Excluded G/L accounts can be set only for a user with chosen brands. Pick the brands first.');
-    if (v.scope) users[email] = { ...v.scope, excludeGls, updatedBy: req.email, updatedAt: new Date().toISOString() };
+    const { scope, excludeGls } = scopeFromBody(req.body, before);
+    if (scope) users[email] = { ...scope, excludeGls, updatedBy: req.email, updatedAt: new Date().toISOString() };
     else delete users[email];
     await store().settings.set(A.SETTING, { users }, req.email);
     await audit(req, 'access.save', { email, before, after: users[email] ?? null });
     const e = users[email] ?? null;
-    return { email, scope: e && !e.all ? e : null, excludeGls: e?.excludeGls ?? [] };
+    return { email, scope: A.scopeOut(e), excludeGls: e?.excludeGls ?? [] };
+}));
+
+router.post('/access/users', requireAdmin, handle('access-user-add', async (req) => {
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    if (!A.validEmail(email)) throw new BadInput('Give a valid e-mail address.');
+    const [users, saved, login] = await Promise.all([appUsers(), store().settings.get(A.SETTING), U.logins(pool, [email])]);
+    const hasApp = users.rows.some((u) => String(u.email).toLowerCase() === email);
+    if (hasApp) throw new BadInput(`${email} already has Marketing Spend Analysis - use Edit in the list.`);
+    const plan = U.planAdd(email, login.get(email), false, { firstName: req.body?.firstName, lastName: req.body?.lastName });
+    if (plan.error) throw new BadInput(plan.error);
+    const all = { ...(saved?.users || {}) };
+    const { scope, excludeGls } = scopeFromBody(req.body, null);
+    // The scope is saved before the app is given, so the person never has the app without the restriction meant for them.
+    if (scope) all[email] = { ...scope, excludeGls, updatedBy: req.email, updatedAt: new Date().toISOString() };
+    else delete all[email];
+    await store().settings.set(A.SETTING, { users: all }, req.email);
+    await U.grantUsers(pool, APP_ID, [{ email, ...plan }]);
+    await audit(req, 'access.user.add', { email, createdLogin: plan.action === 'new-login', role: 'User', after: all[email] ?? null });
+    return { email, createdLogin: plan.action === 'new-login', scope: A.scopeOut(all[email]), excludeGls: all[email]?.excludeGls ?? [] };
 }));
 
 /*
-   POST /access/bulk { rows, dryRun, fileName }   brand access from the Excel template (Settings -> Brand access ->
-   Upload). One row per user: email, access ("All brands" / "Chosen brands"), categories, brand families, brands
-   ("family › brand"; ">" accepted), excluded G/Ls (with chosen brands only), note. All or nothing: any error = nothing
-   saved; the check (dryRun) says per row what would change. Users not in the file keep their access; uploading the
-   same file again changes nothing. Audited as access.bulk (before / after of every changed user).
+   POST /access/bulk { rows, dryRun, fileName }   product-wise authorization from the Excel template (Settings ->
+   Product access -> Upload). One row per user: email, access ("All products" / "Chosen products"), products, brand
+   families, categories, earlier brand grants (product types, "family › type"), excluded G/Ls (with chosen products
+   only), note, first / last name (people without a login). A person without the app is added (role User) when the row
+   says the access explicitly. All or nothing: any error = nothing saved; the check (dryRun) says per row what would
+   change. Users not in the file keep their access; uploading the same file again changes nothing. Audited as
+   access.bulk (before / after of every changed user, people added).
 */
 const MAX_BULK = 2000;
 const cellList = (v) => (Array.isArray(v) ? v : String(v ?? '').split(/[;\n]/)).map((x) => String(x ?? '').trim()).filter(Boolean);
-const sameEntry = (a, b) => JSON.stringify([a?.categories ?? [], a?.ranges ?? [], a?.types ?? [], a?.excludeGls ?? [], a?.note ?? ''])
-    === JSON.stringify([b?.categories ?? [], b?.ranges ?? [], b?.types ?? [], b?.excludeGls ?? [], b?.note ?? '']);
+const entryKey = (e) => JSON.stringify([e?.categories ?? [], e?.ranges ?? [], e?.products ?? [], e?.types ?? [], e?.excludeGls ?? [], e?.note ?? '']);
+const sameEntry = (a, b) => entryKey(a) === entryKey(b);
 router.post('/access/bulk', requireAdmin, handle('access-bulk', async (req) => {
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     if (!rows.length || rows.length > MAX_BULK) throw new BadInput(`Upload 1 to ${MAX_BULK} users.`);
     const fileName = String(req.body?.fileName ?? '').slice(0, 120);
-    const [users, saved] = await Promise.all([
-        appUsers(),
-        store().settings.get(A.SETTING),
-    ]);
+    const emailsIn = [...new Set(rows.map((r) => String(r?.email ?? '').trim().toLowerCase()).filter((e) => A.validEmail(e)))];
+    const [users, saved] = await Promise.all([appUsers(), store().settings.get(A.SETTING)]);
     const roleOf = new Map(users.rows.map((u) => [String(u.email).toLowerCase(), u.role === 'Admin' ? 'Admin' : 'User']));
+    const loginOf = await U.logins(pool, emailsIn.filter((e) => !roleOf.has(e)));
     const current = { ...(saved?.users || {}) };
     const next = { ...current };
-    const errors = []; const results = []; const seen = new Map();
+    const errors = []; const results = []; const seen = new Map(); const adds = [];
     rows.forEach((r, i) => {
         const rowNo = Number.isInteger(Number(r?.row)) && Number(r.row) > 0 ? Number(r.row) : i + 2;
         const fail = (message) => errors.push({ row: rowNo, message });
@@ -792,39 +830,49 @@ router.post('/access/bulk', requireAdmin, handle('access-bulk', async (req) => {
         if (!A.validEmail(email)) return fail('Give a valid e-mail address.');
         if (seen.has(email)) return fail(`${email} is also on row ${seen.get(email)} - one row per user.`);
         seen.set(email, rowNo);
-        const role = roleOf.get(email);
-        if (!role) return fail(`${email} does not have Marketing Spend Analysis in Manage Access - give the app first (Admin Center).`);
-        const categories = cellList(r.categories); const ranges = cellList(r.ranges);
+        const categories = cellList(r.categories); const ranges = cellList(r.ranges); const products = cellList(r.products);
         const types = cellList(r.types).map((t) => t.replace(/\s*(›|>)\s*/, A.SEP));
         const g = A.validateGls(cellList(r.excludeGls).map((x) => (/^\d+/.exec(x) || [x])[0]));
         if (g.error) return fail(g.error);
         const accessText = String(r?.access ?? '').trim().toLowerCase();
-        const chosen = accessText ? /chosen|restrict|some|selected/.test(accessText) : categories.length + ranges.length + types.length > 0;
-        if (accessText && !chosen && !/^all/.test(accessText)) return fail('Access must be "All brands" or "Chosen brands".');
+        const chosen = accessText ? /chosen|restrict|some|selected/.test(accessText) : categories.length + ranges.length + products.length + types.length > 0;
+        if (accessText && !chosen && !/^all/.test(accessText)) return fail('Access must be "All products" or "Chosen products".');
+        const role = roleOf.get(email);
+        let add = null;
+        if (!role) {
+            if (!accessText) return fail(`${email} does not have the app yet: say the Access ("All products" or "Chosen products") to add the person.`);
+            const plan = U.planAdd(email, loginOf.get(email), false, { firstName: r.firstName, lastName: r.lastName });
+            if (plan.error) return fail(plan.error);
+            add = { email, ...plan };
+        }
         const before = current[email] ?? null;
         if (role === 'Admin') {
-            if (chosen || g.gls.length) return fail(`${email} has the Admin role: always every brand, spend including provisions. Change the role in Manage Access first.`);
-            results.push({ row: rowNo, email, status: 'unchanged', note: 'Admin - every brand' });
+            if (chosen || g.gls.length) return fail(`${email} has the Admin role: always every product, spend including provisions. Change the role in Manage Access first.`);
+            results.push({ row: rowNo, email, status: 'unchanged', note: 'Admin - every product' });
             return;
         }
+        let status;
         if (!chosen) {
-            if (g.gls.length) return fail('Excluded G/L accounts go with chosen brands only - set Access to "Chosen brands" or clear the G/Ls.');
-            results.push({ row: rowNo, email, status: before && !before.all ? 'cleared' : 'unchanged' });
+            if (g.gls.length) return fail('Excluded G/L accounts go with chosen products only - set Access to "Chosen products" or clear the G/Ls.');
+            status = before && !before.all ? 'cleared' : 'unchanged';
             delete next[email];
-            return;
+        } else {
+            const v = A.validateScope({ categories, ranges, products, types, note: r.note });
+            if (v.error) return fail(v.error);
+            const entry = { ...v.scope, excludeGls: g.gls };
+            if (before && !before.all && sameEntry(before, entry)) status = 'unchanged';
+            else { status = before && !before.all ? 'changed' : 'new'; next[email] = { ...entry, updatedBy: req.email, updatedAt: new Date().toISOString() }; }
         }
-        const v = A.validateScope({ categories, ranges, types, note: r.note });
-        if (v.error) return fail(v.error);
-        const entry = { ...v.scope, excludeGls: g.gls };
-        if (before && !before.all && sameEntry(before, entry)) { results.push({ row: rowNo, email, status: 'unchanged' }); return; }
-        results.push({ row: rowNo, email, status: before && !before.all ? 'changed' : 'new' });
-        next[email] = { ...entry, updatedBy: req.email, updatedAt: new Date().toISOString() };
+        if (add) { adds.push(add); results.push({ row: rowNo, email, status: 'added', note: add.action === 'new-login' ? 'new Emami Apps login (Viewer) + the app as User' : 'gets the app as User', access: chosen ? 'chosen' : 'all' }); return; }
+        results.push({ row: rowNo, email, status });
     });
     const counts = results.reduce((o, x) => { o[x.status] = (o[x.status] || 0) + 1; return o; }, {});
-    const changes = results.filter((x) => x.status !== 'unchanged').map((x) => ({ email: x.email, before: current[x.email] ?? null, after: next[x.email] ?? null }));
+    const changes = results.filter((x) => x.status !== 'unchanged').map((x) => ({ email: x.email, before: current[x.email] ?? null, after: next[x.email] ?? null, added: x.status === 'added' }));
     if (req.body?.dryRun || errors.length || !changes.length) return { errors, results, counts, saved: false };
+    // Scopes first, then the app: nobody gets the app without the restriction meant for them.
     await store().settings.set(A.SETTING, { users: next }, req.email);
-    await audit(req, 'access.bulk', { fileName, rows: rows.length, counts, changes });
+    const added = await U.grantUsers(pool, APP_ID, adds);
+    await audit(req, 'access.bulk', { fileName, rows: rows.length, counts, changes, added });
     return { errors: [], results, counts, saved: true };
 }));
 

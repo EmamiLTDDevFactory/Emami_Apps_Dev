@@ -27,9 +27,15 @@ function describe(e: AuditEntry): { tag: string; tone: 'accent' | 'good' | 'warn
       const a = d.after as { groups?: object; aliases?: object; glMedia?: object } | undefined;
       return { tag: 'Mapping saved', tone: 'accent', text: `${Object.keys(a?.groups ?? {}).length} group overrides, ${Object.keys(a?.aliases ?? {}).length} header mappings, ${Object.keys(a?.glMedia ?? {}).length} G/L buckets` };
     }
-    case 'access.save': {
-      const a = d.after as { categories?: string[]; ranges?: string[]; types?: string[] } | null;
-      return { tag: a ? 'Brand access set' : 'Brand access: all brands', tone: a ? 'warn' : 'accent', text: `${d.email}: ${a ? [...(a.categories ?? []), ...(a.ranges ?? []), ...(a.types ?? [])].join(', ') : 'every brand'}` };
+    case 'access.save': case 'access.user.add': {
+      const a = d.after as { categories?: string[]; ranges?: string[]; products?: string[]; types?: string[] } | null;
+      const what = a ? [...(a.products ?? []), ...(a.ranges ?? []), ...(a.categories ?? []), ...(a.types ?? [])].join(', ') : 'every product';
+      if (e.action === 'access.user.add') return { tag: 'User added', tone: 'good', text: `${d.email}${d.createdLogin ? ' (new Emami Apps login)' : ''} - role User: ${what}` };
+      return { tag: a ? 'Product access set' : 'Product access: all products', tone: a ? 'warn' : 'accent', text: `${d.email}: ${what}` };
+    }
+    case 'access.bulk': {
+      const c = (d.counts ?? {}) as Record<string, number>;
+      return { tag: 'Product access upload', tone: 'accent', text: `${String(d.fileName || 'Excel')}: ${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(', ')}` };
     }
     default: return { tag: e.action, tone: 'neutral', text: JSON.stringify(d).slice(0, 200) };
   }

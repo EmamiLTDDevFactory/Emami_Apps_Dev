@@ -204,7 +204,7 @@ export default function NsvDrawer({ cell, onClose }: { cell: NsvCell; onClose: (
             ]} />
             <label className={cx('flex h-8 min-w-[10rem] flex-1 items-center gap-1.5 sm:max-w-[16rem]', inputBase)}>
               <Search size={13} className="text-faint" />
-              <input value={find} onChange={(e) => { setFind(e.target.value); setLimit(PAGE); }} placeholder="Find PRODHA, brand, channel…" aria-label="Find in the net sales drill-down" className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none" />
+              <input value={find} onChange={(e) => { setFind(e.target.value); setLimit(PAGE); }} placeholder="Find PRODHA, product, channel…" aria-label="Find in the net sales drill-down" className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none" />
             </label>
             <div className="flex-1" />
             <Button size="sm" onClick={exportXlsx}><Download size={14} /> Excel</Button>
