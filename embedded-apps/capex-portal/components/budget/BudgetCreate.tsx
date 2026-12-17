@@ -15,7 +15,7 @@ import Combo from './Combo';
 import { useBudgetOptions } from './useOptions';
 import {
   HURDLE_RATE, DEFAULT_JUSTIF_MIN_CHARS, BUDGET_TITLE_MAX, JUSTIFICATION_MAX,
-  buildBudgetPayload, buildTemplateSheets, draftFromParsed, effectiveAmount, emptyCashFlows, isProjectsType,
+  buildBudgetPayload, buildTemplateSheets, draftFromParsed, effectiveAmount, emptyCashFlows, usesPoolReference,
   newDraft, parseBudgetSheet, validateDraft, type BudgetDraft, type MetricValues, type Option,
 } from './logic';
 
@@ -398,7 +398,7 @@ function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, 
     [draft.metricsEnabled, draft.cf, amount]);
   const warn = metricWarnings(metrics, HURDLE_RATE);
   const doa = useMemo(() => resolveDOA(rulesRows, draft.capexType, amount, 'BUD').chain, [rulesRows, draft.capexType, amount]);
-  const projects = isProjectsType(draft.capexType);
+  const projects = usesPoolReference(draft.capexType);
   const showErr = errors.length > 0;
   const justLen = draft.justification.trim().length;
   const fmtM = (v: number | null, f: (n: number) => string) => (v === null || isNaN(v) ? '—' : f(v));

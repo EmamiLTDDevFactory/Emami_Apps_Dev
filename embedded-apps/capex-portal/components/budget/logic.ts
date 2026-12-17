@@ -33,8 +33,8 @@ export interface BudgetDraft {
   title: string;
   plant: string;
   capexType: string;
-  /** EDSK9B0F51 - only meaningful when capexType === 'PROJECTS': the approved COMMONPOOL budget
-   * this one draws from. '' = stand-alone project budget (or not PROJECTS at all). */
+  /** EDSK9B0F51 - only meaningful when usesPoolReference(capexType) (PROJECTS or ADDITIONAL): the
+   * approved COMMONPOOL budget this one draws from. '' = stand-alone project/additional budget. */
   refBudgetid: string;
   category: string;
   /** New fields (EDSK9B0EQW, 2026-11-27): classification/department, each from its own ValueHelpSet
@@ -71,9 +71,12 @@ export function effectiveAmount(d: Pick<BudgetDraft, 'amount'>): number {
   return n0(d.amount);
 }
 
-/** Is this draft's type PROJECTS (the only type a reference budget applies to)? */
-export function isProjectsType(capexType: string): boolean {
-  return capexType === 'PROJECTS';
+/** Does this draft's type use a pool reference? PROJECTS and ADDITIONAL both do - the handoff doc
+ * (EDSK9B0F51 redesign, §1.2) states ADDITIONAL "behaves exactly like PROJECTS". Named for what it
+ * checks rather than just one of the two matching types, so a third type never gets missed the way
+ * ADDITIONAL originally was (this function used to be isProjectsType() and only matched 'PROJECTS'). */
+export function usesPoolReference(capexType: string): boolean {
+  return capexType === 'PROJECTS' || capexType === 'ADDITIONAL';
 }
 
 /** BudgetCreate._validate messages (Submit only; Save Draft just needs a title). `lists` is the
@@ -91,7 +94,7 @@ export function validateDraft(
   else if (d.title.trim().length > BUDGET_TITLE_MAX) errors.push(`Budget title must be ${BUDGET_TITLE_MAX} characters or fewer (currently ${d.title.trim().length}).`);
   if (!d.plant) errors.push('Plant / unit is required.');
   if (!d.capexType) errors.push('Capex type is required.');
-  if (isProjectsType(d.capexType) && !d.refBudgetid.trim()) errors.push('Reference budget (the common pool to draw from) is required for a Projects budget.');
+  if (usesPoolReference(d.capexType) && !d.refBudgetid.trim()) errors.push('Reference budget (the common pool to draw from) is required for a Projects or Additional budget.');
   if (!d.category) errors.push('Category is required.');
   if ((lists?.classifications?.length ?? 0) > 0 && !d.classification) errors.push('Classification is required.');
   if ((lists?.departments?.length ?? 0) > 0 && !d.department) errors.push('Department is required.');
@@ -125,8 +128,9 @@ export interface MetricValues { irr: number | null; npv: number | null; payback:
 /**
  * _buildBudgetPayload. Irr/Npv/Payback are Nullable=false in SAP, so a metric never calculated goes over as 0.
  * MetricsOn is 'X'/'' (a JS boolean is rejected before CREATE_ENTITY). Funding is always NEW (log #44/#131).
- * RefBudgetid is only sent for PROJECTS - the server drops a reference on any other type anyway (rule 2 of the
- * EDSK9B0F51 handoff), but there's no reason to send stale leftover text from a type the user switched away from.
+ * RefBudgetid is only sent for PROJECTS/ADDITIONAL - the server drops a reference on any other type anyway
+ * (rule 2 of the EDSK9B0F51 handoff), but there's no reason to send stale leftover text from a type the
+ * user switched away from.
  * Editing a draft keeps its own fiscal year; a new budget takes the current one.
  */
 export function buildBudgetPayload(d: BudgetDraft, m: MetricValues, fiscalYearDigits: string): BudgetPayload {
@@ -140,7 +144,7 @@ export function buildBudgetPayload(d: BudgetDraft, m: MetricValues, fiscalYearDi
     AmtApproved: amount.toFixed(3), Investment: amount.toFixed(3), HurdleRate: HURDLE_RATE.toFixed(2),
     Irr: metric(m.irr, 2), Npv: metric(m.npv, 3), Payback: metric(m.payback, 2),
     MetricsOn: d.metricsEnabled ? 'X' : '', FundingSrc: 'NEW', SrcAufnr: '',
-    RefBudgetid: isProjectsType(d.capexType) ? d.refBudgetid.trim() : '',
+    RefBudgetid: usesPoolReference(d.capexType) ? d.refBudgetid.trim() : '',
     CarryFwd: d.carryFwd ? 'X' : '',
     BudgetToCashFlows: buildCashFlowPayload(d),
   };
@@ -253,7 +257,7 @@ export function parseBudgetSheet(aoa: unknown[][], ctx: ParseContext): SheetPars
       title: col(row, 'Budget Title'),
       plant,
       capexType,
-      refBudgetid: isProjectsType(capexType) ? col(row, 'Reference Budget') : '',
+      refBudgetid: usesPoolReference(capexType) ? col(row, 'Reference Budget') : '',
       category: pick('Category', ctx.categories, ctx.defaultCategory ?? 'PM', 'Category'),
       classification: ctx.classifications ? pick('Classification', ctx.classifications, ctx.defaultClassification ?? '', 'Classification') : col(row, 'Classification'),
       department: ctx.departments ? pick('Department', ctx.departments, ctx.defaultDepartment ?? '', 'Department') : col(row, 'Department'),

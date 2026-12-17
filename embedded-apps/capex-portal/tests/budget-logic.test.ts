@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   TEMPLATE_COLUMNS, BUDGET_TITLE_MAX, JUSTIFICATION_MAX,
   parseBudgetSheet, buildBudgetPayload, buildCashFlowPayload, validateDraft, guardCell, buildTemplateSheets,
-  newDraft, effectiveAmount, draftFromParsed, resolveKey, textOf, isProjectsType, type ParseContext,
+  newDraft, effectiveAmount, draftFromParsed, resolveKey, textOf, usesPoolReference, type ParseContext,
 } from '../components/budget/logic';
 
 const ctx: ParseContext = {
@@ -125,10 +125,11 @@ describe('payload', () => {
     expect(buildBudgetPayload({ ...d, carryFwd: true }, { irr: null, npv: null, payback: null }, '2026').CarryFwd).toBe('X');
     expect(buildBudgetPayload({ ...d, carryFwd: false }, { irr: null, npv: null, payback: null }, '2026').CarryFwd).toBe('');
   });
-  it('isProjectsType', () => {
-    expect(isProjectsType('PROJECTS')).toBe(true);
-    expect(isProjectsType('BUDGETED')).toBe(false);
-    expect(isProjectsType('COMMONPOOL')).toBe(false);
+  it('usesPoolReference', () => {
+    expect(usesPoolReference('PROJECTS')).toBe(true);
+    expect(usesPoolReference('ADDITIONAL')).toBe(true);
+    expect(usesPoolReference('BUDGETED')).toBe(false);
+    expect(usesPoolReference('COMMONPOOL')).toBe(false);
   });
 });
 
@@ -139,7 +140,12 @@ describe('validateDraft', () => {
   });
   it('Projects type without a reference budget is rejected', () => {
     const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: 'y'.repeat(30), capexType: 'PROJECTS', refBudgetid: '' };
-    expect(validateDraft(d)).toEqual(['Reference budget (the common pool to draw from) is required for a Projects budget.']);
+    expect(validateDraft(d)).toEqual(['Reference budget (the common pool to draw from) is required for a Projects or Additional budget.']);
+    expect(validateDraft({ ...d, refBudgetid: 'B-2026-001' })).toEqual([]);
+  });
+  it('Additional type without a reference budget is rejected too (same rule as Projects)', () => {
+    const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: 'y'.repeat(30), capexType: 'ADDITIONAL', refBudgetid: '' };
+    expect(validateDraft(d)).toEqual(['Reference budget (the common pool to draw from) is required for a Projects or Additional budget.']);
     expect(validateDraft({ ...d, refBudgetid: 'B-2026-001' })).toEqual([]);
   });
   it('Budget Title over SAP\'s Budget.Title MaxLength=100 (previously the client allowed 120, looser than SAP)', () => {
