@@ -446,7 +446,7 @@ function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, 
           {projects && (
             <Field label="Reference Budget (Common Pool) *" error={showErr && !draft.refBudgetid.trim() ? 'Required for a Projects budget' : undefined}
               hint={poolsLoading ? 'Loading approved common pool budgets…' : undefined}>
-              <Combo options={poolOptions} value={draft.refBudgetid} onChange={(k) => onChange('refBudgetid', k)} placeholder="Search by Budget ID or title" invalid={showErr && !draft.refBudgetid.trim()} />
+              <Combo options={poolOptions} value={draft.refBudgetid} onChange={(k) => onChange('refBudgetid', k)} placeholder="Search by Budget ID or title" invalid={showErr && !draft.refBudgetid.trim()} allLabel="None" />
             </Field>
           )}
           <Field label="Category *">
