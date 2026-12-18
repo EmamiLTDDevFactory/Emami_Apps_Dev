@@ -9,6 +9,14 @@ import { getHubToken } from '../lib/hubEmailLogin';
 // A small floating chat widget, mounted once in app/layout.tsx. Off by default: checks
 // /assistant/status once on mount and renders nothing at all unless the backend says it's enabled
 // (ASSISTANT_UI_ENABLED=on) - no existing page is otherwise touched.
+//
+// Deliberately NOT using Tailwind's default bg-blue-600/700 or border-blue-500 here: this app's own
+// tailwind.config.ts defines a flat `colors.blue` token (a single hex, not a 50-900 shade object),
+// which shadows the entire default blue-* shade scale - confirmed live (2026-12-18): zero blue-NNN
+// utilities exist anywhere in the shipped CSS, so those classes were silently no-ops (the button
+// rendered white/unstyled, not blue). Using this app's own already-working tokens instead:
+// brandLight (#2563EB, the same hex as the shadowed blue-600) and the flat blue token itself
+// (#1D4ED8, the same hex as the shadowed blue-700) for the hover state.
 
 const client = axios.create({ validateStatus: () => true });
 const authHeaders = () => {
@@ -90,7 +98,7 @@ export default function AssistantChat() {
               <p className="text-[12px] text-slate-500">Ask about your claims - e.g. &quot;What&apos;s the status of claim 0000000136?&quot;</p>
             )}
             {messages.map((m, i) => (
-              <div key={i} className={`max-w-[85%] rounded-xl px-3 py-2 text-[12.5px] ${m.from === 'user' ? 'self-end bg-blue-600 text-white' : 'self-start bg-slate-100 text-slate-900'}`}>
+              <div key={i} className={`max-w-[85%] rounded-xl px-3 py-2 text-[12.5px] ${m.from === 'user' ? 'self-end bg-brandLight text-white' : 'self-start bg-slate-100 text-slate-900'}`}>
                 {m.text}
               </div>
             ))}
@@ -102,16 +110,16 @@ export default function AssistantChat() {
               type="text" placeholder="Type a question..." value={question} disabled={busy}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void send(); }}
-              className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-[12.5px] outline-none focus:border-blue-500"
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-[12.5px] outline-none focus:border-brandLight"
             />
             <button type="button" onClick={() => { void send(); }} disabled={busy || !question.trim()} aria-label="Send"
-              className="rounded-lg bg-blue-600 px-3 text-white disabled:opacity-40">➤</button>
+              className="rounded-lg bg-brandLight px-3 text-white disabled:opacity-40">➤</button>
           </div>
         </div>
       )}
       <button
         type="button" onClick={() => setOpen((v) => !v)} aria-label={open ? 'Close assistant' : 'Open assistant'}
-        className="fixed bottom-6 right-6 z-[1300] flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-2xl hover:bg-blue-700"
+        className="fixed bottom-6 right-6 z-[1300] flex h-14 w-14 items-center justify-center rounded-full bg-brandLight text-white shadow-2xl hover:bg-blue"
       >
         {open ? (
           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
