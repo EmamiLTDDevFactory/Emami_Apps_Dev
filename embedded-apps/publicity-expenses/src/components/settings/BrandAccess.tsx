@@ -25,6 +25,8 @@ import { AccessUpload, downloadAccessTemplate } from './BrandAccessExcel';
 import { Button, Card, Drawer, Empty, Field, Kpi, MultiSelect, Notice, Pill, Select, Skeleton, Tabs, cx, inputBase, inputCls, textareaCls } from '../ui';
 
 const SEP = ' › ';
+/** Product pills shown per user in the list (a brand manager may hold hundreds); the rest in one '+N more' pill. */
+const PILLS = 12;
 type U = AccessInfo['users'][number];
 type Show = 'all' | 'restricted' | 'full' | 'admin';
 type Picks = Pick<BrandScope, 'categories' | 'ranges' | 'products' | 'types'>;
@@ -130,7 +132,8 @@ export default function BrandAccess() {
                         )}
                         {u.role === 'Admin' ? <span className="text-muted">All products (admin role)</span> : !u.scope ? <span className="text-muted">All products</span> : (
                           <div className="flex flex-wrap gap-1">
-                            {u.scope.products.map((x) => { const h = prodOf.get(n(x)); return <Pill key={`p${x}`} title={h ? `${h.category} › ${h.range} › ${h.type}` : 'Product (no data this period)'}>{x}</Pill>; })}
+                            {u.scope.products.slice(0, PILLS).map((x) => { const h = prodOf.get(n(x)); return <Pill key={`p${x}`} title={h ? `${h.category} › ${h.range} › ${h.type}` : 'Product (no data this period)'}>{x}</Pill>; })}
+                            {u.scope.products.length > PILLS && <Pill tone="accent" title={u.scope.products.slice(PILLS).join(', ')}>+{u.scope.products.length - PILLS} more products</Pill>}
                             {u.scope.ranges.map((x) => <Pill key={`r${x}`} tone="good" title="Brand family (every product of it)">{x}</Pill>)}
                             {u.scope.categories.map((x) => <Pill key={`c${x}`} tone="accent" title="Item category (everything in it)">{x}</Pill>)}
                             {u.scope.types.map((x) => <Pill key={`t${x}`} title="Earlier brand grant: product type within its brand family">{x.split(SEP)[1]} <span className="text-faint">({x.split(SEP)[0]}, type)</span></Pill>)}

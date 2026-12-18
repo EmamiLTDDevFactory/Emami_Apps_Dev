@@ -55,6 +55,16 @@ test('products (ZNET_SALE_MASTER-PRODUCT): picked by name, case-insensitive; ear
     assert.equal(A.scopeOut(null), null);
 });
 
+test('large product scopes: a brand manager with hundreds of products (Product_Auth.xlsx: 430) is accepted; over 1,500 refused', () => {
+    const many = Array.from({ length: 565 }, (_, i) => `PRODUCT ${i}`);
+    const ok = A.validateScope({ products: many });
+    assert.equal(ok.scope.products.length, 565);
+    const p = A.predicate(ok.scope);
+    assert.ok(p({ ItemCategory: 'C', ProductRange: 'R', ProductType: 'T', Product: 'product 564' }));
+    assert.ok(!p({ ItemCategory: 'C', ProductRange: 'R', ProductType: 'T', Product: 'PRODUCT 565' }));
+    assert.match(A.validateScope({ products: Array.from({ length: 1501 }, (_, i) => `P${i}`) }).error, /At most 1500/);
+});
+
 test('validateGls: digits only, leading zeros dropped, unique, sorted', () => {
     assert.deepEqual(A.validateGls(['0000507926', '507926', ' 400100 ']), { gls: ['400100', '507926'] });
     assert.match(A.validateGls(['50A']).error, /digits/);
