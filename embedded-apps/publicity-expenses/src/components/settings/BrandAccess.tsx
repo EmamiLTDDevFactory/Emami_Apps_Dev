@@ -30,7 +30,8 @@ const PILLS = 12;
 type U = AccessInfo['users'][number];
 type Show = 'all' | 'restricted' | 'full' | 'admin';
 type Picks = Pick<BrandScope, 'categories' | 'ranges' | 'products' | 'types'>;
-const n = (s?: string) => (s ?? '').trim().toUpperCase();
+/** Compare as the server does (access.js norm): trimmed, inner spaces collapsed, case-insensitive. */
+const n = (s?: string) => (s ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
 const typeKey = (range?: string, type?: string) => `${n(range)}${SEP}${n(type)}`;
 
 /**
