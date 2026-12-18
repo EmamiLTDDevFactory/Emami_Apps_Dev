@@ -249,8 +249,10 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
   if (claimNavResults.length > 0) {
     const firstLine = claimNavResults[0];
     expenseType = expenseType || firstLine.ZglName || firstLine.ExpenseType || '';
-    if (!firstLine.ZglName && firstLine.ExpenseType) {
-      const matchedType = expenseTypes.find((et) => et.id === firstLine.ExpenseType || et.name === firstLine.ExpenseType);
+    if (!firstLine.ZglName && (firstLine.Saknr || firstLine.ExpenseType)) {
+      // Same Saknr-is-the-real-key fix as fetchClaimedMonthsForExpenseType below - a CLAIMNAV
+      // item's own ExpenseType field comes back as a dummy "00000" placeholder on real data.
+      const matchedType = expenseTypes.find((et) => et.id === firstLine.Saknr || et.id === firstLine.ExpenseType || et.name === firstLine.ExpenseType);
       if (matchedType) {
         expenseType = matchedType.name;
       }
@@ -885,12 +887,21 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // one the month picker already does. EmpId filterability on ClaimHeaderSet isn't confirmed yet
   // (same open prerequisite as the Admin search screen's EmpId/EmpName/Status/CostCenter filters),
   // so this fails soft to [] rather than blocking the month picker.
-  const fetchClaimedMonthsForExpenseType = async (expenseTypeId: string): Promise<string[]> => {
+  const fetchClaimedMonthsForExpenseType = async (_expenseTypeId: string): Promise<string[]> => {
     if (!currentUser?.employeeId) return [];
     try {
       const empIdNumeric = currentUser.employeeId.replace(/\D/g, '').padStart(8, '0');
       const filter = encodeURIComponent(`EmpId eq '${empIdNumeric}'`);
-      const response = await sapClient.get(`${SAP_BASE_URL}/ClaimHeaderSet?$filter=${filter}&$expand=CLAIMNAV&$format=json`);
+      // CLAIMNAV's own per-line PeriodFrom/ExpenseDate is unreliable on this landscape (comes back
+      // empty on the list call, and inconsistently even on a single-record re-read of the same
+      // claim - confirmed live, 2026-12-18). The claim HEADER's own PeriodFrom/PeriodTo is reliably
+      // present instead (confirmed live on the same claim, same moment CLAIMNAV was empty), so this
+      // uses that directly rather than depending on CLAIMNAV at all. Trade-off, by design: the
+      // header carries no expense-type field, so this can no longer tell which specific
+      // mobile/telephone sub-type a claim's month belongs to - it blocks that month for every
+      // period-based claim this employee has, not just _expenseTypeId. Kept the parameter (unused
+      // now) so the call site and this function's type don't need to change.
+      const response = await sapClient.get(`${SAP_BASE_URL}/ClaimHeaderSet?$filter=${filter}&$format=json`);
       if (response.status < 200 || response.status >= 300) return [];
 
       const sapClaims = extractSapResults(response.data);
@@ -899,15 +910,8 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         // A rejected claim's month is available again for a fresh claim - only count months from
         // claims that are still live (not R).
         if (sap.Status === 'R') return;
-        const navItems = sap.CLAIMNAV?.results || (Array.isArray(sap.CLAIMNAV) ? sap.CLAIMNAV : []);
-        navItems.forEach((item: any) => {
-          if (item.ExpenseType !== expenseTypeId) return;
-          // Same EDSK9B0F64 fix as mapSapClaimToExpenseClaim above - PeriodFrom is the real
-          // per-month date for a Mobile Exp line, ExpenseDate isn't reliable for that (missed here
-          // the first time since this is a second, separate inline parse, not shared code).
-          const key = sapDateToMonthKey(item.PeriodFrom || item.ExpenseDate);
-          if (key) months.add(key);
-        });
+        const key = sapDateToMonthKey(sap.PeriodFrom) || sapDateToMonthKey(sap.ClaimDate || sap.CreatedOn);
+        if (key) months.add(key);
       });
       return Array.from(months);
     } catch (err) {
