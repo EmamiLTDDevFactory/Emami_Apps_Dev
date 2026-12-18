@@ -63,6 +63,10 @@ test('large product scopes: a brand manager with hundreds of products (Product_A
     assert.ok(p({ ItemCategory: 'C', ProductRange: 'R', ProductType: 'T', Product: 'product 564' }));
     assert.ok(!p({ ItemCategory: 'C', ProductRange: 'R', ProductType: 'T', Product: 'PRODUCT 565' }));
     assert.match(A.validateScope({ products: Array.from({ length: 1501 }, (_, i) => `P${i}`) }).error, /At most 1500/);
+    // SAP product names with runs of spaces (ZNET_SALE_MASTER "CHATURMUKH RASA   10"): saved collapsed, still matched.
+    const sp = A.validateScope({ products: ['CHATURMUKH RASA   10'] });
+    assert.deepEqual(sp.scope.products, ['CHATURMUKH RASA 10']);
+    assert.ok(A.predicate(sp.scope)({ ItemCategory: 'HCD', ProductRange: 'RASA', ProductType: 'TAB', Product: 'CHATURMUKH RASA   10' }));
 });
 
 test('validateGls: digits only, leading zeros dropped, unique, sorted', () => {

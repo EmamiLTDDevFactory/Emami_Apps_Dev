@@ -716,7 +716,10 @@ router.get('/access', requireAdmin, handle('access', async (req) => {
     const scopes = saved?.users || {};
     const opts = { categories: new Map(), ranges: new Map(), products: new Map(), types: new Map() };
     // A product under more than one family / type (rare) keeps its first one and says how many it has (paths).
-    const add = (m, k, extra, spendCy, nsvCy) => {
+    // Values as a saved scope holds them (validateScope collapses inner spaces; SAP has e.g. "CHATURMUKH RASA   10"), so a
+    // saved product is ticked in the picker and counted in the coverage.
+    const add = (m, raw, extra, spendCy, nsvCy) => {
+        const k = String(raw ?? '').trim().replace(/\s+/g, ' ');
         if (!k) return;
         let o = m.get(k);
         if (!o) { o = { value: k, ...extra, spend: 0, nsv: 0, seen: new Set() }; m.set(k, o); }

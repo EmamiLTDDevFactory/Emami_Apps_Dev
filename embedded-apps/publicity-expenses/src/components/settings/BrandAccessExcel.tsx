@@ -84,11 +84,12 @@ export function AccessUpload({ open, info, onClose, onDone }: { open: boolean; i
       const { rows } = await readSheet(f, SHEET);
       const { headerRow, col } = mapColumns(rows, ACCESS_COLUMNS, ['email']);
       const o = info.options;
-      const known = (list: { value: string }[]) => new Map(list.map((x) => [x.value.trim().toUpperCase(), x.value]));
+      const key = (v: string) => v.trim().replace(/\s+/g, ' ').toUpperCase(); // as the server compares (access.js norm)
+      const known = (list: { value: string }[]) => new Map(list.map((x) => [key(x.value), x.value]));
       const kp = known(o.products); const kc = known(o.categories); const kr = known(o.ranges); const kt = known(o.types);
       const warnings: string[] = [];
       const canon = (row: number, what: string, m: Map<string, string>, vals: string[]) => vals.map((v) => {
-        const hit = m.get(v.toUpperCase());
+        const hit = m.get(key(v));
         if (!hit) warnings.push(`Row ${row}: ${what} "${v}" has no spend or sales in the selected periods (kept as typed).`);
         return hit ?? v;
       });
