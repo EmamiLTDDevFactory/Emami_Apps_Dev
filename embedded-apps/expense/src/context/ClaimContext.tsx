@@ -95,7 +95,7 @@ interface ClaimContextType {
   // them), so already-processed claims silently vanish from it. This fetches/caches each claim's
   // own ClaimHeaderSet record instead — the same call the claim detail page already relies on.
   // NOT YET VERIFIED AGAINST REAL SAP IN THIS REWRITE — slice 5 (Approvals).
-  claimSummaryCache: Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>;
+  claimSummaryCache: Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string; eligAmt?: string; noCap?: boolean }>;
   fetchClaimSummaries: (claimIds: string[]) => Promise<void>;
   expenseTypes: any[];
   fetchExpenseTypes: () => Promise<void>;
@@ -185,6 +185,22 @@ const toODataDate = (dateStr?: string | null): string | null => {
   return Number.isNaN(ms) ? null : `/Date(${ms})/`;
 };
 
+// EDSK9B0F64 (2026-12-18 handoff): OData V2 sends dates as "/Date(ms)/", which new Date(...) does
+// not parse (it silently returns Invalid Date) - mapSapClaimToExpenseClaim was taking that raw
+// string as-is for expenseDate/claimedMonthKeys, so a month key ended up as "/Date(1" and never
+// equalled a real "YYYY-MM", meaning an already-claimed month never got hidden from the Create
+// Claim month picker. Accepts "/Date(ms)/", plain ISO, or anything else `new Date()` already
+// parses. sapDateToIsoDate keeps full day precision (needed - create/page.tsx reuses a loaded
+// claim's expenseDate to prefill the date picker on resubmit, and toODataDate above needs a real
+// date back out, not just a month); sapDateToMonthKey is the month-only form for "already claimed"
+// comparisons (same output fetchClaimedMonthsForExpenseType already computes inline, below).
+const sapDateToIsoDate = (v?: string | null): string => {
+  if (!v) return '';
+  const ts = v.includes('Date(') ? parseInt(v.replace(/\D/g, ''), 10) : new Date(v).getTime();
+  return Number.isNaN(ts) ? '' : new Date(ts).toISOString().slice(0, 10);
+};
+const sapDateToMonthKey = (v?: string | null): string => sapDateToIsoDate(v).slice(0, 7);
+
 // ClaimHeaderSet can return the same claim twice (once as "pending for me" as approver/finance and
 // again as "my claim" when the viewer is also the claimant) - keep the first occurrence per claim id.
 const dedupeClaimsById = (list: ExpenseClaim[]): ExpenseClaim[] => {
@@ -240,7 +256,7 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
       }
     }
     justification = firstLine.Description || '';
-    expenseDate = firstLine.ExpenseDate || '';
+    expenseDate = sapDateToIsoDate(firstLine.PeriodFrom || firstLine.ExpenseDate);
     itemNo = firstLine.ItemNo || '';
     receiptNo = firstLine.ReceiptNo || '';
   }
@@ -250,7 +266,8 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
   // don't miss the 2nd/3rd month of a multi-month claim (see claimedMonthKeys on ExpenseClaim).
   const claimedMonthKeysSet = new Set<string>();
   claimNavResults.forEach((line: any) => {
-    if (line.ExpenseDate) claimedMonthKeysSet.add(String(line.ExpenseDate).slice(0, 7));
+    const key = sapDateToMonthKey(line.PeriodFrom || line.ExpenseDate);
+    if (key) claimedMonthKeysSet.add(key);
   });
   const claimedMonthKeys = claimedMonthKeysSet.size > 0 ? Array.from(claimedMonthKeysSet) : undefined;
 
@@ -368,7 +385,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [claims, setClaims] = useState<ExpenseClaim[]>(INITIAL_CLAIMS);
   const [errors, setErrors] = useState<SAPError[]>(INITIAL_ERRORS);
   const [historyEntries, setHistoryEntries] = useState<any[]>([]);
-  const [claimSummaryCache, setClaimSummaryCache] = useState<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>>({});
+  const [claimSummaryCache, setClaimSummaryCache] = useState<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string; eligAmt?: string; noCap?: boolean }>>({});
   const [expenseTypes, setExpenseTypes] = useState<any[]>([]);
   // RESUBMIT_FEATURE: State to hold claim data for resubmit workflow
   const [tempClaimForResubmit, setTempClaimForResubmit] = useState<any | null>(null);
@@ -487,7 +504,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Kept in a ref (not just reading claimSummaryCache state directly) so fetchClaimSummaries'
   // identity stays stable across cache updates — callers' useEffects depending on this function
   // won't re-fire every time a new claim gets cached.
-  const claimSummaryCacheRef = useRef<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string }>>({});
+  const claimSummaryCacheRef = useRef<Record<string, { amount: number; expenseType: string; employeeName: string; lifnr?: string; name1?: string; empLifnr?: string; empName1?: string; costCenter?: string; belnr?: string; periodFrom?: string; periodTo?: string; claimDate?: string; eligAmt?: string; noCap?: boolean }>>({});
   useEffect(() => {
     claimSummaryCacheRef.current = claimSummaryCache;
   }, [claimSummaryCache]);
@@ -533,6 +550,12 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             periodFrom: sap.PeriodFrom || '',
             periodTo: sap.PeriodTo || '',
             claimDate: sap.ClaimDate || sap.CreatedOn || '',
+            // EDSK9B0F64: mobile/telephone-only (sum of eligible amount across the claim's months);
+            // "0.00" for every other expense type, which the Excel export treats as blank (no cap
+            // concept there) rather than printing "0.00". NoCap is a real Edm.Boolean now, same as
+            // the MobCapSet.NoCap handled above, not the legacy 'X' string.
+            eligAmt: sap.EligAmt || '0.00',
+            noCap: sap.NoCap === true || sap.NoCap === 'X',
           },
         };
       } catch (e) {
