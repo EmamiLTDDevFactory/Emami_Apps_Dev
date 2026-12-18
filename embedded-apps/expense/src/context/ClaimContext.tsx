@@ -901,10 +901,12 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (sap.Status === 'R') return;
         const navItems = sap.CLAIMNAV?.results || (Array.isArray(sap.CLAIMNAV) ? sap.CLAIMNAV : []);
         navItems.forEach((item: any) => {
-          if (item.ExpenseType !== expenseTypeId || !item.ExpenseDate) return;
-          const dateStr = item.ExpenseDate as string;
-          const ts = dateStr.includes('Date(') ? parseInt(dateStr.replace(/\D/g, ''), 10) : new Date(dateStr).getTime();
-          if (!Number.isNaN(ts)) months.add(new Date(ts).toISOString().slice(0, 7));
+          if (item.ExpenseType !== expenseTypeId) return;
+          // Same EDSK9B0F64 fix as mapSapClaimToExpenseClaim above - PeriodFrom is the real
+          // per-month date for a Mobile Exp line, ExpenseDate isn't reliable for that (missed here
+          // the first time since this is a second, separate inline parse, not shared code).
+          const key = sapDateToMonthKey(item.PeriodFrom || item.ExpenseDate);
+          if (key) months.add(key);
         });
       });
       return Array.from(months);
