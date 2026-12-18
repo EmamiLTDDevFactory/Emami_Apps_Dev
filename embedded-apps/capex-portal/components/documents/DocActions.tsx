@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Button, useToast } from '@/components/ui';
-import { openDocument, removeDocument, saveDocument, type CapexDocument } from '@/lib/documents';
+import { isExcelFile, openDocument, removeDocument, saveDocument, type CapexDocument } from '@/lib/documents';
 
 /** View (new tab) + Download for one saved document. SAP's message is shown when it refuses. */
 export default function DocActions({ doc, onRemoved }: { doc: CapexDocument; onRemoved?: () => void }) {
@@ -19,9 +19,16 @@ export default function DocActions({ doc, onRemoved }: { doc: CapexDocument; onR
     catch (e) { toast(e instanceof Error ? e.message : 'The attachment could not be removed.', 'error'); }
     finally { setBusy(false); }
   };
+  // Browsers have no built-in Excel viewer - window.open on an .xlsx/.xls blob just silently
+  // downloads it, which looks like View is broken next to the real preview PDFs/images get. Tell
+  // the person plainly instead of letting that confusing silent download happen.
+  const view = () => {
+    if (isExcelFile(doc)) { toast('Excel files can\'t be previewed in the browser. Use Download instead.', 'warning'); return; }
+    void go(openDocument);
+  };
   return (
     <span className="inline-flex gap-1.5">
-      <Button disabled={busy} onClick={() => go(openDocument)} aria-label={`View ${doc.Filename}`}>View</Button>
+      <Button disabled={busy} onClick={view} aria-label={`View ${doc.Filename}`}>View</Button>
       <Button disabled={busy} onClick={() => go(saveDocument)} aria-label={`Download ${doc.Filename}`}>Download</Button>
       {onRemoved && <Button disabled={busy} onClick={remove} aria-label={`Remove ${doc.Filename}`}>Remove</Button>}
     </span>

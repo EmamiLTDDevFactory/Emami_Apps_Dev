@@ -79,6 +79,17 @@ export async function downloadDocument(d: Pick<CapexDocument, 'Doctype' | 'Docid
   return new Blob([bytes], { type: rows[0].Mimetype || d.Mimetype || 'application/octet-stream' });
 }
 
+const EXCEL_MIME = /spreadsheetml|ms-excel/i;
+const EXCEL_EXT = /\.xlsx?$/i;
+/** Browsers have no built-in viewer for Excel, so window.open on an .xlsx/.xls blob just silently
+ * downloads it instead of opening a preview tab - confusing next to the real preview PDFs/images
+ * get. Checked by filename extension first (what the attachment categories in this app are named
+ * after, e.g. "Budget_Upload_Template.xlsx") since an upload's own Mimetype isn't always reliably
+ * set; Mimetype as a fallback for a renamed/extensionless file. */
+export function isExcelFile(d: Pick<CapexDocument, 'Filename' | 'Mimetype'>): boolean {
+  return EXCEL_EXT.test(d.Filename || '') || EXCEL_MIME.test(d.Mimetype || '');
+}
+
 /** Open in a new tab (PDF / images preview in the browser). */
 export async function openDocument(d: CapexDocument): Promise<void> {
   const url = URL.createObjectURL(await downloadDocument(d));
