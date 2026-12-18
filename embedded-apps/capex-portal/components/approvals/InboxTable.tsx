@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { fmtDate, inLakhs, priorityTone, slaLabel, slaState, slaTone, type SlaState } from '@/lib/format';
 import type { ApprovalInbox } from '@/lib/entities';
-import { Button, Card, Chip, Empty, Field, Input, Select, Spinner } from '@/components/ui';
+import { Button, Card, Chip, Empty, Input, Select, Spinner } from '@/components/ui';
 import { NO_ROW_FILTERS, docIdOf, type Option, type RowFilters } from './logic';
 
 export interface InboxTableProps {
@@ -49,41 +49,48 @@ export default function InboxTable(p: InboxTableProps) {
   const td = 'border-b border-sap-line px-3 py-2 align-middle';
   const patch = (next: Partial<RowFilters>) => p.onFiltersChange({ ...p.filters, ...next });
   const dirty = p.filters.query || p.filters.sla || p.filters.werks || p.filters.currLevel || p.filters.capextype;
-  // Filters sit in the card header on the same line as Approve Selected / Refresh (bottom-aligned, so the
-  // dropdowns line up with the buttons under their small labels); they wrap onto a second line on narrow
-  // screens. Priority filter removed from both tables on request - RowFilters.priority stays '' so it never filters.
-  const fw = 'w-[130px] shrink-0';
+  // Filters sit in the card header on the same line as Approve Selected / Refresh, each label to the LEFT of
+  // its box (not above), so the header stays one slim row the height of the buttons and uses the empty
+  // space beside the title. On a narrow window the whole group wraps under the title instead of squeezing.
+  // Priority filter removed from both tables on request - RowFilters.priority stays '' so it never filters.
+  const lbl = 'whitespace-nowrap text-[11px] font-bold text-sap-muted';
+  const sel = 'w-[72px]';
+  const inline = 'flex shrink-0 items-center gap-1';
   return (
     <Card className="mb-4" title={<>{p.title} <span className="ml-1 text-[11px] font-semibold text-sap-muted">({p.rows.length})</span></>}
       actions={
-        <div className="flex flex-wrap items-end justify-end gap-2">
-          <Field label="Search" className="w-[190px] shrink-0"><Input type="search" placeholder="Document number or title" value={p.filters.query} onChange={(e) => patch({ query: e.target.value })} /></Field>
-          <Field label="SLA" className={fw}>
-            <Select value={p.filters.sla} onChange={(e) => patch({ sla: e.target.value as SlaState | '' })}>
+        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-2">
+          <label className={inline}><span className={lbl}>Search</span>
+            <Input type="search" className="w-[120px]" placeholder="Doc no. or title" value={p.filters.query} onChange={(e) => patch({ query: e.target.value })} />
+          </label>
+          <label className={inline}><span className={lbl}>SLA</span>
+            <Select className="w-[84px]" value={p.filters.sla} onChange={(e) => patch({ sla: e.target.value as SlaState | '' })}>
               <option value="">All</option><option value="breached">Breached</option><option value="atRisk">At Risk</option><option value="onTrack">On Track</option>
             </Select>
-          </Field>
-          <Field label="Plant" className={fw}>
-            <Select value={p.filters.werks} onChange={(e) => patch({ werks: e.target.value })}>
+          </label>
+          <label className={inline}><span className={lbl}>Plant</span>
+            <Select className={sel} value={p.filters.werks} onChange={(e) => patch({ werks: e.target.value })}>
               <option value="">All</option>
               {p.filterOptions.werks.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
-          </Field>
-          <Field label="Currently With" className={fw}>
-            <Select value={p.filters.currLevel} onChange={(e) => patch({ currLevel: e.target.value })}>
+          </label>
+          <label className={inline}><span className={lbl}>Currently With</span>
+            <Select className={sel} value={p.filters.currLevel} onChange={(e) => patch({ currLevel: e.target.value })}>
               <option value="">All</option>
               {p.filterOptions.currLevel.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
-          </Field>
-          <Field label="Capex Type" className={fw}>
-            <Select value={p.filters.capextype} onChange={(e) => patch({ capextype: e.target.value })}>
+          </label>
+          <label className={inline}><span className={lbl}>Capex Type</span>
+            <Select className={sel} value={p.filters.capextype} onChange={(e) => patch({ capextype: e.target.value })}>
               <option value="">All</option>
               {p.filterOptions.capextype.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
-          </Field>
-          {dirty && <Button onClick={() => p.onFiltersChange(NO_ROW_FILTERS)}>Clear</Button>}
-          <Button variant="primary" disabled={p.busy} onClick={p.onBulk}>Approve Selected{p.selected.size ? ` (${p.selected.size})` : ''}</Button>
-          <Button aria-label="Refresh" disabled={p.busy} onClick={p.onRefresh}>Refresh</Button>
+          </label>
+          <span className="flex shrink-0 items-center gap-2">
+            {dirty && <Button onClick={() => p.onFiltersChange(NO_ROW_FILTERS)}>Clear</Button>}
+            <Button variant="primary" disabled={p.busy} onClick={p.onBulk}>Approve Selected{p.selected.size ? ` (${p.selected.size})` : ''}</Button>
+            <Button aria-label="Refresh" disabled={p.busy} onClick={p.onRefresh}>Refresh</Button>
+          </span>
         </div>
       }>
       {p.loading && !p.rows.length ? <Spinner /> : (

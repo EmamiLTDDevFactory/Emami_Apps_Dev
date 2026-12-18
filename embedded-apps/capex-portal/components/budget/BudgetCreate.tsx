@@ -8,7 +8,7 @@ import { useList } from '@/lib/useData';
 import type { Budget, BudgetCashFlow, DoaRule } from '@/lib/entities';
 import { amountHint, num, fmtInr, fmtInrFull, inLakhs, fyDigits, currentFiscalYear, isStatus, sanitizeAmountInput, toIsoDate } from '@/lib/format';
 import { metricsForDisplay, metricWarnings } from '@/lib/finance';
-import { resolveDOA } from '@/lib/rules';
+import { dropToAboveRaiser, resolveDOA } from '@/lib/rules';
 import { listDocuments, uploadDocument, validateFile, DOC_MAX_MB, DOC_EXTENSIONS, type CapexDocument } from '@/lib/documents';
 import DocActions from '@/components/documents/DocActions';
 import Combo from './Combo';
@@ -80,7 +80,7 @@ function Inner() {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useAction();
-  const { fiscalYear, cfgNum } = useSession();
+  const { fiscalYear, cfgNum, userId, role } = useSession();
   const { plants, capexTypes, categories, classifications, departments, loading: optsLoading, error: optsError } = useBudgetOptions();
   const { options: poolOptions, loading: poolsLoading, error: poolsError } = usePoolOptions();
   const rules = useList<DoaRule>('DoaRuleSet', { $expand: 'DoaRuleToChain' });
@@ -316,6 +316,7 @@ function Inner() {
             plants={plants} capexTypes={capexTypes} categories={categories} classifications={classifications} departments={departments}
             poolOptions={poolOptions} poolsLoading={poolsLoading}
             rulesRows={rules.rows} errors={rowErrors[row.key] || []}
+            userId={userId} role={role}
             onChange={(k, v) => setDraft(row.key, k, v)}
             onRemove={() => removeRow(row.key)}
             onAttachmentsChange={(files) => setRow(row.key, { attachmentFiles: files })}
@@ -384,6 +385,7 @@ interface RowCardProps {
   poolOptions: Option[]; poolsLoading: boolean;
   rulesRows: DoaRule[];
   errors: string[];
+  userId: string; role: string;
   onChange: (k: keyof BudgetDraft, v: BudgetDraft[keyof BudgetDraft]) => void;
   onRemove: () => void;
   onAttachmentsChange: (files: File[]) => void;
@@ -391,14 +393,22 @@ interface RowCardProps {
   busy: boolean;
 }
 
-function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, classifications, departments, poolOptions, poolsLoading, rulesRows, errors, onChange, onRemove, onAttachmentsChange, onRetry, busy }: RowCardProps) {
+function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, classifications, departments, poolOptions, poolsLoading, rulesRows, errors, userId, role, onChange, onRemove, onAttachmentsChange, onRetry, busy }: RowCardProps) {
   const { draft } = row;
   const amount = effectiveAmount(draft);
   const metrics = useMemo<MetricValues>(
     () => (draft.metricsEnabled ? metricsForDisplay(amount, draft.cf, HURDLE_RATE) : { irr: null, npv: null, payback: null }),
     [draft.metricsEnabled, draft.cf, amount]);
   const warn = metricWarnings(metrics, HURDLE_RATE);
-  const doa = useMemo(() => resolveDOA(rulesRows, draft.capexType, amount, 'BUD').chain, [rulesRows, draft.capexType, amount]);
+  const fullDoa = useMemo(() => resolveDOA(rulesRows, draft.capexType, amount, 'BUD').chain, [rulesRows, draft.capexType, amount]);
+  // EDSK9B0F6I (2026-12-18 handoff §4): same "starts above the raiser" rule as CPE's route preview
+  // (see dropToAboveRaiser's own comment for why this must stay preview-only). Budget has no Unit
+  // Technical step to skip first, unlike CPE.
+  const doa = useMemo(
+    () => dropToAboveRaiser(fullDoa, userId, role, (s) => s.role, (s) => s.approver).map((s, i) => ({ ...s, level: i + 1 })),
+    [fullDoa, userId, role],
+  );
+  const raiserAtTop = fullDoa.length > 0 && doa.length === 0;
   const projects = usesPoolReference(draft.capexType);
   const showErr = errors.length > 0;
   const justLen = draft.justification.trim().length;
@@ -543,6 +553,7 @@ function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, 
         <div className="rounded-xl border border-sap-line p-3">
           <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-sap-muted">Approval Route (auto-resolved from DOA)</h3>
           {!(amount > 0) ? <p className="text-[12px] text-sap-muted">Enter a capex type and amount to see who this will be routed to.</p>
+            : raiserAtTop ? <p className="text-[12px] font-semibold text-red-600">No approver above your position in the DOA chain. Submit is not possible from this role.</p>
             : doa.length === 0 ? <p className="text-[12px] text-sap-muted">No DOA rule matches this capex type and amount.</p>
             : (
               <ol className="space-y-2">

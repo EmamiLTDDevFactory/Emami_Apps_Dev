@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildCpePayload, buildEmptyAttachments, canEvaluate, cpeFieldsEditable, draftFromCpe, draftMetrics, emptyDraft, inFiscalYear, matchesStatus, mapVendor,
+  buildCpePayload, buildEmptyAttachments, canEvaluate, cpeFieldsEditable, cpePlantEditable, draftFromCpe, draftMetrics, emptyDraft, fieldErrors, inFiscalYear, matchesStatus, mapVendor,
   missingCategories, missingDocuments, newVendor, nextId, nonL1Narrative, nonL1Selected, patchVendor, requiredDocumentCategories,
   resizeAttachmentSlots, savingVsL1, selectVendor, statusCounts, submitCpeParams, validateDraft, validateEvaluation, withRanks,
   type CpeDraft, type DraftVendor,
@@ -98,6 +98,16 @@ describe('validateDraft', () => {
   it('blocks an insufficient budget', () => {
     expect(validateDraft(base(), { ...rules, budgetSufficient: false })[0]).toMatch(/Budget is insufficient/);
   });
+  it('plant is required only when plantEditable is set (EDSK9B0F6I, 2026-12-18 handoff §1)', () => {
+    expect(validateDraft({ ...base(), plant: '' }, rules)).toEqual([]); // not required under a non-COMMONPOOL budget
+    expect(validateDraft({ ...base(), plant: '' }, { ...rules, plantEditable: true })).toEqual(['Select a plant.']);
+    expect(validateDraft({ ...base(), plant: 'UN13' }, { ...rules, plantEditable: true })).toEqual([]);
+  });
+  it('blocks a CPE amount over the common pool CPE limit (EDSK9B0F6I §2)', () => {
+    expect(validateDraft({ ...base(), amount: '600000' }, { ...rules, cpCpeLimit: 500000 })[0]).toMatch(/exceeds the common pool CPE limit/);
+    expect(validateDraft({ ...base(), amount: '500000' }, { ...rules, cpCpeLimit: 500000 })).toEqual([]); // inclusive boundary
+    expect(validateDraft(base(), { ...rules, cpCpeLimit: 0 })).toEqual([]); // 0 = no ceiling
+  });
 });
 
 describe('cpeFieldsEditable (EDSK9B0F51, 2026-12-17 gap report §3)', () => {
@@ -110,6 +120,30 @@ describe('cpeFieldsEditable (EDSK9B0F51, 2026-12-17 gap report §3)', () => {
     expect(cpeFieldsEditable('MANUFACTURING')).toBe(false);
     expect(cpeFieldsEditable('MOULDS')).toBe(false);
     expect(cpeFieldsEditable('')).toBe(false);
+  });
+});
+
+describe('cpePlantEditable (EDSK9B0F6I, 2026-12-18 handoff §1)', () => {
+  it('true only for COMMONPOOL - unlike cpeFieldsEditable, ADDITIONAL/PROJECTS stay read-only for Plant specifically', () => {
+    expect(cpePlantEditable('COMMONPOOL')).toBe(true);
+    expect(cpePlantEditable('ADDITIONAL')).toBe(false);
+    expect(cpePlantEditable('PROJECTS')).toBe(false);
+    expect(cpePlantEditable('BUDGETED')).toBe(false);
+    expect(cpePlantEditable('')).toBe(false);
+  });
+});
+
+describe('fieldErrors plant/cpCpeLimit flags (EDSK9B0F6I, 2026-12-18 handoff §1/§2)', () => {
+  const draft = (p: Partial<CpeDraft> = {}): CpeDraft => ({ ...emptyDraft('B1'), title: 'Press', amount: '500000', ...p });
+  it('plant flag only set when plantEditable and blank', () => {
+    expect(fieldErrors(draft({ plant: '' }), {}).plant).toBe(false);
+    expect(fieldErrors(draft({ plant: '' }), {}, { plantEditable: true }).plant).toBe(true);
+    expect(fieldErrors(draft({ plant: 'UN13' }), {}, { plantEditable: true }).plant).toBe(false);
+  });
+  it('cpCpeLimit flag only set when amount exceeds a positive limit', () => {
+    expect(fieldErrors(draft({ amount: '600000' }), {}, { cpCpeLimit: 500000 }).cpCpeLimit).toBe(true);
+    expect(fieldErrors(draft({ amount: '400000' }), {}, { cpCpeLimit: 500000 }).cpCpeLimit).toBe(false);
+    expect(fieldErrors(draft({ amount: '600000' }), {}, { cpCpeLimit: 0 }).cpCpeLimit).toBe(false);
   });
 });
 
@@ -257,11 +291,10 @@ describe('list + status rules', () => {
     expect(inFiscalYear('2025', 'FY2026')).toBe(false);
     expect(inFiscalYear('2025', '')).toBe(true);
   });
-  it('Evaluate is for Unit Technical or admin on an under-evaluation CPE (log #135)', () => {
-    expect(canEvaluate('UNDER_EVALUA', true, false)).toBe(true);
-    expect(canEvaluate('UNDER_EVALUA', false, true)).toBe(true);
-    expect(canEvaluate('UNDER_EVALUA', false, false)).toBe(false);
-    expect(canEvaluate('DRAFT', true, true)).toBe(false);
+  it('Evaluate shows for any status that is under evaluation (EDSK9B0F6I: SAP itself now scopes who may even see the CPE)', () => {
+    expect(canEvaluate('UNDER_EVALUA')).toBe(true);
+    expect(canEvaluate('DRAFT')).toBe(false);
+    expect(canEvaluate('APPROVED')).toBe(false);
   });
 });
 

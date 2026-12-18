@@ -9,7 +9,6 @@ import { DOC_CATEGORIES, DOC_EXTENSIONS, DOC_MAX_MB, listDocuments, uploadDocume
 import type { CPE, PurchaseOrder } from '@/lib/entities';
 import DocActions from '@/components/documents/DocActions';
 import { amountHint, fmtDate, fmtDays, inLakhs, num, orDash, sanitizeAmountInput, statusLabel, statusTone, toIsoDate } from '@/lib/format';
-import { isUnitTechnicalRole } from '@/lib/rules';
 import Timeline, { useApprovalChain } from '@/components/approvals/Timeline';
 import { useBudgetOptions } from '@/components/budget/useOptions';
 import CancelDocumentDialog from '@/components/admin/CancelDocumentDialog';
@@ -282,7 +281,7 @@ export default function CpeDetail() {
       <div className="sticky bottom-0 z-10 -mx-1 mt-4 flex flex-wrap justify-end gap-2 border-t border-sap-line bg-white/90 px-1 py-3 backdrop-blur print:hidden">
         {isDraft && <Link href={`/cpe/create/?id=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-secondary">Edit</Link>}
         {isDraft && <Button variant="primary" disabled={busy} onClick={trySubmit}>Submit</Button>}
-        {canEvaluate(status, isUnitTechnicalRole(session.role), session.isAdmin) && <Link href={`/evaluation/?id=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-secondary">Evaluation</Link>}
+        {canEvaluate(status) && <Link href={`/evaluation/?id=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-secondary">Evaluation</Link>}
         {status === 'APPROVED' && <Link href={`/cwip/create/?cpe=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-primary">Create CWIP</Link>}
         {showRevise && <Button onClick={() => setRevise({ amount: String(num(cpe.Amount)), reason: '', file: null })}>Revise Amount</Button>}
         {canAdminEdit && (

@@ -233,9 +233,25 @@ export function cpeFieldsEditable(budgetCapexType: string): boolean {
   return budgetCapexType === 'COMMONPOOL' || budgetCapexType === 'ADDITIONAL' || budgetCapexType === 'PROJECTS';
 }
 
+/** EDSK9B0F6I (2026-12-18 handoff §1): under a COMMONPOOL budget only, the CPE carries the
+ * raiser's own plant instead of the pool's - Plant becomes a required dropdown of the signed-in
+ * user's own plants. Every other budget type (including ADDITIONAL/PROJECTS, which already get
+ * cpeFieldsEditable()'s other fields) keeps Plant read-only from the budget, unchanged. */
+export function cpePlantEditable(budgetCapexType: string): boolean {
+  return budgetCapexType === 'COMMONPOOL';
+}
+
 // ---------------------------------------------------------------- validation
 
-export interface DraftRules extends CpeValidationConfig { budgetSufficient: boolean; documentsEnabled: boolean }
+export interface DraftRules extends CpeValidationConfig {
+  budgetSufficient: boolean; documentsEnabled: boolean;
+  /** true only when cpePlantEditable(budget.Capextype) - Plant becomes mandatory in that case. */
+  plantEditable?: boolean;
+  /** EDSK9B0F6I §2: ConfigSet CP_CPE_LIMIT, already resolved to 0 (no ceiling) by the caller when
+   * the budget isn't COMMONPOOL or the config row is absent/0 - this function never re-checks
+   * Capextype itself, it only compares amount against whatever limit it's given. */
+  cpCpeLimit?: number;
+}
 
 /** CPECreate._validate: shared rules + the target date check (EDSK9B0F51, 2026-12-17 gap report -
  * mirrors Budget's own rule exactly) + the attachment check (skipped while document upload is
@@ -248,11 +264,15 @@ export function validateDraft(d: CpeDraft, r: DraftRules): string[] {
   }, r);
   if (!d.targetDate) errs.push('Target completion date is required.');
   else if (d.targetDate < todayIso()) errs.push('Target completion date cannot be in the past.');
+  if (r.plantEditable && !d.plant) errs.push('Select a plant.');
+  if (r.cpCpeLimit && num(d.amount) > r.cpCpeLimit) {
+    errs.push(`CPE amount exceeds the common pool CPE limit of ${inLakhs(r.cpCpeLimit)}.`);
+  }
   return r.documentsEnabled ? errs.concat(missingDocuments(d.attachments, d.vendors.length)) : errs;
 }
 
 /** Field-level error flags (the Fiori valueState) so the screen can outline what is wrong after a failed Submit. */
-export function fieldErrors(d: CpeDraft, cfg: CpeValidationConfig): Record<string, boolean> {
+export function fieldErrors(d: CpeDraft, cfg: CpeValidationConfig, extra?: { plantEditable?: boolean; cpCpeLimit?: number }): Record<string, boolean> {
   const specsMin = cfg.specsMinChars || 15;
   const nonL1Min = cfg.nonL1MinChars || 25;
   return {
@@ -262,6 +282,8 @@ export function fieldErrors(d: CpeDraft, cfg: CpeValidationConfig): Record<strin
     nonL1: nonL1Selected(d.vendors) && d.nonL1Justification.trim().length < nonL1Min,
     single: d.singleCpe && !d.singleVendorJustification.trim(),
     targetDate: !d.targetDate || d.targetDate < todayIso(),
+    plant: !!extra?.plantEditable && !d.plant,
+    cpCpeLimit: !!extra?.cpCpeLimit && num(d.amount) > extra.cpCpeLimit,
   };
 }
 
@@ -478,9 +500,15 @@ export function inFiscalYear(rowFy: string, selectedFy: string): boolean {
 
 export const isUnderEvaluation = (status: string) => isStatus(status, 'UNDER_EVALUATION');
 
-/** The Evaluate button: only the Unit Technical approver(s) or an admin (EDSK9B0EA7, UX only - SAP enforces it too). */
-export function canEvaluate(status: string, isUnitTechnical: boolean, isAdmin: boolean): boolean {
-  return isUnderEvaluation(status) && (isAdmin || isUnitTechnical);
+/** The Evaluate button (EDSK9B0F6I, 2026-12-18 handoff §3): SAP now scopes who can even SEE a
+ * CPE that is UNDER_EVALUATION - an admin, the creator, any Unit Initiator, the Unit Technical step
+ * holder, or anyone holding a step above Unit Technical in that CPE's DOA chain - and refuses
+ * everyone else with "Only role Unit Technical can ...". So the client no longer needs to guess who
+ * qualifies: if the CPE loaded at all (the read side enforces the same rule), the viewer is already
+ * allowed. No isUnitTechnical/isAdmin params any more - the two previous callers that checked those
+ * client-side before offering the button can drop them entirely. */
+export function canEvaluate(status: string): boolean {
+  return isUnderEvaluation(status);
 }
 
 /** DRAFT, BLOCKED or under evaluation can still take documents. */
