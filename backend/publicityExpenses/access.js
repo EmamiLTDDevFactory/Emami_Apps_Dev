@@ -22,7 +22,9 @@
 */
 const SETTING = 'brandAccess';
 const SEP = ' › ';
-const MAX_VALUES = 300;
+// A brand manager may hold most of the master (ZNET_SALE_MASTER has ~565 products; Product_Auth.xlsx 18-Dec-2026 gives two
+// users 430 each): room for the whole master plus families / categories. The predicate uses Sets, so size costs nothing.
+const MAX_VALUES = 1500;
 const EMAIL_RE = /^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}$/;
 const VALUE_RE = /^[^<>{}\\]{1,120}$/;
 
