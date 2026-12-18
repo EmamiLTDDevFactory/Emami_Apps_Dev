@@ -49,22 +49,24 @@ export default function InboxTable(p: InboxTableProps) {
   const td = 'border-b border-sap-line px-3 py-2 align-middle';
   const patch = (next: Partial<RowFilters>) => p.onFiltersChange({ ...p.filters, ...next });
   const dirty = p.filters.query || p.filters.sla || p.filters.werks || p.filters.currLevel || p.filters.capextype;
-  // Filters sit in the card header on the same line as Approve Selected / Refresh, each label to the LEFT of
-  // its box (not above), so the header stays one slim row the height of the buttons and uses the empty
-  // space beside the title. On a narrow window the whole group wraps under the title instead of squeezing.
+  // Header row drawn here (not via Card's title/actions, whose right side can't stretch): title on the left,
+  // the filters spread evenly across all the space in between (justify-between => equal gaps), and
+  // Approve Selected / Refresh on the right. Each label sits LEFT of its box so the bar stays one slim row
+  // the height of the buttons; on a narrow window the filters wrap instead of squeezing.
   // Priority filter removed from both tables on request - RowFilters.priority stays '' so it never filters.
   const lbl = 'whitespace-nowrap text-[11px] font-bold text-sap-muted';
-  const sel = 'w-[72px]';
-  const inline = 'flex shrink-0 items-center gap-1';
+  const sel = 'w-[80px]';
+  const inline = 'flex shrink-0 items-center gap-1.5';
   return (
-    <Card className="mb-4" title={<>{p.title} <span className="ml-1 text-[11px] font-semibold text-sap-muted">({p.rows.length})</span></>}
-      actions={
-        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-2">
+    <Card className="mb-4">
+      <header className="-mx-4 -mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-sap-line px-4 py-2.5">
+        <h2 className="shrink-0 text-[13px] font-extrabold text-sap-ink">{p.title} <span className="ml-1 text-[11px] font-semibold text-sap-muted">({p.rows.length})</span></h2>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <label className={inline}><span className={lbl}>Search</span>
-            <Input type="search" className="w-[120px]" placeholder="Doc no. or title" value={p.filters.query} onChange={(e) => patch({ query: e.target.value })} />
+            <Input type="search" className="w-[130px]" placeholder="Doc no. or title" value={p.filters.query} onChange={(e) => patch({ query: e.target.value })} />
           </label>
           <label className={inline}><span className={lbl}>SLA</span>
-            <Select className="w-[84px]" value={p.filters.sla} onChange={(e) => patch({ sla: e.target.value as SlaState | '' })}>
+            <Select className="w-[88px]" value={p.filters.sla} onChange={(e) => patch({ sla: e.target.value as SlaState | '' })}>
               <option value="">All</option><option value="breached">Breached</option><option value="atRisk">At Risk</option><option value="onTrack">On Track</option>
             </Select>
           </label>
@@ -86,15 +88,15 @@ export default function InboxTable(p: InboxTableProps) {
               {p.filterOptions.capextype.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
           </label>
-          <span className="flex shrink-0 items-center gap-2">
-            {dirty && <Button onClick={() => p.onFiltersChange(NO_ROW_FILTERS)}>Clear</Button>}
-            <Button variant="primary" disabled={p.busy} onClick={p.onBulk}>Approve Selected{p.selected.size ? ` (${p.selected.size})` : ''}</Button>
-            <Button aria-label="Refresh" disabled={p.busy} onClick={p.onRefresh}>Refresh</Button>
-          </span>
         </div>
-      }>
-      {p.loading && !p.rows.length ? <Spinner /> : (
-        <div className="scroll-glass -m-4 overflow-x-auto">
+        <span className="flex shrink-0 items-center gap-2">
+          {dirty && <Button onClick={() => p.onFiltersChange(NO_ROW_FILTERS)}>Clear</Button>}
+          <Button variant="primary" disabled={p.busy} onClick={p.onBulk}>Approve Selected{p.selected.size ? ` (${p.selected.size})` : ''}</Button>
+          <Button aria-label="Refresh" disabled={p.busy} onClick={p.onRefresh}>Refresh</Button>
+        </span>
+      </header>
+      {p.loading && !p.rows.length ? <div className="pt-4"><Spinner /></div> : (
+        <div className="scroll-glass -mx-4 -mb-4 overflow-x-auto">
           <table className="glass-table w-full min-w-[720px] border-separate border-spacing-0 text-[12px]">
             <thead>
               <tr>
