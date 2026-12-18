@@ -5,11 +5,16 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { PageHeader, Card, Button, Chip, Kpi, Tabs, DataTable, Modal, Spinner, ErrorBox, Empty, useAction, useToast, type Column, type Tone } from '@/components/ui';
 import { ApiError, fn, get, isOk, list, odataKey, q } from '@/lib/api';
 import type { AuditLog, Budget, BudgetCashFlow, CPE, DoaRule } from '@/lib/entities';
-import { num, fmtInr, fmtInrFull, inLakhs, fmtDate, fmtDateTime, fyLabel, statusLabel, statusTone, orDash, yesNo, irrTone, npvTone, paybackTone, balanceTone, isStatus } from '@/lib/format';
+import { num, fmtInr, fmtInrFull, inLakhs, fmtDate, fmtDateTime, fyLabel, statusLabel, statusTone, orDash, yesNo, irrTone, npvTone, paybackTone, balanceTone, isStatus, toIsoDate } from '@/lib/format';
 import { resolveDOA } from '@/lib/rules';
 import { listDocuments, type CapexDocument } from '@/lib/documents';
 import DocActions from '@/components/documents/DocActions';
+import { useSession } from '@/lib/session';
+import CancelDocumentDialog from '@/components/admin/CancelDocumentDialog';
+import ChangeBudgetValueDialog from '@/components/admin/ChangeBudgetValueDialog';
+import AdminEditDocumentDialog from '@/components/admin/AdminEditDocumentDialog';
 import { canCarryForward as carryForwardAvailable } from './features';
+import { useBudgetOptions } from './useOptions';
 
 interface Loaded { budget: Budget; flows: BudgetCashFlow[]; cpes: CPE[]; cpeError: string; audit: AuditLog[]; auditError: string; docs: CapexDocument[]; docsError: string }
 
@@ -25,6 +30,8 @@ function Inner() {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useAction();
+  const s = useSession();
+  const { categories, classifications, departments } = useBudgetOptions();
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -114,6 +121,15 @@ function Inner() {
   const available = num(b.AmtAvailable);
   const pct = (v: number) => (approved ? Math.max(0, Math.min(100, (v / approved) * 100)) : 0);
   const canCarryForward = carryForwardAvailable() && isApproved && b.CarryFwd === 'X' && !!b.Aufnr && !b.CfToBudgetid;
+  // EDSK9B0F51 (2026-12-17 handoff §3): Cancel is the initiator's own drafts, or an admin on
+  // anything not already cancelled. Change Value / Admin Edit are admin-only (s.hubAdmin - the
+  // Emami Apps "Admin role for this app" grant, same flag the backend's needAdmin() checks, not
+  // SAP's own IsAdmin flag which means something else in this app).
+  const isOwnDraft = isDraft && !!s.email && b.SubmittedBy.toLowerCase() === s.email.toLowerCase();
+  const isCancelled = isStatus(b.Status, 'CANCELLED');
+  const canCancel = (isOwnDraft || s.hubAdmin) && !isCancelled;
+  const canChangeValue = s.hubAdmin && isApproved;
+  const canAdminEdit = s.hubAdmin && !isCancelled;
 
   return (
     <>
@@ -183,7 +199,18 @@ function Inner() {
         {isDraft && <Button variant="primary" disabled={busy} onClick={() => { void openSubmit(); }}>Submit</Button>}
         {isApproved && <Link href={`/cpe/create/?budget=${encodeURIComponent(b.Budgetid)}`} className="btn btn-primary">+ New CPE</Link>}
         {canCarryForward && <Button disabled={busy} onClick={() => { void carryForward(); }}>Carry Forward</Button>}
+        {canChangeValue && <ChangeBudgetValueDialog budgetId={b.Budgetid} currentAmount={b.AmtApproved} onDone={load} />}
+        {canAdminEdit && (
+          <AdminEditDocumentDialog docType="BUD" docId={b.Budgetid} onDone={load}
+            categories={categories} classifications={classifications} departments={departments}
+            initial={{
+              title: b.Title, category: b.Category, classification: b.Classification || '', department: b.Department || '', targetDate: toIsoDate(b.TargetDate),
+              justification: b.Justification, expectedBenefit: b.ExpectedBenefit || '',
+            }} />
+        )}
+        {canCancel && <CancelDocumentDialog docType="BUD" docId={b.Budgetid} isDraft={isDraft} onDone={() => router.push('/budget/')} />}
         <Button onClick={() => window.print()}>Print</Button>
+        <Link href={`/reports/cjn/?id=${encodeURIComponent(b.Budgetid)}`} className="btn btn-secondary">Print Justification Note</Link>
         <Link href="/budget/" className="btn btn-secondary">Back</Link>
       </div>
 
@@ -201,7 +228,12 @@ function DetailsTab({ b }: { b: Budget }) {
   const rows: Array<[string, ReactNode]> = [
     ['Budget ID', b.Budgetid], ['Capex Type', b.Capextype], ['Plant', b.PlantName], ['Category', b.CategoryText || b.Category],
     ['Internal Order', orDash(b.Aufnr)], ['Common Pool Bucket', yesNo(isPool)],
+    ['Target Completion Date', fmtDate(b.TargetDate)],
     ...(b.RefBudgetid ? [['Reference Budget', <Link key="ref" href={`/budget/detail/?id=${encodeURIComponent(b.RefBudgetid)}`} className="font-bold text-plum">{b.RefBudgetid}</Link>] as [string, ReactNode]] : []),
+    // AmtBlocked is only meaningful on a pool - the amount blocked by APPROVED PROJECTS/ADDITIONAL
+    // budgets that reference it (EDSK9B0F51, 2026-12-17 gap report item #5: typed since the
+    // redesign landed, never actually shown until now).
+    ...(isPool ? [['Blocked (by linked budgets)', fmtInr(b.AmtBlocked)] as [string, ReactNode]] : []),
     ['Carry Forward', yesNo(b.CarryFwd === 'X')],
     ...(b.CfFromBudgetid ? [['Carried Forward From', <Link key="from" href={`/budget/detail/?id=${encodeURIComponent(b.CfFromBudgetid)}`} className="font-bold text-plum">{b.CfFromBudgetid}</Link>] as [string, ReactNode]] : []),
     ...(b.CfToBudgetid ? [['Carried Forward To', <Link key="to" href={`/budget/detail/?id=${encodeURIComponent(b.CfToBudgetid)}`} className="font-bold text-plum">{b.CfToBudgetid}</Link>] as [string, ReactNode]] : []),

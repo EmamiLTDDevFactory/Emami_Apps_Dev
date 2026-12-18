@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildCpePayload, buildEmptyAttachments, canEvaluate, draftFromCpe, draftMetrics, emptyDraft, inFiscalYear, matchesStatus, mapVendor,
+  buildCpePayload, buildEmptyAttachments, canEvaluate, cpeFieldsEditable, cpePlantEditable, draftFromCpe, draftMetrics, emptyDraft, fieldErrors, inFiscalYear, matchesStatus, mapVendor,
   missingCategories, missingDocuments, newVendor, nextId, nonL1Narrative, nonL1Selected, patchVendor, requiredDocumentCategories,
   resizeAttachmentSlots, savingVsL1, selectVendor, statusCounts, submitCpeParams, validateDraft, validateEvaluation, withRanks,
   type CpeDraft, type DraftVendor,
@@ -76,7 +76,7 @@ describe('attachment matrix', () => {
 describe('validateDraft', () => {
   const base = (): CpeDraft => ({
     ...emptyDraft('B1'), title: 'Press', amount: '500000', specs: 'a long enough specification',
-    vendors: withRanks([v('V1', '400000', { selected: true })]),
+    vendors: withRanks([v('V1', '400000', { selected: true })]), targetDate: '2099-01-01',
   });
   const rules = { budgetSufficient: true, documentsEnabled: false };
   it('passes a complete draft and skips documents while disabled', () => {
@@ -84,6 +84,10 @@ describe('validateDraft', () => {
   });
   it('enforces documents only when enabled', () => {
     expect(validateDraft(base(), { ...rules, documentsEnabled: true })).toHaveLength(1);
+  });
+  it('target completion date: required, and cannot be in the past (EDSK9B0F51, 2026-12-17 gap report)', () => {
+    expect(validateDraft({ ...base(), targetDate: '' }, rules)).toEqual(['Target completion date is required.']);
+    expect(validateDraft({ ...base(), targetDate: '2020-01-01' }, rules)).toEqual(['Target completion date cannot be in the past.']);
   });
   it('needs three quotes above the limit and a Single Vendor justification', () => {
     const d = { ...base(), amount: '2000000', singleCpe: true };
@@ -93,6 +97,53 @@ describe('validateDraft', () => {
   });
   it('blocks an insufficient budget', () => {
     expect(validateDraft(base(), { ...rules, budgetSufficient: false })[0]).toMatch(/Budget is insufficient/);
+  });
+  it('plant is required only when plantEditable is set (EDSK9B0F6I, 2026-12-18 handoff §1)', () => {
+    expect(validateDraft({ ...base(), plant: '' }, rules)).toEqual([]); // not required under a non-COMMONPOOL budget
+    expect(validateDraft({ ...base(), plant: '' }, { ...rules, plantEditable: true })).toEqual(['Select a plant.']);
+    expect(validateDraft({ ...base(), plant: 'UN13' }, { ...rules, plantEditable: true })).toEqual([]);
+  });
+  it('blocks a CPE amount over the common pool CPE limit (EDSK9B0F6I §2)', () => {
+    expect(validateDraft({ ...base(), amount: '600000' }, { ...rules, cpCpeLimit: 500000 })[0]).toMatch(/exceeds the common pool CPE limit/);
+    expect(validateDraft({ ...base(), amount: '500000' }, { ...rules, cpCpeLimit: 500000 })).toEqual([]); // inclusive boundary
+    expect(validateDraft(base(), { ...rules, cpCpeLimit: 0 })).toEqual([]); // 0 = no ceiling
+  });
+});
+
+describe('cpeFieldsEditable (EDSK9B0F51, 2026-12-17 gap report §3)', () => {
+  it('true for COMMONPOOL/ADDITIONAL/PROJECTS, false for BUDGETED and the legacy types', () => {
+    expect(cpeFieldsEditable('COMMONPOOL')).toBe(true);
+    expect(cpeFieldsEditable('ADDITIONAL')).toBe(true);
+    expect(cpeFieldsEditable('PROJECTS')).toBe(true);
+    expect(cpeFieldsEditable('BUDGETED')).toBe(false);
+    expect(cpeFieldsEditable('IT')).toBe(false);
+    expect(cpeFieldsEditable('MANUFACTURING')).toBe(false);
+    expect(cpeFieldsEditable('MOULDS')).toBe(false);
+    expect(cpeFieldsEditable('')).toBe(false);
+  });
+});
+
+describe('cpePlantEditable (EDSK9B0F6I, 2026-12-18 handoff §1)', () => {
+  it('true only for COMMONPOOL - unlike cpeFieldsEditable, ADDITIONAL/PROJECTS stay read-only for Plant specifically', () => {
+    expect(cpePlantEditable('COMMONPOOL')).toBe(true);
+    expect(cpePlantEditable('ADDITIONAL')).toBe(false);
+    expect(cpePlantEditable('PROJECTS')).toBe(false);
+    expect(cpePlantEditable('BUDGETED')).toBe(false);
+    expect(cpePlantEditable('')).toBe(false);
+  });
+});
+
+describe('fieldErrors plant/cpCpeLimit flags (EDSK9B0F6I, 2026-12-18 handoff §1/§2)', () => {
+  const draft = (p: Partial<CpeDraft> = {}): CpeDraft => ({ ...emptyDraft('B1'), title: 'Press', amount: '500000', ...p });
+  it('plant flag only set when plantEditable and blank', () => {
+    expect(fieldErrors(draft({ plant: '' }), {}).plant).toBe(false);
+    expect(fieldErrors(draft({ plant: '' }), {}, { plantEditable: true }).plant).toBe(true);
+    expect(fieldErrors(draft({ plant: 'UN13' }), {}, { plantEditable: true }).plant).toBe(false);
+  });
+  it('cpCpeLimit flag only set when amount exceeds a positive limit', () => {
+    expect(fieldErrors(draft({ amount: '600000' }), {}, { cpCpeLimit: 500000 }).cpCpeLimit).toBe(true);
+    expect(fieldErrors(draft({ amount: '400000' }), {}, { cpCpeLimit: 500000 }).cpCpeLimit).toBe(false);
+    expect(fieldErrors(draft({ amount: '600000' }), {}, { cpCpeLimit: 0 }).cpCpeLimit).toBe(false);
   });
 });
 
@@ -123,6 +174,17 @@ describe('buildCpePayload', () => {
     expect(p.CPEToCashFlows.results.map((c: any) => c.Yearnr)).toEqual(['01', '02', '03', '04', '05']);
     expect(p.CPEToCashFlows.results[1].Amount).toBe('500000.000');
   });
+  it('TargetDate sent as the doc-specified literal ("<date>T00:00:00"), blank when not set', () => {
+    expect(p.TargetDate).toBe('');
+    expect((buildCpePayload({ ...d, targetDate: '2027-03-31' }, '2026', draftMetrics(d)) as any).TargetDate).toBe('2027-03-31T00:00:00');
+  });
+  it('Classification/Department sent as plain strings, blank when not set (EDSK9B0F51 gap report §3)', () => {
+    expect(p.Classification).toBe('');
+    expect(p.Department).toBe('');
+    const withBoth = { ...d, classification: 'STRATEGIC', department: 'PROD' };
+    expect((buildCpePayload(withBoth, '2026', draftMetrics(d)) as any).Classification).toBe('STRATEGIC');
+    expect((buildCpePayload(withBoth, '2026', draftMetrics(d)) as any).Department).toBe('PROD');
+  });
   it('Single Vendor justification only when ticked', () => {
     expect(p.SingleVendJust).toBe('');
     expect((buildCpePayload({ ...d, singleCpe: true, singleVendorJustification: 'sole source' }, '2026', draftMetrics(d)) as any).SingleVendJust).toBe('sole source');
@@ -140,7 +202,7 @@ describe('draftFromCpe (edit mode, EDSK9B0EQW)', () => {
   const cpe: CPE = {
     BudgetTitle: '', TechCompliant: '', SingleVendJust: 'sole source available', Banfn: '', IsQuota: '', Cpeid: 'CPE-0050', MetricsOn: 'X',
     Budgetid: 'B1', RolloutFlag: '', Fiscalyear: '2026', PlantName: 'EMAMI LTD, Pachoria', Title: 'Packing line', CategoryText: 'Plant & Machinery',
-    Werks: 'UN13', Capextype: 'MANUFACTURING', DaysPending: 0, Category: 'PM', SlaState: '', Amount: '1500000.000', TechBy: '', TechOn: '',
+    Werks: 'UN13', Capextype: 'MANUFACTURING', DaysPending: 0, Category: 'PM', Classification: 'STRATEGIC', Department: 'PROD', TargetDate: '/Date(1806883200000)/', SlaState: '', Amount: '1500000.000', TechBy: '', TechOn: '',
     Waers: 'INR', Status: 'DRAFT', CurrLevel: '', HurdleRate: '8.00', Investment: '1500000.000', Specs: 'specs here', Irr: '0.00', Terms: 'terms here',
     DeliveryWeeks: 12, Npv: '0.000', Payback: '0.00', PoolBudgetid: '', TechRemark: '', PoolAmount: '0.000', SelVendor: '0001', BlockReason: '',
     Nonl1Justif: '', Doaid: '', SavingVsL1: '', SubmittedBy: '', SubmittedOn: '', ApprovedOn: '', CreatedBy: '', CreatedByName: '', CreatedOn: '',
@@ -164,6 +226,9 @@ describe('draftFromCpe (edit mode, EDSK9B0EQW)', () => {
     expect(d.singleCpe).toBe(true);
     expect(d.singleVendorJustification).toBe('sole source available');
     expect(d.amount).toBe('1500000');
+    expect(d.targetDate).toBe('2027-04-05');
+    expect(d.classification).toBe('STRATEGIC');
+    expect(d.department).toBe('PROD');
   });
   it('rebuilds vendors and 5-slot cash flows from the expanded nav properties', () => {
     expect(d.vendors).toHaveLength(1);
@@ -226,11 +291,10 @@ describe('list + status rules', () => {
     expect(inFiscalYear('2025', 'FY2026')).toBe(false);
     expect(inFiscalYear('2025', '')).toBe(true);
   });
-  it('Evaluate is for Unit Technical or admin on an under-evaluation CPE (log #135)', () => {
-    expect(canEvaluate('UNDER_EVALUA', true, false)).toBe(true);
-    expect(canEvaluate('UNDER_EVALUA', false, true)).toBe(true);
-    expect(canEvaluate('UNDER_EVALUA', false, false)).toBe(false);
-    expect(canEvaluate('DRAFT', true, true)).toBe(false);
+  it('Evaluate shows for any status that is under evaluation (EDSK9B0F6I: SAP itself now scopes who may even see the CPE)', () => {
+    expect(canEvaluate('UNDER_EVALUA')).toBe(true);
+    expect(canEvaluate('DRAFT')).toBe(false);
+    expect(canEvaluate('APPROVED')).toBe(false);
   });
 });
 

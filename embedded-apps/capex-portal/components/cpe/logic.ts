@@ -3,7 +3,7 @@
  * Money rules (ranking, three-quote rule, non-L1, budget check, DOA) live in lib/rules.ts and are only called from here.
  */
 import { metricsForDisplay } from '@/lib/finance';
-import { currentFiscalYear, fyDigits, inLakhs, isStatus, num } from '@/lib/format';
+import { currentFiscalYear, fyDigits, inLakhs, isStatus, num, toIsoDate, todayIso } from '@/lib/format';
 import { compareToL1, isNonL1Selection, rankVendors, validateCpe, CPE_TECH_REMARK_MAX, CPE_NONL1_MAX, type CpeValidationConfig } from '@/lib/rules';
 import type { CPE, CpeCashFlow, Vendor } from '@/lib/entities';
 
@@ -47,10 +47,20 @@ export interface CpeDraft {
   capexType: string;
   category: string;
   categoryCode: string;
+  /** EDSK9B0F51 (2026-12-17 gap report §3): under a COMMONPOOL/ADDITIONAL/PROJECTS budget these two
+   * (plus capexType/categoryCode above) are the CPE's own, editable, value-help-backed fields -
+   * prefilled from the budget on applyBudget, then free to change. Under a BUDGETED budget they stay
+   * exactly what the budget copied in (the screen renders them read-only, same as capexType/category
+   * already were) - see cpeFieldsEditable(). */
+  classification: string;
+  department: string;
   amount: string;
   specs: string;
   terms: string;
   deliveryWeeks: string;
+  /** EDSK9B0F51 (2026-12-17 gap report): "yyyy-mm-dd" for <input type="date">, same rule as
+   * Budget.targetDate - required and not in the past at Submit, Save Draft doesn't check it. */
+  targetDate: string;
   metricsEnabled: boolean;
   /** fixed company policy figure, not editable (log #45) */
   hurdleRate: number;
@@ -94,7 +104,8 @@ export function resizeAttachmentSlots(att: Attachments, single: boolean): Attach
 export function emptyDraft(budgetId = ''): CpeDraft {
   return {
     budgetId, title: '', plant: '', plantName: '', capexType: '', category: '', categoryCode: '',
-    amount: '', specs: '', terms: '', deliveryWeeks: '',
+    classification: '', department: '',
+    amount: '', specs: '', terms: '', deliveryWeeks: '', targetDate: '',
     metricsEnabled: true, hurdleRate: HURDLE_RATE, cf: ['', '', '', '', ''],
     vendors: [], nonL1Justification: '', singleCpe: false, singleVendorJustification: '',
     attachments: buildEmptyAttachments(),
@@ -212,22 +223,56 @@ export function missingCategories(uploadedCategories: Iterable<string>, vendorCo
   return requiredDocumentCategories(vendorCount).filter((c) => !have.has(c));
 }
 
+/** EDSK9B0F51 (2026-12-17 gap report §3): does the CPE get its own Capextype/Category/
+ * Classification/Department, editable and value-help-backed, instead of a read-only copy from the
+ * budget? True for COMMONPOOL, ADDITIONAL and PROJECTS budgets. False for BUDGETED, and for the
+ * legacy pre-redesign types (IT/MANUFACTURING/MOULDS) - the handoff doc never grants those the new
+ * behaviour, so they keep the original copied/read-only treatment rather than guessing they should
+ * change too. */
+export function cpeFieldsEditable(budgetCapexType: string): boolean {
+  return budgetCapexType === 'COMMONPOOL' || budgetCapexType === 'ADDITIONAL' || budgetCapexType === 'PROJECTS';
+}
+
+/** EDSK9B0F6I (2026-12-18 handoff §1): under a COMMONPOOL budget only, the CPE carries the
+ * raiser's own plant instead of the pool's - Plant becomes a required dropdown of the signed-in
+ * user's own plants. Every other budget type (including ADDITIONAL/PROJECTS, which already get
+ * cpeFieldsEditable()'s other fields) keeps Plant read-only from the budget, unchanged. */
+export function cpePlantEditable(budgetCapexType: string): boolean {
+  return budgetCapexType === 'COMMONPOOL';
+}
+
 // ---------------------------------------------------------------- validation
 
-export interface DraftRules extends CpeValidationConfig { budgetSufficient: boolean; documentsEnabled: boolean }
+export interface DraftRules extends CpeValidationConfig {
+  budgetSufficient: boolean; documentsEnabled: boolean;
+  /** true only when cpePlantEditable(budget.Capextype) - Plant becomes mandatory in that case. */
+  plantEditable?: boolean;
+  /** EDSK9B0F6I §2: ConfigSet CP_CPE_LIMIT, already resolved to 0 (no ceiling) by the caller when
+   * the budget isn't COMMONPOOL or the config row is absent/0 - this function never re-checks
+   * Capextype itself, it only compares amount against whatever limit it's given. */
+  cpCpeLimit?: number;
+}
 
-/** CPECreate._validate: shared rules + the attachment check (skipped while document upload is disabled). */
+/** CPECreate._validate: shared rules + the target date check (EDSK9B0F51, 2026-12-17 gap report -
+ * mirrors Budget's own rule exactly) + the attachment check (skipped while document upload is
+ * disabled). */
 export function validateDraft(d: CpeDraft, r: DraftRules): string[] {
   const errs = validateCpe({
     budgetId: d.budgetId, title: d.title, amount: num(d.amount), specs: d.specs, terms: d.terms, budgetSufficient: r.budgetSufficient,
     vendors: d.vendors.map(toQuote), nonL1Justification: d.nonL1Justification, singleCpe: d.singleCpe,
     singleVendorJustification: d.singleVendorJustification,
   }, r);
+  if (!d.targetDate) errs.push('Target completion date is required.');
+  else if (d.targetDate < todayIso()) errs.push('Target completion date cannot be in the past.');
+  if (r.plantEditable && !d.plant) errs.push('Select a plant.');
+  if (r.cpCpeLimit && num(d.amount) > r.cpCpeLimit) {
+    errs.push(`CPE amount exceeds the common pool CPE limit of ${inLakhs(r.cpCpeLimit)}.`);
+  }
   return r.documentsEnabled ? errs.concat(missingDocuments(d.attachments, d.vendors.length)) : errs;
 }
 
 /** Field-level error flags (the Fiori valueState) so the screen can outline what is wrong after a failed Submit. */
-export function fieldErrors(d: CpeDraft, cfg: CpeValidationConfig): Record<string, boolean> {
+export function fieldErrors(d: CpeDraft, cfg: CpeValidationConfig, extra?: { plantEditable?: boolean; cpCpeLimit?: number }): Record<string, boolean> {
   const specsMin = cfg.specsMinChars || 15;
   const nonL1Min = cfg.nonL1MinChars || 25;
   return {
@@ -236,6 +281,9 @@ export function fieldErrors(d: CpeDraft, cfg: CpeValidationConfig): Record<strin
     specs: d.specs.trim().length < specsMin,
     nonL1: nonL1Selected(d.vendors) && d.nonL1Justification.trim().length < nonL1Min,
     single: d.singleCpe && !d.singleVendorJustification.trim(),
+    targetDate: !d.targetDate || d.targetDate < todayIso(),
+    plant: !!extra?.plantEditable && !d.plant,
+    cpCpeLimit: !!extra?.cpCpeLimit && num(d.amount) > extra.cpCpeLimit,
   };
 }
 
@@ -282,6 +330,11 @@ export function buildCpePayload(d: CpeDraft, fiscalYear: string, m: MetricsView)
     Specs: d.specs || '',
     Terms: d.terms || '',
     DeliveryWeeks: Math.trunc(num(d.deliveryWeeks)),
+    // Doc-specified literal format ('2027-03-31T00:00:00'), not "/Date(ms)/" - same as
+    // Budget.TargetDate, confirmed live against DEV (2026-12-17 handoff).
+    TargetDate: d.targetDate ? `${d.targetDate}T00:00:00` : '',
+    Classification: d.classification || '',
+    Department: d.department || '',
     SelVendor: selIdx > -1 ? vendorRows[selIdx].Vendorseq : '',
     Nonl1Justif: d.nonL1Justification || '',
     SingleVendJust: d.singleCpe ? d.singleVendorJustification || '' : '',
@@ -388,8 +441,10 @@ export function draftFromCpe(cpe: CPE, docs: Array<{ Category: string; Filename:
   return {
     cpeId: cpe.Cpeid, budgetId: cpe.Budgetid, title: cpe.Title, plant: cpe.Werks, plantName: cpe.PlantName,
     capexType: cpe.Capextype, category: cpe.CategoryText || cpe.Category, categoryCode: cpe.Category,
+    classification: cpe.Classification || '', department: cpe.Department || '',
     amount: num(cpe.Investment || cpe.Amount) ? String(num(cpe.Investment || cpe.Amount)) : '',
     specs: cpe.Specs || '', terms: cpe.Terms || '', deliveryWeeks: cpe.DeliveryWeeks ? String(cpe.DeliveryWeeks) : '',
+    targetDate: toIsoDate(cpe.TargetDate),
     metricsEnabled: cpe.MetricsOn === 'X', hurdleRate: num(cpe.HurdleRate) || HURDLE_RATE, cf,
     vendors, nonL1Justification: cpe.Nonl1Justif || '', singleCpe, singleVendorJustification: cpe.SingleVendJust || '',
     attachments,
@@ -445,9 +500,15 @@ export function inFiscalYear(rowFy: string, selectedFy: string): boolean {
 
 export const isUnderEvaluation = (status: string) => isStatus(status, 'UNDER_EVALUATION');
 
-/** The Evaluate button: only the Unit Technical approver(s) or an admin (EDSK9B0EA7, UX only - SAP enforces it too). */
-export function canEvaluate(status: string, isUnitTechnical: boolean, isAdmin: boolean): boolean {
-  return isUnderEvaluation(status) && (isAdmin || isUnitTechnical);
+/** The Evaluate button (EDSK9B0F6I, 2026-12-18 handoff §3): SAP now scopes who can even SEE a
+ * CPE that is UNDER_EVALUATION - an admin, the creator, any Unit Initiator, the Unit Technical step
+ * holder, or anyone holding a step above Unit Technical in that CPE's DOA chain - and refuses
+ * everyone else with "Only role Unit Technical can ...". So the client no longer needs to guess who
+ * qualifies: if the CPE loaded at all (the read side enforces the same rule), the viewer is already
+ * allowed. No isUnitTechnical/isAdmin params any more - the two previous callers that checked those
+ * client-side before offering the button can drop them entirely. */
+export function canEvaluate(status: string): boolean {
+  return isUnderEvaluation(status);
 }
 
 /** DRAFT, BLOCKED or under evaluation can still take documents. */

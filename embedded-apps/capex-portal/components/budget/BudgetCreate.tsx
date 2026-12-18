@@ -6,17 +6,17 @@ import { ApiError, create, fn, get, isOk, list, odataKey } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { useList } from '@/lib/useData';
 import type { Budget, BudgetCashFlow, DoaRule } from '@/lib/entities';
-import { amountHint, num, fmtInr, fmtInrFull, inLakhs, fyDigits, currentFiscalYear, isStatus, sanitizeAmountInput } from '@/lib/format';
+import { amountHint, num, fmtInr, fmtInrFull, inLakhs, fyDigits, currentFiscalYear, isStatus, sanitizeAmountInput, toIsoDate } from '@/lib/format';
 import { metricsForDisplay, metricWarnings } from '@/lib/finance';
-import { resolveDOA } from '@/lib/rules';
+import { dropToAboveRaiser, resolveDOA } from '@/lib/rules';
 import { listDocuments, uploadDocument, validateFile, DOC_MAX_MB, DOC_EXTENSIONS, type CapexDocument } from '@/lib/documents';
 import DocActions from '@/components/documents/DocActions';
 import Combo from './Combo';
 import { useBudgetOptions } from './useOptions';
 import {
   HURDLE_RATE, DEFAULT_JUSTIF_MIN_CHARS, BUDGET_TITLE_MAX, JUSTIFICATION_MAX,
-  buildBudgetPayload, buildTemplateSheets, draftFromParsed, effectiveAmount, emptyCashFlows, isProjectsType,
-  newDraft, parseBudgetSheet, validateDraft, type BudgetDraft, type MetricValues, type Option,
+  buildBudgetPayload, buildTemplateSheets, draftFromParsed, effectiveAmount, emptyCashFlows, usesPoolReference,
+  newDraft, parseBudgetSheet, todayIso, validateDraft, type BudgetDraft, type MetricValues, type Option,
 } from './logic';
 
 const msg = (e: unknown, fallback: string) => (e instanceof ApiError || e instanceof Error ? e.message : fallback);
@@ -80,7 +80,7 @@ function Inner() {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useAction();
-  const { fiscalYear, cfgNum } = useSession();
+  const { fiscalYear, cfgNum, userId, role } = useSession();
   const { plants, capexTypes, categories, classifications, departments, loading: optsLoading, error: optsError } = useBudgetOptions();
   const { options: poolOptions, loading: poolsLoading, error: poolsError } = usePoolOptions();
   const rules = useList<DoaRule>('DoaRuleSet', { $expand: 'DoaRuleToChain' });
@@ -120,6 +120,7 @@ function Inner() {
           classification: b.Classification || '', department: b.Department || '',
           amount: String(num(b.Investment) || num(b.AmtApproved) || ''), currency: b.Waers || 'INR', carryFwd: b.CarryFwd === 'X',
           justification: b.Justification, expectedBenefit: b.ExpectedBenefit || '', metricsEnabled: b.MetricsOn === 'X', cf,
+          targetDate: toIsoDate(b.TargetDate),
         };
         const row = newRow(draft);
         row.budgetId = b.Budgetid;
@@ -315,6 +316,7 @@ function Inner() {
             plants={plants} capexTypes={capexTypes} categories={categories} classifications={classifications} departments={departments}
             poolOptions={poolOptions} poolsLoading={poolsLoading}
             rulesRows={rules.rows} errors={rowErrors[row.key] || []}
+            userId={userId} role={role}
             onChange={(k, v) => setDraft(row.key, k, v)}
             onRemove={() => removeRow(row.key)}
             onAttachmentsChange={(files) => setRow(row.key, { attachmentFiles: files })}
@@ -383,6 +385,7 @@ interface RowCardProps {
   poolOptions: Option[]; poolsLoading: boolean;
   rulesRows: DoaRule[];
   errors: string[];
+  userId: string; role: string;
   onChange: (k: keyof BudgetDraft, v: BudgetDraft[keyof BudgetDraft]) => void;
   onRemove: () => void;
   onAttachmentsChange: (files: File[]) => void;
@@ -390,15 +393,23 @@ interface RowCardProps {
   busy: boolean;
 }
 
-function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, classifications, departments, poolOptions, poolsLoading, rulesRows, errors, onChange, onRemove, onAttachmentsChange, onRetry, busy }: RowCardProps) {
+function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, classifications, departments, poolOptions, poolsLoading, rulesRows, errors, userId, role, onChange, onRemove, onAttachmentsChange, onRetry, busy }: RowCardProps) {
   const { draft } = row;
   const amount = effectiveAmount(draft);
   const metrics = useMemo<MetricValues>(
     () => (draft.metricsEnabled ? metricsForDisplay(amount, draft.cf, HURDLE_RATE) : { irr: null, npv: null, payback: null }),
     [draft.metricsEnabled, draft.cf, amount]);
   const warn = metricWarnings(metrics, HURDLE_RATE);
-  const doa = useMemo(() => resolveDOA(rulesRows, draft.capexType, amount, 'BUD').chain, [rulesRows, draft.capexType, amount]);
-  const projects = isProjectsType(draft.capexType);
+  const fullDoa = useMemo(() => resolveDOA(rulesRows, draft.capexType, amount, 'BUD').chain, [rulesRows, draft.capexType, amount]);
+  // EDSK9B0F6I (2026-12-18 handoff §4): same "starts above the raiser" rule as CPE's route preview
+  // (see dropToAboveRaiser's own comment for why this must stay preview-only). Budget has no Unit
+  // Technical step to skip first, unlike CPE.
+  const doa = useMemo(
+    () => dropToAboveRaiser(fullDoa, userId, role, (s) => s.role, (s) => s.approver).map((s, i) => ({ ...s, level: i + 1 })),
+    [fullDoa, userId, role],
+  );
+  const raiserAtTop = fullDoa.length > 0 && doa.length === 0;
+  const projects = usesPoolReference(draft.capexType);
   const showErr = errors.length > 0;
   const justLen = draft.justification.trim().length;
   const fmtM = (v: number | null, f: (n: number) => string) => (v === null || isNaN(v) ? '—' : f(v));
@@ -437,7 +448,7 @@ function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, 
             <Combo options={plants} value={draft.plant} onChange={(k) => onChange('plant', k)} placeholder="Search by plant code or name" invalid={showErr && !draft.plant} />
           </Field>
           <Field label="Capex Type *">
-            <Select value={draft.capexType} onChange={(e) => { const v = e.target.value; onChange('capexType', v); if (v !== 'PROJECTS') onChange('refBudgetid', ''); }}>
+            <Select value={draft.capexType} onChange={(e) => { const v = e.target.value; onChange('capexType', v); if (!usesPoolReference(v)) onChange('refBudgetid', ''); }}>
               {!capexTypes.some((o) => o.key === draft.capexType) && <option value={draft.capexType}>{draft.capexType}</option>}
               {capexTypes.map((o) => <option key={o.key} value={o.key}>{o.text}</option>)}
             </Select>
@@ -445,7 +456,7 @@ function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, 
           {projects && (
             <Field label="Reference Budget (Common Pool) *" error={showErr && !draft.refBudgetid.trim() ? 'Required for a Projects budget' : undefined}
               hint={poolsLoading ? 'Loading approved common pool budgets…' : undefined}>
-              <Combo options={poolOptions} value={draft.refBudgetid} onChange={(k) => onChange('refBudgetid', k)} placeholder="Search by Budget ID or title" invalid={showErr && !draft.refBudgetid.trim()} />
+              <Combo options={poolOptions} value={draft.refBudgetid} onChange={(k) => onChange('refBudgetid', k)} placeholder="Search by Budget ID or title" invalid={showErr && !draft.refBudgetid.trim()} allLabel="None" />
             </Field>
           )}
           <Field label="Category *">
@@ -472,6 +483,10 @@ function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, 
               <option value="">{departments.length ? 'Select…' : 'Not configured'}</option>
               {departments.map((o) => <option key={o.key} value={o.key}>{o.text}</option>)}
             </Select>
+          </Field>
+          <Field label="Target Completion Date *"
+            error={showErr && !draft.targetDate ? 'Required' : showErr && draft.targetDate < todayIso() ? 'Cannot be in the past' : undefined}>
+            <Input type="date" min={todayIso()} value={draft.targetDate} onChange={(e) => onChange('targetDate', e.target.value)} />
           </Field>
         </div>
 
@@ -538,6 +553,7 @@ function BudgetRowCard({ index, row, removable, plants, capexTypes, categories, 
         <div className="rounded-xl border border-sap-line p-3">
           <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-sap-muted">Approval Route (auto-resolved from DOA)</h3>
           {!(amount > 0) ? <p className="text-[12px] text-sap-muted">Enter a capex type and amount to see who this will be routed to.</p>
+            : raiserAtTop ? <p className="text-[12px] font-semibold text-red-600">No approver above your position in the DOA chain. Submit is not possible from this role.</p>
             : doa.length === 0 ? <p className="text-[12px] text-sap-muted">No DOA rule matches this capex type and amount.</p>
             : (
               <ol className="space-y-2">

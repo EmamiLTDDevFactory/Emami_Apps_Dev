@@ -158,8 +158,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-[min(92vw,24rem)] flex-col gap-2">
-        {items.map((t) => <div key={t.id} className={`pointer-events-auto rounded-lg border px-3.5 py-2.5 text-[12px] font-semibold shadow-card ${TONES[t.tone]}`}>{t.text}</div>)}
+      <div aria-live="polite" className="pointer-events-none fixed inset-0 z-[60] flex flex-col items-center justify-center gap-2 px-4">
+        {items.map((t) => <div key={t.id} className={`pointer-events-auto w-[min(92vw,26rem)] rounded-xl border px-5 py-3.5 text-center text-[13px] font-semibold shadow-pop ${TONES[t.tone]}`}>{t.text}</div>)}
       </div>
     </ToastCtx.Provider>
   );

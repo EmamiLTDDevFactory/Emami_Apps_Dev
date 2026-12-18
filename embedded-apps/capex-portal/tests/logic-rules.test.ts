@@ -95,6 +95,33 @@ describe('skipUnitTechnical / chainProgress', () => {
   });
 });
 
+describe('dropToAboveRaiser (EDSK9B0F6I, 2026-12-18 handoff §4)', () => {
+  const chain = [
+    { role: 'Unit Commercial Head', approver: 'U1' },
+    { role: 'Unit Head', approver: 'U2' },
+    { role: 'HO Capex Viewer', approver: 'U3' },
+    { role: 'HO Technical Head', approver: 'U4' },
+  ];
+  const roleOf = (s: { role: string }) => s.role;
+  const approverOf = (s: { approver: string }) => s.approver;
+  it('matches by approver user id and drops that step and everything before it', () => {
+    expect(R.dropToAboveRaiser(chain, 'U2', '', roleOf, approverOf).map(roleOf)).toEqual(['HO Capex Viewer', 'HO Technical Head']);
+  });
+  it('matches by role, case-insensitively, when no user id match', () => {
+    expect(R.dropToAboveRaiser(chain, '', 'unit head', roleOf, approverOf).map(roleOf)).toEqual(['HO Capex Viewer', 'HO Technical Head']);
+  });
+  it('uses the LAST matching step when the role/id appears more than once', () => {
+    const dup = [...chain, { role: 'Unit Head', approver: 'U5' }];
+    expect(R.dropToAboveRaiser(dup, '', 'Unit Head', roleOf, approverOf).map(roleOf)).toEqual([]);
+  });
+  it('keeps the whole chain when the raiser is not in it at all', () => {
+    expect(R.dropToAboveRaiser(chain, 'nobody', 'Director', roleOf, approverOf).map(roleOf)).toEqual(chain.map(roleOf));
+  });
+  it('raiser holding the last step leaves nothing (the "no approver above" edge case)', () => {
+    expect(R.dropToAboveRaiser(chain, 'U4', '', roleOf, approverOf)).toEqual([]);
+  });
+});
+
 describe('budget', () => {
   it('available = approved - committed - spent', () => {
     expect(R.budgetAvailable({ approved: '1000', committed: '200', spent: 300 })).toBe(500);

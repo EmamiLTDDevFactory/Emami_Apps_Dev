@@ -2,20 +2,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { PageHeader, Card, Button, Field, Input, TextArea, Kpi, Modal, ErrorBox, Spinner, useAction, useToast } from '@/components/ui';
+import { PageHeader, Card, Button, Field, Input, Select, TextArea, Kpi, Modal, ErrorBox, Spinner, useAction, useToast } from '@/components/ui';
 import Combo from '@/components/budget/Combo';
+import { useBudgetOptions } from '@/components/budget/useOptions';
 import { create, fn, get, isOk, odataKey, type FnResult } from '@/lib/api';
 import { useList } from '@/lib/useData';
 import { useSession } from '@/lib/session';
 import { documentsEnabled, listDocuments, type CapexDocument } from '@/lib/documents';
 import type { Budget, CPE } from '@/lib/entities';
-import { amountHint, fmtDays, inLakhs, isStatus, num, sanitizeAmountInput } from '@/lib/format';
-import { budgetAvailable, checkBudget, resolveDOA, skipUnitTechnical, CPE_SPECS_MAX, CPE_TERMS_MAX, CPE_NONL1_MAX } from '@/lib/rules';
+import { amountHint, fmtDays, inLakhs, isStatus, num, sanitizeAmountInput, todayIso } from '@/lib/format';
+import { budgetAvailable, checkBudget, dropToAboveRaiser, resolveDOA, skipUnitTechnical, CPE_SPECS_MAX, CPE_TERMS_MAX, CPE_NONL1_MAX } from '@/lib/rules';
 import { MetricTiles, Strip, useDoaRules } from './Bits';
 import AttachmentMatrix from './AttachmentMatrix';
 import VendorTable from './VendorTable';
 import {
-  buildCpePayload, draftFromCpe, draftMetrics, emptyDraft, fieldErrors, newVendor, nonL1Narrative, nonL1Selected, patchVendor, resizeAttachmentSlots,
+  buildCpePayload, cpeFieldsEditable, cpePlantEditable, draftFromCpe, draftMetrics, emptyDraft, fieldErrors, newVendor, nonL1Narrative, nonL1Selected, patchVendor, resizeAttachmentSlots,
   selectVendor, submitCpeParams, validateDraft, withRanks, type CpeDraft, type DraftVendor,
 } from './logic';
 import { uploadAll } from './uploads';
@@ -44,6 +45,7 @@ export default function CpeCreate() {
 
   const budgets = useList<Budget>('BudgetSet', { $filter: "Status eq 'APPROVED'" });
   const doa = useDoaRules();
+  const { plants: userPlants, capexTypes, categories, classifications, departments } = useBudgetOptions();
 
   const [draft, setDraft] = useState<CpeDraft>(() => emptyDraft(preselect));
   const [budget, setBudget] = useState<Budget | null>(null);
@@ -102,19 +104,31 @@ export default function CpeCreate() {
   const approved = useMemo(() => budgets.rows.filter((b) => isStatus(b.Status, 'APPROVED')).sort((a, b) => b.Budgetid.localeCompare(a.Budgetid)), [budgets.rows]);
   const budgetOptions = useMemo(() => approved.map((b) => ({ key: b.Budgetid, text: `${b.Title} (${inLakhs(b.AmtApproved)})` })), [approved]);
 
-  /** Pull plant / type / category from the budget so they are never re-typed, and re-read the live budget for the block. */
+  /** Pull plant / type / category / classification / department from the budget so they are never
+   * re-typed, and re-read the live budget for the block. Under a COMMONPOOL/ADDITIONAL/PROJECTS
+   * budget these four are only a starting point - cpeFieldsEditable() lets the person change them
+   * on the form afterwards (EDSK9B0F51, 2026-12-17 gap report §3); under BUDGETED they stay exactly
+   * this, the screen renders them read-only. EDSK9B0F6I (2026-12-18 handoff §1): a COMMONPOOL budget
+   * is the one exception for Plant specifically - the CPE goes on the raiser's OWN plant, not the
+   * pool's, so this defaults to the signed-in user's first plant instead of the budget's Werks
+   * (cpePlantEditable() then lets the Plant field below offer a dropdown of their other plants too). */
+  function plantFor(b: Budget): { plant: string; plantName: string } {
+    if (b.Capextype === 'COMMONPOOL' && userPlants.length) return { plant: userPlants[0].key, plantName: userPlants[0].text };
+    return { plant: b.Werks, plantName: b.PlantName };
+  }
   async function applyBudget(id: string) {
     setBudgetErr('');
     const listed = approved.find((b) => b.Budgetid === id) ?? null;
     setBudget(listed);
-    if (listed) setDraft((d) => ({ ...d, budgetId: id, plant: listed.Werks, plantName: listed.PlantName, capexType: listed.Capextype, category: listed.CategoryText || listed.Category, categoryCode: listed.Category }));
+    if (listed) { const p = plantFor(listed); setDraft((d) => ({ ...d, budgetId: id, plant: p.plant, plantName: p.plantName, capexType: listed.Capextype, category: listed.CategoryText || listed.Category, categoryCode: listed.Category, classification: listed.Classification || '', department: listed.Department || '' })); }
     else setDraft((d) => ({ ...d, budgetId: id }));
-    if (!id) { setBudget(null); setDraft((d) => ({ ...d, plant: '', plantName: '', capexType: '', category: '', categoryCode: '' })); return; }
+    if (!id) { setBudget(null); setDraft((d) => ({ ...d, plant: '', plantName: '', capexType: '', category: '', categoryCode: '', classification: '', department: '' })); return; }
     try {
       const live = await get<Budget>('BudgetSet' + odataKey(id));
       if (live) {
         setBudget(live);
-        setDraft((d) => (d.budgetId === id ? { ...d, plant: live.Werks, plantName: live.PlantName, capexType: live.Capextype, category: live.CategoryText || live.Category, categoryCode: live.Category } : d));
+        const p = plantFor(live);
+        setDraft((d) => (d.budgetId === id ? { ...d, plant: p.plant, plantName: p.plantName, capexType: live.Capextype, category: live.CategoryText || live.Category, categoryCode: live.Category, classification: live.Classification || '', department: live.Department || '' } : d));
       }
     } catch (e) {
       if (!listed) setBudgetErr(e instanceof Error ? e.message : 'Could not read the budget.');
@@ -134,13 +148,36 @@ export default function CpeCreate() {
   const check = checkBudget(available, amount);
   const budgetSufficient = !budget || check.sufficient;
   const metrics = useMemo(() => draftMetrics(draft), [draft]);
-  const route = useMemo(
+  // The full chain minus Unit Technical (that is the evaluation, not an approval level) - used to
+  // tell "no DOA rule at all" apart from "a rule exists but the raiser holds its last step", below.
+  const fullRoute = useMemo(
     () => (amount > 0 && draft.capexType ? skipUnitTechnical(resolveDOA(doa.rows, draft.capexType, amount, 'CPE').chain) : []),
     [doa.rows, draft.capexType, amount],
   );
+  // EDSK9B0F6I (2026-12-18 handoff §4): the route preview must predict the same "starts above the
+  // raiser" rule SAP now applies at submit, otherwise this would show approval steps that will
+  // never actually exist. Only a preview - the real post-submit timeline is read back from SAP
+  // already correct and must never have this re-applied to it (see dropToAboveRaiser's own comment).
+  const route = useMemo(
+    () => dropToAboveRaiser(fullRoute, session.userId, session.role, (s) => s.role, (s) => s.approver).map((s, i) => ({ ...s, level: i + 1 })),
+    [fullRoute, session.userId, session.role],
+  );
+  // The raiser holds the chain's last step: SAP refuses the submit outright ("there is no approver
+  // above that position in the DOA chain") - block Submit in the preview too rather than letting the
+  // person reach that error only after documents are uploaded.
+  const raiserAtTop = fullRoute.length > 0 && route.length === 0;
   const showNonL1 = nonL1Selected(draft.vendors);
   const narrative = useMemo(() => nonL1Narrative(draft.vendors, 'create'), [draft.vendors]);
-  const bad = showErrors ? fieldErrors(draft, rules) : {};
+  /** COMMONPOOL/ADDITIONAL/PROJECTS budgets let the CPE carry its own type/category/classification/
+   * department; BUDGETED (and the legacy pre-redesign types) keep them read-only, copied from the
+   * budget (EDSK9B0F51, 2026-12-17 gap report §3). Based on the budget's own type, not the CPE
+   * draft's - once editable, the person may pick a different capexType than the budget's own. */
+  const ownFieldsEditable = cpeFieldsEditable(budget?.Capextype || '');
+  // EDSK9B0F6I (2026-12-18 handoff §1/§2): Plant only becomes a required dropdown, and the per-CPE
+  // ceiling only applies, under a COMMONPOOL budget - every other type is unaffected either way.
+  const poolPlantEditable = cpePlantEditable(budget?.Capextype || '');
+  const cpCpeLimit = budget?.Capextype === 'COMMONPOOL' ? cfgNum('CP_CPE_LIMIT', 0) : 0;
+  const bad = showErrors ? fieldErrors(draft, rules, { plantEditable: poolPlantEditable, cpCpeLimit }) : {};
   const quotesShort = amount > rules.threeQuoteLimit && draft.vendors.length < 3;
 
   const set = <K extends keyof CpeDraft>(k: K, v: CpeDraft[K]) => setDraft((d) => ({ ...d, [k]: v }));
@@ -175,7 +212,8 @@ export default function CpeCreate() {
 
   function trySubmit() {
     setShowErrors(true);
-    const errs = validateDraft(draft, { ...rules, budgetSufficient, documentsEnabled: documentsEnabled() }); // mandatory documents: Submit only, never Save Draft
+    const errs = validateDraft(draft, { ...rules, budgetSufficient, documentsEnabled: documentsEnabled(), plantEditable: poolPlantEditable, cpCpeLimit }); // mandatory documents: Submit only, never Save Draft
+    if (raiserAtTop) errs.push('No approver above your position in the DOA chain.');
     if (errs.length) { setErrorsOpen(errs); return; }
     setConfirm(true);
   }
@@ -254,18 +292,65 @@ export default function CpeCreate() {
         {!noBudget && (
           <>
             {/* 2. details */}
-            <Card title="CPE Details" hint="Plant, capex type and category are auto-filled from the budget">
+            <Card title="CPE Details" hint={poolPlantEditable ? 'Capex type and category are auto-filled from the budget; plant is your own' : 'Plant, capex type and category are auto-filled from the budget'}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field label="CPE title *" error={bad.title ? 'CPE title is required.' : undefined}>
                   <Input className={bad.title ? 'border-red-400' : ''} placeholder="e.g. Automatic Packaging Machine — Line 3" value={draft.title} onChange={(e) => set('title', e.target.value)} />
                 </Field>
-                <Field label="CPE amount (₹) *" error={bad.amount ? 'Enter an amount greater than zero.' : undefined} hint={amountHint(draft.amount) || <>&nbsp;</>}>
-                  <Input className={bad.amount ? 'border-red-400' : ''} type="text" inputMode="decimal" placeholder="0" value={draft.amount} onChange={(e) => set('amount', sanitizeAmountInput(e.target.value))} />
+                <Field label="CPE amount (₹) *" error={bad.amount ? 'Enter an amount greater than zero.' : bad.cpCpeLimit ? `Exceeds the common pool CPE limit of ${inLakhs(cpCpeLimit)}.` : undefined}
+                  hint={cpCpeLimit > 0 ? `Limit per CPE under this common pool: ${inLakhs(cpCpeLimit)}` : (amountHint(draft.amount) || <>&nbsp;</>)}>
+                  <Input className={bad.amount || bad.cpCpeLimit ? 'border-red-400' : ''} type="text" inputMode="decimal" placeholder="0" value={draft.amount} onChange={(e) => set('amount', sanitizeAmountInput(e.target.value))} />
                 </Field>
-                <Field label="Plant"><Input readOnly className="bg-[#F6F7FD]" value={draft.plantName} /></Field>
-                <Field label="Capex type"><Input readOnly className="bg-[#F6F7FD]" value={draft.capexType} /></Field>
-                <Field label="Category"><Input readOnly className="bg-[#F6F7FD]" value={draft.category} /></Field>
+                {poolPlantEditable ? (
+                  <Field label="Plant *" error={bad.plant ? 'Select a plant.' : undefined}>
+                    <Select value={draft.plant} onChange={(e) => { const p = userPlants.find((o) => o.key === e.target.value); set('plant', e.target.value); set('plantName', p?.text || e.target.value); }}>
+                      {!userPlants.some((o) => o.key === draft.plant) && <option value={draft.plant}>{draft.plantName || draft.plant}</option>}
+                      {userPlants.map((o) => <option key={o.key} value={o.key}>{o.text}</option>)}
+                    </Select>
+                  </Field>
+                ) : (
+                  <Field label="Plant"><Input readOnly className="bg-[#F6F7FD]" value={draft.plantName} /></Field>
+                )}
+                {ownFieldsEditable ? (
+                  <Field label="Capex type">
+                    <Select value={draft.capexType} onChange={(e) => set('capexType', e.target.value)}>
+                      {!capexTypes.some((o) => o.key === draft.capexType) && <option value={draft.capexType}>{draft.capexType}</option>}
+                      {capexTypes.map((o) => <option key={o.key} value={o.key}>{o.text}</option>)}
+                    </Select>
+                  </Field>
+                ) : (
+                  <Field label="Capex type"><Input readOnly className="bg-[#F6F7FD]" value={draft.capexType} /></Field>
+                )}
+                {ownFieldsEditable ? (
+                  <Field label="Category">
+                    <Select value={draft.categoryCode} onChange={(e) => { const o = categories.find((c) => c.key === e.target.value); set('categoryCode', e.target.value); set('category', o?.text || e.target.value); }}>
+                      {!categories.some((o) => o.key === draft.categoryCode) && <option value={draft.categoryCode}>{draft.category || draft.categoryCode}</option>}
+                      {categories.map((o) => <option key={o.key} value={o.key}>{o.text}</option>)}
+                    </Select>
+                  </Field>
+                ) : (
+                  <Field label="Category"><Input readOnly className="bg-[#F6F7FD]" value={draft.category} /></Field>
+                )}
+                {ownFieldsEditable && (
+                  <Field label="Classification">
+                    <Select value={draft.classification} onChange={(e) => set('classification', e.target.value)} disabled={classifications.length === 0}>
+                      <option value="">{classifications.length ? 'Select…' : 'Not configured'}</option>
+                      {classifications.map((o) => <option key={o.key} value={o.key}>{o.text}</option>)}
+                    </Select>
+                  </Field>
+                )}
+                {ownFieldsEditable && (
+                  <Field label="Department">
+                    <Select value={draft.department} onChange={(e) => set('department', e.target.value)} disabled={departments.length === 0}>
+                      <option value="">{departments.length ? 'Select…' : 'Not configured'}</option>
+                      {departments.map((o) => <option key={o.key} value={o.key}>{o.text}</option>)}
+                    </Select>
+                  </Field>
+                )}
                 <Field label="Delivery (weeks)"><Input className="w-32" type="number" inputMode="numeric" min="0" placeholder="0" value={draft.deliveryWeeks} onChange={(e) => set('deliveryWeeks', e.target.value)} /></Field>
+                <Field label="Target completion date *" error={bad.targetDate ? (draft.targetDate ? 'Cannot be in the past.' : 'Target completion date is required.') : undefined}>
+                  <Input className={bad.targetDate ? 'border-red-400' : ''} type="date" min={todayIso()} value={draft.targetDate} onChange={(e) => set('targetDate', e.target.value)} />
+                </Field>
               </div>
               <Field className="mt-3" label="Technical specifications *" error={bad.specs ? `Technical specifications are required (at least ${rules.specsMinChars} characters).` : undefined} hint={`${draft.specs.length}/${CPE_SPECS_MAX}`}>
                 <TextArea className={bad.specs ? 'border-red-400' : ''} rows={3} maxLength={CPE_SPECS_MAX} placeholder="Capacity, make, model, certification, utilities, interfaces." value={draft.specs} onChange={(e) => set('specs', e.target.value)} />
@@ -276,7 +361,16 @@ export default function CpeCreate() {
             </Card>
 
             {/* 3. vendors */}
-            <Card title="Vendor Comparison" actions={<Button onClick={addVendor}>+ Add vendor quote</Button>}>
+            <Card title="Vendor Comparison" actions={<div className="flex items-center gap-3">
+              {/* EDSK9B0F51 (2026-12-17 handoff §1.7): hidden entirely when VENDOR_CREATE_URL isn't
+                  configured in SM30 (ConfigSet), rather than showing a dead/empty link. */}
+              {config.VENDOR_CREATE_URL && (
+                <a href={config.VENDOR_CREATE_URL} target="_blank" rel="noopener noreferrer" className="text-[12.5px] font-semibold text-plum hover:underline">
+                  Vendor not in the list? Create vendor ↗
+                </a>
+              )}
+              <Button onClick={addVendor}>+ Add vendor quote</Button>
+            </div>}>
               {quotesShort && <Strip tone="warning" className="mb-3">Capex above ₹10 L requires L1, L2 and L3 quotes.</Strip>}
               <VendorTable vendors={draft.vendors} onPatch={patch} onSelect={(id) => setVendors((vs) => selectVendor(vs, id))} onRemove={removeVendor} />
               {showNonL1 && (
@@ -329,7 +423,9 @@ export default function CpeCreate() {
             {/* 5. DOA preview */}
             {amount > 0 && (
               <Card title="Approval Route (auto-resolved from DOA)">
-                {doa.loading && !doa.rows.length ? <Spinner /> : doa.error ? <ErrorBox message={doa.error} onRetry={doa.reload} /> : route.length === 0 ? (
+                {doa.loading && !doa.rows.length ? <Spinner /> : doa.error ? <ErrorBox message={doa.error} onRetry={doa.reload} /> : raiserAtTop ? (
+                  <p className="text-[12px] font-semibold text-red-600">No approver above your position in the DOA chain. Submit is not possible from this role.</p>
+                ) : route.length === 0 ? (
                   <p className="text-[12px] text-sap-muted">No active DOA rule covers this capex type and amount.</p>
                 ) : (
                   <ol className="space-y-2">

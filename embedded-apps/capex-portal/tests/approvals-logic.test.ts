@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ApprovalInbox, ApprovalStep, DoaChain } from '@/lib/entities';
 import {
   buildCashFlowRows, buildDoaChain, buildStepChain, canActOn, commentError, docIdOf, filterRows, isGenericBackendError, isStale, nextRole,
-  planBulk, runBudgetBulk, savingVsL1, skipUnitTechnical, splitByType, summarize,
+  planBulk, rollbackLevelOptions, runBudgetBulk, savingVsL1, skipUnitTechnical, splitByType, summarize, type ChainStep,
 } from '@/components/approvals/logic';
 
 const row = (o: Partial<ApprovalInbox>): ApprovalInbox => ({ Cpeid: 'CPE-1', Doctype: 'CPE', Priority: 'High', Budgetid: 'B-1', PlantName: 'P', SubmittedByName: 'A', Title: 'Press line', ReachedOn: '', Werks: 'UN13', Capextype: '', DueOn: '', Category: '', DaysPending: 1, Amount: '100000', SlaState: '', Waers: 'INR', Status: 'IN_APPROVAL', CurrLevel: 'HOD', SubmittedBy: 'a', SubmittedOn: '', ...o });
@@ -16,13 +16,20 @@ describe('inbox', () => {
     expect(s.budget.map(docIdOf)).toEqual(['B-9']);
   });
   it('filters by search, sla bucket (3/5 boundaries) and priority', () => {
-    const f = { query: '', sla: '' as const, priority: '' };
+    const f = { query: '', sla: '' as const, priority: '', werks: '', currLevel: '', capextype: '' };
     expect(filterRows(rows, { ...f, query: 'boil' }, 3, 5)).toHaveLength(1);
     expect(filterRows(rows, { ...f, query: 'b-9' }, 3, 5)).toHaveLength(1);
     expect(filterRows(rows, { ...f, sla: 'atRisk' }, 3, 5).map(docIdOf)).toEqual(['CPE-2']);
     expect(filterRows(rows, { ...f, sla: 'breached' }, 3, 5).map(docIdOf)).toEqual(['B-9']);
     expect(filterRows(rows, { ...f, priority: 'Low' }, 3, 5)).toHaveLength(1);
     expect(filterRows([row({ DaysPending: 3 }), row({ DaysPending: 5 })], { ...f, sla: 'onTrack' }, 3, 5)).toHaveLength(1);
+  });
+  it('filters by plant, currently-with and capex type', () => {
+    const f = { query: '', sla: '' as const, priority: '', werks: '', currLevel: '', capextype: '' };
+    const mixed = [row({ Cpeid: 'CPE-1', Werks: 'UN13', CurrLevel: 'HOD', Capextype: 'BUDGETED' }), row({ Cpeid: 'CPE-2', Werks: 'UN20', CurrLevel: 'VP', Capextype: 'PROJECTS' })];
+    expect(filterRows(mixed, { ...f, werks: 'UN20' }, 3, 5).map(docIdOf)).toEqual(['CPE-2']);
+    expect(filterRows(mixed, { ...f, currLevel: 'HOD' }, 3, 5).map(docIdOf)).toEqual(['CPE-1']);
+    expect(filterRows(mixed, { ...f, capextype: 'PROJECTS' }, 3, 5).map(docIdOf)).toEqual(['CPE-2']);
   });
   it('summarizes value and SLA buckets', () => {
     expect(summarize(rows, 3, 5)).toEqual({ count: 3, value: 300000, onTrack: 1, atRisk: 1, breached: 1 });
@@ -99,6 +106,21 @@ describe('chain', () => {
     expect(c.map((s) => s.reachedOn)).toEqual(['2026-11-01', '2026-11-06']);
     // A level never reached yet has neither a reachedOn nor an actedOn.
     expect(buildDoaChain([{ Doaid: 'D', Seqnr: '1', Role: 'HOD' } as any], 'HOD', 'IN_APPROVAL').map((s) => s.reachedOn)).toEqual(['']);
+  });
+});
+
+describe('rollbackLevelOptions (EDSK9B0F51, 2026-12-17 handoff)', () => {
+  const step = (level: number, role: string, status: ChainStep['status']): ChainStep => ({ level, role, status, approver: '', actedOn: '', comment: '', slaDays: 0, reachedOn: '' });
+  it('always offers the initiator, plus one option per APPROVED level - never a pending, rejected, hold or waiting one', () => {
+    const chain = [step(1, 'HOD', 'APPROVED'), step(2, 'Plant Head', 'APPROVED'), step(3, 'CFO', 'PENDING'), step(4, 'CEO', 'WAITING')];
+    expect(rollbackLevelOptions(chain)).toEqual([
+      { key: '0', text: 'Initiator (send back to start)' },
+      { key: '1', text: 'Level 1 - HOD' },
+      { key: '2', text: 'Level 2 - Plant Head' },
+    ]);
+  });
+  it('is just the initiator when nothing has been approved yet', () => {
+    expect(rollbackLevelOptions([step(1, 'HOD', 'PENDING')])).toEqual([{ key: '0', text: 'Initiator (send back to start)' }]);
   });
 });
 

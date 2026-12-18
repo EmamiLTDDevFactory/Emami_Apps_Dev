@@ -9,6 +9,7 @@ import { Bar } from '@/components/dashboard/Dashboard';
 import FySelect from '@/components/dashboard/FySelect';
 import { useDashCategories, useDashTrend } from '@/components/dashboard/hooks';
 import { buildQueue, inboxForYear, share, utilTone, type QueueRow } from '@/components/dashboard/logic';
+import ScorecardCard from './ScorecardCard';
 
 /** Reports.controller.js catalogue, verbatim. */
 const CATALOGUE = [
@@ -90,6 +91,8 @@ export default function Reports() {
           </Card>
         ))}
       </div>
+
+      <ScorecardCard years={years} />
 
       <Card title="Budget vs committed vs spent, by category" className="mb-4" actions={<Button onClick={exportCategories} disabled={!catRows.length}>Export CSV</Button>}>
         <DataTable columns={catCols} rows={catRows} rowKey={(r) => r.Category} loading={cats.loading && !cats.rows.length} empty="No budgets for this fiscal year." />

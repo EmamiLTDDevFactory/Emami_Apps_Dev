@@ -7,7 +7,7 @@ import { fn, get, isOk, odataKey, type FnResult } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import type { CPE } from '@/lib/entities';
 import { inLakhs } from '@/lib/format';
-import { isUnitTechnicalRole, resolveDOA, skipUnitTechnical, CPE_TECH_REMARK_MAX, CPE_NONL1_MAX } from '@/lib/rules';
+import { resolveDOA, skipUnitTechnical, CPE_TECH_REMARK_MAX, CPE_NONL1_MAX } from '@/lib/rules';
 import { Strip, VendorScorecard, useDoaRules } from './Bits';
 import { canEvaluate, isUnderEvaluation, nonL1Narrative, nonL1Selected, selectVendor as pickOne, sortedVendors, validateEvaluation, type VendorView } from './logic';
 
@@ -60,13 +60,17 @@ export default function Evaluation() {
   }, [id, router, toast]);
   useEffect(() => { if (id) void load(); else { setError('No CPE was given.'); setState('error'); } }, [id, load]);
 
-  const mayEvaluate = !!cpe && canEvaluate(cpe.Status, isUnitTechnicalRole(session.role), session.isAdmin);
-  // Visible but not under evaluation (or not mine to evaluate) -> the read-only detail, once the profile is in.
+  // EDSK9B0F6I (2026-12-18 handoff §3): canEvaluate no longer takes a role/isAdmin check - SAP
+  // itself now scopes who may even load this CPE while it's UNDER_EVALUATION (admin, creator, any
+  // Unit Initiator, the Unit Technical step holder, or anyone above that step in the DOA chain), so
+  // reaching `ready` here already means this viewer is allowed.
+  const mayEvaluate = !!cpe && canEvaluate(cpe.Status);
+  // Visible but not under evaluation -> the read-only detail, once the profile is in.
   useEffect(() => {
     if (state !== 'ready' || !cpe || session.loading) return;
     if (!mayEvaluate) {
       toast(isUnderEvaluation(cpe.Status)
-        ? `CPE ${cpe.Cpeid} is awaiting technical evaluation by its Unit Technical approver.`
+        ? `CPE ${cpe.Cpeid} is awaiting technical evaluation.`
         : `CPE ${cpe.Cpeid} is no longer awaiting technical evaluation.`, 'warning');
       router.replace(`/cpe/detail/?id=${encodeURIComponent(cpe.Cpeid)}`);
     }

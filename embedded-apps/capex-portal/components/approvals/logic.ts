@@ -18,18 +18,38 @@ export const COMMENT_MAX = 255;
 export const docIdOf = (r: ApprovalInbox): string => (r.Doctype === 'BUD' ? r.Cpeid || r.Budgetid : r.Cpeid) || '';
 export const isBudgetRow = (r: ApprovalInbox): boolean => r.Doctype === 'BUD';
 
-export interface InboxFilters { query: string; sla: '' | SlaState; priority: string }
-export const NO_FILTERS: InboxFilters = { query: '', sla: '', priority: '' };
+/** Every row-level filter on one table: Search/SLA/Priority plus Plant/Currently With/Capex Type,
+ * all per-table now (log: "add filter what is required in each table aligned properly and remove
+ * the above the shared one" - no bar shared across both tables any more; each of CPE Approvals and
+ * Budget Approvals owns its own complete, independent filter row). */
+export interface RowFilters { query: string; sla: '' | SlaState; priority: string; werks: string; currLevel: string; capextype: string }
+export const NO_ROW_FILTERS: RowFilters = { query: '', sla: '', priority: '', werks: '', currLevel: '', capextype: '' };
 
-/** ApprovalInbox.onFilter: contains(docId|title) AND sla bucket AND priority. (Doc-type split is done by splitByType.) */
-export function filterRows(rows: ApprovalInbox[], f: InboxFilters, warn: number, breach: number): ApprovalInbox[] {
+/** contains(docId|title) AND sla bucket AND priority AND plant AND currently-with AND capex type. */
+export function filterRows(rows: ApprovalInbox[], f: RowFilters, warn: number, breach: number): ApprovalInbox[] {
   const q = f.query.trim().toLowerCase();
   return rows.filter((r) => {
     if (q && !(docIdOf(r).toLowerCase().includes(q) || (r.Title || '').toLowerCase().includes(q))) return false;
     if (f.sla && slaState(r.DaysPending, warn, breach) !== f.sla) return false;
     if (f.priority && r.Priority !== f.priority) return false;
+    if (f.werks && r.Werks !== f.werks) return false;
+    if (f.currLevel && r.CurrLevel !== f.currLevel) return false;
+    if (f.capextype && r.Capextype !== f.capextype) return false;
     return true;
   });
+}
+
+export interface Option { value: string; label: string }
+/** Distinct {value,label} options for a filter dropdown, built from whatever's actually in that
+ * table right now (log/EDSK9B0F51: both the new BUDGETED/COMMONPOOL/PROJECTS and the old
+ * IT/MANUFACTURING/MOULDS Capextype values can be present at once - no fixed option list is safe). */
+export function distinctOptions(rows: ApprovalInbox[], valueOf: (r: ApprovalInbox) => string, labelOf: (r: ApprovalInbox) => string): Option[] {
+  const seen = new Map<string, string>();
+  for (const r of rows) {
+    const value = valueOf(r);
+    if (value && !seen.has(value)) seen.set(value, labelOf(r) || value);
+  }
+  return [...seen.entries()].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /** Log #101/#107: the two tables are a permanent split by document type. */
@@ -197,3 +217,16 @@ export async function runBudgetBulk(ids: string[], who: Actor, deps: BudgetBulkD
 
 /** The gateway's catch-all text (log #1 / #110): used to soften a race with another approver into a calm message. */
 export const isGenericBackendError = (e: unknown): boolean => /unknown internal server error/i.test(e instanceof Error ? e.message : String(e ?? ''));
+
+// ------------------------------------------------------------------ rollback (EDSK9B0F51, 2026-12-17 handoff §3)
+
+/** RollbackDocument/RollbackCPE's TargetLevel choices for this document's own chain: "0" (back to the
+ * initiator, same as Send Back) plus one option per level the chain actually shows as APPROVED -
+ * never a level that was never reached, rejected, on hold or still pending, since the backend's own
+ * rule is "an earlier APPROVED level of the current cycle". */
+export function rollbackLevelOptions(chain: ChainStep[]): { key: string; text: string }[] {
+  return [
+    { key: '0', text: 'Initiator (send back to start)' },
+    ...chain.filter((s) => s.status === 'APPROVED').map((s) => ({ key: String(s.level), text: `Level ${s.level} - ${s.role}` })),
+  ];
+}

@@ -66,6 +66,10 @@ export interface Budget {
   /** EDSK9B0F51 - server-owned, read only, set on the OLD budget once carried forward: the budget it
    * was carried to. Never sent by the client. */
   CfToBudgetid: string;
+  /** EDSK9B0F51 (2026-12-17 gap report) - mandatory at Submit (SAP: "Target completion date is
+   * required"), not mandatory on a saved draft. Edm.DateTime - send '2027-03-31T00:00:00' (date
+   * only), arrives back as "/Date(ms)/" like every other DateTime field here. */
+  TargetDate: string;
   CreatedBy: string;
   CreatedOn: string;
   CreatedAt: string;
@@ -100,9 +104,18 @@ export interface CPE {
   Title: string;
   CategoryText: string;
   Werks: string;
+  /** EDSK9B0F51 (2026-12-17 gap report) - Capextype/Category/Classification/Department are the CPE's
+   * own values under COMMONPOOL/ADDITIONAL/PROJECTS budgets (editable, value help CAPEXTYPE/CATEGORY
+   * must be active), copied read-only from the budget under BUDGETED. */
   Capextype: string;
   DaysPending: number;
   Category: string;
+  /** EDSK9B0F51 (2026-12-17 gap report) - String(20). */
+  Classification?: string;
+  /** EDSK9B0F51 (2026-12-17 gap report) - String(20). */
+  Department?: string;
+  /** EDSK9B0F51 (2026-12-17 gap report) - mandatory at Submit, same rule as Budget.TargetDate. */
+  TargetDate: string;
   SlaState: string;
   Amount: string;
   TechBy: string;
@@ -357,6 +370,9 @@ export interface DoaRule {
   CapextypeText: string;
   Active: string;
   Doaid: string;
+  /** EDSK9B0F51 (2026-12-17 gap report) - String(5). The admin-save code already sends this; only
+   * the type declaration was missing. */
+  Doctype: string;
   Capextype: string;
   AmountTo: string;
   AmountFrom: string;
@@ -538,4 +554,23 @@ export interface DocXfer {
   Note: string;
   Mimetype: string;
   Content: string;
+}
+
+/** EDSK9B0F51 (2026-12-17 gap report) - code-defined entity set, key is `Kind`. The payload is the
+ * `Json` string property - parse it (JSON.parse), it is not typed further here since its shape
+ * differs per Kind (CJN / CPE / SCORECARD - see the handoff doc's section 4 for each shape). Always
+ * read with a $filter, e.g. `ReportDataSet?$filter=Kind eq 'CJN' and Id eq 'B-2026-008'`. */
+export interface ReportData {
+  Kind: string;
+  Id: string;
+  FiscalYear: string;
+  Month: string;
+  Json: string;
+}
+
+/** EDSK9B0F51 (2026-12-17 gap report) - code-defined entity set backing UploadCommonPool's preview/
+ * result and any other admin bulk-JSON flow. Key is `Kind`. */
+export interface AdminData {
+  Kind: string;
+  Json: string;
 }

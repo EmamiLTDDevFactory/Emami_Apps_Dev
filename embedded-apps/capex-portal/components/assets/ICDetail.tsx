@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Button, Card, Chip, ErrorBox, Field, Input, Modal, PageHeader, Spinner, TextArea, useAction, useToast } from '@/components/ui';
 import { ApiError, create, fn, get, isOk, list, odataKey, update } from '@/lib/api';
 import { useSession } from '@/lib/session';
-import { PHOTO_EXTENSIONS, listDocuments, openDocument, uploadDocument, validateFile, type CapexDocument } from '@/lib/documents';
+import { PHOTO_EXTENSIONS, listDocuments, uploadDocument, validateFile, type CapexDocument } from '@/lib/documents';
+import DocPreviewModal from '@/components/documents/DocPreviewModal';
 import type { CPE, CWIP, GRN, InstallCert, PurchaseOrder } from '@/lib/entities';
 import { fmtDate, fmtInr, fmtInrFull, num, orDash, statusLabel, statusTone, toIsoDate } from '@/lib/format';
 import { KV } from '@/components/procure/Bits';
@@ -35,6 +36,10 @@ export default function ICDetail() {
   const [docs, setDocs] = useState<CapexDocument[]>([]);
   /** Photos picked but not yet sent to SAP, by slot index 0-2 (sent after the IC is saved, Fiori order). */
   const [picks, setPicks] = useState<Record<number, File>>({});
+  /** View Photo popup (was window.open in a separate Chrome tab): a not-yet-uploaded local pick
+   * previews via its own object URL, an already-saved photo via DocPreviewModal/SAP. */
+  const [pickPreviewUrl, setPickPreviewUrl] = useState('');
+  const [docPreview, setDocPreview] = useState<CapexDocument | null>(null);
   /** IC created by a Save whose photo upload failed: Save again updates it, never creates a second one. */
   const [savedId, setSavedId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -132,14 +137,9 @@ export default function ICDetail() {
   };
   const viewPhoto = (i: number) => {
     const f = picks[i];
-    if (f) {
-      const url = URL.createObjectURL(f);
-      window.open(url, '_blank', 'noopener');
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      return;
-    }
+    if (f) { setPickPreviewUrl(URL.createObjectURL(f)); return; }
     const d = docs.find((x) => x.Category === 'PHOTO' + (i + 1));
-    if (d) openDocument(d).catch((e) => toast(e instanceof Error ? e.message : 'The photo could not be opened.', 'error'));
+    if (d) setDocPreview(d);
   };
 
   const doApprove = async () => {
@@ -247,6 +247,12 @@ export default function ICDetail() {
         <p className="mt-2 text-[12px]">Capital cost: {fmtInrFull(total)}<br />Commissioning date: {fmtDate(draft.commissionDt)}</p>
         <p className="mt-2 text-[12px] text-sap-muted">SAP will create the fixed asset, generate the GL posting and start depreciation.</p>
       </Modal>
+
+      <Modal open={!!pickPreviewUrl} title="Photo preview" wide
+        onClose={() => { URL.revokeObjectURL(pickPreviewUrl); setPickPreviewUrl(''); }}>
+        {pickPreviewUrl && <img src={pickPreviewUrl} alt="Photo preview" className="mx-auto max-h-[75vh] max-w-full object-contain" />}
+      </Modal>
+      <DocPreviewModal doc={docPreview} onClose={() => setDocPreview(null)} />
     </>
   );
 }

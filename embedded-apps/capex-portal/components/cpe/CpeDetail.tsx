@@ -1,16 +1,18 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { PageHeader, Card, Button, Chip, DataTable, Empty, ErrorBox, Field, Input, Modal, Select, Spinner, Tabs, TextArea, useAction, useToast, type Column } from '@/components/ui';
 import { fn, get, isOk, list, odataKey, q, type FnResult } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { DOC_CATEGORIES, DOC_EXTENSIONS, DOC_MAX_MB, listDocuments, uploadDocument, validateFile, type CapexDocument } from '@/lib/documents';
 import type { CPE, PurchaseOrder } from '@/lib/entities';
 import DocActions from '@/components/documents/DocActions';
-import { amountHint, fmtDate, fmtDays, inLakhs, num, orDash, sanitizeAmountInput, statusLabel, statusTone } from '@/lib/format';
-import { isUnitTechnicalRole } from '@/lib/rules';
+import { amountHint, fmtDate, fmtDays, inLakhs, num, orDash, sanitizeAmountInput, statusLabel, statusTone, toIsoDate } from '@/lib/format';
 import Timeline, { useApprovalChain } from '@/components/approvals/Timeline';
+import { useBudgetOptions } from '@/components/budget/useOptions';
+import CancelDocumentDialog from '@/components/admin/CancelDocumentDialog';
+import AdminEditDocumentDialog from '@/components/admin/AdminEditDocumentDialog';
 import { categoryLabel, uploadCategories } from './uploads';
 import { MetricTiles, Strip, VendorCards, VendorScorecard } from './Bits';
 import { canReviseAmount, canSetVendorCode } from './features';
@@ -32,9 +34,11 @@ const KV = ({ k, children }: { k: string; children: React.ReactNode }) => (
 
 export default function CpeDetail() {
   const id = useSearchParams().get('id') ?? '';
+  const router = useRouter();
   const toast = useToast();
   const session = useSession();
   const { busy, run } = useAction();
+  const { categories, classifications, departments } = useBudgetOptions();
 
   const [cpe, setCpe] = useState<CPE | null>(null);
   const [docs, setDocs] = useState<CapexDocument[]>([]);
@@ -138,6 +142,13 @@ export default function CpeDetail() {
   const days = Number(cpe.DaysPending) || 0;
   const showVendorCode = canSetVendorCode() && POST_APPROVAL.includes(status) && session.hubAdmin;
   const showRevise = canReviseAmount() && session.hubAdmin && status === 'APPROVED';
+  // EDSK9B0F51 (2026-12-17 handoff §3): same rule as BudgetDetail - Cancel is the initiator's own
+  // drafts, or an admin on anything not already cancelled. Admin Edit is admin-only (CPE has no
+  // ChangeBudgetValue equivalent - amount revision already exists via ReviseCpeAmount above).
+  const isOwnDraft = isDraft && !!session.email && cpe.CreatedBy.toLowerCase() === session.email.toLowerCase();
+  const isCancelled = status === 'CANCELLED';
+  const canCancel = (isOwnDraft || session.hubAdmin) && !isCancelled;
+  const canAdminEdit = session.hubAdmin && !isCancelled;
   const docCols: Column<CapexDocument>[] = [
     { key: 'file', header: 'File', render: (d) => <><div className="font-semibold">{d.DocTitle || d.Filename}</div>{d.DocTitle && d.DocTitle !== d.Filename && <div className="text-[11px] text-sap-muted">{d.Filename}</div>}</> },
     { key: 'cat', header: 'Category', hideBelow: 'sm', render: (d) => <Chip tone="info">{d.CategoryText || d.Category}</Chip> },
@@ -190,6 +201,7 @@ export default function CpeDetail() {
               <KV k="Created by">{cpe.CreatedByName || cpe.CreatedBy}</KV>
               <KV k="Created on">{fmtDate(cpe.CreatedOn)}</KV>
               <KV k="Delivery (weeks)">{cpe.DeliveryWeeks ? cpe.DeliveryWeeks : '-'}</KV>
+              <KV k="Target completion date">{fmtDate(cpe.TargetDate)}</KV>
               <KV k="Technical compliance">{cpe.TechCompliant === 'X' ? <Chip tone="success">Compliant</Chip> : <Chip tone="warning">Pending sign-off</Chip>}</KV>
               <KV k="Purchase Requisition">{orDash(cpe.Banfn)}</KV>
               <KV k="Purchase Order">{poNumber ? <Link href={`/po/detail/?id=${encodeURIComponent(poNumber)}`} className="text-plum hover:underline">{poNumber}</Link> : (cpe.Banfn ? <span className="text-amber-700">PR created, PO failed - <Link href={`/cwip/create/?cpe=${encodeURIComponent(cpe.Cpeid)}`} className="underline">retry the push</Link></span> : orDash(''))}</KV>
@@ -269,10 +281,20 @@ export default function CpeDetail() {
       <div className="sticky bottom-0 z-10 -mx-1 mt-4 flex flex-wrap justify-end gap-2 border-t border-sap-line bg-white/90 px-1 py-3 backdrop-blur print:hidden">
         {isDraft && <Link href={`/cpe/create/?id=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-secondary">Edit</Link>}
         {isDraft && <Button variant="primary" disabled={busy} onClick={trySubmit}>Submit</Button>}
-        {canEvaluate(status, isUnitTechnicalRole(session.role), session.isAdmin) && <Link href={`/evaluation/?id=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-secondary">Evaluation</Link>}
+        {canEvaluate(status) && <Link href={`/evaluation/?id=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-secondary">Evaluation</Link>}
         {status === 'APPROVED' && <Link href={`/cwip/create/?cpe=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-primary">Create CWIP</Link>}
         {showRevise && <Button onClick={() => setRevise({ amount: String(num(cpe.Amount)), reason: '', file: null })}>Revise Amount</Button>}
+        {canAdminEdit && (
+          <AdminEditDocumentDialog docType="CPE" docId={cpe.Cpeid} onDone={load}
+            categories={categories} classifications={classifications} departments={departments}
+            initial={{
+              title: cpe.Title, category: cpe.Category, classification: cpe.Classification || '', department: cpe.Department || '', targetDate: toIsoDate(cpe.TargetDate),
+              specs: cpe.Specs, terms: cpe.Terms, deliveryWeeks: cpe.DeliveryWeeks ? String(cpe.DeliveryWeeks) : '', nonl1Justif: cpe.Nonl1Justif || '',
+            }} />
+        )}
+        {canCancel && <CancelDocumentDialog docType="CPE" docId={cpe.Cpeid} isDraft={isDraft} onDone={() => router.push('/cpe/')} />}
         <Button onClick={() => window.print()}>Print</Button>
+        <Link href={`/reports/cpe/?id=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-secondary">Print Sanction Form</Link>
         <Link href="/cpe/" className="btn btn-secondary">Back</Link>
       </div>
 

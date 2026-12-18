@@ -114,6 +114,28 @@ export function skipUnitTechnical<T extends { role: string; level?: number }>(ch
 }
 
 /**
+ * EDSK9B0F6I (2026-12-18 handoff §4): SAP now starts a submitted document's approval timeline at
+ * the step ABOVE whoever raised it, not the top of the chain - find the raiser's own position
+ * (their user id, or their role, case-insensitive - last match if more than one step ties to them)
+ * and drop that step and everything before it. No match at all = keep the whole chain, same as SAP.
+ * This only predicts the route BEFORE submit (CpeCreate/BudgetCreate route preview) - once a
+ * document is actually submitted its real timeline comes back from SAP already correct, so this
+ * must never be re-applied there (doc's own instruction: "do not apply the rule again").
+ * Renumbering (level = i+1) is left to the caller, same as skipUnitTechnical's own convention,
+ * since not every chain shape here carries a `level` field.
+ */
+export function dropToAboveRaiser<T>(chain: T[], raiserUserId: string, raiserRole: string, roleOf: (s: T) => string, approverOf: (s: T) => string): T[] {
+  if (!raiserUserId && !raiserRole) return chain;
+  let cut = -1;
+  const role = raiserRole.toLowerCase();
+  chain.forEach((s, i) => {
+    const hit = (!!raiserUserId && approverOf(s) === raiserUserId) || (!!raiserRole && roleOf(s).toLowerCase() === role);
+    if (hit) cut = i;
+  });
+  return cut < 0 ? chain : chain.slice(cut + 1);
+}
+
+/**
  * BaseController.buildLiveApprovalChain on a resolved chain: steps before the current role are APPROVED, the current
  * role PENDING, the rest WAITING; `final` marks everything APPROVED. Unknown currentLevel -> all WAITING (unless final).
  */

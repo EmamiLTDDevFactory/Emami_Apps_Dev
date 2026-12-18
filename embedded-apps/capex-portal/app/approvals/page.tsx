@@ -2,16 +2,16 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useList } from '@/lib/useData';
-import { inLakhs, slaState, type SlaState } from '@/lib/format';
+import { inLakhs, type SlaState } from '@/lib/format';
 import type { ApprovalInbox } from '@/lib/entities';
 import { useSession } from '@/lib/session';
-import { Button, Card, ErrorBox, Field, Input, Kpi, PageHeader, Select, useToast } from '@/components/ui';
+import { ErrorBox, Kpi, PageHeader, useToast } from '@/components/ui';
 import { act, readLive } from '@/components/approvals/actions';
 import ConfirmModal from '@/components/approvals/ConfirmModal';
 import InboxTable from '@/components/approvals/InboxTable';
 import {
-  NO_FILTERS, docIdOf, filterRows, isGenericBackendError, isStale, planBulk, runBudgetBulk, splitByType, summarize,
-  type BulkPlan, type InboxFilters, type LiveState,
+  NO_ROW_FILTERS, distinctOptions, docIdOf, filterRows, isGenericBackendError, isStale, planBulk, splitByType, summarize,
+  type BulkPlan, type LiveState, type RowFilters,
 } from '@/components/approvals/logic';
 
 type LiveRow = LiveState & { Cpeid?: string; Budgetid?: string };
@@ -30,7 +30,13 @@ function Inbox() {
   const cpeLive = useList<LiveRow>('CPESet', { $select: 'Cpeid,Status,CurrLevel' });
   const budLive = useList<LiveRow>('BudgetSet', { $select: 'Budgetid,Status,CurrLevel' });
 
-  const [filters, setFilters] = useState<InboxFilters>({ ...NO_FILTERS, sla: SLA_FROM_QUERY[params.get('sla') || ''] ?? '' });
+  // Each table owns a complete, independent filter row (Search/SLA/Priority/Plant/Currently
+  // With/Capex Type) - no bar shared across both any more (log: "add filter what is required in
+  // each table aligned properly and remove the above the shared one"). The initial ?sla= query
+  // param (from a dashboard link) seeds BOTH tables the same way the old shared filter did.
+  const initialSla = SLA_FROM_QUERY[params.get('sla') || ''] ?? '';
+  const [cpeFilters, setCpeFilters] = useState<RowFilters>({ ...NO_ROW_FILTERS, sla: initialSla });
+  const [budFilters, setBudFilters] = useState<RowFilters>({ ...NO_ROW_FILTERS, sla: initialSla });
   const [selCpe, setSelCpe] = useState<Set<string>>(new Set());
   const [selBud, setSelBud] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -42,8 +48,25 @@ function Inbox() {
 
   const all = inbox.rows;
   const summary = useMemo(() => summarize(all, warn, breach), [all, warn, breach]);
-  const filtered = useMemo(() => filterRows(all, filters, warn, breach), [all, filters, warn, breach]);
-  const { cpe: cpeRows, budget: budRows } = useMemo(() => splitByType(filtered), [filtered]);
+  // cpeBase/budBase: the doc-type split, unfiltered - each table's own filter row below is applied
+  // independently from here, so a CPE Plant/Search/SLA pick never touches the Budget table.
+  const { cpe: cpeBase, budget: budBase } = useMemo(() => splitByType(all), [all]);
+
+  const cpeRows = useMemo(() => filterRows(cpeBase, cpeFilters, warn, breach), [cpeBase, cpeFilters, warn, breach]);
+  const budRows = useMemo(() => filterRows(budBase, budFilters, warn, breach), [budBase, budFilters, warn, breach]);
+
+  // Each table's dropdown options only ever reflect values actually present in that table's own
+  // rows (e.g. a plant with only Budget documents right now won't show up as a CPE Plant option).
+  const cpeOptions = {
+    werks: useMemo(() => distinctOptions(cpeBase, (r) => r.Werks, (r) => r.PlantName), [cpeBase]),
+    currLevel: useMemo(() => distinctOptions(cpeBase, (r) => r.CurrLevel, (r) => r.CurrLevel), [cpeBase]),
+    capextype: useMemo(() => distinctOptions(cpeBase, (r) => r.Capextype, (r) => r.Capextype), [cpeBase]),
+  };
+  const budOptions = {
+    werks: useMemo(() => distinctOptions(budBase, (r) => r.Werks, (r) => r.PlantName), [budBase]),
+    currLevel: useMemo(() => distinctOptions(budBase, (r) => r.CurrLevel, (r) => r.CurrLevel), [budBase]),
+    capextype: useMemo(() => distinctOptions(budBase, (r) => r.Capextype, (r) => r.Capextype), [budBase]),
+  };
 
   const staleSet = useMemo(() => {
     const out = new Set<string>();
@@ -105,14 +128,14 @@ function Inbox() {
         reloadAll(); clear();
         toast(String(r.Message || `${plan.valid.length} CPE${plan.valid.length > 1 ? 's' : ''} approved and routed to the next level.`), 'success');
       } else {
-        const res = await runBudgetBulk(plan.valid, who, { readLive: (id) => readLive('BUD', id), approve: async (id) => { await act('ApproveDocument', { DocType: 'BUD', DocId: id, Comment: 'Bulk approved.' }); } });
+        // EDSK9B0F51 (2026-12-17 handoff §3): one batch call, same pattern as CPE's BulkApprove just
+        // above - replaces the old runBudgetBulk one-at-a-time loop. Each id is handled independently
+        // by SAP, so the result message itself carries the per-document outcome; shown as is rather
+        // than re-derived here.
+        const r = await act('BulkApproveDocument', { DocType: 'BUD', DocIds: plan.valid.join(','), Comment: 'Bulk approved.' });
         reloadAll(); clear();
-        const skipped = res.skipped.length ? ` ${res.skipped.join(', ')} already moved on and ${res.skipped.length > 1 ? 'were' : 'was'} skipped.` : '';
-        if (res.failed) {
-          toast(isGenericBackendError(res.failed.error)
-            ? `${res.failed.id} was likely just acted on by someone else - the list has been refreshed.${res.approved.length ? ` ${res.approved.length} approved before it.` : ''}`
-            : `Bulk approval stopped at ${res.failed.id}: ${res.failed.error instanceof Error ? res.failed.error.message : 'SAP rejected it.'}${res.approved.length ? ` ${res.approved.length} approved before it.` : ''}`, 'error');
-        } else toast(`${res.approved.length} Budget${res.approved.length === 1 ? '' : 's'} approved and routed to the next level.${skipped}`, res.approved.length ? 'success' : 'warning');
+        const skipped = plan.stale.length ? ` ${plan.stale.join(', ')} already moved on and ${plan.stale.length > 1 ? 'were' : 'was'} skipped.` : '';
+        toast(String(r.Message || `${plan.valid.length} Budget${plan.valid.length > 1 ? 's' : ''} approved and routed to the next level.`) + skipped, 'success');
       }
     } catch (e) {
       reloadAll(); clear();
@@ -120,8 +143,8 @@ function Inbox() {
     } finally { guard.current = false; setBusy(false); setPending(null); }
   };
 
-  const set = (patch: Partial<InboxFilters>) => setFilters((f) => ({ ...f, ...patch }));
-  const tile = (sla: SlaState) => setFilters((f) => ({ ...f, sla }));
+  // A KPI tile's count is global (across both tables), so clicking it sets the sla bucket on both.
+  const tile = (sla: SlaState) => { setCpeFilters((f) => ({ ...f, sla })); setBudFilters((f) => ({ ...f, sla })); };
   const noun = pending?.kind === 'CPE' ? 'CPE' : 'Budget';
   const n = pending?.plan.valid.length ?? 0;
 
@@ -136,37 +159,21 @@ function Inbox() {
         <Kpi label="SLA Breached" value={summary.breached} foot={`Over ${breach} days — escalated`} tone="error" onClick={() => tile('breached')} />
       </div>
 
-      <Card className="mb-4">
-        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Search"><Input type="search" placeholder="Document number or title" value={filters.query} onChange={(e) => set({ query: e.target.value })} /></Field>
-          <Field label="SLA">
-            <Select value={filters.sla} onChange={(e) => set({ sla: e.target.value as InboxFilters['sla'] })}>
-              <option value="">All</option><option value="breached">Breached</option><option value="atRisk">At Risk</option><option value="onTrack">On Track</option>
-            </Select>
-          </Field>
-          <Field label="Priority">
-            <Select value={filters.priority} onChange={(e) => set({ priority: e.target.value })}>
-              <option value="">All</option><option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option>
-            </Select>
-          </Field>
-          <div><Button onClick={() => setFilters(NO_FILTERS)}>Clear</Button></div>
-        </div>
-      </Card>
-
       {inbox.error && <div className="mb-4"><ErrorBox message={inbox.error} onRetry={inbox.reload} /></div>}
 
       <InboxTable budget={false} title="CPE Approvals" idHeader="CPE Number" titleHeader="Title" amountHeader="Amount" emptyText="No CPEs are waiting for your approval."
         rows={cpeRows} loading={inbox.loading} stale={staleSet} selected={selCpe} onSelect={onSelect(setSelCpe)} myRole={s.role} warn={warn} breach={breach} busy={busy}
-        onBulk={() => startBulk('CPE')} onRefresh={() => { reloadAll(); toast('Refreshed', 'info'); }} />
+        onBulk={() => startBulk('CPE')} onRefresh={() => { reloadAll(); toast('Refreshed', 'info'); }}
+        filters={cpeFilters} onFiltersChange={setCpeFilters} filterOptions={cpeOptions} />
       <InboxTable budget title="Budget Approvals" idHeader="Budget ID" titleHeader="Title" amountHeader="Amount" emptyText="No Budgets are waiting for your approval."
         rows={budRows} loading={inbox.loading} stale={staleSet} selected={selBud} onSelect={onSelect(setSelBud)} myRole={s.role} warn={warn} breach={breach} busy={busy}
-        onBulk={() => startBulk('BUD')} onRefresh={() => { reloadAll(); toast('Refreshed', 'info'); }} />
+        onBulk={() => startBulk('BUD')} onRefresh={() => { reloadAll(); toast('Refreshed', 'info'); }}
+        filters={budFilters} onFiltersChange={setBudFilters} filterOptions={budOptions} />
 
       <ConfirmModal open={!!pending} title={`Bulk approve ${noun}s`} confirmLabel="Approve" busy={busy} onConfirm={confirmBulk} onClose={() => setPending(null)}>
         {pending && (
           <>
-            {`Approve ${n} ${noun}${n > 1 ? 's' : ''} totalling ${inLakhs(pending.value)}?\n\n${pending.plan.valid.join(', ')}\n\nEach will move to the next DOA level automatically.`}
-            {pending.kind === 'BUD' && ' They are approved one at a time; if one fails, the rest stop so it is clear which one needs attention.'}
+            {`Approve ${n} ${noun}${n > 1 ? 's' : ''} totalling ${inLakhs(pending.value)}?\n\n${pending.plan.valid.join(', ')}\n\nEach will move to the next DOA level automatically. Each is handled independently, so one failing never blocks the others.`}
             {pending.plan.stale.length > 0 && `\n\n${pending.plan.stale.join(', ')} already moved on and will be skipped.`}
           </>
         )}

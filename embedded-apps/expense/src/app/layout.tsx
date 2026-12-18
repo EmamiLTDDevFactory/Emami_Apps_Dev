@@ -3,6 +3,7 @@ import React from 'react';
 import { AuthProvider } from '../context/AuthContext';
 import { ClaimProvider } from '../context/ClaimContext';
 import { Shell } from '../components/Shell';
+import AssistantChat from '../components/AssistantChat';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -20,6 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AuthProvider>
           <ClaimProvider>
             <Shell>{children}</Shell>
+            <AssistantChat />
           </ClaimProvider>
         </AuthProvider>
       </body>
