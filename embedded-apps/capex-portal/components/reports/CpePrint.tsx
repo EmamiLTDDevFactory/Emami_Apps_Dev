@@ -2,6 +2,8 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { get, odataKey } from '@/lib/api';
+import type { CPE } from '@/lib/entities';
 import { Button, Card, ErrorBox, PageHeader, Spinner } from '@/components/ui';
 import { fetchCpeReport, printDate, type CpeReport } from './reportData';
 
@@ -20,12 +22,18 @@ function Inner() {
   const [data, setData] = useState<CpeReport | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  // BudgetTitle/Capextype aren't in ReportDataSet's CPE JSON (checked - no such keys come back) but
+  // are already real fields on CPESet itself (CPE.BudgetTitle: the linked budget's own description;
+  // CPE.Capextype: inherited/editable per entities.ts), so this reads the live CPE record
+  // client-side instead of needing a backend report-JSON change.
+  const [cpe, setCpe] = useState<CPE | null>(null);
 
   useEffect(() => {
     if (!id) { setError('No CPE was selected.'); setLoading(false); return; }
     let live = true;
     setLoading(true);
     fetchCpeReport(id).then((r) => { if (live) { setData(r.data); setError(r.error); setLoading(false); } });
+    get<CPE>('CPESet' + odataKey(id)).then((r) => { if (live) setCpe(r); });
     return () => { live = false; };
   }, [id]);
 
@@ -48,6 +56,8 @@ function Inner() {
           {kv('Unit', data.unit)}
           {kv('Budget Ref No', data.budgetrefno)}
           {kv('Budget ID', data.budgetid)}
+          {kv('Budget Description', cpe?.BudgetTitle || '')}
+          {kv('Capex Type', cpe?.Capextype || '')}
           {kv('Project Name', data.projectname)}
           {kv('Investment Category', data.investmentcategory)}
           {kv('Classification', data.classification)}

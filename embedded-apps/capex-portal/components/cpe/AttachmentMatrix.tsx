@@ -1,6 +1,7 @@
 'use client';
-import { Button, Input, useToast } from '@/components/ui';
-import { validateFile } from '@/lib/documents';
+import { useState } from 'react';
+import { Button, Input, Modal, useToast } from '@/components/ui';
+import { isExcelFile, previewKind, validateFile } from '@/lib/documents';
 import { nextId, type Attachments, type AttachSlot } from './logic';
 
 type Patch = (fn: (a: Attachments) => Attachments) => void;
@@ -16,6 +17,11 @@ export default function AttachmentMatrix({ att, onChange, single, onFile, getFil
   const toast = useToast();
   const exts = extensions.split(',').map((e) => e.trim().replace(/^\./, '').toLowerCase()).filter(Boolean);
   const accept = exts.map((e) => '.' + e).join(',');
+  // View popup for a locally-picked (not yet uploaded) file - was window.open in a separate Chrome
+  // tab; same in-app preview DocPreviewModal gives saved documents, just working off the raw File
+  // directly instead of a SAP download since nothing's been uploaded yet.
+  const [preview, setPreview] = useState<{ url: string; file: File } | null>(null);
+  const closePreview = () => { if (preview) URL.revokeObjectURL(preview.url); setPreview(null); };
 
   const patchSlot = (get: (a: Attachments) => AttachSlot | AttachSlot[], id: string, p: Partial<AttachSlot>) =>
     onChange((a) => {
@@ -38,9 +44,8 @@ export default function AttachmentMatrix({ att, onChange, single, onFile, getFil
   function view(slotId: string) {
     const f = getFile?.(slotId);
     if (!f) return;
-    const url = URL.createObjectURL(f);
-    window.open(url, '_blank', 'noopener');
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (isExcelFile({ Filename: f.name, Mimetype: f.type })) { toast('Excel files can\'t be previewed in the browser. Use Download instead.', 'warning'); return; }
+    setPreview({ url: URL.createObjectURL(f), file: f });
   }
 
   // A plain render function (not a component): a component defined in here would remount on every keystroke and lose focus / the file.
@@ -97,6 +102,19 @@ export default function AttachmentMatrix({ att, onChange, single, onFile, getFil
         onClick={() => onChange((a) => ({ ...a, general: [...a.general, { id: nextId('GEN', a.general), label: 'Additional Document', title: '', note: '', fileName: '' }] }))}>
         + Add document
       </Button>
+
+      <Modal open={!!preview} wide title={preview?.file.name || ''} onClose={closePreview}>
+        {preview && (() => {
+          const kind = previewKind({ Filename: preview.file.name, Mimetype: preview.file.type });
+          return kind === 'image' ? (
+            <img src={preview.url} alt={preview.file.name} className="mx-auto max-h-[75vh] max-w-full object-contain" />
+          ) : kind === 'pdf' ? (
+            <iframe src={preview.url} title={preview.file.name} className="h-[75vh] w-full rounded-lg border border-sap-line" />
+          ) : (
+            <p className="text-[13px] text-sap-muted">This file type can&apos;t be previewed in the browser.</p>
+          );
+        })()}
+      </Modal>
     </div>
   );
 }

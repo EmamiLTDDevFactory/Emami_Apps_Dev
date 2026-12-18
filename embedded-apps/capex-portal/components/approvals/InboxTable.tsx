@@ -1,10 +1,10 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { fmtDate, inLakhs, priorityTone, slaLabel, slaState, slaTone } from '@/lib/format';
+import { fmtDate, inLakhs, priorityTone, slaLabel, slaState, slaTone, type SlaState } from '@/lib/format';
 import type { ApprovalInbox } from '@/lib/entities';
-import { Button, Card, Chip, Empty, Spinner } from '@/components/ui';
-import { docIdOf } from './logic';
+import { Button, Card, Chip, Empty, Field, Input, Select, Spinner } from '@/components/ui';
+import { NO_ROW_FILTERS, docIdOf, type Option, type RowFilters } from './logic';
 
 export interface InboxTableProps {
   budget: boolean; title: string; idHeader: string; titleHeader: string; amountHeader: string; emptyText: string;
@@ -15,6 +15,11 @@ export interface InboxTableProps {
   onSelect: (next: Set<string>, blocked: string[]) => void;
   myRole: string; warn: number; breach: number; busy: boolean;
   onBulk: () => void; onRefresh: () => void;
+  /** This table's own complete, independent filter row - Search/SLA/Priority plus Plant/Currently
+   * With/Capex Type (log: "add filter what is required in each table aligned properly and remove
+   * the above the shared one" - no bar shared across both tables any more). */
+  filters: RowFilters; onFiltersChange: (f: RowFilters) => void;
+  filterOptions: { werks: Option[]; currLevel: Option[]; capextype: Option[] };
 }
 
 const PAGE = 20; // Fiori growingThreshold
@@ -42,9 +47,43 @@ export default function InboxTable(p: InboxTableProps) {
 
   const th = 'px-3 py-2 text-[11px] font-bold';
   const td = 'border-b border-sap-line px-3 py-2 align-middle';
+  const patch = (next: Partial<RowFilters>) => p.onFiltersChange({ ...p.filters, ...next });
+  const dirty = p.filters.query || p.filters.sla || p.filters.priority || p.filters.werks || p.filters.currLevel || p.filters.capextype;
   return (
     <Card className="mb-4" title={<>{p.title} <span className="ml-1 text-[11px] font-semibold text-sap-muted">({p.rows.length})</span></>}
       actions={<><Button variant="primary" disabled={p.busy} onClick={p.onBulk}>Approve Selected{p.selected.size ? ` (${p.selected.size})` : ''}</Button><Button aria-label="Refresh" disabled={p.busy} onClick={p.onRefresh}>Refresh</Button></>}>
+      <div className="mb-3 grid grid-cols-1 items-end gap-2.5 sm:grid-cols-3 lg:grid-cols-7">
+        <Field label="Search"><Input type="search" placeholder="Document number or title" value={p.filters.query} onChange={(e) => patch({ query: e.target.value })} /></Field>
+        <Field label="SLA">
+          <Select value={p.filters.sla} onChange={(e) => patch({ sla: e.target.value as SlaState | '' })}>
+            <option value="">All</option><option value="breached">Breached</option><option value="atRisk">At Risk</option><option value="onTrack">On Track</option>
+          </Select>
+        </Field>
+        <Field label="Priority">
+          <Select value={p.filters.priority} onChange={(e) => patch({ priority: e.target.value })}>
+            <option value="">All</option><option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option>
+          </Select>
+        </Field>
+        <Field label="Plant">
+          <Select value={p.filters.werks} onChange={(e) => patch({ werks: e.target.value })}>
+            <option value="">All</option>
+            {p.filterOptions.werks.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Select>
+        </Field>
+        <Field label="Currently With">
+          <Select value={p.filters.currLevel} onChange={(e) => patch({ currLevel: e.target.value })}>
+            <option value="">All</option>
+            {p.filterOptions.currLevel.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Select>
+        </Field>
+        <Field label="Capex Type">
+          <Select value={p.filters.capextype} onChange={(e) => patch({ capextype: e.target.value })}>
+            <option value="">All</option>
+            {p.filterOptions.capextype.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Select>
+        </Field>
+        <div>{dirty && <Button onClick={() => p.onFiltersChange(NO_ROW_FILTERS)}>Clear</Button>}</div>
+      </div>
       {p.loading && !p.rows.length ? <Spinner /> : (
         <div className="scroll-glass -m-4 overflow-x-auto">
           <table className="glass-table w-full min-w-[720px] border-separate border-spacing-0 text-[12px]">

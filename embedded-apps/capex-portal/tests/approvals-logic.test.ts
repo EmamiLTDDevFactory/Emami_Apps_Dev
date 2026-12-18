@@ -16,13 +16,20 @@ describe('inbox', () => {
     expect(s.budget.map(docIdOf)).toEqual(['B-9']);
   });
   it('filters by search, sla bucket (3/5 boundaries) and priority', () => {
-    const f = { query: '', sla: '' as const, priority: '' };
+    const f = { query: '', sla: '' as const, priority: '', werks: '', currLevel: '', capextype: '' };
     expect(filterRows(rows, { ...f, query: 'boil' }, 3, 5)).toHaveLength(1);
     expect(filterRows(rows, { ...f, query: 'b-9' }, 3, 5)).toHaveLength(1);
     expect(filterRows(rows, { ...f, sla: 'atRisk' }, 3, 5).map(docIdOf)).toEqual(['CPE-2']);
     expect(filterRows(rows, { ...f, sla: 'breached' }, 3, 5).map(docIdOf)).toEqual(['B-9']);
     expect(filterRows(rows, { ...f, priority: 'Low' }, 3, 5)).toHaveLength(1);
     expect(filterRows([row({ DaysPending: 3 }), row({ DaysPending: 5 })], { ...f, sla: 'onTrack' }, 3, 5)).toHaveLength(1);
+  });
+  it('filters by plant, currently-with and capex type', () => {
+    const f = { query: '', sla: '' as const, priority: '', werks: '', currLevel: '', capextype: '' };
+    const mixed = [row({ Cpeid: 'CPE-1', Werks: 'UN13', CurrLevel: 'HOD', Capextype: 'BUDGETED' }), row({ Cpeid: 'CPE-2', Werks: 'UN20', CurrLevel: 'VP', Capextype: 'PROJECTS' })];
+    expect(filterRows(mixed, { ...f, werks: 'UN20' }, 3, 5).map(docIdOf)).toEqual(['CPE-2']);
+    expect(filterRows(mixed, { ...f, currLevel: 'HOD' }, 3, 5).map(docIdOf)).toEqual(['CPE-1']);
+    expect(filterRows(mixed, { ...f, capextype: 'PROJECTS' }, 3, 5).map(docIdOf)).toEqual(['CPE-2']);
   });
   it('summarizes value and SLA buckets', () => {
     expect(summarize(rows, 3, 5)).toEqual({ count: 3, value: 300000, onTrack: 1, atRisk: 1, breached: 1 });

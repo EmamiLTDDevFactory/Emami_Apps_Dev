@@ -90,6 +90,18 @@ export function isExcelFile(d: Pick<CapexDocument, 'Filename' | 'Mimetype'>): bo
   return EXCEL_EXT.test(d.Filename || '') || EXCEL_MIME.test(d.Mimetype || '');
 }
 
+const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp)$/i;
+const PDF_EXT = /\.pdf$/i;
+/** What the in-app preview modal can actually render inline - image (`<img>`) or PDF (`<iframe>`,
+ * via the browser's own built-in PDF viewer). Everything else (doc/docx/msg/zip, same as Excel)
+ * has no browser-native preview, so the modal falls back to a "download instead" message rather
+ * than showing a blank/broken frame. */
+export function previewKind(d: Pick<CapexDocument, 'Filename' | 'Mimetype'>): 'image' | 'pdf' | 'none' {
+  if (IMAGE_EXT.test(d.Filename || '') || /^image\//.test(d.Mimetype || '')) return 'image';
+  if (PDF_EXT.test(d.Filename || '') || /pdf/i.test(d.Mimetype || '')) return 'pdf';
+  return 'none';
+}
+
 /** Open in a new tab (PDF / images preview in the browser). */
 export async function openDocument(d: CapexDocument): Promise<void> {
   const url = URL.createObjectURL(await downloadDocument(d));
