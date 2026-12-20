@@ -31,6 +31,7 @@ const BOP = require('./bop');
 const DOCS = require('./docs');
 const CASH = require('./cash');
 const INS = require('./insights');
+const PO = require('./po');
 const { getStore, sha } = require('./store');
 const { ensureSeed } = require('./seed');
 
@@ -165,6 +166,11 @@ router.get('/home', handle(async (req) => {
     if (mineToApprove.length && (req.roles.has('approver') || req.roles.has('admin'))) todo.push({ id: 'approve-runs', title: `${mineToApprove.length} short-stock plan${mineToApprove.length > 1 ? 's' : ''} waiting for your approval`, action: { label: 'Review', to: '/allocation', query: { tab: 'plans' } } });
     const approved = runs.filter((r) => r.status === 'APPROVED');
     if (approved.length && req.roles.has('operator')) todo.push({ id: 'apply-runs', title: `${approved.length} approved plan${approved.length > 1 ? 's' : ''} ready to send to SAP`, action: { label: 'Send to SAP', to: '/allocation', query: { tab: 'plans' } } });
+    const pos = (await store().entities.list('po', { status: ['READY', 'ERROR'], limit: 2000 })).filter((p) => p.createdBy === req.email || req.roles.has('admin'));
+    const readyPos = pos.filter((p) => p.status === 'READY');
+    if (readyPos.length && req.roles.has('operator')) todo.push({ id: 'po-ready', title: `${readyPos.length} uploaded customer PO${readyPos.length > 1 ? 's are' : ' is'} ready to become sales orders`, action: { label: 'Create orders', to: '/orders', query: { tab: 'po' } } });
+    const badPos = pos.filter((p) => p.status === 'ERROR');
+    if (badPos.length && req.roles.has('operator')) todo.push({ id: 'po-fix', title: `${badPos.length} uploaded PO${badPos.length > 1 ? 's need' : ' needs'} a fix (product, location or duplicate)`, action: { label: 'Fix', to: '/orders', query: { tab: 'po', filter: 'error' } } });
     const myCases = cases.filter((c) => c.status === 'PROPOSED' && c.proposedBy !== req.email);
     if (myCases.length && req.roles.has('finance')) todo.push({ id: 'approve-cash', title: `${myCases.length} payment match${myCases.length > 1 ? 'es' : ''} to approve`, action: { label: 'Approve', to: '/money', query: { tab: 'payments', filter: 'proposed' } } });
     return { system: sap.systemLabel(), demo: sap.isMock(), kpis: INS.kpis({ worklist: wl, deliveries: dl, openItems: oi }),
@@ -437,6 +443,128 @@ router.post('/bop/runs/:id/execute', handle(async (req) => {
     return { run: { ...run, lines: undefined }, __status: 202 };
 }));
 
+// ---------------------------------------------------------------- customer PO upload -> sales orders
+
+const PO_OPEN = ['READY', 'ERROR', 'DRAFT'];
+async function existingPos(exceptId) {
+    const [orders, pos] = await Promise.all([listOf({ query: {} }, 'orders'), store().entities.list('po', { limit: 5000 })]);
+    return new Set([...orders.filter((o) => o.customerPo).map((o) => `${o.soldTo}|${String(o.customerPo).toUpperCase()}`),
+        ...pos.filter((p) => p.id !== exceptId && p.status !== 'CANCELLED').map((p) => `${p.soldTo}|${String(p.poNumber).toUpperCase()}`)]);
+}
+async function plantResolver(scope) {
+    const ships = (await VH.values('shipTo', { top: 200, scope })).values;
+    const byCode = new Map(ships.map((x) => [x.code, x.extra?.plant || '']));
+    return (l) => byCode.get(l.shipTo) || '';
+}
+async function salesArea(po, scope) {
+    const c = (await VH.values('soldTo', { q: po.soldTo, top: 5, scope })).values.find((x) => x.code === po.soldTo);
+    const mats = (await VH.values('material', { top: 200, scope })).values;
+    const div = mats.find((m) => m.code === po.lines[0]?.material)?.extra?.division;
+    return { salesOrg: c?.extra?.salesOrg || req0SalesOrg(scope), distChannel: c?.extra?.distChannel || '30', division: div || '10' };
+}
+const req0SalesOrg = (scope) => scope?.salesOrgs?.[0] || 'EM01';
+const poView = (p) => ({ ...p, lineCount: p.lines?.length || 0 });
+
+router.get('/po', handle(async (req) => {
+    const all = (await store().entities.list('po', { limit: 2000 })).filter((p) => p.status !== 'CANCELLED' && (req.roles.has('admin') || p.createdBy === req.email || req.roles.has('approver') || req.roles.has('operator')));
+    return { pos: all.filter((p) => !p.lines?.some((l) => l.plant && !inScope(req, { plant: l.plant }))).map(poView), synonyms: PO.HEADER_SYNONYMS };
+}));
+
+router.post('/po/upload', handle(async (req) => idempotent(req, async () => {
+    need(req, 'operator', 'upload customer POs');
+    const fileName = str(req.body?.fileName, 120);
+    const d = req.body?.defaults || {};
+    const defaults = { soldTo: CODE.test(str(d.soldTo, 10)) ? str(d.soldTo, 10) : '', shipTo: CODE.test(str(d.shipTo, 10)) ? str(d.shipTo, 10) : '', deliveryDate: PO.toDate(d.deliveryDate) };
+    let read;
+    try { read = PO.readLines(req.body?.rows, defaults); } catch (e) { if (e.columns) e.details = [{ type: 'I', text: `Recognised: ${Object.entries(e.columns).map(([k, v]) => `${k} = "${v}"`).join(', ') || 'nothing'}` }]; throw e; }
+    const lines = await PO.resolve(read.lines, { scope: req.scope });
+    const groups = PO.group(lines, { existingPos: await existingPos(), plantOf: await plantResolver(req.scope) });
+    const uploadId = crypto.randomUUID().slice(0, 8);
+    const saved = [];
+    for (const g of groups) {
+        const bad = g.lines.find((l) => l.plant && !inScope(req, { plant: l.plant }));
+        if (bad) { g.issues.push(`Plant ${bad.plant} is outside your scope`); g.status = 'ERROR'; }
+        const id = await nextId('PO', 'po');
+        saved.push(await store().entities.create('po', id, { ...g, fileName, uploadId, history: [{ at: new Date().toISOString(), by: req.email, what: `Uploaded from ${fileName || 'file'}` }] }, req.email));
+    }
+    await audit(req, 'PO_UPLOADED', uploadId, { fileName, pos: saved.length, lines: lines.length });
+    return { uploadId, columns: read.columns, pos: saved.map(poView), ready: saved.filter((p) => p.status === 'READY').length, errors: saved.filter((p) => p.status === 'ERROR').length, __status: 201 };
+})));
+
+router.put('/po/:id', handle(async (req) => {
+    need(req, 'operator', 'change customer POs');
+    const id = idOf(req.params.id);
+    const cur = await store().entities.get('po', id);
+    if (!cur) throw new NotFound();
+    if (!PO_OPEN.includes(cur.status)) throw Object.assign(new Error('This PO is already sent to SAP.'), { status: 409 });
+    const b = req.body || {};
+    const lines = (Array.isArray(b.lines) ? b.lines : cur.lines).slice(0, 150).map((l, i) => ({
+        row: Number(l.row) || i + 2, poNumber: str(b.poNumber ?? cur.poNumber, 35), soldTo: str(b.soldTo ?? cur.soldTo, 10).toUpperCase(), shipTo: str(b.shipTo ?? cur.shipTo, 10).toUpperCase(),
+        material: str(l.material, 18).toUpperCase(), ean: str(l.ean, 14), article: str(l.article, 40), description: str(l.materialText, 80), qty: Number(l.qty), uom: str(l.uom, 3).toUpperCase(),
+        price: l.price === null || l.price === '' || l.price === undefined ? NaN : Number(l.price), poDate: cur.poDate, poValidTo: PO.toDate(b.poValidTo ?? cur.poValidTo), deliveryDate: PO.toDate(b.deliveryDate ?? cur.deliveryDate),
+    })).filter((l) => l.material || l.ean || l.article);
+    if (!lines.length) throw new BadInput('Keep at least one product.');
+    const resolved = await PO.resolve(lines, { scope: req.scope });
+    const [g] = PO.group(resolved, { existingPos: await existingPos(id), plantOf: await plantResolver(req.scope) });
+    const out = await store().entities.update('po', id, (p) => ({ ...p, ...g, sapIssues: [], checkedAt: null, history: [...p.history, { at: new Date().toISOString(), by: req.email, what: 'Edited' }] }), req.email, b.version);
+    return { po: poView(out) };
+}));
+
+router.delete('/po/:id', handle(async (req) => {
+    need(req, 'operator', 'remove customer POs');
+    const id = idOf(req.params.id);
+    const out = await store().entities.update('po', id, (p) => {
+        if (!PO_OPEN.includes(p.status)) throw Object.assign(new Error('This PO is already sent to SAP.'), { status: 409 });
+        return { ...p, status: 'CANCELLED', history: [...p.history, { at: new Date().toISOString(), by: req.email, what: 'Removed' }] };
+    }, req.email);
+    if (!out) throw new NotFound();
+    await audit(req, 'PO_REMOVED', id, {});
+    return { ok: true };
+}));
+
+const poIds = (v) => [...new Set((Array.isArray(v) ? v : []).map((x) => str(x, 20)).filter((x) => ID.test(x)))].slice(0, 500);
+
+/** "Check with SAP": order simulation per PO -> SAP price vs PO price, what SAP can confirm. */
+router.post('/po/check', handle(async (req) => {
+    need(req, 'operator', 'check customer POs');
+    const ids = poIds(req.body?.ids);
+    if (!ids.length) throw new BadInput('Choose the POs to check.');
+    const pos = (await Promise.all(ids.map((id) => store().entities.get('po', id)))).filter((p) => p && PO_OPEN.includes(p.status) && !p.lines.some((l) => l.issues?.length));
+    const docs = [];
+    for (const p of pos) docs.push(PO.toOrder(p, await salesArea(p, req.scope)));
+    if (!docs.length) throw new BadInput('None of the chosen POs can be checked - fix the lines marked in red first.');
+    const valid = [];
+    const invalid = new Map();
+    for (const d of docs) { try { valid.push(DOCS.validate('CREATE_SO', [d], req.scope)[0]); } catch (e) { invalid.set(d.ref, e.message); } }
+    const results = valid.length ? await DOCS.runChunks('CREATE_SO', valid, { testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` }) : [];
+    const byRef = new Map(results.map((r) => [String(r.ref), r]));
+    const out = [];
+    for (const p of pos) {
+        const r = byRef.get(p.id) || { ok: false, messages: [{ type: 'E', text: invalid.get(p.id) || 'Not checked' }] };
+        out.push(poView(await store().entities.update('po', p.id, (cur) => PO.applyCheck(cur, r), req.email)));
+    }
+    return { pos: out };
+}));
+
+/** "Create orders": READY POs -> one bulk CREATE_SO batch; each PO gets its sales order number back. */
+router.post('/po/create', handle(async (req) => idempotent(req, async () => {
+    need(req, 'operator', 'create sales orders');
+    const ids = poIds(req.body?.ids);
+    const pos = (await Promise.all(ids.map((id) => store().entities.get('po', id)))).filter((p) => p && p.status === 'READY');
+    if (!pos.length) throw new BadInput('No ready POs chosen.');
+    const docs = [];
+    for (const p of pos) docs.push(PO.toOrder(p, await salesArea(p, req.scope)));
+    const valid = DOCS.validate('CREATE_SO', docs, req.scope);
+    for (const p of pos) await store().entities.update('po', p.id, (cur) => ({ ...cur, status: 'ORDERING', history: [...cur.history, { at: new Date().toISOString(), by: req.email, what: 'Sent to SAP' }] }), req.email);
+    const batch = await startBatch(req, 'CREATE_SO', valid, async (results) => {
+        for (const r of results) {
+            await store().entities.update('po', String(r.ref), (cur) => ({ ...cur, status: r.ok ? 'ORDERED' : 'FAILED', salesOrder: r.salesOrder || null,
+                sapIssues: r.ok ? [] : (r.messages || []).map((m) => `SAP: ${m.text}`), history: [...cur.history, { at: new Date().toISOString(), by: 'system', what: r.ok ? `Sales order ${r.salesOrder}` : 'SAP refused' }] }), 'system').catch(() => {});
+        }
+    });
+    return { batch, count: valid.length, __status: 202 };
+})));
+
 // ---------------------------------------------------------------- dispatch + bulk documents
 
 router.get('/dispatch/ready', handle(async (req) => ({ groups: DOCS.deliverable(await worklist(req)) })));
@@ -445,6 +573,27 @@ router.get('/dispatch/deliveries', handle(async (req) => {
     const asns = new Map((await store().entities.list('asn', { limit: 2000 })).map((a) => [a.delivery, a]));
     return { deliveries: dl.map((d) => ({ ...d, asn: asns.get(d.delivery) ? { id: asns.get(d.delivery).id, status: asns.get(d.delivery).status } : null })).slice(0, 2000), billable: DOCS.billable(dl) };
 }));
+
+/** Start a bulk SAP document job (background); onDone(results) runs after the batch is saved. */
+async function startBatch(req, action, docs, onDone) {
+    const def = DOCS.ACTIONS[action];
+    const id = await nextId('BAT', 'batch');
+    const batch = await store().entities.create('batch', id, { status: 'RUNNING', action, label: `${def.label} (${docs.length})`, docs, results: [], progress: { done: 0, total: docs.length } }, req.email);
+    await audit(req, 'BATCH_STARTED', id, { action, count: docs.length });
+    (async () => {
+        const results = await DOCS.runChunks(action, docs, { testRun: false, requestId: id, onProgress: (sofar) => store().entities.update('batch', id, (b) => ({ ...b, progress: { done: sofar.length, total: docs.length } }), 'system') });
+        forget();
+        const sum = DOCS.summary(results);
+        await store().entities.update('batch', id, (b) => ({ ...b, status: sum.failed ? (sum.ok ? 'PARTIAL' : 'FAILED') : 'DONE', results, summary: sum, progress: { done: docs.length, total: docs.length }, finishedAt: new Date().toISOString() }), 'system');
+        await store().audit.add(req.email, 'BATCH_FINISHED', id, sum);
+        if (onDone) await onDone(results);
+    })().catch(async (e) => {
+        console.error('[mt-command-centre] batch', id, e.message);
+        await store().entities.update('batch', id, (b) => ({ ...b, status: 'FAILED', error: String(e.message).slice(0, 300) }), 'system').catch(() => {});
+        if (onDone) await onDone(docs.map((d) => ({ ref: d.ref, ok: false, messages: [{ type: 'E', text: String(e.message).slice(0, 200) }] }))).catch(() => {});
+    });
+    return { id: batch.id, status: batch.status, label: batch.label, progress: batch.progress };
+}
 
 router.post('/docs/batches', handle(async (req) => idempotent(req, async () => {
     const action = str(req.body?.action, 20);
@@ -458,20 +607,8 @@ router.post('/docs/batches', handle(async (req) => idempotent(req, async () => {
         const results = await DOCS.runChunks(action, docs, { testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` });
         return { testRun: true, results, summary: DOCS.summary(results) };
     }
-    const id = await nextId('BAT', 'batch');
-    const batch = await store().entities.create('batch', id, { status: 'RUNNING', action, label: `${def.label} (${docs.length})`, docs, results: [], progress: { done: 0, total: docs.length } }, req.email);
-    await audit(req, 'BATCH_STARTED', id, { action, count: docs.length });
-    (async () => {
-        const results = await DOCS.runChunks(action, docs, { testRun: false, requestId: id, onProgress: (sofar) => store().entities.update('batch', id, (b) => ({ ...b, progress: { done: sofar.length, total: docs.length } }), 'system') });
-        forget();
-        const sum = DOCS.summary(results);
-        await store().entities.update('batch', id, (b) => ({ ...b, status: sum.failed ? (sum.ok ? 'PARTIAL' : 'FAILED') : 'DONE', results, summary: sum, progress: { done: docs.length, total: docs.length }, finishedAt: new Date().toISOString() }), 'system');
-        await store().audit.add(req.email, 'BATCH_FINISHED', id, sum);
-    })().catch(async (e) => {
-        console.error('[mt-command-centre] batch', id, e.message);
-        await store().entities.update('batch', id, (b) => ({ ...b, status: 'FAILED', error: String(e.message).slice(0, 300) }), 'system').catch(() => {});
-    });
-    return { batch: { id: batch.id, status: batch.status, label: batch.label, progress: batch.progress }, __status: 202 };
+    const batch = await startBatch(req, action, docs);
+    return { batch, __status: 202 };
 })));
 router.get('/docs/batches', handle(async (req) => ({ batches: (await store().entities.list('batch', { limit: 100 })).filter((b) => b.createdBy === req.email || req.roles.has('admin') || req.roles.has('approver')).map(({ docs, results, ...b }) => b) }))); // eslint-disable-line no-unused-vars
 router.get('/docs/batches/:id', handle(async (req) => {

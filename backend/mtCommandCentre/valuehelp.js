@@ -28,7 +28,8 @@ const FIELDS = {
     billingBlock: { label: 'Billing block', set: 'BillingBlockVHSet', small: true },
     soldTo: { label: 'Sold-to party', set: 'CustomerVHSet', extras: { City: 'city', CustomerGroup: 'customerGroup', SalesOrganization: 'salesOrg', DistributionChannel: 'distChannel' },
         context: { salesOrg: 'SalesOrganization', distChannel: 'DistributionChannel' } },
-    shipTo: { label: 'Ship-to party', set: 'ShipToVHSet', extras: { City: 'city', SoldTo: 'soldTo' }, context: { soldTo: 'SoldTo' } },
+    shipTo: { label: 'Ship-to party', set: 'ShipToVHSet', extras: { City: 'city', SoldTo: 'soldTo', DeliveringPlant: 'plant' }, context: { soldTo: 'SoldTo' } },
+    customerMaterial: { label: 'Retailer article', set: 'CustomerMaterialVHSet', extras: { Customer: 'soldTo', Material: 'material' }, context: { soldTo: 'Customer' } },
     material: { label: 'Material', set: 'MaterialVHSet', extras: { MaterialGroup: 'materialGroup', Division: 'division', CasePack: 'casePack', Ean: 'ean', BaseUnit: 'uom' },
         context: { salesOrg: 'SalesOrganization', distChannel: 'DistributionChannel', plant: 'Plant' } },
 };

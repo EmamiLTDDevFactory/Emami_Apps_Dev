@@ -138,6 +138,14 @@ function build() {
 
 const masters = { ...MASTERS };
 const custByCode = new Map(CUSTOMERS.map((c) => [c[0], c]));
+/** Delivering plant of a ship-to (SAP: KNVV-VWERK of the ship-to, or the plant determination of the sales area). */
+const plantForCity = (city) => (['Bhiwandi', 'Mumbai'].includes(city) ? '2102' : ['Kolkata', 'Dankuni'].includes(city) ? '2101' : ['Bengaluru', 'Hoskote'].includes(city) ? '2104' : '2103');
+/** Retailers' own article numbers (SAP: customer-material info record KNMT, VD51): [soldTo, retailer article, material]. */
+const CUSTOMER_ARTICLES = [
+    ...MATERIALS.map((m) => ['300010', `49${m[0].slice(1)}`, m[0]]),
+    ...MATERIALS.map((m) => ['300020', `RB${m[0].slice(1)}`, m[0]]),
+    ...MATERIALS.map((m) => ['300060', `FSN-${m[0]}`, m[0]]),
+];
 const shipToByCode = new Map(CUSTOMERS.flatMap((c) => c[4].map((s) => [s[0], { soldTo: c[0], code: s[0], name: s[1], city: s[2] }])));
 const matByCode = new Map(MATERIALS.map((m) => [m[0], m]));
 
@@ -150,7 +158,8 @@ function reset() { W = build(); return W; }
 function vhRows(field) {
     switch (field) {
         case 'soldTo': return CUSTOMERS.map((c) => ({ code: c[0], text: c[1], extra: { city: c[2], customerGroup: c[3], salesOrg: 'EM01', distChannel: c[3] === 'Z4' ? '55' : '30' } }));
-        case 'shipTo': return [...shipToByCode.values()].map((s) => ({ code: s.code, text: s.name, extra: { city: s.city, soldTo: s.soldTo } }));
+        case 'shipTo': return [...shipToByCode.values()].map((s) => ({ code: s.code, text: s.name, extra: { city: s.city, soldTo: s.soldTo, plant: plantForCity(s.city) } }));
+        case 'customerMaterial': return CUSTOMER_ARTICLES.map(([soldTo, article, material]) => ({ code: article, text: matText(material), extra: { soldTo, material } }));
         case 'material': return MATERIALS.map((m) => ({ code: m[0], text: m[1], extra: { materialGroup: m[2], division: m[3], casePack: m[5], ean: m[6], uom: 'CS' } }));
         default: return (masters[field] || []).map(([code, text]) => ({ code, text }));
     }
@@ -349,4 +358,4 @@ function write(action, docs, opts) {
     return fn(world(), docs, opts);
 }
 
-module.exports = { world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };
+module.exports = { CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };

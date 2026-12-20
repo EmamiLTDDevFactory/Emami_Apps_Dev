@@ -231,3 +231,58 @@ test('API end to end on mock: access, home insights, value helps, segments, BOP 
         G.resetLimits();
     }
 });
+
+// ---------------------------------------------------------------- customer PO upload
+
+const PO = require('../po');
+
+test('PO upload: column recognition across retailer layouts, dates, numbers', () => {
+    assert.deepEqual(PO.detectColumns(['PO No.', 'Article Code', 'EAN', 'Order Qty', 'Basic Rate', 'DC Code', 'Delivery Date']),
+        { poNumber: 'PO No.', article: 'Article Code', ean: 'EAN', qty: 'Order Qty', price: 'Basic Rate', shipTo: 'DC Code', deliveryDate: 'Delivery Date' });
+    assert.equal(PO.toDate('22.12.2026'), '2026-12-22');
+    assert.equal(PO.toDate('22/12/26'), '2026-12-22');
+    assert.equal(PO.toDate(46378), '2026-12-22');
+    assert.throws(() => PO.readLines([{ Foo: 1 }]), /Could not find these columns/);
+});
+
+test('PO upload API: retailer articles + EAN resolved, duplicate refused, SAP check flags price, create orders', async () => {
+    mock.reset();
+    const { s, call } = await server();
+    try {
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'op@x.in', roles: ['operator'], scope: {} });
+        const d = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+        const rows = [
+            { 'PO Number': 'RA-PO-9001', 'Article No': '4910001', 'Order Qty': 20, 'Unit Price': 3960, 'DC Code': '400101', 'Delivery Date': d, 'Customer Code': '300010' },
+            { 'PO Number': 'RA-PO-9001', EAN: '8901248102001', 'Order Qty': 10, 'Unit Price': 6400, 'DC Code': '400101', 'Delivery Date': d, 'Customer Code': '300010' },
+            { 'PO Number': 'RA-PO-9002', 'Article No': '4999999', 'Order Qty': 5, 'DC Code': '400102', 'Delivery Date': d, 'Customer Code': '300010' },
+        ];
+        const up = await call('POST', '/po/upload', 'op@x.in', { fileName: 'retailerA.xlsx', rows });
+        assert.equal(up.status, 201, JSON.stringify(up.body));
+        assert.equal(up.body.pos.length, 2);
+        const ok = up.body.pos.find((p) => p.poNumber === 'RA-PO-9001');
+        assert.equal(ok.status, 'READY', JSON.stringify(ok.issues));
+        assert.deepEqual(ok.lines.map((l) => [l.material, l.matchedBy, l.plant]), [['F10001', 'retailer article', '2102'], ['F20001', 'EAN', '2102']]);
+        assert.equal(up.body.pos.find((p) => p.poNumber === 'RA-PO-9002').status, 'ERROR');
+        // same PO again -> duplicate
+        const again = await call('POST', '/po/upload', 'op@x.in', { fileName: 'retailerA.xlsx', rows: rows.slice(0, 1) });
+        assert.equal(again.body.pos[0].status, 'ERROR');
+        assert.ok(again.body.pos[0].issues.some((x) => /duplicate/.test(x)));
+        // SAP check: line 2 priced 6400 vs SAP 5880 -> variance flagged
+        const chk = await call('POST', '/po/check', 'op@x.in', { ids: [ok.id] }, false);
+        assert.equal(chk.status, 200, JSON.stringify(chk.body));
+        const checked = chk.body.pos[0];
+        assert.ok(checked.lines[1].variancePct > 2);
+        assert.ok(checked.warnings.some((w) => /price differs/.test(w)));
+        const cr = await call('POST', '/po/create', 'op@x.in', { ids: [ok.id] });
+        assert.equal(cr.status, 202, JSON.stringify(cr.body));
+        let po;
+        for (let i = 0; i < 50; i++) { po = (await call('GET', '/po', 'op@x.in')).body.pos.find((p) => p.id === ok.id); if (po.status !== 'ORDERING') break; await wait(50); }
+        assert.equal(po.status, 'ORDERED', JSON.stringify(po.sapIssues));
+        assert.match(po.salesOrder, /^\d+$/);
+        const home = await call('GET', '/home', 'op@x.in');
+        assert.ok(home.body.todo.some((t) => t.id === 'po-fix'));
+    } finally {
+        s.close();
+        G.resetLimits();
+    }
+});
