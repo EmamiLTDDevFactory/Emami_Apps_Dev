@@ -169,6 +169,7 @@ bullets([
     '<b>Phone:</b> five tabs at the bottom (Home, Orders, Short stock, Dispatch, Money); scorecard and settings are under your initials at the top right.',
     'Details open in a panel (desktop) or a sheet from the bottom (phone). Close it to come back to where you were.',
     'A pink band at the top means <b>demo data</b>: everything works, but nothing reaches SAP.',
+    'SAP values are shown as <b>Name (code)</b> - e.g. "MT Key Account (Z1)", "Retailer A DC Kolkata (400102)", "plant CFA Kolkata (Dankuni) (2101)" - so you can recognise them by either. Names come from SAP\'s own text tables; you can search by name or code.',
 ])
 H2('Your daily routine (10 minutes)')
 steps([
@@ -210,9 +211,9 @@ story.append(PageBreak())
 H1('4. Orders')
 H2('Customer orders')
 P('<b>What for:</b> find any order and see its whole story - order, delivery, goods issue, invoice, payment - on one timeline.')
-shot('orders', 'Customer orders with quick filters: Open, Waiting for stock, PO expiring, On hold, All.')
+shot('orders', 'Customer orders: customer name with its SAP code; quick filters Open, Waiting for stock, PO expiring, On hold, All.')
 steps([
-    'Type a customer, PO or order number in the search box, or use a filter chip.',
+    'Type a customer name or code, PO or order number in the search box, or use a filter chip.',
     'The bar on each card shows how much is delivered; the badge shows the status (Stock confirmed, Part stock, Waiting for stock, Part delivered, Delivered).',
     'Tap an order to open its flow: every document with its number and date, so you can answer a retailer\'s question at once.',
 ])
@@ -256,7 +257,7 @@ story.append(PageBreak())
 H1('6. Dispatch')
 H2('Ready to ship - deliveries in bulk')
 P('<b>What for:</b> create all deliveries for the day in one go - one delivery per DC and plant.')
-shot('dispatch', 'Ready to ship: one card per DC and plant, with value, due date and DC appointment slot.')
+shot('dispatch', 'Ready to ship: one card per DC and plant - DC, customer and plant shown as Name (code) - with value, due date and DC appointment slot.')
 steps([
     'Tick the deliveries to make (or <b>Select all</b>). <b>Show lines</b> lists the products and orders inside.',
     'Tap <b>Check batches</b> to see, before anything is saved, which batches the stock pick rules choose for each line - and which lines would be held.',
@@ -275,7 +276,7 @@ steps([
 story.append(PageBreak())
 H1('7. Stock pick rules - which batch goes to whom')
 P('<b>What for:</b> Modern Trade DCs refuse stock with too little shelf life left, a different MRP, or a batch older than the last one they received. These rules make the app choose the right batches and send them to SAP with the delivery, so SAP never picks a near-expiry batch on its own.')
-shot('rules', 'Stock pick rules, checked from the top: the first rule that fits the order line is used.')
+shot('rules', 'Stock pick rules, checked from the top: the first rule that fits the order line is used. Conditions read in plain words, e.g. "Customer group is one of MT Key Account (Z1)".')
 H2('How a rule is built (all from drop-downs)')
 table([
     ['Part', 'What you choose', 'Examples'],
@@ -327,7 +328,7 @@ box('A penalty on a PO that we delivered on time and in full is marked <b>Can be
 story.append(PageBreak())
 H1('9. Retailer scorecard')
 P('<b>What for:</b> see how each chain rates us - before they send penalties or delist us - and know what to fix.')
-shot('scorecard', 'Retailer scorecard: overall fill rate, on time, in full and OTIF, the reasons orders missed, and each chain against its target.')
+shot('scorecard', 'Retailer scorecard: overall fill rate, on time, in full and OTIF, the reasons orders missed, and each chain (name and SAP code) against its target.')
 table([
     ['Measure', 'How it is worked out'],
     ['Fill rate', 'Cases delivered ÷ cases ordered'],
