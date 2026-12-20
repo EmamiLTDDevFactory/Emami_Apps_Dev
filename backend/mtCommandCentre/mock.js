@@ -249,6 +249,8 @@ function orders() {
         const conf = live.reduce((a, i) => a + i.confirmed, 0);
         const dlv = live.reduce((a, i) => a + i.delivered, 0);
         const cat = o.category || 'ORDER';
+        const service = require('./sap').SERVICE0();
+        if (cat === 'ORDER') for (const i of o.items) require('./sap').serviceLine(service, i.qty, i.delivered, i.rejection);
         if (cat !== 'ORDER') {
             return { salesOrder: o.salesOrder, orderType: o.orderType, category: cat, salesOrg: o.salesOrg, distChannel: o.distChannel, soldTo: o.soldTo, soldToName: custName(o.soldTo),
                 shipTo: o.shipTo, customerPo: o.customerPo, createdOn: o.createdOn, source: o.source, netValue: value, currency: 'INR', orderedQty: qty, confirmedQty: qty, deliveredQty: 0,
@@ -259,7 +261,7 @@ function orders() {
             shipTo: o.shipTo, customerPo: o.customerPo, createdOn: o.createdOn, source: o.source, netValue: value, currency: 'INR', orderedQty: qty, confirmedQty: conf,
             deliveredQty: dlv, status: dlv >= qty ? 'DELIVERED' : dlv > 0 ? 'PARTIAL' : conf >= qty ? 'CONFIRMED' : conf > 0 ? 'PART_CONFIRMED' : 'UNCONFIRMED',
             creditBlocked: o.creditBlocked, deliveryBlock: o.deliveryBlock, plants: [...new Set(o.items.map((i) => i.plant))],
-            requestedDate: o.items.map((i) => i.requestedDate).filter(Boolean).sort()[0] || null };
+            requestedDate: o.items.map((i) => i.requestedDate).filter(Boolean).sort()[0] || null, ...service };
     });
 }
 const deliveries = () => world().deliveries.map((d) => ({ ...d, shipToName: shipToByCode.get(d.shipTo)?.name || custName(d.shipTo), soldToName: custName(d.soldTo), items: d.items.map((i) => ({ ...i, materialText: matText(i.material) })) }));

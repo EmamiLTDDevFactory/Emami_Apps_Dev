@@ -316,16 +316,32 @@ async function list(kind, where = {}) {
     return (await readSet(SETS[kind], { where })).map((r) => toApp(r, NUM));
 }
 
+/**
+ * Service level per order, as the retailer measures it against its PO: every line counts, also the ones we rejected
+ * (no MRP stock, not fresh, price ...). Only reasons that are not a supply miss are left out (duplicate order).
+ *   case fill = cases delivered / cases on the PO;  line fill = lines delivered in full / lines on the PO
+ */
+const NOT_A_MISS = new Set(['Z4']);
+const SERVICE0 = () => ({ poQty: 0, lines: 0, linesInFull: 0, rejectedLines: 0 });
+function serviceLine(o, ordered, delivered, rejection) {
+    if (rejection && NOT_A_MISS.has(rejection)) return;
+    o.lines++; o.poQty += Number(ordered) || 0;
+    if (rejection) { o.rejectedLines++; return; }
+    if ((Number(ordered) || 0) > 0 && (Number(delivered) || 0) >= Number(ordered) - 1e-9) o.linesInFull++;
+}
+
 // The list sets are item-level CDS views (no string aggregation in CDS on 7.50): grouped here into the app's shapes.
 const NUM = ['NetValue', 'Tax', 'Amount', 'OrderedQty', 'ConfirmedQty', 'DeliveredQty', 'Qty', 'Mrp'];
 function shapeOrders(rows) {
     const by = new Map();
     for (const r of rows.map((x) => toApp(x, NUM))) {
-        const o = by.get(r.salesOrder) || by.set(r.salesOrder, { ...r, netValue: 0, orderedQty: 0, confirmedQty: 0, deliveredQty: 0, plants: [] }).get(r.salesOrder);
+        const o = by.get(r.salesOrder) || by.set(r.salesOrder, { ...r, netValue: 0, orderedQty: 0, confirmedQty: 0, deliveredQty: 0, plants: [], ...SERVICE0() }).get(r.salesOrder);
+        serviceLine(o, r.orderedQty, r.deliveredQty, r.rejection);
+        if (r.rejection) continue; // rejected items: counted for service level only, never in values or open quantities
         o.netValue += r.netValue; o.orderedQty += r.orderedQty; o.confirmedQty += r.confirmedQty; o.deliveredQty += r.deliveredQty;
         if (r.plant && !o.plants.includes(r.plant)) o.plants.push(r.plant);
     }
-    return [...by.values()].map(({ item, plant, ...o }) => ({ ...o, // eslint-disable-line no-unused-vars
+    return [...by.values()].map(({ item, plant, rejection, ...o }) => ({ ...o, // eslint-disable-line no-unused-vars
         status: o.deliveredQty >= o.orderedQty ? 'DELIVERED' : o.deliveredQty > 0 ? 'PARTIAL' : o.confirmedQty >= o.orderedQty ? 'CONFIRMED' : o.confirmedQty > 0 ? 'PART_CONFIRMED' : 'UNCONFIRMED' }));
 }
 function shapeDeliveries(heads, items) {
@@ -364,7 +380,7 @@ async function docFlow(doc) {
     const open = billing.length ? (await readSet(SETS.openItems, { where: { BillingDoc: billing.map((b) => b.billingDoc).slice(0, 50) }, max: 500 })).map((r) => toApp(r, NUM)) : [];
     return {
         order: shapeOrders(orderRows)[0],
-        items: orderRows.map((r) => toApp(r, NUM)).map((r) => ({ item: r.item, material: r.material, materialText: r.materialText, plant: r.plant, qty: r.orderedQty, confirmedQty: r.confirmedQty, deliveredQty: r.deliveredQty, uom: r.uom })),
+        items: orderRows.map((r) => toApp(r, NUM)).map((r) => ({ item: r.item, material: r.material, materialText: r.materialText, plant: r.plant, qty: r.orderedQty, confirmedQty: r.confirmedQty, deliveredQty: r.deliveredQty, uom: r.uom, rejection: r.rejection || '' })),
         deliveries: shapeDeliveries(heads, dlItems), billing,
         accounting: billing.filter((b) => b.accountingDoc).map((b) => { const o = open.find((x) => x.billingDoc === b.billingDoc);
             return { document: b.accountingDoc, billingDoc: b.billingDoc, amount: o ? o.amount : b.netValue + b.tax, cleared: !o, clearingDoc: null }; }),
@@ -442,4 +458,4 @@ async function b2bRuns() {
     return (await readSet('B2bRunSet', { top: 50, max: 50, orderby: 'StartedAt desc' })).map((r) => ({ at: r.StartedAt, by: r.StartedBy, pos: Number(r.Pos) || 0, created: Number(r.Created) || 0, partial: Number(r.Partial) || 0, errors: Number(r.Errors) || 0 }));
 }
 
-module.exports = { b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+module.exports = { SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

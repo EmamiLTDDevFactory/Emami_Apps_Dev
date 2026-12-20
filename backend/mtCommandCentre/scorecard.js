@@ -11,8 +11,8 @@ const DAY = 86400000;
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const pct = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
 
-const DEFAULT_TERMS = { fillRateTarget: 95, otifTarget: 90, grnTolerancePct: 1, transitDays: 2, chaseDays: 30 };
-const TERM_BOUNDS = { fillRateTarget: [50, 100], otifTarget: [50, 100], grnTolerancePct: [0, 10], transitDays: [0, 30], chaseDays: [7, 120] };
+const DEFAULT_TERMS = { fillRateTarget: 95, lineFillTarget: 90, otifTarget: 90, grnTolerancePct: 1, transitDays: 2, chaseDays: 30 };
+const TERM_BOUNDS = { fillRateTarget: [50, 100], lineFillTarget: [50, 100], otifTarget: [50, 100], grnTolerancePct: [0, 10], transitDays: [0, 30], chaseDays: [7, 120] };
 const PENALTY_REASONS = ['FILL_RATE_PENALTY', 'QC_REJECT'];
 
 class BadInput extends Error { constructor(m) { super(m); this.status = 400; } }
@@ -42,14 +42,19 @@ function orderFacts(orders, deliveries) {
             if (!lastGi.has(so) || d.goodsIssueDate > lastGi.get(so)) lastGi.set(so, d.goodsIssueDate);
         }
     }
-    return orders.map((o) => {
+    // sales orders only: credit / debit memo requests and returns are not deliveries to a retailer
+    return orders.filter((o) => (o.category || 'ORDER') === 'ORDER').map((o) => {
         const gi = lastGi.get(o.salesOrder) || null;
-        const inFull = o.orderedQty > 0 && o.deliveredQty >= o.orderedQty - 1e-9;
+        // measured against the PO: lines we rejected count as not delivered (poQty / lines include them)
+        const poQty = o.poQty ?? o.orderedQty;
+        const lines = o.lines ?? 1;
+        const linesInFull = o.linesInFull ?? (o.orderedQty > 0 && o.deliveredQty >= o.orderedQty - 1e-9 ? 1 : 0);
+        const inFull = poQty > 0 && lines > 0 && linesInFull === lines;
         const onTime = !!(gi && o.requestedDate && gi <= o.requestedDate);
         const reason = inFull && onTime ? null
             : o.creditBlocked ? 'Credit block' : o.deliveryBlock ? 'Delivery block'
-                : !inFull && o.confirmedQty < o.orderedQty ? 'Short stock' : !gi ? 'Not dispatched yet' : 'Dispatched late';
-        return { ...o, lastGoodsIssue: gi, inFull, onTime, otif: inFull && onTime, missReason: reason };
+                : o.rejectedLines > 0 ? 'Lines rejected' : !inFull && o.confirmedQty < o.orderedQty ? 'Short stock' : !gi ? 'Not dispatched yet' : 'Dispatched late';
+        return { ...o, poQty, lines, linesInFull, lastGoodsIssue: gi, inFull, onTime, otif: inFull && onTime, missReason: reason };
     });
 }
 
@@ -58,9 +63,10 @@ function build({ orders = [], deliveries = [], asns = [], claims = [], terms = {
     const until = iso(Date.parse(today) - settleDays * DAY);
     // judged on the due date (requested delivery date): orders due in the window and at least settleDays ago
     const facts = orderFacts(orders, deliveries).filter((o) => { const due = o.requestedDate || o.createdOn; return due >= from && due <= until; });
-    const blank = () => ({ orders: 0, ordered: 0, delivered: 0, inFull: 0, onTime: 0, otif: 0, value: 0, reasons: {} });
+    const blank = () => ({ orders: 0, ordered: 0, delivered: 0, lines: 0, linesInFull: 0, inFull: 0, onTime: 0, otif: 0, value: 0, reasons: {} });
     const add = (acc, o) => {
-        acc.orders++; acc.ordered += o.orderedQty; acc.delivered += Math.min(o.deliveredQty, o.orderedQty); acc.value += o.netValue || 0;
+        acc.orders++; acc.ordered += o.poQty; acc.delivered += Math.min(o.deliveredQty, o.poQty); acc.value += o.netValue || 0;
+        acc.lines += o.lines; acc.linesInFull += o.linesInFull;
         if (o.inFull) acc.inFull++; if (o.onTime) acc.onTime++; if (o.otif) acc.otif++;
         if (o.missReason) acc.reasons[o.missReason] = (acc.reasons[o.missReason] || 0) + 1;
     };
@@ -72,7 +78,7 @@ function build({ orders = [], deliveries = [], asns = [], claims = [], terms = {
         add(dc, o);
     }
     const shipName = new Map(deliveries.map((d) => [d.shipTo, d.shipToName]));
-    const view = (a) => ({ orders: a.orders, fillRate: pct(a.delivered, a.ordered), inFullPct: pct(a.inFull, a.orders), onTimePct: pct(a.onTime, a.orders),
+    const view = (a) => ({ orders: a.orders, fillRate: pct(a.delivered, a.ordered), lineFillRate: pct(a.linesInFull, a.lines), lines: a.lines, inFullPct: pct(a.inFull, a.orders), onTimePct: pct(a.onTime, a.orders),
         otifPct: pct(a.otif, a.orders), value: Math.round(a.value), missReasons: Object.entries(a.reasons).sort((x, y) => y[1] - x[1]).map(([reason, count]) => ({ reason, count })) });
     const inWindow = (t) => t && iso(Date.parse(t)) >= from;
     const rows = [...by.values()].map((c) => {
@@ -86,9 +92,10 @@ function build({ orders = [], deliveries = [], asns = [], claims = [], terms = {
         const pen = claims.filter((x) => x.customer === c.soldTo && PENALTY_REASONS.includes(x.reason) && inWindow(x.createdAt));
         const v = view(c);
         const below = [];
-        if (v.fillRate !== null && v.fillRate < t.fillRateTarget) below.push(`Fill rate ${v.fillRate}% (target ${t.fillRateTarget}%)`);
+        if (v.fillRate !== null && v.fillRate < t.fillRateTarget) below.push(`Case fill ${v.fillRate}% (target ${t.fillRateTarget}%)`);
+        if (v.lineFillRate !== null && v.lineFillRate < t.lineFillTarget) below.push(`Line fill ${v.lineFillRate}% (target ${t.lineFillTarget}%)`);
         if (v.otifPct !== null && v.otifPct < t.otifTarget) below.push(`OTIF ${v.otifPct}% (target ${t.otifTarget}%)`);
-        return { soldTo: c.soldTo, soldToName: c.soldToName, ...v, targets: { fillRate: t.fillRateTarget, otif: t.otifTarget },
+        return { soldTo: c.soldTo, soldToName: c.soldToName, ...v, targets: { fillRate: t.fillRateTarget, lineFill: t.lineFillTarget, otif: t.otifTarget },
             asnOnTimePct: pct(sentOnTime, sent.length), grnShortPct: pct(grnShort, grnQty), penalties: pen.length, penaltyValue: Math.round(pen.reduce((s, x) => s + x.amount, 0)),
             below, dcs: [...c.dcs.values()].map((d) => ({ shipTo: d.shipTo, shipToName: shipName.get(d.shipTo) || d.shipTo, ...view(d) })).sort((a, b) => (a.otifPct ?? 101) - (b.otifPct ?? 101)) };
     }).sort((a, b) => b.below.length - a.below.length || (a.otifPct ?? 101) - (b.otifPct ?? 101));

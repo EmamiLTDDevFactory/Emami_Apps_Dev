@@ -98,12 +98,12 @@ export interface StockPreview {
 }
 
 // retailer scorecard
-export interface ScoreFigures { orders: number; fillRate: number | null; inFullPct: number | null; onTimePct: number | null; otifPct: number | null; value: number; missReasons: { reason: string; count: number }[] }
+export interface ScoreFigures { orders: number; fillRate: number | null; lineFillRate: number | null; lines: number; inFullPct: number | null; onTimePct: number | null; otifPct: number | null; value: number; missReasons: { reason: string; count: number }[] }
 export interface ScoreRow extends ScoreFigures {
-  soldTo: string; soldToName: string; targets: { fillRate: number; otif: number }; asnOnTimePct: number | null; grnShortPct: number | null; penalties: number; penaltyValue: number; below: string[];
+  soldTo: string; soldToName: string; targets: { fillRate: number; lineFill: number; otif: number }; asnOnTimePct: number | null; grnShortPct: number | null; penalties: number; penaltyValue: number; below: string[];
   dcs: (ScoreFigures & { shipTo: string; shipToName: string })[];
 }
-export interface RetailerTerms { fillRateTarget: number; otifTarget: number; grnTolerancePct: number; transitDays: number; chaseDays: number }
+export interface RetailerTerms { fillRateTarget: number; lineFillTarget: number; otifTarget: number; grnTolerancePct: number; transitDays: number; chaseDays: number }
 export interface Scorecard { from: string; until: string; days: number; overall: ScoreFigures; rows: ScoreRow[]; terms: { default: RetailerTerms; customers: Record<string, Partial<RetailerTerms>> } }
 export interface GrnOutcome { kind: string; text: string; shortPct?: number; value?: number; claimId?: string }
 

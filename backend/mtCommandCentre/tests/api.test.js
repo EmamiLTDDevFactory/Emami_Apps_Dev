@@ -394,7 +394,8 @@ test('scorecard: fill rate, OTIF, miss reasons, GRN tolerance, contestable penal
     assert.equal(r.rows[0].fillRate, 80);
     assert.equal(r.rows[0].otifPct, 50);
     assert.equal(r.rows[0].missReasons[0].reason, 'Short stock');
-    assert.ok(r.rows[0].below.length === 2);
+    assert.equal(r.rows[0].lineFillRate, 50);   // 1 of 2 order lines delivered in full
+    assert.equal(r.rows[0].below.length, 3);    // case fill, line fill, OTIF
     const facts = SC.orderFacts(orders, deliveries);
     assert.match(SC.contestable({ reason: 'FILL_RATE_PENALTY', customer: 'R', customerPo: 'P1' }, facts), /contest/);
     assert.equal(SC.contestable({ reason: 'FILL_RATE_PENALTY', customer: 'R', customerPo: 'P2' }, facts), null);

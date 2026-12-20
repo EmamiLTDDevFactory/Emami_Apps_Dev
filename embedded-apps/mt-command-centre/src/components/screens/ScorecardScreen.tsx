@@ -31,8 +31,8 @@ export default function ScorecardScreen({ me }: { me: Me }) {
       {error && <ErrorBox text={error} retry={reload} />}
       {loading && !data && <ListSkeleton />}
       {o && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {[['Fill rate', o.fillRate, 'cases delivered ÷ ordered'], ['On time', o.onTimePct, 'left the plant by the due date'], ['In full', o.inFullPct, 'orders shipped complete'], ['OTIF', o.otifPct, 'on time AND in full']].map(([l, v, h]) => (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          {[['Case fill', o.fillRate, 'cases delivered ÷ cases on the PO'], ['Line fill', o.lineFillRate, 'PO lines delivered in full ÷ PO lines'], ['On time', o.onTimePct, 'left the plant by the due date'], ['In full', o.inFullPct, 'orders shipped complete'], ['OTIF', o.otifPct, 'on time AND in full']].map(([l, v, h]) => (
             <Card key={l as string} className="p-3">
               <p className="text-xs text-muted">{l}</p>
               <p className={cx('num text-2xl font-extrabold', tone(v as number | null, (data?.terms.default.otifTarget || 90)))}>{fmt(v as number | null)}</p>
@@ -63,8 +63,8 @@ export default function ScorecardScreen({ me }: { me: Me }) {
             {r.below.length ? <Badge tone="bad">Below target</Badge> : <Badge tone="good">On target</Badge>}
             {r.penalties > 0 && <Badge tone="warn">{r.penalties} penalt{r.penalties > 1 ? 'ies' : 'y'} · {inr(r.penaltyValue)}</Badge>}
           </div>
-          <div className="mt-2 grid grid-cols-4 gap-2 text-center">
-            {[['Fill', r.fillRate, r.targets.fillRate], ['On time', r.onTimePct, r.targets.otif], ['In full', r.inFullPct, r.targets.otif], ['OTIF', r.otifPct, r.targets.otif]].map(([l, v, t]) => (
+          <div className="mt-2 grid grid-cols-5 gap-2 text-center">
+            {[['Case fill', r.fillRate, r.targets.fillRate], ['Line fill', r.lineFillRate, r.targets.lineFill], ['On time', r.onTimePct, r.targets.otif], ['In full', r.inFullPct, r.targets.otif], ['OTIF', r.otifPct, r.targets.otif]].map(([l, v, t]) => (
               <div key={l as string} className="rounded-lg bg-sunken p-1.5">
                 <p className={cx('num text-base font-bold', tone(v as number | null, t as number))}>{fmt(v as number | null)}</p>
                 <p className="text-2xs text-muted">{l}</p>
@@ -83,7 +83,7 @@ export default function ScorecardScreen({ me }: { me: Me }) {
 function RetailerSheet({ r, onClose }: { r: ScoreRow; onClose: () => void }) {
   const { go } = useNav();
   return (
-    <Sheet open onClose={onClose} title={named(r.soldToName, r.soldTo)} subtitle={`${r.orders} orders due · target fill rate ${r.targets.fillRate}%, OTIF ${r.targets.otif}%`}
+    <Sheet open onClose={onClose} title={named(r.soldToName, r.soldTo)} subtitle={`${r.orders} orders due · case fill ${r.targets.fillRate}%, line fill ${r.targets.lineFill}%, OTIF ${r.targets.otif}%`}
       footer={<div className="flex gap-2">
         <Button className="flex-1" onClick={() => go('/bop', { tab: 'plans' })}>Run backorder processing</Button>
         <Button kind="primary" className="flex-1" onClick={() => go('/claims')}>Penalties & claims</Button>
@@ -100,10 +100,11 @@ function RetailerSheet({ r, onClose }: { r: ScoreRow; onClose: () => void }) {
             <div key={d.shipTo} className="flex items-center gap-2 border-b border-line py-2 text-sm last:border-0">
               <span className="min-w-0 flex-1 truncate"><Named name={d.shipToName} code={d.shipTo} /><span className="block text-2xs text-faint">{d.orders} orders{d.missReasons[0] ? ` · ${d.missReasons[0].reason.toLowerCase()}` : ''}</span></span>
               <span className={cx('num w-14 text-right font-semibold', tone(d.fillRate, r.targets.fillRate))}>{fmt(d.fillRate)}</span>
+              <span className={cx('num w-14 text-right font-semibold', tone(d.lineFillRate, r.targets.lineFill))}>{fmt(d.lineFillRate)}</span>
               <span className={cx('num w-14 text-right font-semibold', tone(d.otifPct, r.targets.otif))}>{fmt(d.otifPct)}</span>
             </div>
           ))}
-          <p className="mt-1 text-right text-2xs text-faint">fill rate · OTIF</p>
+          <p className="mt-1 text-right text-2xs text-faint">case fill · line fill · OTIF</p>
         </div>
         {r.missReasons.length > 0 && (
           <div>
@@ -133,7 +134,7 @@ function TermsSheet({ sc, onClose, onSaved }: { sc: Scorecard; onClose: () => vo
   if (shownFor !== cust) { setShownFor(cust); setT(base); }
   const { busy, run } = useAction();
   const F: [keyof RetailerTerms, string, string][] = [
-    ['fillRateTarget', 'Fill-rate target (%)', 'Below this the chain shows red'], ['otifTarget', 'OTIF target (%)', ''],
+    ['fillRateTarget', 'Case fill target (%)', 'Below this the chain shows red'], ['lineFillTarget', 'Line fill target (%)', 'PO lines delivered in full'], ['otifTarget', 'OTIF target (%)', ''],
     ['grnTolerancePct', 'GRN shortage tolerance (%)', 'Shortage up to this is written off; above it a dispute opens with proof'],
     ['transitDays', 'Transit days to the DC', 'Shelf life is judged on arrival - today + these days'], ['chaseDays', 'Chase disputes within (days)', ''],
   ];

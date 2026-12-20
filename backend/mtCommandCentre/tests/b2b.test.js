@@ -165,3 +165,28 @@ test('ABAP engine results are read in the same shape as the JS engine', () => {
     assert.equal(rej.reason.code, '12'); assert.equal(rej.queue, 'PRICE'); assert.equal(rej.price.zcmt, 11); assert.equal(rej.price.diff, 1);
     assert.equal(B2B.normResult(null), null);
 });
+
+test('service level: case fill and line fill against the PO, rejected lines count, memos do not', () => {
+    const SC = require('../scorecard');
+    const sap = require('../sap');
+    const order = (salesOrder, items, extra = {}) => {
+        const s = sap.SERVICE0();
+        for (const i of items) sap.serviceLine(s, i.qty, i.delivered, i.rejection);
+        const live = items.filter((i) => !i.rejection);
+        return { salesOrder, category: 'ORDER', soldTo: '300010', soldToName: 'A', shipTo: '400101', requestedDate: '2026-12-10', createdOn: '2026-12-08',
+            orderedQty: live.reduce((a, i) => a + i.qty, 0), confirmedQty: live.reduce((a, i) => a + i.qty, 0), deliveredQty: live.reduce((a, i) => a + i.delivered, 0), netValue: 1, ...s, ...extra };
+    };
+    const orders = [
+        order('1', [{ qty: 100, delivered: 100 }, { qty: 50, delivered: 50 }]),                       // 2 of 2 lines, 150 of 150 cases
+        order('2', [{ qty: 100, delivered: 80 }, { qty: 50, delivered: 0, rejection: 'M3' }]),         // 0 of 2 lines, 80 of 150 cases
+        order('3', [{ qty: 20, delivered: 20 }, { qty: 10, delivered: 0, rejection: 'Z4' }]),          // duplicate line ignored: 1 of 1, 20 of 20
+        { salesOrder: '9', category: 'CREDIT_REQ', soldTo: '300010', createdOn: '2026-12-09', orderedQty: 10, deliveredQty: 0 }, // memo: not counted
+    ];
+    const dl = [{ goodsIssued: true, goodsIssueDate: '2026-12-09', items: ['1', '2', '3'].map((s) => ({ salesOrder: s })) }];
+    const r = SC.build({ orders, deliveries: dl, today: '2026-12-20' });
+    assert.equal(r.overall.orders, 3);
+    assert.equal(r.overall.fillRate, Math.round((250 / 320) * 1000) / 10);   // 78.1
+    assert.equal(r.overall.lineFillRate, Math.round((3 / 5) * 1000) / 10);   // 60
+    assert.equal(r.rows[0].missReasons[0].reason, 'Lines rejected');
+    assert.ok(r.rows[0].below.some((b) => b.startsWith('Line fill')));
+});

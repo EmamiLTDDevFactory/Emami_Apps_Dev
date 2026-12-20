@@ -37,6 +37,7 @@ define view ZI_MT_SalesOrder as select from vbap as p
       coalesce( q.ConfirmedQty, 0 ) as ConfirmedQty,
       coalesce( l.DeliveredQty, 0 ) as DeliveredQty,
       case when k.cmgst = 'B' or k.cmgst = 'C' then 'X' else '' end as CreditBlocked,
-      a.lifsk as DeliveryBlock
+      a.lifsk as DeliveryBlock,
+      p.abgru as Rejection   // rejected items are listed for the service level (line / case fill); the app keeps them out of values
 }
-where a.vbtyp = 'C' and p.abgru = '' and a.erdat >= dats_add_days( $session.system_date, -120, 'INITIAL' )
+where a.vbtyp = 'C' and a.erdat >= dats_add_days( $session.system_date, -120, 'INITIAL' )

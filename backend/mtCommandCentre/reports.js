@@ -10,6 +10,7 @@ const DAY = 86400000;
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const days = (a, b) => (a && b ? Math.round((Date.parse(b) - Date.parse(a)) / DAY) : null);
 const sum = (rows, k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+const avg = (rows, k) => { const v = rows.map((r) => r[k]).filter((x) => x !== null && x !== undefined && x !== ''); return v.length ? Math.round(v.reduce((a, x) => a + Number(x), 0) / v.length * 10) / 10 : 0; };
 const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 
 const BUCKETS = [['0-30', 0, 30], ['31-60', 31, 60], ['61-90', 61, 90], ['90+', 91, 99999]];
@@ -38,9 +39,9 @@ const REPORTS = [
         }),
         kpis: (r) => [['Stuck orders', r.length, 'num', 'bad'], ['Value held', sum(r, 'netValue'), 'money', 'bad'], ['Credit block', r.filter((x) => x.issue === 'CREDIT_BLOCK').length], ['PO expires in 2 days', r.filter((x) => x.daysLeft !== null && x.daysLeft <= 2).length, 'num', 'warn']] },
     { id: 'fill-rate', group: 'Order to delivery', title: 'Service level by customer', hint: 'Case fill, line fill, OTIF per retailer (last 30 days)', date: null,
-        columns: [['soldToName', 'Customer', 'text'], ['orders', 'Orders', 'num'], ['fillRate', 'Case fill %', 'num'], ['inFullPct', 'In full %', 'num'], ['onTimePct', 'On time %', 'num'], ['otifPct', 'OTIF %', 'num'], ['otifTarget', 'OTIF target %', 'num'], ['penaltyValue', 'Penalties', 'money']],
+        columns: [['soldToName', 'Customer', 'text'], ['orders', 'Orders', 'num'], ['fillRate', 'Case fill %', 'num'], ['lineFillRate', 'Line fill %', 'num'], ['inFullPct', 'In full %', 'num'], ['onTimePct', 'On time %', 'num'], ['otifPct', 'OTIF %', 'num'], ['otifTarget', 'OTIF target %', 'num'], ['penaltyValue', 'Penalties', 'money']],
         rows: (c) => c.scorecard.map((s) => ({ ...s, otifTarget: s.targets?.otif ?? null })),
-        kpis: (r) => [['Customers', r.length], ['Average OTIF %', r.length ? Math.round(sum(r, 'otifPct') / r.length * 10) / 10 : 0], ['Below OTIF target', r.filter((x) => x.otifTarget !== null && x.otifPct < x.otifTarget).length, 'num', 'warn'], ['Penalties', sum(r, 'penaltyValue'), 'money', 'bad']] },
+        kpis: (r) => [['Customers', r.length], ['Average case fill %', avg(r, 'fillRate')], ['Average line fill %', avg(r, 'lineFillRate')], ['Average OTIF %', r.length ? Math.round(sum(r, 'otifPct') / r.length * 10) / 10 : 0], ['Below OTIF target', r.filter((x) => x.otifTarget !== null && x.otifPct < x.otifTarget).length, 'num', 'warn'], ['Penalties', sum(r, 'penaltyValue'), 'money', 'bad']] },
     { id: 'delivery-register', group: 'Order to delivery', title: 'Delivery register', hint: 'Outbound deliveries, goods issue and billing status', date: 'createdOn',
         columns: [['delivery', 'Delivery', 'code', 'delivery'], ['createdOn', 'Created', 'date'], ['plant', 'Plant', 'code'], ['shipToName', 'Ship-to', 'text'], ['customerPo', 'Customer PO', 'code'], ['qty', 'Quantity (CS)', 'num'], ['goodsIssueDate', 'Goods issue', 'date'], ['status', 'Status', 'status']],
         rows: (c) => c.deliveries.map((d) => ({ ...d, qty: (d.items || []).reduce((a, i) => a + Number(i.qty || 0), 0), status: d.billed ? 'BILLED' : d.goodsIssued ? 'GOODS_ISSUED' : 'PICKED' })),
