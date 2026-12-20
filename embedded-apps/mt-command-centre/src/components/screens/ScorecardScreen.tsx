@@ -85,7 +85,7 @@ function RetailerSheet({ r, onClose }: { r: ScoreRow; onClose: () => void }) {
   return (
     <Sheet open onClose={onClose} title={named(r.soldToName, r.soldTo)} subtitle={`${r.orders} orders due · target fill rate ${r.targets.fillRate}%, OTIF ${r.targets.otif}%`}
       footer={<div className="flex gap-2">
-        <Button className="flex-1" onClick={() => go('/bop', { tab: 'plans' })}>Plan short stock</Button>
+        <Button className="flex-1" onClick={() => go('/bop', { tab: 'plans' })}>Run backorder processing</Button>
         <Button kind="primary" className="flex-1" onClick={() => go('/claims')}>Penalties & claims</Button>
       </div>}>
       <div className="space-y-4">
@@ -117,8 +117,8 @@ function RetailerSheet({ r, onClose }: { r: ScoreRow; onClose: () => void }) {
 }
 
 const FIX: Record<string, string> = {
-  'Short stock': 'give this chain a higher priority in Short stock, or ask planning for supply',
-  'Dispatched late': 'create deliveries earlier - see Dispatch → Ready to ship',
+  'Short stock': 'give this chain a higher priority in Backorder processing (BOP), or ask planning for supply',
+  'Dispatched late': 'create deliveries earlier - see Outbound deliveries → Ready to deliver',
   'Not dispatched yet': 'due orders waiting - create the deliveries today',
   'Credit block': 'ask finance to release; match open payments first',
   'Delivery block': 'check the block reason on the order',

@@ -454,8 +454,10 @@ export function PageHead({ title, sub, actions }: { title: string; sub?: ReactNo
  * Pick one or more codes of a SAP field: searches the server (codes + SAP texts in the logon language), shows
  * "Name (code)", remembers names of picked values. ctx narrows (e.g. ship-tos of one sold-to).
  */
-export function ValuePicker({ field, label, value, onChange, multi = true, ctx, placeholder }: {
+export function ValuePicker({ field, label, value, onChange, multi = true, ctx, placeholder, onName }: {
   field: string; label?: string; value: string[]; onChange: (v: string[]) => void; multi?: boolean; ctx?: Record<string, string>; placeholder?: string;
+  /** the SAP name of a picked code (to show "Name (code)" elsewhere on the page) */
+  onName?: (code: string, name: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -482,6 +484,7 @@ export function ValuePicker({ field, label, value, onChange, multi = true, ctx, 
   }, [field, q, open, ctxKey]);
 
   const toggle = (code: string) => {
+    onName?.(code, names[code] || '');
     if (!multi) { onChange([code]); setOpen(false); return; }
     onChange(value.includes(code) ? value.filter((v) => v !== code) : [...value, code]);
   };
@@ -497,7 +500,7 @@ export function ValuePicker({ field, label, value, onChange, multi = true, ctx, 
           </span>
         ))}
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} title={label || 'Choose'} subtitle="Live from SAP - search by name or code"
+      <Sheet open={open} onClose={() => setOpen(false)} title={label || 'Choose'} subtitle={`${label || 'Values'} from SAP - search by name or code`}
         footer={multi ? <Button variant="primary" className="w-full" onClick={() => setOpen(false)}>Done{value.length ? ` (${value.length} chosen)` : ''}</Button> : undefined}>
         <SearchBox value={q} onChange={setQ} placeholder="Type a name, city or code" />
         <div className="mt-3">

@@ -209,7 +209,7 @@ function worklist() {
         const m = matByCode.get(i.material);
         out.push({
             salesOrder: o.salesOrder, item: i.item, scheduleLine: '0001', orderType: o.orderType, salesOrg: o.salesOrg, distChannel: o.distChannel, division: o.division,
-            soldTo: o.soldTo, soldToName: custName(o.soldTo), shipTo: o.shipTo, shipToName: shipToByCode.get(o.shipTo)?.name || o.shipTo,
+            soldTo: o.soldTo, soldToName: custName(o.soldTo), shipTo: o.shipTo, shipToName: shipToByCode.get(o.shipTo)?.name || custName(o.shipTo),
             customerGroup: custByCode.get(o.soldTo)?.[3] || '', plant: i.plant, material: i.material, materialText: matText(i.material), materialGroup: m?.[2] || '',
             uom: i.uom, casePack: 1, requestedQty: i.qty, confirmedQty: i.confirmed, deliveredQty: i.delivered, pickedQty: i.picked,
             requestedDate: i.requestedDate, confirmedDate: i.confirmedDate, createdOn: o.createdOn, customerPo: o.customerPo, customerPoDate: o.customerPoDate,
@@ -253,7 +253,7 @@ function orders() {
             requestedDate: o.items.map((i) => i.requestedDate).filter(Boolean).sort()[0] || null };
     });
 }
-const deliveries = () => world().deliveries.map((d) => ({ ...d, shipToName: shipToByCode.get(d.shipTo)?.name || d.shipTo, soldToName: custName(d.soldTo), items: d.items.map((i) => ({ ...i, materialText: matText(i.material) })) }));
+const deliveries = () => world().deliveries.map((d) => ({ ...d, shipToName: shipToByCode.get(d.shipTo)?.name || custName(d.shipTo), soldToName: custName(d.soldTo), items: d.items.map((i) => ({ ...i, materialText: matText(i.material) })) }));
 const billing = () => world().billing.map((b) => ({ ...b, soldToName: custName(b.soldTo) }));
 const openItems = () => world().openItems.filter((o) => !o.cleared).map((o) => ({ ...o, customerName: custName(o.customer) }));
 
@@ -314,7 +314,7 @@ function createSalesOrders(w, docs, { testRun = false } = {}) {
     const results = docs.map((d) => {
         const errs = [];
         if (!custByCode.has(d.soldTo)) errs.push(msg('E', `Sold-to party ${d.soldTo} does not exist in sales area ${d.salesOrg}/${d.distChannel}/${d.division}`));
-        if (d.shipTo && !shipToByCode.has(d.shipTo)) errs.push(msg('E', `Ship-to party ${d.shipTo} is not a partner of ${d.soldTo}`));
+        if (d.shipTo && d.shipTo !== d.soldTo && !shipToByCode.has(d.shipTo)) errs.push(msg('E', `Ship-to party ${d.shipTo} is not a partner of ${d.soldTo}`));
         if (d.customerPo && w.orders.some((o) => o.soldTo === d.soldTo && o.customerPo === d.customerPo)) errs.push(msg('E', `Purchase order ${d.customerPo} already exists for ${d.soldTo} (duplicate PO)`));
         const items = (d.items || []).map((it, k) => {
             const m = matByCode.get(it.material);
@@ -653,7 +653,7 @@ function stoView(t) {
         delivery: t.delivery || null, giDoc: t.giDoc || null, giDate: t.giDate || null, billingDoc: t.billingDoc || null, irn: t.irn || null, ewayBill: t.ewayBill || null, ewbValidTo: t.ewbValidTo || null,
         ewbStatus: !ewbNeeded ? 'NOT_REQUIRED' : t.ewayBill ? 'GENERATED' : 'PENDING', grDocs: t.grDocs || [], grDate: t.grDate || null, dueDate: due,
         late: ['IN_TRANSIT', 'PARTIALLY_RECEIVED'].includes(status) && due < iso(today()), transitLoss: t.transitLoss || 0,
-        items: t.items.map((i) => ({ ...i, materialText: matText(i.material), openQty: Math.max(0, i.qty - i.received), inTransit: Math.max(0, i.issued - i.received) })), steps };
+        items: t.items.map((i) => ({ ...i, materialText: matText(i.material), openQty: t.closed ? 0 : Math.max(0, i.qty - i.received), inTransit: t.closed ? 0 : Math.max(0, i.issued - i.received) })), steps };
 }
 const stos = () => (world().stos || []).map(stoView);
 
@@ -811,7 +811,7 @@ function salesDocument(no) {
         deliveryPriority: i.deliveryPriority, rejection: i.rejection || '', ean: matByCode.get(i.material)?.[6] || '' }));
     const flow = (o.category || 'ORDER') === 'ORDER' ? docFlow(no) : null;
     return { ...head, division: o.division, customerPoDate: o.customerPoDate || null, poValidTo: o.poValidTo || null, promotion: !!o.promotion, appointmentAt: o.appointmentAt || null,
-        shipToName: ship?.name || o.shipTo, shipToCity: ship?.city || '', payer: o.soldTo, payerName: custName(o.soldTo), customerGroup: custByCode.get(o.soldTo)?.[3] || '',
+        shipToName: ship?.name || custName(o.shipTo), shipToCity: ship?.city || '', payer: o.soldTo, payerName: custName(o.soldTo), customerGroup: custByCode.get(o.soldTo)?.[3] || '',
         billingBlock: o.billingBlock || '', orderReason: o.orderReason || '', referenceDoc: o.referenceDoc || '', billingDoc: o.billingDoc || null, note: o.note || '',
         tax: Math.round(head.netValue * 0.18 * 100) / 100, etag: orderEtag(o), items,
         deliveries: flow ? flow.deliveries.map((d) => ({ delivery: d.delivery, createdOn: d.createdOn, goodsIssued: d.goodsIssued, billed: d.billed })) : [],

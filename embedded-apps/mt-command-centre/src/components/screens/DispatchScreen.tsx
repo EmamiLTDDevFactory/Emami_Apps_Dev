@@ -65,7 +65,7 @@ function Ready({ me }: { me: Me }) {
         </div>
       )}
       {check && (
-        <Sheet open onClose={() => setCheck(null)} title="Check before creating" subtitle="Batches chosen by your stock pick rules - nothing is saved yet."
+        <Sheet open onClose={() => setCheck(null)} title="Check before creating" subtitle="Batches chosen by your batch selection rules - nothing is saved yet."
           footer={<Button kind="primary" className="w-full" onClick={() => setCheck(null)}>OK</Button>}>
           <ResultList action="CREATE_DELIVERY" results={check} label={name} />
         </Sheet>
@@ -249,7 +249,7 @@ function StockRules({ me }: { me: Me }) {
           <p className="text-sm">These rules decide <b>which batches</b> go to which customer when a delivery is made - e.g. &quot;key accounts get at least 75% shelf life&quot;. The batches are sent to SAP with the delivery, so SAP never picks a near-expiry batch on its own. The first rule (top) that fits the order line is used.</p>
         </div>
       </Card>
-      {can && <Button kind="primary" icon={<Plus size={16} />} onClick={() => setEdit({ ...BLANK_RULE })}>New stock pick rule</Button>}
+      {can && <Button kind="primary" icon={<Plus size={16} />} onClick={() => setEdit({ ...BLANK_RULE })}>New batch selection rule</Button>}
       {(error || meta.error) && <ErrorBox text={error || meta.error} retry={reload} />}
       {loading && !data && <ListSkeleton />}
       {m && (data?.rules || []).map((r) => (
@@ -284,7 +284,7 @@ function StockRuleEdit({ rule, meta, onClose, onSaved }: { rule: StockRule | Sto
   const scopeFields = meta.scopeFields as Record<string, FieldMeta>;
   const try_ = () => { const [so, it] = lineKey.split('/'); return run('pv', () => api.previewStockRule({ salesOrder: so, item: it, rule: r }).then(setPv)); };
   return (
-    <Sheet open onClose={onClose} wide title={id ? 'Change stock pick rule' : 'New stock pick rule'}
+    <Sheet open onClose={onClose} wide title={id ? 'Change batch selection rule' : 'New batch selection rule'}
       footer={<div className="flex gap-2">
         {id && <Button kind="ghost" icon={<Trash2 size={16} />} onClick={() => void run('del', () => api.deleteStockRule(id), 'Rule deleted').then((x) => { if (x) onSaved(); })}>Delete</Button>}
         <Button kind="primary" className="flex-1" busy={busy === 'save'} onClick={() => void run('save', () => api.saveStockRule({ ...r, ...(id ? { version: (rule as StockRule).version } : {}) } as StockRuleInput, id), 'Rule saved').then((x) => { if (x) onSaved(); })}>Save rule</Button>

@@ -40,7 +40,7 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         out.push({ id: 'short-top', kind: 'SHORT_STOCK', severity: top.keyAcc > 0 ? 'high' : 'medium',
             title: `${inr(total)} of orders are waiting for stock`,
             detail: `Biggest: ${top.text || top.material} at plant ${top.plant} - ${top.qty} cases for ${top.customers.size} customer${top.customers.size > 1 ? 's' : ''}${top.keyAcc ? `, ${inr(top.keyAcc)} of it key accounts` : ''}. Decide who gets the available stock first.`,
-            impact: total, count: shortList.length, action: { label: 'Plan short stock', to: 'bop', query: { plant: top.plant, material: top.material } } });
+            impact: total, count: shortList.length, action: { label: 'Run backorder processing', to: 'bop', query: { plant: top.plant, material: top.material } } });
     }
 
     // 2. ready to ship: confirmed, not delivered, no block
@@ -125,7 +125,7 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         const top = [...nearExpiry].sort((a, b) => b.qty * (b.unitPrice || 0) - a.qty * (a.unitPrice || 0))[0];
         out.push({ id: 'near-expiry', kind: 'NEAR_EXPIRY', severity: value > 500000 ? 'high' : 'medium', title: `${inr(value)} of stock is below 60% shelf life`,
             detail: `Modern Trade DCs refuse it at GRN. Biggest: ${top.materialText || top.material} batch ${top.batch} at plant ${top.plant} (${top.qty} cases, ${top.remainingShelfLifePct}% life left). Offer it to General Trade, eCommerce or a liquidation scheme now.`,
-            impact: value, count: nearExpiry.length, action: { label: 'See stock pick rules', to: 'batch-rules', query: {} } });
+            impact: value, count: nearExpiry.length, action: { label: 'See batch selection rules', to: 'batch-rules', query: {} } });
     }
 
     // 10. stock in one plant, short in another (transfer opportunity)

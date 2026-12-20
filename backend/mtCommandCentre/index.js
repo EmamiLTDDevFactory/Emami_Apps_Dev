@@ -218,7 +218,7 @@ router.get('/orders', handle(async (req) => {
     const filter = str(req.query.filter, 20);
     const q = str(req.query.q, 40).toUpperCase();
     const expiring = new Set(wl.filter((l) => l.poValidTo && l.poValidTo >= today && l.poValidTo <= in2).map((l) => l.salesOrder));
-    let rows = orders.filter((o) => (!req.scope.salesOrgs?.length || req.scope.salesOrgs.includes(o.salesOrg)) && (!req.scope.plants?.length || (o.plants || []).some((p) => req.scope.plants.includes(p))));
+    let rows = orders.filter((o) => (!o.category || o.category === 'ORDER') && (!req.scope.salesOrgs?.length || req.scope.salesOrgs.includes(o.salesOrg)) && (!req.scope.plants?.length || (o.plants || []).some((p) => req.scope.plants.includes(p))));
     if (filter === 'po-expiring') rows = rows.filter((o) => expiring.has(o.salesOrder));
     else if (filter === 'blocked') rows = rows.filter((o) => o.creditBlocked || o.deliveryBlock);
     else if (filter === 'short') rows = rows.filter((o) => ['UNCONFIRMED', 'PART_CONFIRMED'].includes(o.status));
@@ -1093,6 +1093,7 @@ router.get('/overview', handle(async (req) => {
     const irnPending = billing.filter((b) => !b.cancelled && b.billingType !== 'S1' && !b.irn);
     const score = await scorecardOf(req, 30).catch(() => null);
     const sum = (rows, f) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0);
+    const rupees = (v) => (Math.abs(v) >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : Math.abs(v) >= 1e5 ? `₹${(v / 1e5).toFixed(1)} L` : `₹${Math.round(v).toLocaleString('en-IN')}`);
     const k = (id, label, value, type, sub, to, query, tone, formula) => ({ id, label, value: Math.round(value * 100) / 100, type, sub, to, query, tone, formula });
     const kpis = [
         k('orderBook', 'Order book', sum(open, (o) => o.netValue), 'money', `${open.length} open orders`, 'sales-orders', { filter: 'open' }, 'accent', 'Net value of sales orders not fully delivered'),
@@ -1100,7 +1101,7 @@ router.get('/overview', handle(async (req) => {
         k('stuck', 'Stuck orders', stuck.length, 'num', `${expiring.length} POs expire within 2 days`, 'sales-orders', { filter: 'blocked' }, stuck.length ? 'bad' : 'good', 'Orders on credit or delivery block'),
         k('fill', 'Case fill rate (30 d)', score?.overall?.fillRate ?? 0, 'pct', `OTIF ${score?.overall?.otifPct ?? 0}%`, 'scorecard', {}, (score?.overall?.fillRate ?? 100) >= 95 ? 'good' : 'warn', 'Cases delivered / cases ordered, orders due in the last 30 days'),
         k('invoiced', 'Invoiced this month', sum(invoiced, (b) => b.netValue), 'money', `${invoiced.length} invoices`, 'billing', { tab: 'register' }, 'accent', 'Net value of invoices dated this month, cancellations excluded'),
-        k('overdue', 'Overdue receivables', sum(overdue, (o) => o.amount), 'money', `of ${Math.round(sum(oi, (o) => o.amount)).toLocaleString('en-IN')} open`, 'receivables', {}, overdue.length ? 'bad' : 'good', 'Open items past their due date'),
+        k('overdue', 'Overdue receivables', sum(overdue, (o) => o.amount), 'money', `of ${rupees(sum(oi, (o) => o.amount))} open`, 'receivables', {}, overdue.length ? 'bad' : 'good', 'Open items past their due date'),
         k('unapplied', 'Cash to apply', sum(unapplied, (c) => c.amount), 'money', `${unapplied.length} receipts`, 'cash-application', {}, unapplied.length ? 'warn' : 'good', 'Bank receipts not yet applied to invoices'),
         k('claims', 'Open deductions', sum(openClaims, (c) => c.amount), 'money', `${openClaims.length} claims`, 'claims', {}, openClaims.length ? 'warn' : 'good', 'Retailer debit notes not settled'),
         k('transit', 'Stock in transit', sum(inTransit, (t) => t.items.reduce((a, i) => a + i.inTransit * i.transferPrice, 0)), 'money', `${inTransit.length} STOs · ${inTransit.filter((t) => t.late).length} late`, 'stock-transfers', { tab: 'orders', status: 'IN_TRANSIT' }, inTransit.some((t) => t.late) ? 'warn' : 'accent', 'Transfer value issued and not yet received'),
@@ -1116,7 +1117,7 @@ router.get('/overview', handle(async (req) => {
         { id: 'cash', label: 'Cash to apply', count: unapplied.length, to: 'cash-application', query: {} },
     ];
     const watch = [
-        ...stuck.slice(0, 5).map((o) => ({ kind: o.creditBlocked ? 'Credit block' : 'Delivery block', tone: 'bad', title: `Order ${o.salesOrder} · ${o.soldToName} (${o.soldTo})`, detail: `${Math.round(o.netValue).toLocaleString('en-IN')} INR held`, to: 'sales-orders', query: { doc: o.salesOrder } })),
+        ...stuck.slice(0, 5).map((o) => ({ kind: o.creditBlocked ? 'Credit block' : 'Delivery block', tone: 'bad', title: `Order ${o.salesOrder} · ${o.soldToName} (${o.soldTo})`, detail: `${rupees(o.netValue)} on hold`, to: 'sales-orders', query: { doc: o.salesOrder } })),
         ...expiring.slice(0, 5).map((so) => ({ kind: 'PO expiring', tone: 'warn', title: `Order ${so}`, detail: 'Customer PO expires within 2 days - deliver or ask for an extension', to: 'sales-orders', query: { doc: so } })),
         ...inTransit.filter((t) => t.late).slice(0, 5).map((t) => ({ kind: 'STO late', tone: 'warn', title: `STO ${t.po} · plant ${t.supplyingPlant} to ${t.receivingPlant}`, detail: `Expected ${t.dueDate}`, to: 'stock-transfers', query: { tab: 'orders', doc: t.po } })),
         ...ewbPending.slice(0, 5).map((t) => ({ kind: 'E-way bill', tone: 'bad', title: `STO ${t.po}`, detail: 'Goods issued without e-way bill - create the STO tax invoice', to: 'stock-transfers', query: { tab: 'orders', doc: t.po } })),

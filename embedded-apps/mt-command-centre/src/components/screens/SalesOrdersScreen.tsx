@@ -98,6 +98,7 @@ function CreateDocument({ me }: { me: Me }) {
   const open = useDoc();
   const [cat, setCat] = useState<(typeof CATS)[number]['id']>('ORDER');
   const [soldTo, setSoldTo] = useState<string[]>([]);
+  const [soldToName, setSoldToName] = useState('');
   const [shipTo, setShipTo] = useState<string[]>([]);
   const [salesOrg, setSalesOrg] = useState<string[]>(['EM01']);
   const [channel, setChannel] = useState<string[]>(['30']);
@@ -137,7 +138,7 @@ function CreateDocument({ me }: { me: Me }) {
         </Card>
         <Card title="Customer and sales area">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Sold-to party" required><ValuePicker field="soldTo" label="Sold-to party" value={soldTo} multi={false} onChange={(v) => { setSoldTo(v); setShipTo([]); }} /></Field>
+            <Field label="Sold-to party" required><ValuePicker field="soldTo" label="Sold-to party" value={soldTo} multi={false} onName={(_, n) => setSoldToName(n)} onChange={(v) => { setSoldTo(v); setShipTo([]); }} /></Field>
             {isOrder && <Field label="Ship-to party" hint="Retailer DC - empty = same as sold-to"><ValuePicker field="shipTo" label="Ship-to party" value={shipTo} multi={false} ctx={soldTo[0] ? { soldTo: soldTo[0] } : undefined} onChange={setShipTo} /></Field>}
             <Field label="Sales organisation" required><ValuePicker field="salesOrg" label="Sales organisation" value={salesOrg} multi={false} onChange={setSalesOrg} /></Field>
             <Field label="Distribution channel" required><ValuePicker field="distChannel" label="Distribution channel" value={channel} multi={false} onChange={setChannel} /></Field>
@@ -168,13 +169,13 @@ function CreateDocument({ me }: { me: Me }) {
         <Card title="Check and create" sub="SAP checks prices, credit, stock and master data first">
           <ul className="mb-4 space-y-1.5 text-[13px]">
             <li className="flex justify-between"><span className="text-muted">Type</span><b>{CAT_LABEL[cat]}</b></li>
-            <li className="flex justify-between gap-2"><span className="text-muted">Customer</span><b className="truncate">{soldTo[0] || '-'}</b></li>
+            <li className="flex justify-between gap-2"><span className="text-muted">Customer</span><b className="truncate">{soldTo[0] ? named(soldToName, soldTo[0]) : '-'}</b></li>
             <li className="flex justify-between"><span className="text-muted">Items</span><b>{filled.length}</b></li>
             {isOrder && <li className="flex justify-between"><span className="text-muted">Requested</span><b>{day(reqDate)}</b></li>}
           </ul>
           <SapAction me={me} size="md" action={isOrder ? 'CREATE_SO' : 'CREATE_MEMO'} doc={body} label={`Create ${CAT_LABEL[cat].toLowerCase()}`} why={missing || false}
-            confirm={isOrder ? `Create a sales order for ${soldTo[0]} with ${filled.length} item(s), requested for ${day(reqDate)}. Run "Check in SAP" first to see price and confirmed quantity.`
-              : `Create a ${CAT_LABEL[cat].toLowerCase()} for ${soldTo[0]} with ${filled.length} item(s). It is saved with a billing block: a second person (finance) approves it before it is billed.`}
+            confirm={isOrder ? `Create a sales order for ${named(soldToName, soldTo[0])} with ${filled.length} item(s), requested for ${day(reqDate)}. Run "Check in SAP" first to see price and confirmed quantity.`
+              : `Create a ${CAT_LABEL[cat].toLowerCase()} for ${named(soldToName, soldTo[0])} with ${filled.length} item(s). It is saved with a billing block: a second person (finance) approves it before it is billed.`}
             onDone={(r) => { reset(); if (r.salesOrder) open({ kind: 'sales', no: r.salesOrder }); }} />
           <p className="mt-3 text-2xs text-faint">Every create carries a one-time key: a double click or a network retry never makes a second document.</p>
         </Card>

@@ -9,8 +9,8 @@ import { Badge, Button, Card, ErrorBox, Field, ListSkeleton, Sheet, Tabs, ValueP
 
 const ROLE_TEXT: Record<string, { label: string; text: string }> = {
   viewer: { label: 'View', text: 'Sees everything in their scope' },
-  operator: { label: 'Order desk', text: 'Uploads POs, creates orders and deliveries, makes short-stock plans, ASNs' },
-  approver: { label: 'Approver (HOD)', text: 'Approves short-stock plans, sets stock pick rules' },
+  operator: { label: 'Order desk', text: 'Uploads POs, creates orders and deliveries, runs backorder processing (BOP), ASNs' },
+  approver: { label: 'Approver (HOD)', text: 'Approves BOP runs, sets batch selection rules' },
   finance: { label: 'Finance', text: 'Invoices, matches payments, decides claims' },
   admin: { label: 'Admin', text: 'Everything, plus people and settings' },
 };

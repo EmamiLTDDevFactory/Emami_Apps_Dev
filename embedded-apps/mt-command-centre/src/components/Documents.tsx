@@ -15,22 +15,36 @@ import { api, newKey } from '@/lib/api';
 import { day, inr, qty } from '@/lib/format';
 import { Named, named, useNames } from '@/lib/names';
 import type { AnyDoc, DocResult, Me, Sto } from '@/lib/types';
-import { Badge, Button, ErrorBox, Field, ListSkeleton, Modal, Sheet, Tabs, cx, inputCls, textareaCls, useLoad, useToast } from './ui';
+import { Badge, Button, ErrorBox, Field, ListSkeleton, Modal, Sheet, Tabs, cx, inputCls, textareaCls, useLoad, useNav, useToast } from './ui';
 
 // ---------------------------------------------------------------- open a document from anywhere
 
 export type DocRef = { kind: 'sales' | 'delivery' | 'billing' | 'sto'; no: string };
 const DocContext = createContext<(ref: DocRef) => void>(() => {});
 export const useDoc = () => useContext(DocContext);
+/** Called after any successful SAP write, so the screen behind the drawer reloads when the drawer closes. */
+const ChangedContext = createContext<() => void>(() => {});
 
 export function DocHost({ me, children }: { me: Me; children: ReactNode }) {
   const [stack, setStack] = useState<DocRef[]>([]);
+  const [rev, setRev] = useState(0);
+  const { route, go } = useNav();
+  const dirty = useRef(false);
+  const changed = useCallback(() => { dirty.current = true; }, []);
   const open = useCallback((ref: DocRef) => setStack((s) => [...s.filter((x) => !(x.kind === ref.kind && x.no === ref.no)), ref].slice(-4)), []);
   const top = stack[stack.length - 1];
   return (
     <DocContext.Provider value={open}>
-      {children}
-      {top && <DocDrawer key={`${top.kind}-${top.no}`} me={me} doc={top} onClose={() => setStack((s) => s.slice(0, -1))} />}
+      <ChangedContext.Provider value={changed}>
+        <div key={rev}>{children}</div>
+        {top && <DocDrawer key={`${top.kind}-${top.no}`} me={me} doc={top} onClose={() => {
+          setStack((s) => s.slice(0, -1));
+          if (stack.length <= 1) {
+            if (route.query.doc) { const { doc: _doc, ...rest } = route.query; void _doc; go(route.to, rest); } // closing must not reopen it from the URL
+            if (dirty.current) { dirty.current = false; setRev((r) => r + 1); }
+          }
+        }} />}
+      </ChangedContext.Provider>
     </DocContext.Provider>
   );
 }
@@ -74,6 +88,7 @@ export function SapAction({ me, action, doc, label, confirm, why, reason, danger
   size?: 'sm' | 'md'; onDone?: (r: DocResult) => void; extra?: ReactNode;
 }) {
   const toast = useToast();
+  const changed = useContext(ChangedContext);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<'' | 'check' | 'post'>('');
   const [result, setResult] = useState<DocResult | null>(null);
@@ -92,6 +107,7 @@ export function SapAction({ me, action, doc, label, confirm, why, reason, danger
       if (!testRun && r.ok) {
         toast('ok', r.messages?.find((m) => m.type === 'S')?.text || `${label}: done`);
         setOpen(false); key.current = '';
+        changed();
         onDone?.(r);
       } else if (!testRun && !r.ok) key.current = ''; // refused: a corrected retry is a new request
     } catch (e) {
@@ -135,7 +151,7 @@ export function Steps({ steps, children }: { steps: { key: string; label: string
             {s.state === 'done' ? <CheckCircle2 size={18} className="text-good" /> : s.state === 'active' ? <CircleDot size={18} className="text-accent" /> : <Circle size={18} className="text-faint" />}
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold">{s.label}</p>
-              <p className="truncate text-2xs text-muted">{s.detail}</p>
+              <p className="truncate text-2xs text-muted">{s.detail.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => day(d))}</p>
             </div>
             {children?.(s.key)}
           </li>
@@ -241,7 +257,7 @@ function SalesDoc({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void }) 
                   <td className="num px-3 py-2">{inr(i.unitPrice, true)}</td>
                   <td className="num px-3 py-2">{inr(i.netValue, true)}</td>
                   <td className="px-3 py-2">{day(i.requestedDate)}</td>
-                  <td className="px-3 py-2">{i.rejection ? <Badge tone="muted">Rejected: {named(rej[i.rejection], i.rejection)}</Badge> : i.openQty ? <Badge tone="info">Open {qty(i.openQty)}</Badge> : <Badge tone="good">Done</Badge>}</td>
+                  <td className="px-3 py-2">{isMemo ? (d.billingDoc ? <Badge tone="good">Billed</Badge> : <Badge tone="warn">To bill</Badge>) : i.rejection ? <Badge tone="muted">Rejected: {named(rej[i.rejection], i.rejection)}</Badge> : i.openQty ? <Badge tone="info">Open {qty(i.openQty)}</Badge> : <Badge tone="good">Done</Badge>}</td>
                 </tr>
               ))}
             </tbody>

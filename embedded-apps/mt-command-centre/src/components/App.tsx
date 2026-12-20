@@ -121,6 +121,8 @@ export default function App() {
     document.getElementById('mtcc-main')?.scrollTo({ top: 0 });
   }, []);
   const nav = useMemo(() => ({ route, go }), [route, go]);
+  // keep the open page visible in the menu (deep links land on items below the fold)
+  useEffect(() => { document.querySelector('nav[aria-label="Sections"] [aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); }, [route.to, me]);
 
   if (err) {
     return (
@@ -141,7 +143,7 @@ export default function App() {
   const isAdmin = !!me?.roles.includes('admin');
   const view = route.to === '/' ? 'overview' : route.to.slice(1);
   const active = ALL.find((n) => n.id === view) ?? ALL[0];
-  const email = getHubEmail();
+  const email = me ? getHubEmail() : '';
   const roleText = isAdmin ? 'Admin' : (me?.roles.filter((r) => r !== 'viewer').map((r) => r[0].toUpperCase() + r.slice(1)).join(', ') || 'Viewer');
 
   const screen = (() => {
@@ -199,13 +201,13 @@ export default function App() {
               })}
             </nav>
             <div className="border-t border-line p-3">
-              <div className="flex items-center gap-2.5 px-1">
+              {me && <div className="flex items-center gap-2.5 px-1">
                 <Avatar email={email} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-semibold">{nameFromEmail(email)}</div>
                   <div className="truncate text-2xs text-muted">{roleText} · {email}</div>
                 </div>
-              </div>
+              </div>}
               {me && <p className="mt-2 px-1 text-[11px] leading-snug text-faint">Source: {me.demo ? 'mock data (SAP not connected yet)' : `SAP ${me.system}`}</p>}
             </div>
           </aside>
@@ -226,14 +228,14 @@ export default function App() {
                   Your scope: {[...(me.scope.salesOrgs || []), ...(me.scope.plants || [])].slice(0, 3).join(', ')}
                 </span>
               ) : null}
-              <div className="hidden items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-1 md:flex"><Calendar size={13} className="text-accent" /><span className="text-[11.5px] font-bold">{new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</span></div>
+              {me && <div className="hidden items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-1 md:flex"><Calendar size={13} className="text-accent" /><span className="text-[11.5px] font-bold">{new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</span></div>}
             </header>
             <main id="mtcc-main" className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
               <div className={cx('mx-auto', view === 'reports' ? 'max-w-none' : 'max-w-7xl')}>
-                <div className="mb-4 flex items-center gap-3">
+                {me && <div className="mb-4 flex items-center gap-3">
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent to-accent-deep text-white"><active.icon size={20} /></span>
                   <div className="min-w-0"><h2 className="text-xl font-extrabold tracking-tight">{active.label}</h2><p className="text-[13px] text-muted">{active.hint}</p></div>
-                </div>
+                </div>}
                 {me ? <DocHost me={me}>{screen}</DocHost> : screen}
               </div>
             </main>

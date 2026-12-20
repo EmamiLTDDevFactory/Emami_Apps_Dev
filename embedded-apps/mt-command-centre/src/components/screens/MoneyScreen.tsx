@@ -51,7 +51,7 @@ function ToInvoice({ me }: { me: Me }) {
           <div className="min-w-0 flex-1"><p className="font-semibold"><Named name={b.soldToName} code={b.soldTo} /></p><p className="text-xs text-muted">Delivery {b.delivery} · PO {b.customerPo || '-'} · plant {named(plants[b.plant], b.plant)} · {plural(b.items, 'item')}</p></div>
         </Card>
       ))}
-      {notReady.length > 0 && <p className="text-xs text-muted">{plural(notReady.length, 'more delivery', 'more deliveries')} wait for goods issue (Dispatch → Goods issue).</p>}
+      {notReady.length > 0 && <p className="text-xs text-muted">{plural(notReady.length, 'more delivery', 'more deliveries')} wait for goods issue (Outbound deliveries → Deliveries & goods issue).</p>}
       {recent.length > 0 && (
         <section>
           <h2 className="mb-2 font-bold">Latest invoices</h2>
