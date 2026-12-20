@@ -159,6 +159,7 @@ function vhRows(field) {
     switch (field) {
         case 'soldTo': return CUSTOMERS.map((c) => ({ code: c[0], text: c[1], extra: { city: c[2], customerGroup: c[3], salesOrg: 'EM01', distChannel: c[3] === 'Z4' ? '55' : '30' } }));
         case 'shipTo': return [...shipToByCode.values()].map((s) => ({ code: s.code, text: s.name, extra: { city: s.city, soldTo: s.soldTo, plant: plantForCity(s.city) } }));
+        case 'storageLocation': return [['FG01', 'Finished goods'], ['FG02', 'Finished goods - overflow'], ['DM01', 'Damaged / returns'], ['QI01', 'Quality hold']].map(([code, text]) => ({ code, text }));
         case 'customerMaterial': return CUSTOMER_ARTICLES.map(([soldTo, article, material]) => ({ code: article, text: matText(material), extra: { soldTo, material } }));
         case 'material': return MATERIALS.map((m) => ({ code: m[0], text: m[1], extra: { materialGroup: m[2], division: m[3], casePack: m[5], ean: m[6], uom: 'CS' } }));
         default: return (masters[field] || []).map(([code, text]) => ({ code, text }));
@@ -230,6 +231,43 @@ function docFlow(doc) {
         accounting: ois.map((x) => ({ document: x.accountingDoc, billingDoc: x.billingDoc, amount: x.amount, cleared: !!x.cleared, clearingDoc: x.clearingDoc || null })) };
 }
 
+
+// ---------------------------------------------------------------- batches (MCHB + MCH1 HSDAT/VFDAT + MRP characteristic)
+
+const SHELF_DAYS = { HAIROIL: 730, FACE: 730, CREAM: 1095, BALM: 1095, TALC: 1095 };
+/** Batches of one plant/material: unrestricted stock split over 5 batches of different age (one near expiry, one in QI). */
+function batchStock(plant, material, w = world()) {
+    const m = matByCode.get(material);
+    const s = w.stock[`${plant}|${material}`];
+    if (!m || !s) return [];
+    const life = SHELF_DAYS[m[2]] || 730;
+    const t0 = today();
+    const ages = [25, 95, 230, Math.round(life * 0.72), life - 40];
+    const shares = [0.32, 0.28, 0.2, 0.12, 0.08];
+    const total = Math.max(0, s.unrestricted);
+    const out = ages.map((age, i) => {
+        const mfg = t0 - age * DAY;
+        const used = (w.batchUsed || {})[`${plant}|${material}|${i}`] || 0;
+        return { batch: `B${new Date(mfg).toISOString().slice(2, 4)}${new Date(mfg).toISOString().slice(5, 7)}${material.slice(-3)}${i + 1}`, plant, material,
+            qty: Math.max(0, Math.floor(total * shares[i]) - used), mfgDate: iso(mfg), expiryDate: iso(mfg + life * DAY), mrp: i < 3 ? Math.round(m[4] / (m[5] || 1) * 1.9) : Math.round(m[4] / (m[5] || 1) * 1.75),
+            batchStatus: i === 1 && material.endsWith('2') ? 'QUALITY' : 'UNRESTRICTED', storageLocation: i % 2 ? 'FG02' : 'FG01', manufacturingPlant: i % 2 ? '1002' : '1001', idx: i };
+    });
+    return out;
+}
+function useBatch(w, plant, material, batch, qty) {
+    const b = batchStock(plant, material, w).find((x) => x.batch === batch);
+    if (!b) return false;
+    w.batchUsed = w.batchUsed || {};
+    w.batchUsed[`${plant}|${material}|${b.idx}`] = (w.batchUsed[`${plant}|${material}|${b.idx}`] || 0) + qty;
+    return true;
+}
+/** Manufacturing date of the newest batch last shipped to a customer (freshness-reversal check). */
+function lastShipped(soldTo, material) {
+    let best = null;
+    for (const d of world().deliveries) if (d.soldTo === soldTo) for (const i of d.items) if (i.material === material && i.mfgDate && (!best || i.mfgDate > best)) best = i.mfgDate;
+    return best;
+}
+
 // ---------------------------------------------------------------- writes (DocRequestSet actions)
 
 const msg = (type, text) => ({ type, text });
@@ -278,13 +316,32 @@ function createDeliveries(w, docs, { testRun = false } = {}) {
             if (o.shipTo !== first.shipTo) return { ref: d.ref, ok: false, messages: [msg('E', 'All lines of one delivery must have the same ship-to party')] };
             items.push({ o, i, qty: l.qty });
         }
+        // batch split from the stock pick rules (SAP: BAPI_OUTB_DELIVERY_CHANGE, sub-items with the batch); else SAP picks FEFO
+        for (const x of items) {
+            const l = lines.find((y) => y.salesOrder === x.o.salesOrder && y.item === x.i.item);
+            const avail = batchStock(x.i.plant, x.i.material, w);
+            if (l.batches?.length) {
+                for (const b of l.batches) {
+                    const have = avail.find((a) => a.batch === b.batch);
+                    if (!have) return { ref: d.ref, ok: false, messages: [msg('E', `Batch ${b.batch} does not exist for ${x.i.material} in plant ${x.i.plant}`)] };
+                    if (have.qty < b.qty) return { ref: d.ref, ok: false, messages: [msg('E', `Batch ${b.batch} has only ${have.qty} free`)] };
+                }
+                x.split = l.batches;
+            } else {
+                const first = avail.filter((a) => a.batchStatus === 'UNRESTRICTED' && a.qty > 0).sort((a, b) => a.expiryDate.localeCompare(b.expiryDate))[0];
+                x.split = first ? [{ batch: first.batch, qty: x.qty }] : [{ batch: '', qty: x.qty }];
+            }
+        }
         if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Delivery can be created')] };
         const delivery = String(++w.seq.dl);
-        for (const x of items) { x.i.delivered += x.qty; x.i.picked += x.qty; }
+        for (const x of items) { x.i.delivered += x.qty; x.i.picked += x.qty; for (const b of x.split) if (b.batch) useBatch(w, x.i.plant, x.i.material, b.batch, b.qty); }
         w.deliveries.push({ delivery, createdOn: iso(today()), shippingPoint: first.items[0].plant, plant: first.items[0].plant, soldTo: first.soldTo, shipTo: first.shipTo,
             customerPo: first.customerPo, goodsIssued: false, goodsIssueDate: null, materialDoc: null, billed: false,
-            items: items.map((x, k) => ({ item: String((k + 1) * 10).padStart(6, '0'), salesOrder: x.o.salesOrder, orderItem: x.i.item, material: x.i.material, qty: x.qty, uom: x.i.uom,
-                batch: `B${x.i.material.slice(-3)}${String(26 + (k % 3))}`, mfgDate: iso(today() - 40 * DAY), expiryDate: iso(today() + 690 * DAY), ean: matByCode.get(x.i.material)?.[6] || '' })) });
+            items: items.flatMap((x, k) => x.split.map((b, j) => {
+                const bs = batchStock(x.i.plant, x.i.material, w).find((a) => a.batch === b.batch);
+                return { item: String((k + 1) * 10 + (x.split.length > 1 ? j + 1 : 0)).padStart(6, '0'), salesOrder: x.o.salesOrder, orderItem: x.i.item, material: x.i.material, qty: b.qty, uom: x.i.uom,
+                    batch: b.batch, mfgDate: bs?.mfgDate || null, expiryDate: bs?.expiryDate || null, mrp: bs?.mrp || null, ean: matByCode.get(x.i.material)?.[6] || '' };
+            })) });
         return { ref: d.ref, ok: true, delivery, messages: [msg('S', `Delivery ${delivery} has been saved`)] };
     });
     return { results };
@@ -358,4 +415,4 @@ function write(action, docs, opts) {
     return fn(world(), docs, opts);
 }
 
-module.exports = { CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };
+module.exports = { batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };

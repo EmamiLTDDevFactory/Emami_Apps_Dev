@@ -32,6 +32,7 @@ const DOCS = require('./docs');
 const CASH = require('./cash');
 const INS = require('./insights');
 const PO = require('./po');
+const SR = require('./stockrules');
 const { getStore, sha } = require('./store');
 const { ensureSeed } = require('./seed');
 
@@ -157,6 +158,13 @@ router.use(...G.userLimits);
 
 router.get('/me', handle(async (req) => ({ email: req.email, roles: [...req.roles], scope: req.scope, system: sap.systemLabel(), demo: sap.isMock(), writes: sap.isMock() ? 'demo' : sap.config().writes })));
 
+/** Batches that the strictest Modern Trade rule would refuse (stock that must go elsewhere before it expires). 10 min cache. */
+async function nearExpiryStock(req, wl) {
+    const groups = [...new Map(wl.map((l) => [`${l.plant}|${l.material}`, l])).values()].slice(0, 30);
+    const rows = await Promise.all(groups.map((l) => cached(`batch|${l.plant}|${l.material}`, 600_000, false, () => sap.batchStock(l.plant, l.material)).then((bs) => (bs || []).map((b) => ({ ...SR.batchFacts(b, Math.floor(Date.now() / 86400000)), materialText: l.materialText, unitPrice: l.unitPrice })))));
+    return rows.flat().filter((b) => b.batchStatus === 'UNRESTRICTED' && b.qty > 0 && b.remainingShelfLifePct < 60);
+}
+
 router.get('/home', handle(async (req) => {
     const [wl, dl, oi, cases, runs, batches] = await Promise.all([worklist(req), deliveries(req), listOf(req, 'openItems'),
         store().entities.list('case', { limit: 2000 }), store().entities.list('run', { status: ['PENDING_APPROVAL', 'APPROVED', 'EXECUTING'], limit: 200 }),
@@ -173,8 +181,9 @@ router.get('/home', handle(async (req) => {
     if (badPos.length && req.roles.has('operator')) todo.push({ id: 'po-fix', title: `${badPos.length} uploaded PO${badPos.length > 1 ? 's need' : ' needs'} a fix (product, location or duplicate)`, action: { label: 'Fix', to: '/orders', query: { tab: 'po', filter: 'error' } } });
     const myCases = cases.filter((c) => c.status === 'PROPOSED' && c.proposedBy !== req.email);
     if (myCases.length && req.roles.has('finance')) todo.push({ id: 'approve-cash', title: `${myCases.length} payment match${myCases.length > 1 ? 'es' : ''} to approve`, action: { label: 'Approve', to: '/money', query: { tab: 'payments', filter: 'proposed' } } });
+    const nearExpiry = await nearExpiryStock(req, wl).catch(() => []);
     return { system: sap.systemLabel(), demo: sap.isMock(), kpis: INS.kpis({ worklist: wl, deliveries: dl, openItems: oi }),
-        insights: INS.build({ worklist: wl, deliveries: dl, openItems: oi, cases }), todo, running: batches.map((b) => ({ id: b.id, label: b.label, progress: b.progress })) };
+        insights: INS.build({ worklist: wl, deliveries: dl, openItems: oi, cases, nearExpiry }), todo, running: batches.map((b) => ({ id: b.id, label: b.label, progress: b.progress })) };
 }));
 
 // ---------------------------------------------------------------- value helps
@@ -565,6 +574,92 @@ router.post('/po/create', handle(async (req) => idempotent(req, async () => {
     return { batch, count: valid.length, __status: 202 };
 })));
 
+// ---------------------------------------------------------------- stock pick rules (batch determination)
+
+const rulesActive = async () => (await store().entities.list('stockrule', { limit: 1000 })).filter((r) => r.status !== 'ARCHIVED');
+
+router.get('/stock-rules/meta', handle(async () => ({ scopeFields: SR.SCOPE_FIELDS, batchFields: SR.BATCH_FIELDS, ops: { ...BOP.OPS, ...SR.OPS, code: SR.OPS.code }, scopeOps: BOP.OPS,
+    sortFields: SR.SORT_FIELDS, sortModes: { FEFO: 'Earliest expiry first (FEFO)', FIFO: 'Oldest made first (FIFO)', LEFO: 'Latest expiry first', CUSTOM: 'My own order' }, defaultRule: SR.DEFAULT_RULE })));
+router.get('/stock-rules', handle(async () => ({ rules: (await rulesActive()).sort((a, b) => a.priority - b.priority) })));
+router.post('/stock-rules', handle(async (req) => {
+    need(req, 'approver', 'set stock pick rules');
+    const rule = SR.validateRule(req.body);
+    const id = await nextId('SPR', 'stockrule');
+    const out = await store().entities.create('stockrule', id, { ...rule, status: 'ACTIVE' }, req.email);
+    await audit(req, 'STOCK_RULE_CREATED', id, { name: rule.name });
+    return { rule: out, __status: 201 };
+}));
+router.put('/stock-rules/:id', handle(async (req) => {
+    need(req, 'approver', 'change stock pick rules');
+    const id = idOf(req.params.id);
+    const rule = SR.validateRule(req.body);
+    const out = await store().entities.update('stockrule', id, (cur) => ({ ...cur, ...rule }), req.email, req.body?.version);
+    if (!out) throw new NotFound();
+    await audit(req, 'STOCK_RULE_CHANGED', id, { name: rule.name, active: rule.active });
+    return { rule: out };
+}));
+router.delete('/stock-rules/:id', handle(async (req) => {
+    need(req, 'approver', 'delete stock pick rules');
+    const id = idOf(req.params.id);
+    const out = await store().entities.update('stockrule', id, (cur) => ({ ...cur, status: 'ARCHIVED', active: false }), req.email);
+    if (!out) throw new NotFound();
+    await audit(req, 'STOCK_RULE_DELETED', id, {});
+    return { ok: true };
+}));
+
+/** Try the rules on one open order line (or a draft rule): which batches, which skipped and why. */
+router.post('/stock-rules/preview', handle(async (req) => {
+    const so = str(req.body?.salesOrder, 10); const item = str(req.body?.item, 6).padStart(6, '0');
+    const l = (await worklist(req)).find((x) => x.salesOrder === so && x.item === item);
+    if (!l) throw new NotFound('Order line not found among open lines.');
+    const rules = await rulesActive();
+    const draft = req.body?.rule ? { id: 'DRAFT', ...SR.validateRule(req.body.rule) } : null;
+    const line = { ...l, qty: Number(req.body?.qty) > 0 ? Number(req.body.qty) : Math.max(0, l.confirmedQty - l.deliveredQty) || Math.max(0, l.requestedQty - l.deliveredQty) };
+    const rule = draft || SR.ruleFor(line, rules); // a draft is tried as written, whatever its scope
+    const [batches, last] = await Promise.all([G.sapSlot(() => sap.batchStock(l.plant, l.material)), G.sapSlot(() => sap.lastShipped(l.soldTo, l.material))]);
+    if (batches === null) return { available: false, note: 'Batch stock is read from SAP once ZMT_O2C_SRV is active; until then SAP determines batches itself.' };
+    const pick = SR.pickBatches({ ...line, lastShippedMfgDate: last }, batches, rule);
+    return { available: true, line: { salesOrder: so, item, material: l.material, materialText: l.materialText, plant: l.plant, soldToName: l.soldToName, qty: line.qty }, pick, batches: batches.map((b) => SR.batchFacts(b, Math.floor(Date.now() / 86400000))) };
+}));
+
+/**
+ * Apply the stock pick rules to delivery documents before they go to SAP: each line gets its batches (explicit batch
+ * split); a line that cannot be served under its rule is held (document refused with the reason) or reduced (rule
+ * allows partial). Returns { docs (to send), held: [results], notes: {ref: [explanations]} }.
+ */
+async function applyStockRules(req, docs) {
+    const rules = await rulesActive();
+    const wl = new Map((await worklist(req)).map((l) => [`${l.salesOrder}/${l.item}`, l]));
+    const stock = new Map();
+    const used = {};
+    const send = []; const held = []; const notes = {};
+    for (const d of docs) {
+        const out = { ...d, lines: [] };
+        const why = [];
+        let hold = '';
+        for (const ln of d.lines) {
+            const l = wl.get(`${ln.salesOrder}/${ln.item}`);
+            if (!l) { out.lines.push(ln); continue; }
+            const k = `${l.plant}|${l.material}`;
+            if (!stock.has(k)) stock.set(k, await G.sapSlot(() => sap.batchStock(l.plant, l.material)));
+            const batches = stock.get(k);
+            if (batches === null) { out.lines.push(ln); continue; } // RFC fallback: SAP determines batches
+            const rule = SR.ruleFor({ ...l, qty: ln.qty }, rules);
+            const last = rule.options.noOlderThanLastShipped ? await G.sapSlot(() => sap.lastShipped(l.soldTo, l.material)) : null;
+            const usedHere = used[k] || (used[k] = {});
+            const p = SR.pickBatches({ ...l, qty: ln.qty, lastShippedMfgDate: last }, batches, rule, { used: usedHere });
+            why.push(`${l.materialText || l.material}: ${p.explanation}`);
+            if (!p.ok || !p.pickedQty) { hold = `${l.materialText || l.material}: ${p.explanation}`; break; }
+            for (const b of p.picks) usedHere[b.batch] = (usedHere[b.batch] || 0) + b.qty;
+            out.lines.push({ ...ln, qty: p.pickedQty, batches: p.picks.map((b) => ({ batch: b.batch, qty: b.qty })) });
+        }
+        notes[d.ref] = why;
+        if (hold) held.push({ ref: d.ref, ok: false, held: true, messages: [{ type: 'E', text: `Held by stock pick rules - ${hold}` }], stockRules: why });
+        else send.push(out);
+    }
+    return { send, held, notes };
+}
+
 // ---------------------------------------------------------------- dispatch + bulk documents
 
 router.get('/dispatch/ready', handle(async (req) => ({ groups: DOCS.deliverable(await worklist(req)) })));
@@ -575,16 +670,17 @@ router.get('/dispatch/deliveries', handle(async (req) => {
 }));
 
 /** Start a bulk SAP document job (background); onDone(results) runs after the batch is saved. */
-async function startBatch(req, action, docs, onDone) {
+async function startBatch(req, action, docs, onDone, extra = {}) {
     const def = DOCS.ACTIONS[action];
     const id = await nextId('BAT', 'batch');
-    const batch = await store().entities.create('batch', id, { status: 'RUNNING', action, label: `${def.label} (${docs.length})`, docs, results: [], progress: { done: 0, total: docs.length } }, req.email);
+    const batch = await store().entities.create('batch', id, { status: 'RUNNING', action, label: `${def.label} (${docs.length + (extra.held?.length || 0)})`, docs, results: [], progress: { done: 0, total: docs.length } }, req.email);
     await audit(req, 'BATCH_STARTED', id, { action, count: docs.length });
     (async () => {
-        const results = await DOCS.runChunks(action, docs, { testRun: false, requestId: id, onProgress: (sofar) => store().entities.update('batch', id, (b) => ({ ...b, progress: { done: sofar.length, total: docs.length } }), 'system') });
+        const sent = await DOCS.runChunks(action, docs, { testRun: false, requestId: id, onProgress: (sofar) => store().entities.update('batch', id, (b) => ({ ...b, progress: { done: sofar.length, total: docs.length } }), 'system') });
+        const results = [...(extra.held || []), ...sent.map((r) => (extra.notes?.[r.ref] ? { ...r, stockRules: extra.notes[r.ref] } : r))];
         forget();
         const sum = DOCS.summary(results);
-        await store().entities.update('batch', id, (b) => ({ ...b, status: sum.failed ? (sum.ok ? 'PARTIAL' : 'FAILED') : 'DONE', results, summary: sum, progress: { done: docs.length, total: docs.length }, finishedAt: new Date().toISOString() }), 'system');
+        await store().entities.update('batch', id, (b) => ({ ...b, status: sum.failed ? (sum.ok ? 'PARTIAL' : 'FAILED') : 'DONE', results, summary: sum, progress: { done: results.length, total: results.length }, finishedAt: new Date().toISOString() }), 'system');
         await store().audit.add(req.email, 'BATCH_FINISHED', id, sum);
         if (onDone) await onDone(results);
     })().catch(async (e) => {
@@ -602,13 +698,17 @@ router.post('/docs/batches', handle(async (req) => idempotent(req, async () => {
     // invoices: dispatch (operator) or finance may create them; everything else needs the action's role
     if (action === 'CREATE_BILLING' && req.roles.has('operator')) need(req, 'operator', def.label.toLowerCase());
     else need(req, def.role, def.label.toLowerCase());
-    const docs = DOCS.validate(action, req.body?.docs, req.scope);
+    let docs = DOCS.validate(action, req.body?.docs, req.scope);
+    let held = []; let notes = {};
+    if (action === 'CREATE_DELIVERY') ({ send: docs, held, notes } = await applyStockRules(req, docs));
+    const withNotes = (rs) => rs.map((r) => (notes[r.ref] ? { ...r, stockRules: notes[r.ref] } : r));
     if (req.body?.testRun === true) {
-        const results = await DOCS.runChunks(action, docs, { testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` });
+        const results = [...held, ...withNotes(docs.length ? await DOCS.runChunks(action, docs, { testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` }) : [])];
         return { testRun: true, results, summary: DOCS.summary(results) };
     }
-    const batch = await startBatch(req, action, docs);
-    return { batch, __status: 202 };
+    if (!docs.length) return { testRun: false, results: held, summary: DOCS.summary(held) };
+    const batch = await startBatch(req, action, docs, null, { held, notes });
+    return { batch, held: held.length, __status: 202 };
 })));
 router.get('/docs/batches', handle(async (req) => ({ batches: (await store().entities.list('batch', { limit: 100 })).filter((b) => b.createdBy === req.email || req.roles.has('admin') || req.roles.has('approver')).map(({ docs, results, ...b }) => b) }))); // eslint-disable-line no-unused-vars
 router.get('/docs/batches/:id', handle(async (req) => {

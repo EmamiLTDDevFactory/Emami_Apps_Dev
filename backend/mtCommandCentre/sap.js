@@ -281,6 +281,21 @@ async function availability(plant, material) {
     return (await readSet(SETS.availability, { where: { Plant: plant, Material: material } })).map((r) => toApp(r, ['Stock', 'Inbound', 'Committed', 'AtpQty']));
 }
 
+/** Batches with free stock of one plant/material (BatchStockSet: MCHB + MCH1 HSDAT / VFDAT + MRP characteristic). null = not available (RFC). */
+async function batchStock(plant, material) {
+    if (isMock()) return mock.batchStock(plant, material);
+    if (source() === 'rfc') return null;
+    return (await readSet('BatchStockSet', { where: { Plant: plant, Material: material }, top: 500, max: 2000 })).map((r) => ({
+        batch: r.Batch, plant: r.Plant, material: r.Material, qty: Number(r.FreeQty) || 0, mfgDate: r.ManufactureDate || null, expiryDate: r.ShelfLifeExpirationDate || null,
+        mrp: Number(r.Mrp) || null, batchStatus: r.StockStatus || 'UNRESTRICTED', storageLocation: r.StorageLocation, manufacturingPlant: r.ManufacturingPlant || '' }));
+}
+async function lastShipped(soldTo, material) {
+    if (isMock()) return mock.lastShipped(soldTo, material);
+    if (source() === 'rfc') return null;
+    const r = (await readSet('LastShippedBatchSet', { where: { SoldTo: soldTo, Material: material }, top: 1, max: 1 }))[0];
+    return r?.ManufactureDate || null;
+}
+
 async function list(kind, where = {}) {
     const s = source();
     if (s === 'mock') return ({ orders: mock.orders, deliveries: mock.deliveries, billing: mock.billing, openItems: mock.openItems })[kind]();
@@ -300,4 +315,4 @@ async function docFlow(doc) {
     return rows.length ? { flow: rows.map((r) => toApp(r, ['Qty', 'Amount'])) } : null;
 }
 
-module.exports = { source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+module.exports = { batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

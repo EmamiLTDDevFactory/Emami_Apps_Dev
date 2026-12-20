@@ -15,7 +15,7 @@ const inr = (n) => {
 const dayNo = (d) => Math.floor(new Date(d).getTime() / DAY);
 const SEV = { critical: 4, high: 3, medium: 2, info: 1 };
 
-function build({ worklist = [], deliveries = [], openItems = [], cases = [], keyDate } = {}) {
+function build({ worklist = [], deliveries = [], openItems = [], cases = [], nearExpiry = [], keyDate } = {}) {
     const today = dayNo(keyDate || new Date().toISOString().slice(0, 10));
     const out = [];
     const open = (l) => Math.max(0, l.requestedQty - l.deliveredQty);
@@ -119,7 +119,16 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], key
         detail: 'Exact invoice, payer and amount. Approve them together.', impact: auto.reduce((a, c) => a + (c.amount || 0), 0), count: auto.length,
         action: { label: 'Approve all', to: '/money', query: { tab: 'payments', filter: 'auto' } } });
 
-    // 9. stock in one plant, short in another (transfer opportunity)
+    // 9. near-expiry stock that Modern Trade will refuse (shelf-life rules) - sell it through other channels in time
+    if (nearExpiry.length) {
+        const value = nearExpiry.reduce((a, b) => a + b.qty * (b.unitPrice || 0), 0);
+        const top = [...nearExpiry].sort((a, b) => b.qty * (b.unitPrice || 0) - a.qty * (a.unitPrice || 0))[0];
+        out.push({ id: 'near-expiry', kind: 'NEAR_EXPIRY', severity: value > 500000 ? 'high' : 'medium', title: `${inr(value)} of stock is below 60% shelf life`,
+            detail: `Modern Trade DCs refuse it at GRN. Biggest: ${top.materialText || top.material} batch ${top.batch} at plant ${top.plant} (${top.qty} cases, ${top.remainingShelfLifePct}% life left). Offer it to General Trade, eCommerce or a liquidation scheme now.`,
+            impact: value, count: nearExpiry.length, action: { label: 'See stock pick rules', to: '/dispatch', query: { tab: 'rules' } } });
+    }
+
+    // 10. stock in one plant, short in another (transfer opportunity)
     for (const s of shortList.slice(0, 20)) {
         const elsewhere = worklist.filter((l) => l.material === s.material && l.plant !== s.plant);
         if (!elsewhere.length) continue;

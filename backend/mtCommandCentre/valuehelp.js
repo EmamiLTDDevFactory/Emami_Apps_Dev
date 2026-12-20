@@ -19,6 +19,7 @@ const FIELDS = {
     division: { label: 'Division', set: 'DivisionVHSet', small: true },
     plant: { label: 'Plant', set: 'PlantVHSet', small: true, scope: 'plants' },
     shippingPoint: { label: 'Shipping point', set: 'ShippingPointVHSet', small: true },
+    storageLocation: { label: 'Storage location', set: 'StorageLocationVHSet', small: true },
     customerGroup: { label: 'Customer group', set: 'CustomerGroupVHSet', small: true },
     orderType: { label: 'Sales document type', set: 'OrderTypeVHSet', small: true },
     deliveryPriority: { label: 'Delivery priority', set: 'DeliveryPriorityVHSet', small: true },

@@ -13,6 +13,7 @@ const SYSTEM = 'demo@mt-command-centre';
 async function seed(store) {
     const want = (process.env.MTCC_DEMO_SEED || '').toLowerCase();
     if (want === 'off' || (!sap.isMock() && want !== 'on')) return false;
+    await seedStockRules(store);
     if (await store.settings.get('seeded')) return false;
     await store.settings.set('seeded', { at: new Date().toISOString() }, SYSTEM);
     const id = async (p, c) => `${p}-${await store.nextNo(c, 1001)}`;
@@ -76,6 +77,25 @@ async function seed(store) {
         await store.entities.create('asn', await id('ASN', 'asn'), { ...asn, status: 'SENT', demo: true }, SYSTEM);
     }
     return true;
+}
+
+/** Starter stock pick rules (industry practice for MT): separate flag so stores seeded earlier get them too. */
+async function seedStockRules(store) {
+    if (await store.settings.get('seeded-stockrules')) return;
+    await store.settings.set('seeded-stockrules', { at: new Date().toISOString() }, SYSTEM);
+    const SR = require('./stockrules');
+    const rules = [
+        { name: 'Key accounts: at least 75% shelf life, never an older batch', priority: 10, scope: [[{ field: 'customerGroup', op: 'in', values: ['Z1'] }]],
+            requirements: [{ field: 'batchStatus', op: 'in', values: ['UNRESTRICTED'] }, { field: 'remainingShelfLifePct', op: 'gte', values: [75] }],
+            sortMode: 'FEFO', split: { maxBatches: 2, allowPartial: true }, options: { noOlderThanLastShipped: true }, description: 'National chains reject at GRN below 75% remaining life and when a batch is older than the one they received last.' },
+        { name: 'eCommerce: at least 180 days to expiry', priority: 20, scope: [[{ field: 'customerGroup', op: 'in', values: ['Z4'] }]],
+            requirements: [{ field: 'batchStatus', op: 'in', values: ['UNRESTRICTED'] }, { field: 'remainingShelfLifeDays', op: 'gte', values: [180] }], sortMode: 'FEFO', split: { maxBatches: 3, allowPartial: true } },
+        { name: 'Modern Trade: at least 60% shelf life', priority: 50, scope: [[{ field: 'distChannel', op: 'in', values: ['30'] }]],
+            requirements: [{ field: 'batchStatus', op: 'in', values: ['UNRESTRICTED'] }, { field: 'remainingShelfLifePct', op: 'gte', values: [60] }], sortMode: 'FEFO', split: { maxBatches: 3, allowPartial: true } },
+        { name: 'Everyone: nothing with less than 90 days to expiry', priority: 900, scope: [],
+            requirements: [{ field: 'batchStatus', op: 'in', values: ['UNRESTRICTED'] }, { field: 'remainingShelfLifeDays', op: 'gte', values: [90] }], sortMode: 'FEFO', split: { maxBatches: 5, allowPartial: true } },
+    ];
+    for (const r of rules) await store.entities.create('stockrule', `SPR-${await store.nextNo('stockrule', 1001)}`, { ...SR.validateRule(r), status: 'ACTIVE', demo: true }, SYSTEM);
 }
 
 let pending = null;

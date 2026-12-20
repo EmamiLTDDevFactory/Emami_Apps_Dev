@@ -124,6 +124,7 @@ test('OData filter builder escapes quotes and rejects bad names', () => {
 
 test('API end to end on mock: access, home insights, value helps, segments, BOP run four-eyes, bulk documents, cash, claims, audit', async () => {
     mock.reset();
+    router._test.forget();
     const { s, call } = await server();
     try {
         assert.equal((await call('GET', '/me')).status, 401);
@@ -247,6 +248,7 @@ test('PO upload: column recognition across retailer layouts, dates, numbers', ()
 
 test('PO upload API: retailer articles + EAN resolved, duplicate refused, SAP check flags price, create orders', async () => {
     mock.reset();
+    router._test.forget();
     const { s, call } = await server();
     try {
         await call('PUT', '/admin/members', 'admin@x.in', { email: 'op@x.in', roles: ['operator'], scope: {} });
@@ -281,6 +283,77 @@ test('PO upload API: retailer articles + EAN resolved, duplicate refused, SAP ch
         assert.match(po.salesOrder, /^\d+$/);
         const home = await call('GET', '/home', 'op@x.in');
         assert.ok(home.body.todo.some((t) => t.id === 'po-fix'));
+    } finally {
+        s.close();
+        G.resetLimits();
+    }
+});
+
+// ---------------------------------------------------------------- stock pick rules
+
+const SR = require('../stockrules');
+
+test('stock rules: shelf life, MRP match, freshness reversal, FEFO, max batches, partial / hold', () => {
+    const B = [
+        { batch: 'A', qty: 50, mfgDate: '2026-11-01', expiryDate: '2028-11-01', mrp: 150, batchStatus: 'UNRESTRICTED' },
+        { batch: 'B', qty: 50, mfgDate: '2026-09-01', expiryDate: '2028-09-01', mrp: 150, batchStatus: 'UNRESTRICTED' },
+        { batch: 'C', qty: 50, mfgDate: '2025-02-01', expiryDate: '2027-02-01', mrp: 140, batchStatus: 'UNRESTRICTED' },
+        { batch: 'D', qty: 50, mfgDate: '2026-10-01', expiryDate: '2028-10-01', mrp: 150, batchStatus: 'QUALITY' },
+    ];
+    const rule = { id: 'R', ...SR.validateRule({ name: 'Key 75%', scope: [], requirements: [{ field: 'batchStatus', op: 'in', values: ['UNRESTRICTED'] }, { field: 'remainingShelfLifePct', op: 'gte', values: [75] }], sortMode: 'FEFO', split: { maxBatches: 2, allowPartial: true } }) };
+    const p = SR.pickBatches({ qty: 80 }, B, rule, { keyDate: '2026-12-20' });
+    assert.deepEqual(p.picks.map((x) => [x.batch, x.qty]), [['B', 50], ['A', 30]], 'FEFO among qualifying batches');
+    assert.ok(p.excluded.find((x) => x.batch === 'C').reasons.some((r) => /Remaining shelf life/.test(r)), 'near-expiry batch skipped with reason');
+    assert.ok(p.excluded.find((x) => x.batch === 'D').reasons.some((r) => /Stock status/.test(r)));
+    const short = SR.pickBatches({ qty: 200 }, B, rule, { keyDate: '2026-12-20' });
+    assert.equal(short.shortQty, 100);
+    assert.ok(short.ok, 'partial allowed');
+    const hold = { ...rule, split: { ...rule.split, allowPartial: false } };
+    assert.equal(SR.pickBatches({ qty: 200 }, B, hold, { keyDate: '2026-12-20' }).ok, false);
+    const fresh = { ...rule, options: { matchPoMrp: true, noOlderThanLastShipped: true } };
+    const f = SR.pickBatches({ qty: 80, poMrp: 150, lastShippedMfgDate: '2026-10-01' }, B, fresh, { keyDate: '2026-12-20' });
+    assert.deepEqual(f.picks.map((x) => x.batch), ['A'], 'B older than last shipped');
+    assert.throws(() => SR.validateRule({ name: 'Bad', requirements: [{ field: 'remainingShelfLifePct', op: 'in', values: ['x'] }] }), /not allowed/);
+    assert.throws(() => SR.validateRule({ name: 'Bad', scope: [[{ field: 'password', op: 'in', values: ['x'] }]] }), /Unknown field/);
+    // rule choice: priority + scope
+    const r1 = { id: 'R1', ...SR.validateRule({ name: 'Z1 only', priority: 10, scope: [[{ field: 'customerGroup', op: 'in', values: ['Z1'] }]] }) };
+    const r2 = { id: 'R2', ...SR.validateRule({ name: 'All', priority: 900 }) };
+    assert.equal(SR.ruleFor({ customerGroup: 'Z1', qty: 1 }, [r2, r1]).id, 'R1');
+    assert.equal(SR.ruleFor({ customerGroup: 'Z3', qty: 1 }, [r2, r1]).id, 'R2');
+    assert.equal(SR.ruleFor({ customerGroup: 'Z3', qty: 1 }, []).id, 'DEFAULT');
+});
+
+test('stock rules API: seeded rules, preview, deliveries carry batch split, near-expiry insight', async () => {
+    mock.reset();
+    router._test.forget();
+    const { s, call } = await server();
+    try {
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'op@x.in', roles: ['operator'], scope: {} });
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'ap@x.in', roles: ['approver'], scope: {} });
+        const rules = (await call('GET', '/stock-rules', 'op@x.in')).body.rules;
+        assert.ok(rules.length >= 4);
+        assert.equal((await call('POST', '/stock-rules', 'op@x.in', { name: 'Nope rule' }, false)).status, 403, 'operators cannot set rules');
+        const made = await call('POST', '/stock-rules', 'ap@x.in', { name: 'Hold list', priority: 5, scope: [[{ field: 'plant', op: 'in', values: ['9999'] }]], requirements: [{ field: 'batch', op: 'notIn', values: ['BX1'] }] }, false);
+        assert.equal(made.status, 201, JSON.stringify(made.body));
+        const ready = (await call('GET', '/dispatch/ready', 'op@x.in')).body.groups;
+        const g = ready.find((x) => x.lines.length);
+        const pv = await call('POST', '/stock-rules/preview', 'op@x.in', { salesOrder: g.lines[0].salesOrder, item: g.lines[0].item }, false);
+        assert.equal(pv.status, 200, JSON.stringify(pv.body));
+        assert.ok(pv.body.pick.ruleName);
+        const docs = ready.slice(0, 4).map((x) => ({ ref: x.key, lines: x.lines.map((l) => ({ salesOrder: l.salesOrder, item: l.item, qty: l.qty, plant: l.plant })) }));
+        const chk = await call('POST', '/docs/batches', 'op@x.in', { action: 'CREATE_DELIVERY', testRun: true, docs });
+        assert.equal(chk.status, 200, JSON.stringify(chk.body));
+        assert.ok(chk.body.results.every((r) => r.stockRules?.length || r.held), 'every result explains its batches');
+        const bat = await call('POST', '/docs/batches', 'op@x.in', { action: 'CREATE_DELIVERY', docs });
+        let b;
+        for (let i = 0; i < 50; i++) { b = (await call('GET', `/docs/batches/${bat.body.batch.id}`, 'op@x.in')).body.batch; if (b.status !== 'RUNNING') break; await wait(50); }
+        const made2 = b.results.filter((r) => r.ok).map((r) => r.delivery);
+        assert.ok(made2.length, JSON.stringify(b.results));
+        const dl = (await call('GET', '/dispatch/deliveries', 'op@x.in')).body.deliveries.find((d) => d.delivery === made2[0]);
+        const today = Math.floor(Date.now() / 86400000);
+        for (const it of dl.items) assert.ok(it.batch && Math.floor(new Date(it.expiryDate).getTime() / 86400000) - today >= 90, `batch ${it.batch} respects the 90-day floor`);
+        const home = await call('GET', '/home', 'op@x.in');
+        assert.ok(home.body.insights.some((i) => i.kind === 'NEAR_EXPIRY'), 'near-expiry stock insight');
     } finally {
         s.close();
         G.resetLimits();
