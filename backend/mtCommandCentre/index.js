@@ -18,6 +18,8 @@
           POST /asn, GET /asn, PUT /asn/:id
      Money: GET /money/invoices /money/receivables, POST /money/receipts, GET /money/cases, POST /money/cases/:id/action,
           GET|POST /money/claims, POST /money/claims/:id/action
+     Retailer POs (ZB2B staging -> orders): GET /b2b/pos, POST /b2b/run, POST /b2b/lines/action, GET /b2b/pos/:po/lines/:item/substitutes,
+          GET|PUT /b2b/rules
      Admin: GET /admin/members, PUT /admin/members, GET /admin/audit[?verify=1], GET /admin/health
 */
 const express = require('express');
@@ -35,6 +37,7 @@ const PO = require('./po');
 const SR = require('./stockrules');
 const SC = require('./scorecard');
 const REP = require('./reports');
+const B2B = require('./b2b');
 const { getStore, sha } = require('./store');
 const { ensureSeed } = require('./seed');
 
@@ -599,6 +602,163 @@ router.post('/po/create', handle(async (req) => idempotent(req, async () => {
 
 const rulesActive = async () => (await store().entities.list('stockrule', { limit: 1000 })).filter((r) => r.status !== 'ARCHIVED');
 
+// ---------------------------------------------------------------- retailer POs (EDI / bot / manual staging ZB2B_*) -> sales orders
+// The conversion itself runs in SAP (ZCL_MT_B2B_SO_ENGINE: night job + "Run now" here). The app adds the exception
+// queues and the decisions on them: price exceptions need a second person (four-eyes), substitution / mapping / removing a
+// rejection by hand are super-user actions (approver role). Decisions that change nothing in SAP (keep the rejection,
+// waiting for the retailer to amend the PO) are kept here as 'b2bnote' entities.
+
+const B2B_TYPES = { ACCEPT_PO_PRICE: 'operator', APPROVE: 'approver', DECLINE: 'approver', KEEP_REJECTION: 'operator', ASK_AMEND: 'operator', SUBSTITUTE: 'operator',
+    SUBSTITUTE_MANUAL: 'approver', REMOVE_REJECTION: 'approver', MAP_ARTICLE: 'approver' };
+const PO_NO = /^[A-Za-z0-9/_.-]{1,35}$/;
+const PO_ITEM = /^\d{1,6}$/;
+const b2bPos = (req) => cached('b2bPos', 30_000, refreshOf(req), () => sap.b2bPos());
+const b2bInScope = (req, p) => (!req.scope.salesOrgs?.length || req.scope.salesOrgs.includes(p.salesOrg)) && (!req.scope.plants?.length || p.lines.some((l) => !l.plant || req.scope.plants.includes(l.plant)));
+const lineKey = (poNo, poItem) => `${poNo}|${poItem}`;
+
+/** Queue state of a line: the SAP result + resolution, then the app's own notes (latest first). */
+function lineState(l, notes) {
+    if (!l.result || l.result.outcome === 'ON_ORDER') return null;
+    if (l.resolution) return 'RESOLVED';
+    if (l.orderItem && !l.orderItem.rejection && l.result.outcome === 'REJECTED') return 'RESOLVED'; // changed in SAP directly
+    const n = notes[0];
+    if (n?.type === 'ACCEPT_PO_PRICE' && n.status === 'PENDING') return 'WAITING_APPROVAL';
+    if (n?.type === 'ASK_AMEND' && n.status === 'OPEN') return 'WAITING_RETAILER';
+    if (n?.type === 'KEEP_REJECTION') return 'CLOSED';
+    return 'OPEN';
+}
+async function b2bView(req) {
+    const [pos, notes] = await Promise.all([b2bPos(req), store().entities.list('b2bnote', { limit: 5000 })]);
+    const byLine = new Map();
+    for (const n of notes.sort((a, b) => String(b.createdAt || b.id).localeCompare(String(a.createdAt || a.id)))) {
+        const k = lineKey(n.poNo, n.poItem);
+        if (!byLine.has(k)) byLine.set(k, []);
+        byLine.get(k).push({ id: n.id, type: n.type, status: n.status, reason: n.reason || '', by: n.createdBy || n.by, at: n.createdAt || null, decidedBy: n.decidedBy || '', decidedAt: n.decidedAt || null, material: n.material || '' });
+    }
+    return pos.filter((p) => b2bInScope(req, p)).map((p) => ({ ...p, lines: p.lines.map((l) => {
+        const ns = byLine.get(lineKey(p.poNo, l.poItem)) || [];
+        return { ...l, notes: ns, queueState: lineState(l, ns) };
+    }) }));
+}
+const b2bCounts = (pos) => {
+    const open = pos.flatMap((p) => p.lines.filter((l) => l.queueState === 'OPEN').map((l) => l.result.queue));
+    return { waiting: pos.filter((p) => p.status === '' || p.status === 'R').length, price: open.filter((q) => q === 'PRICE').length, stock: open.filter((q) => q === 'STOCK').length,
+        mapping: open.filter((q) => q === 'MAPPING').length, blocked: open.filter((q) => q === 'BLOCKED').length,
+        approvals: pos.flatMap((p) => p.lines).filter((l) => l.queueState === 'WAITING_APPROVAL').length };
+};
+
+router.get('/b2b/pos', handle(async (req) => {
+    const [pos, runs] = await Promise.all([b2bView(req), cached('b2bRuns', 30_000, refreshOf(req), () => sap.b2bRuns())]);
+    return { pos, runs: runs.slice(0, 10), counts: b2bCounts(pos), reasons: B2B.REASONS, queues: B2B.QUEUES, priceModes: B2B.PRICE_MODES, schedule: 'Every hour from 06:00 to 22:00, and at 00:00 (job ZMT_B2B_SO_CREATE)' };
+}));
+
+router.get('/b2b/pos/:po/lines/:item/substitutes', handle(async (req) => {
+    need(req, 'operator', 'look for substitutes');
+    const poNo = str(req.params.po, 35);
+    const poItem = str(req.params.item, 6);
+    if (!PO_NO.test(poNo) || !PO_ITEM.test(poItem)) throw new NotFound();
+    const p = (await b2bView(req)).find((x) => x.poNo === poNo);
+    if (!p) throw new NotFound();
+    return { substitutes: await G.sapSlot(() => sap.b2bSubstitutes(poNo, poItem.padStart(5, '0'))) };
+}));
+
+router.post('/b2b/run', handle(async (req) => idempotent(req, async () => {
+    need(req, 'operator', 'convert retailer POs');
+    const poNos = Array.isArray(req.body?.poNos) ? req.body.poNos.map((x) => str(x, 35)).filter((x) => PO_NO.test(x)).slice(0, 200) : [];
+    const testRun = req.body?.testRun === true;
+    const mine = await b2bView(req);
+    const visible = new Set(mine.map((p) => p.poNo));
+    if (poNos.some((x) => !visible.has(x))) throw new Forbidden('One of these POs is outside your scope.');
+    // "all open" is always sent as the user's own POs: SAP must never convert another sales org's POs for this user
+    const list = poNos.length ? poNos : mine.filter((p) => !p.status || p.status === 'R' || p.lines.some((l) => l.status === 'R')).map((p) => p.poNo).slice(0, 200);
+    if (!list.length) return { testRun, result: { ok: true, runs: [] } };
+    const [r] = await DOCS.runChunks('B2B_RUN', [{ ref: '1', poNos: list, user: req.email }], { testRun, requestId: `${testRun ? 'CHK' : 'B2B'}-${crypto.randomUUID().slice(0, 12)}` });
+    if (r && Array.isArray(r.runs)) r.runs = r.runs.map((x) => ({ ...x, lines: (x.lines || []).map(B2B.normResult) }));
+    if (!testRun) { forget(); await audit(req, 'B2B_RUN', poNos.join(',').slice(0, 120) || 'all open', { ok: !!r.ok, pos: (r.runs || []).length }); }
+    return { testRun, result: r };
+})));
+
+router.post('/b2b/lines/action', handle(async (req) => idempotent(req, async () => {
+    const b = req.body || {};
+    const type = str(b.type, 24).toUpperCase();
+    if (!B2B_TYPES[type]) throw new BadInput('Unknown action.');
+    need(req, B2B_TYPES[type], 'take this decision');
+    const poNo = str(b.poNo, 35);
+    const poItem = str(b.poItem, 6).padStart(5, '0');
+    if (!PO_NO.test(poNo) || !PO_ITEM.test(poItem)) throw new BadInput('PO number / item.');
+    const p = (await b2bView(req)).find((x) => x.poNo === poNo);
+    const l = p?.lines.find((x) => x.poItem === poItem);
+    if (!l) throw new NotFound('PO line not found (or outside your scope).');
+    const material = b.material !== undefined ? str(b.material, 18).toUpperCase() : '';
+    if (['SUBSTITUTE', 'SUBSTITUTE_MANUAL', 'MAP_ARTICLE'].includes(type) && !CODE.test(material)) throw new BadInput('Choose the material.');
+    const sapLine = async (sapType, extra = {}) => {
+        const [r] = await DOCS.runChunks('B2B_LINE', [{ ref: '1', poNo, poItem, type: sapType, material, user: req.email, ...extra }], { testRun: false, requestId: `B2L-${crypto.randomUUID().slice(0, 12)}` });
+        forget();
+        await audit(req, `B2B_${type}`, `${poNo}/${poItem}`, { ok: !!r.ok, material: material || undefined, reason: extra.reason, messages: (r.messages || []).slice(0, 3).map((m) => m.text) });
+        return r;
+    };
+    const note = async (data) => {
+        const id = await nextId('B2B', 'b2bnote');
+        const out = await store().entities.create('b2bnote', id, { poNo, poItem, soldTo: p.soldTo, salesOrg: p.salesOrg, ...data }, req.email);
+        await audit(req, `B2B_${type}`, `${poNo}/${poItem}`, { note: id, reason: data.reason });
+        return out;
+    };
+    const pending = l.notes.find((n) => n.type === 'ACCEPT_PO_PRICE' && n.status === 'PENDING');
+    switch (type) {
+        case 'ACCEPT_PO_PRICE': {
+            if (l.result?.queue !== 'PRICE' || l.queueState !== 'OPEN') throw new BadInput('This line has no open price exception.');
+            const n = await note({ type, status: 'PENDING', reason: reasonOf(b.reason), price: l.result.price });
+            return { note: n, message: 'Sent for approval - a second person must approve before SAP is changed.' };
+        }
+        case 'APPROVE':
+        case 'DECLINE': {
+            if (!pending) throw new BadInput('There is no request waiting for approval on this line.');
+            if (pending.by === req.email) throw new Forbidden('You raised this request - a second person must approve it (four-eyes).');
+            if (type === 'DECLINE') {
+                await store().entities.update('b2bnote', pending.id, (cur) => ({ ...cur, status: 'DECLINED', decidedBy: req.email, decidedAt: new Date().toISOString(), decision: reasonOf(b.reason) }), req.email);
+                await audit(req, 'B2B_DECLINE', `${poNo}/${poItem}`, { note: pending.id });
+                return { message: 'Request declined - the line stays rejected.' };
+            }
+            const r = await sapLine('ACCEPT_PO_PRICE', { approvedBy: req.email, requestedBy: pending.by });
+            if (r.ok) await store().entities.update('b2bnote', pending.id, (cur) => ({ ...cur, status: 'APPROVED', decidedBy: req.email, decidedAt: new Date().toISOString() }), req.email);
+            return { result: r };
+        }
+        case 'KEEP_REJECTION':
+        case 'ASK_AMEND': {
+            if (!['OPEN', 'WAITING_RETAILER'].includes(l.queueState)) throw new BadInput('This line is not open.');
+            for (const n of l.notes.filter((x) => x.type === 'ASK_AMEND' && x.status === 'OPEN')) await store().entities.update('b2bnote', n.id, (cur) => ({ ...cur, status: 'DONE' }), req.email);
+            const n = await note({ type, status: type === 'ASK_AMEND' ? 'OPEN' : 'DONE', reason: reasonOf(b.reason) });
+            return { note: n, message: type === 'ASK_AMEND' ? 'Marked as waiting for the retailer to amend the PO.' : 'Closed - the line stays rejected.' };
+        }
+        case 'SUBSTITUTE':
+        case 'SUBSTITUTE_MANUAL':
+            if (l.result?.queue !== 'STOCK' || !['OPEN', 'WAITING_RETAILER'].includes(l.queueState)) throw new BadInput('This line has no open MRP / stock exception.');
+            return { result: await sapLine('SUBSTITUTE', { manual: type === 'SUBSTITUTE_MANUAL', reason: type === 'SUBSTITUTE_MANUAL' ? reasonOf(b.reason) : undefined }) };
+        case 'REMOVE_REJECTION':
+            if (!l.orderItem?.rejection) throw new BadInput('This line is not rejected.');
+            return { result: await sapLine('REMOVE_REJECTION', { reason: reasonOf(b.reason) }) };
+        case 'MAP_ARTICLE':
+            if (l.material) throw new BadInput('This line is already mapped.');
+            return { result: await sapLine('MAP_ARTICLE') };
+        default: throw new BadInput('Unknown action.');
+    }
+})));
+
+router.get('/b2b/rules', handle(async (req) => {
+    need(req, 'operator', 'see the retailer PO rules');
+    return { rules: await cached('b2bRules', 60_000, refreshOf(req), () => sap.b2bRules()), priceModes: B2B.PRICE_MODES, defaults: B2B.DEFAULT_RULE };
+}));
+router.put('/b2b/rules', handle(async (req) => {
+    adminOnly(req);
+    const r = B2B.cleanRule(req.body || {});
+    const del = req.body?.delete === true;
+    const [res] = await DOCS.runChunks('B2B_RULE_SAVE', [{ ref: '1', ...r, delete: del, user: req.email }], { testRun: false, requestId: `B2R-${crypto.randomUUID().slice(0, 12)}` });
+    forget();
+    await audit(req, del ? 'B2B_RULE_DELETE' : 'B2B_RULE_SAVE', r.soldTo, { rule: del ? undefined : r, ok: !!res.ok });
+    if (!res.ok) throw Object.assign(new Error((res.messages || []).map((m) => m.text).join('; ') || 'SAP did not save the rule.'), { status: 502 });
+    return { result: res };
+}));
+
 router.get('/stock-rules/meta', handle(async () => ({ scopeFields: SR.SCOPE_FIELDS, batchFields: SR.BATCH_FIELDS, ops: { ...BOP.OPS, ...SR.OPS, code: SR.OPS.code }, scopeOps: BOP.OPS,
     sortFields: SR.SORT_FIELDS, sortModes: { FEFO: 'Earliest expiry first (FEFO)', FIFO: 'Oldest made first (FIFO)', LEFO: 'Latest expiry first', CUSTOM: 'My own order' }, defaultRule: SR.DEFAULT_RULE })));
 /**
@@ -1062,6 +1222,17 @@ router.get('/tasks', handle(async (req) => {
             if (next && t.status !== 'DELETED') out.push({ id: `sto-${t.po}`, type: 'STO_STEP', title: `STO ${t.po}: ${next.label}`, detail: `plant ${t.supplyingPlant} to ${t.receivingPlant}${t.late ? ' · LATE' : ''}`, to: 'stock-transfers', query: { tab: 'orders', doc: t.po }, late: t.late });
         }
     }
+    const b2b = await b2bView(req).catch(() => []);
+    if (has('approver')) for (const p of b2b) for (const l of p.lines.filter((x) => x.queueState === 'WAITING_APPROVAL')) {
+        const n = l.notes.find((x) => x.type === 'ACCEPT_PO_PRICE' && x.status === 'PENDING');
+        if (n && n.by !== req.email) out.push({ id: `b2bprice-${p.poNo}-${l.poItem}`, type: 'B2B_PRICE_APPROVAL', title: `Approve PO price for ${p.poNo} item ${l.poItem}`, detail: `${p.soldToName} · ${l.materialText || l.material} · asked by ${n.by}`, to: 'retailer-pos', query: { tab: 'price', po: p.poNo } });
+    }
+    if (has('operator')) {
+        const c = b2bCounts(b2b);
+        if (c.price) out.push({ id: 'b2b-price', type: 'B2B_QUEUE', title: `${c.price} retailer PO line${c.price > 1 ? 's' : ''} rejected for price - decide`, detail: 'Accept the PO price (needs approval), keep the rejection or ask the retailer to amend', to: 'retailer-pos', query: { tab: 'price' } });
+        if (c.stock) out.push({ id: 'b2b-stock', type: 'B2B_QUEUE', title: `${c.stock} retailer PO line${c.stock > 1 ? 's' : ''} without stock at the PO MRP or fresh enough`, detail: 'Pick a substitute with the same MRP', to: 'retailer-pos', query: { tab: 'stock' } });
+        if (c.mapping) out.push({ id: 'b2b-map', type: 'B2B_QUEUE', title: `${c.mapping} retailer article${c.mapping > 1 ? 's are' : ' is'} not mapped to an SAP material`, detail: 'Map the article, then the line joins the order', to: 'retailer-pos', query: { tab: 'mapping' } });
+    }
     for (const t of tasks.filter((x) => !x.role || has(x.role))) out.push({ id: t.id, type: t.type, title: t.title, detail: t.ref || '', to: t.type === 'STO_TRANSIT_LOSS' ? 'claims' : 'overview', query: {} });
     return { tasks: out };
 }));
@@ -1107,8 +1278,11 @@ router.get('/overview', handle(async (req) => {
         k('transit', 'Stock in transit', sum(inTransit, (t) => t.items.reduce((a, i) => a + i.inTransit * i.transferPrice, 0)), 'money', `${inTransit.length} STOs · ${inTransit.filter((t) => t.late).length} late`, 'stock-transfers', { tab: 'orders', status: 'IN_TRANSIT' }, inTransit.some((t) => t.late) ? 'warn' : 'accent', 'Transfer value issued and not yet received'),
         k('compliance', 'IRN / e-way bill pending', irnPending.length + ewbPending.length, 'num', `${irnPending.length} IRN · ${ewbPending.length} e-way bill`, 'reports', { id: 'billing-register' }, irnPending.length + ewbPending.length ? 'bad' : 'good', 'Invoices without IRN; shipped STOs without e-way bill'),
     ];
+    const b2b = await b2bView(req).catch(() => []);
+    const bc = b2bCounts(b2b);
     const steps = [
-        { id: 'pos', label: 'Customer POs to convert', count: pos.filter((p) => p.status === 'READY').length, errors: pos.filter((p) => p.status === 'ERROR').length, to: 'customer-pos', query: {} },
+        { id: 'edi', label: 'Retailer POs: exceptions', count: bc.price + bc.stock + bc.mapping + bc.blocked, errors: bc.waiting, errorsLabel: 'waiting for the next run', to: 'retailer-pos', query: {} },
+        { id: 'pos', label: 'Uploaded POs to convert', count: pos.filter((p) => p.status === 'READY').length, errors: pos.filter((p) => p.status === 'ERROR').length, to: 'customer-pos', query: {} },
         { id: 'short', label: 'Lines waiting for stock', count: wl.filter((l) => l.requestedQty > l.confirmedQty).length, to: 'bop', query: { tab: 'plans' } },
         { id: 'deliver', label: 'Ready to deliver', count: ready.reduce((a, g) => a + g.lines.length, 0), to: 'deliveries', query: { tab: 'ready' } },
         { id: 'gi', label: 'Goods issue pending', count: giPending.length, to: 'deliveries', query: { tab: 'gi' } },
@@ -1147,7 +1321,7 @@ router.get('/reports/:id', handle(async (req) => {
     const score = id === 'fill-rate' ? await scorecardOf(req, 30).catch(() => null) : null;
     const ctx = { today: new Date().toISOString().slice(0, 10), orders, deliveries: dl, billing: billing.map((b) => ({ ...b, soldToName: b.soldToName || custNames[b.soldTo] || '' })),
         openItems: oi.map((o) => ({ ...o, customerName: o.customerName || custNames[o.customer] || '' })), stos, lanes, asns: asns.filter((a) => inScope(req, a)), cases,
-        claims: claims.map((c) => ({ ...c, customerName: custNames[c.customer] || '' })), runs, pos, scorecard: score?.rows || [],
+        claims: claims.map((c) => ({ ...c, customerName: custNames[c.customer] || '' })), runs, pos, scorecard: score?.rows || [], b2b: id === 'po-conversion' ? await b2bView(req).catch(() => []) : [],
         poValid: new Map(wl.filter((l) => l.poValidTo).map((l) => [l.salesOrder, l.poValidTo])), plantName: (p) => (plants[p] ? `${plants[p]} (${p})` : p) };
     const f = { from: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from)) ? String(req.query.from) : '', to: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to)) ? String(req.query.to) : '',
         q: str(req.query.q, 40), customer: CODE.test(str(req.query.customer, 18)) ? str(req.query.customer, 18) : '', plant: CODE.test(str(req.query.plant, 10)) ? str(req.query.plant, 10) : '' };

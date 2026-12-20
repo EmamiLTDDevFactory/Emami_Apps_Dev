@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, ArrowRightLeft, Calendar, ClipboardList, FileInput, FileSpreadsheet, Gauge, GitBranch, HandCoins, Inbox, Layers, LayoutDashboard, ListChecks, Menu,
+  ArrowLeft, ArrowRightLeft, Calendar, ClipboardList, FileInput, FileSpreadsheet, Gauge, GitBranch, HandCoins, Inbox, Layers, LayoutDashboard, Upload, ListChecks, Menu,
   Receipt, Scale, Settings, ShieldCheck, Store, Truck, Wallet, X, type LucideIcon,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
@@ -32,6 +32,7 @@ import ShortStockScreen from './screens/ShortStockScreen';
 import DispatchScreen from './screens/DispatchScreen';
 import BillingScreen from './screens/BillingScreen';
 import StockTransfersScreen from './screens/StockTransfersScreen';
+import RetailerPosScreen from './screens/RetailerPosScreen';
 import DocFlowScreen from './screens/DocFlowScreen';
 import MoneyScreen from './screens/MoneyScreen';
 import ScorecardScreen from './screens/ScorecardScreen';
@@ -45,7 +46,8 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { id: 'my-work', label: 'My work', hint: 'Tasks waiting for you, AI insights', icon: Inbox },
   ] },
   { title: 'Order to delivery', items: [
-    { id: 'customer-pos', label: 'Customer POs', hint: 'Upload retailer POs, check, create orders', icon: FileInput },
+    { id: 'retailer-pos', label: 'Retailer POs (EDI)', hint: 'EDI / portal POs to SAP orders: checks and exceptions', icon: FileInput },
+    { id: 'customer-pos', label: 'Upload customer POs', hint: 'Upload retailer PO files, check, create orders', icon: Upload },
     { id: 'sales-orders', label: 'Sales orders', hint: 'Create, change, block, memos and returns', icon: ClipboardList },
     { id: 'bop', label: 'Backorder processing', hint: 'Short stock: Win / Gain / Redistribute / Fill / Lose', icon: Layers },
     { id: 'deliveries', label: 'Outbound deliveries', hint: 'Create deliveries, pick batch, goods issue', icon: Truck },
@@ -150,6 +152,7 @@ export default function App() {
     if (!me) return <div className="space-y-3"><div className="skeleton h-24 rounded-2xl" /><div className="skeleton h-56 rounded-2xl" /><div className="skeleton h-40 rounded-2xl" /></div>;
     switch (view) {
       case 'my-work': return <MyWorkScreen me={me} />;
+      case 'retailer-pos': return <RetailerPosScreen me={me} />;
       case 'customer-pos': return <OrdersScreen me={me} section="po" />;
       case 'sales-orders': return <SalesOrdersScreen me={me} />;
       case 'bop': return <ShortStockScreen me={me} />;

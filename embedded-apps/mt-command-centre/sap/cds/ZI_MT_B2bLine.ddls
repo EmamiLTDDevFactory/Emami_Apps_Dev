@@ -1,0 +1,44 @@
+@AbapCatalog.sqlViewName: 'ZIMTB2BLN'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'Retailer PO lines with the engine result and the SAP order item'
+@ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #L, dataClass: #TRANSACTIONAL }
+// Entity set B2bLineSet. The order item is read live from VBAP / VBUP (material, reason for rejection,
+// confirmed quantity, delivery status), so a change made in VA02 shows in the app at once.
+// A substitute is possible only while the item is not in a delivery (InDelivery = blank).
+define view ZI_MT_B2bLine as select from zb2b_po_item as i
+  inner join zb2b_po_header as h on h.po_no = i.po_no
+  left outer to one join zmt_b2b_res as r on r.po_no = i.po_no and r.po_item = i.po_item
+  left outer to one join vbap as p on p.vbeln = i.sales_doc_no and p.posnr = i.sales_item
+  left outer to one join vbup as u on u.vbeln = p.vbeln and u.posnr = p.posnr
+  left outer to one join makt as t on t.matnr = i.material and t.spras = $session.system_language
+  left outer to one join ZI_MT_PoMrpRecord as m on m.PoNo = i.po_no and m.Material = i.material
+{
+  key i.po_no         as PoNo,
+  key i.po_item       as PoItem,
+      h.sales_org     as SalesOrg,
+      i.article_code  as ArticleCode,
+      i.ean           as Ean,
+      i.article_desc  as ArticleDesc,
+      i.material      as Material,
+      t.maktx         as MaterialText,
+      i.werks         as Plant,
+      i.ord_quantity  as Qty,
+      i.uom           as Uom,
+      i.mrp           as Mrp,
+      i.ord_net_val   as NetValue,
+      i.status        as Status,
+      i.remarks       as Remarks,
+      i.sales_item    as SalesItem,
+      r.result_json   as ResultJson,
+      r.resolution_json as ResolutionJson,
+      r.zdo5          as Zdo5,
+      m.Mrp           as PoMrpRecord,
+      p.matnr         as OrderMaterial,
+      p.abgru         as OrderRejection,
+      p.kwmeng        as OrderQty,
+      p.kbmeng        as OrderConfirmed,
+      case when u.lfsta = 'B' or u.lfsta = 'C' then 'X' else '' end as InDelivery
+}
+where h.status = '' or h.status = 'R' or h.status = 'O'
+   or h.entry_date >= dats_add_days( $session.system_date, -45, 'INITIAL' )

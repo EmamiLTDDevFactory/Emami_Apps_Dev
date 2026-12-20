@@ -56,6 +56,14 @@ export const api = {
     post<{ testRun: boolean; result: T.DocResult }>(`/documents/${action.toLowerCase().replace(/_/g, '-')}`, { doc, testRun }, key).then((b) => b.result),
   document: (kind: T.DocKind, no: string) => get<{ document: T.AnyDoc }>(`/documents/${kind}/${encodeURIComponent(no)}`).then((b) => b.document),
   salesDocuments: (category = '') => get<{ documents: T.Order[] }>('/sales-documents', { category }).then((b) => b.documents),
+  // retailer POs (EDI / bot / manual staging) -> sales orders
+  b2bPos: (refresh?: boolean) => get<T.B2bList>('/b2b/pos', { refresh: refresh ? 1 : undefined }),
+  b2bRun: (poNos: string[], testRun: boolean, key: string) => post<{ testRun: boolean; result: { ok: boolean; runs: { poNo: string; ok: boolean; salesOrder?: string; status?: string; remarks?: string; testRun?: boolean; lines?: (T.B2bResult & { poItem: string })[] }[]; messages?: { type: string; text: string }[] } }>('/b2b/run', { poNos, testRun }, key).then((b) => b.result),
+  b2bAction: (body: { poNo: string; poItem: string; type: string; material?: string; reason?: string }, key: string) =>
+    post<{ message?: string; result?: T.DocResult }>('/b2b/lines/action', body, key),
+  b2bSubstitutes: (poNo: string, poItem: string) => get<{ substitutes: T.B2bSubstitute[] }>(`/b2b/pos/${encodeURIComponent(poNo)}/lines/${encodeURIComponent(poItem)}/substitutes`).then((b) => b.substitutes),
+  b2bRules: () => get<{ rules: T.B2bRule[]; priceModes: Record<string, string> }>('/b2b/rules'),
+  b2bSaveRule: (rule: Partial<T.B2bRule> & { delete?: boolean }) => call<{ result: T.DocResult }>('PUT', '/b2b/rules', {}, rule),
   stos: (refresh?: boolean) => get<{ stos: T.Sto[] }>('/sto', { refresh: refresh ? 1 : undefined }).then((b) => b.stos),
   sto: (po: string) => get<{ sto: T.Sto; history: T.AuditEntry[] }>(`/sto/${encodeURIComponent(po)}`),
   stoLanes: () => get<{ lanes: T.StoLane[] }>('/sto/lanes').then((b) => b.lanes),

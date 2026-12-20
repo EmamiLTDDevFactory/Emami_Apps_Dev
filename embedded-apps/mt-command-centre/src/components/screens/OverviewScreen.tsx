@@ -47,7 +47,7 @@ export default function OverviewScreen({ me }: { me: Me }) {
                     <p className="text-2xs font-bold uppercase tracking-wide text-muted">Step {i + 1}</p>
                     <p className="num text-2xl font-extrabold">{s.count}</p>
                     <p className="text-[12px] font-semibold leading-tight">{s.label}</p>
-                    {!!s.errors && <p className="mt-1 text-2xs font-bold text-bad">{s.errors} need a fix</p>}
+                    {!!s.errors && <p className="mt-1 text-2xs font-bold text-bad">{s.errors} {s.errorsLabel || 'need a fix'}</p>}
                   </button>
                   {i < data.steps.length - 1 && <ArrowRight size={16} className="shrink-0 text-faint" aria-hidden />}
                 </div>

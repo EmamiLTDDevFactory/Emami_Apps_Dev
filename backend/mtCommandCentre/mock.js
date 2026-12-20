@@ -25,7 +25,8 @@ const MASTERS = {
     materialGroup: [['HAIROIL', 'Hair oils'], ['CREAM', 'Creams & lotions'], ['BALM', 'Balms & pain'], ['TALC', 'Talc & powders'], ['FACE', 'Face care']],
     deliveryBlock: [['ZB', 'Credit hold'], ['Z1', 'Appointment pending'], ['Z2', 'PO expired']],
     billingBlock: [['ZC', 'Memo approval pending'], ['ZP', 'Price check']],
-    rejectionReason: [['Z1', 'Customer cancelled - out of stock'], ['Z2', 'PO expired'], ['Z3', 'Price dispute'], ['Z4', 'Duplicate order'], ['Z5', 'Delisted at retailer']],
+    rejectionReason: [['Z1', 'Customer cancelled - out of stock'], ['Z2', 'PO expired'], ['Z3', 'Price dispute'], ['Z4', 'Duplicate order'], ['Z5', 'Delisted at retailer'],
+        ['12', 'Price difference beyond tolerance'], ['M1', 'Material excluded for the customer'], ['M2', 'Material blocked for sales'], ['M3', 'MRP not available in stock'], ['M4', 'Fresh stock not available']],
     billingType: [['ZF2', 'MT Invoice'], ['ZG2', 'MT Credit Memo'], ['ZL2', 'MT Debit Memo'], ['ZRE', 'MT Returns Credit'], ['ZSTI', 'STO Tax Invoice'], ['S1', 'Invoice Cancellation']],
     purchasingDocType: [['ZUB', 'STO - same state (delivery challan)'], ['ZST', 'STO - inter-state (tax invoice)']],
 };
@@ -57,6 +58,13 @@ const MATERIALS = [
     ['F40002', 'Navratna Cool Talc 400g', 'TALC', '10', 5400, 24, '8901248104002'],
     ['F50001', 'Boroplus Prickly Heat Powder 150g', 'TALC', '10', 4200, 48, '8901248105001'],
 ];
+// pack variants (same product, its own SAP code, batches carry the older MRP): the substitutes of the B2B MRP / stock queue.
+// Kept out of MATERIALS so the generated demo world (orders, stock) stays as it was.
+const VARIANTS = [
+    ['F10011', 'Navratna Cool Oil 200ml (new pack)', 'HAIROIL', '10', 3960, 48, '8901248101011'],
+    ['F20011', 'Boroplus Antiseptic Cream 80ml (new pack)', 'CREAM', '10', 5880, 72, '8901248102011'],
+];
+const VARIANT_SET = new Set(VARIANTS.map((v) => v[0]));
 
 function build() {
     const r = rng(20261220);
@@ -161,6 +169,7 @@ function build() {
         }
     }
     seedStos(world);
+    for (const p of plants) for (const v of VARIANTS) world.stock[`${p}|${v[0]}`] = { unrestricted: 300, receipts: [] };
     return world;
 }
 
@@ -175,7 +184,7 @@ const CUSTOMER_ARTICLES = [
     ...MATERIALS.map((m) => ['300060', `FSN-${m[0]}`, m[0]]),
 ];
 const shipToByCode = new Map(CUSTOMERS.flatMap((c) => c[4].map((s) => [s[0], { soldTo: c[0], code: s[0], name: s[1], city: s[2] }])));
-const matByCode = new Map(MATERIALS.map((m) => [m[0], m]));
+const matByCode = new Map([...MATERIALS, ...VARIANTS].map((m) => [m[0], m]));
 
 let W = null;
 const world = () => W || (W = build());
@@ -189,7 +198,7 @@ function vhRows(field) {
         case 'shipTo': return [...shipToByCode.values()].map((s) => ({ code: s.code, text: s.name, extra: { city: s.city, soldTo: s.soldTo, plant: plantForCity(s.city) } }));
         case 'storageLocation': return [['FG01', 'Finished goods'], ['FG02', 'Finished goods - overflow'], ['DM01', 'Damaged / returns'], ['QI01', 'Quality hold']].map(([code, text]) => ({ code, text }));
         case 'customerMaterial': return CUSTOMER_ARTICLES.map(([soldTo, article, material]) => ({ code: article, text: matText(material), extra: { soldTo, material } }));
-        case 'material': return MATERIALS.map((m) => ({ code: m[0], text: m[1], extra: { materialGroup: m[2], division: m[3], casePack: m[5], ean: m[6], uom: 'CS' } }));
+        case 'material': return [...MATERIALS, ...VARIANTS].map((m) => ({ code: m[0], text: m[1], extra: { materialGroup: m[2], division: m[3], casePack: m[5], ean: m[6], uom: 'CS' } }));
         default: return (masters[field] || []).map(([code, text]) => ({ code, text }));
     }
 }
@@ -280,14 +289,15 @@ function batchStock(plant, material, w = world()) {
     if (!m || !s) return [];
     const life = SHELF_DAYS[m[2]] || 730;
     const t0 = today();
-    const ages = [25, 95, 230, Math.round(life * 0.72), life - 40];
+    const variant = VARIANT_SET.has(material);
+    const ages = variant ? [20, 60, 110, 150, 200] : [25, 95, 230, Math.round(life * 0.72), life - 40];
     const shares = [0.32, 0.28, 0.2, 0.12, 0.08];
     const total = Math.max(0, s.unrestricted);
     const out = ages.map((age, i) => {
         const mfg = t0 - age * DAY;
         const used = (w.batchUsed || {})[`${plant}|${material}|${i}`] || 0;
         return { batch: `B${new Date(mfg).toISOString().slice(2, 4)}${new Date(mfg).toISOString().slice(5, 7)}${material.slice(-3)}${i + 1}`, plant, material,
-            qty: Math.max(0, Math.floor(total * shares[i]) - used), mfgDate: iso(mfg), expiryDate: iso(mfg + life * DAY), mrp: i < 3 ? Math.round(m[4] / (m[5] || 1) * 1.9) : Math.round(m[4] / (m[5] || 1) * 1.75),
+            qty: Math.max(0, Math.floor(total * shares[i]) - used), mfgDate: iso(mfg), expiryDate: iso(mfg + life * DAY), mrp: i < 3 && !variant ? Math.round(m[4] / (m[5] || 1) * 1.9) : Math.round(m[4] / (m[5] || 1) * 1.75),
             batchStatus: i === 1 && material.endsWith('2') ? 'QUALITY' : 'UNRESTRICTED', storageLocation: i % 2 ? 'FG02' : 'FG01', manufacturingPlant: i % 2 ? '1002' : '1001', idx: i };
     });
     return out;
@@ -320,9 +330,12 @@ function createSalesOrders(w, docs, { testRun = false } = {}) {
             const m = matByCode.get(it.material);
             if (!m) { errs.push(msg('E', `Material ${it.material} is not listed for sales org ${d.salesOrg}`)); return null; }
             const atp = Math.max(0, availability(it.plant, it.material).find((b) => b.bucket === 'LATER').atpQty);
-            const confirmed = Math.min(it.quantity, atp);
-            return { item: String((k + 1) * 10).padStart(6, '0'), material: it.material, plant: it.plant, qty: it.quantity, confirmed, delivered: 0, picked: 0, unitPrice: m[4], uom: 'CS',
-                requestedDate: d.requestedDate, confirmedDate: confirmed ? d.requestedDate : null, deliveryPriority: '03' };
+            const confirmed = it.rejection ? 0 : Math.min(it.quantity, atp);
+            // B2B (EDI) lines: rejection reason, PO item / MRP (VBAP-ZZMRP), ZDO5 discount as a lower unit price
+            const disc = it.zdo5 > 0 && it.quantity > 0 ? it.zdo5 / it.quantity : 0;
+            return { item: String((k + 1) * 10).padStart(6, '0'), material: it.material, plant: it.plant, qty: it.quantity, confirmed, delivered: 0, picked: 0, unitPrice: Math.round((m[4] - disc) * 100) / 100, uom: 'CS',
+                requestedDate: d.requestedDate, confirmedDate: confirmed ? d.requestedDate : null, deliveryPriority: '03',
+                ...(it.rejection ? { rejection: it.rejection } : {}), ...(it.poItem ? { poItem: it.poItem, poMrp: it.poMrp || null, zdo5: it.zdo5 || 0, zcmt: it.zcmt ?? null } : {}) };
         });
         if (errs.length) return { ref: d.ref, ok: false, messages: errs };
         const net = items.reduce((a, i) => a + i.qty * i.unitPrice, 0);
@@ -492,6 +505,10 @@ function changeSalesOrders(w, docs, { testRun = false } = {}) {
             const i = o.items.find((x) => x.item === c.item);
             if (!i) { errs.push(msg('E', `Item ${c.item} not found`)); continue; }
             if (c.reject && i.delivered > 0) errs.push(msg('E', `Item ${c.item} is partly delivered - reduce the quantity instead of rejecting`));
+            if (c.material && c.material !== i.material) {
+                if (!matByCode.has(c.material)) errs.push(msg('E', `Material ${c.material} not found`));
+                if (i.delivered > 0 || w.deliveries.some((dl) => dl.items.some((x) => x.salesOrder === o.salesOrder && x.orderItem === i.item))) errs.push(msg('E', `Item ${c.item} is already in a delivery - the material can no longer change`));
+            }
             if (c.qty !== undefined && c.qty < i.delivered) errs.push(msg('E', `Item ${c.item}: quantity cannot go below the delivered ${i.delivered}`));
             plan.push({ i, c });
         }
@@ -505,6 +522,14 @@ function changeSalesOrders(w, docs, { testRun = false } = {}) {
         if (d.releaseCredit) o.creditBlocked = false;
         for (const { i, c } of plan) {
             if (c.reject) { i.rejection = c.reject; i.confirmed = i.delivered; }
+            if (c.material && c.material !== i.material) { i.material = c.material; i.unitPrice = matByCode.get(c.material)[4]; }
+            if (c.unreject && i.rejection) {
+                i.rejection = '';
+                const atp = Math.max(0, availability(i.plant, i.material).find((b) => b.bucket === 'LATER').atpQty);
+                i.confirmed = Math.min(i.qty, atp + i.delivered);
+                i.confirmedDate = i.confirmed ? i.requestedDate : null;
+            }
+            if (c.zdo5 !== undefined && i.qty > 0) { i.zdo5 = c.zdo5; i.unitPrice = Math.round((matByCode.get(i.material)[4] - c.zdo5 / i.qty) * 100) / 100; }
             if (c.qty !== undefined) { i.qty = c.qty; if (i.confirmed > c.qty) i.confirmed = c.qty; }
             if (c.requestedDate) i.requestedDate = c.requestedDate;
             if (c.deliveryPriority) i.deliveryPriority = c.deliveryPriority;
@@ -808,7 +833,8 @@ function salesDocument(no) {
     const ship = shipToByCode.get(o.shipTo);
     const items = o.items.map((i) => ({ item: i.item, material: i.material, materialText: matText(i.material), plant: i.plant, qty: i.qty, confirmedQty: i.confirmed, deliveredQty: i.delivered,
         openQty: i.rejection ? 0 : Math.max(0, i.qty - i.delivered), uom: i.uom, unitPrice: i.unitPrice, netValue: i.qty * i.unitPrice, requestedDate: i.requestedDate, confirmedDate: i.confirmedDate,
-        deliveryPriority: i.deliveryPriority, rejection: i.rejection || '', ean: matByCode.get(i.material)?.[6] || '' }));
+        deliveryPriority: i.deliveryPriority, rejection: i.rejection || '', ean: matByCode.get(i.material)?.[6] || '',
+        ...(i.poItem ? { poItem: i.poItem, poMrp: i.poMrp ?? null, zdo5: i.zdo5 || 0 } : {}) }));
     const flow = (o.category || 'ORDER') === 'ORDER' ? docFlow(no) : null;
     return { ...head, division: o.division, customerPoDate: o.customerPoDate || null, poValidTo: o.poValidTo || null, promotion: !!o.promotion, appointmentAt: o.appointmentAt || null,
         shipToName: ship?.name || custName(o.shipTo), shipToCity: ship?.city || '', payer: o.soldTo, payerName: custName(o.soldTo), customerGroup: custByCode.get(o.soldTo)?.[3] || '',
@@ -864,4 +890,4 @@ function write(action, docs, opts) {
     return fn(world(), docs, opts);
 }
 
-module.exports = { lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };
+module.exports = { VARIANTS, matByCode, shipToByCode, lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };

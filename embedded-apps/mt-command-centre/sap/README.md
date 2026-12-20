@@ -92,3 +92,49 @@ On the table functions, map the parameters as **filter-only properties**. The ap
 7. **Emami Apps Admin Center.**
    - Grant `mt-command-centre` to the MT team.
    - In the app, under **People & settings**, give each person a role (Order desk, Approver, Finance) and their sales orgs or plants.
+
+## 6. Retailer POs (EDI / bot / manual) to sales orders: replaces ZB2B_SALES_AUTO
+
+Rules, corrections and the reasons for them: `docs/design/B2B_SO_LOGIC.md`. The app reads everything about these POs from SAP. That includes staging, the engine result per line, the order SAP created and its item status, A840 records, rules and runs. The app keeps only the four-eyes approvals and the "ask retailer" notes, which SAP has no place for.
+
+### 6.1 Objects (package `ZMT_O2C`)
+
+| Object | Type | Purpose |
+|---|---|---|
+| `ZMT_B2B_RULE`, `ZMT_B2B_RES`, `ZMT_B2B_RUN`, lock `EZMT_B2B_PO`, VBAP append `ZZMRP` | DDIC | See `ddic/ZMT_B2B.tabl.txt`. |
+| `ZCL_MT_B2B_SO_ENGINE` | Class | The engine. It is used by the job, by "Run now" and line decisions (DocRequestSet), and by the batch FM. |
+| `ZMT_B2B_SO_CREATE` | Report | The job. Run it hourly from 06:00 to 22:00, plus a 00:00 sweep with `P_SWEEP = X`. |
+| `ZSD_MODERN_TRADE_ECOMM_BTCH_DT` | FM (existing, **corrected**) | Fixes the freshness bug. Adds freshness at arrival and the MRP filter. The interface is kept and only optional parameters are added. |
+| `ZI_MT_B2bPo`, `ZI_MT_B2bLine`, `ZI_MT_B2bRule`, `ZI_MT_B2bRun` | CDS | The B2bPoSet, B2bLineSet, B2bRuleSet and B2bRunSet entity sets, mapped in SEGW. |
+| `ZI_MT_PoMrpRecord` (A840), `ZI_MT_MaterialMrp` (A926), `ZI_MT_BatchMrp` (A974) | CDS | ZMRP and ZNMR values valid today. The engine and the line view use them. |
+| DCL `ZI_MT_B2BPO`, `ZI_MT_B2BLINE` | DCL | Restrict rows by sales org (V_VBAK_VKO). |
+
+### 6.2 SEGW additions to `ZMT_O2C`
+
+| Entity set | Source | Keys |
+|---|---|---|
+| B2bPoSet | `ZI_MT_B2bPo` | PoNo |
+| B2bLineSet | `ZI_MT_B2bLine` | PoNo, PoItem |
+| B2bRuleSet | `ZI_MT_B2bRule` | SoldTo, DistrChannel, ValidTo |
+| B2bRunSet | `ZI_MT_B2bRun` | RunId |
+| B2bSubstituteSet | Code in DPC_EXT (`B2BSUBSTITUTESET_GET_ENTITYSET`). Entity type: PoNo, PoItem, Material (keys), MaterialText, Crs, Level, FreshQty, Enough, Batch, Mrp, RemainingPct | PoNo, PoItem, Material |
+
+DocRequestSet takes three new actions:
+- `B2B_RUN` (payload `{docs:[{ref, poNos:[...], user}]}`, TestRun allowed);
+- `B2B_LINE` (`type` = MAP_ARTICLE / ACCEPT_PO_PRICE / SUBSTITUTE / REMOVE_REJECTION);
+- `B2B_RULE_SAVE`.
+
+### 6.3 Activities, in this order
+
+1. **SD customising:** create rejection reasons M1–M4 in VOV3. Check that 12 exists and what its text is. (TVAG is CHAR 2, so the logic file's "012" is 12.)
+2. **DDIC:** create the objects in `ddic/ZMT_B2B.tabl.txt`, including the VBAP / VBAPKOZ / BAPE_VBAP appends.
+3. **Read-only checks while activating:**
+   - the key fields of KOTG502;
+   - the field names of ZMT_BATCH and ZSD_ECOM_SLOC (copied from the old FM);
+   - account key Z13 on ZDO5, with Finance.
+4. **CDS:** create the CDS views, then the class, then the corrected FM, then the report. Then do the SEGW changes and regenerate.
+5. **Enhancement `ZB2B_MRP_NET_VAL_CHECK`** (message 711, in the order save): skip it for orders the engine creates. Use `IF sy-cprog = 'ZMT_B2B_SO_CREATE' OR zcl_mt_b2b_so_engine=>...` or, simpler, a memory flag set by the engine around the BAPI call. The engine has already checked MRP and price by the agreed rules, and 711 would refuse the lines it deliberately keeps as rejected.
+6. **Test in DEV** with `P_TEST = X` on a copy of real POs. Compare the job log with the app's "Run now" check on the same POs. They must agree, because both use the same class.
+7. **Cut-over:**
+   - Stop the `ZB2B_SALES_AUTO` job.
+   - Schedule `ZMT_B2B_SO_CREATE_HOURLY` and `ZMT_B2B_SO_CREATE_SWEEP` under a system user that has the MT roles and V_KONH_VKS for ZMRP.

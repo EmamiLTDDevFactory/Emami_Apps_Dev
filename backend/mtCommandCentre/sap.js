@@ -236,13 +236,14 @@ async function rfcWrite(action, docs, { testRun, requestId }) {
 // ---------------------------------------------------------------- facade
 
 const ACTIONS = ['CREATE_SO', 'CREATE_DELIVERY', 'POST_GI', 'CREATE_BILLING', 'APPLY_ALLOCATION', 'CREATE_MEMO', 'CHANGE_SO', 'REVERSE_GI', 'DELETE_DELIVERY',
-    'CANCEL_BILLING', 'BILL_MEMO', 'CREATE_STO', 'CHANGE_STO', 'STO_DELIVERY', 'STO_DELETE_DELIVERY', 'STO_GI', 'STO_REVERSE_GI', 'STO_INVOICE', 'STO_RECEIVE'];
+    'CANCEL_BILLING', 'BILL_MEMO', 'CREATE_STO', 'CHANGE_STO', 'STO_DELIVERY', 'STO_DELETE_DELIVERY', 'STO_GI', 'STO_REVERSE_GI', 'STO_INVOICE', 'STO_RECEIVE',
+    'B2B_RUN', 'B2B_LINE', 'B2B_RULE_SAVE'];
 
 /** Write a batch of documents: { results: [{ ref, ok, <docNo>, messages[] }] }. Never throws for a business error of one document. */
 async function write(action, docs, { testRun = false, requestId }) {
     if (!ACTIONS.includes(action)) throw new SapError(`Unknown action ${action}`, 400);
     const s = source();
-    if (s === 'mock') return mock.write(action, docs, { testRun });
+    if (s === 'mock') return action.startsWith('B2B_') ? require('./b2bmock').write(action, docs, { testRun }) : mock.write(action, docs, { testRun });
     const c = config();
     if (c.writes === 'off') throw new SapError('Creating documents in SAP is switched off on this server (MTCC_SAP_WRITES=off).', 503);
     if (c.writes === 'rfc') return rfcWrite(action, docs, { testRun, requestId });
@@ -404,4 +405,41 @@ async function document(kind, no) {
     return { ...h, items: (rows[0].Items?.results || []).map((r) => toApp(r, NUM)) };
 }
 
-module.exports = { stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+// ---------------------------------------------------------------- retailer PO conversion (ZB2B staging, engine ZCL_MT_B2B_SO_ENGINE)
+
+/** B2bPoSet (header) + B2bLineSet (line with the engine's last result as JSON in ResultJson) -> the app's PO shape. */
+async function b2bPos() {
+    if (isMock()) return require('./b2bmock').pos();
+    if (source() === 'rfc') return [];
+    const [heads, lines] = await Promise.all([readSet('B2bPoSet', { top: 2000, max: 5000 }), readSet('B2bLineSet', { top: 5000, max: 20000 })]);
+    const parse = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
+    const byPo = new Map();
+    for (const l of lines) {
+        const arr = byPo.get(l.PoNo) || [];
+        arr.push({ poItem: l.PoItem, article: l.ArticleCode, ean: l.Ean, description: l.ArticleDesc, material: l.Material, materialText: l.MaterialText || '', plant: l.Plant, qty: Number(l.Qty) || 0,
+            uom: l.Uom, mrp: Number(l.Mrp) || 0, netValue: Number(l.NetValue) || 0, status: l.Status, remarks: l.Remarks, salesItem: l.SalesItem, result: require('./b2b').normResult(parse(l.ResultJson)), resolution: parse(l.ResolutionJson),
+            mrpRecord: Number(l.PoMrpRecord) ? { mrp: Number(l.PoMrpRecord) } : null, orderItem: l.SalesItem ? { material: l.OrderMaterial, rejection: l.OrderRejection, qty: Number(l.OrderQty) || 0, confirmed: Number(l.OrderConfirmed) || 0, inDelivery: l.InDelivery === 'X', zdo5: Number(l.Zdo5) || 0 } : null });
+        byPo.set(l.PoNo, arr);
+    }
+    return heads.map((h) => ({ poNo: h.PoNo, source: h.SourceData, docType: h.DocType, salesOrg: h.SalesOrg, channel: h.DistrChannel, division: h.Division, soldTo: h.SoldTo, soldToName: h.SoldToName,
+        shipTo: h.ShipTo, shipToName: h.ShipToName, poDate: h.PoDate, validTo: h.ValidTo, documentName: h.DocumentName, status: h.Status, remarks: h.Remarks, salesOrder: h.SalesDocNo,
+        entryAt: h.EntryAt, processedAt: h.ProcessedAt || null, processedBy: h.ProcessedBy || '', rule: parse(h.RuleJson), cust: { freshness: Number(h.Freshness) || 0, transitDays: Number(h.TransitDays) || 0 },
+        lines: byPo.get(h.PoNo) || [] }));
+}
+async function b2bSubstitutes(poNo, poItem) {
+    if (isMock()) return require('./b2bmock').substitutes(poNo, poItem);
+    return (await readSet('B2bSubstituteSet', { where: { PoNo: poNo, PoItem: poItem }, top: 50, max: 50 })).map((r) => ({ material: r.Material, text: r.MaterialText, crs: r.Crs, level: r.Level,
+        freshQty: Number(r.FreshQty) || 0, enough: r.Enough === 'X', batch: r.Batch, mrp: Number(r.Mrp) || null, remainingPct: Number(r.RemainingPct) || null }));
+}
+async function b2bRules() {
+    if (isMock()) return require('./b2bmock').rules();
+    return (await readSet('B2bRuleSet', { top: 2000, max: 5000 })).map((r) => ({ soldTo: r.SoldTo, soldToName: r.SoldToName, hasRule: r.HasRule === 'X', channel: r.DistrChannel, mrpCheck: r.MrpCheck === 'X',
+        priceMode: r.PriceMode || 'E', tolPerPc: Number(r.TolPerPc) || 0, poInclGst: r.PoInclGst === 'X', validFrom: r.ValidFrom, validTo: r.ValidTo, freshness: Number(r.Freshness) || null,
+        transitDays: Number(r.TransitDays) || null, changedBy: r.ChangedBy, changedOn: r.ChangedOn }));
+}
+async function b2bRuns() {
+    if (isMock()) return require('./b2bmock').runs();
+    return (await readSet('B2bRunSet', { top: 50, max: 50, orderby: 'StartedAt desc' })).map((r) => ({ at: r.StartedAt, by: r.StartedBy, pos: Number(r.Pos) || 0, created: Number(r.Created) || 0, partial: Number(r.Partial) || 0, errors: Number(r.Errors) || 0 }));
+}
+
+module.exports = { b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

@@ -16,6 +16,15 @@ const BUCKETS = [['0-30', 0, 30], ['31-60', 31, 60], ['61-90', 61, 90], ['90+', 
 const bucketOf = (d) => (BUCKETS.find(([, lo, hi]) => d >= lo && d <= hi) || BUCKETS[0])[0];
 
 const REPORTS = [
+    { id: 'po-conversion', group: 'Order to delivery', title: 'Retailer PO to sales order', hint: 'Every EDI / bot / manual PO line: SAP order, rejection reason, price and MRP checks', date: 'poDate',
+        columns: [['poNo', 'Customer PO', 'code'], ['poDate', 'PO date', 'date'], ['source', 'Source', 'code'], ['soldToName', 'Customer', 'text'], ['poItem', 'PO item', 'code'], ['article', 'Article', 'code'],
+            ['material', 'Material', 'code'], ['qty', 'Quantity (PC)', 'num'], ['mrp', 'PO MRP', 'money'], ['salesOrder', 'Sales order', 'code', 'sales'], ['outcome', 'Result', 'status'], ['reason', 'Reason', 'code'],
+            ['priceDiff', 'Price diff / PC', 'num'], ['zdo5', 'ZDO5', 'money'], ['queueState', 'Exception', 'status']],
+        rows: (c) => c.b2b.flatMap((p) => p.lines.map((l) => ({ poNo: p.poNo, poDate: p.poDate, source: p.source, soldToName: p.soldToName, poItem: l.poItem, article: l.article, material: l.material, qty: l.qty, mrp: l.mrp,
+            salesOrder: l.salesItem ? p.salesOrder : '', outcome: l.result ? l.result.outcome : 'WAITING', reason: l.result?.reason?.code || '', priceDiff: l.result?.price?.diff ?? null, zdo5: l.orderItem?.zdo5 || l.result?.price?.zdo5Amount || 0,
+            queueState: l.queueState || '' }))),
+        kpis: (r) => [['PO lines', r.length], ['On order', r.filter((x) => x.outcome === 'ON_ORDER').length, 'num', 'good'], ['Rejected', r.filter((x) => x.outcome === 'REJECTED').length, 'num', 'warn'],
+            ['Not on an order', r.filter((x) => x.outcome === 'NOT_ON_ORDER').length, 'num', 'bad'], ['Open exceptions', r.filter((x) => x.queueState === 'OPEN').length, 'num', 'warn']] },
     { id: 'order-book', group: 'Order to delivery', title: 'Order book (open orders)', hint: 'Open sales orders with value, confirmation and age', date: 'createdOn',
         columns: [['salesOrder', 'Sales order', 'code', 'sales'], ['createdOn', 'Created', 'date'], ['soldToName', 'Customer', 'text'], ['customerPo', 'Customer PO', 'code'], ['requestedDate', 'Requested', 'date'],
             ['orderedQty', 'Ordered (CS)', 'num'], ['confirmedQty', 'Confirmed (CS)', 'num'], ['deliveredQty', 'Delivered (CS)', 'num'], ['netValue', 'Net value', 'money'], ['ageDays', 'Age (days)', 'num'], ['status', 'Status', 'status']],
