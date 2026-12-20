@@ -14,11 +14,12 @@ import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, Sheet, Tabs,
 import { ConditionGroups, describe, type FieldMeta } from '../Conditions';
 
 export const STRATEGY: Record<string, { label: string; text: string; tone: 'good' | 'info' | 'warn' | 'bad' | 'muted' }> = {
-  WIN: { label: 'Must get it all', text: 'Confirmed in full first', tone: 'good' },
-  GAIN: { label: 'Keep and get more', text: 'Never loses, gains if stock allows', tone: 'info' },
-  REDISTRIBUTE: { label: 'Share fairly', text: 'May give some back and may gain', tone: 'muted' },
-  FILL: { label: 'Keep what it has', text: 'May give some back, never gains', tone: 'warn' },
-  LOSE: { label: 'Give stock back', text: 'Releases all its stock to others', tone: 'bad' },
+  // SAP BOP confirmation strategy name first (as in S/4HANA Configure BOP Variant), then what it means
+  WIN: { label: 'Win', text: 'must get it all - confirmed in full first', tone: 'good' },
+  GAIN: { label: 'Gain', text: 'keeps what it has, gets more if stock allows', tone: 'info' },
+  REDISTRIBUTE: { label: 'Redistribute', text: 'shares fairly - may give some back, may gain', tone: 'muted' },
+  FILL: { label: 'Fill', text: 'keeps what it has at most - may give back, never gains', tone: 'warn' },
+  LOSE: { label: 'Lose', text: 'gives all its stock back to others', tone: 'bad' },
 };
 const RUN_STATUS: Record<string, { label: string; tone: 'good' | 'info' | 'warn' | 'bad' | 'muted' }> = {
   SIMULATED: { label: 'Draft plan', tone: 'muted' }, PENDING_APPROVAL: { label: 'Waiting for approval', tone: 'warn' }, APPROVED: { label: 'Approved - send to SAP', tone: 'info' },
@@ -36,7 +37,7 @@ export default function ShortStockScreen({ me }: { me: Me }) {
         <h1 className="text-2xl font-extrabold tracking-tight">Short stock</h1>
         <p className="text-sm text-muted">When orders are more than the stock, decide who gets it first - fairly, by your rules, with a second person approving.</p>
       </div>
-      <Tabs tabs={[{ key: 'plans', label: 'Plans' }, { key: 'segments', label: 'Customer groups (segments)' }, { key: 'variants', label: 'Priority rules (variants)' }]}
+      <Tabs tabs={[{ key: 'plans', label: 'Plans' }, { key: 'segments', label: 'BOP segments' }, { key: 'variants', label: 'BOP variants (Win / Gain / Redistribute / Fill / Lose)' }]}
         value={tab} onChange={(k) => go('/allocation', { tab: k })} />
       {meta.error && <ErrorBox text={meta.error} retry={meta.reload} />}
       {meta.data && tab === 'plans' && <Plans me={me} />}
@@ -69,7 +70,7 @@ function Plans({ me }: { me: Me }) {
         <Card className="space-y-3">
           <p className="font-bold">Make a new plan</p>
           {variants.data && !variants.data.length ? (
-            <p className="text-sm text-muted">First set up a priority rule in the &quot;Priority rules&quot; tab.</p>
+            <p className="text-sm text-muted">First set up a BOP variant in the &quot;BOP variants&quot; tab.</p>
           ) : (
             <>
               <Field label="Priority rule">
@@ -307,8 +308,8 @@ function Variants({ me }: { me: Me }) {
   const segName = (id: string) => data?.[1].find((s) => s.id === id)?.name || id;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">A priority rule puts segments in order and says what each may do: get everything, keep and gain, share, keep, or give back.</p>
-      {can && <Button kind="primary" icon={<Plus size={16} />} onClick={() => setEdit({ name: '', steps: [], settings: { maxReductionPct: 100, fairnessCapPct: 20, highValueImpact: 200000, protectAppointmentHours: 24, freezeExpiredPo: true } })}>New priority rule</Button>}
+      <p className="text-sm text-muted">A BOP variant (as in S/4HANA) puts segments in order and gives each a strategy: <b>Win</b> (gets everything), <b>Gain</b> (keeps and may gain), <b>Redistribute</b> (shares), <b>Fill</b> (keeps at most) or <b>Lose</b> (gives back).</p>
+      {can && <Button kind="primary" icon={<Plus size={16} />} onClick={() => setEdit({ name: '', steps: [], settings: { maxReductionPct: 100, fairnessCapPct: 20, highValueImpact: 200000, protectAppointmentHours: 24, freezeExpiredPo: true } })}>New BOP variant</Button>}
       {error && <ErrorBox text={error} retry={reload} />}
       {loading && !data && <ListSkeleton />}
       {(data?.[0] || []).map((v) => (
@@ -332,7 +333,7 @@ function VariantEdit({ v, segments, onClose, onSaved }: { v: Variant | VariantIn
   const move = (i: number, d: number) => { const s = [...x.steps]; const [it] = s.splice(i, 1); s.splice(i + d, 0, it); setX({ ...x, steps: s }); };
   const set = (k: keyof VariantInput['settings'], val: number | boolean) => setX({ ...x, settings: { ...x.settings, [k]: val } });
   return (
-    <Sheet open onClose={onClose} wide title={id ? 'Change priority rule' : 'New priority rule'}
+    <Sheet open onClose={onClose} wide title={id ? 'Change BOP variant' : 'New BOP variant'}
       footer={<div className="flex gap-2">
         {id && <Button kind="ghost" icon={<Trash2 size={16} />} onClick={() => void run('del', () => api.deleteVariant(id), 'Deleted').then((r) => { if (r) onSaved(); })}>Delete</Button>}
         <Button kind="primary" className="flex-1" busy={busy === 'save'} onClick={() => void run('save', () => api.saveVariant({ ...x, ...(id ? { version: (v as Variant).version } : {}) } as VariantInput, id), 'Priority rule saved').then((r) => { if (r) onSaved(); })}>Save</Button>

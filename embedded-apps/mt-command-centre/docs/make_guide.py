@@ -237,14 +237,14 @@ P('<b>What for:</b> when orders are more than the stock, decide fairly and by ag
 H2('The three parts')
 table([
     ['Tab', 'What it is', 'Example'],
-    ['Customer groups (segments)', 'Groups of order lines built from SAP fields picked in drop-downs (customer, customer group, channel, plant, material group, PO date ...). Values and names come live from SAP.', '"Key accounts" = customer group Z1; "Regional chains" = Z2'],
-    ['Priority rules (variants)', 'The order of the groups and what each may do: <b>Keep and get more</b> (win), <b>Get more</b> (gain), <b>Share fairly</b> (redistribute), <b>Fill what is left</b> (fill), <b>Give back</b> (lose).', 'Key accounts win, regional chains share, cash &amp; carry gives back'],
+    ['BOP segments', 'Groups of order lines built from SAP fields picked in drop-downs (customer, customer group, channel, plant, material group, PO date ...). Values and names come live from SAP.', '"Key accounts" = customer group Z1; "Regional chains" = Z2'],
+    ['BOP variants', 'The order of the segments and the SAP BOP strategy of each, as in S/4HANA: <b>Win</b> (must get it all), <b>Gain</b> (keeps, gets more if stock allows), <b>Redistribute</b> (shares fairly), <b>Fill</b> (keeps at most what it has), <b>Lose</b> (gives all back).', 'Key accounts win, regional chains share, cash &amp; carry gives back'],
     ['Plans', 'A simulation of the rule on today\'s orders and stock: who gains, who gives back, by product.', 'RUN-1001: 21 lines change, +996 / -445 cases'],
 ], [36, 84, 50])
 shot('plan', 'A plan: lines changing, cases gained and given back, by product; each line explains the rule that moved it.')
 H2('How to make and apply a plan')
 steps([
-    'Short stock → Plans: choose the priority rule, optionally plants and products, tap <b>Show me the plan</b>. Nothing changes in SAP yet.',
+    'Short stock → Plans: choose the BOP variant, optionally plants and products, tap <b>Show me the plan</b>. Nothing changes in SAP yet.',
     'Read the plan: "Only lines that change" is on; each line shows old → new quantity and why (group, rank, score).',
     'Write why (e.g. "Diwali key-account priority") and tap <b>Send for approval</b>, or <b>Discard</b>.',
     'The approver gets a to-do on Home, opens the plan and approves or sends it back with a note.',
@@ -375,7 +375,7 @@ table([
     ['FEFO / FIFO', 'First expiry first out / first in first out'],
     ['OTIF', 'On time in full'],
     ['Fill rate', 'Share of ordered cases delivered'],
-    ['Segment / priority rule / plan', 'Customer group / order of groups with what each may do / simulation of the rule'],
+    ['BOP segment / variant / plan', 'Group of order lines / order of segments with a strategy each (Win, Gain, Redistribute, Fill, Lose) / simulation of the variant (BOP run)'],
     ['Four-eyes', 'A second person must approve'],
     ['IRN', 'Invoice reference number of the GST e-invoice'],
 ], [45, 125])
