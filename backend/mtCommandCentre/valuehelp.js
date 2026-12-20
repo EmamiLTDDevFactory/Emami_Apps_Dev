@@ -84,8 +84,38 @@ async function loadAll(field) {
     return cached(`all|${field}`, SMALL_TTL, async () => (await sap.readSet(def.set, { select: ['Code', 'Text', ...Object.keys(def.extras || {})], top: 5000, max: 5000 })).map((r) => shape(r, def)));
 }
 
+/*
+   Until ZMT_O2C_SRV is live, the RFC route reuses the searches Order to Cash already has in Z_SD_O2C_ACTION
+   (embedded-apps/order-to-cash/abap/zcl_sd_o2c.abap): CUSTOMER_SEARCH (KNA1 + KNVV: number, name, GSTIN or sort term)
+   and MATERIAL_SEARCH (KNMT article code of the retailer first, then MARA/MAKT/MEAN). The RFC caps both at 100 rows.
+   It has no customer group and no ship-to partners, so those fields stay on demo values in RFC mode.
+*/
+const RFC_SEARCH = {
+    soldTo: (q, ctx) => ['CUSTOMER_SEARCH', { TERM: q, VKORG: ctx.salesOrg || '' }],
+    material: (q, ctx) => ['MATERIAL_SEARCH', { TERM: q, VKORG: ctx.salesOrg || '' }],
+    customerMaterial: (q, ctx) => (ctx.soldTo ? ['MATERIAL_SEARCH', { TERM: q, KUNNR: ctx.soldTo }] : null),
+};
+const lowerKeys = (x) => { const o = {}; for (const [k, v] of Object.entries(x || {})) o[k.toLowerCase()] = typeof v === 'string' ? v.trim() : v; return o; };
+const strip0 = (s) => String(s || '').replace(/^0+(?=\d)/, '');
+function rfcShape(field, r, ctx) {
+    if (field === 'soldTo') return { code: strip0(r.kunnr), text: r.name1 || '', extra: { city: r.ort01 || '', salesOrg: r.vkorg || '', distChannel: r.vtweg || '' } };
+    if (field === 'material') return { code: strip0(r.matnr), text: r.maktx || '', extra: { ean: r.ean11 || '', uom: r.meins || '' } };
+    return r.kdmat ? { code: r.kdmat, text: r.maktx || '', extra: { soldTo: ctx.soldTo, material: strip0(r.matnr) } } : null;
+}
+async function rfcSearch(field, q, ctx, top) {
+    const call = RFC_SEARCH[field](q, ctx || {});
+    if (!call) return [];
+    const [action, payload] = call;
+    return cached(`rfc|${field}|${JSON.stringify(payload)}`, SEARCH_TTL, async () => {
+        const r = await sap.rfcCall(action, { ...payload, MAX_ROWS: 100 }, `vh-${field}-${Date.now()}`);
+        const seen = new Set();
+        return (r.ROWS || []).map(lowerKeys).map((x) => rfcShape(field, x, ctx || {})).filter((x) => x && x.code && (seen.has(x.code) ? false : seen.add(x.code)));
+    }).then((rows) => rows.filter((x) => contextOk(x, ctx)).slice(0, top));
+}
+
 async function search(field, q, ctx, top) {
     const def = FIELDS[field];
+    if (sap.source() === 'rfc' && RFC_SEARCH[field]) return rfcSearch(field, upper(q), ctx, top);
     if (sap.source() !== 'odata') return mock.vhRows(field).filter((r) => matchRow(r, q) && contextOk(r, ctx)).slice(0, top);
     const where = {};
     for (const [appKey, sapKey] of Object.entries(def.context || {})) if (ctx?.[appKey]) where[sapKey] = ctx[appKey];

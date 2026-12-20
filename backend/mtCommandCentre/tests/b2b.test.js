@@ -190,3 +190,27 @@ test('service level: case fill and line fill against the PO, rejected lines coun
     assert.equal(r.rows[0].missReasons[0].reason, 'Lines rejected');
     assert.ok(r.rows[0].below.some((b) => b.startsWith('Line fill')));
 });
+
+test('value help in RFC mode reuses the Order to Cash customer and material search', async () => {
+    const sap = require('../sap');
+    const vh = require('../valuehelp');
+    const keep = { source: sap.source, rfcCall: sap.rfcCall };
+    const calls = [];
+    sap.source = () => 'rfc';
+    sap.rfcCall = async (action, payload) => {
+        calls.push([action, payload]);
+        if (action === 'CUSTOMER_SEARCH') return { ROWS: [{ KUNNR: '0000300010', NAME1: 'Reliance Retail', ORT01: 'Mumbai', VKORG: '1000', VTWEG: '20' }, { KUNNR: '0000300010', NAME1: 'Reliance Retail', ORT01: 'Mumbai', VKORG: '1000', VTWEG: '30' }] };
+        return { ROWS: [{ MATNR: '000000000010001234', MAKTX: 'Boroplus 80ml', EAN11: '8901', KDMAT: 'RR-55', MEINS: 'EA' }] };
+    };
+    try {
+        vh.clear();
+        const c = await vh.values('soldTo', { q: 'reliance', ctx: { salesOrg: '1000' } });
+        assert.deepEqual(calls[0], ['CUSTOMER_SEARCH', { TERM: 'RELIANCE', VKORG: '1000', MAX_ROWS: 100 }]);
+        assert.equal(c.values.length, 1);                       // one row per customer, not per sales area
+        assert.equal(c.values[0].code, '300010');
+        const a = await vh.values('customerMaterial', { q: 'RR', ctx: { soldTo: '300010' } });
+        assert.equal(a.values[0].code, 'RR-55');
+        assert.equal(a.values[0].extra.material, '10001234');
+        assert.deepEqual((await vh.values('customerMaterial', { q: 'RR' })).values, []); // no retailer chosen: no RFC call
+    } finally { Object.assign(sap, keep); vh.clear(); }
+});

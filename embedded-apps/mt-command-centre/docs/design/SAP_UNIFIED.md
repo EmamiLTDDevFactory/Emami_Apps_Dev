@@ -85,3 +85,22 @@ until ZMT_O2C_SRV is active. Usable later, read-only, through the app's OWN sett
 - Logistic Hub ZTMS_SRV (EDS 900): PlantSet, DpLotSet (batch shelf life), DpStoSet, DpTransitSet; STO writes via
   ZCL_TMS_STO / ZCL_TMS_PROC classes reused inside ZMT_O2C_SRV.
 - Order to Cash RFC Z_SD_O2C_ACTION (SOAP, EDS): not proven live, one document per call, no GI / billing - fallback only.
+
+## Reuse check of other apps' SAP services (20 Dec 2026)
+Rule: reuse a service another app already has before adding anything to ZMT_O2C_SRV. Read only, through this app's own
+MTCC_* settings. Checked in the sources of every hub app:
+
+| Need | Already in another app | Used here |
+|---|---|---|
+| Customer master (KNA1 + KNVV sales area) | Order to Cash RFC Z_SD_O2C_ACTION, CUSTOMER_SEARCH (number, name, GSTIN, sort term; max 100) | Yes: sold-to search in RFC mode (valuehelp.js) |
+| Retailer article (KNMT) and material / EAN | Z_SD_O2C_ACTION, MATERIAL_SEARCH | Yes: material and retailer-article search in RFC mode |
+| Orders, deliveries, invoices, open items | Z_SD_O2C_ACTION, LIST_ORDERS / LIST_DELIVERIES / LIST_INVOICES / LIST_OPEN_ITEMS / LIST_BACKORDERS | Yes, already (sap.js list / worklist) |
+| SO and delivery create | Z_SD_O2C_ACTION, CREATE_SO / CREATE_DELIVERY | Yes, already (rfcWrite) |
+| Customer list for transport | ZTMS_SRV CustomerSet | No: KNA1 only (no sales area, customer group or ship-to), first 5000 numbers, one Kunnr filter |
+| Batch stock with dates, plant stock, stock in transit, STO, IRN / e-way bill | ZTMS_SRV DpLotSet, DpStockSet, DpTransitSet, DpStoSet, StoCreate / PoStep, OutDeliverySet, TripInvoiceSet | Next, when ZTMS_SRV is reachable from the hub (tmsSap.js marks it not yet created on every system) |
+| Selling price / MRP history | ZMM_BOM_COST_SRV SoPriceSet (from past orders, not condition records) | Hint only; the B2B engine needs A926 / A974 / ZP12, so ZI_MT_* stays |
+| Credit limit / exposure (KNKK) | ZCREDIT_ADV_SRV CustomerSet (needs SalesOrg) | Next, once confirmed deployed |
+| Proof of delivery, transit time | ZIT_DISP_INTL_ANALYTICS_SRV (Dispatch Tracker) | Next |
+
+Not found anywhere, so still built in ZMT_O2C_SRV: ship-to partners (KNVP WE), customer group (KNVV KDGRP),
+sales status (MVKE VMSTA), storage-location stock, shipping points, condition-record MRP / price (A926, A974, ZP12).
