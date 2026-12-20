@@ -11,6 +11,7 @@
 */
 const sap = require('./sap');
 const mock = require('./mock');
+const tms = require('./tmsmaster'); // live plants / customers / materials from Logistic Hub's ZTMS_SRV until ZMT_O2C_SRV is live
 
 /** field -> SAP entity set, size class, extras (SAP property -> app key), context filters (app key -> SAP property). */
 const FIELDS = {
@@ -51,7 +52,7 @@ function cached(key, ttl, load) {
     if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value); // oldest first (Map keeps insertion order)
     return p;
 }
-const clear = () => cache.clear();
+const clear = () => { cache.clear(); tms.clear(); };
 
 const norm = (s) => String(s ?? '').trim();
 const upper = (s) => norm(s).toUpperCase();
@@ -80,6 +81,7 @@ function contextOk(r, ctx) {
 
 async function loadAll(field) {
     const def = FIELDS[field];
+    if (sap.source() !== 'odata' && tms.covers(field)) return cached(`tms|${field}`, SMALL_TTL, () => tms.all(field));
     if (sap.source() !== 'odata') return mock.vhRows(field); // the RFC has no value helps: demo values until ZMT_O2C_SRV is live
     return cached(`all|${field}`, SMALL_TTL, async () => (await sap.readSet(def.set, { select: ['Code', 'Text', ...Object.keys(def.extras || {})], top: 5000, max: 5000 })).map((r) => shape(r, def)));
 }
@@ -115,6 +117,7 @@ async function rfcSearch(field, q, ctx, top) {
 
 async function search(field, q, ctx, top) {
     const def = FIELDS[field];
+    if (sap.source() !== 'odata' && tms.covers(field)) return (await tms.search(field, q, top)).filter((r) => contextOk(r, ctx));
     if (sap.source() === 'rfc' && RFC_SEARCH[field]) return rfcSearch(field, upper(q), ctx, top);
     if (sap.source() !== 'odata') return mock.vhRows(field).filter((r) => matchRow(r, q) && contextOk(r, ctx)).slice(0, top);
     const where = {};

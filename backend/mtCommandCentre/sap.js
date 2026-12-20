@@ -56,7 +56,7 @@ const isMock = () => source() === 'mock';
 
 function systemLabel() {
     const s = source();
-    if (s === 'mock') return 'Demo data (no SAP connected)';
+    if (s === 'mock') return require('./tmsmaster').configured() ? 'Demo orders · customers, plants and materials live from SAP' : 'Demo data (no SAP connected)';
     const c = config();
     const m = /\/api\/([A-Z0-9]{3})\//i.exec(`${c.base}/`);
     return s === 'odata' ? `SAP ${m ? m[1].toUpperCase() : ''} ZMT_O2C_SRV${c.auth === 'gateway' ? ' via gateway' : ''}`.replace(/\s+/g, ' ')

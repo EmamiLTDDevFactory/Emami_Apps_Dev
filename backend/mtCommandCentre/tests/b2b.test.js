@@ -214,3 +214,30 @@ test('value help in RFC mode reuses the Order to Cash customer and material sear
         assert.deepEqual((await vh.values('customerMaterial', { q: 'RR' })).values, []); // no retailer chosen: no RFC call
     } finally { Object.assign(sap, keep); vh.clear(); }
 });
+
+test('live master data from Logistic Hub ZTMS_SRV: plants, customers (incl. exact number beyond the cap), materials', async () => {
+    const vh = require('../valuehelp');
+    const keepFetch = global.fetch;
+    const keepEnv = process.env.MTCC_TMS_ODATA_BASE;
+    const urls = [];
+    process.env.MTCC_TMS_ODATA_BASE = 'https://gw.example.net/api/NGD/ZTMS_SRV';
+    global.fetch = async (u, o) => {
+        urls.push(decodeURIComponent(u));
+        assert.equal(o.headers.Authorization, undefined);  // the gateway signs in, the app sends no password
+        const rows = u.includes('PlantSet') ? [{ Werks: '1001', Name1: 'Pondicherry', Ort01: 'Puducherry', Regio: 'PY' }]
+            : decodeURIComponent(u).includes('Kunnr eq') ? [{ Kunnr: '0000912345', Name1: 'Spencer Retail', Ort01: 'Kolkata', Zone: 'West Bengal' }]
+            : u.includes('CustomerSet') ? [{ Kunnr: '0000300010', Name1: 'Reliance Retail', Ort01: 'Mumbai', Zone: 'Maharashtra' }]
+            : [{ Matnr: '000000000010001234', Maktx: 'Boroplus 80ml', Spart: '10', Meins: 'EA', CasePack: '48', Brand: 'BOROPLUS', Mtart: 'FERT' }];
+        return { ok: true, status: 200, text: async () => JSON.stringify({ d: { results: rows } }) };
+    };
+    try {
+        vh.clear();
+        assert.equal((await vh.values('plant', {})).values[0].text, 'Pondicherry');
+        assert.equal((await vh.values('soldTo', { q: 'reliance' })).values[0].code, '300010');
+        assert.equal((await vh.values('soldTo', { q: '912345' })).values[0].text, 'Spencer Retail');
+        const m = (await vh.values('material', { q: 'boro' })).values[0];
+        assert.equal(m.code, '10001234'); assert.equal(m.extra.casePack, 48);
+        assert.ok(urls.some((u) => u.includes("Mtart eq 'FERT'")));
+        assert.match(require('../sap').systemLabel(), /live from SAP/);
+    } finally { global.fetch = keepFetch; if (keepEnv === undefined) delete process.env.MTCC_TMS_ODATA_BASE; else process.env.MTCC_TMS_ODATA_BASE = keepEnv; vh.clear(); }
+});
