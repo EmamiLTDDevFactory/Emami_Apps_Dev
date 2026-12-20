@@ -435,3 +435,13 @@ test('scorecard API + GRN above tolerance opens a shortage dispute with proof', 
         assert.ok(claim.evidence.find((e) => e.name === 'POD / LR').provided);
     } finally { s.close(); }
 });
+
+test('another app\'s SAP settings never switch this app off demo data', () => {
+    const sap = require('../sap');
+    process.env.O2C_SAP_BASE = 'https://example.invalid/rfc'; process.env.O2C_SAP_USER = 'x';
+    try {
+        assert.equal(sap.source(), 'mock');
+        process.env.MTCC_SOURCE = 'rfc';
+        assert.equal(sap.source(), 'rfc');
+    } finally { delete process.env.O2C_SAP_BASE; delete process.env.O2C_SAP_USER; delete process.env.MTCC_SOURCE; }
+});

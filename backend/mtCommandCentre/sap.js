@@ -44,11 +44,12 @@ function config() {
 }
 
 function source() {
+    // SAP only when chosen explicitly: the server .env also holds other apps' SAP settings (e.g. O2C_SAP_* of
+    // Order to Cash), which must never switch this app away from demo data by accident.
     const forced = env('MTCC_SOURCE').toLowerCase();
-    if (forced === 'mock') return 'mock';
     const c = config();
-    if (c.base) return 'odata';
-    if (c.rfc.base && c.rfc.user) return 'rfc';
+    if (forced === 'odata' && c.base) return 'odata';
+    if (forced === 'rfc' && c.rfc.base && c.rfc.user) return 'rfc';
     return 'mock';
 }
 const isMock = () => source() === 'mock';
