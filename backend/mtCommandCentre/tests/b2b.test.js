@@ -241,3 +241,27 @@ test('live master data from Logistic Hub ZTMS_SRV: plants, customers (incl. exac
         assert.match(require('../sap').systemLabel(), /live from SAP/);
     } finally { global.fetch = keepFetch; if (keepEnv === undefined) delete process.env.MTCC_TMS_ODATA_BASE; else process.env.MTCC_TMS_ODATA_BASE = keepEnv; vh.clear(); }
 });
+
+test('supply protection API: approvers maintain, everyone sees, what-if check, engine warning', async () => {
+    mock.reset(); router._test.forget();
+    const { s, call } = await server();
+    try {
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'op@x.in', roles: ['operator'], scope: {} });
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'ap@x.in', roles: ['operator', 'approver'], scope: {} });
+        const wl = await call('GET', '/worklist', 'op@x.in');
+        const l = (wl.body.lines || wl.body.rows || wl.body)[0];
+        const object = { material: l.material, plant: l.plant, bucket: 'MONTH', mode: 'ENFORCE', groups: [{ name: 'Key accounts', qty: 999999, match: { customerGroup: ['ZZ'] } }] };
+        assert.equal((await call('PUT', '/supply-protection', 'op@x.in', { object })).status, 403);
+        assert.equal((await call('PUT', '/supply-protection', 'ap@x.in', { object: { ...object, groups: [] } })).status, 400);
+        const saved = await call('PUT', '/supply-protection', 'ap@x.in', { object });
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        assert.equal((await call('PUT', '/supply-protection', 'ap@x.in', { object })).status, 400);          // same material + plant + dates twice
+        const view = await call('GET', '/supply-protection', 'view@x.in');
+        assert.equal(view.body.objects.length, 1); assert.equal(view.body.canEdit, false);
+        const chk = await call('POST', '/supply-protection/check', 'op@x.in', { material: l.material, plant: l.plant, qty: 10, free: 50, customerGroup: 'Z9' });
+        assert.equal(chk.body.confirmable, 0); assert.equal(chk.body.enforce, true);
+        const id = view.body.objects[0].id;
+        assert.equal((await call('PUT', '/supply-protection', 'ap@x.in', { id, remove: true })).status, 200);
+        assert.equal((await call('GET', '/supply-protection', 'view@x.in')).body.objects.length, 0);
+    } finally { s.close(); }
+});

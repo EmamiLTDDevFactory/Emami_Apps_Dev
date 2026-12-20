@@ -114,6 +114,10 @@ function ctxFor(w, p, line, today = iso(Date.now())) {
     return {
         today, rule, cust: s.cust[p.soldTo] || { freshness: 0, transitDays: 0 },
         excluded: !!m && EXCLUSIONS.some((e) => e.soldTo === p.soldTo && e.material === m), salesStatus: (m && SALES_STATUS[m]) || '',
+        protect: m ? (free) => { const sp = require('./supplyprotect'); const pr = sp.current(); if (!pr || !pr.objects.length) return null;
+            const cust = mock.vhRows('soldTo').find((c) => c.code === p.soldTo);
+            return sp.check({ objects: pr.objects, lines: pr.lines, free, today, req: { material: m, plant: line.plant, qty: Number(line.qty) || 0, requestedDate: iso(Date.parse(`${today}T00:00:00Z`) + 2 * 86400000),
+                soldTo: p.soldTo, customerGroup: cust?.extra?.customerGroup || '', salesOrg: p.salesOrg, distChannel: p.channel } }); } : null,
         batches, materialMrp: m ? materialMrp(m) : null, poMrpRecord: s.a840.find((r) => r.poNo === p.poNo && r.material === m)?.mrp ?? null, zslpPerPc: m ? perPc(m) : 0,
     };
 }

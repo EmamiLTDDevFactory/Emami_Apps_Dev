@@ -36,6 +36,7 @@ const INS = require('./insights');
 const PO = require('./po');
 const SR = require('./stockrules');
 const SC = require('./scorecard');
+const SP = require('./supplyprotect');
 const REP = require('./reports');
 const B2B = require('./b2b');
 const { getStore, sha } = require('./store');
@@ -672,6 +673,7 @@ router.post('/b2b/run', handle(async (req) => idempotent(req, async () => {
     // "all open" is always sent as the user's own POs: SAP must never convert another sales org's POs for this user
     const list = poNos.length ? poNos : mine.filter((p) => !p.status || p.status === 'R' || p.lines.some((l) => l.status === 'R')).map((p) => p.poNo).slice(0, 200);
     if (!list.length) return { testRun, result: { ok: true, runs: [] } };
+    if (sap.source() !== 'odata') await primeProtection(); // the demo engine checks supply protection here; SAP's engine does it in ABAP
     const [r] = await DOCS.runChunks('B2B_RUN', [{ ref: '1', poNos: list, user: req.email }], { testRun, requestId: `${testRun ? 'CHK' : 'B2B'}-${crypto.randomUUID().slice(0, 12)}` });
     if (r && Array.isArray(r.runs)) r.runs = r.runs.map((x) => ({ ...x, lines: (x.lines || []).map(B2B.normResult) }));
     if (!testRun) { forget(); await audit(req, 'B2B_RUN', poNos.join(',').slice(0, 120) || 'all open', { ok: !!r.ok, pos: (r.runs || []).length }); }
@@ -978,6 +980,49 @@ router.put('/asn/:id', handle(async (req) => {
 }));
 
 // ---------------------------------------------------------------- retailer scorecard
+
+// ---------------------------------------------------------------- supply protection (S/4 aATP style, docs/design/SUPPLY_PROTECTION.md)
+const protections = async () => ((await store().settings.get('supplyProtection')) || {}).objects || [];
+/** Consumption needs ALL open orders of the material (other users' orders consume protection too), not only the user's scope. */
+const allConsumption = () => cached('worklist', 60_000, false, () => sap.worklist()).then(SP.consumptionOf);
+const primeProtection = async () => { SP.prime(await protections(), await allConsumption()); };
+
+router.get('/supply-protection', handle(async (req) => {
+    const [objects, lines] = await Promise.all([protections(), allConsumption()]);
+    const plants = req.scope?.plants?.length ? new Set(req.scope.plants) : null;
+    const mine = objects.filter((o) => !plants || plants.has(o.plant));
+    return { objects: SP.overview({ objects: mine, lines }), modes: SP.MODES, buckets: SP.BUCKETS, canEdit: req.roles.has('approver') || req.roles.has('admin') };
+}));
+router.put('/supply-protection', handle(async (req) => { // PUT of the whole object: repeating it is harmless
+    if (!req.roles.has('approver') && !req.roles.has('admin')) need(req, 'approver', 'maintain supply protection');
+    const all = await protections();
+    const id = str(req.body?.id, 40);
+    let next;
+    if (req.body?.remove) {
+        if (!all.some((o) => o.id === id)) throw new NotFound('Protection not found.');
+        next = all.filter((o) => o.id !== id);
+    } else {
+        const o = SP.validate(req.body?.object, () => crypto.randomUUID().slice(0, 12));
+        if (req.scope?.plants?.length && !req.scope.plants.includes(o.plant)) throw new Forbidden('This plant is outside your scope.');
+        const clash = all.find((x) => x.id !== o.id && x.material === o.material && x.plant === o.plant
+            && (!x.validTo || !o.validFrom || o.validFrom <= x.validTo) && (!o.validTo || !x.validFrom || x.validFrom <= o.validTo));
+        if (clash) throw new BadInput(`Material ${o.material} in plant ${o.plant} already has a protection for these dates; change that one instead.`);
+        next = all.some((x) => x.id === o.id) ? all.map((x) => (x.id === o.id ? o : x)) : [...all, o].slice(0, 2000);
+    }
+    await store().settings.set('supplyProtection', { objects: next }, req.email);
+    await audit(req, req.body?.remove ? 'SP_REMOVE' : 'SP_SAVE', id || 'new', req.body?.remove ? {} : { material: req.body?.object?.material, plant: req.body?.object?.plant, mode: req.body?.object?.mode });
+    const lines = await allConsumption();
+    return { objects: SP.overview({ objects: next, lines }) };
+}));
+/** What-if: how much of a requirement could be confirmed for a customer (used by order entry and the screen's simulator). */
+router.post('/supply-protection/check', handle(async (req) => {
+    const b = req.body || {};
+    const r = { material: str(b.material, 18).toUpperCase(), plant: str(b.plant, 4).toUpperCase(), qty: Number(b.qty) || 0, requestedDate: str(b.requestedDate, 10),
+        soldTo: str(b.soldTo, 10).toUpperCase(), customerGroup: str(b.customerGroup, 2).toUpperCase(), salesOrg: str(b.salesOrg, 4).toUpperCase(), distChannel: str(b.distChannel, 2) };
+    if (!CODE.test(r.material) || !/^[0-9A-Z]{4}$/.test(r.plant) || !(r.qty > 0)) throw new BadInput('Material, plant and quantity.');
+    const free = b.free !== undefined ? Number(b.free) || 0 : r.qty;
+    return SP.check({ objects: await protections(), lines: await allConsumption(), req: r, free });
+}));
 
 router.get('/scorecard', handle(async (req) => {
     const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;

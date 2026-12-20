@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, ArrowRightLeft, Calendar, ClipboardList, FileInput, FileSpreadsheet, Gauge, GitBranch, HandCoins, Inbox, Layers, LayoutDashboard, Upload, ListChecks, Menu,
   Receipt, Scale, Settings, ShieldCheck, Store, Truck, Wallet, X, type LucideIcon,
+  ShieldHalf,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
@@ -36,6 +37,7 @@ import RetailerPosScreen from './screens/RetailerPosScreen';
 import DocFlowScreen from './screens/DocFlowScreen';
 import MoneyScreen from './screens/MoneyScreen';
 import ScorecardScreen from './screens/ScorecardScreen';
+import SupplyProtectionScreen from './screens/SupplyProtectionScreen';
 import ReportsScreen from './screens/ReportsScreen';
 import AdminScreen from './screens/AdminScreen';
 
@@ -49,6 +51,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { id: 'retailer-pos', label: 'Retailer POs (EDI)', hint: 'EDI / portal POs to SAP orders: checks and exceptions', icon: FileInput },
     { id: 'customer-pos', label: 'Upload customer POs', hint: 'Upload retailer PO files, check, create orders', icon: Upload },
     { id: 'sales-orders', label: 'Sales orders', hint: 'Create, change, block, memos and returns', icon: ClipboardList },
+    { id: 'supply-protection', label: 'Supply protection', hint: 'Keep stock for priority retailers', icon: ShieldHalf },
     { id: 'bop', label: 'Backorder processing', hint: 'Short stock: Win / Gain / Redistribute / Fill / Lose', icon: Layers },
     { id: 'deliveries', label: 'Outbound deliveries', hint: 'Create deliveries, pick batch, goods issue', icon: Truck },
     { id: 'asn', label: 'ASN & appointments', hint: 'Advance shipping notice, DC slot, GRN', icon: ListChecks },
@@ -165,6 +168,7 @@ export default function App() {
       case 'claims': return <MoneyScreen me={me} section="claims" />;
       case 'receivables': return <MoneyScreen me={me} section="receivables" />;
       case 'scorecard': return <ScorecardScreen me={me} />;
+      case 'supply-protection': return <SupplyProtectionScreen me={me} />;
       case 'reports': return <ReportsScreen me={me} />;
       case 'batch-rules': return <DispatchScreen me={me} section="rules" />;
       case 'admin': return isAdmin ? <AdminScreen /> : <OverviewScreen me={me} />;

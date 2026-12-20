@@ -116,6 +116,14 @@ function evaluateLine(line, ctx) {
         return fail('FRESH', 'Fresh stock (shelf life at arrival)', `Needs ${minFresh}% shelf life on ${arrival}; best batch at this MRP has ${best ? `${best.remainingPct}%` : 'no shelf-life data'}`, REASONS.FRESH, 'STOCK');
     }
     if (out.freshQty < qty) warnings.push(`Only ${out.freshQty} of ${qty} PC are fresh enough today - SAP confirms the rest when stock arrives`);
+    // ---- supply protection (S/4 aATP style): leave the protection of higher-priority customer groups untouched
+    const sp = ctx.protect ? ctx.protect(Math.min(out.freshQty, qty)) : null;
+    if (sp && sp.object) {
+        const who = sp.holders.map((h) => `${h.name} ${h.qty}`).join(', ');
+        out.protection = { mode: sp.mode, group: sp.group, held: sp.held, confirmable: sp.wouldConfirm, bucket: sp.bucket, holders: sp.holders };
+        if (sp.held > 0 && sp.enforce) warnings.push(`Supply protection: ${sp.held} PC kept for ${who}; ${sp.wouldConfirm} PC can be confirmed now`);
+        else if (sp.held > 0) warnings.push(`Supply protection (log only): would keep ${sp.held} PC for ${who}`);
+    }
     pass('FRESH', 'Fresh stock (shelf life at arrival)', `${out.freshQty} PC in ${fresh.length} batch${fresh.length > 1 ? 'es' : ''} with ${minFresh}%+ on ${arrival} (FEFO: ${fresh[0].batch} first)`);
 
     // ---- price (ZEM053: ZSLP step 970, ZCMT 971 manual, ZMDF 973, ZDO5 108 manual fixed amount, negative only)

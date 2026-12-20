@@ -97,6 +97,15 @@ export interface StockPreview {
   batches?: { batch: string; qty: number; mfgDate: string; expiryDate: string; mrp: number; batchStatus: string; remainingShelfLifePct: number; remainingShelfLifeDays: number }[];
 }
 
+// supply protection (S/4 aATP style)
+export type SpMode = 'LOG' | 'ENFORCE' | 'OFF';
+export type SpChar = 'soldTo' | 'customerGroup' | 'salesOrg' | 'distChannel';
+export interface SpGroup { id?: string; name: string; priority?: number; qty: number; match: Partial<Record<SpChar, string[]>>; byBucket?: Record<string, number> }
+export interface SpGroupFigures { id: string; name: string; priority: number; protected: number; consumed: number; remaining: number; demand: number }
+export interface SpObject { id: string; material: string; plant: string; bucket: 'WEEK' | 'MONTH'; mode: SpMode; validFrom: string; validTo: string; note?: string; groups: SpGroup[];
+  active: boolean; buckets: { bucket: string; ends: string; groups: SpGroupFigures[] }[]; alerts: { tone: 'bad' | 'warn' | 'info'; text: string }[] }
+export interface SpCheck { confirmable: number; wouldConfirm?: number; held: number; group: string | null; mode: SpMode | null; enforce: boolean; object: string | null; bucket: string | null; holders: { name: string; priority: number; qty: number }[] }
+
 // retailer scorecard
 export interface ScoreFigures { orders: number; fillRate: number | null; lineFillRate: number | null; lines: number; inFullPct: number | null; onTimePct: number | null; otifPct: number | null; value: number; missReasons: { reason: string; count: number }[] }
 export interface ScoreRow extends ScoreFigures {

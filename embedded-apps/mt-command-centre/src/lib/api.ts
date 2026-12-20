@@ -117,6 +117,9 @@ export const api = {
   asns: () => get<{ asns: T.Asn[] }>('/asn').then((b) => b.asns),
   createAsn: (body: { delivery: string; appointmentAt?: string; vehicleNo?: string; transporter?: string; lrNo?: string }, key: string) => post<{ asn: T.Asn }>('/asn', body, key).then((b) => b.asn),
   setAsn: (id: string, body: { status: string; version: number; grn?: { no: string; date: string; shortQty: number; note: string } }) => call<{ asn: T.Asn; outcome?: T.GrnOutcome | null }>('PUT', `/asn/${id}`, {}, body),
+  supplyProtection: () => get<{ objects: T.SpObject[]; canEdit: boolean }>('/supply-protection'),
+  saveProtection: (body: { object?: Partial<T.SpObject>; id?: string; remove?: boolean }) => call<{ objects: T.SpObject[] }>('PUT', '/supply-protection', {}, body),
+  checkProtection: (body: Record<string, string | number>) => call<T.SpCheck>('POST', '/supply-protection/check', {}, body),
   scorecard: (days: number) => get<T.Scorecard>(`/scorecard?days=${days}`),
   setTerms: (body: { customer?: string; terms: Partial<T.RetailerTerms>; remove?: boolean }) => call<{ terms: T.Scorecard['terms'] }>('PUT', '/scorecard/terms', {}, body),
   // money
