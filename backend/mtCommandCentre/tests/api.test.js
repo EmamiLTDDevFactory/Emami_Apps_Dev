@@ -1,0 +1,233 @@
+// MT Command Centre: engine + API end to end on the mock SAP and the in-memory store.
+// No database, no SAP. Run: node --test backend/mtCommandCentre/tests/
+process.env.HUB_AUTH_JWT_SECRET = process.env.HUB_AUTH_JWT_SECRET || 'test-secret-mt-command-centre';
+for (const k of ['MTCC_SAP_ODATA_BASE', 'O2C_SAP_BASE', 'O2C_SAP_USER', 'MTCC_SOURCE', 'MTCC_DEMO_SEED']) delete process.env[k];
+process.env.MTCC_STORE = 'memory';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const express = require('express');
+const jwt = require('jsonwebtoken');
+const BOP = require('../bop');
+const CASH = require('../cash');
+const DOCS = require('../docs');
+const sap = require('../sap');
+const mock = require('../mock');
+const G = require('../guard');
+const router = require('..');
+
+const token = (email) => jwt.sign({ email }, process.env.HUB_AUTH_JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+const USERS = { 'admin@x.in': 'Admin', 'op@x.in': 'User', 'ap@x.in': 'User', 'fin@x.in': 'User', 'fin2@x.in': 'User', 'view@x.in': 'User' };
+router._test.setGrant(async (e) => USERS[e] || null);
+
+async function server() {
+    const app = express();
+    app.use('/api', router);
+    const s = await new Promise((resolve) => { const x = http.createServer(app).listen(0, () => resolve(x)); });
+    const base = `http://127.0.0.1:${s.address().port}/api`;
+    let n = 0;
+    const call = async (method, path, email, body, key) => {
+        const r = await fetch(base + path, { method, headers: { ...(email ? { Authorization: `Bearer ${token(email)}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}),
+            ...(key !== false && method === 'POST' ? { 'Idempotency-Key': key || `test-key-${++n}-${Date.now()}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+        return { status: r.status, body: await r.json().catch(() => null), headers: r.headers };
+    };
+    return { s, call };
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- engine
+
+const seg = (name, groups, sort = []) => BOP.validateSegment({ name, groups, sort });
+function line(o) {
+    return { salesOrder: o.so, item: '000010', scheduleLine: '0001', plant: '2102', material: 'F1', materialText: 'M', soldTo: o.c, customerGroup: o.g, requestedQty: o.q,
+        confirmedQty: o.conf, deliveredQty: 0, pickedQty: o.picked || 0, requestedDate: '2026-12-22', confirmedDate: o.conf ? '2026-12-22' : null, createdOn: '2026-12-17',
+        unitPrice: 100, casePack: 1, etag: `e${o.so}`, deliveryBlock: o.block || '', creditBlocked: !!o.credit, promotion: !!o.promo };
+}
+
+test('BOP engine: worked example - key accounts win, cash & carry fills, never above supply, invariants hold', () => {
+    const segs = { A: seg('Key', [[{ field: 'customerGroup', op: 'in', values: ['Z1'] }]]), B: seg('Regional', [[{ field: 'customerGroup', op: 'in', values: ['Z2'] }]]), C: seg('C&C', [[{ field: 'customerGroup', op: 'in', values: ['Z3'] }]]) };
+    const variant = BOP.validateVariant({ name: 'Test', steps: [{ segmentId: 'A', strategy: 'WIN' }, { segmentId: 'B', strategy: 'REDISTRIBUTE' }, { segmentId: 'C', strategy: 'LOSE' }], settings: { fairnessCapPct: 20 } }, new Set(['A', 'B', 'C']));
+    const lines = [line({ so: '1', c: 'R', g: 'Z1', q: 400, conf: 300 }), line({ so: '2', c: 'D', g: 'Z1', q: 250, conf: 200 }), line({ so: '3', c: 'S', g: 'Z2', q: 300, conf: 100 }),
+        line({ so: '4', c: 'M', g: 'Z3', q: 300, conf: 200 }), line({ so: '5', c: 'X', g: 'Z2', q: 150, conf: 50 }), line({ so: '6', c: 'Y', g: 'Z9', q: 50, conf: 0 })];
+    // 850 held + 150 free = 1000
+    const r = BOP.runAllocation({ lines, supply: { '2102|F1': [{ bucket: 'TODAY', atpQty: 150 }] }, variant, segments: segs, keyDate: '2026-12-20' });
+    const p = Object.fromEntries(r.lines.map((l) => [l.salesOrder, l]));
+    assert.equal(p['1'].proposed, 400);
+    assert.equal(p['2'].proposed, 250);
+    assert.equal(p['4'].proposed, 0, 'LOSE gives everything back');
+    assert.equal(p['6'].status, 'NOT_IN_SEGMENT');
+    assert.equal(p['6'].proposed, 0);
+    const total = r.lines.reduce((a, l) => a + l.proposed, 0);
+    assert.ok(total <= 1000, `allocated ${total}`);
+    assert.equal(total, 1000, 'all supply used');
+    assert.equal(p['4'].approval, 'ELEVATED', 'cut above fairness cap needs elevated approval');
+    assert.equal(r.totals.approval, 'ELEVATED');
+});
+
+test('BOP engine: frozen lines unchanged; infeasible group changes nothing', () => {
+    const segs = { A: seg('All', [[{ field: 'openQty', op: 'gt', values: [0] }]]) };
+    const variant = BOP.validateVariant({ name: 'All win', steps: [{ segmentId: 'A', strategy: 'WIN' }] }, new Set(['A']));
+    const lines = [line({ so: '1', c: 'R', g: 'Z1', q: 100, conf: 50, picked: 10 }), line({ so: '2', c: 'D', g: 'Z1', q: 100, conf: 50, credit: true }), line({ so: '3', c: 'S', g: 'Z1', q: 100, conf: 80 })];
+    const r = BOP.runAllocation({ lines, supply: { '2102|F1': [{ bucket: 'TODAY', atpQty: -100 }] }, variant, segments: segs, keyDate: '2026-12-20' });
+    assert.equal(r.groups[0].status, 'INFEASIBLE');
+    assert.ok(r.lines.every((l) => l.proposed === l.baseline));
+    assert.equal(r.lines.find((l) => l.salesOrder === '1').status, 'FROZEN');
+});
+
+test('segment validation rejects bad fields, operators and codes', () => {
+    assert.throws(() => seg('Bad', [[{ field: 'password', op: 'in', values: ['x'] }]]), /Unknown field/);
+    assert.throws(() => seg('Bad', [[{ field: 'plant', op: 'gt', values: [1] }]]), /not allowed/);
+    assert.throws(() => seg('Bad', [[{ field: 'plant', op: 'in', values: ["1' or 1=1"] }]]), /valid codes/);
+    assert.throws(() => seg('x', [[{ field: 'plant', op: 'in', values: ['2101'] }]]), /name/);
+});
+
+test('cash matching: exact, advice bundle, TDS, duplicate hard block, unidentified', () => {
+    const oi = [{ billingDoc: '9001', customer: 'C1', customerName: 'Retailer A Hypermarkets', amount: 1000, dueDate: '2026-12-30' },
+        { billingDoc: '9002', customer: 'C1', customerName: 'Retailer A Hypermarkets', amount: 2000, dueDate: '2026-12-30' },
+        { billingDoc: '9003', customer: 'C1', customerName: 'Retailer A Hypermarkets', amount: 500, dueDate: '2026-12-30' }];
+    const ex = CASH.matchReceipt({ id: 'r1', amount: 1000, remitter: 'RETAILER A HYPERMARKETS', narrative: 'INV 9001', utr: 'U1', advice: null, valueDate: '2026-12-20' }, oi);
+    assert.equal(ex.caseType, 'EXACT');
+    assert.equal(ex.score, 90); // invoice ref 35 + payer 20 + amount 25 + UTR 5 + timing 5
+    assert.equal(ex.band, 'AUTO_ELIGIBLE');
+    const adv = CASH.matchReceipt({ id: 'r2', amount: 3000, remitter: 'X', narrative: '', utr: 'U2', advice: { invoices: ['9001', '9002'], deductions: [] }, valueDate: '2026-12-20' }, oi);
+    assert.equal(adv.caseType, 'ONE_TO_MANY');
+    assert.equal(adv.band, 'AUTO_ELIGIBLE');
+    const tds = CASH.matchReceipt({ id: 'r3', amount: 1960, remitter: 'RETAILER A HYPERMARKETS', narrative: '', utr: 'U3', advice: { invoices: ['9002'], deductions: [{ code: 'TDS', amount: 40 }] } }, oi);
+    assert.equal(tds.caseType, 'TDS');
+    const dup = CASH.matchReceipt({ id: 'r4', amount: 1000, remitter: 'RETAILER A', narrative: 'INV 9001', utr: 'U1' }, oi, { others: [{ id: 'r1', utr: 'U1' }] });
+    assert.equal(dup.caseType, 'DUPLICATE');
+    assert.ok(dup.hardBlock);
+    const un = CASH.matchReceipt({ id: 'r5', amount: 77, remitter: 'NOBODY', narrative: '' }, oi);
+    assert.equal(un.caseType, 'UNIDENTIFIED');
+    assert.equal(un.band, 'INVESTIGATE');
+});
+
+test('document validation: scope, bounds, past dates, PO rule', () => {
+    const today = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const so = { salesOrg: 'EM01', distChannel: '30', division: '10', soldTo: '300010', customerPo: 'PO1', requestedDate: today, items: [{ material: 'F10001', plant: '2102', quantity: 10 }] };
+    assert.equal(DOCS.validate('CREATE_SO', [so], {})[0].items.length, 1);
+    assert.throws(() => DOCS.validate('CREATE_SO', [{ ...so, customerPo: '' }], {}), /PO/);
+    assert.throws(() => DOCS.validate('CREATE_SO', [{ ...so, requestedDate: '2020-01-01' }], {}), /past/);
+    assert.throws(() => DOCS.validate('CREATE_SO', [so], { plants: ['2101'] }), /outside your scope/);
+    assert.throws(() => DOCS.validate('CREATE_SO', Array(501).fill(so), {}), /At most/);
+    assert.throws(() => DOCS.validate('POST_GI', [{ delivery: '1; DROP' }], {}), /delivery number/);
+});
+
+test('OData filter builder escapes quotes and rejects bad names', () => {
+    assert.equal(sap.filterOf({ Plant: ['21', "x'y"] }), "(Plant eq '21' or Plant eq 'x''y')");
+    assert.equal(sap.filterOf({ SearchText: { op: 'contains', value: "O'NEIL" } }), "substringof('O''NEIL',SearchText)");
+    assert.throws(() => sap.filterOf({ 'Plant eq 1 or 1': '1' }), /Bad filter/);
+});
+
+// ---------------------------------------------------------------- API
+
+test('API end to end on mock: access, home insights, value helps, segments, BOP run four-eyes, bulk documents, cash, claims, audit', async () => {
+    mock.reset();
+    const { s, call } = await server();
+    try {
+        assert.equal((await call('GET', '/me')).status, 401);
+        assert.equal((await call('GET', '/me', 'stranger@x.in')).status, 403);
+        const me = await call('GET', '/me', 'admin@x.in');
+        assert.equal(me.status, 200);
+        assert.ok(me.body.demo);
+        assert.equal(me.headers.get('x-frame-options'), 'DENY');
+        // roles
+        for (const [e, roles] of [['op@x.in', ['operator']], ['ap@x.in', ['approver']], ['fin@x.in', ['finance']], ['fin2@x.in', ['finance']]]) {
+            assert.equal((await call('PUT', '/admin/members', 'admin@x.in', { email: e, roles, scope: {} })).status, 200);
+        }
+        assert.equal((await call('GET', '/admin/members', 'op@x.in')).status, 403);
+
+        const home = await call('GET', '/home', 'op@x.in');
+        assert.equal(home.status, 200);
+        assert.ok(home.body.kpis.openOrders > 0);
+        assert.ok(home.body.insights.length > 0);
+        assert.ok(home.body.insights.every((i) => i.action?.label && i.action?.to), 'every insight has an action');
+
+        const vh = await call('GET', '/vh/plant', 'op@x.in');
+        assert.ok(vh.body.values.some((v) => v.code === '2102' && /Bhiwandi/.test(v.text)));
+        const cust = await call('GET', '/vh/soldTo?q=retailer%20b', 'op@x.in');
+        assert.deepEqual(cust.body.values.map((v) => v.code), ['300020']);
+        assert.equal((await call('GET', '/vh/password', 'op@x.in')).status, 400);
+
+        // seeded demo segments + variant
+        const variants = (await call('GET', '/bop/variants', 'op@x.in')).body.variants;
+        assert.equal(variants.length, 1);
+        const pv = await call('POST', '/bop/segments/preview', 'op@x.in', { groups: [[{ field: 'customerGroup', op: 'in', values: ['Z1'] }]] }, false);
+        assert.ok(pv.body.count > 0);
+        assert.equal((await call('POST', '/bop/segments', 'view@x.in', { name: 'Nope', groups: [[{ field: 'plant', op: 'in', values: ['2102'] }]] })).status, 403);
+
+        // BOP run: simulate (idempotent), submit, self-approve refused, approve, execute
+        const key = `run-key-${Date.now()}`;
+        const run = await call('POST', '/bop/runs', 'op@x.in', { variantId: variants[0].id, plants: ['2102'] }, key);
+        assert.equal(run.status, 201, JSON.stringify(run.body));
+        const again = await call('POST', '/bop/runs', 'op@x.in', { variantId: variants[0].id, plants: ['2102'] }, key);
+        assert.equal(again.body.run.id, run.body.run.id);
+        assert.ok(again.body.replayed);
+        const id = run.body.run.id;
+        assert.ok(run.body.run.totals.changed > 0, 'the plan changes something');
+        assert.equal((await call('POST', `/bop/runs/${id}/submit`, 'op@x.in', { reason: 'short' }, false)).status, 400);
+        assert.equal((await call('POST', `/bop/runs/${id}/submit`, 'op@x.in', { reason: 'Daily MT allocation' }, false)).status, 200);
+        assert.equal((await call('POST', `/bop/runs/${id}/decide`, 'op@x.in', { approve: true, note: 'approve my own' }, false)).status, 403);
+        const dec = await call('POST', `/bop/runs/${id}/decide`, 'ap@x.in', { approve: true, note: 'Checked the cuts', elevatedAck: true }, false);
+        assert.equal(dec.status, 200, JSON.stringify(dec.body));
+        assert.equal((await call('POST', `/bop/runs/${id}/execute`, 'op@x.in', {}, false)).status, 202);
+        let r;
+        for (let i = 0; i < 50; i++) { r = (await call('GET', `/bop/runs/${id}`, 'op@x.in')).body.run; if (!['EXECUTING'].includes(r.status)) break; await wait(50); }
+        assert.equal(r.status, 'RECONCILED', r.staleReason || r.error);
+
+        // bulk documents: deliveries for ready groups, then GI, then invoices
+        const ready = (await call('GET', '/dispatch/ready', 'op@x.in')).body.groups;
+        assert.ok(ready.length > 0);
+        const docs = ready.slice(0, 3).map((g) => ({ ref: g.key, lines: g.lines.map((l) => ({ salesOrder: l.salesOrder, item: l.item, qty: l.qty, plant: l.plant })) }));
+        const chk = await call('POST', '/docs/batches', 'op@x.in', { action: 'CREATE_DELIVERY', testRun: true, docs });
+        assert.equal(chk.body.summary.ok, docs.length);
+        const bat = await call('POST', '/docs/batches', 'op@x.in', { action: 'CREATE_DELIVERY', docs });
+        assert.equal(bat.status, 202);
+        let b;
+        for (let i = 0; i < 50; i++) { b = (await call('GET', `/docs/batches/${bat.body.batch.id}`, 'op@x.in')).body.batch; if (b.status !== 'RUNNING') break; await wait(50); }
+        assert.equal(b.status, 'DONE', JSON.stringify(b.results));
+        const dls = b.results.map((x) => x.delivery);
+        const gi = await call('POST', '/docs/batches', 'op@x.in', { action: 'POST_GI', docs: dls.map((d) => ({ ref: d, delivery: d })) });
+        for (let i = 0; i < 50; i++) { b = (await call('GET', `/docs/batches/${gi.body.batch.id}`, 'op@x.in')).body.batch; if (b.status !== 'RUNNING') break; await wait(50); }
+        assert.equal(b.status, 'DONE');
+        assert.equal((await call('POST', '/docs/batches', 'view@x.in', { action: 'CREATE_BILLING', docs: [{ deliveries: [dls[0]] }] })).status, 403);
+        const inv = await call('POST', '/docs/batches', 'fin@x.in', { action: 'CREATE_BILLING', docs: dls.map((d) => ({ ref: d, deliveries: [d] })) });
+        for (let i = 0; i < 50; i++) { b = (await call('GET', `/docs/batches/${inv.body.batch.id}`, 'fin@x.in')).body.batch; if (b.status !== 'RUNNING') break; await wait(50); }
+        assert.equal(b.status, 'DONE');
+        assert.ok(b.results.every((x) => /^\d+$/.test(x.billingDoc)));
+
+        // ASN on a goods-issued delivery
+        const asn = await call('POST', '/asn', 'op@x.in', { delivery: dls[0], vehicleNo: 'WB02X1234', appointmentAt: new Date(Date.now() + 86400000).toISOString() });
+        assert.equal(asn.status, 201, JSON.stringify(asn.body));
+        assert.equal((await call('POST', '/asn', 'op@x.in', { delivery: dls[0] })).status, 409);
+
+        // cash: seeded cases, four-eyes
+        const cases = (await call('GET', '/money/cases', 'fin@x.in')).body.cases;
+        assert.ok(cases.length >= 5);
+        assert.ok(cases.some((c) => c.match.caseType === 'DUPLICATE'));
+        const c = cases.find((x) => x.match.best && !x.match.hardBlock);
+        assert.equal((await call('POST', `/money/cases/${c.id}/action`, 'fin@x.in', { action: 'propose' }, false)).status, 200);
+        assert.equal((await call('POST', `/money/cases/${c.id}/action`, 'fin@x.in', { action: 'approve' }, false)).status, 403);
+        assert.equal((await call('POST', `/money/cases/${c.id}/action`, 'fin2@x.in', { action: 'approve' }, false)).status, 200);
+        const dupCase = cases.find((x) => x.match.hardBlock);
+        assert.equal((await call('POST', `/money/cases/${dupCase.id}/action`, 'fin@x.in', { action: 'propose' }, false)).status, 409);
+
+        // claims: duplicate ref refused
+        const cl = await call('POST', '/money/claims', 'fin@x.in', { reason: 'PRICE', amount: 1000, customer: '300010', customerRef: 'DN-TEST-1' });
+        assert.equal(cl.status, 201);
+        assert.equal((await call('POST', '/money/claims', 'fin@x.in', { reason: 'PRICE', amount: 1000, customer: '300010', customerRef: 'dn-test-1' })).status, 409);
+
+        // flow + audit chain
+        const flow = await call('GET', `/orders/${dls[0] ? b.results[0].billingDoc : ''}/flow`, 'op@x.in');
+        assert.equal(flow.status, 200);
+        assert.ok(flow.body.flow.deliveries.length >= 1);
+        const v = await call('GET', '/admin/audit?verify=1', 'admin@x.in');
+        assert.equal(v.body.verify.ok, true);
+        assert.equal((await call('POST', '/bop/runs', 'op@x.in', { variantId: variants[0].id }, false)).status, 400, 'idempotency key required');
+        assert.equal((await call('PATCH', '/me', 'op@x.in')).status, 405);
+    } finally {
+        s.close();
+        G.resetLimits();
+    }
+});

@@ -1,0 +1,303 @@
+/*
+   SAP access for MT Command Centre (server only: the browser never sees SAP URLs or credentials). Three sources, chosen
+   per capability so the app works on day one and gets faster as the SAP objects are activated:
+
+   1. odata  ZMT_O2C_SRV (SEGW service over the CDS / AMDP objects in embedded-apps/mt-command-centre/sap/):
+             reads  GET  <base>/<EntitySet>?$filter&$select&$top&$skip&$format=json   (one path segment: gateway safe)
+             writes POST <base>/DocRequestSet  { RequestId, Action, TestRun, Payload }   one POST per batch of documents
+                    (the Azure gateway passes GET / POST / PUT only - no $batch, MERGE, DELETE), X-CSRF-Token fetched
+                    first and retried once on 403; RequestId = idempotency key, SAP keeps it in ZMT_DOC_IDEMP so a
+                    repeated request returns the documents of the first one.
+   2. rfc    the EXISTING Order to Cash RFC Z_SD_O2C_ACTION (ZCL_SD_O2C, SOAP-RFC, env O2C_SAP_*): fallback for
+             CREATE_SO / CREATE_DELIVERY and the order / back-order / delivery / invoice / open-item lists until
+             ZMT_O2C_SRV is live. Read-only use of an existing interface; nothing in that app is changed.
+   3. mock   mock.js (MTCC_SOURCE=mock, or nothing configured).
+
+   Env (server .env):
+     MTCC_SAP_ODATA_BASE   https://<gateway>/api/<SYS>/ZMT_O2C_SRV   or  https://<host>:<port>/sap/opu/odata/sap/ZMT_O2C_SRV
+     MTCC_SAP_AUTH         gateway | basic (default: gateway when the base looks like .../api/<SYS>/<SERVICE>)
+     MTCC_SAP_USER / MTCC_SAP_PASSWORD / MTCC_SAP_CLIENT   direct mode only
+     MTCC_SAP_WRITES       odata | rfc | off   (default odata when the base is set, else rfc when O2C_SAP_BASE is set)
+     MTCC_SAP_TIMEOUT_MS   default 60000 (reads), writes get 3x
+     MTCC_SOURCE           mock | sap   (force)
+*/
+const https = require('https');
+const http = require('http');
+const mock = require('./mock');
+
+const env = (...names) => { for (const n of names) { const v = (process.env[n] || '').trim(); if (v) return v; } return ''; };
+const GATEWAY_RE = /\/api\/[A-Z0-9]{3}\/[^/]+$/i;
+
+class SapError extends Error { constructor(message, status = 502, details) { super(message); this.status = status; this.details = details; } }
+
+function config() {
+    const base = env('MTCC_SAP_ODATA_BASE').replace(/\/+$/, '');
+    const auth = env('MTCC_SAP_AUTH').toLowerCase() || (GATEWAY_RE.test(base) ? 'gateway' : 'basic');
+    const rfcBase = env('O2C_SAP_BASE').replace(/\/+$/, '');
+    const writes = env('MTCC_SAP_WRITES').toLowerCase() || (base ? 'odata' : rfcBase ? 'rfc' : 'off');
+    return {
+        base, auth, client: env('MTCC_SAP_CLIENT'), user: env('MTCC_SAP_USER'), password: process.env.MTCC_SAP_PASSWORD || '',
+        timeout: Number(env('MTCC_SAP_TIMEOUT_MS')) || 60000, writes,
+        rfc: { base: rfcBase, client: env('O2C_SAP_CLIENT'), user: env('O2C_SAP_USER'), password: process.env.O2C_SAP_PASSWORD || '',
+            fn: (env('O2C_SAP_FUNCTION') || 'Z_SD_O2C_ACTION').toUpperCase(), verify: env('O2C_SAP_TLS_VERIFY').toLowerCase() !== 'false' },
+    };
+}
+
+function source() {
+    const forced = env('MTCC_SOURCE').toLowerCase();
+    if (forced === 'mock') return 'mock';
+    const c = config();
+    if (c.base) return 'odata';
+    if (c.rfc.base && c.rfc.user) return 'rfc';
+    return 'mock';
+}
+const isMock = () => source() === 'mock';
+
+function systemLabel() {
+    const s = source();
+    if (s === 'mock') return 'Demo data (no SAP connected)';
+    const c = config();
+    const m = /\/api\/([A-Z0-9]{3})\//i.exec(`${c.base}/`);
+    return s === 'odata' ? `SAP ${m ? m[1].toUpperCase() : ''} ZMT_O2C_SRV${c.auth === 'gateway' ? ' via gateway' : ''}`.replace(/\s+/g, ' ')
+        : `SAP ${env('O2C_SAP_SYSTEM') || ''} RFC Z_SD_O2C_ACTION`.replace(/\s+/g, ' ');
+}
+
+// ---------------------------------------------------------------- OData transport
+
+const lit = (v) => `'${String(v).replace(/'/g, "''")}'`;
+const NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,59}$/;
+
+/** { Field: value | value[] | {op,value} } -> $filter (eq / or-of-eq / ge / le / substringof), and-joined. */
+function filterOf(where) {
+    const parts = [];
+    for (const [field, v] of Object.entries(where || {})) {
+        if (!NAME_RE.test(field)) throw new SapError(`Bad filter field ${field}`, 400);
+        if (v && typeof v === 'object' && !Array.isArray(v) && v.op) {
+            if (v.op === 'contains') parts.push(`substringof(${lit(v.value)},${field})`);
+            else if (v.op === 'startswith') parts.push(`startswith(${field},${lit(v.value)})`);
+            else if (['ge', 'le', 'gt', 'lt', 'ne'].includes(v.op)) parts.push(`${field} ${v.op} ${lit(v.value)}`);
+            continue;
+        }
+        const list = (Array.isArray(v) ? v : [v]).filter((x) => x !== undefined && x !== null && x !== '');
+        if (!list.length) continue;
+        const ors = list.map((x) => `${field} eq ${lit(x)}`);
+        parts.push(ors.length === 1 ? ors[0] : `(${ors.join(' or ')})`);
+    }
+    return parts.join(' and ');
+}
+
+function authHeaders() {
+    const c = config();
+    return c.auth === 'basic' && c.user ? { Authorization: `Basic ${Buffer.from(`${c.user}:${c.password}`).toString('base64')}` } : {};
+}
+
+async function errorText(res) {
+    const text = await res.text().catch(() => '');
+    try {
+        const e = JSON.parse(text)?.error;
+        const details = (e?.innererror?.errordetails || []).map((d) => ({ type: d.severity === 'error' ? 'E' : 'W', text: d.message })).slice(0, 20);
+        return { text: String(e?.message?.value || res.statusText || `HTTP ${res.status}`).slice(0, 300), details };
+    } catch { return { text: res.statusText || `HTTP ${res.status}`, details: [] }; }
+}
+
+function url(path, q = {}) {
+    const c = config();
+    const parts = ['$format=json'];
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '' && v !== null) parts.push(`${k}=${encodeURIComponent(v)}`);
+    if (c.client && c.auth !== 'gateway') parts.push(`sap-client=${encodeURIComponent(c.client)}`);
+    return `${c.base}/${path}?${parts.join('&')}`;
+}
+
+async function getJson(u) {
+    let res;
+    try {
+        res = await fetch(u, { headers: { Accept: 'application/json', ...authHeaders() }, cache: 'no-store', signal: AbortSignal.timeout(config().timeout) });
+    } catch (e) { throw new SapError(e.name === 'TimeoutError' ? 'SAP did not answer in time.' : 'SAP is not reachable.'); }
+    if (!res.ok) { const e = await errorText(res); throw new SapError(`SAP: ${e.text}`, res.status === 404 ? 404 : 502, e.details); }
+    const body = await res.json().catch(() => null);
+    if (!body) throw new SapError('SAP answered with something that is not JSON.');
+    return body;
+}
+
+const clean = (row) => {
+    const out = {};
+    for (const [k, v] of Object.entries(row || {})) {
+        if (k === '__metadata' || (v && typeof v === 'object' && v.__deferred)) continue;
+        out[k] = typeof v === 'string' ? v.trim() : v;
+    }
+    return out;
+};
+
+/** All rows of an entity set, client-side paging with $top/$skip (works through the gateway, unlike __next). */
+async function readSet(set, { where, select, top = 5000, max = 50000, orderby } = {}) {
+    if (!NAME_RE.test(set)) throw new SapError('Bad entity set', 500);
+    const rows = [];
+    for (let skip = 0; skip < max; skip += top) {
+        const d = (await getJson(url(set, { $filter: filterOf(where), $select: select?.filter((f) => NAME_RE.test(f)).join(','), $top: top, $skip: skip || undefined, $orderby: orderby })))?.d;
+        const list = Array.isArray(d?.results) ? d.results : [];
+        rows.push(...list.map(clean));
+        if (list.length < top) break;
+    }
+    return rows;
+}
+
+// CSRF token per process (gateway signs in itself; the token + cookies are SAP's)
+let csrf = null;
+async function fetchCsrf() {
+    const res = await fetch(url('DocRequestSet', { $top: 0 }), { headers: { 'X-CSRF-Token': 'Fetch', Accept: 'application/json', ...authHeaders() }, signal: AbortSignal.timeout(config().timeout) })
+        .catch(() => { throw new SapError('SAP is not reachable.'); });
+    const token = res.headers.get('x-csrf-token');
+    const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') : '';
+    csrf = { token: token || '', cookies, at: Date.now() };
+    return csrf;
+}
+
+async function postDocRequest(body, retried = false) {
+    if (!csrf || Date.now() - csrf.at > 10 * 60 * 1000) await fetchCsrf();
+    let res;
+    try {
+        res = await fetch(url('DocRequestSet'), {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(csrf.token ? { 'X-CSRF-Token': csrf.token } : {}), ...(csrf.cookies ? { Cookie: csrf.cookies } : {}), ...authHeaders() },
+            body: JSON.stringify(body), signal: AbortSignal.timeout(config().timeout * 3),
+        });
+    } catch (e) { throw new SapError(e.name === 'TimeoutError' ? 'SAP did not confirm in time - the request id is kept, the next try returns what SAP saved.' : 'SAP is not reachable.', 504); }
+    if (res.status === 403 && !retried && /required/i.test(res.headers.get('x-csrf-token') || '')) { csrf = null; return postDocRequest(body, true); }
+    if (!res.ok) { const e = await errorText(res); throw new SapError(`SAP: ${e.text}`, res.status >= 500 ? 502 : 422, e.details); }
+    const d = (await res.json().catch(() => null))?.d;
+    let result;
+    try { result = JSON.parse(d?.Result || '{}'); } catch { throw new SapError('SAP returned a result that is not valid JSON.'); }
+    return result;
+}
+
+// ---------------------------------------------------------------- RFC transport (existing Z_SD_O2C_ACTION)
+
+const xmlEscape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const xmlUnescape = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
+
+function rfcCall(action, payload, requestId) {
+    const c = config();
+    if (!c.rfc.base || !c.rfc.user) return Promise.reject(new SapError('The SAP connection is not configured on the server.', 503));
+    const body = Buffer.from('<?xml version="1.0" encoding="utf-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:urn="urn:sap-com:document:sap:rfc:functions">'
+        + `<soapenv:Body><urn:${c.rfc.fn}><IV_ACTION>${xmlEscape(action)}</IV_ACTION><IV_PAYLOAD>${xmlEscape(JSON.stringify(payload))}</IV_PAYLOAD>`
+        + `<IV_REQUESTID>${xmlEscape(String(requestId || '').slice(0, 40))}</IV_REQUESTID></urn:${c.rfc.fn}></soapenv:Body></soapenv:Envelope>`, 'utf8');
+    const u = new URL(`${c.rfc.base}/sap/bc/soap/rfc${c.rfc.client ? `?sap-client=${encodeURIComponent(c.rfc.client)}` : ''}`);
+    const lib = u.protocol === 'http:' ? http : https;
+    return new Promise((resolve, reject) => {
+        const req = lib.request(u, { method: 'POST', rejectUnauthorized: c.rfc.verify, timeout: c.timeout * 2, headers: {
+            'Content-Type': 'text/xml; charset=utf-8', SOAPAction: `urn:sap-com:document:sap:rfc:functions:${c.rfc.fn}`,
+            Authorization: `Basic ${Buffer.from(`${c.rfc.user}:${c.rfc.password}`).toString('base64')}`, 'Content-Length': body.length } }, (res) => {
+            const chunks = [];
+            res.on('data', (x) => chunks.push(x));
+            res.on('end', () => {
+                const text = Buffer.concat(chunks).toString('utf8');
+                const fault = /<faultstring[^>]*>([\s\S]*?)<\/faultstring>/i.exec(text);
+                if (fault) return reject(new SapError(`SAP: ${xmlUnescape(fault[1]).trim()}`));
+                if (res.statusCode >= 400) return reject(new SapError(`SAP answered HTTP ${res.statusCode}.`));
+                const m = /<EV_RESULT>([\s\S]*?)<\/EV_RESULT>/.exec(text);
+                try { resolve(m ? JSON.parse(xmlUnescape(m[1])) : {}); } catch { reject(new SapError('SAP returned a result that is not valid JSON.')); }
+            });
+        });
+        req.on('timeout', () => req.destroy(new Error('timeout')));
+        req.on('error', (e) => reject(new SapError(`SAP is not reachable: ${e.message}`)));
+        req.end(body);
+    });
+}
+
+const ymd = (d) => String(d || '').replace(/-/g, '').slice(0, 8);
+const msgsOf = (list) => (Array.isArray(list) ? list : []).map((m) => ({ type: m.TYPE || 'I', text: m.MESSAGE || m.TEXT || '' }));
+
+/** Bulk via the existing RFC: one call per document (it has no bulk mode), mapped to the DocRequestSet result shape. */
+async function rfcWrite(action, docs, { testRun, requestId }) {
+    const results = [];
+    for (const [i, d] of docs.entries()) {
+        const rid = `${requestId}-${i}`.slice(0, 40);
+        if (action === 'CREATE_SO') {
+            const r = await rfcCall('CREATE_SO', { HEADER: { KUNNR: d.soldTo, KUNWE: d.shipTo || d.soldTo, VKORG: d.salesOrg, VTWEG: d.distChannel, SPART: d.division, AUART: d.orderType || '',
+                BSTKD: d.customerPo || '', BSTDK: ymd(d.customerPoDate), VDATU: ymd(d.requestedDate) }, ITEMS: d.items.map((it, k) => ({ POSNR: String((k + 1) * 10), MATNR: it.material, QTY: it.quantity, UOM: it.uom || '' })),
+            TESTRUN: testRun ? 'X' : '' }, rid);
+            const messages = msgsOf(r.MESSAGES);
+            const ok = testRun ? !messages.some((m) => m.type === 'E' || m.type === 'A') : !!r.VBELN;
+            results.push({ ref: d.ref, ok, salesOrder: r.VBELN || r.EXISTING || undefined, replayed: !!r.EXISTING && !r.VBELN, simulated: testRun ? { netValue: Number(r.NET_VALUE) || 0, currency: r.CURRENCY } : undefined, messages });
+        } else if (action === 'CREATE_DELIVERY') {
+            if (testRun) { results.push({ ref: d.ref, ok: true, messages: [{ type: 'W', text: 'The RFC has no delivery check run; SAP checks on create.' }] }); continue; }
+            const r = await rfcCall('CREATE_DELIVERY', { DLV_ITEMS: d.lines.map((l) => ({ VBELN: l.salesOrder, POSNR: l.item, QTY: l.qty })) }, rid);
+            const dl = (r.DELIVERIES || [])[0]?.VBELN;
+            results.push({ ref: d.ref, ok: !!dl, delivery: dl, messages: msgsOf(r.MESSAGES) });
+        } else {
+            throw new SapError(`${action} needs the ZMT_O2C_SRV service (DocRequestSet); the existing RFC only creates sales orders and deliveries.`, 501);
+        }
+    }
+    return { results };
+}
+
+// ---------------------------------------------------------------- facade
+
+const ACTIONS = ['CREATE_SO', 'CREATE_DELIVERY', 'POST_GI', 'CREATE_BILLING', 'APPLY_ALLOCATION'];
+
+/** Write a batch of documents: { results: [{ ref, ok, <docNo>, messages[] }] }. Never throws for a business error of one document. */
+async function write(action, docs, { testRun = false, requestId }) {
+    if (!ACTIONS.includes(action)) throw new SapError(`Unknown action ${action}`, 400);
+    const s = source();
+    if (s === 'mock') return mock.write(action, docs, { testRun });
+    const c = config();
+    if (c.writes === 'off') throw new SapError('Creating documents in SAP is switched off on this server (MTCC_SAP_WRITES=off).', 503);
+    if (c.writes === 'rfc') return rfcWrite(action, docs, { testRun, requestId });
+    const res = await postDocRequest({ RequestId: String(requestId).slice(0, 40), Action: action, TestRun: testRun ? 'X' : '', Payload: JSON.stringify({ docs }), Result: '', Status: '' });
+    return { results: Array.isArray(res.results) ? res.results : [] };
+}
+
+// Read entity sets of ZMT_O2C_SRV (property names = CDS aliases, PascalCase) mapped to the app's camelCase shapes.
+const SETS = {
+    worklist: 'BopWorklistSet', availability: 'AvailabilitySet', orders: 'SalesOrderSet', deliveries: 'DeliverySet', deliveryItems: 'DeliveryItemSet',
+    billing: 'BillingSet', openItems: 'OpenItemSet', docFlow: 'DocFlowSet',
+};
+const camel = (k) => k.charAt(0).toLowerCase() + k.slice(1);
+const toApp = (row, numeric = []) => {
+    const o = {};
+    for (const [k, v] of Object.entries(row)) o[camel(k)] = numeric.includes(k) ? Number(v) || 0 : v === 'X' ? true : v;
+    return o;
+};
+
+const NUM_WL = ['RequestedQty', 'ConfirmedQty', 'DeliveredQty', 'PickedQty', 'UnitPrice', 'CasePack'];
+
+async function worklist(where = {}) {
+    const s = source();
+    if (s === 'mock') return mock.worklist();
+    if (s === 'rfc') {
+        const r = await rfcCall('LIST_BACKORDERS', { VKORG: where.SalesOrganization?.[0] || '', MAX_ROWS: 5000, DATE_FROM: ymd(new Date(Date.now() - 120 * 86400000).toISOString()), DATE_TO: ymd(new Date().toISOString()) }, `wl-${Date.now()}`);
+        return (r.ROWS || []).map((x) => ({ salesOrder: x.VBELN, item: x.POSNR, scheduleLine: '0001', soldTo: x.KUNNR, soldToName: x.NAME1, shipTo: x.KUNNR, plant: x.WERKS,
+            material: x.MATNR, materialText: x.MAKTX, requestedQty: Number(x.OPEN_QTY) + 0, confirmedQty: Number(x.OPEN_QTY) || 0, deliveredQty: 0, pickedQty: 0,
+            requestedDate: /^\d{8}$/.test(x.EDATU) ? `${x.EDATU.slice(0, 4)}-${x.EDATU.slice(4, 6)}-${x.EDATU.slice(6)}` : null, uom: x.VRKME, unitPrice: Number(x.OPEN_QTY) ? Number(x.OPEN_VALUE) / Number(x.OPEN_QTY) : 0,
+            deliveryBlock: x.DELIV_BLOCK || '', source: 'SAP', etag: `${x.VBELN}-${x.POSNR}-${x.OPEN_QTY}`, approximate: true }));
+    }
+    return (await readSet(SETS.worklist, { where })).map((r) => toApp(r, NUM_WL));
+}
+
+async function availability(plant, material) {
+    if (isMock()) return mock.availability(plant, material);
+    if (source() === 'rfc') return [];
+    return (await readSet(SETS.availability, { where: { Plant: plant, Material: material } })).map((r) => toApp(r, ['Stock', 'Inbound', 'Committed', 'AtpQty']));
+}
+
+async function list(kind, where = {}) {
+    const s = source();
+    if (s === 'mock') return ({ orders: mock.orders, deliveries: mock.deliveries, billing: mock.billing, openItems: mock.openItems })[kind]();
+    if (s === 'rfc') {
+        const action = { orders: 'LIST_ORDERS', deliveries: 'LIST_DELIVERIES', billing: 'LIST_INVOICES', openItems: 'LIST_OPEN_ITEMS' }[kind];
+        const r = await rfcCall(action, { MAX_ROWS: 2000, DATE_FROM: ymd(new Date(Date.now() - 90 * 86400000).toISOString()), DATE_TO: ymd(new Date().toISOString()) }, `${kind}-${Date.now()}`);
+        return (r.ROWS || []).map((x) => { const o = {}; for (const [k, v] of Object.entries(x)) o[k.toLowerCase()] = v; return o; });
+    }
+    const rows = await readSet(SETS[kind], { where });
+    return rows.map((r) => toApp(r, ['NetValue', 'Tax', 'Amount', 'OrderedQty', 'ConfirmedQty', 'DeliveredQty', 'Qty']));
+}
+
+async function docFlow(doc) {
+    if (isMock()) return mock.docFlow(doc);
+    if (source() === 'rfc') return null;
+    const rows = await readSet(SETS.docFlow, { where: { RootDocument: doc }, top: 2000, max: 2000 });
+    return rows.length ? { flow: rows.map((r) => toApp(r, ['Qty', 'Amount'])) } : null;
+}
+
+module.exports = { source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
