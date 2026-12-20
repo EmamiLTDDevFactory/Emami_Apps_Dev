@@ -4,6 +4,7 @@
  * and HOW (strategy), a plan is a simulation the maker submits and a second person approves before it goes to SAP.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { Named, named, useNames } from '../../lib/names';
 import { ArrowDown, ArrowUp, CheckCircle2, ChevronRight, Layers, Play, Plus, Send, Trash2, XCircle } from 'lucide-react';
 import { api, newKey } from '@/lib/api';
 import { ago, inr, plural, qty, time } from '@/lib/format';
@@ -111,6 +112,7 @@ function Plans({ me }: { me: Me }) {
 }
 
 function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose: () => void; onChanged: () => void }) {
+  const plants = useNames('plant');
   const { data: run, error, reload, setData } = useLoad(() => api.run(id), [id]);
   const [note, setNote] = useState('');
   const [ack, setAck] = useState(false);
@@ -188,7 +190,7 @@ function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose:
               <button type="button" onClick={() => setGroup('')} className={cx('shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold', !group ? 'bg-plum text-white' : 'border border-line bg-panel')}>All</button>
               {(run.groups || []).filter((g) => g.changed || g.status !== 'OK').map((g) => (
                 <button key={g.key} type="button" onClick={() => setGroup(g.key)} className={cx('shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold', group === g.key ? 'bg-plum text-white' : 'border border-line bg-panel')}>
-                  {g.materialText || g.material} · {g.plant} <span className={g.fillAfter >= g.fillBefore ? 'text-good' : 'text-bad'}>{g.fillBefore}%→{g.fillAfter}%</span>
+                  {named(g.materialText, g.material)} · {named(plants[g.plant], g.plant)} <span className={g.fillAfter >= g.fillBefore ? 'text-good' : 'text-bad'}>{g.fillBefore}%→{g.fillAfter}%</span>
                 </button>
               ))}
             </div>
@@ -199,7 +201,7 @@ function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose:
               <div key={l.key} className="rounded-xl border border-line bg-panel p-3">
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{l.soldToName}</p>
+                    <p className="truncate text-sm font-semibold"><Named name={l.soldToName} code={l.soldTo} /></p>
                     <p className="truncate text-xs text-muted">{l.materialText} · order {l.salesOrder}/{l.item.replace(/^0+/, '')}</p>
                   </div>
                   <div className="text-right">
@@ -231,7 +233,7 @@ function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose:
 // ---------------------------------------------------------------- segments
 
 function Segments({ meta, me }: { meta: BopMeta; me: Me }) {
-  const { data, error, loading, reload } = useLoad(() => api.segments(), []);
+  const { data, error, loading, reload } = useLoad(() => api.segmentsWithTexts(), []);
   const [edit, setEdit] = useState<Segment | SegmentInput | null>(null);
   const can = me.roles.includes('operator') || me.roles.includes('admin');
   const fields = meta.fields as Record<string, FieldMeta>;
@@ -241,11 +243,11 @@ function Segments({ meta, me }: { meta: BopMeta; me: Me }) {
       {can && <Button kind="primary" icon={<Plus size={16} />} onClick={() => setEdit({ name: '', groups: [], sort: [{ field: 'requestedDate', dir: 'asc' }] })}>New segment</Button>}
       {error && <ErrorBox text={error} retry={reload} />}
       {loading && !data && <ListSkeleton />}
-      {(data || []).map((s) => (
+      {(data?.segments || []).map((s) => (
         <Card key={s.id} onClick={can ? () => setEdit(s) : undefined}>
           <p className="font-semibold">{s.name}</p>
           {s.description && <p className="text-sm text-muted">{s.description}</p>}
-          <p className="mt-1 text-xs text-faint">{s.groups.map((g) => g.map((c) => describe(c, fields)).join(' and ')).join(' OR ')}</p>
+          <p className="mt-1 text-xs text-faint">{s.groups.map((g) => g.map((c) => describe(c, fields, data?.texts)).join(' and ')).join(' OR ')}</p>
         </Card>
       ))}
       {edit && <SegmentEdit seg={edit} meta={meta} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}

@@ -261,7 +261,10 @@ router.get('/bop/meta', handle(async () => ({ fields: BOP.FIELDS, ops: BOP.OPS, 
 
 async function nextId(prefix, counter) { return `${prefix}-${await store().nextNo(counter, 1001)}`; }
 
-router.get('/bop/segments', handle(async () => ({ segments: (await store().entities.list('segment', { limit: 1000 })).filter((s) => s.status !== 'ARCHIVED') })));
+router.get('/bop/segments', handle(async () => {
+    const segments = (await store().entities.list('segment', { limit: 1000 })).filter((s) => s.status !== 'ARCHIVED');
+    return { segments, texts: await conditionTexts(segments.flatMap((s) => (s.groups || []).flat()), BOP.FIELDS) };
+}));
 router.post('/bop/segments', handle(async (req) => {
     need(req, 'operator', 'create segments');
     const seg = BOP.validateSegment(req.body);
@@ -489,7 +492,11 @@ const poView = (p) => ({ ...p, lineCount: p.lines?.length || 0 });
 
 router.get('/po', handle(async (req) => {
     const all = (await store().entities.list('po', { limit: 2000 })).filter((p) => p.status !== 'CANCELLED' && (req.roles.has('admin') || p.createdBy === req.email || req.roles.has('approver') || req.roles.has('operator')));
-    return { pos: all.filter((p) => !p.lines?.some((l) => l.plant && !inScope(req, { plant: l.plant }))).map(poView), synonyms: PO.HEADER_SYNONYMS };
+    const pos = all.filter((p) => !p.lines?.some((l) => l.plant && !inScope(req, { plant: l.plant }))).map(poView);
+    // customer and DC names next to their codes
+    const [sold, ship] = await Promise.all([VH.textsFor('soldTo', pos.map((p) => p.soldTo).filter(Boolean)).catch(() => ({})),
+        VH.textsFor('shipTo', pos.map((p) => p.shipTo).filter(Boolean)).catch(() => ({}))]);
+    return { pos: pos.map((p) => ({ ...p, soldToName: sold[p.soldTo] || '', shipToName: ship[p.shipTo] || '' })), synonyms: PO.HEADER_SYNONYMS };
 }));
 
 router.post('/po/upload', handle(async (req) => idempotent(req, async () => {
@@ -593,7 +600,28 @@ const rulesActive = async () => (await store().entities.list('stockrule', { limi
 
 router.get('/stock-rules/meta', handle(async () => ({ scopeFields: SR.SCOPE_FIELDS, batchFields: SR.BATCH_FIELDS, ops: { ...BOP.OPS, ...SR.OPS, code: SR.OPS.code }, scopeOps: BOP.OPS,
     sortFields: SR.SORT_FIELDS, sortModes: { FEFO: 'Earliest expiry first (FEFO)', FIFO: 'Oldest made first (FIFO)', LEFO: 'Latest expiry first', CUSTOM: 'My own order' }, defaultRule: SR.DEFAULT_RULE })));
-router.get('/stock-rules', handle(async () => ({ rules: (await rulesActive()).sort((a, b) => a.priority - b.priority) })));
+/**
+ * SAP names for the codes used in conditions, from the same SAP text tables as the drop-downs:
+ * { valueHelpField: { code: name } }. Shown as "Key accounts (Z1)" instead of a bare code.
+ */
+async function conditionTexts(conditions, fields) {
+    const want = {};
+    for (const c of conditions) {
+        const vh = fields[c?.field]?.vh;
+        if (!vh || !Array.isArray(c.values)) continue;
+        if (!want[vh]) want[vh] = new Set();
+        for (const v of c.values.slice(0, 100)) want[vh].add(String(v));
+    }
+    const out = {};
+    await Promise.all(Object.entries(want).map(async ([vh, codes]) => { out[vh] = await VH.textsFor(vh, [...codes]).catch(() => ({})); }));
+    return out;
+}
+
+router.get('/stock-rules', handle(async () => {
+    const rules = (await rulesActive()).sort((a, b) => a.priority - b.priority);
+    const texts = await conditionTexts(rules.flatMap((r) => [...(r.scope || []).flat(), ...(r.requirements || [])]), { ...SR.SCOPE_FIELDS, ...SR.BATCH_FIELDS });
+    return { rules, texts };
+}));
 router.post('/stock-rules', handle(async (req) => {
     need(req, 'approver', 'set stock pick rules');
     const rule = SR.validateRule(req.body);
@@ -879,7 +907,11 @@ router.post('/money/cases/:id/action', handle(async (req) => {
     return { case: out };
 }));
 
-router.get('/money/claims', handle(async () => ({ claims: await store().entities.list('claim', { limit: 3000 }), reasons: CASH.CLAIM_REASONS })));
+router.get('/money/claims', handle(async () => {
+    const claims = await store().entities.list('claim', { limit: 3000 });
+    const names = await VH.textsFor('soldTo', claims.map((c) => c.customer)).catch(() => ({}));
+    return { claims: claims.map((c) => ({ ...c, customerName: names[c.customer] || '' })), reasons: CASH.CLAIM_REASONS };
+}));
 router.post('/money/claims', handle(async (req) => idempotent(req, async () => {
     need(req, 'finance', 'record claims');
     const oi = await listOf(req, 'openItems');

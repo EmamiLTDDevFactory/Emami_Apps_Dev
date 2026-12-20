@@ -61,12 +61,12 @@ export interface OpenItem { billingDoc: string; customer: string; customerName: 
 export interface Receivable { customer: string; customerName: string; open: number; overdue: number; items: number; oldestDue: string }
 export interface CashMatch { payer: string | null; caseType: string; caseLabel: string; severity: string; band: string; score: number; hardBlock: boolean; flags: { code: string; severity: string; text: string }[]; best: { kind: string; invoices: string[]; invoiceTotal: number; difference: number; parts: Record<string, number> } | null; exposure: number }
 export interface CashCase { id: string; version: number; status: string; amount: number; receipt: { remitter: string; narrative: string; utr: string; valueDate: string }; match: CashMatch; slaDueAt: string; proposedBy?: string; history: { at: string; by: string; what: string }[]; demo?: boolean }
-export interface Claim { id: string; version: number; status: string; reason: string; reasonLabel: string; amount: number; customer: string; customerRef: string; invoices: string[]; flags: string[]; evidence: { name: string; provided: boolean }[]; note: string; createdBy: string; createdAt: string; acceptedAmount?: number; customerPo?: string; contest?: string; chaseBy?: string; asn?: string }
+export interface Claim { id: string; version: number; status: string; reason: string; reasonLabel: string; amount: number; customer: string; customerName?: string; customerRef: string; invoices: string[]; flags: string[]; evidence: { name: string; provided: boolean }[]; note: string; createdBy: string; createdAt: string; acceptedAmount?: number; customerPo?: string; contest?: string; chaseBy?: string; asn?: string }
 
 // customer PO upload
 export interface PoLine { casePack?: number; row: number; material: string; materialText: string; article: string; ean: string; matchedBy: string; qty: number; uom: string; price: number | null; plant: string; issues: string[]; sapPrice?: number; variancePct?: number | null; confirmedQty?: number }
 export interface CustomerPo {
-  id: string; version: number; status: string; poNumber: string; soldTo: string; shipTo: string; shipToFrom?: string; poDate: string; poValidTo: string; deliveryDate: string; lines: PoLine[]; lineCount: number;
+  id: string; version: number; status: string; poNumber: string; soldTo: string; soldToName?: string; shipTo: string; shipToName?: string; shipToFrom?: string; poDate: string; poValidTo: string; deliveryDate: string; lines: PoLine[]; lineCount: number;
   issues: string[]; warnings: string[]; sapIssues?: string[]; value: number; sapValue?: number | null; checkedAt?: string | null; salesOrder?: string | null; fileName: string; createdAt: string;
 }
 

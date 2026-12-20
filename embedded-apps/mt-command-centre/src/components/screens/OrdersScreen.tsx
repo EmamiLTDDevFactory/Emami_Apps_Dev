@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useRef, useState } from 'react';
+import { Named, named, useNames } from '../../lib/names';
 import { AlertTriangle, CheckCircle2, ClipboardList, Download, FileSpreadsheet, Pencil, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { api, newKey } from '@/lib/api';
 import { day, inr, plural, qty } from '@/lib/format';
@@ -35,7 +36,7 @@ function OrderList() {
   const [open, setOpen] = useState<Order | null>(null);
   const rows = useMemo(() => {
     const Q = q.trim().toUpperCase();
-    return (data?.orders || []).filter((o) => !Q || `${o.salesOrder} ${o.customerPo} ${o.soldToName}`.toUpperCase().includes(Q));
+    return (data?.orders || []).filter((o) => !Q || `${o.salesOrder} ${o.customerPo} ${o.soldToName} ${o.soldTo}`.toUpperCase().includes(Q));
   }, [data, q]);
   return (
     <>
@@ -58,7 +59,7 @@ function OrderList() {
             <Card key={o.salesOrder} onClick={() => setOpen(o)}>
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{o.soldToName}</p>
+                  <p className="truncate font-semibold"><Named name={o.soldToName} code={o.soldTo} /></p>
                   <p className="text-xs text-muted">PO {o.customerPo || '-'} · Order {o.salesOrder} · {day(o.createdOn)}</p>
                 </div>
                 <p className="num font-bold">{inr(o.netValue)}</p>
@@ -95,7 +96,7 @@ function OrderFlow({ order, onClose }: { order: Order | null; onClose: () => voi
     { label: 'Paid', done: data.accounting.length > 0 && data.accounting.every((a) => a.cleared), text: data.accounting.length ? (data.accounting.every((a) => a.cleared) ? 'Payment received' : 'Waiting for payment') : '-' },
   ] : [];
   return (
-    <Sheet open={!!order} onClose={onClose} title={order?.soldToName || ''} subtitle={order ? `Order ${order.salesOrder} · ${inr(order.netValue)}` : ''}>
+    <Sheet open={!!order} onClose={onClose} title={order ? named(order.soldToName, order.soldTo) : ''} subtitle={order ? `Order ${order.salesOrder} · ${inr(order.netValue)}` : ''}>
       {error && <ErrorBox text={error} />}
       {loading && <ListSkeleton rows={3} />}
       {data && (
@@ -263,7 +264,7 @@ function PoCard({ po, selected, onSelect, onEdit, onRemove, onRound }: { po: Cus
             <Badge tone={PO_TONE[po.status] || 'muted'}>{PO_LABEL[po.status] || po.status}</Badge>
             {po.salesOrder && <Badge tone="info">Order {po.salesOrder}</Badge>}
           </div>
-          <p className="text-xs text-muted">Customer {po.soldTo} · Deliver to {po.shipTo}{po.shipToFrom ? ` (file: ${po.shipToFrom})` : ''} · by {day(po.deliveryDate)} · {plural(po.lineCount, 'product')}</p>
+          <p className="text-xs text-muted">Customer {named(po.soldToName, po.soldTo)} · Deliver to {named(po.shipToName, po.shipTo)}{po.shipToFrom ? ` (file: ${po.shipToFrom})` : ''} · by {day(po.deliveryDate)} · {plural(po.lineCount, 'product')}</p>
         </div>
         <p className="num font-bold">{inr(po.sapValue ?? po.value)}</p>
       </div>

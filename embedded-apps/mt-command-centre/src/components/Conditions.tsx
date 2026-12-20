@@ -119,11 +119,23 @@ export function ConditionGroups({ groups, fields, ops, onChange, emptyText }: {
 }
 
 /** Plain-language summary of a condition (cards, lists). */
-export function describe(c: Condition, fields: Record<string, FieldMeta>): string {
+/** SAP names per value-help field, as the API returns them: { customerGroup: { Z1: 'Key accounts' } }. */
+export type CodeTexts = Record<string, Record<string, string>>;
+
+/** Fixed option codes in plain words. */
+const OPTION_TEXT: Record<string, string> = { UNRESTRICTED: 'Unrestricted', QUALITY: 'In quality inspection', BLOCKED: 'Blocked', RESTRICTED: 'Restricted' };
+
+export function describe(c: Condition, fields: Record<string, FieldMeta>, texts: CodeTexts = {}): string {
   const f = fields[c.field];
   if (!f) return c.field;
   if (c.op === 'isTrue') return f.label;
   if (c.op === 'isFalse') return `not ${f.label.toLowerCase()}`;
-  const v = c.op === 'between' ? `${c.values[0]} and ${c.values[1]}` : c.values.slice(0, 4).join(', ') + (c.values.length > 4 ? ` +${c.values.length - 4}` : '');
+  // "Key accounts (Z1)" when SAP has a name for the code, the code alone when it has none
+  const named = (v: unknown) => {
+    const code = String(v);
+    const text = f.vh ? texts[f.vh]?.[code] : f.options ? OPTION_TEXT[code] : undefined;
+    return text && text !== code ? (f.vh ? `${text} (${code})` : text) : code;
+  };
+  const v = c.op === 'between' ? `${c.values[0]} and ${c.values[1]}` : c.values.slice(0, 4).map(named).join(', ') + (c.values.length > 4 ? ` +${c.values.length - 4}` : '');
   return `${f.label} ${OP_LABEL[c.op] || c.op} ${v}${f.unit && f.type === 'number' ? ` ${f.unit}` : ''}`;
 }

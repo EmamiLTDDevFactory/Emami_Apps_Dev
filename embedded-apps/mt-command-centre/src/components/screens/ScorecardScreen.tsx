@@ -1,6 +1,7 @@
 'use client';
 /** How each retailer (and each of its DCs) sees us: fill rate, on time, in full, OTIF, ASN timeliness, GRN shortage, penalties. */
 import { useState } from 'react';
+import { Named, named, useNames } from '../../lib/names';
 import { Gauge, SlidersHorizontal } from 'lucide-react';
 import { api } from '@/lib/api';
 import { inr } from '@/lib/format';
@@ -58,7 +59,7 @@ export default function ScorecardScreen({ me }: { me: Me }) {
       {data?.rows.map((r) => (
         <Card key={r.soldTo} onClick={() => setOpen(r)}>
           <div className="flex flex-wrap items-center gap-2">
-            <p className="flex-1 font-semibold">{r.soldToName}</p>
+            <p className="flex-1 font-semibold"><Named name={r.soldToName} code={r.soldTo} /></p>
             {r.below.length ? <Badge tone="bad">Below target</Badge> : <Badge tone="good">On target</Badge>}
             {r.penalties > 0 && <Badge tone="warn">{r.penalties} penalt{r.penalties > 1 ? 'ies' : 'y'} · {inr(r.penaltyValue)}</Badge>}
           </div>
@@ -82,7 +83,7 @@ export default function ScorecardScreen({ me }: { me: Me }) {
 function RetailerSheet({ r, onClose }: { r: ScoreRow; onClose: () => void }) {
   const { go } = useNav();
   return (
-    <Sheet open onClose={onClose} title={r.soldToName} subtitle={`${r.orders} orders due · target fill rate ${r.targets.fillRate}%, OTIF ${r.targets.otif}%`}
+    <Sheet open onClose={onClose} title={named(r.soldToName, r.soldTo)} subtitle={`${r.orders} orders due · target fill rate ${r.targets.fillRate}%, OTIF ${r.targets.otif}%`}
       footer={<div className="flex gap-2">
         <Button className="flex-1" onClick={() => go('/allocation', { tab: 'plans' })}>Plan short stock</Button>
         <Button kind="primary" className="flex-1" onClick={() => go('/money', { tab: 'claims' })}>Penalties & claims</Button>
@@ -97,7 +98,7 @@ function RetailerSheet({ r, onClose }: { r: ScoreRow; onClose: () => void }) {
           <p className="mb-2 text-sm font-bold">By DC</p>
           {r.dcs.map((d) => (
             <div key={d.shipTo} className="flex items-center gap-2 border-b border-line py-2 text-sm last:border-0">
-              <span className="min-w-0 flex-1 truncate">{d.shipToName}<span className="block text-2xs text-faint">{d.orders} orders{d.missReasons[0] ? ` · ${d.missReasons[0].reason.toLowerCase()}` : ''}</span></span>
+              <span className="min-w-0 flex-1 truncate"><Named name={d.shipToName} code={d.shipTo} /><span className="block text-2xs text-faint">{d.orders} orders{d.missReasons[0] ? ` · ${d.missReasons[0].reason.toLowerCase()}` : ''}</span></span>
               <span className={cx('num w-14 text-right font-semibold', tone(d.fillRate, r.targets.fillRate))}>{fmt(d.fillRate)}</span>
               <span className={cx('num w-14 text-right font-semibold', tone(d.otifPct, r.targets.otif))}>{fmt(d.otifPct)}</span>
             </div>

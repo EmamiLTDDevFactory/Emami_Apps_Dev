@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { Named, named, useNames } from '../../lib/names';
 import { Boxes, CalendarClock, CheckCircle2, FlaskConical, PackageCheck, Plus, ShieldCheck, Trash2, Truck } from 'lucide-react';
 import { api, newKey } from '@/lib/api';
 import { day, inr, plural, qty, time } from '@/lib/format';
@@ -34,6 +35,7 @@ const canOp = (me: Me) => me.roles.includes('operator') || me.roles.includes('ad
 // ---------------------------------------------------------------- ready to ship
 
 function Ready({ me }: { me: Me }) {
+  const plants = useNames('plant');
   const { route } = useNav();
   const { data, error, loading, reload } = useLoad(() => api.ready(), []);
   const [sel, setSel] = useState<string[]>([]);
@@ -42,7 +44,7 @@ function Ready({ me }: { me: Me }) {
   const { busy, run } = useAction();
   const groups = useMemo(() => (data || []).filter((g) => route.query.filter !== 'appointment' || g.lines.some((l) => l.appointmentAt)), [data, route.query.filter]);
   const docs = (ids: string[]) => groups.filter((g) => ids.includes(g.key)).map((g) => ({ ref: g.key, lines: g.lines.map((l) => ({ salesOrder: l.salesOrder, item: l.item, qty: l.qty, plant: l.plant })) }));
-  const name = (ref: string) => { const g = groups.find((x) => x.key === ref); return g ? `${g.shipToName} · plant ${g.plant}` : ref; };
+  const name = (ref: string) => { const g = groups.find((x) => x.key === ref); return g ? `${named(g.shipToName, g.shipTo)} · plant ${named(plants[g.plant], g.plant)}` : ref; };
   const all = sel.length === groups.length && groups.length > 0;
 
   return (
@@ -79,14 +81,15 @@ function Ready({ me }: { me: Me }) {
 
 function ReadyCard({ g, selected, onSelect }: { g: ReadyGroup; selected: boolean; onSelect?: () => void }) {
   const [more, setMore] = useState(false);
+  const plants = useNames('plant');
   const appt = g.lines.find((l) => l.appointmentAt)?.appointmentAt;
   return (
     <div className={cx('rounded-2xl border bg-panel p-4 shadow-card', selected ? 'border-accent ring-2 ring-accent/20' : 'border-line')}>
       <div className="flex items-start gap-3">
         {onSelect && <input type="checkbox" aria-label={`Select ${g.shipToName}`} checked={selected} onChange={onSelect} className="mt-1 h-5 w-5" />}
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold">{g.shipToName}</p>
-          <p className="text-xs text-muted">{g.soldToName} · plant {g.plant} · {plural(g.lines.length, 'line')} · due {day(g.earliest)}</p>
+          <p className="truncate font-semibold"><Named name={g.shipToName} code={g.shipTo} /></p>
+          <p className="text-xs text-muted">{g.soldToName} · plant {named(plants[g.plant], g.plant)} · {plural(g.lines.length, 'line')} · due {day(g.earliest)}</p>
           {appt && <Badge tone="warn" className="mt-1"><CalendarClock size={12} /> DC slot {time(appt)}</Badge>}
         </div>
         <p className="num font-bold">{inr(g.value)}</p>
@@ -110,6 +113,7 @@ function GoodsIssue({ me }: { me: Me }) {
   const [batch, setBatch] = useState('');
   const { busy, run } = useAction();
   const open = (data?.deliveries || []).filter((d) => !d.goodsIssued);
+  const plants = useNames('plant');
   return (
     <div className="space-y-3">
       {error && <ErrorBox text={error} retry={reload} />}
@@ -119,8 +123,8 @@ function GoodsIssue({ me }: { me: Me }) {
         <Card key={d.delivery} className="flex items-start gap-3">
           {canOp(me) && <input type="checkbox" aria-label={`Select delivery ${d.delivery}`} className="mt-1 h-5 w-5" checked={sel.includes(d.delivery)} onChange={() => setSel((s) => (s.includes(d.delivery) ? s.filter((x) => x !== d.delivery) : [...s, d.delivery]))} />}
           <div className="min-w-0 flex-1">
-            <p className="font-semibold">{d.shipToName}</p>
-            <p className="text-xs text-muted">Delivery {d.delivery} · plant {d.plant} · created {day(d.createdOn)} · {plural(d.items.length, 'item')}</p>
+            <p className="font-semibold"><Named name={d.shipToName} code={d.shipTo} /></p>
+            <p className="text-xs text-muted">Delivery {d.delivery} · plant {named(plants[d.plant], d.plant)} · created {day(d.createdOn)} · {plural(d.items.length, 'item')}</p>
             <p className="mt-1 text-xs text-faint">{d.items.map((i) => `${i.materialText} ${qty(i.qty)}${i.batch ? ` (batch ${i.batch}, exp ${day(i.expiryDate)})` : ''}`).join(' · ')}</p>
           </div>
         </Card>
@@ -158,7 +162,7 @@ function Asns({ me }: { me: Me }) {
           <h2 className="font-bold">Dispatched, ASN not sent <Badge tone="warn">{need.length}</Badge></h2>
           {need.map((d) => (
             <Card key={d.delivery} className="flex items-center gap-3">
-              <div className="min-w-0 flex-1"><p className="truncate font-semibold">{d.shipToName}</p><p className="text-xs text-muted">Delivery {d.delivery} · PO {d.customerPo || '-'} · left plant {day(d.goodsIssueDate)}</p></div>
+              <div className="min-w-0 flex-1"><p className="truncate font-semibold"><Named name={d.shipToName} code={d.shipTo} /></p><p className="text-xs text-muted">Delivery {d.delivery} · PO {d.customerPo || '-'} · left plant {day(d.goodsIssueDate)}</p></div>
               {canOp(me) && <Button kind="primary" onClick={() => setMake(d)}>Make ASN</Button>}
             </Card>
           ))}
@@ -252,7 +256,7 @@ function StockRules({ me }: { me: Me }) {
       {can && <Button kind="primary" icon={<Plus size={16} />} onClick={() => setEdit({ ...BLANK_RULE })}>New stock pick rule</Button>}
       {(error || meta.error) && <ErrorBox text={error || meta.error} retry={reload} />}
       {loading && !data && <ListSkeleton />}
-      {m && (data || []).map((r) => (
+      {m && (data?.rules || []).map((r) => (
         <Card key={r.id} onClick={can ? () => setEdit(r) : undefined}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-plum px-1.5 text-2xs font-bold text-white">{r.priority}</span>
@@ -260,8 +264,8 @@ function StockRules({ me }: { me: Me }) {
             {!r.active && <Badge>Off</Badge>}
             <Badge tone="info">{m.sortModes[r.sortMode]?.split(' (')[0] || r.sortMode}</Badge>
           </div>
-          <p className="mt-1 text-xs text-muted"><b>Applies to:</b> {r.scope.length ? r.scope.map((g) => g.map((c) => describe(c, m.scopeFields as Record<string, FieldMeta>)).join(' and ')).join(' OR ') : 'every order'}</p>
-          <p className="text-xs text-muted"><b>Batches must have:</b> {r.requirements.map((c) => describe(c, m.batchFields as Record<string, FieldMeta>)).join(' · ') || 'no limit'}
+          <p className="mt-1 text-xs text-muted"><b>Applies to:</b> {r.scope.length ? r.scope.map((g) => g.map((c) => describe(c, m.scopeFields as Record<string, FieldMeta>, data?.texts)).join(' and ')).join(' OR ') : 'every order'}</p>
+          <p className="text-xs text-muted"><b>Batches must have:</b> {r.requirements.map((c) => describe(c, m.batchFields as Record<string, FieldMeta>, data?.texts)).join(' · ') || 'no limit'}
             {r.options.matchPoMrp ? ' · MRP same as PO' : ''}{r.options.noOlderThanLastShipped ? ' · never older than last shipped' : ''}</p>
           <p className="text-xs text-faint">Up to {r.split.maxBatches} batches per line · {r.split.allowPartial ? 'ship what qualifies' : 'hold the line if not enough'}</p>
         </Card>

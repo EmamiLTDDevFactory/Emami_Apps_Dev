@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useRef, useState } from 'react';
+import { Named, named, useNames } from '../../lib/names';
 import { Banknote, CheckCircle2, FileText, Plus, Receipt, Upload } from 'lucide-react';
 import { api, newKey } from '@/lib/api';
 import { day, inr, plural, time } from '@/lib/format';
@@ -31,6 +32,7 @@ const canInvoice = (me: Me) => isFin(me) || me.roles.includes('operator');
 // ---------------------------------------------------------------- invoices
 
 function ToInvoice({ me }: { me: Me }) {
+  const plants = useNames('plant');
   const { data, error, loading, reload } = useLoad(() => Promise.all([api.deliveries(), api.invoices()]), []);
   const [sel, setSel] = useState<string[]>([]);
   const [batch, setBatch] = useState('');
@@ -50,7 +52,7 @@ function ToInvoice({ me }: { me: Me }) {
       {billable.map((b) => (
         <Card key={b.delivery} className="flex items-start gap-3">
           {canInvoice(me) && <input type="checkbox" aria-label={`Select delivery ${b.delivery}`} className="mt-1 h-5 w-5" checked={sel.includes(b.delivery)} onChange={() => setSel((s) => (s.includes(b.delivery) ? s.filter((x) => x !== b.delivery) : [...s, b.delivery]))} />}
-          <div className="min-w-0 flex-1"><p className="font-semibold">{b.soldToName}</p><p className="text-xs text-muted">Delivery {b.delivery} · PO {b.customerPo || '-'} · plant {b.plant} · {plural(b.items, 'item')}</p></div>
+          <div className="min-w-0 flex-1"><p className="font-semibold"><Named name={b.soldToName} code={b.soldTo} /></p><p className="text-xs text-muted">Delivery {b.delivery} · PO {b.customerPo || '-'} · plant {named(plants[b.plant], b.plant)} · {plural(b.items, 'item')}</p></div>
         </Card>
       ))}
       {notReady.length > 0 && <p className="text-xs text-muted">{plural(notReady.length, 'more delivery', 'more deliveries')} wait for goods issue (Dispatch → Goods issue).</p>}
@@ -59,7 +61,7 @@ function ToInvoice({ me }: { me: Me }) {
           <h2 className="mb-2 font-bold">Latest invoices</h2>
           {recent.map((i) => (
             <div key={i.billingDoc} className="flex items-center gap-2 border-b border-line py-2 text-sm last:border-0">
-              <span className="flex-1">{i.soldToName}<span className="block text-2xs text-faint">Invoice {i.billingDoc} · {day(i.billingDate)}{i.irn ? ' · e-invoice IRN ✓' : ''}</span></span>
+              <span className="flex-1"><Named name={i.soldToName} code={i.soldTo} /><span className="block text-2xs text-faint">Invoice {i.billingDoc} · {day(i.billingDate)}{i.irn ? ' · e-invoice IRN ✓' : ''}</span></span>
               <span className="num font-semibold">{inr(i.netValue + i.tax)}</span>
             </div>
           ))}
@@ -218,7 +220,7 @@ function Receivables() {
       {rows.map((c) => (
         <Card key={c.customer}>
           <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1"><p className="truncate font-semibold">{c.customerName}</p><p className="text-xs text-muted">{plural(c.items, 'open invoice')} · oldest due {day(c.oldestDue)}</p></div>
+            <div className="min-w-0 flex-1"><p className="truncate font-semibold"><Named name={c.customerName} code={c.customer} /></p><p className="text-xs text-muted">{plural(c.items, 'open invoice')} · oldest due {day(c.oldestDue)}</p></div>
             <div className="text-right"><p className="num font-bold">{inr(c.open)}</p>{c.overdue > 0 && <p className="num text-xs font-semibold text-bad">{inr(c.overdue)} overdue</p>}</div>
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken"><div className="h-full rounded-full bg-bad" style={{ width: `${c.open ? Math.min(100, (c.overdue / c.open) * 100) : 0}%` }} /></div>
@@ -249,7 +251,7 @@ function Claims({ me }: { me: Me }) {
       {claims.map((c) => (
         <Card key={c.id} onClick={() => setOpen(c)}>
           <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1"><p className="font-semibold">{c.reasonLabel} · {c.customer}</p><p className="text-xs text-muted">{c.id} · retailer ref {c.customerRef} · {c.evidence.filter((e) => e.provided).length}/{c.evidence.length} evidence</p></div>
+            <div className="min-w-0 flex-1"><p className="font-semibold">{c.reasonLabel} · <Named name={c.customerName} code={c.customer} /></p><p className="text-xs text-muted">{c.id} · retailer ref {c.customerRef} · {c.evidence.filter((e) => e.provided).length}/{c.evidence.length} evidence</p></div>
             <p className="num font-bold">{inr(c.amount, true)}</p>
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -295,7 +297,7 @@ function ClaimSheet({ c, me, onClose, onChanged }: { c: Claim; me: Me; onClose: 
   const act = (body: Record<string, unknown>, ok = 'Saved') => run(String(body.action), () => api.claimAction(c.id, { version: c.version, ...body }), ok).then((r) => r && onChanged(r));
   const allEvidence = c.evidence.every((e) => e.provided);
   return (
-    <Sheet open onClose={onClose} title={`${c.reasonLabel} · ${inr(c.amount, true)}`} subtitle={`${c.id} · customer ${c.customer} · ref ${c.customerRef}`}
+    <Sheet open onClose={onClose} title={`${c.reasonLabel} · ${inr(c.amount, true)}`} subtitle={`${c.id} · ${named(c.customerName, c.customer)} · ref ${c.customerRef}`}
       footer={isFin(me) && c.status === 'OPEN' && (
         <div className="space-y-2">
           <div className="flex gap-2"><input className={inputCls} placeholder="Decision note (needed)" value={note} onChange={(e) => setNote(e.target.value)} />

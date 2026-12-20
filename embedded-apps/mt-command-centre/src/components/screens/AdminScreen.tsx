@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { Named, named, useNames } from '../../lib/names';
 import { Activity, ShieldCheck, UserPlus, Users } from 'lucide-react';
 import { api } from '@/lib/api';
 import { time } from '@/lib/format';
@@ -28,6 +29,8 @@ export default function AdminScreen() {
 }
 
 function People() {
+  const plants = useNames('plant');
+  const orgs = useNames('salesOrg');
   const { data, error, loading, reload } = useLoad(() => api.members(), []);
   const [edit, setEdit] = useState<Member | null>(null);
   return (
@@ -41,7 +44,7 @@ function People() {
           <p className="font-semibold">{m.email}</p>
           <div className="mt-1 flex flex-wrap gap-1.5">
             {m.roles.map((r) => <Badge key={r} tone="info">{ROLE_TEXT[r]?.label || r}</Badge>)}
-            <Badge>{m.scope.salesOrgs?.length || m.scope.plants?.length ? `${[...(m.scope.salesOrgs || []), ...(m.scope.plants || [])].join(', ')}` : 'All sales orgs & plants'}</Badge>
+            <Badge>{m.scope.salesOrgs?.length || m.scope.plants?.length ? [...(m.scope.salesOrgs || []).map((c) => named(orgs[c], c)), ...(m.scope.plants || []).map((c) => named(plants[c], c))].join(', ') : 'All sales orgs & plants'}</Badge>
           </div>
         </Card>
       ))}

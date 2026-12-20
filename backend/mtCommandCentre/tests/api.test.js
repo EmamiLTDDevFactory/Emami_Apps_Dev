@@ -330,8 +330,10 @@ test('stock rules API: seeded rules, preview, deliveries carry batch split, near
     try {
         await call('PUT', '/admin/members', 'admin@x.in', { email: 'op@x.in', roles: ['operator'], scope: {} });
         await call('PUT', '/admin/members', 'admin@x.in', { email: 'ap@x.in', roles: ['approver'], scope: {} });
-        const rules = (await call('GET', '/stock-rules', 'op@x.in')).body.rules;
+        const rl = (await call('GET', '/stock-rules', 'op@x.in')).body;
+        const rules = rl.rules;
         assert.ok(rules.length >= 4);
+        assert.equal(rl.texts.customerGroup?.Z1, 'MT Key Account', 'rule codes come with SAP names');
         assert.equal((await call('POST', '/stock-rules', 'op@x.in', { name: 'Nope rule' }, false)).status, 403, 'operators cannot set rules');
         const made = await call('POST', '/stock-rules', 'ap@x.in', { name: 'Hold list', priority: 5, scope: [[{ field: 'plant', op: 'in', values: ['9999'] }]], requirements: [{ field: 'batch', op: 'notIn', values: ['BX1'] }] }, false);
         assert.equal(made.status, 201, JSON.stringify(made.body));
@@ -431,6 +433,7 @@ test('scorecard API + GRN above tolerance opens a shortage dispute with proof', 
         await call('PUT', '/admin/members', 'admin@x.in', { email: 'fin@x.in', roles: ['finance'], scope: {} });
         const claim = (await call('GET', '/money/claims', 'fin@x.in')).body.claims.find((c) => c.id === g.body.outcome.claimId);
         assert.ok(claim.flags.includes('AUTO_FROM_GRN'));
+        assert.ok(claim.customerName, 'claims carry the SAP customer name next to the code');
         assert.ok(claim.evidence.find((e) => e.name === 'ASN').provided);
         assert.ok(claim.evidence.find((e) => e.name === 'POD / LR').provided);
     } finally { s.close(); }

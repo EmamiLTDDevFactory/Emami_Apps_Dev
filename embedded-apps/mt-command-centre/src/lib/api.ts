@@ -68,13 +68,14 @@ export const api = {
   createFromPos: (ids: string[], key: string) => post<{ batch: T.Batch; count: number }>('/po/create', { ids }, key),
   // stock pick rules
   stockRuleMeta: () => get<T.StockRuleMeta>('/stock-rules/meta'),
-  stockRules: () => get<{ rules: T.StockRule[] }>('/stock-rules').then((b) => b.rules),
+  stockRules: () => get<{ rules: T.StockRule[]; texts: Record<string, Record<string, string>> }>('/stock-rules'),
   saveStockRule: (r: T.StockRuleInput, id?: string) => (id ? call<{ rule: T.StockRule }>('PUT', `/stock-rules/${id}`, {}, r) : post<{ rule: T.StockRule }>('/stock-rules', r)).then((b) => b.rule),
   deleteStockRule: (id: string) => call('DELETE', `/stock-rules/${id}`),
   previewStockRule: (body: { salesOrder: string; item: string; rule?: T.StockRuleInput }) => post<T.StockPreview>('/stock-rules/preview', body),
   // short stock
   bopMeta: () => get<T.BopMeta>('/bop/meta'),
-  segments: () => get<{ segments: T.Segment[] }>('/bop/segments').then((b) => b.segments),
+  segments: () => get<{ segments: T.Segment[]; texts: Record<string, Record<string, string>> }>('/bop/segments').then((b) => b.segments),
+  segmentsWithTexts: () => get<{ segments: T.Segment[]; texts: Record<string, Record<string, string>> }>('/bop/segments'),
   saveSegment: (s: T.SegmentInput, id?: string) => (id ? call<{ segment: T.Segment }>('PUT', `/bop/segments/${id}`, {}, s) : post<{ segment: T.Segment }>('/bop/segments', s)),
   deleteSegment: (id: string) => call('DELETE', `/bop/segments/${id}`),
   previewSegment: (s: Pick<T.SegmentInput, 'groups'>) => post<T.SegmentPreview>('/bop/segments/preview', s),
