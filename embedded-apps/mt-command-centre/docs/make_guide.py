@@ -113,12 +113,12 @@ story.append(Spacer(1, 45 * mm))
 P('MT Command Centre', 'title')
 P('User guide - what each screen is for, and how to use it', 'sub')
 story.append(Spacer(1, 6 * mm))
-P('Modern Trade (B2B) order to cash on SAP: retailer POs, sales orders, short-stock allocation, deliveries with shelf-life batch rules, goods issue, ASN and DC appointments, invoices, payment matching, claims and the retailer scorecard - in one app that needs no training.')
+P('Modern Trade (B2B) order to cash on SAP, in one app that needs no training: retailer POs from EDI and portals, sales orders, memos and returns, short-stock allocation, deliveries with shelf-life batch rules, ASN and DC appointments, invoices with IRN, stock transfers, payment matching, claims, the retailer scorecard and reports. Every SAP document is created, changed and displayed from here.')
 story.append(Spacer(1, 10 * mm))
 table([
     ['Open the app', 'Emami Apps → Sales → <b>MT Command Centre</b> (dev: dev.emamiapps.in/apps/mt-command-centre/)'],
     ['Works on', 'Phone (from 360 px wide), tablet and desktop - same app, same sign-in'],
-    ['Version', 'December 2026 - running on demo data until the SAP service ZMT_O2C_SRV is activated'],
+    ['Version', 'Revision 2, December 2026 - running on demo data until the SAP service ZMT_O2C_SRV is activated'],
 ], [38, 132], head=False)
 story.append(PageBreak())
 
@@ -132,27 +132,28 @@ story.append(PageBreak())
 
 # ------------------------------------------------------------------ 1
 H1('1. What the app is for')
-P('The MT Command Centre is the single place where the Modern Trade desk runs the whole order-to-cash cycle with chains such as hypermarkets, supermarkets, cash &amp; carry, eCommerce and quick-commerce platforms. Every SAP document - sales order, delivery, goods issue, invoice - is created from the app in bulk, and every figure comes live from SAP.')
+P('The MT Command Centre is the single place where the Modern Trade desk runs the whole order-to-cash cycle with hypermarkets, supermarkets, cash &amp; carry, eCommerce and quick-commerce platforms. Sales orders, deliveries, goods issue, invoices, memos and stock transfers are created, changed and displayed from the app, and every figure comes live from SAP.')
 H2('What problems it solves')
 table([
     ['Problem today', 'How the app handles it'],
-    ['Retailer POs typed into SAP one by one', 'Upload the retailer\'s PO file as it is; the app reads article codes or EAN, finds the DC, checks price and duplicates with SAP and creates all orders in one go.'],
-    ['Not enough stock - who gets it is decided by phone', 'Short stock: rules decide (key accounts first, fair share for the rest); a second person approves; SAP is updated in one step.'],
-    ['ECC picks near-expiry batches; DCs reject them at GRN', 'Stock pick rules choose the batches (shelf life, MRP, freshness) and pass them to SAP with the delivery.'],
-    ['ASN / appointments tracked in Excel', 'ASN made from the delivery; slot, vehicle, LR and GRN recorded; short receipts open a dispute automatically.'],
-    ['Payments hard to match; deductions pile up', 'Bank statement upload, scored matching, four-eyes approval; claims and penalties with evidence checklists.'],
-    ['No view of how retailers rate us', 'Retailer scorecard: fill rate, on time, in full, OTIF per chain and DC, with the reasons for each miss.'],
-], [62, 108])
+    ['Retailer POs from EDI / portals rejected without a reason; exceptions chased by e-mail', '<b>Retailer POs (EDI)</b>: every PO line is checked in a fixed order (mapping, exclusion, sales status, MRP, freshness, price). Lines that fail go to a queue with the reason and one-tap decisions.'],
+    ['Retailer PO files typed into SAP one by one', '<b>Upload customer POs</b>: drop the file as it is; products, DCs, prices and duplicates are checked, then all orders are created in one go.'],
+    ['Not enough stock - who gets it is decided by phone', '<b>Backorder processing</b>: SAP-style Win / Gain / Redistribute / Fill / Lose rules decide; a second person approves; SAP is updated in one step.'],
+    ['Near-expiry batches rejected at the DC', '<b>Batch selection rules</b>: shelf life at arrival, MRP and freshness decide the batches sent with the delivery.'],
+    ['ASN, slots and GRN in Excel', '<b>ASN &amp; appointments</b>: ASN from the delivery; slot, vehicle, LR, GRN; short receipts open a dispute.'],
+    ['SAP GUI needed for every document', '<b>Document drawer</b>: create, change, cancel and display orders, deliveries, invoices and STOs, with a check in SAP first.'],
+    ['Payments hard to match; deductions pile up', '<b>Cash application</b> and <b>Claims &amp; deductions</b>, with scored matching and four-eyes approval.'],
+], [58, 112])
 H2('Who uses what')
 table([
     ['Role (in the app)', 'Typical person', 'Can do'],
-    ['View', 'Sales manager, KAM', 'See everything in their sales orgs / plants'],
-    ['Order desk (operator)', 'MT coordinator, CS team', 'Upload POs, create orders, deliveries, goods issue, ASN; make short-stock plans'],
-    ['Approver', 'HOD / branch head', 'Approve short-stock plans; set stock pick rules and retailer targets'],
-    ['Finance', 'AR / collections', 'Invoices, payment matching, claims and penalties'],
-    ['Admin', 'App owner', 'Everything, plus People &amp; settings'],
-], [42, 45, 83])
-box('Approvals always need a different person from the maker (four-eyes). The app tells you when something waits for you - you never have to look for it.', 'Good to know')
+    ['View', 'Sales manager, KAM', 'Sees everything in their sales orgs / plants'],
+    ['Order desk', 'MT coordinator, CS team', 'Retailer POs, uploads, orders, deliveries, ASNs, backorder runs, stock transfers'],
+    ['Approver (HOD)', 'Head of MT / branch head', 'Approves BOP runs, memos and PO price exceptions; sets batch selection rules'],
+    ['Finance', 'AR / collections', 'Invoices, payment matching, claims'],
+    ['Admin', 'App owner', 'Everything, plus people, settings and retailer PO rules'],
+], [36, 44, 90])
+box('Anything that changes money or stock needs a second person to approve (four-eyes). The maker can never approve their own request. The app tells you when something waits for you.', 'Good to know')
 
 # ------------------------------------------------------------------ 2
 story.append(PageBreak())
@@ -160,234 +161,279 @@ H1('2. Getting started')
 H2('Access')
 steps([
     'Your admin grants <b>MT Command Centre</b> to you in Emami Apps Admin Center.',
-    'In the app, the admin gives you a role (Order desk, Approver, Finance) under <b>People &amp; settings</b>, and if needed limits you to some sales organisations or plants.',
-    'Open Emami Apps and tap the <b>MT Command Centre</b> tile. You are signed in with your Emami Microsoft account - no separate password.',
+    'In the app, the admin gives you a role under <b>Administration → People &amp; roles</b>, and if needed limits you to some sales organisations or plants.',
+    'Open Emami Apps and tap the <b>MT Command Centre</b> tile under Sales. You are signed in with your Emami Microsoft account.',
 ])
 H2('Finding your way')
 bullets([
-    '<b>Desktop:</b> menu on the left - Home, Orders, Short stock, Dispatch, Money, Retailer scorecard, People &amp; settings.',
-    '<b>Phone:</b> five tabs at the bottom (Home, Orders, Short stock, Dispatch, Money); scorecard and settings are under your initials at the top right.',
-    'Details open in a panel (desktop) or a sheet from the bottom (phone). Close it to come back to where you were.',
-    'A pink band at the top means <b>demo data</b>: everything works, but nothing reaches SAP.',
-    'SAP values are shown as <b>Name (code)</b> - e.g. "MT Key Account (Z1)", "Retailer A DC Kolkata (400102)", "plant CFA Kolkata (Dankuni) (2101)" - so you can recognise them by either. Names come from SAP\'s own text tables; you can search by name or code.',
+    '<b>Menu on the left</b>, grouped the way SAP order to cash runs: <b>Overview</b> and <b>My work</b> at the top; <b>Order to delivery</b> (Retailer POs, Upload customer POs, Sales orders, Backorder processing, Outbound deliveries, ASN &amp; appointments, Billing, Stock transfers, Document flow); <b>Cash</b> (Cash application, Claims &amp; deductions, Receivables); <b>Analyse &amp; govern</b> (Retailer scorecard, Reports, Batch selection rules, Administration).',
+    'Each menu item has a one-line hint saying what it is for. <b>Back</b> at the top returns to Emami Apps.',
+    'The <b>Mock data</b> pill at the top right means demo data: everything works, but nothing reaches SAP.',
+    'SAP values always show as <b>Name (code)</b> - e.g. "MT Retailer A Hypermarkets Ltd (300010)", "Modern Trade (30)". Names come from SAP text tables; search works on either.',
+    'Any document number is a link: it opens the <b>document drawer</b> with the document, its flow and what you may do with it.',
 ])
-H2('Your daily routine (10 minutes)')
+shot('phone', 'On a phone the same screens stack into cards; the menu opens from the top.', width=62)
+H2('Your daily routine')
 steps([
-    '<b>Home</b> - work through "What needs you today" and the insight cards; each button opens exactly the list to act on.',
-    '<b>Orders → Upload customer POs</b> - upload the day\'s retailer POs, fix any red points, create the orders.',
-    '<b>Short stock</b> - if stock is short, make a plan, send it for approval; approver approves; send to SAP.',
-    '<b>Dispatch → Ready to ship</b> - select and create the deliveries; post goods issue; make the ASNs.',
-    '<b>Money</b> - create invoices for dispatched deliveries; upload the bank statement and approve matches.',
-    'Weekly: <b>Retailer scorecard</b> - check chains below target and fix the main reason.',
+    '<b>Overview</b> - see where documents are waiting; click a step or a number to open the list behind it.',
+    '<b>My work</b> - clear the tasks waiting for you, oldest and late first.',
+    '<b>Retailer POs (EDI)</b> - decide the lines in the queues (price, stock, mapping).',
+    '<b>Backorder processing</b> - if stock is short, run the plan and send it for approval.',
+    '<b>Outbound deliveries</b> → <b>ASN</b> → <b>Billing</b> - ship, notify the DC, invoice.',
+    '<b>Cash application</b> - upload the bank statement and approve matches. Weekly: <b>Retailer scorecard</b>.',
 ])
 
-# ------------------------------------------------------------------ 3 home
+# ------------------------------------------------------------------ 3
 story.append(PageBreak())
-H1('3. Home - what needs you today')
-P('<b>What for:</b> one look tells you what to do now. Nothing to search, no reports to run.')
-shot('home', 'Home: four key figures and AI insight cards, each with a one-tap action.')
-H2('What you see')
+H1('3. Overview and My work')
+H2('Overview')
+P('<b>What for:</b> one look at the whole cycle - money, stock and where documents are stuck.')
+shot('overview', 'Overview: ten key figures (each opens the documents behind it), the order-to-cash steps with counts, the watch list and charts.')
 bullets([
-    '<b>Key figures</b> - open orders and their value, order fill rate (confirmed against ordered), dispatched today, overdue from retailers.',
-    '<b>To-dos</b> - plans waiting for your approval, approved plans to send to SAP, uploaded POs ready or needing a fix, payment matches to approve.',
-    '<b>Insights for you</b> - worked out from live orders, stock and payments, sorted by urgency (Act now, Today, This week) and the money at stake.',
+    '<b>Key figures</b> - order book, backorder value, stuck orders, case fill rate and OTIF, invoiced this month, overdue receivables, cash to apply, open deductions, stock in transit, IRN / e-way bill pending. Hover for how each is worked out; click to drill down.',
+    '<b>Order to cash - where documents are waiting</b> - step 1 Retailer PO exceptions, then uploaded POs, lines waiting for stock, ready to deliver, goods issue pending, ASN to send, to invoice. Red text means something needs a fix.',
+    '<b>Watch list</b> - orders blocked, POs about to expire, late transfers. <b>Charts</b> - ordered against invoiced for 14 days.',
 ])
-H2('Insights and what to do')
+H2('My work')
+P('<b>What for:</b> your to-do list across the whole app - approvals, blocks, late transfers, retailer PO decisions - oldest and late first, plus AI insight cards with one-tap actions.')
+shot('mywork', 'My work: each task says what is wrong and opens the exact place to act.', width=140)
+
+# ------------------------------------------------------------------ 4 retailer POs
+story.append(PageBreak())
+H1('4. Retailer POs (EDI)')
+P('<b>What for:</b> POs that arrive by EDI, a portal bot or manual upload into SAP staging (ZB2B) become sales orders automatically - every hour from 06:00 to 22:00 and once at midnight. This screen shows what happened to each PO line, why, and lets you decide the exceptions.')
+shot('retailer', 'Retailer POs: the run bar (last run, schedule, Run now), the queues as tabs, and every PO with its sales order and line counts.', width=140)
+H2('Run now')
+steps([
+    'Tap <b>Run now</b>. The app first runs a <b>check</b>: nothing is saved, and you see what SAP will do with every waiting line (On the order / Not on the order, with the reason).',
+    'Tap <b>Create sales orders</b> to go ahead, or Cancel. The job and Run now use the same SAP engine, so they always agree.',
+])
+H2('How each line is checked (the first failure decides)')
 table([
-    ['Insight', 'Meaning', 'Button takes you to'],
-    ['POs expire in 2 days', 'Not yet shipped; the DC refuses goods after expiry', 'Those orders - ship first or ask for an extension'],
-    ['Deliveries can be created now', 'Stock is confirmed for lines due today / tomorrow', 'Dispatch → Ready to ship'],
-    ['Orders waiting for stock', 'Unconfirmed demand by product and plant', 'Short stock → make a plan'],
-    ['Stock below 60% shelf life', 'MT DCs will refuse it; sell it elsewhere in time', 'Stock pick rules / liquidation'],
-    ['DC slot without goods issue', 'Appointment soon but goods have not left', 'Dispatch → Goods issue'],
-    ['Dispatched but not invoiced', 'Revenue not yet billed', 'Money → To invoice'],
-    ['Credit block / overdue', 'Orders held, cash late', 'Money → Due from customers'],
-    ['Payments waiting too long / sure matches', 'Unapplied cash keeps customers on hold', 'Money → Match payments'],
-    ['Retailers below fill-rate / OTIF target', 'Penalty and delisting risk', 'Retailer scorecard'],
-], [50, 62, 58])
-
-# ------------------------------------------------------------------ 4 orders
-story.append(PageBreak())
-H1('4. Orders')
-H2('Customer orders')
-P('<b>What for:</b> find any order and see its whole story - order, delivery, goods issue, invoice, payment - on one timeline.')
-shot('orders', 'Customer orders: customer name with its SAP code; quick filters Open, Waiting for stock, PO expiring, On hold, All.')
-steps([
-    'Type a customer name or code, PO or order number in the search box, or use a filter chip.',
-    'The bar on each card shows how much is delivered; the badge shows the status (Stock confirmed, Part stock, Waiting for stock, Part delivered, Delivered).',
-    'Tap an order to open its flow: every document with its number and date, so you can answer a retailer\'s question at once.',
-])
-H2('Upload customer POs')
-P('<b>What for:</b> turn retailer PO files into SAP sales orders without typing - any retailer, any layout.')
-shot('po', 'Upload customer POs: drop the file from the retailer portal; a sample file shows the idea.')
-steps([
-    'Download the PO from the retailer portal (Excel or CSV) and drop it on the box, or tap <b>Choose file</b>. If the file has no customer column, pick the customer first.',
-    'The app recognises the columns (PO number, article, EAN, quantity, rate, DC, delivery date) and maps each product: by our material code, by EAN, or by the retailer\'s own article code (customer-material info in SAP).',
-    'POs are grouped as <b>Needs a fix</b> (red), <b>Ready</b> and <b>Sent</b>. Red points say exactly what is wrong: product not recognised, DC not found, PO already used, PO expired, more than 100 lines.',
-    'Tap <b>Fix</b> to correct a PO; it is checked again when you save. Amber notes are warnings (e.g. not whole cases - use <b>Round to full cases</b>).',
-    'Select the ready POs and tap <b>Check with SAP</b>: SAP prices and available quantities are compared (price differences above 2% are shown).',
-    'Tap <b>Create N orders</b>. The orders are created in the background; each PO shows its sales order number when done.',
-])
-box('A delivery date in the past is moved to tomorrow automatically, and a PO number already used for the same customer is refused - so a PO uploaded twice never creates two orders.')
-
-# ------------------------------------------------------------------ 5 short stock
-story.append(PageBreak())
-H1('5. Short stock - who gets scarce stock')
-P('<b>What for:</b> when orders are more than the stock, decide fairly and by agreed rules who gets it - like SAP S/4HANA backorder processing - with a second person approving before SAP changes.')
-H2('The three parts')
+    ['Check', 'If it fails', 'Where it goes'],
+    ['1. Article mapped to an SAP material (RD master)', 'Left out of the order', 'Article not mapped'],
+    ['2. Material not excluded for the customer (ZXL1)', 'On the order, rejected M1', 'Excluded / blocked'],
+    ['3. Material open for sales (sales status)', 'Rejected M2', 'Excluded / blocked'],
+    ['4. Stock at the MRP printed on the PO', 'Rejected M3', 'MRP / stock'],
+    ['5. Fresh stock: shelf life left on the day it reaches the DC (today + transit days) at least the customer\'s %, earliest expiry first', 'Rejected M4', 'MRP / stock'],
+    ['6. Price: Emami price (ZSLP) against the PO price (ZCMT) per piece, by the customer\'s rule', 'Rejected 12', 'Price exceptions'],
+], [82, 42, 46])
+P('Tap <b>Why?</b> on any line to see every check with its result. If stock exists at the PO MRP but SAP has no valid MRP record for it, SAP creates one for this PO only. If fresh stock covers only part of the quantity, the line stays on the order and SAP confirms the rest when stock arrives.', 'small')
+H2('Deciding the exceptions')
+shot('retailer-price', 'Price exceptions: Emami and PO price per piece, the difference, the line impact, and the four decisions.', width=140)
 table([
-    ['Tab', 'What it is', 'Example'],
-    ['BOP segments', 'Groups of order lines built from SAP fields picked in drop-downs (customer, customer group, channel, plant, material group, PO date ...). Values and names come live from SAP.', '"Key accounts" = customer group Z1; "Regional chains" = Z2'],
-    ['BOP variants', 'The order of the segments and the SAP BOP strategy of each, as in S/4HANA: <b>Win</b> (must get it all), <b>Gain</b> (keeps, gets more if stock allows), <b>Redistribute</b> (shares fairly), <b>Fill</b> (keeps at most what it has), <b>Lose</b> (gives all back).', 'Key accounts win, regional chains share, cash &amp; carry gives back'],
-    ['Plans', 'A simulation of the rule on today\'s orders and stock: who gains, who gives back, by product.', 'RUN-1001: 21 lines change, +996 / -445 cases'],
-], [36, 84, 50])
-shot('plan', 'A plan: lines changing, cases gained and given back, by product; each line explains the rule that moved it.')
-H2('How to make and apply a plan')
-steps([
-    'Short stock → Plans: choose the BOP variant, optionally plants and products, tap <b>Show me the plan</b>. Nothing changes in SAP yet.',
-    'Read the plan: "Only lines that change" is on; each line shows old → new quantity and why (group, rank, score).',
-    'Write why (e.g. "Diwali key-account priority") and tap <b>Send for approval</b>, or <b>Discard</b>.',
-    'The approver gets a to-do on Home, opens the plan and approves or sends it back with a note.',
-    'The order desk taps <b>Send to SAP</b>. Before writing, the app checks that SAP has not changed since the plan was made; if it has, it asks for a fresh plan.',
+    ['Queue', 'Decisions'],
+    ['Price exceptions', '<b>Accept the PO price</b> (give a reason; a second person approves; SAP then removes the rejection and gives the difference as discount ZDO5) · <b>Remove the rejection</b> (approver) · <b>Ask retailer to amend</b> · <b>Keep rejected</b>'],
+    ['MRP / stock', '<b>Find a substitute</b> - materials of the same CRS first, then the CRS codes authorised for it, each with fresh stock at the same MRP · <b>Use another material</b> (approver) · ask to amend · keep rejected. Possible until the line is in a delivery.'],
+    ['Article not mapped', '<b>Map the article</b> to an SAP material (approver). The mapping is saved in the RD master, so the next PO with this article goes through on its own, and the line is added to the PO\'s order.'],
+    ['Excluded / blocked', 'Shown for information: fix the exclusion or sales status in SAP if the line should be supplied.'],
+], [36, 134])
+H2('Customer rules (admin)')
+shot('retailer-rules', 'Customer rules: how each retailer\'s POs are checked. Kept in SAP so the job and the app use the same settings.', width=140)
+bullets([
+    '<b>MRP check</b> on or off. <b>Price</b>: Emami price is final (default), zero tolerance, or a tolerance in rupees per piece (default ₹0.30).',
+    '<b>PO value has GST</b>: when on, 18% GST is taken off the PO value before comparing prices.',
+    '<b>Freshness at arrival</b> (%) and <b>transit days</b> to the DC; valid from / to dates. Tap <b>Save in SAP</b>.',
 ])
-box('Plans can never give out more than the stock, never take from goods already picked, and a fairness cap stops one customer losing too much. Approvals expire after 8 hours.', 'Safe by design')
 
-# ------------------------------------------------------------------ 6 dispatch
+# ------------------------------------------------------------------ 5 upload
 story.append(PageBreak())
-H1('6. Dispatch')
-H2('Ready to ship - deliveries in bulk')
-P('<b>What for:</b> create all deliveries for the day in one go - one delivery per DC and plant.')
-shot('dispatch', 'Ready to ship: one card per DC and plant - DC, customer and plant shown as Name (code) - with value, due date and DC appointment slot.')
+H1('5. Upload customer POs')
+P('<b>What for:</b> turn a retailer\'s PO file (any layout, Excel or CSV) into SAP sales orders without typing - for POs that do not come through EDI.')
+shot('po', 'Upload customer POs: the file is read, each PO is checked; one PO needs a fix, two are ready to create.', width=140)
 steps([
-    'Tick the deliveries to make (or <b>Select all</b>). <b>Show lines</b> lists the products and orders inside.',
-    'Tap <b>Check batches</b> to see, before anything is saved, which batches the stock pick rules choose for each line - and which lines would be held.',
-    'Tap <b>Create deliveries</b>. Progress is shown; you can close it and keep working. Each result shows the delivery number or SAP\'s message in plain words.',
+    'Drop the file on the box or tap <b>Choose file</b>. If the file has no customer column, pick the customer first. <b>Sample file</b> shows the idea.',
+    'Columns are recognised (PO number, article, EAN, quantity, rate, DC, delivery date) and every product is mapped by our code, EAN or the retailer\'s article code.',
+    'POs are grouped as <b>Needs a fix</b> (red, with the exact reason), <b>Ready to create</b> and <b>Sent</b>. Tap <b>Fix</b> to correct a PO.',
+    'Tap <b>Check with SAP</b> to compare SAP prices and available quantities, then <b>Create N orders</b>.',
 ])
-H2('Goods issue')
-P('Tick the deliveries that have left the plant and tap <b>Post goods issue</b>. Batch and expiry of each item are shown for a last check.')
+box('A PO number already used for the same customer is refused, and a delivery date in the past moves to tomorrow - so a PO uploaded twice never creates two orders.')
+
+# ------------------------------------------------------------------ 6 sales orders
+story.append(PageBreak())
+H1('6. Sales orders and the document drawer')
+P('<b>What for:</b> find, create and change sales orders, memos and returns - without SAP GUI.')
+shot('orders', 'Sales orders: filters Open, Waiting for stock, PO expiring, On hold, All; the bar shows how much is delivered.', width=140)
+H2('Tabs')
+bullets([
+    '<b>Sales orders</b> - search by customer, PO or order number. Tap an order to open it in the drawer: items, schedule lines, blocks, document flow, and the actions allowed now (change quantity or date, set or release a delivery block, reject an item with a reason).',
+    '<b>Memos &amp; returns</b> - credit and debit memo requests and return orders, with their approval state.',
+    '<b>Create</b> - a new sales order, return order, credit memo request or debit memo request.',
+])
+shot('drawer', 'Create: choose what to create, then customer and sales area (Name (code) drop-downs from SAP) and items; the right panel checks in SAP before creating.', width=140)
+H2('How every create or change works')
+steps([
+    'Fill the form - every field is a drop-down filled from SAP.',
+    'Tap <b>Check in SAP</b>: SAP checks prices, credit, stock and master data and answers in plain words. Nothing is saved.',
+    'Confirm to create. The document number appears at once and is a link to the new document.',
+    'Credit and debit memo requests wait for a second person; the approver releases the billing block, then Billing creates the memo.',
+    'Cancellations and reversals always ask for a reason, which is kept in the audit trail.',
+])
+box('Every create carries a one-time key: a double click or a network retry never makes a second document.', 'Safe by design')
+
+# ------------------------------------------------------------------ 7 BOP
+story.append(PageBreak())
+H1('7. Backorder processing - who gets scarce stock')
+P('<b>What for:</b> when orders are more than the stock, decide by agreed rules who gets it - like SAP S/4HANA backorder processing - with a second person approving before SAP changes.')
+table([
+    ['Tab', 'What it is'],
+    ['BOP runs', 'Make a new plan (choose the variant, optionally plants and products) and see earlier runs and their state.'],
+    ['BOP segments', 'Groups of order lines built from SAP fields (customer, customer group, channel, plant, material group, PO date ...), e.g. "Key accounts" = customer group Z1.'],
+    ['BOP variants', 'The order of the segments and the strategy of each: <b>Win</b> (gets it all), <b>Gain</b> (keeps, gets more if possible), <b>Redistribute</b> (shares fairly), <b>Fill</b> (keeps at most what it has), <b>Lose</b> (gives back).'],
+], [34, 136])
+shot('bop', 'A plan: lines changing, cases gained and given back, by product; each line says which segment and strategy moved it.', width=140)
+steps([
+    'BOP runs → choose the variant → <b>Show me the plan</b>. Nothing changes in SAP yet.',
+    'Read the plan ("Only lines that change" is on). Write why, and tap <b>Send for approval</b> - or <b>Discard</b>.',
+    'The approver gets a task in My work and approves or sends it back with a note.',
+    'The order desk sends it to SAP. The app first checks SAP has not changed since the plan was made.',
+])
+box('A plan never gives out more than the stock, never takes from goods already picked, and approvals expire after 8 hours.', 'Safe by design')
+
+# ------------------------------------------------------------------ 8 deliveries & ASN
+story.append(PageBreak())
+H1('8. Outbound deliveries and ASN')
+H2('Outbound deliveries')
+P('<b>What for:</b> create the day\'s deliveries in bulk - one per DC and plant - with the right batches, then post goods issue.')
+shot('deliveries', 'Ready to deliver: one card per DC and plant with value, due date and DC slot. "Show lines" lists the products and orders.', width=140)
+steps([
+    '<b>Ready to deliver</b>: tick the deliveries (or Select all). Tap <b>Check batches</b> to see, before anything is saved, which batches the batch selection rules choose and which lines would be held.',
+    'Create the deliveries. Progress is shown; you can keep working. Each result shows the delivery number or SAP\'s message in plain words.',
+    '<b>Deliveries &amp; goods issue</b>: tick the deliveries that have left and tap <b>Post goods issue</b>. Batch and expiry are shown for a last check.',
+])
 H2('ASN & appointments')
+shot('asn', 'Dispatched deliveries without an ASN; Make ASN records slot, vehicle, transporter and LR.', width=140)
 steps([
-    'For every dispatched delivery without an ASN tap <b>Make ASN</b>: DC slot (date and time), vehicle number, transporter and LR / docket number.',
-    'Move the ASN along: <b>Mark as sent</b> → <b>Retailer confirmed</b> → <b>Goods received (GRN)</b>.',
-    'At GRN enter the GRN number, date and cases short. The app compares the shortage with that retailer\'s tolerance: within tolerance it is written off; above it a <b>shortage dispute</b> opens in Money → Claims with the ASN, LR and GRN already ticked as proof, and a date to chase by.',
+    '<b>Make ASN</b>: DC appointment (slot), vehicle number, transporter, LR / docket number.',
+    'Move it along: <b>Mark as sent</b> → <b>Retailer confirmed</b> → <b>Goods received (GRN)</b>.',
+    'At GRN enter the GRN number, date and cases short. Within the retailer\'s tolerance it is written off; above it a shortage dispute opens in Claims with the ASN, LR and GRN as proof.',
 ])
 
-# ------------------------------------------------------------------ 7 stock pick rules
+# ------------------------------------------------------------------ 9 billing & STO
 story.append(PageBreak())
-H1('7. Stock pick rules - which batch goes to whom')
-P('<b>What for:</b> Modern Trade DCs refuse stock with too little shelf life left, a different MRP, or a batch older than the last one they received. These rules make the app choose the right batches and send them to SAP with the delivery, so SAP never picks a near-expiry batch on its own.')
-shot('rules', 'Stock pick rules, checked from the top: the first rule that fits the order line is used. Conditions read in plain words, e.g. "Customer group is one of MT Key Account (Z1)".')
-H2('How a rule is built (all from drop-downs)')
-table([
-    ['Part', 'What you choose', 'Examples'],
-    ['1. Applies to', 'Which order lines: any order field with a condition. Several groups = OR; conditions inside a group = AND. Empty = every order.', 'Customer group is one of Z1; Channel is 30; Customer is 300060'],
-    ['2. A batch can be picked only if', 'Batch conditions: remaining shelf life (%) or (days), batch age, expiry date, manufacturing date, MRP, stock status, storage location, manufacturing plant, quantity.', 'Remaining shelf life at least 75%; status Unrestricted; storage location not FG02'],
-    ['India options', 'Batch MRP must equal the MRP on the PO; never send a batch older than the last one this customer received.', 'Legal Metrology MRP checks at GRN; freshness reversal'],
-    ['3. Which batch first', 'Earliest expiry first (FEFO), oldest made first (FIFO), latest expiry first, or your own order of fields.', 'FEFO for most; latest expiry first for eCommerce'],
-    ['4. Splitting', 'Most batches per order line, least quantity from one batch, whole cases only; ship what qualifies or hold the line.', 'Up to 2 batches, hold if not enough'],
-    ['Validity', 'Valid from / to dates; rule on / off; "Checked in order" number (1 = first).', 'A festive-season rule for November only'],
-], [32, 80, 58])
-H2('How to set or change a rule')
-steps([
-    'Dispatch → Stock pick rules → <b>New stock pick rule</b> (or tap a rule to change it). Approvers and admins only.',
-    'Give it a clear name, e.g. "Key accounts: 75% shelf life".',
-    'Fill parts 1 to 4. Every field and value comes from a drop-down filled from SAP, with SAP\'s own names.',
-    '<b>Try it</b>: pick any order line that is ready to ship and tap Try. You see which batches would be picked, how much from each, and every skipped batch with the reason.',
-    'Save. The rule is used from the next delivery on.',
+H1('9. Billing and stock transfers')
+H2('Billing')
+P('<b>What for:</b> invoice everything that has left the plant, see the invoice register with e-invoice (IRN) status, and bill approved memos.')
+shot('billing', 'Billing: To invoice, Invoice register, Memos to approve &amp; bill.', width=140)
+bullets([
+    '<b>To invoice</b> - tick the dispatched deliveries and create the invoices in one go.',
+    '<b>Invoice register</b> - every invoice with IRN and e-way bill state; open one to display it, or cancel it with a reason.',
+    '<b>Memos to approve &amp; bill</b> - approvers release the billing block; then the credit or debit memo is created.',
 ])
-box('Shelf life is judged on the <b>expected arrival date</b> at the DC (today + the retailer\'s transit days, set in the scorecard targets), not today - because the DC checks at GRN. SAP checks the same minimum again when it creates the delivery.', 'Important')
-P('If no rule fits an order line, the safe default is used: unrestricted stock only, never expired, earliest expiry first.', 'small')
+H2('Stock transfers')
+P('<b>What for:</b> move stock from factory to depot (STO) and follow it to the goods receipt - delivery, goods issue, tax invoice with IRN and e-way bill, receipt.')
+shot('sto', 'Stock transport orders: each STO with its next step, expected arrival and progress; late ones are marked.', width=140)
+bullets([
+    '<b>Stock transport orders</b> - filters Open, Delivery created, In transit, Part received, Completed. Open an STO for its chain; the next step is one tap.',
+    '<b>Suggested transfers</b> - where depots are short and factories have stock. <b>Create STO</b> - supplying plant, receiving plant, material, cases, date.',
+    '<b>Lanes</b> - transit time and on-time record of each plant-to-depot lane. Partly received STOs can be closed short with a reason.',
+])
 
-# ------------------------------------------------------------------ 8 money
+# ------------------------------------------------------------------ 10 doc flow
 story.append(PageBreak())
-H1('8. Money')
-H2('To invoice')
-P('<b>What for:</b> bill everything that has left the plant, in bulk. Tick the dispatched deliveries and tap <b>Create invoices</b>. The latest invoices show the e-invoice (IRN) mark.')
-H2('Match payments')
-P('<b>What for:</b> apply retailer payments to the right invoices quickly and safely.')
-shot('payments', 'Match payments: each bank credit with its match score, band and status; filters for sure matches, waiting for approval, over time and posted.')
+H1('10. Document flow')
+P('<b>What for:</b> answer any "where is my order?" question - type any SAP document number (order, delivery, invoice, STO) and see the whole chain.')
+shot('docflow', 'Document flow: find a document, or pick from the latest sales documents.', width=140)
+
+# ------------------------------------------------------------------ 11 cash
+H1('11. Cash')
+H2('Cash application')
+shot('cash', 'Cash application: each bank credit with its match score and status.', width=140)
 steps([
-    'Download the bank statement (Excel / CSV) and tap <b>Upload statement</b>.',
-    'Every credit is matched to open invoices and scored out of 100: invoice reference 35, payer 20, amount 25, UTR / remittance advice 15, timing 5.',
-    '<b>Sure match</b> (90+), <b>Check and approve</b> (70-89), <b>Needs investigation</b> (below 70). Possible duplicates are blocked.',
-    'Open a payment, read the suggested invoices and the difference (paid less / more), then <b>Propose this match</b>.',
-    'A second finance person approves (or sends back with a note). After posting in SAP, enter the clearing document number and tap <b>Posted</b>.',
+    'Tap <b>Upload statement</b> (Excel / CSV from the bank).',
+    'Every credit is matched to open invoices and scored out of 100 (invoice reference, payer, amount, UTR / remittance advice, timing). Tabs: To do, Sure matches, Waiting for approval, Over time, Posted.',
+    'Open a payment, check the suggested invoices and the difference, then propose the match. A second finance person approves; after posting enter the clearing document.',
 ])
-H2('Due from customers')
-P('Open and overdue amount per customer, oldest due date, and a bar showing how much is overdue. Search by customer.')
 H2('Claims & deductions')
-P('<b>What for:</b> record every retailer deduction - scheme, rate difference, shortage, damage / expiry, listing fees, <b>fill-rate / OTIF penalty</b>, <b>QC reject</b> - and decide it on evidence.')
-steps([
-    'Tap <b>Record a claim</b>: reason, customer, amount, the retailer\'s debit note reference, optionally the retailer PO and our invoice numbers.',
-    'Tick the evidence as it arrives (each reason has its own checklist).',
-    'Accept (full or part amount) or reject, with a note. Accepting needs all evidence ticked.',
-])
-box('A penalty on a PO that we delivered on time and in full is marked <b>Can be contested</b>, with the goods-issue date as proof. Shortage disputes opened from a GRN show <b>From GRN</b> and the chase-by date.', 'Recover money')
+shot('claims', 'Claims: each retailer deduction with its reason, amount and evidence.', width=140)
+P('Record every deduction - scheme, rate difference, shortage, damage / expiry, listing fees, fill-rate / OTIF penalty, QC reject. Tick the evidence as it arrives; accept (full or part) or reject with a note. A penalty on a PO we delivered on time and in full is marked <b>Can be contested</b>.')
+H2('Receivables')
+shot('receivables', 'Receivables: due and overdue per customer, oldest due date first.', width=140)
 
-# ------------------------------------------------------------------ 9 scorecard
+# ------------------------------------------------------------------ 12 scorecard & reports
 story.append(PageBreak())
-H1('9. Retailer scorecard')
-P('<b>What for:</b> see how each chain rates us - before they send penalties or delist us - and know what to fix.')
-shot('scorecard', 'Retailer scorecard: overall fill rate, on time, in full and OTIF, the reasons orders missed, and each chain (name and SAP code) against its target.')
+H1('12. Retailer scorecard and Reports')
+H2('Retailer scorecard')
+shot('scorecard', 'Fill rate, on time, in full and OTIF, the reasons orders missed, and each chain against its target.', width=140)
 table([
     ['Measure', 'How it is worked out'],
     ['Fill rate', 'Cases delivered ÷ cases ordered'],
-    ['On time', 'Orders whose last goods issue was on or before the requested delivery date'],
-    ['In full', 'Orders delivered complete'],
-    ['OTIF', 'Orders both on time and in full'],
-    ['ASN before slot', 'ASNs sent before the DC appointment'],
-    ['Short at GRN', 'Cases short at GRN ÷ cases sent'],
-], [40, 130])
-bullets([
-    'Choose the last 7, 30 or 90 days. Orders count once they are due (3 days after the due date).',
-    'Tap a chain to see each DC, ASN and GRN figures, and <b>What to fix</b> for each reason (short stock, dispatched late, not dispatched yet, credit block, delivery block).',
-    '<b>Targets &amp; tolerances</b> (approvers): fill-rate and OTIF targets, GRN shortage tolerance %, transit days to the DC, days to chase disputes - for everyone or one retailer.',
-])
+    ['On time / In full / OTIF', 'Orders shipped by the requested date / complete / both'],
+    ['ASN before slot · Short at GRN', 'ASNs sent before the DC slot · cases short ÷ cases sent'],
+], [55, 115])
+P('Choose 7, 30 or 90 days. Tap a chain for each DC and <b>What to fix</b>. <b>Targets &amp; tolerances</b> (approvers): fill-rate and OTIF targets, GRN tolerance, transit days.')
+H2('Reports')
+shot('reports', 'Report catalogue by area; every report filters by date, customer and plant and exports to Excel.', width=140)
+P('Order to delivery: Retailer PO to sales order, Order book, Stuck orders, Service level by customer, Delivery register, ASN &amp; GRN register, Billing register, Credit / debit memos &amp; returns. Stock transfers: STO register, Stock in transit, Lane performance. Cash: Receivables ageing, Cash application, Claims &amp; deductions. Governance: Backorder runs, Customer PO exceptions. Document numbers in a report open the document; <b>Excel</b> downloads what you see.')
 
-# ------------------------------------------------------------------ 10 settings
+# ------------------------------------------------------------------ 13 batch rules
 story.append(PageBreak())
-H1('10. People & settings (admins)')
-shot('admin', 'People & settings: roles and scope, audit trail, system.')
+H1('13. Batch selection rules')
+P('<b>What for:</b> Modern Trade DCs refuse stock with too little shelf life, another MRP, or a batch older than the last one received. These rules choose the batches the app sends with the delivery, so SAP never picks a near-expiry batch on its own.')
+shot('rules', 'Rules are checked from the top; the first that fits the order line is used. Each reads in plain words.', width=140)
+table([
+    ['Part', 'What you choose'],
+    ['Applies to', 'Which order lines - any order field with a condition (customer group Z1, channel 30, a customer ...). Empty = every order.'],
+    ['A batch can be picked only if', 'Remaining shelf life (% or days) at arrival, batch age, expiry, MRP, stock status, storage location, plant, quantity.'],
+    ['India options', 'Batch MRP must equal the PO MRP; never send a batch older than the last one this customer received.'],
+    ['Which batch first', 'Earliest expiry first (FEFO), oldest made first (FIFO), latest expiry first, or your own order.'],
+    ['Splitting', 'Most batches per line, least quantity from one batch; ship what qualifies or hold the line.'],
+], [42, 128])
+steps([
+    'Tap <b>New batch selection rule</b> (approvers and admins), give it a clear name and fill the parts from the drop-downs.',
+    '<b>Try it</b> on any order line ready to ship: you see the batches picked and every skipped batch with the reason.',
+    '<b>Save rule</b>. It is used from the next delivery on.',
+])
+box('Shelf life is judged on the expected arrival date at the DC (today + transit days), because the DC checks at GRN. With no rule: unrestricted stock only, never expired, earliest expiry first.', 'Important')
+
+# ------------------------------------------------------------------ 14 admin
+H1('14. Administration (admins)')
+shot('admin', 'People &amp; roles, Audit trail, System.', width=140)
 bullets([
-    '<b>People &amp; roles</b> - Add a person (email), tick what they can do (Order desk, Approver, Finance, Admin) and, if needed, limit them to sales organisations or plants. Changes apply at once.',
-    '<b>Audit trail</b> - every change and every SAP job: who, when, what. <b>Check the audit trail is untouched</b> proves nothing was altered afterwards.',
-    '<b>System</b> - where the data comes from (demo / SAP), how documents are created, and how busy SAP is right now.',
+    '<b>People &amp; roles</b> - <b>Add a person</b> (email), tick the roles (View, Order desk, Approver (HOD), Finance, Admin) and if needed limit them to sales organisations or plants. Changes apply at once.',
+    '<b>Audit trail</b> - every change and every SAP document: who, when, what. A check proves nothing was altered afterwards.',
+    '<b>System</b> - where data comes from (demo / SAP), how documents are created, and how busy SAP is.',
 ])
 
-# ------------------------------------------------------------------ 11 faq
-H1('11. Questions and answers')
+# ------------------------------------------------------------------ 15 faq
+story.append(PageBreak())
+H1('15. Questions and answers')
 table([
     ['Question', 'Answer'],
-    ['SAP did not answer in time - was the document created?', 'The result says so. Check in SAP before trying again; even if you retry, SAP will not create a second document for the same request.'],
-    ['Why was a delivery line held?', 'No batch met the stock pick rule (e.g. not enough shelf life). Use Check batches or Try it to see the reasons; change the rule only if the business agrees.'],
-    ['A product in the PO is not recognised', 'The retailer\'s article code is not in SAP customer-material info (VD51) and the EAN does not match. Fix the line or ask master data to add the code.'],
-    ['I cannot approve my own plan / match', 'Correct - a different person must approve (four-eyes).'],
-    ['Someone cannot see a plant', 'Their scope in People &amp; settings does not include it.'],
-    ['Pink "Demo data" band', 'SAP is not connected yet; documents are created in the demo only.'],
-], [60, 110])
+    ['A retailer PO line was rejected - why?', 'Open Retailer POs, find the PO and tap Why?. The failed check says exactly what was missing (mapping, MRP stock, freshness, price).'],
+    ['Can I change a line after the order is created?', 'Yes, until the line is in a delivery: substitute, accept the PO price, remove the rejection.'],
+    ['SAP did not answer in time - was the document created?', 'The result says so. Even if you retry, SAP will not create a second document for the same request.'],
+    ['Why was a delivery line held?', 'No batch met the batch selection rule. Use Check batches or Try it to see the reasons.'],
+    ['I cannot approve my own request', 'Correct - a different person must approve (four-eyes).'],
+    ['Someone cannot see a plant', 'Their scope in Administration does not include it.'],
+    ['"Mock data" pill', 'SAP is not connected yet; documents are created in the demo only.'],
+], [58, 112])
 
-H1('12. Words used in the app')
+H1('16. Words used in the app')
 table([
     ['Word', 'Meaning'],
-    ['ASN', 'Advance shipping notice - tells the DC what is coming, for the appointment'],
-    ['GRN', 'Goods received note - the DC\'s receipt; shortages are counted here'],
-    ['DC', 'Distribution centre of the retailer (the ship-to)'],
+    ['EDI / staging (ZB2B)', 'Retailer POs received electronically and held in SAP until the engine turns them into orders'],
+    ['MRP', 'Maximum retail price printed on the pack and on the PO'],
+    ['ZSLP / ZCMT / ZDO5', 'Emami selling price / customer PO price / discount for an agreed price difference'],
+    ['CRS', 'Code that groups materials that can replace each other'],
+    ['ASN / GRN', 'Advance shipping notice to the DC / the DC\'s goods received note'],
+    ['STO', 'Stock transport order - plant to depot transfer'],
     ['FEFO / FIFO', 'First expiry first out / first in first out'],
-    ['OTIF', 'On time in full'],
-    ['Fill rate', 'Share of ordered cases delivered'],
-    ['BOP segment / variant / plan', 'Group of order lines / order of segments with a strategy each (Win, Gain, Redistribute, Fill, Lose) / simulation of the variant (BOP run)'],
-    ['Four-eyes', 'A second person must approve'],
+    ['OTIF / Fill rate', 'On time in full / share of ordered cases delivered'],
+    ['BOP', 'Backorder processing: segments, variants (Win, Gain, Redistribute, Fill, Lose) and runs'],
     ['IRN', 'Invoice reference number of the GST e-invoice'],
+    ['Four-eyes', 'A second person must approve'],
 ], [45, 125])
 
-H1('13. Going live with SAP (for the project team)')
-P('The app runs on demo data until these are done (full detail in sap/README.md of the app):')
+H1('17. Going live with SAP (for the project team)')
+P('The app runs on demo data until these are done (full detail in sap/README.md and docs/design/B2B_SO_LOGIC.md):')
 steps([
-    'ABAP: create the SAP objects (table ZMT_DOC_IDEMP, classes ZCL_MT_O2C_DOC and ZCL_MT_O2C_AMDP, CDS views and table functions).',
+    'ABAP: create the SAP objects (idempotency table, ZCL_MT_O2C_DOC, ZCL_MT_O2C_AMDP, CDS views and table functions).',
+    'Retailer POs: rejection reasons M1-M4 (VOV3); tables ZMT_B2B_RULE / RES / RUN and VBAP-ZZMRP; class ZCL_MT_B2B_SO_ENGINE; corrected FM ZSD_MODERN_TRADE_ECOMM_BTCH_DT; job ZMT_B2B_SO_CREATE hourly plus midnight; stop the ZB2B_SALES_AUTO job.',
     'SEGW: create and register OData service ZMT_O2C_SRV; give the gateway user roles for the MT sales orgs and plants only.',
     'Azure SAP gateway: add the route for ZMT_O2C_SRV.',
-    'Backend settings: MTCC_SOURCE=odata, gateway URL and user; keep MTCC_SAP_WRITES=off for testing, then switch it on after sign-off.',
-    'Set the real stock pick rules and retailer targets; test one order → delivery → goods issue → invoice end to end.',
+    'Backend settings: MTCC_SOURCE=odata, gateway URL and user; keep MTCC_SAP_WRITES=off for testing, then switch on after sign-off.',
+    'Set the real batch selection rules, customer PO rules and retailer targets; test one PO → order → delivery → goods issue → invoice end to end.',
 ])
 
 
