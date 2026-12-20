@@ -187,8 +187,10 @@ function sortBy(criteria) {
  * lines: worklist rows; supply: { 'plant|material': [{bucket, atpQty}] }; variant: validated; segments: {id: segment}.
  * -> { lines:[...], groups:[...], totals }
  */
-function runAllocation({ lines, supply, variant, segments, keyDate }) {
-    const keyDay = dayNo(keyDate || new Date().toISOString().slice(0, 10));
+function runAllocation({ lines, supply, variant, segments, keyDate, protection }) {
+    const SP = require('./supplyprotect');
+    const keyIso = keyDate || SP.todayIst(); // India date: a UTC date is still yesterday until 05:30 IST
+    const keyDay = dayNo(keyIso);
     const st = variant.settings;
     const byGroup = new Map();
     for (const l of lines) {
@@ -231,6 +233,22 @@ function runAllocation({ lines, supply, variant, segments, keyDate }) {
                 stepIdx, segmentName: seg?.name || '', status, reason, proposed: floor,
                 reqBucket: bucketOf(l.requestedDate, keyDay), floorBucket: Math.max(bucketOf(l.requestedDate, keyDay), bucketOf(l.confirmedDate || l.requestedDate, keyDay)) };
         });
+        // supply protection (S/4: BOP runs the ATP check, so it respects protection): a line may only GAIN stock that is not
+        // kept for a higher-priority protection group; that group's own proposed lines consume its protection first.
+        const [gPlant, gMaterial] = gk.split('|');
+        const spObj = protection?.objects?.length ? SP.objectsFor(protection.objects, gMaterial, gPlant, keyIso)[0] : null;
+        if (spObj) for (const d of items) { const b = SP.bucketOf(d.l.requestedDate || keyIso, spObj.bucket); d.sp = { g: SP.groupOf(spObj, d.l), bucket: SP.bucketEnd(b, spObj.bucket) < keyIso ? null : b }; }
+        const keptFor = (d) => {
+            if (!spObj || !d.sp.bucket) return { held: 0, who: [] };
+            let held = 0; const who = [];
+            for (const g of spObj.groups) {
+                if (d.sp.g && g.priority >= d.sp.g.priority) continue;
+                const used = items.filter((x) => x.sp.g?.id === g.id && x.sp.bucket === d.sp.bucket).reduce((a, x) => a + x.proposed, 0);
+                const rem = Math.max(0, SP.protectedQty(g, d.sp.bucket) - used);
+                if (rem > 0) { held += rem; who.push(`${g.name} ${rem}`); }
+            }
+            return { held, who };
+        };
         // supply: cumulative free ATP per bucket (missing bucket inherits the previous one) + what the lines hold today
         const rows = supply[gk] || [];
         const free = []; let last = 0;
@@ -254,6 +272,14 @@ function runAllocation({ lines, supply, variant, segments, keyDate }) {
             for (const d of order) {
                 const room = ledger.headroom(d.reqBucket);
                 let q = Math.min(d.ceiling - d.proposed, Math.max(0, room));
+                if (spObj && q > 0) {
+                    const k = keptFor(d);
+                    const allowed = Math.max(0, Math.min(q, room - k.held));
+                    if (allowed < q) {
+                        d.spNote = `${spObj.mode === 'ENFORCE' ? 'Supply protection' : 'Supply protection (log only)'}: ${q - allowed} ${spObj.mode === 'ENFORCE' ? 'kept' : 'would be kept'} for ${k.who.join(', ')}`;
+                        if (spObj.mode === 'ENFORCE') q = allowed;
+                    }
+                }
                 if (d.proposed + q < d.demand) q = roundPack(q, d.pack);
                 if (q > 0) { d.proposed += q; ledger.place(d.reqBucket, q); }
             }
@@ -271,12 +297,12 @@ function runAllocation({ lines, supply, variant, segments, keyDate }) {
             const approval = flags.includes('ABOVE_FAIRNESS_CAP') || flags.includes('HIGH_VALUE_IMPACT') ? 'ELEVATED' : delta !== 0 ? 'CHECKER' : 'NONE';
             const why = d.status !== 'ELIGIBLE' ? `${d.status === 'NOT_IN_SEGMENT' ? 'Not processed' : 'Unchanged'}: ${d.reason}.`
                 : groupStatus !== 'OK' ? 'Unchanged: the group is infeasible.'
-                    : `${d.strategy} via segment "${d.segmentName}" (rank ${d.rank || '-'}, score ${d.f.score}). ${delta > 0 ? `Gains ${delta}` : delta < 0 ? `Gives back ${-delta}` : 'No change'} - confirmed ${d.proposed} of ${d.demand} open.`;
+                    : `${d.strategy} via segment "${d.segmentName}" (rank ${d.rank || '-'}, score ${d.f.score}). ${delta > 0 ? `Gains ${delta}` : delta < 0 ? `Gives back ${-delta}` : 'No change'} - confirmed ${d.proposed} of ${d.demand} open.${d.spNote ? ` ${d.spNote}.` : ''}`;
             outLines.push({
                 key: d.key, salesOrder: d.l.salesOrder, item: d.l.item, scheduleLine: d.l.scheduleLine || '0001', plant: d.l.plant, material: d.l.material, materialText: d.l.materialText,
                 soldTo: d.l.soldTo, soldToName: d.l.soldToName, shipTo: d.l.shipTo, customerGroup: d.l.customerGroup, requestedDate: d.l.requestedDate, uom: d.l.uom, unitPrice: d.l.unitPrice,
                 demand: d.demand, baseline: d.baseline, floor: d.floor, proposed: d.proposed, delta, strategy: d.strategy, segment: d.segmentName, rank: d.rank || null, score: d.f.score,
-                status: d.status, reason: d.reason, approval, flags, explanation: why, etag: d.l.etag, group: gk,
+                status: d.status, reason: d.reason, approval, flags, explanation: why, protection: d.spNote || null, etag: d.l.etag, group: gk,
                 targetPriority: d.strategy && d.status === 'ELIGIBLE' ? String((RANK[d.strategy] + 1) * 10 + Math.min(9, Math.max(0, (d.rank || 1) - 1))).padStart(2, '0').slice(-2) : null,
             });
         }

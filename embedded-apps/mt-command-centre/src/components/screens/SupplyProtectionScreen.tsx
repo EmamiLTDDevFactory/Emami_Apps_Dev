@@ -9,7 +9,7 @@ import { Plus, ShieldHalf, Trash2, ArrowUp, ArrowDown, FlaskConical } from 'luci
 import { api } from '@/lib/api';
 import { Named, useNames } from '../../lib/names';
 import type { Me, SpCheck, SpChar, SpGroup, SpMode, SpObject } from '@/lib/types';
-import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, Notice, Select, Sheet, ValuePicker, cx, inputCls, useAction, useLoad } from '../ui';
+import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, Notice, Select, Sheet, ValuePicker, cx, inputBase, inputCls, useAction, useLoad } from '../ui';
 
 const MODE: Record<SpMode, { label: string; tone: 'good' | 'warn' | 'muted'; hint: string }> = {
   ENFORCE: { label: 'Protecting', tone: 'good', hint: 'Other orders cannot take this stock' },
@@ -80,7 +80,7 @@ export default function SupplyProtectionScreen({ me }: { me: Me }) {
           </Card>
         ))}
       </div>
-      <p className="text-xs text-faint">Applies to orders from Retailer POs and from this app now. Orders keyed straight into SAP follow the same rules once the SAP stock-check enhancement is switched on.</p>
+      <p className="text-xs text-faint">Applies now to Retailer POs and Backorder processing in this app. Orders keyed straight into SAP follow the same rules once the SAP stock-check enhancement is switched on.</p>
       {edit && <EditSheet o={edit} onClose={() => setEdit(null)} onSaved={(objs) => { setData({ ...(data || { canEdit }), objects: objs }); setEdit(null); }} />}
       {whatIf && <WhatIf onClose={() => setWhatIf(false)} />}
     </div>
@@ -113,8 +113,8 @@ function EditSheet({ o, onClose, onSaved }: { o: Partial<SpObject>; onClose: () 
           <Card key={i} className="p-3">
             <div className="flex items-center gap-2">
               <span className="text-sm font-bold text-faint">{i + 1}</span>
-              <input className={cx(inputCls, 'flex-1')} placeholder="Group name, e.g. Key accounts" value={g.name} onChange={(e) => setG(i, { name: e.target.value })} aria-label="Group name" />
-              <input type="number" min={0} className={cx(inputCls, 'w-28')} value={g.qty} onChange={(e) => setG(i, { qty: Number(e.target.value) })} aria-label="Protected quantity per period" title="Protected quantity per week / month (base unit)" />
+              <input className={cx('h-9 min-w-0 flex-1', inputBase)} placeholder="Group name, e.g. Key accounts" value={g.name} onChange={(e) => setG(i, { name: e.target.value })} aria-label="Group name" />
+              <input type="number" min={0} className={cx('h-9 w-28 shrink-0', inputBase)} value={g.qty} onChange={(e) => setG(i, { qty: Number(e.target.value) })} aria-label="Protected quantity per period" title="Protected quantity per week / month (base unit)" />
               <Button kind="ghost" aria-label="Higher priority" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></Button>
               <Button kind="ghost" aria-label="Lower priority" disabled={i === groups.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></Button>
               <Button kind="ghost" aria-label="Remove group" disabled={groups.length === 1} onClick={() => setGroups(groups.filter((_, j) => j !== i))}><Trash2 size={16} /></Button>

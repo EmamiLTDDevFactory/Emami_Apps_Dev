@@ -65,7 +65,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { id: 'receivables', label: 'Receivables', hint: 'Open items, ageing, overdue', icon: HandCoins },
   ] },
   { title: 'Analyse & govern', items: [
-    { id: 'scorecard', label: 'Retailer scorecard', hint: 'Fill rate, OTIF, penalties by retailer', icon: Gauge },
+    { id: 'scorecard', label: 'Retailer scorecard', hint: 'Case fill, line fill, OTIF, penalties', icon: Gauge },
     { id: 'reports', label: 'Reports', hint: 'Registers and analysis, export to Excel', icon: FileSpreadsheet },
     { id: 'batch-rules', label: 'Batch selection rules', hint: 'Shelf life and batch per retailer', icon: ShieldCheck },
     { id: 'admin', label: 'Administration', hint: 'People, roles, scope, audit trail', icon: Settings, role: 'admin' },

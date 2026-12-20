@@ -9,9 +9,10 @@ import { ArrowDown, ArrowUp, CheckCircle2, ChevronRight, Layers, Play, Plus, Sen
 import { api, newKey } from '@/lib/api';
 import { ago, inr, plural, qty, time } from '@/lib/format';
 import { getHubEmail } from '@/lib/hub';
-import type { BopMeta, Me, Run, Segment, SegmentInput, SegmentPreview, Variant, VariantInput } from '@/lib/types';
+import type { BopMeta, Me, Run, RunLine, Segment, SegmentInput, SegmentPreview, Variant, VariantInput } from '@/lib/types';
 import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, Sheet, Tabs, ValuePicker, cx, inputCls, useAction, useLoad, useNav } from '../ui';
 import { ConditionGroups, describe, type FieldMeta } from '../Conditions';
+import { OTHER, SERIES, SplitBar } from '../charts';
 
 export const STRATEGY: Record<string, { label: string; text: string; tone: 'good' | 'info' | 'warn' | 'bad' | 'muted' }> = {
   // SAP BOP confirmation strategy name first (as in S/4HANA Configure BOP Variant), then what it means
@@ -115,6 +116,8 @@ function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose:
   const [ack, setAck] = useState(false);
   const [onlyChanged, setOnlyChanged] = useState(true);
   const [group, setGroup] = useState('');
+  const [outcomeF, setOutcomeF] = useState<Outcome | ''>('');
+  const [stratF, setStratF] = useState('');
   const { busy, run: act } = useAction();
   const email = getHubEmail().toLowerCase();
 
@@ -127,7 +130,8 @@ function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose:
   const doIt = (name: 'submit' | 'decide' | 'execute' | 'cancel', body: Record<string, unknown>, ok: string) =>
     act(name, () => api.runAction(id, name, { version: run?.version, ...body }), ok).then((r) => { if (r) { setNote(''); onChanged(); void reload(); setData((d) => (d ? { ...d, ...r, lines: d.lines, groups: d.groups } : d)); } });
 
-  const lines = useMemo(() => (run?.lines || []).filter((l) => (!onlyChanged || l.delta !== 0) && (!group || `${l.plant}|${l.material}` === group)), [run, onlyChanged, group]);
+  const lines = useMemo(() => (run?.lines || []).filter((l) => (!onlyChanged || outcomeF || l.delta !== 0) && (!group || `${l.plant}|${l.material}` === group)
+    && (!outcomeF || outcomeOf(l) === outcomeF) && (!stratF || (l.strategy || '-') === stratF)), [run, onlyChanged, group, outcomeF, stratF]);
   const mine = run?.createdBy?.toLowerCase() === email;
   const isOp = me.roles.includes('operator') || me.roles.includes('admin');
   const isAp = me.roles.includes('approver') || me.roles.includes('admin');
@@ -180,6 +184,7 @@ function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose:
             <Card className="p-3"><p className="text-xs text-muted">Cases given back</p><p className="num text-xl font-bold text-bad">-{qty(run.totals.lost)}</p><p className="text-2xs text-faint">{inr(run.totals.harm)}</p></Card>
             <Card className="p-3"><p className="text-xs text-muted">Products</p><p className="num text-xl font-bold">{run.totals.groups}</p>{run.totals.infeasible > 0 && <p className="text-2xs text-bad">{run.totals.infeasible} not enough stock to protect</p>}</Card>
           </div>
+          <Monitor run={run} group={group} outcome={outcomeF} strategy={stratF} onOutcome={setOutcomeF} onStrategy={setStratF} />
           {run.outcome && <p className="rounded-xl bg-sunken px-3 py-2 text-sm">SAP: {run.outcome.applied} applied, {run.outcome.failed} failed.</p>}
           <div>
             <p className="mb-2 text-sm font-bold">By product</p>
@@ -210,6 +215,7 @@ function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose:
                   {l.strategy && <Badge tone={STRATEGY[l.strategy]?.tone}>{STRATEGY[l.strategy]?.label}</Badge>}
                   {l.flags.includes('ABOVE_FAIRNESS_CAP') && <Badge tone="bad">Above fairness limit</Badge>}
                   {l.flags.includes('HIGH_VALUE_IMPACT') && <Badge tone="bad">High value cut</Badge>}
+                  {l.protection && <Badge tone="info">Supply protection</Badge>}
                   {l.outcome && <Badge tone={l.outcome === 'APPLIED' ? 'good' : 'bad'}>{l.outcome === 'APPLIED' ? 'Done in SAP' : l.sapMessage || l.outcome}</Badge>}
                 </div>
                 <p className="mt-1 text-xs text-muted">{l.explanation}</p>
@@ -224,6 +230,74 @@ function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose:
         </div>
       )}
     </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------- run monitor (S/4HANA "Monitor BOP Run")
+
+type Outcome = 'IMPROVED' | 'WORSENED' | 'UNCHANGED' | 'NOT_PROCESSED' | 'FAILED';
+const OUTCOME: Record<Outcome, { label: string; hint: string; tone: 'good' | 'bad' | 'muted' | 'warn' }> = {
+  IMPROVED: { label: 'Improved', hint: 'confirmed more than before', tone: 'good' },
+  WORSENED: { label: 'Worsened', hint: 'gives some stock back', tone: 'bad' },
+  UNCHANGED: { label: 'Unchanged', hint: 'same confirmation', tone: 'muted' },
+  NOT_PROCESSED: { label: 'Not processed', hint: 'frozen, or in no priority group', tone: 'warn' },
+  FAILED: { label: 'Failed in SAP', hint: 'SAP refused the change', tone: 'bad' },
+};
+function outcomeOf(l: RunLine): Outcome {
+  if (l.outcome && l.outcome !== 'APPLIED') return 'FAILED';
+  if (l.status !== 'ELIGIBLE') return 'NOT_PROCESSED';
+  return l.delta > 0 ? 'IMPROVED' : l.delta < 0 ? 'WORSENED' : 'UNCHANGED';
+}
+const STRAT_ORDER = ['WIN', 'GAIN', 'REDISTRIBUTE', 'FILL', 'LOSE'];
+
+/** How the stock was allocated: outcome counts, results per strategy, and where each product's stock went. */
+function Monitor({ run, group, outcome, strategy, onOutcome, onStrategy }: { run: Run; group: string; outcome: Outcome | ''; strategy: string;
+  onOutcome: (o: Outcome | '') => void; onStrategy: (s: string) => void }) {
+  const all = useMemo(() => (run.lines || []).filter((l) => !group || `${l.plant}|${l.material}` === group), [run, group]);
+  const counts = useMemo(() => { const c = {} as Record<Outcome, number>; for (const l of all) c[outcomeOf(l)] = (c[outcomeOf(l)] || 0) + 1; return c; }, [all]);
+  const byStrat = useMemo(() => [...STRAT_ORDER, '-'].map((s) => {
+    const ls = all.filter((l) => (s === '-' ? l.status !== 'ELIGIBLE' : l.status === 'ELIGIBLE' && l.strategy === s));
+    return { s, lines: ls.length, full: ls.filter((l) => l.proposed >= l.demand).length, part: ls.filter((l) => l.proposed > 0 && l.proposed < l.demand).length,
+      none: ls.filter((l) => l.proposed <= 0).length, before: ls.reduce((a, l) => a + l.baseline, 0), after: ls.reduce((a, l) => a + l.proposed, 0), demand: ls.reduce((a, l) => a + l.demand, 0) };
+  }).filter((r) => r.lines), [all]);
+  const groups = (run.groups || []).filter((g) => !group || g.key === group);
+  const pool = groups.reduce((a, g) => a + (g.pool ?? g.baseline + g.freeAtp), 0);
+  const used = byStrat.reduce((a, r) => a + r.after, 0);
+  const colorOf = (st: string) => (st === '-' ? OTHER : SERIES[STRAT_ORDER.indexOf(st)]);
+  const parts = byStrat.map((r) => ({ label: r.s === '-' ? 'Not processed (kept as is)' : STRATEGY[r.s]?.label || r.s, value: r.after, color: colorOf(r.s) }));
+  const open = all.reduce((a, l) => a + l.demand, 0);
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {(Object.keys(OUTCOME) as Outcome[]).map((k) => (
+          <button key={k} type="button" onClick={() => onOutcome(outcome === k ? '' : k)} aria-pressed={outcome === k}
+            className={cx('rounded-xl border p-2 text-left', outcome === k ? 'border-accent bg-accent/5' : 'border-line bg-panel')}>
+            <p className="text-2xs text-muted">{OUTCOME[k].label}</p>
+            <p className={cx('num text-lg font-bold', counts[k] && OUTCOME[k].tone === 'good' ? 'text-good' : counts[k] && OUTCOME[k].tone === 'bad' ? 'text-bad' : '')}>{counts[k] || 0}</p>
+            <p className="text-2xs text-faint">{OUTCOME[k].hint}</p>
+          </button>
+        ))}
+      </div>
+      <div>
+        <p className="mb-1 text-sm font-bold">Where the stock went{group ? '' : ' (all products in this run)'}</p>
+        <p className="mb-2 text-xs text-muted">After the plan {qty(used)} of {qty(open)} open cases are confirmed, split by priority below. {qty(Math.max(0, pool - used))} cases stay free in stock{group ? '' : ' across these products'}.</p>
+        <SplitBar parts={parts} fmt={(v) => `${qty(v)} cases`} />
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[520px] text-sm">
+          <caption className="sr-only">Result per strategy</caption>
+          <thead><tr className="text-left text-2xs uppercase text-muted"><th className="py-1 font-semibold">Strategy</th><th className="text-right font-semibold">Lines</th>
+            <th className="text-right font-semibold">In full</th><th className="text-right font-semibold">Part</th><th className="text-right font-semibold">None</th><th className="text-right font-semibold">Cases before → after</th></tr></thead>
+          <tbody>{byStrat.map((r) => (
+            <tr key={r.s} onClick={() => onStrategy(strategy === r.s ? '' : r.s)} className={cx('cursor-pointer border-t border-line', strategy === r.s && 'bg-accent/5')}>
+              <td className="py-1.5"><span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: colorOf(r.s) }} />{r.s === '-' ? <span className="text-muted">Not processed</span> : STRATEGY[r.s]?.label}</span></td>
+              <td className="num text-right">{r.lines}</td><td className="num text-right">{r.full}</td><td className="num text-right">{r.part}</td><td className="num text-right">{r.none}</td>
+              <td className="num text-right">{qty(r.before)} → <b>{qty(r.after)}</b> <span className="text-2xs text-faint">of {qty(r.demand)}</span></td>
+            </tr>))}</tbody>
+        </table>
+        <p className="mt-1 text-2xs text-faint">Tap a box or a row to list only those lines below.{(outcome || strategy) ? ' ' : ''}{(outcome || strategy) && <button type="button" className="font-semibold text-accent" onClick={() => { onOutcome(''); onStrategy(''); }}>Clear</button>}</p>
+      </div>
+    </div>
   );
 }
 

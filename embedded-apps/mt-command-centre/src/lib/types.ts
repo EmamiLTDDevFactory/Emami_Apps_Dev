@@ -38,8 +38,9 @@ export interface Variant extends VariantInput { id: string; version: number; sta
 export interface RunLine {
   key: string; salesOrder: string; item: string; plant: string; material: string; materialText: string; soldTo: string; soldToName: string; demand: number; baseline: number; proposed: number;
   delta: number; strategy: string | null; segment: string; rank: number | null; score: number; status: string; reason: string; approval: string; flags: string[]; explanation: string; outcome?: string; sapMessage?: string; unitPrice: number;
+  customerGroup?: string; requestedDate?: string; protection?: string | null;
 }
-export interface RunGroup { key: string; plant: string; material: string; materialText: string; status: string; exceptions: string[]; freeAtp: number; demand: number; baseline: number; proposed: number; lines: number; changed: number; fillBefore: number; fillAfter: number; benefit: number; harm: number }
+export interface RunGroup { key: string; plant: string; material: string; materialText: string; status: string; exceptions: string[]; freeAtp: number; pool?: number; demand: number; baseline: number; proposed: number; lines: number; changed: number; fillBefore: number; fillAfter: number; benefit: number; harm: number }
 export interface Run {
   id: string; version: number; status: string; variantId: string; variantName: string; createdBy: string; createdAt: string;
   totals: { lines: number; groups: number; changed: number; gained: number; lost: number; infeasible: number; elevated: number; approval: string; benefit: number; harm: number };

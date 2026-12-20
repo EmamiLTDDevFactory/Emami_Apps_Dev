@@ -353,7 +353,7 @@ async function simulate(req, variant, filter) {
             supply[g] = await G.sapSlot(() => sap.availability(p, m));
         }
     }));
-    const result = BOP.runAllocation({ lines, supply, variant, segments });
+    const result = BOP.runAllocation({ lines, supply, variant, segments, protection: { objects: await protections() } });
     return { result, snapshot: { at: new Date().toISOString(), hash: BOP.hashOf({ e: lines.map((l) => l.etag), supply }), free: Object.fromEntries(result.groups.map((g) => [g.key, g.freeAtp])) } };
 }
 

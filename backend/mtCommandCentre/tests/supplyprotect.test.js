@@ -60,3 +60,22 @@ test('supply protection: the PO engine keeps protected stock for higher groups',
     assert.equal(r.protection.held, 100); assert.equal(r.protection.confirmable, 0);
     assert.match(r.warnings.join(' '), /kept for Key accounts/);
 });
+
+test('supply protection: backorder processing (BOP) cannot hand protected stock to a lower group', () => {
+    const BOP = require('../bop');
+    const seg = (name, g) => BOP.validateSegment({ name, groups: [[{ field: 'customerGroup', op: 'in', values: [g] }]], sort: [] });
+    const segments = { A: seg('Regional', 'Z2'), B: seg('Key', 'Z1') };
+    const variant = BOP.validateVariant({ name: 'Protection test', steps: [{ segmentId: 'A', strategy: 'WIN' }, { segmentId: 'B', strategy: 'GAIN' }], settings: {} }, new Set(['A', 'B']));
+    const ln = (so, g, q) => ({ salesOrder: so, item: '000010', scheduleLine: '0001', plant: '2102', material: 'F1', materialText: 'M', soldTo: so, customerGroup: g, requestedQty: q, confirmedQty: 0,
+        deliveredQty: 0, pickedQty: 0, requestedDate: '2026-12-22', confirmedDate: null, createdOn: '2026-12-17', unitPrice: 100, casePack: 1, etag: so });
+    const prot = (mode) => ({ objects: [{ id: 'p', material: 'F1', plant: '2102', bucket: 'WEEK', mode, groups: [{ id: 'k', name: 'Key accounts', priority: 1, qty: 200, match: { customerGroup: ['Z1'] } }] }] });
+    const run = (protection) => Object.fromEntries(BOP.runAllocation({ lines: [ln('R1', 'Z2', 300), ln('K1', 'Z1', 200)], supply: { '2102|F1': [{ bucket: 'TODAY', atpQty: 300 }] },
+        variant, segments, keyDate: '2026-12-20', protection }).lines.map((l) => [l.salesOrder, l]));
+    const none = run(undefined);
+    assert.equal(none.R1.proposed, 300); assert.equal(none.K1.proposed, 0);          // without protection the regional chain takes it all
+    const on = run(prot('ENFORCE'));
+    assert.equal(on.R1.proposed, 100); assert.equal(on.K1.proposed, 200);            // 200 kept for key accounts, who then get it
+    assert.match(on.R1.explanation, /kept for Key accounts 200/);
+    const log = run(prot('LOG'));
+    assert.equal(log.R1.proposed, 300); assert.match(log.R1.protection, /would be kept/);
+});

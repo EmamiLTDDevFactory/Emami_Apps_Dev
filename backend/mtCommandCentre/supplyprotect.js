@@ -24,6 +24,8 @@ const CHARS = ['soldTo', 'customerGroup', 'salesOrg', 'distChannel'];
 const CODE = /^[0-9A-Z]{1,18}$/;
 
 const iso = (d) => new Date(d).toISOString().slice(0, 10);
+/** Today in India (IST, UTC+5:30): a UTC date would still say yesterday until 05:30 IST. */
+const todayIst = () => iso(Date.now() + 330 * 60000);
 /** Start (ISO date) of the bucket holding a date: Monday of the week, or the 1st of the month. */
 function bucketOf(date, type) {
     const d = new Date(`${String(date).slice(0, 10)}T00:00:00Z`);
@@ -72,7 +74,7 @@ function remaining(obj, bucket, lines, skip) {
  * req = { material, plant, requestedDate, qty, soldTo, customerGroup, salesOrg, distChannel, ref? }
  * -> { confirmable, held, group, mode, enforce, object, bucket, holders:[{name, qty}] }  (held = protection of higher groups it must leave)
  */
-function check({ objects, lines, req, free, today = iso(Date.now()) }) {
+function check({ objects, lines, req, free, today = todayIst() }) {
     const qty = Math.max(0, Number(req.qty) || 0);
     const avail = Math.max(0, Number(free) || 0);
     const none = { confirmable: Math.min(qty, avail), held: 0, group: null, mode: null, enforce: false, object: null, bucket: null, holders: [] };
@@ -91,7 +93,7 @@ function check({ objects, lines, req, free, today = iso(Date.now()) }) {
 }
 
 /** Overview for the screen: every object, current + next bucket, protected / consumed / remaining per group, alerts. */
-function overview({ objects, lines, today = iso(Date.now()) }) {
+function overview({ objects, lines, today = todayIst() }) {
     return (objects || []).map((o) => {
         const cur = bucketOf(today, o.bucket);
         const next = bucketOf(iso(Date.parse(`${bucketEnd(cur, o.bucket)}T00:00:00Z`) + DAY), o.bucket);
@@ -147,4 +149,4 @@ let primed = null;
 const prime = (objects, lines) => { primed = { objects: objects || [], lines: lines || [] }; };
 const current = () => primed;
 
-module.exports = { prime, current, check, overview, validate, remaining, bucketOf, bucketEnd, consumptionOf, MODES, BUCKETS, CHARS, InvalidProtection };
+module.exports = { todayIst, objectsFor, groupOf, protectedQty, prime, current, check, overview, validate, remaining, bucketOf, bucketEnd, consumptionOf, MODES, BUCKETS, CHARS, InvalidProtection };

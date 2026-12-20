@@ -166,7 +166,7 @@ steps([
 ])
 H2('Finding your way')
 bullets([
-    '<b>Menu on the left</b>, grouped the way SAP order to cash runs: <b>Overview</b> and <b>My work</b> at the top; <b>Order to delivery</b> (Retailer POs, Upload customer POs, Sales orders, Backorder processing, Outbound deliveries, ASN &amp; appointments, Billing, Stock transfers, Document flow); <b>Cash</b> (Cash application, Claims &amp; deductions, Receivables); <b>Analyse &amp; govern</b> (Retailer scorecard, Reports, Batch selection rules, Administration).',
+    '<b>Menu on the left</b>, grouped the way SAP order to cash runs: <b>Overview</b> and <b>My work</b> at the top; <b>Order to delivery</b> (Retailer POs, Upload customer POs, Sales orders, Supply protection, Backorder processing, Outbound deliveries, ASN &amp; appointments, Billing, Stock transfers, Document flow); <b>Cash</b> (Cash application, Claims &amp; deductions, Receivables); <b>Analyse &amp; govern</b> (Retailer scorecard, Reports, Batch selection rules, Administration).',
     'Each menu item has a one-line hint saying what it is for. <b>Back</b> at the top returns to Emami Apps.',
     'The <b>Mock data</b> pill at the top right means demo data: everything works, but nothing reaches SAP.',
     'SAP values always show as <b>Name (code)</b> - e.g. "MT Retailer A Hypermarkets Ltd (300010)", "Modern Trade (30)". Names come from SAP text tables; search works on either.',
@@ -190,7 +190,7 @@ H2('Overview')
 P('<b>What for:</b> one look at the whole cycle - money, stock and where documents are stuck.')
 shot('overview', 'Overview: ten key figures (each opens the documents behind it), the order-to-cash steps with counts, the watch list and charts.')
 bullets([
-    '<b>Key figures</b> - order book, backorder value, stuck orders, case fill rate and OTIF, invoiced this month, overdue receivables, cash to apply, open deductions, stock in transit, IRN / e-way bill pending. Hover for how each is worked out; click to drill down.',
+    '<b>Key figures</b> - order book, backorder value, stuck orders, case fill, line fill and OTIF, invoiced this month, overdue receivables, cash to apply, open deductions, stock in transit, IRN / e-way bill pending. Hover for how each is worked out; click to drill down.',
     '<b>Order to cash - where documents are waiting</b> - step 1 Retailer PO exceptions, then uploaded POs, lines waiting for stock, ready to deliver, goods issue pending, ASN to send, to invoice. Red text means something needs a fix.',
     '<b>Watch list</b> - orders blocked, POs about to expire, late transfers. <b>Charts</b> - ordered against invoiced for 14 days.',
 ])
@@ -273,7 +273,32 @@ box('Every create carries a one-time key: a double click or a network retry neve
 
 # ------------------------------------------------------------------ 7 BOP
 story.append(PageBreak())
-H1('7. Backorder processing - who gets scarce stock')
+H1('7. Supply protection and backorder processing - who gets scarce stock')
+P('Two tools, as in SAP S/4HANA advanced ATP. <b>Supply protection</b> works <i>before</i> orders are confirmed: it keeps stock for priority retailers so that other orders cannot use it up. <b>Backorder processing</b> works <i>after</i>: it re-shares what is already confirmed. Use both: protection prevents most shortages from hurting key accounts, BOP fixes the rest.')
+H2('Supply protection')
+P('<b>What for:</b> keep stock of a product in a plant for your priority retailers, for example key accounts during a festive month or a joint promotion, so that a small order from someone else confirmed first cannot take it.')
+shot('protection', 'Supply protection: each protected product and plant, with what each group has used and has left this week and next week. "Needs attention" lists protection that is used up, running low or unused.', width=140)
+table([
+    ['Rule (same as S/4HANA)', 'What it means for you'],
+    ['Groups in priority order', 'Each group is a set of retailers, customer groups, sales orgs or channels. An order counts for the highest group it matches.'],
+    ['Higher groups come first', 'An order must leave what is kept for every <b>higher</b> group. It may use its own group\'s and lower groups\' stock. Orders in no group leave all of it.'],
+    ['Per week or month', 'The quantity is kept for each week (Mon-Sun) or month of the requested delivery date. What is not ordered is freed when that week or month ends.'],
+    ['Used by confirmed orders', 'Confirmed orders of the group use up its protection. A rejected or cancelled line gives it back at once.'],
+    ['A minimum, not a cap', 'A group may order more than its protection, out of free stock. Protection never blocks the protected retailer.'],
+    ['Log only / Protecting / Off', '<b>Log only</b> shows what would have been kept back but confirms as today. <b>Protecting</b> holds the stock back. Start every protection in Log only.'],
+], [45, 125])
+shot('protection-edit', 'Protect stock: material, plant, week or month, status and dates; then the groups from the top (highest priority) down, each with its quantity and who belongs to it.', width=120)
+steps([
+    'Supply protection → <b>Protect stock</b> (approvers). Choose the material and the plant, <b>Week</b> or <b>Month</b>, and leave the status on <b>Log only</b>.',
+    'Add the groups, highest priority first, e.g. 1 Key accounts (customer group Z1) 300 cases a week, 2 Regional chains (Z2) 100. Use the arrows to change the order. Save.',
+    'Watch it for one to two weeks: the bars show what each group used; Retailer POs and backorder plans say "would be kept for ..." where protection would have acted.',
+    'When the numbers look right, change the status to <b>Protecting</b>.',
+    '<b>What if I order?</b> shows for any retailer, product and quantity how much would be confirmed today and for whom stock is kept.',
+])
+box('Protect only scarce products, launches and promotion stock, not the whole range - protection is a reservation, and too much of it leaves stock standing while other channels wait. Agree the priorities with the sales heads of all channels.', 'Use it narrowly')
+P('<b>Where it applies:</b> now in Retailer POs (lines show "Supply protection: N kept for ...") and in backorder plans. Orders keyed straight into SAP (VA01, EDI) follow the same rules once the SAP stock-check enhancement is switched on by the project team (chapter 17).')
+
+H2('Backorder processing (BOP)')
 P('<b>What for:</b> when orders are more than the stock, decide by agreed rules who gets it - like SAP S/4HANA backorder processing - with a second person approving before SAP changes.')
 table([
     ['Tab', 'What it is'],
@@ -288,7 +313,18 @@ steps([
     'The approver gets a task in My work and approves or sends it back with a note.',
     'The order desk sends it to SAP. The app first checks SAP has not changed since the plan was made.',
 ])
-box('A plan never gives out more than the stock, never takes from goods already picked, and approvals expire after 8 hours.', 'Safe by design')
+H2('Run monitor - how the stock was allocated')
+P('Like the S/4HANA "Monitor BOP Run" app, every plan shows how the stock was shared before anyone approves it:')
+shot('bop-monitor', 'Run monitor: lines improved, worsened, unchanged, not processed and failed in SAP; where the stock went by strategy; and per strategy how many lines are confirmed in full, in part or not at all.', width=120)
+table([
+    ['Part', 'What it tells you'],
+    ['Improved / Worsened / Unchanged', 'Lines that get more, give some back, or stay the same. <b>Not processed</b>: frozen (picked, blocked, appointment close) or in no segment. <b>Failed in SAP</b>: SAP refused the change (after sending).'],
+    ['Where the stock went', 'The confirmed cases after the plan, split by Win, Gain, Redistribute, Fill, Lose and the lines kept as they are; and how much stays free in stock.'],
+    ['Strategy table', 'For each strategy: lines, confirmed in full / in part / not at all, and cases before → after against the open quantity.'],
+    ['Each line', 'Before → after, the segment and strategy that moved it, and why in plain words - including "Supply protection: N kept for Key accounts" where protection limited a gain.'],
+], [45, 125])
+P('Tap a box or a strategy row to list only those lines; tap a product to see that product alone.')
+box('A plan never gives out more than the stock, never takes from goods already picked, never hands stock kept by supply protection to a lower group, and approvals expire after 8 hours.', 'Safe by design')
 
 # ------------------------------------------------------------------ 8 deliveries & ASN
 story.append(PageBreak())
@@ -354,14 +390,15 @@ shot('receivables', 'Receivables: due and overdue per customer, oldest due date 
 story.append(PageBreak())
 H1('12. Retailer scorecard and Reports')
 H2('Retailer scorecard')
-shot('scorecard', 'Fill rate, on time, in full and OTIF, the reasons orders missed, and each chain against its target.', width=140)
+shot('scorecard', 'Case fill, line fill, on time, in full and OTIF, the reasons orders missed, and each chain against its targets.', width=140)
 table([
     ['Measure', 'How it is worked out'],
-    ['Fill rate', 'Cases delivered ÷ cases ordered'],
+    ['Case fill', 'Cases delivered ÷ cases on the retailer PO. Lines we rejected count as not delivered (a duplicate order does not)'],
+    ['Line fill', 'PO lines delivered in full ÷ PO lines - how retailers that count lines see us'],
     ['On time / In full / OTIF', 'Orders shipped by the requested date / complete / both'],
     ['ASN before slot · Short at GRN', 'ASNs sent before the DC slot · cases short ÷ cases sent'],
 ], [55, 115])
-P('Choose 7, 30 or 90 days. Tap a chain for each DC and <b>What to fix</b>. <b>Targets &amp; tolerances</b> (approvers): fill-rate and OTIF targets, GRN tolerance, transit days.')
+P('Choose 7, 30 or 90 days. Tap a chain for each DC and <b>What to fix</b>. Credit / debit memos and returns are not counted as orders. <b>Targets &amp; tolerances</b> (approvers): case fill, line fill and OTIF targets, GRN tolerance, transit days.')
 H2('Reports')
 shot('reports', 'Report catalogue by area; every report filters by date, customer and plant and exports to Excel.', width=140)
 P('Order to delivery: Retailer PO to sales order, Order book, Stuck orders, Service level by customer, Delivery register, ASN &amp; GRN register, Billing register, Credit / debit memos &amp; returns. Stock transfers: STO register, Stock in transit, Lane performance. Cash: Receivables ageing, Cash application, Claims &amp; deductions. Governance: Backorder runs, Customer PO exceptions. Document numbers in a report open the document; <b>Excel</b> downloads what you see.')
@@ -419,7 +456,8 @@ table([
     ['ASN / GRN', 'Advance shipping notice to the DC / the DC\'s goods received note'],
     ['STO', 'Stock transport order - plant to depot transfer'],
     ['FEFO / FIFO', 'First expiry first out / first in first out'],
-    ['OTIF / Fill rate', 'On time in full / share of ordered cases delivered'],
+    ['OTIF / Case fill / Line fill', 'On time in full / share of PO cases delivered / share of PO lines delivered in full'],
+    ['Supply protection', 'Stock kept for priority customer groups per week or month (S/4HANA advanced ATP); lower groups and other orders cannot use it'],
     ['BOP', 'Backorder processing: segments, variants (Win, Gain, Redistribute, Fill, Lose) and runs'],
     ['IRN', 'Invoice reference number of the GST e-invoice'],
     ['Four-eyes', 'A second person must approve'],
@@ -434,6 +472,8 @@ steps([
     'Azure SAP gateway: add the route for ZMT_O2C_SRV.',
     'Backend settings: MTCC_SOURCE=odata, gateway URL and user; keep MTCC_SAP_WRITES=off for testing, then switch on after sign-off.',
     'Set the real batch selection rules, customer PO rules and retailer targets; test one PO → order → delivery → goods issue → invoice end to end.',
+    'Supply protection in SAP (docs/design/SUPPLY_PROTECTION.md): tables ZMT_SP_*, class ZCL_MT_SUPPLY_PROTECT, the call in the sales stock-check user exit (confirm the exit in EDS first), TVARVC ZMT_SP_ACTIVE left blank until tested; run every protection in Log only for one to two weeks before Protecting.',
+    'Already live from SAP today: plants, customers and materials in the drop-downs (Logistic Hub service ZTMS_SRV, read only).',
 ])
 
 
