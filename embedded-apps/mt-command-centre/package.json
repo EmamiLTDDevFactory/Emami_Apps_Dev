@@ -1,0 +1,37 @@
+{
+  "name": "mt-command-centre",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MT Command Centre: Modern Trade B2B order-to-cash on SAP (orders, short-stock allocation, dispatch, ASN, invoices, cash and claims) with AI insights, on the shared Emami Apps backend",
+  "scripts": {
+    "dev": "next dev -p 3270",
+    "build": "next build && node scripts/rename-export.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "next lint --dir src --max-warnings 0",
+    "test:unit": "node --test ../../backend/mtCommandCentre/tests/"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.3.0",
+    "lucide-react": "^0.469.0",
+    "next": "15.5.29",
+    "react": "^19.2.9",
+    "react-dom": "^19.2.9",
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.9",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "autoprefixer": "^10.4.20",
+    "eslint": "8.57.1",
+    "eslint-config-next": "15.5.29",
+    "postcss": "^8.5.23",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2"
+  },
+  "overrides": {
+    "postcss": "$postcss",
+    "cross-spawn": "7.1.2",
+    "minimatch": "^11.0.10"
+  }
+}

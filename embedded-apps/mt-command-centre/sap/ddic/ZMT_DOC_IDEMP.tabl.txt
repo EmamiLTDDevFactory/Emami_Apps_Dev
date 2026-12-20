@@ -1,0 +1,23 @@
+Transparent table ZMT_DOC_IDEMP  -  MT Command Centre: documents already created (idempotency)
+Delivery class A, data browser display allowed with restrictions, size category 2, buffering OFF
+Technical settings: data class APPL1. Log data changes: off (the app keeps a hash-chained audit trail).
+
+Field        Key  Data element      Type      Len  Description
+MANDT        X    MANDT             CLNT        3  Client
+REQUEST_ID   X    ZMT_REQUEST_ID    CHAR       40  Idempotency key from the app (batch id + chunk)
+REF          X    ZMT_DOC_REF       CHAR       40  Document reference inside the request
+ACTION            ZMT_ACTION        CHAR       20  CREATE_SO / CREATE_DELIVERY / POST_GI / CREATE_BILLING
+APP_USER          ZMT_APP_USER      CHAR       80  Emami Apps user who asked (header X-Emami-User)
+CREATED_BY        ERNAM             CHAR       12  Gateway (SAP) user
+CREATED_AT        TIMESTAMPL        DEC        21  UTC time stamp
+RESULT            ZMT_RESULT_JSON   STRING      0  Answer returned to the app (JSON) - replayed on retry
+
+Domains / data elements (all new, package ZMT_O2C):
+  ZMT_REQUEST_ID  CHAR40  lower case allowed       ZMT_DOC_REF  CHAR40 lower case allowed
+  ZMT_ACTION      CHAR20                           ZMT_APP_USER CHAR80 lower case allowed
+  ZMT_RESULT_JSON STRING
+
+Lock object EZMT_DOC_IDEMP: primary table ZMT_DOC_IDEMP, lock mode E, lock parameters REQUEST_ID, REF.
+
+Housekeeping: rows older than 90 days can be deleted by a weekly job (report ZMT_DOC_IDEMP_CLEANUP below);
+the app never retries a request older than 8 hours.

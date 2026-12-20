@@ -12,6 +12,8 @@
    amount, kept only when unique), FUZZY top 3 within 10 %. The app proposes; finance approves (four-eyes) and the FI
    posting reference is recorded - the app does not post in FI.
 */
+const { toDate } = require('./po');
+
 const BANK_CHARGE_TOLERANCE = 500;
 const round2 = (x) => Math.round(x * 100) / 100;
 const normName = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\b(PVT|PRIVATE|LTD|LIMITED|THE|AND)\b/g, ' ').replace(/\s+/g, ' ').trim();
@@ -36,6 +38,8 @@ const CLAIM_REASONS = {
     SHORTAGE: { label: 'Quantity shortage (GRN)', evidence: ['GRN copy', 'POD / LR', 'ASN'] },
     DAMAGE: { label: 'Damage / expiry', evidence: ['Damage report with photos', 'GRN remarks', 'Batch / expiry'] },
     TRADE_TERMS: { label: 'Listing / display / trade terms', evidence: ['Agreement clause', 'Retailer debit note'] },
+    FILL_RATE_PENALTY: { label: 'Fill-rate / OTIF penalty', evidence: ['Retailer debit note', 'PO, delivery and GRN dates', 'Penalty clause in the agreement'] },
+    QC_REJECT: { label: 'QC reject at the DC', evidence: ['QC reject note', 'Batch and expiry details', 'Photos'] },
     OTHER: { label: 'Other', evidence: ['Retailer debit note'] },
 };
 
@@ -144,8 +148,9 @@ function parseReceipts(rows) {
     return rows.map((r, i) => {
         const amount = Number(String(r.amount ?? r.Amount ?? r.Credit ?? '').replace(/[, ]/g, ''));
         if (!Number.isFinite(amount) || amount <= 0 || amount > 1e11) throw new BadInput(`Row ${i + 1}: amount must be a positive number`);
-        const vd = str(r.valueDate ?? r['Value Date'] ?? r.Date, 10);
-        if (vd && Number.isNaN(Date.parse(vd))) throw new BadInput(`Row ${i + 1}: value date as YYYY-MM-DD`);
+        const rawDate = r.valueDate ?? r['Value Date'] ?? r['Value Dt'] ?? r['Txn Date'] ?? r.Date;
+        const vd = toDate(rawDate);
+        if (rawDate && !vd) throw new BadInput(`Row ${i + 1}: value date not understood (${str(rawDate, 20)})`);
         const advInv = str(r.adviceInvoices ?? r['Advice Invoices'], 600).split(/[,;\s]+/).filter((x) => /^\d{6,10}$/.test(x)).slice(0, 50);
         const deductions = [];
         for (const k of ['TDS', 'SCHEME', 'SHORTAGE', 'DAMAGE', 'LISTING']) {
@@ -176,7 +181,7 @@ function validateClaim(c, openItems) {
     if (amount >= 500000) flags.push('HIGH_VALUE');
     const invTotal = invOpen.filter(Boolean).reduce((a, o) => a + o.amount, 0);
     if (invoices.length && invTotal && amount > invTotal) flags.push('EXCEEDS_INVOICE');
-    return { reason, reasonLabel: CLAIM_REASONS[reason].label, amount, customer, customerRef, invoices, note: str(c.note, 500), flags,
+    return { reason, reasonLabel: CLAIM_REASONS[reason].label, amount, customer, customerRef, invoices, note: str(c.note, 500), customerPo: str(c.customerPo, 35), flags,
         evidence: CLAIM_REASONS[reason].evidence.map((e) => ({ name: e, provided: false })) };
 }
 

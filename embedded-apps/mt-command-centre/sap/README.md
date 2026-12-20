@@ -1,0 +1,94 @@
+# MT Command Centre: SAP objects (ECC 6.0 EHP8 on HANA, NW 7.50; S/4-ready)
+
+None of these objects has been compiled in SAP yet, because there is no SAP development access from here. Until they exist and the service is registered, the app runs on **demo data** (`MTCC_SOURCE` not set gives `mock`).
+
+## 1. Why a new service, and not the existing RFC
+
+The existing `Z_SD_O2C_ACTION` belongs to the Order to Cash app. It is reached through SOAP-RFC, creates **one document per call**, and only does sales orders and deliveries. Its LIST_* reads aggregate in ABAP. The MT desk creates hundreds of documents a day and needs goods issue, invoices, batch splits and live value helps.
+
+So we build:
+
+- **Reads:** CDS views and CDS table functions (AMDP).
+  - Every read is pushed down to HANA, filtered by key or parameter, and paged by `$top/$skip`.
+  - There is no ABAP loop over VBAP/LIPS.
+- **Writes:** one entity set `DocRequestSet`.
+  - One POST carries up to 25 documents. The app sends at most 2 such POSTs at a time per job, and at most 6 SAP calls run app-wide.
+  - Each document is its own LUW, with an idempotency row in the same commit.
+- **Fallback:** the old RFC stays as a fallback (`MTCC_SAP_WRITES=rfc`), for sales orders and deliveries only. It is **not modified**.
+
+## 2. Objects
+
+All objects go in package `ZMT_O2C`, under a transport of your choice.
+
+| Object | Type | Purpose |
+|---|---|---|
+| `ZMT_DOC_IDEMP` + data elements, lock object `EZMT_DOC_IDEMP` | Table | Documents already created. A retry returns the stored answer and creates nothing. See `ddic/ZMT_DOC_IDEMP.tabl.txt`. |
+| `Z_MT_IDEMP_SAVE` (function group `ZMT_O2C`) | Update module V1 | Writes the idempotency row in the document's own LUW. |
+| `ZCL_MT_O2C_DOC` | Class | CREATE_SO / CREATE_DELIVERY (with batch split) / POST_GI / CREATE_BILLING. Authority checks, simulation, no dumps. |
+| `ZCL_MT_O2C_AMDP` | AMDP class | HANA procedures behind the 4 table functions. |
+| `ZTF_MT_BopWorklist`, `ZTF_MT_Availability`, `ZTF_MT_BatchStock`, `ZTF_MT_LastShippedBatch` | CDS table functions | Short-stock worklist, ATP buckets, batch stock (shelf life and MRP), last batch shipped to a customer. |
+| `ZI_MT_SalesOrder` (+ `ZI_MT_SoConfQty`, `ZI_MT_SoDlvQty`), `ZI_MT_Delivery`, `ZI_MT_DeliveryItem`, `ZI_MT_Billing`, `ZI_MT_OpenItem` | CDS views | Lists, item-level. The app groups them. |
+| `ZI_MT_*VH` (17 views) | CDS views | Live drop-downs: code + **name from the SAP text table** in the logon language, plus `SearchText` for type-ahead. |
+| `ZI_MT_access.dcls` | DCL roles | Rows limited to the sales organisations of the caller (V_VBAK_VKO / V_VBRK_VKO). |
+| `ZCL_ZMT_O2C_DPC_EXT` | Gateway class | Only `DOCREQUESTSET_CREATE_ENTITY` has code. Every read set is **mapped to its CDS view in SEGW** (no ABAP). |
+| `ZMT_DOC_IDEMP_CLEANUP` | Report | Weekly job that deletes idempotency rows older than 90 days. |
+
+## 3. SEGW project `ZMT_O2C` → service `ZMT_O2C_SRV`
+
+The app reads these property names exactly: the CDS aliases, in PascalCase.
+
+| Entity set | Map to data source | Keys |
+|---|---|---|
+| BopWorklistSet | `ZTF_MT_BopWorklist` (params p_vkorg, p_werks; empty = all in scope) | SalesOrder, Item, ScheduleLine |
+| AvailabilitySet | `ZTF_MT_Availability` | Plant, Material, Bucket |
+| BatchStockSet | `ZTF_MT_BatchStock` | Plant, Material, StorageLocation, Batch, StockStatus |
+| LastShippedBatchSet | `ZTF_MT_LastShippedBatch` | SoldTo, Material |
+| SalesOrderSet / DeliverySet / DeliveryItemSet / BillingSet / OpenItemSet | the `ZI_MT_*` views | as in the view |
+| SalesOrgVHSet … BillingBlockVHSet, CustomerVHSet, ShipToVHSet, MaterialVHSet, StorageLocationVHSet, CustomerMaterialVHSet | the `ZI_MT_*VH` views | Code (+ sales area keys) |
+| DocRequestSet | Entity type: RequestId (key, Edm.String 40), Action (20), TestRun (1), Payload (Edm.String, no max), Result (Edm.String), Status (10). Create only. | RequestId |
+
+On the table functions, map the parameters as **filter-only properties**. The app sends `$filter=Plant eq '2102' and Material eq '…'`, and SADL passes them to the parameters.
+
+## 4. Things to check while activating
+
+1. **Batch class characteristics.** `ZCL_MT_O2C_AMDP` reads the MRP from `Z_MRP` and the manufacturing plant from `Z_MFG_PLANT` (class type 023). Replace these with your characteristic names (CT04) if they differ. If the MRP is kept elsewhere (for example a condition record), change `batch_stock` only.
+2. **Order types and document categories.** The worklist reads sales documents of category C (orders). If MT uses a special order type that you want to exclude or include, filter in the app's segments. No code change is needed.
+3. **Batch split items.** `BAPI_OUTB_DELIVERY_CHANGE` creates sub-items 900001+ under each delivery item. Check the item category has batch split allowed (OVLP / VOV7 "Batch split allowed") and that copy control does **not** run automatic batch determination for these customers (V/C5, LIPS-XCHAR). Otherwise ECC would still choose the batches itself.
+4. **Goods issue.** `WS_DELIVERY_UPDATE` with `commit = ' '`: the class commits once, together with the idempotency row.
+5. **Gateway user.** The authority checks run for the gateway (technical or principal-propagated) user. Give it roles with V_VBAK_VKO, V_VBAK_AAT, V_LIKP_VST, V_VBRK_VKO, V_VBRK_FKA, and M_MSEG_WWA for goods issue, **only for the MT sales orgs and plants**.
+
+## 5. Your step-by-step activities
+
+1. **Basis or ABAP developer: create the objects** (about 1–2 days).
+   - Create package `ZMT_O2C` and a workbench transport.
+   - Create the table, data elements and lock object from `ddic/ZMT_DOC_IDEMP.tabl.txt`.
+   - Create function group `ZMT_O2C` and update module `Z_MT_IDEMP_SAVE` (processing type: update module, start immediately).
+   - In ADT (Eclipse), create the CDS sources in `cds/`. Do the helper views first (`ZI_MT_SoConfQty`, `ZI_MT_SoDlvQty`), then the views, then the table functions together with `ZCL_MT_O2C_AMDP`.
+   - Create one DCL per role in `ZI_MT_access.dcls`.
+   - Create `ZCL_MT_O2C_DOC` and the report `ZMT_DOC_IDEMP_CLEANUP`.
+2. **SEGW and gateway.**
+   - Create project `ZMT_O2C` as in section 3, then generate it.
+   - Put the code of `ZCL_ZMT_O2C_DPC_EXT` into the generated DPC_EXT.
+   - Register `ZMT_O2C_SRV` in `/IWFND/MAINT_SERVICE` (system alias of ECC).
+   - Test in `/IWFND/GW_CLIENT`: `GET /sap/opu/odata/sap/ZMT_O2C_SRV/SalesOrgVHSet?$top=5`.
+3. **Roles.**
+   - Give the gateway user the role from section 4.5.
+   - Schedule `ZMT_DOC_IDEMP_CLEANUP` weekly (SM36).
+4. **Azure SAP gateway (the web app that already serves publicity-expenses).**
+   - Add the route `/api/ECC/ZMT_O2C_SRV` → `ZMT_O2C_SRV`.
+   - Allow GET and POST on `DocRequestSet` and pass through the headers `X-CSRF-Token`, `X-Emami-User` and `Idempotency-Key`.
+5. **Backend `.env` (dev first).** Set these:
+   - `MTCC_SOURCE=odata`
+   - `MTCC_SAP_ODATA_BASE=https://<gateway>/api/ECC/ZMT_O2C_SRV`
+   - `MTCC_SAP_AUTH=basic` (or the gateway key, as for publicity-expenses)
+   - `MTCC_SAP_USER`, `MTCC_SAP_PASSWORD`, `MTCC_SAP_CLIENT`
+   - `MTCC_SAP_WRITES=off` **until UAT signs off the test runs**, then `odata`.
+   - `MTCC_DEMO_SEED=off`
+   - Restart PM2.
+6. **UAT.**
+   - In the app: Dispatch → Stock pick rules → set your real rules.
+   - Run "Check batches" (test run) on a few deliveries.
+   - Then switch `MTCC_SAP_WRITES=odata` and create one real order, delivery, goods issue and invoice end to end.
+7. **Emami Apps Admin Center.**
+   - Grant `mt-command-centre` to the MT team.
+   - In the app, under **People & settings**, give each person a role (Order desk, Approver, Finance) and their sales orgs or plants.

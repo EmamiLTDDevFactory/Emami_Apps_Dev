@@ -56,6 +56,7 @@ export const EMBEDDED_APP_URLS: Record<string, string> = {
   'auditee-response': '/apps/auditee-response', // Auditee Response (replaces WDs ZAUDIT_TOOL + ZMSD_MIS_OBSERVATION; open to all, see OPEN_TO_ALL_APPS in backend/server.js)
   'publicity-expenses': '/apps/publicity-expenses', // Publicity Expenses (ATL / BTL advertisement expenses MIS, SAP CDS ZC_ATLBTL_EXP_*)
   'order-to-cash': '/apps/order-to-cash', // Order to Cash (JAVIS-style PO -> SO -> fulfilment -> cash; SAP RFC Z_SD_O2C_ACTION)
+  'mt-command-centre': '/apps/mt-command-centre', // MT Command Centre (Modern Trade B2B order to cash; SAP OData ZMT_O2C_SRV, mock until activated)
   // Trinetra (see embedded-apps/trinetra) is a Next.js static export, same pattern as PO
   // Approval above — but unlike that one, it DOES need its own backend (LLM API calls
   // can't run client-side without exposing the key), so it follows the RC Portal / Non CTC
@@ -99,6 +100,7 @@ const RAW_APPS: AppItem[] = [
   { id: 'auditee-response', name: 'Auditee Response', desc: 'Answer the internal audit and MIS observations assigned to you and submit your response to the reviewer, with attachments.', cat: 'MSD', icon: MessageSquareReply, uses: 0, stage: 'WIP' },
   { id: 'publicity-expenses', name: 'Marketing Spend Analysis', desc: 'ATL / BTL marketing (A&P) spend analysis from SAP — brand-wise report with G/L drill-down to cost centre and SKU, A&P dashboards, media mix, budget vs actual and reconciliation.', cat: 'Finance', icon: Megaphone, uses: 0, stage: 'WIP' },
   { id: 'order-to-cash', name: 'Order to Cash', desc: 'Customer POs from PDF, Excel, image or email read by AI, validated in SAP with auto amendment, sales orders created, then back orders, appointments, ASN, GRN, invoices, cash application, deductions and disputes.', cat: 'Sales', icon: ShoppingCart, uses: 0, stage: 'WIP' },
+  { id: 'mt-command-centre', name: 'MT Command Centre', desc: 'Modern Trade order to cash in one place: upload retailer POs, create sales orders, decide who gets short stock, bulk deliveries with shelf-life batch rules, ASN and DC appointments, invoices, payment matching and claims - with AI insights.', cat: 'Sales', icon: Layers, uses: 0, stage: 'WIP' },
   { id: 'partner-academy', name: 'Emami Partner Academy', desc: 'Learning management for vendor partners, retainers, off-roll and subsidiary staff: SCORM and video courses, email one-time-code sign-in, assignments with due dates, automatic reminders, annual mandatory cycle, certificates and compliance reports.', cat: 'IT', icon: GraduationCap, uses: 0, stage: 'WIP' },
   { id: 'trinetra', name: 'Trinetra', desc: 'External Impact Dashboard — monitors regulatory, competitor, market, and currency signals affecting Emami brands.', cat: 'Cross-Function', icon: Eye, uses: 0 },
 ];

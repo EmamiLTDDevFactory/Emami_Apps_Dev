@@ -1,0 +1,114 @@
+/**
+ * Client for the MT Command Centre routes of the shared Emami Apps backend (backend/mtCommandCentre/, mounted at
+ * /api/me/mt-command-centre - rides the existing nginx /api/me rule). The hub session JWT goes as a Bearer token.
+ * A dev.emamiapps.in page reads the dev backend through /dev-api. NEXT_PUBLIC_MTCC_API_URL overrides the base.
+ * Every POST that creates something carries an Idempotency-Key: a double tap or a retry never makes a second document.
+ */
+import { getHubToken } from './hub';
+import type * as T from './types';
+
+const API_HOST = 'https://audit-capa-api.emamiapps.in';
+
+function apiBase(): string {
+  const override = process.env.NEXT_PUBLIC_MTCC_API_URL;
+  if (override) return override.replace(/\/+$/, '');
+  const isDev = typeof window !== 'undefined' && window.location.hostname.includes('dev');
+  return `${API_HOST}${isDev ? '/dev-api' : ''}/api/me/mt-command-centre`;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly details?: { type: string; text: string }[]) {
+    super(message);
+  }
+}
+
+export const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+type Q = Record<string, string | number | undefined>;
+async function call<R>(method: string, path: string, params: Q = {}, body?: unknown, key?: string): Promise<R> {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v));
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase()}${path}${q.toString() ? `?${q}` : ''}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${getHubToken()}`,
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(key ? { 'Idempotency-Key': key } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ApiError('No connection to the server. Check your internet and try again.', 0);
+  }
+  const answer = await res.json().catch(() => null);
+  if (!res.ok || !answer || answer.success === false) throw new ApiError(answer?.error || `The server answered ${res.status}.`, res.status, answer?.details);
+  return answer as R;
+}
+const get = <R>(path: string, params: Q = {}) => call<R>('GET', path, params);
+const post = <R>(path: string, body: unknown, key?: string) => call<R>('POST', path, {}, body, key);
+
+export const api = {
+  me: () => get<T.Me>('/me'),
+  home: (refresh?: boolean) => get<T.Home>('/home', { refresh: refresh ? 1 : undefined }),
+  vh: (field: string, q = '', ctx: Q = {}) => get<{ values: T.VhValue[]; complete: boolean; label: string }>(`/vh/${field}`, { q, ...ctx }),
+  orders: (filter = '', q = '') => get<{ orders: T.Order[]; total: number }>('/orders', { filter, q }),
+  flow: (no: string) => get<{ flow: T.Flow }>(`/orders/${encodeURIComponent(no)}/flow`).then((b) => b.flow),
+  checkOrders: (docs: T.NewOrder[]) => post<{ results: T.DocResult[] }>('/orders/check', { docs }),
+  worklist: (p: Q = {}) => get<{ lines: T.Line[]; total: number }>('/worklist', p),
+  // customer PO upload
+  pos: () => get<{ pos: T.CustomerPo[] }>('/po').then((b) => b.pos),
+  uploadPo: (body: { fileName: string; rows: Record<string, unknown>[]; defaults?: Record<string, string> }, key: string) =>
+    post<{ pos: T.CustomerPo[]; ready: number; errors: number; columns: Record<string, string> }>('/po/upload', body, key),
+  savePo: (id: string, body: Partial<T.CustomerPo> & { version: number }) => call<{ po: T.CustomerPo }>('PUT', `/po/${id}`, {}, body).then((b) => b.po),
+  removePo: (id: string) => call('DELETE', `/po/${id}`),
+  checkPos: (ids: string[]) => post<{ pos: T.CustomerPo[] }>('/po/check', { ids }).then((b) => b.pos),
+  createFromPos: (ids: string[], key: string) => post<{ batch: T.Batch; count: number }>('/po/create', { ids }, key),
+  // stock pick rules
+  stockRuleMeta: () => get<T.StockRuleMeta>('/stock-rules/meta'),
+  stockRules: () => get<{ rules: T.StockRule[] }>('/stock-rules').then((b) => b.rules),
+  saveStockRule: (r: T.StockRuleInput, id?: string) => (id ? call<{ rule: T.StockRule }>('PUT', `/stock-rules/${id}`, {}, r) : post<{ rule: T.StockRule }>('/stock-rules', r)).then((b) => b.rule),
+  deleteStockRule: (id: string) => call('DELETE', `/stock-rules/${id}`),
+  previewStockRule: (body: { salesOrder: string; item: string; rule?: T.StockRuleInput }) => post<T.StockPreview>('/stock-rules/preview', body),
+  // short stock
+  bopMeta: () => get<T.BopMeta>('/bop/meta'),
+  segments: () => get<{ segments: T.Segment[] }>('/bop/segments').then((b) => b.segments),
+  saveSegment: (s: T.SegmentInput, id?: string) => (id ? call<{ segment: T.Segment }>('PUT', `/bop/segments/${id}`, {}, s) : post<{ segment: T.Segment }>('/bop/segments', s)),
+  deleteSegment: (id: string) => call('DELETE', `/bop/segments/${id}`),
+  previewSegment: (s: Pick<T.SegmentInput, 'groups'>) => post<T.SegmentPreview>('/bop/segments/preview', s),
+  variants: () => get<{ variants: T.Variant[] }>('/bop/variants').then((b) => b.variants),
+  saveVariant: (v: T.VariantInput, id?: string) => (id ? call<{ variant: T.Variant }>('PUT', `/bop/variants/${id}`, {}, v) : post<{ variant: T.Variant }>('/bop/variants', v)),
+  deleteVariant: (id: string) => call('DELETE', `/bop/variants/${id}`),
+  runs: () => get<{ runs: T.Run[] }>('/bop/runs').then((b) => b.runs),
+  run: (id: string) => get<{ run: T.Run }>(`/bop/runs/${id}`).then((b) => b.run),
+  simulate: (body: { variantId: string; plants?: string[]; materials?: string[] }, key: string) => post<{ run: T.Run }>('/bop/runs', body, key).then((b) => b.run),
+  runAction: (id: string, action: 'submit' | 'decide' | 'execute' | 'cancel', body: Record<string, unknown> = {}) => post<{ run: T.Run }>(`/bop/runs/${id}/${action}`, body).then((b) => b.run),
+  // dispatch
+  ready: () => get<{ groups: T.ReadyGroup[] }>('/dispatch/ready').then((b) => b.groups),
+  deliveries: () => get<{ deliveries: T.Delivery[]; billable: T.Billable[] }>('/dispatch/deliveries'),
+  batch: (action: T.DocAction, docs: unknown[], key: string, testRun = false) => post<{ batch?: T.Batch; results?: T.DocResult[]; summary?: T.BatchSummary; testRun?: boolean }>('/docs/batches', { action, docs, testRun }, key),
+  batches: () => get<{ batches: T.Batch[] }>('/docs/batches').then((b) => b.batches),
+  batchById: (id: string) => get<{ batch: T.Batch }>(`/docs/batches/${id}`).then((b) => b.batch),
+  asns: () => get<{ asns: T.Asn[] }>('/asn').then((b) => b.asns),
+  createAsn: (body: { delivery: string; appointmentAt?: string; vehicleNo?: string; transporter?: string; lrNo?: string }, key: string) => post<{ asn: T.Asn }>('/asn', body, key).then((b) => b.asn),
+  setAsn: (id: string, body: { status: string; version: number; grn?: { no: string; date: string; shortQty: number; note: string } }) => call<{ asn: T.Asn; outcome?: T.GrnOutcome | null }>('PUT', `/asn/${id}`, {}, body),
+  scorecard: (days: number) => get<T.Scorecard>(`/scorecard?days=${days}`),
+  setTerms: (body: { customer?: string; terms: Partial<T.RetailerTerms>; remove?: boolean }) => call<{ terms: T.Scorecard['terms'] }>('PUT', '/scorecard/terms', {}, body),
+  // money
+  invoices: () => get<{ invoices: T.Invoice[] }>('/money/invoices').then((b) => b.invoices),
+  receivables: () => get<{ customers: T.Receivable[]; items: T.OpenItem[] }>('/money/receivables'),
+  uploadReceipts: (rows: Record<string, unknown>[], key: string) => post<{ count: number; bands: Record<string, number> }>('/money/receipts', { rows }, key),
+  cases: () => get<{ cases: T.CashCase[] }>('/money/cases').then((b) => b.cases),
+  caseAction: (id: string, body: Record<string, unknown>) => post<{ case: T.CashCase }>(`/money/cases/${id}/action`, body).then((b) => b.case),
+  claims: () => get<{ claims: T.Claim[]; reasons: Record<string, { label: string; evidence: string[] }> }>('/money/claims'),
+  createClaim: (body: Record<string, unknown>, key: string) => post<{ claim: T.Claim }>('/money/claims', body, key).then((b) => b.claim),
+  claimAction: (id: string, body: Record<string, unknown>) => post<{ claim: T.Claim }>(`/money/claims/${id}/action`, body).then((b) => b.claim),
+  // admin
+  members: () => get<{ members: T.Member[]; roles: string[] }>('/admin/members'),
+  setMember: (m: { email: string; roles: string[]; scope: { salesOrgs: string[]; plants: string[] } }) => call('PUT', '/admin/members', {}, m),
+  audit: () => get<{ entries: T.AuditEntry[] }>('/admin/audit').then((b) => b.entries),
+  verifyAudit: () => get<{ verify: { ok: boolean; entries: number; brokenAt?: number } }>('/admin/audit', { verify: '1' }).then((b) => b.verify),
+  health: () => get<T.Health>('/admin/health'),
+};

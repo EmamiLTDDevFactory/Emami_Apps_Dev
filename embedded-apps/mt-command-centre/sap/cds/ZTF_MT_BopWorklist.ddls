@@ -1,0 +1,48 @@
+@EndUserText.label: 'Open MT schedule lines for short-stock planning (AMDP)'
+@ClientDependent: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+// Parameters are pushed into the HANA procedure: no full scans of VBAP / VBEP / MCHB / LIPS.
+// The data scope (sales org / plant) of the user is enforced by the app and by the gateway user's roles.
+define table function ZTF_MT_BopWorklist
+  with parameters
+    @Environment.systemField: #CLIENT
+    p_clnt : mandt,
+    p_vkorg : vkorg,
+    p_werks : werks_d
+returns {
+  key mandt          : mandt;
+  key SalesOrder     : vbeln_va;
+  key Item           : posnr_va;
+  key ScheduleLine   : etenr;
+      OrderType      : auart;
+      SalesOrg       : vkorg;
+      DistChannel    : vtweg;
+      Division       : spart;
+      SoldTo         : kunag;
+      SoldToName     : name1_gp;
+      ShipTo         : kunwe;
+      ShipToName     : name1_gp;
+      CustomerGroup  : kdgrp;
+      Plant          : werks_d;
+      Material       : matnr;
+      MaterialText   : arktx;
+      MaterialGroup  : matkl;
+      Uom            : vrkme;
+      RequestedQty   : abap.dec(15,3);
+      ConfirmedQty   : abap.dec(15,3);
+      DeliveredQty   : abap.dec(15,3);
+      PickedQty      : abap.dec(15,3);
+      RequestedDate  : abap.dats;
+      ConfirmedDate  : abap.dats;
+      CreatedOn      : erdat;
+      CustomerPo     : bstkd;
+      CustomerPoDate : bstdk;
+      PoValidTo      : abap.dats;
+      DeliveryPriority : lprio;
+      CreditBlocked  : abap.char(1);
+      DeliveryBlock  : lifsk;
+      UnitPrice      : abap.dec(15,2);
+      Currency       : waerk;
+      Etag           : abap.char(40);
+}
+implemented by method zcl_mt_o2c_amdp=>worklist;

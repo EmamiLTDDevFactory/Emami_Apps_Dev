@@ -15,7 +15,7 @@ const inr = (n) => {
 const dayNo = (d) => Math.floor(new Date(d).getTime() / DAY);
 const SEV = { critical: 4, high: 3, medium: 2, info: 1 };
 
-function build({ worklist = [], deliveries = [], openItems = [], cases = [], nearExpiry = [], keyDate } = {}) {
+function build({ worklist = [], deliveries = [], openItems = [], cases = [], nearExpiry = [], scorecard = [], keyDate } = {}) {
     const today = dayNo(keyDate || new Date().toISOString().slice(0, 10));
     const out = [];
     const open = (l) => Math.max(0, l.requestedQty - l.deliveredQty);
@@ -142,6 +142,17 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         }
     }
 
+    // retailer scorecard: chains below their fill-rate / OTIF target (penalties and delisting risk)
+    const below = scorecard.filter((r) => r.below?.length);
+    if (below.length) {
+        const w = below[0];
+        const why = w.missReasons?.[0];
+        out.push({ id: 'scorecard', kind: 'SCORECARD', severity: below.some((r) => r.penalties) ? 'high' : 'medium',
+            title: `${below.length} retailer${below.length > 1 ? 's' : ''} below the fill-rate / OTIF target`,
+            detail: `${w.soldToName}: ${w.below.join(', ')}${why ? `. Main reason: ${why.reason.toLowerCase()} (${why.count} orders)` : ''}. Retailers charge penalties and can delist.`,
+            impact: below.reduce((a, r) => a + (r.penaltyValue || 0), 0) || below.reduce((a, r) => a + (r.value || 0), 0) * 0.01, count: below.length,
+            action: { label: 'See scorecard', to: '/scorecard', query: {} } });
+    }
     return out.sort((a, b) => SEV[b.severity] - SEV[a.severity] || b.impact - a.impact).slice(0, 12);
 }
 

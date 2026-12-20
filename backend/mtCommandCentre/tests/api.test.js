@@ -359,3 +359,79 @@ test('stock rules API: seeded rules, preview, deliveries carry batch split, near
         G.resetLimits();
     }
 });
+
+test('stock rules: shelf-life floor sent to SAP for the recheck', () => {
+    const SR = require('../stockrules');
+    const b = { mfgDate: '2026-01-01', expiryDate: '2027-01-01' }; // 365 days total
+    assert.equal(SR.minShelfLifeDays({ requirements: [{ field: 'remainingShelfLifePct', op: 'gte', values: [75] }] }, b), 274);
+    assert.equal(SR.minShelfLifeDays({ requirements: [{ field: 'remainingShelfLifeDays', op: 'gte', values: [300] }, { field: 'remainingShelfLifePct', op: 'gte', values: [50] }] }, b), 300);
+    assert.equal(SR.minShelfLifeDays({ requirements: [{ field: 'mrp', op: 'gte', values: [10] }] }, b), 0);
+});
+
+test('OData item-level sets are grouped into the app shapes', () => {
+    const sap = require('../sap');
+    const o = sap.shapeOrders([
+        { SalesOrder: '1', Item: '000010', Plant: '2102', SalesOrg: '1000', OrderedQty: '10', ConfirmedQty: '10', DeliveredQty: '0', NetValue: '100', CreditBlocked: '' },
+        { SalesOrder: '1', Item: '000020', Plant: '2104', SalesOrg: '1000', OrderedQty: '5', ConfirmedQty: '0', DeliveredQty: '0', NetValue: '50', CreditBlocked: '' }]);
+    assert.equal(o.length, 1); assert.equal(o[0].netValue, 150); assert.deepEqual(o[0].plants, ['2102', '2104']); assert.equal(o[0].status, 'PART_CONFIRMED');
+    const b = sap.shapeBilling([{ BillingDoc: '9', Item: '10', Delivery: '8', SalesOrder: '1', NetValue: '10', Tax: '1.8' }, { BillingDoc: '9', Item: '20', Delivery: '8', SalesOrder: '1', NetValue: '5', Tax: '0.9' }]);
+    assert.deepEqual([b[0].netValue, b[0].deliveries, b[0].salesOrders], [15, ['8'], ['1']]);
+    const d = sap.shapeDeliveries([{ Delivery: '8', GoodsIssued: 'X' }], [{ Delivery: '8', Item: '10', Qty: '3' }]);
+    assert.equal(d[0].goodsIssued, true); assert.equal(d[0].items[0].qty, 3);
+});
+
+test('scorecard: fill rate, OTIF, miss reasons, GRN tolerance, contestable penalty', () => {
+    const SC = require('../scorecard');
+    const orders = [
+        { salesOrder: '1', soldTo: 'R', soldToName: 'Ret', shipTo: 'D1', customerPo: 'P1', createdOn: '2026-12-01', requestedDate: '2026-12-05', orderedQty: 100, confirmedQty: 100, deliveredQty: 100, netValue: 1000 },
+        { salesOrder: '2', soldTo: 'R', soldToName: 'Ret', shipTo: 'D1', customerPo: 'P2', createdOn: '2026-12-02', requestedDate: '2026-12-05', orderedQty: 100, confirmedQty: 60, deliveredQty: 60, netValue: 1000 },
+        { salesOrder: '3', soldTo: 'R', soldToName: 'Ret', shipTo: 'D2', customerPo: 'P3', createdOn: '2026-12-19', requestedDate: '2026-12-25', orderedQty: 10, confirmedQty: 0, deliveredQty: 0 }]; // too young
+    const deliveries = [{ goodsIssued: true, goodsIssueDate: '2026-12-04', shipTo: 'D1', items: [{ salesOrder: '1' }] }, { goodsIssued: true, goodsIssueDate: '2026-12-07', shipTo: 'D1', items: [{ salesOrder: '2' }] }];
+    const r = SC.build({ orders, deliveries, terms: { customers: { R: { fillRateTarget: 95 } } }, today: '2026-12-20' });
+    assert.equal(r.rows[0].orders, 2);
+    assert.equal(r.rows[0].fillRate, 80);
+    assert.equal(r.rows[0].otifPct, 50);
+    assert.equal(r.rows[0].missReasons[0].reason, 'Short stock');
+    assert.ok(r.rows[0].below.length === 2);
+    const facts = SC.orderFacts(orders, deliveries);
+    assert.match(SC.contestable({ reason: 'FILL_RATE_PENALTY', customer: 'R', customerPo: 'P1' }, facts), /contest/);
+    assert.equal(SC.contestable({ reason: 'FILL_RATE_PENALTY', customer: 'R', customerPo: 'P2' }, facts), null);
+    const t = SC.termsFor({}, 'R');
+    assert.equal(SC.grnOutcome({ totalQty: 200 }, { shortQty: 1 }, t, 50).kind, 'WITHIN_TOLERANCE');
+    const d = SC.grnOutcome({ totalQty: 200 }, { shortQty: 10 }, t, 50);
+    assert.equal(d.kind, 'DISPUTE'); assert.equal(d.value, 500);
+    assert.throws(() => SC.validateTerms({ grnTolerancePct: 50 }), /between/);
+});
+
+test('scorecard API + GRN above tolerance opens a shortage dispute with proof', async () => {
+    mock.reset();
+    router._test.forget();
+    const { s, call } = await server();
+    try {
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'op@x.in', roles: ['operator'], scope: {} });
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'ap@x.in', roles: ['approver'], scope: {} });
+        const sc = await call('GET', '/scorecard?days=90', 'op@x.in');
+        assert.equal(sc.status, 200, JSON.stringify(sc.body));
+        assert.ok(sc.body.overall && Array.isArray(sc.body.rows));
+        assert.equal(sc.body.terms.default.grnTolerancePct, 1);
+        assert.equal((await call('PUT', '/scorecard/terms', 'op@x.in', { terms: { grnTolerancePct: 2 } })).status, 403);
+        const tp = await call('PUT', '/scorecard/terms', 'ap@x.in', { customer: '300010', terms: { grnTolerancePct: 0.5, transitDays: 3 } });
+        assert.equal(tp.status, 200, JSON.stringify(tp.body));
+        assert.equal(tp.body.terms.customers['300010'].transitDays, 3);
+        assert.equal((await call('PUT', '/scorecard/terms', 'ap@x.in', { terms: { otifTarget: 500 } })).status, 400);
+        // an ASN on a goods-issued delivery, then a GRN 10% short
+        const dl = (await call('GET', '/dispatch/deliveries', 'op@x.in')).body.deliveries.find((d) => d.goodsIssued && !d.asn);
+        assert.ok(dl, 'a dispatched delivery without ASN in the mock');
+        const asn = (await call('POST', '/asn', 'op@x.in', { delivery: dl.delivery, lrNo: 'LR1' })).body.asn;
+        const short = Math.max(1, Math.ceil(asn.totalQty * 0.1));
+        const g = await call('PUT', `/asn/${asn.id}`, 'op@x.in', { status: 'RECEIVED', version: asn.version, grn: { no: 'G-77', date: '2026-12-20', shortQty: short } });
+        assert.equal(g.status, 200, JSON.stringify(g.body));
+        assert.equal(g.body.outcome.kind, 'DISPUTE');
+        assert.ok(g.body.outcome.claimId);
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'fin@x.in', roles: ['finance'], scope: {} });
+        const claim = (await call('GET', '/money/claims', 'fin@x.in')).body.claims.find((c) => c.id === g.body.outcome.claimId);
+        assert.ok(claim.flags.includes('AUTO_FROM_GRN'));
+        assert.ok(claim.evidence.find((e) => e.name === 'ASN').provided);
+        assert.ok(claim.evidence.find((e) => e.name === 'POD / LR').provided);
+    } finally { s.close(); }
+});

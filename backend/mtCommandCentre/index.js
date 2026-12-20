@@ -33,6 +33,7 @@ const CASH = require('./cash');
 const INS = require('./insights');
 const PO = require('./po');
 const SR = require('./stockrules');
+const SC = require('./scorecard');
 const { getStore, sha } = require('./store');
 const { ensureSeed } = require('./seed');
 
@@ -111,6 +112,17 @@ const refreshOf = (req) => String(req.query.refresh || '') === '1';
 const worklist = (req) => cached('worklist', 60_000, refreshOf(req), () => sap.worklist()).then((rows) => rows.filter((l) => inScope(req, l)));
 const listOf = (req, kind) => cached(kind, 60_000, refreshOf(req), () => sap.list(kind));
 const deliveries = (req) => listOf(req, 'deliveries').then((rows) => rows.filter((d) => inScope(req, d)));
+const ordersInScope = (req) => listOf(req, 'orders').then((rows) => rows.filter((o) => (!req.scope.salesOrgs?.length || req.scope.salesOrgs.includes(o.salesOrg))
+    && (!req.scope.plants?.length || (o.plants || []).some((p) => req.scope.plants.includes(p)))));
+const retailerTerms = async () => (await store().settings.get('retailerTerms')) || {};
+const isoDay = (t) => new Date(t).toISOString().slice(0, 10);
+/** Expected arrival at the retailer DC: shelf life is judged on that day, not today (retailers check at GRN). */
+const arrivalOf = (terms, customer) => isoDay(Date.now() + SC.termsFor(terms, customer).transitDays * 86400000);
+async function scorecardOf(req, days = 30) {
+    const [orders, dl, asns, claims, terms] = await Promise.all([ordersInScope(req), deliveries(req), store().entities.list('asn', { limit: 5000 }),
+        store().entities.list('claim', { limit: 5000 }), retailerTerms()]);
+    return SC.build({ orders, deliveries: dl, asns, claims, terms, days });
+}
 
 const handle = (fn) => async (req, res) => {
     try {
@@ -182,8 +194,9 @@ router.get('/home', handle(async (req) => {
     const myCases = cases.filter((c) => c.status === 'PROPOSED' && c.proposedBy !== req.email);
     if (myCases.length && req.roles.has('finance')) todo.push({ id: 'approve-cash', title: `${myCases.length} payment match${myCases.length > 1 ? 'es' : ''} to approve`, action: { label: 'Approve', to: '/money', query: { tab: 'payments', filter: 'proposed' } } });
     const nearExpiry = await nearExpiryStock(req, wl).catch(() => []);
+    const score = await scorecardOf(req, 30).catch(() => null);
     return { system: sap.systemLabel(), demo: sap.isMock(), kpis: INS.kpis({ worklist: wl, deliveries: dl, openItems: oi }),
-        insights: INS.build({ worklist: wl, deliveries: dl, openItems: oi, cases, nearExpiry }), todo, running: batches.map((b) => ({ id: b.id, label: b.label, progress: b.progress })) };
+        insights: INS.build({ worklist: wl, deliveries: dl, openItems: oi, cases, nearExpiry, scorecard: score?.rows || [] }), todo, running: batches.map((b) => ({ id: b.id, label: b.label, progress: b.progress })) };
 }));
 
 // ---------------------------------------------------------------- value helps
@@ -618,8 +631,9 @@ router.post('/stock-rules/preview', handle(async (req) => {
     const rule = draft || SR.ruleFor(line, rules); // a draft is tried as written, whatever its scope
     const [batches, last] = await Promise.all([G.sapSlot(() => sap.batchStock(l.plant, l.material)), G.sapSlot(() => sap.lastShipped(l.soldTo, l.material))]);
     if (batches === null) return { available: false, note: 'Batch stock is read from SAP once ZMT_O2C_SRV is active; until then SAP determines batches itself.' };
-    const pick = SR.pickBatches({ ...line, lastShippedMfgDate: last }, batches, rule);
-    return { available: true, line: { salesOrder: so, item, material: l.material, materialText: l.materialText, plant: l.plant, soldToName: l.soldToName, qty: line.qty }, pick, batches: batches.map((b) => SR.batchFacts(b, Math.floor(Date.now() / 86400000))) };
+    const keyDate = arrivalOf(await retailerTerms(), l.soldTo);
+    const pick = SR.pickBatches({ ...line, lastShippedMfgDate: last }, batches, rule, { keyDate });
+    return { available: true, keyDate, line: { salesOrder: so, item, material: l.material, materialText: l.materialText, plant: l.plant, soldToName: l.soldToName, qty: line.qty }, pick, batches: batches.map((b) => SR.batchFacts(b, Math.floor(Date.now() / 86400000))) };
 }));
 
 /**
@@ -629,6 +643,7 @@ router.post('/stock-rules/preview', handle(async (req) => {
  */
 async function applyStockRules(req, docs) {
     const rules = await rulesActive();
+    const terms = await retailerTerms();
     const wl = new Map((await worklist(req)).map((l) => [`${l.salesOrder}/${l.item}`, l]));
     const stock = new Map();
     const used = {};
@@ -647,11 +662,13 @@ async function applyStockRules(req, docs) {
             const rule = SR.ruleFor({ ...l, qty: ln.qty }, rules);
             const last = rule.options.noOlderThanLastShipped ? await G.sapSlot(() => sap.lastShipped(l.soldTo, l.material)) : null;
             const usedHere = used[k] || (used[k] = {});
-            const p = SR.pickBatches({ ...l, qty: ln.qty, lastShippedMfgDate: last }, batches, rule, { used: usedHere });
-            why.push(`${l.materialText || l.material}: ${p.explanation}`);
+            const keyDate = arrivalOf(terms, l.soldTo);
+            const transit = SC.termsFor(terms, l.soldTo).transitDays;
+            const p = SR.pickBatches({ ...l, qty: ln.qty, lastShippedMfgDate: last }, batches, rule, { used: usedHere, keyDate });
+            why.push(`${l.materialText || l.material}: ${p.explanation} (shelf life judged at arrival ${keyDate})`);
             if (!p.ok || !p.pickedQty) { hold = `${l.materialText || l.material}: ${p.explanation}`; break; }
             for (const b of p.picks) usedHere[b.batch] = (usedHere[b.batch] || 0) + b.qty;
-            out.lines.push({ ...ln, qty: p.pickedQty, batches: p.picks.map((b) => ({ batch: b.batch, qty: b.qty })) });
+            out.lines.push({ ...ln, qty: p.pickedQty, batches: p.picks.map((b) => ({ batch: b.batch, qty: b.qty, storageLocation: b.storageLocation, minShelfLifeDays: SR.minShelfLifeDays(rule, b) + transit })) });
         }
         notes[d.ref] = why;
         if (hold) held.push({ ref: d.ref, ok: false, held: true, messages: [{ type: 'E', text: `Held by stock pick rules - ${hold}` }], stockRules: why });
@@ -736,10 +753,59 @@ router.put('/asn/:id', handle(async (req) => {
     if (!['SENT', 'ACKNOWLEDGED', 'RECEIVED', 'CANCELLED'].includes(status)) throw new BadInput('Unknown ASN status.');
     const grn = req.body?.grn ? { no: str(req.body.grn.no, 30), date: str(req.body.grn.date, 10), shortQty: Math.max(0, Number(req.body.grn.shortQty) || 0), note: str(req.body.grn.note, 300) } : undefined;
     const id = idOf(req.params.id);
-    const out = await store().entities.update('asn', id, (a) => ({ ...a, status, ...(grn ? { grn } : {}), history: [...(a.history || []), { at: new Date().toISOString(), by: req.email, what: status }] }), req.email, req.body?.version);
+    if (grn && (!grn.no || Number.isNaN(Date.parse(grn.date)))) throw new BadInput('GRN number and date.');
+    const cur = await store().entities.get('asn', id);
+    if (!cur) throw new NotFound();
+    let outcome = null;
+    if (grn && status === 'RECEIVED') {
+        // value per case from the orders behind this delivery
+        const sos = new Set((cur.items || []).map((i) => i.salesOrder));
+        const os = (await listOf(req, 'orders')).filter((o) => sos.has(o.salesOrder));
+        const unit = os.reduce((a, o) => a + (o.netValue || 0), 0) / Math.max(1, os.reduce((a, o) => a + (o.orderedQty || 0), 0));
+        outcome = SC.grnOutcome(cur, grn, SC.termsFor(await retailerTerms(), cur.soldTo), unit);
+        if (outcome.kind === 'DISPUTE' && outcome.value > 0) {
+            const ref = `GRN ${grn.no}`.slice(0, 40);
+            const claims = await store().entities.list('claim', { limit: 5000 });
+            const dup = claims.find((c) => c.customer === cur.soldTo && c.customerRef.toUpperCase() === ref.toUpperCase() && c.status !== 'REJECTED');
+            if (dup) outcome.claimId = dup.id;
+            else {
+                const claim = CASH.validateClaim({ reason: 'SHORTAGE', amount: outcome.value, customer: cur.soldTo, customerRef: ref, customerPo: cur.customerPo,
+                    invoices: cur.billingDoc ? [cur.billingDoc] : [], note: outcome.text }, await listOf(req, 'openItems'));
+                claim.evidence = claim.evidence.map((e) => ({ ...e, provided: e.name === 'ASN' || e.name === 'GRN copy' || (e.name === 'POD / LR' && !!cur.lrNo) }));
+                claim.flags = [...claim.flags, 'AUTO_FROM_GRN'];
+                claim.chaseBy = outcome.chaseBy;
+                const cid = await nextId('CLM', 'claim');
+                await store().entities.create('claim', cid, { ...claim, status: 'OPEN', owner: req.email, asn: id,
+                    history: [{ at: new Date().toISOString(), by: req.email, what: `Opened from GRN ${grn.no} on ASN ${id}` }] }, req.email);
+                await audit(req, 'CLAIM_CREATED', cid, { amount: claim.amount, reason: 'SHORTAGE', from: id });
+                outcome.claimId = cid;
+            }
+        }
+    }
+    const out = await store().entities.update('asn', id, (a) => ({ ...a, status, ...(grn ? { grn: { ...grn, outcome } } : {}), history: [...(a.history || []), { at: new Date().toISOString(), by: req.email, what: status }] }), req.email, req.body?.version);
     if (!out) throw new NotFound();
-    await audit(req, 'ASN_STATUS', id, { status });
-    return { asn: out };
+    await audit(req, 'ASN_STATUS', id, { status, outcome: outcome?.kind });
+    return { asn: out, outcome };
+}));
+
+// ---------------------------------------------------------------- retailer scorecard
+
+router.get('/scorecard', handle(async (req) => {
+    const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+    const terms = await retailerTerms();
+    return { ...(await scorecardOf(req, days)), terms: { default: SC.termsFor(terms), customers: terms.customers || {} } };
+}));
+router.put('/scorecard/terms', handle(async (req) => {
+    if (!req.roles.has('approver') && !req.roles.has('admin')) need(req, 'approver', 'set retailer terms');
+    const customer = str(req.body?.customer, 10).toUpperCase();
+    if (customer && !/^[0-9A-Z]{1,10}$/.test(customer)) throw new BadInput('Customer number.');
+    const t = SC.validateTerms(req.body?.terms);
+    const all = await retailerTerms();
+    const next = customer ? { ...all, customers: { ...(all.customers || {}), [customer]: t } } : { ...all, default: t };
+    if (customer && req.body?.remove) delete next.customers[customer];
+    await store().settings.set('retailerTerms', next, req.email);
+    await audit(req, 'RETAILER_TERMS', customer || 'default', t);
+    return { terms: { default: SC.termsFor(next), customers: next.customers || {} } };
 }));
 
 // ---------------------------------------------------------------- money
@@ -818,6 +884,8 @@ router.post('/money/claims', handle(async (req) => idempotent(req, async () => {
     need(req, 'finance', 'record claims');
     const oi = await listOf(req, 'openItems');
     const claim = CASH.validateClaim(req.body, oi);
+    const contest = SC.contestable(claim, SC.orderFacts(await ordersInScope(req), await deliveries(req)));
+    if (contest) { claim.flags.push('CONTESTABLE'); claim.contest = contest; }
     const dup = (await store().entities.list('claim', { limit: 5000 })).find((c) => c.customer === claim.customer && c.customerRef.toUpperCase() === claim.customerRef.toUpperCase() && c.status !== 'REJECTED');
     if (dup) throw Object.assign(new Error(`This retailer reference is already claim ${dup.id}.`), { status: 409 });
     const id = await nextId('CLM', 'claim');

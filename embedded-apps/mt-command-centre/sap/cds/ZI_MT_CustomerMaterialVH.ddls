@@ -1,0 +1,17 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHKDMAT'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: retailer article number -> material (KNMT)'
+@ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #M, dataClass: #MASTER }
+// Customer-material info records (VD51): how each retailer calls our SKU. Used to read retailer PO files.
+define view ZI_MT_CustomerMaterialVH as select from knmt as k
+  left outer to one join makt as t on t.matnr = k.matnr and t.spras = $session.system_language
+{
+  key k.kdmat as Code,
+  key k.kunnr as Customer,
+  key k.vkorg as SalesOrganization,
+  key k.vtweg as DistributionChannel,
+      k.matnr as Material,
+      t.maktx as Text,
+      upper( concat_with_space( k.kdmat, t.maktx, 1 ) ) as SearchText
+}

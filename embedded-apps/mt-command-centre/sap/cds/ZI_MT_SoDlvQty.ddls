@@ -1,0 +1,13 @@
+@AbapCatalog.sqlViewName: 'ZIMTSODLV'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: delivered qty per order item'
+// Only ever read joined to ZI_MT_SalesOrder (filtered by key and window), so HANA aggregates just those items.
+define view ZI_MT_SoDlvQty as select from lips as l
+{
+  key l.vgbel as SalesOrder,
+  key l.vgpos as Item,
+      sum( l.lfimg ) as DeliveredQty
+}
+where l.vgtyp = 'C'
+group by l.vgbel, l.vgpos

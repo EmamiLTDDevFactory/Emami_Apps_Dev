@@ -220,4 +220,21 @@ function pickBatches(line, batches, rule, { keyDate, used = {} } = {}) {
     return { ruleId: rule.id, ruleName: rule.name, picks, excluded, pickedQty, shortQty, ok, explanation };
 }
 
-module.exports = { validateRule, ruleFor, pickBatches, batchFacts, SCOPE_FIELDS, BATCH_FIELDS, OPS, SORTS, SORT_FIELDS, DEFAULT_RULE, BadRule };
+/**
+ * Shelf-life floor (days to expiry) that SAP rechecks for a picked batch: the strictest of the rule's
+ * day and % requirements, the % converted with that batch's own total shelf life. 0 = no floor.
+ */
+function minShelfLifeDays(rule, b) {
+    let min = 0;
+    const total = b.mfgDate && b.expiryDate ? Math.round((Date.parse(b.expiryDate) - Date.parse(b.mfgDate)) / 86400000) : 0;
+    for (const c of rule.requirements || []) {
+        const v = Number(c.values?.[0]);
+        if (!Number.isFinite(v) || !['gte', 'gt'].includes(c.op)) continue;
+        const extra = c.op === 'gt' ? 1 : 0;
+        if (c.field === 'remainingShelfLifeDays') min = Math.max(min, v + extra);
+        if (c.field === 'remainingShelfLifePct' && total > 0) min = Math.max(min, Math.ceil((v / 100) * total) + extra);
+    }
+    return min;
+}
+
+module.exports = { minShelfLifeDays, validateRule, ruleFor, pickBatches, batchFacts, SCOPE_FIELDS, BATCH_FIELDS, OPS, SORTS, SORT_FIELDS, DEFAULT_RULE, BadRule };

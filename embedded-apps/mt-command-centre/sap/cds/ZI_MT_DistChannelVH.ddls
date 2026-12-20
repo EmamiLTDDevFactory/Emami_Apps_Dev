@@ -1,0 +1,12 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHVTWEG'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: Distribution channel'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
+define view ZI_MT_DistChannelVH as select from tvtw as k left outer to one join tvtwt as t on t.vtweg = k.vtweg and t.spras = $session.system_language
+{
+  key k.vtweg as Code,
+    t.vtext as Text,
+    upper( concat_with_space( k.vtweg, coalesce( t.vtext, '' ), 1 ) ) as SearchText
+}

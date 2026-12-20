@@ -1,0 +1,12 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHKDGRP'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: Customer group'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
+define view ZI_MT_CustomerGroupVH as select from t151 as k left outer to one join t151t as t on t.kdgrp = k.kdgrp and t.spras = $session.system_language
+{
+  key k.kdgrp as Code,
+    t.ktext as Text,
+    upper( concat_with_space( k.kdgrp, coalesce( t.ktext, '' ), 1 ) ) as SearchText
+}

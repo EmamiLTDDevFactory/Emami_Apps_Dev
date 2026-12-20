@@ -1,0 +1,27 @@
+@AbapCatalog.sqlViewName: 'ZIMTDLVI'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT outbound delivery items with batch dates (last 60 days)'
+@ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #L, dataClass: #TRANSACTIONAL }
+// Item level (the app groups by document). Rolling window on the creation date keeps every read small;
+// all codes are SAP codes - names come from the value-help views / text tables.
+// DCL ZI_MT_DELIVERYITEM restricts rows to the sales organisations of the caller - see sap/README.md.
+define view ZI_MT_DeliveryItem as select from lips as i
+  inner join likp as h on h.vbeln = i.vbeln
+  left outer to one join mch1 as b on b.matnr = i.matnr and b.charg = i.charg
+  left outer to one join mara as m on m.matnr = i.matnr
+{
+  key i.vbeln as Delivery,
+  key i.posnr as Item,
+      i.vgbel as SalesOrder,
+      i.vgpos as OrderItem,
+      i.matnr as Material,
+      i.arktx as MaterialText,
+      i.lfimg as Qty,
+      i.vrkme as Uom,
+      i.charg as Batch,
+      b.hsdat as MfgDate,
+      b.vfdat as ExpiryDate,
+      m.ean11 as Ean
+}
+where h.vbtyp = 'J' and i.lfimg > 0 and h.erdat >= dats_add_days( $session.system_date, -60, 'INITIAL' )

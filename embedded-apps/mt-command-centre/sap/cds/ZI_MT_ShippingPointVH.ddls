@@ -1,0 +1,12 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHVSTEL'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: Shipping point'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
+define view ZI_MT_ShippingPointVH as select from tvst as k left outer to one join tvstt as t on t.vstel = k.vstel and t.spras = $session.system_language
+{
+  key k.vstel as Code,
+    t.vtext as Text,
+    upper( concat_with_space( k.vstel, coalesce( t.vtext, '' ), 1 ) ) as SearchText
+}

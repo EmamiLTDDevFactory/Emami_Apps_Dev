@@ -251,7 +251,7 @@ async function write(action, docs, { testRun = false, requestId }) {
 // Read entity sets of ZMT_O2C_SRV (property names = CDS aliases, PascalCase) mapped to the app's camelCase shapes.
 const SETS = {
     worklist: 'BopWorklistSet', availability: 'AvailabilitySet', orders: 'SalesOrderSet', deliveries: 'DeliverySet', deliveryItems: 'DeliveryItemSet',
-    billing: 'BillingSet', openItems: 'OpenItemSet', docFlow: 'DocFlowSet',
+    billing: 'BillingSet', openItems: 'OpenItemSet',
 };
 const camel = (k) => k.charAt(0).toLowerCase() + k.slice(1);
 const toApp = (row, numeric = []) => {
@@ -304,15 +304,68 @@ async function list(kind, where = {}) {
         const r = await rfcCall(action, { MAX_ROWS: 2000, DATE_FROM: ymd(new Date(Date.now() - 90 * 86400000).toISOString()), DATE_TO: ymd(new Date().toISOString()) }, `${kind}-${Date.now()}`);
         return (r.ROWS || []).map((x) => { const o = {}; for (const [k, v] of Object.entries(x)) o[k.toLowerCase()] = v; return o; });
     }
-    const rows = await readSet(SETS[kind], { where });
-    return rows.map((r) => toApp(r, ['NetValue', 'Tax', 'Amount', 'OrderedQty', 'ConfirmedQty', 'DeliveredQty', 'Qty']));
+    if (kind === 'orders') return shapeOrders(await readSet(SETS.orders, { where }));
+    if (kind === 'deliveries') {
+        const [heads, items] = await Promise.all([readSet(SETS.deliveries, { where }), readSet(SETS.deliveryItems, { where })]);
+        return shapeDeliveries(heads, items);
+    }
+    if (kind === 'billing') return shapeBilling(await readSet(SETS.billing, { where }));
+    return (await readSet(SETS[kind], { where })).map((r) => toApp(r, NUM));
+}
+
+// The list sets are item-level CDS views (no string aggregation in CDS on 7.50): grouped here into the app's shapes.
+const NUM = ['NetValue', 'Tax', 'Amount', 'OrderedQty', 'ConfirmedQty', 'DeliveredQty', 'Qty', 'Mrp'];
+function shapeOrders(rows) {
+    const by = new Map();
+    for (const r of rows.map((x) => toApp(x, NUM))) {
+        const o = by.get(r.salesOrder) || by.set(r.salesOrder, { ...r, netValue: 0, orderedQty: 0, confirmedQty: 0, deliveredQty: 0, plants: [] }).get(r.salesOrder);
+        o.netValue += r.netValue; o.orderedQty += r.orderedQty; o.confirmedQty += r.confirmedQty; o.deliveredQty += r.deliveredQty;
+        if (r.plant && !o.plants.includes(r.plant)) o.plants.push(r.plant);
+    }
+    return [...by.values()].map(({ item, plant, ...o }) => ({ ...o, // eslint-disable-line no-unused-vars
+        status: o.deliveredQty >= o.orderedQty ? 'DELIVERED' : o.deliveredQty > 0 ? 'PARTIAL' : o.confirmedQty >= o.orderedQty ? 'CONFIRMED' : o.confirmedQty > 0 ? 'PART_CONFIRMED' : 'UNCONFIRMED' }));
+}
+function shapeDeliveries(heads, items) {
+    const byDl = new Map();
+    for (const i of items.map((x) => toApp(x, NUM))) (byDl.get(i.delivery) || byDl.set(i.delivery, []).get(i.delivery)).push(i);
+    return heads.map((h) => toApp(h, NUM)).map((h) => ({ ...h, goodsIssued: !!h.goodsIssued, billed: !!h.billed, items: (byDl.get(h.delivery) || []).map(({ delivery, ...i }) => i) })); // eslint-disable-line no-unused-vars
+}
+function shapeBilling(rows) {
+    const by = new Map();
+    for (const r of rows.map((x) => toApp(x, NUM))) {
+        const b = by.get(r.billingDoc) || by.set(r.billingDoc, { ...r, netValue: 0, tax: 0, deliveries: [], salesOrders: [] }).get(r.billingDoc);
+        b.netValue += r.netValue; b.tax += r.tax;
+        if (r.delivery && !b.deliveries.includes(r.delivery)) b.deliveries.push(r.delivery);
+        if (r.salesOrder && !b.salesOrders.includes(r.salesOrder)) b.salesOrders.push(r.salesOrder);
+    }
+    return [...by.values()].map(({ item, delivery, salesOrder, ...b }) => b); // eslint-disable-line no-unused-vars
 }
 
 async function docFlow(doc) {
     if (isMock()) return mock.docFlow(doc);
     if (source() === 'rfc') return null;
-    const rows = await readSet(SETS.docFlow, { where: { RootDocument: doc }, top: 2000, max: 2000 });
-    return rows.length ? { flow: rows.map((r) => toApp(r, ['Qty', 'Amount'])) } : null;
+    // order (or the order behind a delivery / invoice) -> its deliveries, invoices and accounting, each read filtered by key
+    let so = doc;
+    const viaDl = await readSet(SETS.deliveryItems, { where: { Delivery: doc }, top: 1, max: 1 });
+    if (viaDl[0]) so = viaDl[0].SalesOrder;
+    else {
+        const viaBill = await readSet(SETS.billing, { where: { BillingDoc: doc }, top: 1, max: 1 });
+        if (viaBill[0]) so = viaBill[0].SalesOrder;
+    }
+    const orderRows = await readSet(SETS.orders, { where: { SalesOrder: so }, max: 1000 });
+    if (!orderRows.length) return null;
+    const [dlItems, billRows] = await Promise.all([readSet(SETS.deliveryItems, { where: { SalesOrder: so }, max: 2000 }), readSet(SETS.billing, { where: { SalesOrder: so }, max: 2000 })]);
+    const dlNos = [...new Set(dlItems.map((i) => i.Delivery))].slice(0, 50);
+    const heads = dlNos.length ? await readSet(SETS.deliveries, { where: { Delivery: dlNos }, max: 50 }) : [];
+    const billing = shapeBilling(billRows);
+    const open = billing.length ? (await readSet(SETS.openItems, { where: { BillingDoc: billing.map((b) => b.billingDoc).slice(0, 50) }, max: 500 })).map((r) => toApp(r, NUM)) : [];
+    return {
+        order: shapeOrders(orderRows)[0],
+        items: orderRows.map((r) => toApp(r, NUM)).map((r) => ({ item: r.item, material: r.material, materialText: r.materialText, plant: r.plant, qty: r.orderedQty, confirmedQty: r.confirmedQty, deliveredQty: r.deliveredQty, uom: r.uom })),
+        deliveries: shapeDeliveries(heads, dlItems), billing,
+        accounting: billing.filter((b) => b.accountingDoc).map((b) => { const o = open.find((x) => x.billingDoc === b.billingDoc);
+            return { document: b.accountingDoc, billingDoc: b.billingDoc, amount: o ? o.amount : b.netValue + b.tax, cleared: !o, clearingDoc: null }; }),
+    };
 }
 
-module.exports = { batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+module.exports = { shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

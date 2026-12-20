@@ -1,0 +1,25 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHMATNR'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: saleable material with EAN and case pack'
+@ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #L, dataClass: #MASTER }
+// MVKE: listed for the sales area; MAKT in the logon language; MARM unit CS gives the case pack (EA per case).
+define view ZI_MT_MaterialVH as select from mvke as s
+  inner join mara as m on m.matnr = s.matnr
+  left outer to one join makt as t on t.matnr = s.matnr and t.spras = $session.system_language
+  left outer to one join marm as c on c.matnr = s.matnr and c.meinh = 'CS'
+  left outer to one join marc as p on p.matnr = s.matnr and p.werks = s.dwerk
+{
+  key s.matnr as Code,
+  key s.vkorg as SalesOrganization,
+  key s.vtweg as DistributionChannel,
+      t.maktx as Text,
+      m.matkl as MaterialGroup,
+      m.spart as Division,
+      m.ean11 as Ean,
+      m.meins as BaseUnit,
+      cast( division( c.umrez, c.umren, 0 ) as abap.int4 ) as CasePack,
+      s.dwerk as Plant,
+      upper( concat_with_space( concat_with_space( s.matnr, t.maktx, 1 ), m.ean11, 1 ) ) as SearchText
+}
+where m.lvorm = '' and s.lvorm = ''

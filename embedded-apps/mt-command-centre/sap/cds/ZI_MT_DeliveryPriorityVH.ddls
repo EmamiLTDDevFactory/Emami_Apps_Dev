@@ -1,0 +1,12 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHLPRIO'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: Delivery priority'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
+define view ZI_MT_DeliveryPriorityVH as select from tprio as k left outer to one join tprit as t on t.lprio = k.lprio and t.spras = $session.system_language
+{
+  key k.lprio as Code,
+    t.bezei as Text,
+    upper( concat_with_space( k.lprio, coalesce( t.bezei, '' ), 1 ) ) as SearchText
+}

@@ -115,6 +115,30 @@ function build() {
             if (r() < 0.85) createBilling(world, [{ deliveries: [d] }]);
         }
     }
+    // completed orders of the last ~2 months (shipped, invoiced): the retailer scorecard has a realistic history.
+    // Each chain gets its own service level so the scorecard shows good and weak chains.
+    const service = { 300010: 0.96, 300020: 0.9, 300030: 0.8, 300040: 0.93, 300050: 0.7, 300060: 0.88, 300070: 0.95, 300080: 0.85 };
+    for (let i = 0; i < 90; i++) {
+        const c = CUSTOMERS[i % CUSTOMERS.length];
+        const st = c[4][Math.floor(r() * c[4].length)];
+        const plant = plantForCity(st[2]);
+        const created = t0 - (6 + Math.floor(r() * 55)) * DAY;
+        const due = created + (3 + Math.floor(r() * 4)) * DAY;
+        const good = r() < (service[c[0]] ?? 0.85);
+        const late = !good && r() < 0.5;
+        const m = MATERIALS[Math.floor(r() * MATERIALS.length)];
+        const qty = (Math.floor(r() * 20) + 2) * 10;
+        const delivered = good || late ? qty : Math.round(qty * (0.5 + r() * 0.4));
+        const gi = iso(late ? due + (1 + Math.floor(r() * 3)) * DAY : due - Math.floor(r() * 2) * DAY);
+        const salesOrder = String(++world.seq.so);
+        world.orders.push({ salesOrder, orderType: 'ZOR', salesOrg: 'EM01', distChannel: c[3] === 'Z4' ? '55' : '30', division: '10', soldTo: c[0], shipTo: st[0],
+            customerPo: `PO${String(500000 + i * 41)}`, customerPoDate: iso(created - DAY), poValidTo: iso(due + 7 * DAY), createdOn: iso(created), source: 'EDI',
+            creditBlocked: false, deliveryBlock: '', promotion: false, appointmentAt: null, history: true,
+            items: [{ item: '000010', material: m[0], plant, qty, confirmed: delivered, delivered, picked: 0, unitPrice: m[4], uom: 'CS', requestedDate: iso(due), confirmedDate: iso(due), deliveryPriority: '03' }] });
+        world.deliveries.push({ delivery: String(++world.seq.dl), createdOn: iso(Date.parse(gi) - DAY), shippingPoint: plant, plant, soldTo: c[0], shipTo: st[0], customerPo: `PO${String(500000 + i * 41)}`,
+            goodsIssued: true, goodsIssueDate: gi, materialDoc: String(++world.seq.md), billed: true, history: true,
+            items: [{ item: '000010', salesOrder, orderItem: '000010', material: m[0], qty: delivered, uom: 'CS', batch: '', mfgDate: null, expiryDate: null, mrp: null, ean: m[6] || '' }] });
+    }
     // some invoices paid already (cleared)
     world.openItems.forEach((oi, i) => { if (i % 4 === 0) oi.cleared = true; });
     // invoice history of the last ~70 days per retailer (receivables, ageing, cash matching have something real-looking)
@@ -212,7 +236,8 @@ function orders() {
         return { salesOrder: o.salesOrder, orderType: o.orderType, salesOrg: o.salesOrg, distChannel: o.distChannel, soldTo: o.soldTo, soldToName: custName(o.soldTo),
             shipTo: o.shipTo, customerPo: o.customerPo, createdOn: o.createdOn, source: o.source, netValue: value, currency: 'INR', orderedQty: qty, confirmedQty: conf,
             deliveredQty: dlv, status: dlv >= qty ? 'DELIVERED' : dlv > 0 ? 'PARTIAL' : conf >= qty ? 'CONFIRMED' : conf > 0 ? 'PART_CONFIRMED' : 'UNCONFIRMED',
-            creditBlocked: o.creditBlocked, deliveryBlock: o.deliveryBlock, plants: [...new Set(o.items.map((i) => i.plant))] };
+            creditBlocked: o.creditBlocked, deliveryBlock: o.deliveryBlock, plants: [...new Set(o.items.map((i) => i.plant))],
+            requestedDate: o.items.map((i) => i.requestedDate).filter(Boolean).sort()[0] || null };
     });
 }
 const deliveries = () => world().deliveries.map((d) => ({ ...d, shipToName: shipToByCode.get(d.shipTo)?.name || d.shipTo, soldToName: custName(d.soldTo), items: d.items.map((i) => ({ ...i, materialText: matText(i.material) })) }));

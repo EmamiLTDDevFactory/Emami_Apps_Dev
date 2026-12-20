@@ -1,0 +1,13 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHWERKS'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: Plant'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
+define view ZI_MT_PlantVH as select from t001w as k
+{
+  key k.werks as Code,
+    k.name1 as Text,
+    upper( concat_with_space( k.werks, coalesce( k.name1, '' ), 1 ) ) as SearchText,
+    k.ort01 as City
+}
