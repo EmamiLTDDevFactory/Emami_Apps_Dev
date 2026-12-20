@@ -130,11 +130,11 @@ const clean = (row) => {
 };
 
 /** All rows of an entity set, client-side paging with $top/$skip (works through the gateway, unlike __next). */
-async function readSet(set, { where, select, top = 5000, max = 50000, orderby } = {}) {
+async function readSet(set, { where, select, top = 5000, max = 50000, orderby, expand } = {}) {
     if (!NAME_RE.test(set)) throw new SapError('Bad entity set', 500);
     const rows = [];
     for (let skip = 0; skip < max; skip += top) {
-        const d = (await getJson(url(set, { $filter: filterOf(where), $select: select?.filter((f) => NAME_RE.test(f)).join(','), $top: top, $skip: skip || undefined, $orderby: orderby })))?.d;
+        const d = (await getJson(url(set, { $filter: filterOf(where), $select: select?.filter((f) => NAME_RE.test(f)).join(','), $top: top, $skip: skip || undefined, $orderby: orderby, $expand: expand && NAME_RE.test(expand) ? expand : undefined })))?.d;
         const list = Array.isArray(d?.results) ? d.results : [];
         rows.push(...list.map(clean));
         if (list.length < top) break;
@@ -235,7 +235,8 @@ async function rfcWrite(action, docs, { testRun, requestId }) {
 
 // ---------------------------------------------------------------- facade
 
-const ACTIONS = ['CREATE_SO', 'CREATE_DELIVERY', 'POST_GI', 'CREATE_BILLING', 'APPLY_ALLOCATION'];
+const ACTIONS = ['CREATE_SO', 'CREATE_DELIVERY', 'POST_GI', 'CREATE_BILLING', 'APPLY_ALLOCATION', 'CREATE_MEMO', 'CHANGE_SO', 'REVERSE_GI', 'DELETE_DELIVERY',
+    'CANCEL_BILLING', 'BILL_MEMO', 'CREATE_STO', 'CHANGE_STO', 'STO_DELIVERY', 'STO_DELETE_DELIVERY', 'STO_GI', 'STO_REVERSE_GI', 'STO_INVOICE', 'STO_RECEIVE'];
 
 /** Write a batch of documents: { results: [{ ref, ok, <docNo>, messages[] }] }. Never throws for a business error of one document. */
 async function write(action, docs, { testRun = false, requestId }) {
@@ -369,4 +370,38 @@ async function docFlow(doc) {
     };
 }
 
-module.exports = { shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+
+// ---------------------------------------------------------------- stock transport orders + single-document display (unified ZMT_O2C_SRV)
+
+const NUM_STO = ['Quantity', 'IssuedQty', 'ReceivedQty', 'OpenQty', 'TransferPrice', 'NetValue', 'LeadTimeDays', 'TransferPricePct', 'EwbThreshold', 'DistanceKm'];
+async function stoLanes() {
+    if (isMock()) return mock.lanes();
+    if (source() === 'rfc') return [];
+    return (await readSet('StoLaneVHSet', { top: 1000, max: 1000 })).map((r) => toApp(r, NUM_STO));
+}
+async function stos() {
+    if (isMock()) return mock.stos();
+    if (source() === 'rfc') return [];
+    const [heads, items] = await Promise.all([readSet('StockTransportOrderSet', { max: 5000 }), readSet('StockTransportOrderItemSet', { max: 20000 })]);
+    const by = new Map();
+    for (const i of items.map((x) => toApp(x, NUM_STO))) (by.get(i.purchaseOrder) || by.set(i.purchaseOrder, []).get(i.purchaseOrder)).push({ ...i, qty: i.quantity, issued: i.issuedQty, received: i.receivedQty });
+    return heads.map((h) => toApp(h, NUM_STO)).map((h) => ({ ...h, po: h.purchaseOrder, items: by.get(h.purchaseOrder) || [], steps: [] }));
+}
+/** Proposals need ATP per plant (computed in the app from the worklist); in SAP mode they come from the same lists. */
+async function stoProposals() {
+    if (isMock()) return mock.stoProposals();
+    return [];
+}
+/** One document with items: kind = salesDocument | delivery | billing. */
+async function document(kind, no) {
+    if (isMock()) return ({ salesDocument: mock.salesDocument, delivery: mock.deliveryDocument, billing: mock.billingDocument })[kind](no);
+    if (source() === 'rfc') return null;
+    const set = { salesDocument: 'SalesDocumentSet', delivery: 'OutboundDeliverySet', billing: 'BillingDocumentSet' }[kind];
+    const key = { salesDocument: 'SalesDocument', delivery: 'Delivery', billing: 'BillingDocument' }[kind];
+    const rows = await readSet(set, { where: { [key]: no }, top: 1, max: 1, expand: 'Items' });
+    if (!rows[0]) return null;
+    const h = toApp(rows[0], NUM);
+    return { ...h, items: (rows[0].Items?.results || []).map((r) => toApp(r, NUM)) };
+}
+
+module.exports = { stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

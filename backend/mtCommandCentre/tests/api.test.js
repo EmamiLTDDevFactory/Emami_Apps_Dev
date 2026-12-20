@@ -448,3 +448,93 @@ test('another app\'s SAP settings never switch this app off demo data', () => {
         assert.equal(sap.source(), 'rfc');
     } finally { delete process.env.O2C_SAP_BASE; delete process.env.O2C_SAP_USER; delete process.env.MTCC_SOURCE; }
 });
+
+test('documents: change order, memo maker-checker, GI reversal order, invoice cancel, displays', async () => {
+    mock.reset(); router._test.forget();
+    const { s, call } = await server();
+    try {
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'op@x.in', roles: ['operator'], scope: {} });
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'fin@x.in', roles: ['finance'], scope: {} });
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'fin2@x.in', roles: ['finance'], scope: {} });
+        const so = mock.orders().find((o) => o.category === 'ORDER' && o.deliveredQty === 0 && o.status !== 'DELIVERED');
+        const d1 = await call('GET', `/documents/sales/${so.salesOrder}`, 'view@x.in');
+        assert.equal(d1.status, 200);
+        const doc = d1.body.document;
+        assert.ok(doc.items.length && doc.etag);
+        // viewer cannot change
+        assert.equal((await call('POST', '/documents/change-so', 'view@x.in', { doc: { salesOrder: so.salesOrder, deliveryBlock: 'Z1' } })).status, 403);
+        // check run first, then change with etag
+        const chk = await call('POST', '/documents/change-so', 'op@x.in', { testRun: true, doc: { salesOrder: so.salesOrder, items: [{ item: doc.items[0].item, qty: doc.items[0].qty + 10 }], expectedEtag: doc.etag } });
+        assert.equal(chk.body.result.ok, true);
+        const ch = await call('POST', '/documents/change-so', 'op@x.in', { doc: { salesOrder: so.salesOrder, items: [{ item: doc.items[0].item, qty: doc.items[0].qty + 10 }], expectedEtag: doc.etag } });
+        assert.equal(ch.body.result.ok, true, JSON.stringify(ch.body));
+        const stale = await call('POST', '/documents/change-so', 'op@x.in', { doc: { salesOrder: so.salesOrder, deliveryBlock: 'Z1', expectedEtag: doc.etag } });
+        assert.equal(stale.body.result.ok, false, 'old etag is refused');
+        // credit memo request: finance creates, the same person cannot approve, a second finance user can
+        const inv = mock.billing().find((b) => b.billingType === 'ZF2');
+        const memo = await call('POST', '/documents/create-memo', 'fin@x.in', { doc: { category: 'CREDIT_REQ', salesOrg: 'EM01', distChannel: '30', division: '10', soldTo: inv.soldTo, orderReason: 'Z02', referenceDoc: inv.billingDoc, items: [{ material: 'F10001', plant: '2102', quantity: 2, price: 100 }] } });
+        assert.equal(memo.body.result.ok, true, JSON.stringify(memo.body));
+        const memoNo = memo.body.result.salesOrder;
+        assert.equal((await call('POST', '/documents/bill-memo', 'fin2@x.in', { doc: { salesOrder: memoNo } })).body.result.ok, false, 'blocked until approved');
+        assert.equal((await call('POST', '/documents/change-so', 'fin@x.in', { doc: { salesOrder: memoNo, billingBlock: '' } })).status, 403, 'four-eyes');
+        const appr = await call('POST', '/documents/change-so', 'fin2@x.in', { doc: { salesOrder: memoNo, billingBlock: '' } }); assert.equal(appr.body.result?.ok, true, JSON.stringify(appr.body));
+        const billed = await call('POST', '/documents/bill-memo', 'fin2@x.in', { doc: { salesOrder: memoNo } });
+        assert.equal(billed.body.result.ok, true);
+        const cm = await call('GET', `/documents/billing/${billed.body.result.billingDoc}`, 'view@x.in');
+        assert.ok(cm.body.document.netValue < 0, 'credit memo is negative');
+        // delivery -> GI -> invoice; reversal must go invoice first
+        const paid = new Set(mock.world().openItems.filter((o) => o.cleared).map((o) => o.billingDoc));
+        const dl = mock.deliveries().find((d) => d.goodsIssued && d.billed && !d.history && !paid.has(d.billingDoc));
+        assert.equal((await call('POST', '/documents/reverse-gi', 'op@x.in', { doc: { delivery: dl.delivery } })).body.result.ok, false, 'cancel the invoice first');
+        const cancel = await call('POST', '/documents/cancel-billing', 'fin@x.in', { doc: { billingDoc: dl.billingDoc, reason: 'wrong price on invoice' } });
+        assert.equal(cancel.body.result.ok, true, JSON.stringify(cancel.body));
+        assert.equal((await call('POST', '/documents/reverse-gi', 'op@x.in', { doc: { delivery: dl.delivery, reason: 'wrong batch' } })).body.result.ok, true);
+        assert.equal((await call('POST', '/documents/delete-delivery', 'op@x.in', { doc: { delivery: dl.delivery } })).body.result.ok, true);
+        const sales = await call('GET', '/sales-documents?category=MEMO', 'view@x.in');
+        assert.ok(sales.body.documents.some((m) => m.salesOrder === memoNo));
+    } finally { s.close(); }
+});
+
+test('stock transport orders: lane check, full chain to receipt, transit loss task, my work, overview and reports', async () => {
+    mock.reset(); router._test.forget();
+    const { s, call } = await server();
+    try {
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'op@x.in', roles: ['operator'], scope: {} });
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'fin@x.in', roles: ['finance'], scope: {} });
+        const lanes = await call('GET', '/sto/lanes', 'view@x.in');
+        assert.ok(lanes.body.lanes.some((l) => l.docType === 'ZUB') && lanes.body.lanes.some((l) => l.docType === 'ZST'));
+        assert.equal((await call('POST', '/documents/create-sto', 'op@x.in', { doc: { supplyingPlant: '2104', receivingPlant: '2101', items: [{ material: 'F10001', quantity: 10 }] } })).body.result.ok, false, 'no lane');
+        const sto = await call('POST', '/documents/create-sto', 'op@x.in', { doc: { supplyingPlant: '1001', receivingPlant: '2102', items: [{ material: 'F10001', quantity: 100 }] } });
+        assert.equal(sto.body.result.ok, true, JSON.stringify(sto.body));
+        const po = sto.body.result.po;
+        assert.equal((await call('POST', '/documents/sto-receive', 'op@x.in', { doc: { po } })).body.result.ok, false, 'nothing in transit');
+        assert.equal((await call('POST', '/documents/sto-delivery', 'op@x.in', { doc: { po } })).body.result.ok, true);
+        assert.equal((await call('POST', '/documents/sto-gi', 'op@x.in', { doc: { po } })).body.result.ok, true);
+        assert.equal((await call('POST', '/documents/sto-receive', 'op@x.in', { doc: { po } })).body.result.ok, false, 'tax invoice first on an inter-state lane');
+        assert.equal((await call('POST', '/documents/sto-invoice', 'op@x.in', { doc: { po } })).status, 403, 'invoice needs finance');
+        const invr = await call('POST', '/documents/sto-invoice', 'fin@x.in', { doc: { po } });
+        assert.equal(invr.body.result.ok, true);
+        const rec = await call('POST', '/documents/sto-receive', 'op@x.in', { doc: { po, items: [{ item: '00010', qty: 97 }], closeShort: true } });
+        assert.equal(rec.body.result.ok, true);
+        assert.equal(rec.body.result.transitLoss, 3);
+        const one = await call('GET', `/sto/${po}`, 'view@x.in');
+        assert.equal(one.body.sto.status, 'COMPLETED');
+        assert.equal(one.body.sto.ewbStatus, 'GENERATED');
+        assert.ok(one.body.sto.steps.every((x) => x.state === 'done'));
+        const tasks = await call('GET', '/tasks', 'fin@x.in');
+        assert.ok(tasks.body.tasks.some((t) => t.type === 'STO_TRANSIT_LOSS'));
+        const ov = await call('GET', '/overview', 'view@x.in');
+        assert.equal(ov.status, 200);
+        assert.ok(ov.body.kpis.length >= 8 && ov.body.kpis.every((k) => k.to), 'every KPI drills down');
+        assert.equal(ov.body.trend.length, 14);
+        const cat = await call('GET', '/reports', 'view@x.in');
+        for (const r of cat.body.reports.filter((x) => !['bop-runs', 'po-exceptions'].includes(x.id))) {
+            const rr = await call('GET', `/reports/${r.id}`, 'view@x.in');
+            assert.equal(rr.status, 200, `${r.id}: ${JSON.stringify(rr.body)}`);
+            assert.ok(rr.body.report.columns.length && Array.isArray(rr.body.report.rows), r.id);
+        }
+        assert.equal((await call('GET', '/reports/bop-runs', 'view@x.in')).status, 403);
+        const reg = await call('GET', `/reports/sto-register?q=${po}`, 'view@x.in');
+        assert.equal(reg.body.report.rows.length, 1);
+    } finally { s.close(); }
+});

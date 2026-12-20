@@ -85,8 +85,8 @@ function RetailerSheet({ r, onClose }: { r: ScoreRow; onClose: () => void }) {
   return (
     <Sheet open onClose={onClose} title={named(r.soldToName, r.soldTo)} subtitle={`${r.orders} orders due · target fill rate ${r.targets.fillRate}%, OTIF ${r.targets.otif}%`}
       footer={<div className="flex gap-2">
-        <Button className="flex-1" onClick={() => go('/allocation', { tab: 'plans' })}>Plan short stock</Button>
-        <Button kind="primary" className="flex-1" onClick={() => go('/money', { tab: 'claims' })}>Penalties & claims</Button>
+        <Button className="flex-1" onClick={() => go('/bop', { tab: 'plans' })}>Plan short stock</Button>
+        <Button kind="primary" className="flex-1" onClick={() => go('/claims')}>Penalties & claims</Button>
       </div>}>
       <div className="space-y-4">
         {r.below.map((b) => <p key={b} className="rounded-xl bg-bad/10 px-3 py-2 text-sm text-bad">{b}</p>)}

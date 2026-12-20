@@ -10,14 +10,10 @@ import BatchSheet from '../BatchSheet';
 
 type Tab = 'invoice' | 'payments' | 'receivables' | 'claims';
 
-export default function MoneyScreen({ me }: { me: Me }) {
-  const { route, go } = useNav();
-  const tab = (['invoice', 'payments', 'receivables', 'claims'].includes(route.query.tab) ? route.query.tab : 'invoice') as Tab;
+export default function MoneyScreen({ me, section }: { me: Me; section: 'invoice' | 'payments' | 'receivables' | 'claims' }) {
+  const tab = section as Tab;
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-extrabold tracking-tight">Money</h1>
-      <Tabs tabs={[{ key: 'invoice', label: 'To invoice' }, { key: 'payments', label: 'Match payments' }, { key: 'receivables', label: 'Due from customers' }, { key: 'claims', label: 'Claims & deductions' }]}
-        value={tab} onChange={(k) => go('/money', { tab: k })} />
       {tab === 'invoice' && <ToInvoice me={me} />}
       {tab === 'payments' && <Payments me={me} />}
       {tab === 'receivables' && <Receivables />}
@@ -113,7 +109,7 @@ function Payments({ me }: { me: Me }) {
       )}
       <div className="scroll-thin -mx-4 flex gap-2 overflow-x-auto px-4">
         {[['todo', 'To do'], ['auto', 'Sure matches'], ['proposed', 'Waiting for approval'], ['late', 'Over time'], ['done', 'Posted']].map(([k, l]) => (
-          <button key={k} type="button" onClick={() => go('/money', { tab: 'payments', filter: k })} className={cx('min-h-[36px] shrink-0 rounded-full px-3 text-sm font-medium', filter === k ? 'bg-accent text-white' : 'border border-line bg-panel')}>{l}</button>
+          <button key={k} type="button" onClick={() => go('/cash-application', { filter: k })} className={cx('min-h-[36px] shrink-0 rounded-full px-3 text-sm font-medium', filter === k ? 'bg-accent text-white' : 'border border-line bg-panel')}>{l}</button>
         ))}
       </div>
       {error && <ErrorBox text={error} retry={reload} />}

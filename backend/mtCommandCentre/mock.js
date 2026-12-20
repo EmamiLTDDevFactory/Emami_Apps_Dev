@@ -16,7 +16,7 @@ const MASTERS = {
     salesOrg: [['EM01', 'Emami Ltd - Domestic'], ['EM02', 'Emami Ltd - Institutional'], ['EM03', 'Emami Ltd - Exports']],
     distChannel: [['10', 'General Trade - Urban'], ['30', 'Modern Trade'], ['35', 'Super Stockist'], ['55', 'eCommerce']],
     division: [['10', 'Personal Care'], ['20', 'Healthcare'], ['30', 'OTC']],
-    plant: [['2101', 'CFA Kolkata (Dankuni)'], ['2102', 'CFA Bhiwandi'], ['2103', 'CFA Delhi (Kundli)'], ['2104', 'CFA Bengaluru'], ['1001', 'Factory Pantnagar']],
+    plant: [['2101', 'CFA Kolkata (Dankuni)'], ['2102', 'CFA Bhiwandi'], ['2103', 'CFA Delhi (Kundli)'], ['2104', 'CFA Bengaluru'], ['2105', 'Depot Pune'], ['1001', 'Factory Pantnagar'], ['1002', 'Factory Guwahati']],
     shippingPoint: [['2101', 'Dankuni dispatch'], ['2102', 'Bhiwandi dispatch'], ['2103', 'Kundli dispatch'], ['2104', 'Bengaluru dispatch']],
     customerGroup: [['Z1', 'MT Key Account'], ['Z2', 'MT Regional Chain'], ['Z3', 'MT Cash & Carry'], ['Z4', 'eCommerce Platform']],
     orderType: [['ZOR', 'MT Standard Order'], ['ZOD1', 'MT Order - Direct'], ['ZFOC', 'Free of Charge'], ['ZRE', 'MT Return'], ['ZCR', 'Credit Memo Request'], ['ZDR', 'Debit Memo Request']],
@@ -25,6 +25,9 @@ const MASTERS = {
     materialGroup: [['HAIROIL', 'Hair oils'], ['CREAM', 'Creams & lotions'], ['BALM', 'Balms & pain'], ['TALC', 'Talc & powders'], ['FACE', 'Face care']],
     deliveryBlock: [['ZB', 'Credit hold'], ['Z1', 'Appointment pending'], ['Z2', 'PO expired']],
     billingBlock: [['ZC', 'Memo approval pending'], ['ZP', 'Price check']],
+    rejectionReason: [['Z1', 'Customer cancelled - out of stock'], ['Z2', 'PO expired'], ['Z3', 'Price dispute'], ['Z4', 'Duplicate order'], ['Z5', 'Delisted at retailer']],
+    billingType: [['ZF2', 'MT Invoice'], ['ZG2', 'MT Credit Memo'], ['ZL2', 'MT Debit Memo'], ['ZRE', 'MT Returns Credit'], ['ZSTI', 'STO Tax Invoice'], ['S1', 'Invoice Cancellation']],
+    purchasingDocType: [['ZUB', 'STO - same state (delivery challan)'], ['ZST', 'STO - inter-state (tax invoice)']],
 };
 
 // soldTo, name, city, group, tier hint, ship-tos [code, name, city]
@@ -157,6 +160,7 @@ function build() {
                 dueDate: iso(t0 - days * DAY + 45 * DAY), amount: Math.round((net + tax) * 100) / 100, currency: 'INR', customerPo: '' });
         }
     }
+    seedStos(world);
     return world;
 }
 
@@ -199,6 +203,7 @@ const matText = (m) => matByCode.get(m)?.[1] || m;
 function worklist() {
     const out = [];
     for (const o of world().orders) for (const i of o.items) {
+        if ((o.category && o.category !== 'ORDER') || i.rejection) continue;
         const open = i.qty - i.delivered;
         if (open <= 0) continue;
         const m = matByCode.get(i.material);
@@ -229,11 +234,19 @@ function availability(plant, material) {
 
 function orders() {
     return world().orders.map((o) => {
-        const value = o.items.reduce((a, i) => a + i.qty * i.unitPrice, 0);
-        const qty = o.items.reduce((a, i) => a + i.qty, 0);
-        const conf = o.items.reduce((a, i) => a + i.confirmed, 0);
-        const dlv = o.items.reduce((a, i) => a + i.delivered, 0);
-        return { salesOrder: o.salesOrder, orderType: o.orderType, salesOrg: o.salesOrg, distChannel: o.distChannel, soldTo: o.soldTo, soldToName: custName(o.soldTo),
+        const live = o.items.filter((i) => !i.rejection);
+        const value = live.reduce((a, i) => a + i.qty * i.unitPrice, 0);
+        const qty = live.reduce((a, i) => a + i.qty, 0);
+        const conf = live.reduce((a, i) => a + i.confirmed, 0);
+        const dlv = live.reduce((a, i) => a + i.delivered, 0);
+        const cat = o.category || 'ORDER';
+        if (cat !== 'ORDER') {
+            return { salesOrder: o.salesOrder, orderType: o.orderType, category: cat, salesOrg: o.salesOrg, distChannel: o.distChannel, soldTo: o.soldTo, soldToName: custName(o.soldTo),
+                shipTo: o.shipTo, customerPo: o.customerPo, createdOn: o.createdOn, source: o.source, netValue: value, currency: 'INR', orderedQty: qty, confirmedQty: qty, deliveredQty: 0,
+                status: o.billingDoc ? 'BILLED' : o.billingBlock ? 'APPROVAL' : 'RELEASED', billingBlock: o.billingBlock || '', orderReason: o.orderReason || '', referenceDoc: o.referenceDoc || '',
+                creditBlocked: false, deliveryBlock: '', plants: [...new Set(o.items.map((i) => i.plant))], requestedDate: null, createdBy: o.createdBy || '' };
+        }
+        return { salesOrder: o.salesOrder, orderType: o.orderType, category: 'ORDER', salesOrg: o.salesOrg, distChannel: o.distChannel, soldTo: o.soldTo, soldToName: custName(o.soldTo),
             shipTo: o.shipTo, customerPo: o.customerPo, createdOn: o.createdOn, source: o.source, netValue: value, currency: 'INR', orderedQty: qty, confirmedQty: conf,
             deliveredQty: dlv, status: dlv >= qty ? 'DELIVERED' : dlv > 0 ? 'PARTIAL' : conf >= qty ? 'CONFIRMED' : conf > 0 ? 'PART_CONFIRMED' : 'UNCONFIRMED',
             creditBlocked: o.creditBlocked, deliveryBlock: o.deliveryBlock, plants: [...new Set(o.items.map((i) => i.plant))],
@@ -249,7 +262,7 @@ function docFlow(doc) {
     const o = w.orders.find((x) => x.salesOrder === doc) || w.orders.find((x) => w.deliveries.some((d) => d.delivery === doc && d.items.some((i) => i.salesOrder === x.salesOrder)))
         || w.orders.find((x) => w.billing.some((b) => b.billingDoc === doc && b.salesOrders.includes(x.salesOrder)));
     if (!o) return null;
-    const dls = w.deliveries.filter((d) => d.items.some((i) => i.salesOrder === o.salesOrder));
+    const dls = deliveries().filter((d) => d.items.some((i) => i.salesOrder === o.salesOrder));
     const bills = w.billing.filter((b) => b.salesOrders.includes(o.salesOrder));
     const ois = w.openItems.filter((x) => bills.some((b) => b.billingDoc === x.billingDoc));
     return { order: orders().find((x) => x.salesOrder === o.salesOrder), items: o.items.map((i) => ({ ...i, materialText: matText(i.material) })), deliveries: dls, billing: bills,
@@ -432,7 +445,418 @@ function applyAllocation(w, docs, { testRun = false } = {}) {
     }) };
 }
 
-const ACTIONS = { CREATE_SO: createSalesOrders, CREATE_DELIVERY: createDeliveries, POST_GI: postGoodsIssue, CREATE_BILLING: createBilling, APPLY_ALLOCATION: applyAllocation };
+// ---------------------------------------------------------------- sales document change, memos, reversals (ZMT_O2C_SRV unified contract)
+
+const CATEGORY_TYPE = { ORDER: 'ZOR', CREDIT_REQ: 'ZCR', DEBIT_REQ: 'ZDR', RETURN: 'ZRE' };
+const orderEtag = (o) => `${o.salesOrder}-${o.items.map((i) => `${i.qty}/${i.confirmed}/${i.delivered}/${i.rejection || ''}`).join(',')}-${o.deliveryBlock || ''}-${o.billingBlock || ''}-${o.creditBlocked ? 1 : 0}`;
+
+/** Credit / debit memo request, return (BAPI_SALESORDER_CREATEFROMDAT2 with the type from ZMT_DOCTYPE_MAP). */
+function createMemos(w, docs, { testRun = false } = {}) {
+    return { results: docs.map((d) => {
+        const errs = [];
+        if (!custByCode.has(d.soldTo)) errs.push(msg('E', `Sold-to party ${d.soldTo} does not exist`));
+        if (!d.orderReason) errs.push(msg('E', 'Order reason is required for this document type (ZMT/011)'));
+        const ref = d.referenceDoc ? w.billing.find((b) => b.billingDoc === d.referenceDoc) : null;
+        if (d.referenceDoc && !ref) errs.push(msg('E', `Reference invoice ${d.referenceDoc} not found`));
+        if (ref && ref.soldTo !== d.soldTo) errs.push(msg('E', `Invoice ${d.referenceDoc} belongs to another customer`));
+        if (d.category === 'RETURN' && !ref) errs.push(msg('E', 'A return needs the invoice it refers to'));
+        const items = (d.items || []).map((it, k) => {
+            const m = matByCode.get(it.material);
+            if (!m) { errs.push(msg('E', `Material ${it.material} not found`)); return null; }
+            const price = Number(it.price) > 0 ? Number(it.price) : m[4];
+            return { item: String((k + 1) * 10).padStart(6, '0'), material: it.material, plant: it.plant, qty: it.quantity, confirmed: it.quantity, delivered: 0, picked: 0, unitPrice: price, uom: 'CS', requestedDate: null, confirmedDate: null, deliveryPriority: '03' };
+        });
+        if (errs.length) return { ref: d.ref, ok: false, messages: errs };
+        const net = items.reduce((a, i) => a + i.qty * i.unitPrice, 0);
+        const sim = { netValue: net, tax: Math.round(net * 0.18 * 100) / 100, currency: 'INR' };
+        if (testRun) return { ref: d.ref, ok: true, simulated: sim, messages: [msg('S', 'Check passed - nothing saved')] };
+        const salesOrder = String(++w.seq.so);
+        w.orders.push({ salesOrder, category: d.category, orderType: CATEGORY_TYPE[d.category], salesOrg: d.salesOrg, distChannel: d.distChannel, division: d.division, soldTo: d.soldTo, shipTo: d.soldTo,
+            customerPo: d.customerPo || '', createdOn: iso(today()), source: 'MANUAL', creditBlocked: false, deliveryBlock: '', billingBlock: d.category === 'RETURN' ? '' : 'ZC',
+            orderReason: d.orderReason, referenceDoc: d.referenceDoc || '', note: d.note || '', items });
+        const what = { CREDIT_REQ: 'Credit memo request', DEBIT_REQ: 'Debit memo request', RETURN: 'Return order' }[d.category];
+        return { ref: d.ref, ok: true, salesOrder, simulated: sim, messages: [msg('S', `${what} ${salesOrder} has been saved${d.category === 'RETURN' ? '' : ' with billing block ZC (approval)'}`)] };
+    }) };
+}
+
+/** BAPI_SALESORDER_CHANGE: header (PO, blocks, credit release), items (quantity, rejection, priority, date), new items; guarded by the order etag. */
+function changeSalesOrders(w, docs, { testRun = false } = {}) {
+    return { results: docs.map((d) => {
+        const o = w.orders.find((x) => x.salesOrder === d.salesOrder);
+        if (!o) return { ref: d.ref, ok: false, messages: [msg('E', `Sales document ${d.salesOrder} not found`)] };
+        if (d.expectedEtag && d.expectedEtag !== orderEtag(o)) return { ref: d.ref, ok: false, stale: true, messages: [msg('E', `Sales document ${d.salesOrder} was changed by someone else - reload and try again`)] };
+        if (o.billingDoc && d.billingBlock !== undefined) return { ref: d.ref, ok: false, messages: [msg('E', 'The document is already billed')] };
+        const errs = [];
+        const plan = [];
+        for (const c of d.items || []) {
+            const i = o.items.find((x) => x.item === c.item);
+            if (!i) { errs.push(msg('E', `Item ${c.item} not found`)); continue; }
+            if (c.reject && i.delivered > 0) errs.push(msg('E', `Item ${c.item} is partly delivered - reduce the quantity instead of rejecting`));
+            if (c.qty !== undefined && c.qty < i.delivered) errs.push(msg('E', `Item ${c.item}: quantity cannot go below the delivered ${i.delivered}`));
+            plan.push({ i, c });
+        }
+        const adds = (d.addItems || []).map((a) => { const m = matByCode.get(a.material); if (!m) errs.push(msg('E', `Material ${a.material} not found`)); return { a, m }; });
+        if (errs.length) return { ref: d.ref, ok: false, messages: errs };
+        if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Change can be saved')] };
+        if (d.customerPo !== undefined) o.customerPo = d.customerPo;
+        if (d.poValidTo !== undefined) o.poValidTo = d.poValidTo || null;
+        if (d.deliveryBlock !== undefined) o.deliveryBlock = d.deliveryBlock;
+        if (d.billingBlock !== undefined) o.billingBlock = d.billingBlock;
+        if (d.releaseCredit) o.creditBlocked = false;
+        for (const { i, c } of plan) {
+            if (c.reject) { i.rejection = c.reject; i.confirmed = i.delivered; }
+            if (c.qty !== undefined) { i.qty = c.qty; if (i.confirmed > c.qty) i.confirmed = c.qty; }
+            if (c.requestedDate) i.requestedDate = c.requestedDate;
+            if (c.deliveryPriority) i.deliveryPriority = c.deliveryPriority;
+        }
+        for (const { a, m } of adds) {
+            const atp = Math.max(0, availability(a.plant, a.material).find((b) => b.bucket === 'LATER').atpQty);
+            const confirmed = Math.min(a.quantity, atp);
+            const last = Math.max(...o.items.map((i) => Number(i.item)));
+            const req = o.items[0]?.requestedDate || iso(today() + 3 * DAY);
+            o.items.push({ item: String(last + 10).padStart(6, '0'), material: a.material, plant: a.plant, qty: a.quantity, confirmed, delivered: 0, picked: 0, unitPrice: m[4], uom: 'CS',
+                requestedDate: req, confirmedDate: confirmed ? req : null, deliveryPriority: '03' });
+        }
+        return { ref: d.ref, ok: true, salesOrder: o.salesOrder, messages: [msg('S', `Sales document ${o.salesOrder} has been saved`)] };
+    }) };
+}
+
+/** WS_REVERSE_GOODS_ISSUE (VL09): only before billing. */
+function reverseGoodsIssue(w, docs, { testRun = false } = {}) {
+    return { results: docs.map((d) => {
+        const dl = w.deliveries.find((x) => x.delivery === d.delivery);
+        if (!dl) return { ref: d.ref, ok: false, messages: [msg('E', `Delivery ${d.delivery} not found`)] };
+        if (!dl.goodsIssued) return { ref: d.ref, ok: false, messages: [msg('E', 'Goods issue has not been posted')] };
+        if (dl.billed) return { ref: d.ref, ok: false, messages: [msg('E', `Cancel invoice ${dl.billingDoc || ''} first`)] };
+        if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Goods issue can be reversed')] };
+        for (const it of dl.items) { const s = w.stock[`${dl.plant}|${it.material}`]; if (s) s.unrestricted += it.qty; }
+        const reversalDoc = String(++w.seq.md);
+        dl.goodsIssued = false; dl.goodsIssueDate = null; dl.materialDoc = null;
+        return { ref: d.ref, ok: true, materialDoc: reversalDoc, messages: [msg('S', `Goods issue reversed: material document ${reversalDoc} (movement 602)`)] };
+    }) };
+}
+
+/** BAPI_OUTB_DELIVERY_CHANGE with DLV_DEL: only before goods issue; the order lines become open again. */
+function deleteDeliveries(w, docs, { testRun = false } = {}) {
+    return { results: docs.map((d) => {
+        const k = w.deliveries.findIndex((x) => x.delivery === d.delivery);
+        if (k < 0) return { ref: d.ref, ok: false, messages: [msg('E', `Delivery ${d.delivery} not found`)] };
+        const dl = w.deliveries[k];
+        if (dl.goodsIssued) return { ref: d.ref, ok: false, messages: [msg('E', 'Reverse the goods issue first')] };
+        if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Delivery can be deleted')] };
+        for (const it of dl.items) {
+            const o = w.orders.find((x) => x.salesOrder === it.salesOrder);
+            const oi = o?.items.find((x) => x.item === it.orderItem);
+            if (oi) { oi.delivered = Math.max(0, oi.delivered - it.qty); oi.picked = Math.max(0, oi.picked - it.qty); }
+        }
+        w.deliveries.splice(k, 1);
+        return { ref: d.ref, ok: true, delivery: d.delivery, messages: [msg('S', `Delivery ${d.delivery} has been deleted`)] };
+    }) };
+}
+
+/** BAPI_BILLINGDOC_CANCEL1: cancellation S1; refused once the receivable is cleared. */
+function cancelBilling(w, docs, { testRun = false } = {}) {
+    return { results: docs.map((d) => {
+        const b = w.billing.find((x) => x.billingDoc === d.billingDoc);
+        if (!b) return { ref: d.ref, ok: false, messages: [msg('E', `Billing document ${d.billingDoc} not found`)] };
+        if (b.billingType === 'S1') return { ref: d.ref, ok: false, messages: [msg('E', 'A cancellation document cannot be cancelled')] };
+        if (b.cancelled) return { ref: d.ref, ok: true, replayed: true, cancellationDoc: b.cancellationDoc, messages: [msg('W', `Billing document ${d.billingDoc} is already cancelled`)] };
+        const oi = w.openItems.find((x) => x.billingDoc === b.billingDoc);
+        if (oi?.cleared) return { ref: d.ref, ok: false, messages: [msg('E', `The receivable of ${d.billingDoc} is cleared - reset the clearing in Finance first`)] };
+        if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Billing document can be cancelled')] };
+        const cancellationDoc = String(++w.seq.bd);
+        b.cancelled = true; b.cancellationDoc = cancellationDoc;
+        w.billing.push({ billingDoc: cancellationDoc, billingType: 'S1', billingDate: iso(today()), soldTo: b.soldTo, payer: b.payer, netValue: -b.netValue, tax: -b.tax, currency: 'INR',
+            deliveries: [], salesOrders: b.salesOrders, accountingDoc: String(++w.seq.fi), irn: '', customerPo: b.customerPo, cancels: b.billingDoc });
+        for (const no of b.deliveries) { const dl = w.deliveries.find((x) => x.delivery === no); if (dl) { dl.billed = false; dl.billingDoc = null; } }
+        for (const so of b.salesOrders) { const o = w.orders.find((x) => x.salesOrder === so); if (o?.billingDoc === b.billingDoc) o.billingDoc = null; }
+        if (oi) oi.cleared = true;
+        return { ref: d.ref, ok: true, cancellationDoc, messages: [msg('S', `Billing document ${d.billingDoc} cancelled by ${cancellationDoc}`)] };
+    }) };
+}
+
+/** Order-related billing of an approved memo request / return (ZG2 credit memo, ZL2 debit memo, ZRE returns credit). */
+function billMemos(w, docs, { testRun = false } = {}) {
+    return { results: docs.map((d) => {
+        const o = w.orders.find((x) => x.salesOrder === d.salesOrder);
+        if (!o || !o.category || o.category === 'ORDER') return { ref: d.ref, ok: false, messages: [msg('E', `Memo request ${d.salesOrder} not found`)] };
+        if (o.billingDoc) return { ref: d.ref, ok: true, replayed: true, billingDoc: o.billingDoc, messages: [msg('W', `Already billed: ${o.billingDoc}`)] };
+        if (o.billingBlock) return { ref: d.ref, ok: false, messages: [msg('E', `Billing block ${o.billingBlock} - approve the request first`)] };
+        const live = o.items.filter((i) => !i.rejection);
+        const net = live.reduce((a, i) => a + i.qty * i.unitPrice, 0);
+        const tax = Math.round(net * 0.18 * 100) / 100;
+        const sign = o.category === 'DEBIT_REQ' ? 1 : -1;
+        if (testRun) return { ref: d.ref, ok: true, simulated: { netValue: net, tax, currency: 'INR' }, messages: [msg('S', 'Memo can be billed')] };
+        const billingDoc = String(++w.seq.bd);
+        const accountingDoc = String(++w.seq.fi);
+        const billingType = { CREDIT_REQ: 'ZG2', DEBIT_REQ: 'ZL2', RETURN: 'ZRE' }[o.category];
+        o.billingDoc = billingDoc;
+        w.billing.push({ billingDoc, billingType, billingDate: iso(today()), soldTo: o.soldTo, payer: o.soldTo, netValue: sign * net, tax: sign * tax, currency: 'INR', deliveries: [], salesOrders: [o.salesOrder],
+            accountingDoc, irn: `IRN${billingDoc}${'0'.repeat(50)}`.slice(0, 64), customerPo: o.customerPo, reference: o.referenceDoc });
+        w.openItems.push({ companyCode: 'EM01', fiscalYear: String(new Date().getUTCFullYear()), accountingDoc, item: '001', customer: o.soldTo, billingDoc, reference: billingDoc,
+            documentDate: iso(today()), dueDate: iso(today()), amount: sign * Math.round((net + tax) * 100) / 100, currency: 'INR', customerPo: o.customerPo });
+        const what = { ZG2: 'Credit memo', ZL2: 'Debit memo', ZRE: 'Returns credit' }[billingType];
+        return { ref: d.ref, ok: true, billingDoc, accountingDoc, messages: [msg('S', `${what} ${billingDoc} has been saved`)] };
+    }) };
+}
+
+// ---------------------------------------------------------------- stock transport orders (EKKO/EKPO, lanes ZMT_STO_LANE; ECC reuse of ZCL_TMS_STO / ZCL_TMS_PROC)
+
+const PLANT_STATE = { 1001: 'Uttarakhand', 1002: 'Assam', 2101: 'West Bengal', 2102: 'Maharashtra', 2103: 'Haryana', 2104: 'Karnataka', 2105: 'Maharashtra' };
+// supplying, receiving, lead days, transfer price %, distance km
+const LANES = [['1001', '2101', 4, 100, 1450], ['1001', '2102', 5, 100, 1650], ['1001', '2103', 2, 100, 290], ['1001', '2104', 6, 100, 2350],
+    ['1002', '2101', 3, 100, 1050], ['2102', '2105', 1, 100, 150], ['2102', '2104', 3, 100, 980], ['2101', '2103', 3, 100, 1480], ['2104', '2102', 3, 100, 980]];
+function lanes() {
+    return LANES.map(([s, r, lead, tp, km]) => {
+        const same = PLANT_STATE[s] === PLANT_STATE[r];
+        return { supplyingPlant: s, receivingPlant: r, leadTimeDays: lead, shippingPoint: s, purchOrg: 'CSTO', purchGroup: 'FGO', companyCode: 'EM01', transferPricePct: tp,
+            docType: same ? 'ZUB' : 'ZST', gstTreatment: same ? 'DELIVERY_CHALLAN' : 'TAX_INVOICE', ewbThreshold: 50000, distanceKm: km, active: true,
+            supplyingState: PLANT_STATE[s], receivingState: PLANT_STATE[r] };
+    });
+}
+const laneOf = (s, r) => lanes().find((l) => l.supplyingPlant === s && l.receivingPlant === r);
+function ensureStock(w, plant, material) {
+    const k = `${plant}|${material}`;
+    if (!w.stock[k]) w.stock[k] = { unrestricted: plant.startsWith('1') ? 5000 : 0, receipts: [] };
+    return w.stock[k];
+}
+
+function stoStatus(t) {
+    if (t.deleted) return 'DELETED';
+    const qty = t.items.reduce((a, i) => a + i.qty, 0);
+    const rec = t.items.reduce((a, i) => a + i.received, 0);
+    if (t.closed || (qty && rec >= qty)) return 'COMPLETED';
+    if (rec > 0) return 'PARTIALLY_RECEIVED';
+    if (t.giDoc) return 'IN_TRANSIT';
+    if (t.delivery) return 'DELIVERY_CREATED';
+    return 'OPEN';
+}
+function stoView(t) {
+    const lane = laneOf(t.supplyingPlant, t.receivingPlant) || {};
+    const value = t.items.reduce((a, i) => a + i.qty * i.transferPrice, 0);
+    const ewbNeeded = lane.gstTreatment === 'TAX_INVOICE' && value >= (lane.ewbThreshold || 50000);
+    const status = stoStatus(t);
+    const due = t.giDate ? iso(Date.parse(t.giDate) + (lane.leadTimeDays || 3) * DAY) : t.deliveryDate;
+    const taxed = lane.gstTreatment === 'TAX_INVOICE';
+    const steps = [
+        { key: 'PO', label: 'Stock transport order', state: 'done', detail: `${t.po} (${t.docType})` },
+        { key: 'DELIVERY', label: 'Outbound delivery (NL)', state: t.delivery ? 'done' : t.deleted ? 'todo' : 'active', detail: t.delivery || 'Create the delivery at the supplying plant' },
+        { key: 'GI', label: 'Goods issue (641)', state: t.giDoc ? 'done' : t.delivery ? 'active' : 'todo', detail: t.giDoc ? `${t.giDoc} on ${t.giDate}` : t.delivery ? 'Post the goods issue' : 'After the delivery' },
+        taxed ? { key: 'INVOICE', label: `STO tax invoice + IRN${ewbNeeded ? ' + e-way bill' : ''}`, state: t.billingDoc ? 'done' : t.giDoc ? 'active' : 'todo',
+            detail: t.billingDoc ? `${t.billingDoc}${t.ewayBill ? ` · e-way bill ${t.ewayBill}` : ''}` : t.giDoc ? 'Create the tax invoice' : 'After the goods issue' }
+            : { key: 'INVOICE', label: 'Delivery challan (same state)', state: t.giDoc ? 'done' : 'todo', detail: 'No tax invoice inside one state' },
+        { key: 'GR', label: 'Goods receipt (101)', state: status === 'COMPLETED' ? 'done' : (t.giDoc && (!taxed || t.billingDoc)) ? 'active' : 'todo',
+            detail: t.grDocs?.length ? t.grDocs.join(', ') : 'At the receiving plant' },
+    ];
+    return { po: t.po, docType: t.docType, supplyingPlant: t.supplyingPlant, receivingPlant: t.receivingPlant, createdOn: t.createdOn, createdBy: t.createdBy || '', deliveryDate: t.deliveryDate,
+        note: t.note || '', status, gstTreatment: lane.gstTreatment, leadTimeDays: lane.leadTimeDays, distanceKm: lane.distanceKm, netValue: value, currency: 'INR',
+        delivery: t.delivery || null, giDoc: t.giDoc || null, giDate: t.giDate || null, billingDoc: t.billingDoc || null, irn: t.irn || null, ewayBill: t.ewayBill || null, ewbValidTo: t.ewbValidTo || null,
+        ewbStatus: !ewbNeeded ? 'NOT_REQUIRED' : t.ewayBill ? 'GENERATED' : 'PENDING', grDocs: t.grDocs || [], grDate: t.grDate || null, dueDate: due,
+        late: ['IN_TRANSIT', 'PARTIALLY_RECEIVED'].includes(status) && due < iso(today()), transitLoss: t.transitLoss || 0,
+        items: t.items.map((i) => ({ ...i, materialText: matText(i.material), openQty: Math.max(0, i.qty - i.received), inTransit: Math.max(0, i.issued - i.received) })), steps };
+}
+const stos = () => (world().stos || []).map(stoView);
+
+function createStos(w, docs, { testRun = false } = {}) {
+    return { results: docs.map((d) => {
+        if (d.supplyingPlant === d.receivingPlant) return { ref: d.ref, ok: false, messages: [msg('E', 'Supplying and receiving plant must differ')] };
+        const lane = laneOf(d.supplyingPlant, d.receivingPlant);
+        if (!lane) return { ref: d.ref, ok: false, messages: [msg('E', `No active lane ${d.supplyingPlant} -> ${d.receivingPlant} in ZMT_STO_LANE (ZMT/045)`)] };
+        const warn = []; const errs = [];
+        for (const it of d.items) {
+            if (!matByCode.get(it.material)) errs.push(msg('E', `Material ${it.material} is not maintained in plant ${d.receivingPlant} (ZMT/047)`));
+            else if (ensureStock(w, d.supplyingPlant, it.material).unrestricted < it.quantity) warn.push(msg('W', `Only ${ensureStock(w, d.supplyingPlant, it.material).unrestricted} CS of ${it.material} free at ${d.supplyingPlant} (ZMT/046)`));
+        }
+        if (errs.length) return { ref: d.ref, ok: false, messages: errs };
+        if (testRun) return { ref: d.ref, ok: true, docType: lane.docType, messages: [msg('S', `Check passed - ${lane.docType} would be created`), ...warn] };
+        if (!w.stos) w.stos = [];
+        const po = String(++w.seq.po);
+        w.stos.push({ po, docType: lane.docType, supplyingPlant: d.supplyingPlant, receivingPlant: d.receivingPlant, createdOn: iso(today()), createdBy: d.user || '',
+            deliveryDate: d.deliveryDate || iso(today() + lane.leadTimeDays * DAY), note: d.note || '',
+            items: d.items.map((it, k) => ({ item: String((k + 1) * 10).padStart(5, '0'), material: it.material, qty: it.quantity, uom: 'CS', issued: 0, received: 0,
+                transferPrice: Math.round(matByCode.get(it.material)[4] * 0.62 * lane.transferPricePct / 100) })) });
+        return { ref: d.ref, ok: true, po, docType: lane.docType, messages: [msg('S', `Stock transport order ${po} (${lane.docType}) has been saved`), ...warn] };
+    }) };
+}
+const stoFind = (w, po) => (w.stos || []).find((t) => t.po === po);
+function stoStep(w, docs, { testRun = false } = {}, step) {
+    return { results: docs.map((d) => {
+        const t = stoFind(w, d.po);
+        if (!t || t.deleted) return { ref: d.ref, ok: false, messages: [msg('E', `Stock transport order ${d.po} not found`)] };
+        const lane = laneOf(t.supplyingPlant, t.receivingPlant);
+        if (step === 'DELIVERY') {
+            if (t.delivery) return { ref: d.ref, ok: true, replayed: true, delivery: t.delivery, messages: [msg('W', `Delivery ${t.delivery} already exists`)] };
+            const short = t.items.find((i) => ensureStock(w, t.supplyingPlant, i.material).unrestricted < i.qty);
+            if (short) return { ref: d.ref, ok: false, messages: [msg('E', `Not enough stock of ${short.material} at ${t.supplyingPlant} for the delivery`)] };
+            if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Delivery can be created')] };
+            t.delivery = String(++w.seq.dl);
+            return { ref: d.ref, ok: true, delivery: t.delivery, messages: [msg('S', `Delivery ${t.delivery} (NL) has been saved`)] };
+        }
+        if (step === 'DELETE_DELIVERY') {
+            if (!t.delivery) return { ref: d.ref, ok: false, messages: [msg('E', 'There is no delivery')] };
+            if (t.giDoc) return { ref: d.ref, ok: false, messages: [msg('E', 'Reverse the goods issue first')] };
+            if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Delivery can be deleted')] };
+            const no = t.delivery; t.delivery = null;
+            return { ref: d.ref, ok: true, delivery: no, messages: [msg('S', `Delivery ${no} has been deleted`)] };
+        }
+        if (step === 'GI') {
+            if (!t.delivery) return { ref: d.ref, ok: false, messages: [msg('E', 'Create the delivery first')] };
+            if (t.giDoc) return { ref: d.ref, ok: true, replayed: true, materialDoc: t.giDoc, messages: [msg('W', 'Goods issue already posted')] };
+            if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Goods issue can be posted')] };
+            for (const i of t.items) { ensureStock(w, t.supplyingPlant, i.material).unrestricted -= i.qty; i.issued = i.qty; }
+            t.giDoc = String(++w.seq.md); t.giDate = iso(today());
+            return { ref: d.ref, ok: true, materialDoc: t.giDoc, messages: [msg('S', `Goods issue posted: ${t.giDoc} (641)`)] };
+        }
+        if (step === 'REVERSE_GI') {
+            if (!t.giDoc) return { ref: d.ref, ok: false, messages: [msg('E', 'Goods issue has not been posted')] };
+            if (t.billingDoc) return { ref: d.ref, ok: false, messages: [msg('E', `Cancel STO invoice ${t.billingDoc} first`)] };
+            if ((t.grDocs || []).length) return { ref: d.ref, ok: false, messages: [msg('E', 'Goods were received - reverse the goods receipt first')] };
+            if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Goods issue can be reversed')] };
+            for (const i of t.items) { ensureStock(w, t.supplyingPlant, i.material).unrestricted += i.issued; i.issued = 0; }
+            const rev = String(++w.seq.md); t.giDoc = null; t.giDate = null;
+            return { ref: d.ref, ok: true, materialDoc: rev, messages: [msg('S', `Goods issue reversed: ${rev} (642)`)] };
+        }
+        if (step === 'INVOICE') {
+            if (lane.gstTreatment !== 'TAX_INVOICE') return { ref: d.ref, ok: false, messages: [msg('E', 'Same-state lane: delivery challan, no tax invoice (ZMT/058)')] };
+            if (!t.giDoc) return { ref: d.ref, ok: false, messages: [msg('E', 'Post the goods issue first (VF066)')] };
+            if (t.billingDoc) return { ref: d.ref, ok: true, replayed: true, billingDoc: t.billingDoc, messages: [msg('W', `Invoice ${t.billingDoc} already exists`)] };
+            if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'STO invoice can be created')] };
+            t.billingDoc = String(++w.seq.bd); t.irn = `IRN${t.billingDoc}${'0'.repeat(50)}`.slice(0, 64);
+            const value = t.items.reduce((a, i) => a + i.qty * i.transferPrice, 0);
+            if (value >= lane.ewbThreshold) { t.ewayBill = String(331000000000 + Number(t.billingDoc) % 1000000); t.ewbValidTo = iso(today() + Math.max(1, Math.ceil(lane.distanceKm / 200)) * DAY); }
+            return { ref: d.ref, ok: true, billingDoc: t.billingDoc, messages: [msg('S', `STO tax invoice ${t.billingDoc} (ZSTI) saved, IRN generated${t.ewayBill ? `, e-way bill ${t.ewayBill} valid to ${t.ewbValidTo}` : ''}`)] };
+        }
+        if (step === 'RECEIVE') {
+            if (!t.giDoc) return { ref: d.ref, ok: false, messages: [msg('E', 'Nothing in transit - goods issue not posted')] };
+            if (lane.gstTreatment === 'TAX_INVOICE' && !t.billingDoc) return { ref: d.ref, ok: false, messages: [msg('E', 'Create the STO tax invoice first - goods may not move without it')] };
+            const lines = d.items && d.items.length ? d.items : t.items.map((i) => ({ item: i.item, qty: i.issued - i.received }));
+            for (const l of lines) {
+                const i = t.items.find((x) => x.item === l.item);
+                if (!i) return { ref: d.ref, ok: false, messages: [msg('E', `Item ${l.item} not found`)] };
+                if (l.qty > i.issued - i.received) return { ref: d.ref, ok: false, messages: [msg('E', `Item ${l.item}: only ${i.issued - i.received} in transit`)] };
+            }
+            if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Goods receipt can be posted')] };
+            for (const l of lines) { const i = t.items.find((x) => x.item === l.item); i.received += l.qty; ensureStock(w, t.receivingPlant, i.material).unrestricted += l.qty; }
+            const gr = String(++w.seq.md); t.grDocs = [...(t.grDocs || []), gr]; t.grDate = iso(today());
+            let loss = 0;
+            if (d.closeShort) { loss = t.items.reduce((a, i) => a + (i.issued - i.received), 0); t.transitLoss = loss; t.closed = true; }
+            return { ref: d.ref, ok: true, materialDoc: gr, transitLoss: loss, messages: [msg('S', `Goods receipt ${gr} (101) posted at ${t.receivingPlant}`), ...(loss ? [msg('W', `Closed short: ${loss} CS transit loss`)] : [])] };
+        }
+        if (step === 'CHANGE') {
+            if (t.delivery) return { ref: d.ref, ok: false, messages: [msg('E', `Delivery ${t.delivery} exists - delete it before changing the order`)] };
+            if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', 'Change can be saved')] };
+            if (d.delete) { t.deleted = true; return { ref: d.ref, ok: true, po: t.po, messages: [msg('S', `Stock transport order ${t.po} deleted (deletion flag)`)] }; }
+            for (const c of d.items || []) { const i = t.items.find((x) => x.item === c.item); if (i && c.qty > 0) i.qty = c.qty; }
+            if (d.deliveryDate) t.deliveryDate = d.deliveryDate;
+            return { ref: d.ref, ok: true, po: t.po, messages: [msg('S', `Stock transport order ${t.po} has been changed`)] };
+        }
+        return { ref: d.ref, ok: false, messages: [msg('E', 'Unknown step')] };
+    }) };
+}
+
+/** Shortage at a CFA vs surplus at a lane's supplying plant -> proposed STO lines ("Suggested transfers"). */
+function stoProposals() {
+    const w = world();
+    const demand = new Map();
+    for (const l of worklist()) { const k = `${l.plant}|${l.material}`; demand.set(k, (demand.get(k) || 0) + Math.max(0, l.requestedQty - l.confirmedQty)); }
+    const out = [];
+    for (const [k, short] of demand) {
+        if (short <= 0) continue;
+        const [plant, material] = k.split('|');
+        const inTransit = (w.stos || []).filter((t) => !t.deleted && !t.closed && t.receivingPlant === plant).reduce((a, t) => a + t.items.filter((i) => i.material === material).reduce((b, i) => b + (i.qty - i.received), 0), 0);
+        const need = short - inTransit;
+        if (need <= 0) continue;
+        const donors = lanes().filter((l) => l.receivingPlant === plant).map((l) => ({ lane: l, surplus: Math.max(0, ensureStock(w, l.supplyingPlant, material).unrestricted - (demand.get(`${l.supplyingPlant}|${material}`) || 0)) }))
+            .filter((x) => x.surplus > 0).sort((a, b) => a.lane.leadTimeDays - b.lane.leadTimeDays || b.surplus - a.surplus);
+        if (!donors[0]) continue;
+        const best = donors[0];
+        const qty = Math.min(need, best.surplus);
+        out.push({ receivingPlant: plant, supplyingPlant: best.lane.supplyingPlant, material, materialText: matText(material), shortQty: short, inTransit, proposedQty: qty,
+            leadTimeDays: best.lane.leadTimeDays, docType: best.lane.docType, value: Math.round(qty * (matByCode.get(material)?.[4] || 0) * 0.62), supplierFree: best.surplus });
+    }
+    return out.sort((a, b) => b.value - a.value);
+}
+
+function seedStos(w) {
+    w.seq.po = 4500012000;
+    w.stos = [];
+    const mk = (s, r, items, upto, days) => {
+        const res = createStos(w, [{ ref: 'seed', supplyingPlant: s, receivingPlant: r, items: items.map(([material, quantity]) => ({ material, quantity })) }]).results[0];
+        const t = stoFind(w, res.po);
+        for (const st of ['DELIVERY', 'GI', 'INVOICE', 'RECEIVE'].slice(0, upto)) stoStep(w, [{ ref: 'seed', po: t.po }], {}, st);
+        t.createdOn = iso(today() - days * DAY);
+        if (t.giDate) t.giDate = iso(today() - Math.max(0, days - 1) * DAY);
+        return t;
+    };
+    mk('1001', '2102', [['F10001', 600], ['F10002', 300]], 2, 7);
+    mk('1001', '2101', [['F20001', 400]], 3, 2);
+    mk('1001', '2103', [['F30001', 500], ['F30002', 500]], 4, 9);
+    mk('2102', '2105', [['F40001', 120]], 2, 1);
+    mk('1002', '2101', [['F10003', 250]], 1, 1);
+    mk('1001', '2104', [['F20003', 180]], 0, 0);
+    const lossy = mk('2101', '2103', [['F50001', 100]], 3, 6);
+    stoStep(w, [{ ref: 'seed', po: lossy.po, items: [{ item: '00010', qty: 96 }], closeShort: true }], {}, 'RECEIVE');
+}
+
+// ---------------------------------------------------------------- displays (SalesDocumentSet / OutboundDeliverySet / BillingDocumentSet with $expand)
+
+function salesDocument(no) {
+    const w = world();
+    const o = w.orders.find((x) => x.salesOrder === no);
+    if (!o) return null;
+    const head = orders().find((x) => x.salesOrder === no);
+    const ship = shipToByCode.get(o.shipTo);
+    const items = o.items.map((i) => ({ item: i.item, material: i.material, materialText: matText(i.material), plant: i.plant, qty: i.qty, confirmedQty: i.confirmed, deliveredQty: i.delivered,
+        openQty: i.rejection ? 0 : Math.max(0, i.qty - i.delivered), uom: i.uom, unitPrice: i.unitPrice, netValue: i.qty * i.unitPrice, requestedDate: i.requestedDate, confirmedDate: i.confirmedDate,
+        deliveryPriority: i.deliveryPriority, rejection: i.rejection || '', ean: matByCode.get(i.material)?.[6] || '' }));
+    const flow = (o.category || 'ORDER') === 'ORDER' ? docFlow(no) : null;
+    return { ...head, division: o.division, customerPoDate: o.customerPoDate || null, poValidTo: o.poValidTo || null, promotion: !!o.promotion, appointmentAt: o.appointmentAt || null,
+        shipToName: ship?.name || o.shipTo, shipToCity: ship?.city || '', payer: o.soldTo, payerName: custName(o.soldTo), customerGroup: custByCode.get(o.soldTo)?.[3] || '',
+        billingBlock: o.billingBlock || '', orderReason: o.orderReason || '', referenceDoc: o.referenceDoc || '', billingDoc: o.billingDoc || null, note: o.note || '',
+        tax: Math.round(head.netValue * 0.18 * 100) / 100, etag: orderEtag(o), items,
+        deliveries: flow ? flow.deliveries.map((d) => ({ delivery: d.delivery, createdOn: d.createdOn, goodsIssued: d.goodsIssued, billed: d.billed })) : [],
+        invoices: flow ? flow.billing.map((b) => ({ billingDoc: b.billingDoc, billingDate: b.billingDate, netValue: b.netValue, cancelled: !!b.cancelled })) : (o.billingDoc ? [{ billingDoc: o.billingDoc }] : []) };
+}
+function deliveryDocument(no) {
+    const d = deliveries().find((x) => x.delivery === no);
+    if (!d) return null;
+    const ship = shipToByCode.get(d.shipTo);
+    return { ...d, shipToCity: ship?.city || '', totalQty: d.items.reduce((a, i) => a + i.qty, 0), salesOrders: [...new Set(d.items.map((i) => i.salesOrder))],
+        status: d.billed ? 'BILLED' : d.goodsIssued ? 'GOODS_ISSUED' : 'PICKED', weightKg: Math.round(d.items.reduce((a, i) => a + i.qty, 0) * 9.5) };
+}
+function billingDocument(no) {
+    const w = world();
+    const b = w.billing.find((x) => x.billingDoc === no);
+    if (!b) return null;
+    const items = [];
+    for (const dn of b.deliveries) {
+        const d = w.deliveries.find((x) => x.delivery === dn);
+        for (const it of d?.items || []) {
+            const oi = w.orders.find((o) => o.salesOrder === it.salesOrder)?.items.find((x) => x.item === it.orderItem);
+            const net = it.qty * (oi?.unitPrice || 0);
+            items.push({ item: String((items.length + 1) * 10).padStart(6, '0'), delivery: dn, salesOrder: it.salesOrder, material: it.material, materialText: matText(it.material), qty: it.qty, uom: it.uom, batch: it.batch || '', unitPrice: oi?.unitPrice || 0, netValue: net, tax: Math.round(net * 0.18 * 100) / 100, hsn: '33059011' });
+        }
+    }
+    if (!b.deliveries.length) {
+        for (const so of b.salesOrders) for (const i of w.orders.find((o) => o.salesOrder === so)?.items || []) {
+            if (i.rejection) continue;
+            const net = Math.sign(b.netValue || 1) * i.qty * i.unitPrice;
+            items.push({ item: i.item, delivery: '', salesOrder: so, material: i.material, materialText: matText(i.material), qty: i.qty, uom: i.uom, batch: '', unitPrice: i.unitPrice, netValue: net, tax: Math.round(net * 0.18 * 100) / 100, hsn: '33059011' });
+        }
+    }
+    const oi = w.openItems.find((x) => x.billingDoc === no);
+    const dist = 400 + (Number(no) % 9) * 150;
+    const shipped = b.deliveries.length > 0;
+    return { ...b, soldToName: custName(b.soldTo), payerName: custName(b.payer), items, cleared: !!oi?.cleared, openAmount: oi && !oi.cleared ? oi.amount : 0, dueDate: oi?.dueDate || null,
+        irnStatus: b.billingType === 'S1' ? 'NOT_REQUIRED' : b.irn ? 'GENERATED' : 'PENDING', ackDate: b.irn ? b.billingDate : null,
+        ewayBill: shipped && !b.cancelled ? String(331000000000 + Number(no) % 1000000) : null, ewbValidTo: shipped ? iso(Date.parse(b.billingDate) + Math.ceil(dist / 200) * DAY) : null, distanceKm: shipped ? dist : null };
+}
+
+const ACTIONS = { CREATE_SO: createSalesOrders, CREATE_DELIVERY: createDeliveries, POST_GI: postGoodsIssue, CREATE_BILLING: createBilling, APPLY_ALLOCATION: applyAllocation,
+    CREATE_MEMO: createMemos, CHANGE_SO: changeSalesOrders, REVERSE_GI: reverseGoodsIssue, DELETE_DELIVERY: deleteDeliveries, CANCEL_BILLING: cancelBilling, BILL_MEMO: billMemos,
+    CREATE_STO: createStos, STO_DELIVERY: (w, d, o) => stoStep(w, d, o, 'DELIVERY'), STO_DELETE_DELIVERY: (w, d, o) => stoStep(w, d, o, 'DELETE_DELIVERY'), STO_GI: (w, d, o) => stoStep(w, d, o, 'GI'),
+    STO_REVERSE_GI: (w, d, o) => stoStep(w, d, o, 'REVERSE_GI'), STO_INVOICE: (w, d, o) => stoStep(w, d, o, 'INVOICE'), STO_RECEIVE: (w, d, o) => stoStep(w, d, o, 'RECEIVE'),
+    CHANGE_STO: (w, d, o) => stoStep(w, d, o, 'CHANGE') };
 
 function write(action, docs, opts) {
     const fn = ACTIONS[action];
@@ -440,4 +864,4 @@ function write(action, docs, opts) {
     return fn(world(), docs, opts);
 }
 
-module.exports = { batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };
+module.exports = { lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };

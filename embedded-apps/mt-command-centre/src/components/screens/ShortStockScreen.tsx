@@ -33,12 +33,8 @@ export default function ShortStockScreen({ me }: { me: Me }) {
   const meta = useLoad(() => api.bopMeta(), []);
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight">Short stock</h1>
-        <p className="text-sm text-muted">When orders are more than the stock, decide who gets it first - fairly, by your rules, with a second person approving.</p>
-      </div>
-      <Tabs tabs={[{ key: 'plans', label: 'Plans' }, { key: 'segments', label: 'BOP segments' }, { key: 'variants', label: 'BOP variants (Win / Gain / Redistribute / Fill / Lose)' }]}
-        value={tab} onChange={(k) => go('/allocation', { tab: k })} />
+      <Tabs tabs={[{ key: 'plans', label: 'BOP runs' }, { key: 'segments', label: 'BOP segments' }, { key: 'variants', label: 'BOP variants (Win / Gain / Redistribute / Fill / Lose)' }]}
+        value={tab} onChange={(k) => go('/bop', { tab: k })} />
       {meta.error && <ErrorBox text={meta.error} retry={meta.reload} />}
       {meta.data && tab === 'plans' && <Plans me={me} />}
       {meta.data && tab === 'segments' && <Segments meta={meta.data} me={me} />}

@@ -1,42 +1,95 @@
 'use client';
 /**
- * MT Command Centre shell. Five places, named the way the team talks (no SAP jargon first):
- *   Home (what needs me today + AI insights) | Orders (incl. customer PO upload) | Short stock (who gets scarce stock)
- *   | Dispatch (deliveries, goods issue, ASN) | Money (invoices, payments, claims). Settings for admins in the profile menu.
- * Phones: bottom tab bar (thumb reach). Desktop: left rail. The URL keeps the screen (?v=orders&tab=po) so Back works
- * and links can be shared.
+ * MT Command Centre - Emami Apps hub shell (the same frame as every hub app: Emami Apps logo at the top of a white
+ * sidebar that links back to the hub, plum Back strip, title bar with the data-source pill and today's date) with the
+ * standard SAP order-to-cash information architecture in grouped menu sections (grouping pattern from Logistic Hub):
+ *
+ *   Overview · My work
+ *   Order to delivery: Customer POs · Sales orders · Backorder processing · Outbound deliveries · ASN & appointments ·
+ *                      Billing · Stock transfers · Document flow
+ *   Cash:              Cash application · Claims & deductions · Receivables
+ *   Analyse & govern:  Retailer scorecard · Reports · Batch selection rules · Administration
+ *
+ * The URL keeps the screen (?v=sales-orders&tab=...), so Back works and links can be shared. Any SAP document opens in
+ * one drawer from anywhere (DocHost). Old links (?v=orders / allocation / dispatch / money) still land on the right page.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Banknote, ClipboardList, Gauge, Home as HomeIcon, Layers, LogOut, Settings, Truck, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft, ArrowRightLeft, Calendar, ClipboardList, FileInput, FileSpreadsheet, Gauge, GitBranch, HandCoins, Inbox, Layers, LayoutDashboard, ListChecks, Menu,
+  Receipt, Scale, Settings, ShieldCheck, Store, Truck, Wallet, X, type LucideIcon,
+} from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
+import { BASE_PATH } from '@/lib/config';
 import { getHubEmail, hasHubSession, nameFromEmail } from '@/lib/hub';
 import type { Me } from '@/lib/types';
-import { Button, NavContext, ToastHost, cx, type Route } from './ui';
-import HomeScreen from './screens/HomeScreen';
+import { Avatar, Button, NavContext, ToastHost, cx, type Route } from './ui';
+import { DocHost } from './Documents';
+import OverviewScreen from './screens/OverviewScreen';
+import MyWorkScreen from './screens/MyWorkScreen';
 import OrdersScreen from './screens/OrdersScreen';
+import SalesOrdersScreen from './screens/SalesOrdersScreen';
 import ShortStockScreen from './screens/ShortStockScreen';
 import DispatchScreen from './screens/DispatchScreen';
+import BillingScreen from './screens/BillingScreen';
+import StockTransfersScreen from './screens/StockTransfersScreen';
+import DocFlowScreen from './screens/DocFlowScreen';
 import MoneyScreen from './screens/MoneyScreen';
-import AdminScreen from './screens/AdminScreen';
 import ScorecardScreen from './screens/ScorecardScreen';
+import ReportsScreen from './screens/ReportsScreen';
+import AdminScreen from './screens/AdminScreen';
 
-const NAV = [
-  { to: '/', label: 'Home', icon: HomeIcon, hint: 'What needs you today' },
-  { to: '/orders', label: 'Orders', icon: ClipboardList, hint: 'Customer orders and PO upload' },
-  { to: '/allocation', label: 'Short stock', icon: Layers, hint: 'Decide who gets scarce stock' },
-  { to: '/dispatch', label: 'Dispatch', icon: Truck, hint: 'Deliveries, goods issue, ASN' },
-  { to: '/money', label: 'Money', icon: Banknote, hint: 'Invoices, payments, claims' },
-] as const;
+type Item = { id: string; label: string; hint: string; icon: LucideIcon; role?: string };
+const GROUPS: { title: string; items: Item[] }[] = [
+  { title: '', items: [
+    { id: 'overview', label: 'Overview', hint: 'KPIs, process steps, what is stuck', icon: LayoutDashboard },
+    { id: 'my-work', label: 'My work', hint: 'Tasks waiting for you, AI insights', icon: Inbox },
+  ] },
+  { title: 'Order to delivery', items: [
+    { id: 'customer-pos', label: 'Customer POs', hint: 'Upload retailer POs, check, create orders', icon: FileInput },
+    { id: 'sales-orders', label: 'Sales orders', hint: 'Create, change, block, memos and returns', icon: ClipboardList },
+    { id: 'bop', label: 'Backorder processing', hint: 'Short stock: Win / Gain / Redistribute / Fill / Lose', icon: Layers },
+    { id: 'deliveries', label: 'Outbound deliveries', hint: 'Create deliveries, pick batch, goods issue', icon: Truck },
+    { id: 'asn', label: 'ASN & appointments', hint: 'Advance shipping notice, DC slot, GRN', icon: ListChecks },
+    { id: 'billing', label: 'Billing', hint: 'Invoices with IRN, memos, cancellations', icon: Receipt },
+    { id: 'stock-transfers', label: 'Stock transfers', hint: 'STO plant to depot: deliver, issue, receive', icon: ArrowRightLeft },
+    { id: 'doc-flow', label: 'Document flow', hint: 'Find any SAP document and its chain', icon: GitBranch },
+  ] },
+  { title: 'Cash', items: [
+    { id: 'cash-application', label: 'Cash application', hint: 'Match retailer payments to invoices', icon: Wallet },
+    { id: 'claims', label: 'Claims & deductions', hint: 'Short payments, penalties, disputes', icon: Scale },
+    { id: 'receivables', label: 'Receivables', hint: 'Open items, ageing, overdue', icon: HandCoins },
+  ] },
+  { title: 'Analyse & govern', items: [
+    { id: 'scorecard', label: 'Retailer scorecard', hint: 'Fill rate, OTIF, penalties by retailer', icon: Gauge },
+    { id: 'reports', label: 'Reports', hint: 'Registers and analysis, export to Excel', icon: FileSpreadsheet },
+    { id: 'batch-rules', label: 'Batch selection rules', hint: 'Shelf life and batch per retailer', icon: ShieldCheck },
+    { id: 'admin', label: 'Administration', hint: 'People, roles, scope, audit trail', icon: Settings, role: 'admin' },
+  ] },
+];
+const ALL = GROUPS.flatMap((g) => g.items);
 
-const HUB_URL = '/';
+/** Screen id + query, with the rev 1 names (orders / allocation / dispatch / money + tab) mapped to the new pages. */
+function resolve(raw: string, q: Record<string, string>): { id: string; query: Record<string, string> } {
+  let id = raw.replace(/^\//, '') || 'overview';
+  const query = { ...q };
+  const tab = query.tab;
+  const take = (to: string) => { id = to; delete query.tab; };
+  if (id === 'orders') { if (tab === 'po') take('customer-pos'); else id = 'sales-orders'; }
+  else if (id === 'allocation') id = 'bop';
+  else if (id === 'dispatch') { if (tab === 'asn') take('asn'); else if (tab === 'rules') take('batch-rules'); else id = 'deliveries'; }
+  else if (id === 'money') {
+    if (tab === 'payments') take('cash-application'); else if (tab === 'receivables') take('receivables'); else if (tab === 'claims') take('claims'); else id = 'billing';
+  }
+  return { id, query };
+}
 
 function readRoute(): Route {
   if (typeof window === 'undefined') return { to: '/', query: {} };
   const p = new URLSearchParams(window.location.search);
-  const v = p.get('v') || '';
-  const query: Record<string, string> = {};
-  p.forEach((val, k) => { if (k !== 'v') query[k] = val; });
-  return { to: v ? `/${v}` : '/', query };
+  const q: Record<string, string> = {};
+  p.forEach((val, k) => { if (k !== 'v') q[k] = val; });
+  const { id, query } = resolve(p.get('v') || '', q);
+  return { to: id === 'overview' ? '/' : `/${id}`, query };
 }
 
 export default function App() {
@@ -53,124 +106,138 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!hasHubSession()) { setErr({ text: 'Please sign in to Emami Apps first.', status: 401 }); return; }
+    if (!hasHubSession()) { setErr({ text: 'Please sign in to Emami Apps first, then open MT Command Centre from the hub.', status: 401 }); return; }
     api.me().then(setMe).catch((e) => setErr({ text: e.message, status: e instanceof ApiError ? e.status : 0 }));
   }, []);
 
-  const go = useCallback((to: string, query: Record<string, string> = {}) => {
+  const go = useCallback((to: string, q: Record<string, string> = {}) => {
+    const { id, query } = resolve(to, q);
     const p = new URLSearchParams();
-    if (to !== '/') p.set('v', to.replace(/^\//, ''));
+    if (id !== 'overview') p.set('v', id);
     for (const [k, v] of Object.entries(query)) if (v) p.set(k, v);
-    const url = `${window.location.pathname}${p.toString() ? `?${p}` : ''}`;
-    window.history.pushState(null, '', url);
-    setRoute({ to, query });
-    window.scrollTo({ top: 0 });
+    window.history.pushState(null, '', `${window.location.pathname}${p.toString() ? `?${p}` : ''}`);
+    setRoute({ to: id === 'overview' ? '/' : `/${id}`, query });
+    setMenu(false);
+    document.getElementById('mtcc-main')?.scrollTo({ top: 0 });
   }, []);
   const nav = useMemo(() => ({ route, go }), [route, go]);
 
   if (err) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-sm rounded-3xl bg-panel p-8 text-center shadow-card">
-          <Layers className="mx-auto text-accent" size={40} />
-          <h1 className="mt-4 text-xl font-bold">MT Command Centre</h1>
-          <p className="mt-2 text-sm text-muted">{err.text}</p>
-          <div className="mt-6 flex justify-center gap-2">
-            {err.status === 401 || err.status === 403 ? <a href={HUB_URL}><Button kind="primary">Go to Emami Apps</Button></a> : <Button kind="primary" onClick={() => window.location.reload()}>Try again</Button>}
-          </div>
+      <div className="grid min-h-screen place-items-center bg-bg p-6">
+        <div className="max-w-md rounded-2xl border border-line bg-panel p-8 text-center shadow-card">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={140} height={116} className="mx-auto" />
+          <h1 className="mt-3 text-lg font-extrabold">MT Command Centre</h1>
+          <p className="mt-2 text-sm text-muted">{err.status === 403 ? 'You do not have access to MT Command Centre yet. Ask the app admin to add you.' : err.text}</p>
+          {err.status === 401 ? (
+            <a href="/" className="mt-5 inline-flex h-9 items-center rounded-xl bg-gradient-to-br from-accent to-accent-deep px-4 text-sm font-semibold text-white">Go to Emami Apps</a>
+          ) : err.status !== 403 && <Button className="mt-5" variant="primary" onClick={() => window.location.reload()}>Try again</Button>}
         </div>
       </div>
     );
   }
 
   const isAdmin = !!me?.roles.includes('admin');
+  const view = route.to === '/' ? 'overview' : route.to.slice(1);
+  const active = ALL.find((n) => n.id === view) ?? ALL[0];
+  const email = getHubEmail();
+  const roleText = isAdmin ? 'Admin' : (me?.roles.filter((r) => r !== 'viewer').map((r) => r[0].toUpperCase() + r.slice(1)).join(', ') || 'Viewer');
+
   const screen = (() => {
-    if (!me) return <div className="space-y-3 p-4"><div className="skeleton h-28 rounded-2xl" /><div className="skeleton h-40 rounded-2xl" /><div className="skeleton h-40 rounded-2xl" /></div>;
-    switch (route.to) {
-      case '/orders': return <OrdersScreen me={me} />;
-      case '/allocation': return <ShortStockScreen me={me} />;
-      case '/dispatch': return <DispatchScreen me={me} />;
-      case '/money': return <MoneyScreen me={me} />;
-      case '/scorecard': return <ScorecardScreen me={me} />;
-      case '/admin': return isAdmin ? <AdminScreen /> : <HomeScreen me={me} />;
-      default: return <HomeScreen me={me} />;
+    if (!me) return <div className="space-y-3"><div className="skeleton h-24 rounded-2xl" /><div className="skeleton h-56 rounded-2xl" /><div className="skeleton h-40 rounded-2xl" /></div>;
+    switch (view) {
+      case 'my-work': return <MyWorkScreen me={me} />;
+      case 'customer-pos': return <OrdersScreen me={me} section="po" />;
+      case 'sales-orders': return <SalesOrdersScreen me={me} />;
+      case 'bop': return <ShortStockScreen me={me} />;
+      case 'deliveries': return <DispatchScreen me={me} section="deliveries" />;
+      case 'asn': return <DispatchScreen me={me} section="asn" />;
+      case 'billing': return <BillingScreen me={me} />;
+      case 'stock-transfers': return <StockTransfersScreen me={me} />;
+      case 'doc-flow': return <DocFlowScreen />;
+      case 'cash-application': return <MoneyScreen me={me} section="payments" />;
+      case 'claims': return <MoneyScreen me={me} section="claims" />;
+      case 'receivables': return <MoneyScreen me={me} section="receivables" />;
+      case 'scorecard': return <ScorecardScreen me={me} />;
+      case 'reports': return <ReportsScreen me={me} />;
+      case 'batch-rules': return <DispatchScreen me={me} section="rules" />;
+      case 'admin': return isAdmin ? <AdminScreen /> : <OverviewScreen me={me} />;
+      default: return <OverviewScreen me={me} />;
     }
   })();
-  const email = getHubEmail();
 
   return (
     <ToastHost>
       <NavContext.Provider value={nav}>
-        <div className="min-h-screen md:pl-60">
-          {/* desktop rail */}
-          <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col bg-plum text-white md:flex">
-            <div className="flex items-center gap-2 px-5 py-5">
-              <div className="rounded-xl bg-accent p-2"><Layers size={20} /></div>
-              <div><p className="text-sm font-bold leading-tight">MT Command Centre</p><p className="text-2xs text-white/60">Modern Trade, order to cash</p></div>
+        <div className="flex h-screen overflow-clip bg-plum">
+          {menu && <div className="fixed inset-0 z-30 bg-plum-deep/50 backdrop-blur-sm lg:hidden" onClick={() => setMenu(false)} />}
+          <aside className={cx('z-40 flex w-64 shrink-0 flex-col border-r border-line bg-panel transition-transform', 'fixed inset-y-0 left-0 lg:static', menu ? 'translate-x-0' : '-translate-x-full lg:translate-x-0')}>
+            <div className="relative flex items-center justify-center border-b border-line px-4 pb-5 pt-5">
+              <button type="button" className="absolute right-3 top-3 p-1 text-muted lg:hidden" onClick={() => setMenu(false)} aria-label="Close menu"><X size={18} /></button>
+              <a href="/" title="Back to Emami Apps" aria-label="Back to Emami Apps" className="block">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`${BASE_PATH}/emami-apps-logo.png`} alt="Emami Apps" width={172} height={142} />
+              </a>
             </div>
-            <nav className="flex-1 space-y-1 px-3">
-              {NAV.map((n) => {
-                const on = route.to === n.to;
+            <nav className="scroll-thin flex flex-1 flex-col gap-0.5 overflow-y-auto p-3" aria-label="Sections">
+              {GROUPS.map((g) => {
+                const items = g.items.filter((n) => !n.role || me?.roles.includes(n.role));
+                if (!items.length) return null;
                 return (
-                  <button key={n.to} type="button" onClick={() => go(n.to)} className={cx('flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition', on ? 'bg-white text-plum' : 'text-white/80 hover:bg-white/10')}>
-                    <n.icon size={20} />
-                    <span><span className="block text-sm font-semibold">{n.label}</span><span className={cx('block text-2xs', on ? 'text-muted' : 'text-white/50')}>{n.hint}</span></span>
-                  </button>
+                  <div key={g.title || 'top'} className={cx(g.title && 'mt-3')}>
+                    {g.title && <p className="px-3 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-faint">{g.title}</p>}
+                    {items.map((n) => (
+                      <button key={n.id} type="button" aria-current={view === n.id ? 'page' : undefined} onClick={() => go(n.id)}
+                        className={cx('flex w-full items-start gap-3 rounded-xl px-3 py-2 text-left transition', view === n.id ? 'bg-accent/10 text-accent' : 'text-ink hover:bg-sunken')}>
+                        <span className={cx('mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg', view === n.id ? 'bg-gradient-to-br from-accent to-accent-deep text-white' : 'bg-sunken text-accent')}><n.icon size={16} /></span>
+                        <span className="min-w-0"><span className="block text-sm font-bold">{n.label}</span><span className="block text-[11px] leading-snug text-muted">{n.hint}</span></span>
+                      </button>
+                    ))}
+                  </div>
                 );
               })}
-              <button type="button" onClick={() => go('/scorecard')} className={cx('mt-4 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left', route.to === '/scorecard' ? 'bg-white text-plum' : 'text-white/80 hover:bg-white/10')}>
-                <Gauge size={20} /><span><span className="block text-sm font-semibold">Retailer scorecard</span><span className={cx('block text-2xs', route.to === '/scorecard' ? 'text-muted' : 'text-white/50')}>Fill rate, OTIF, penalties</span></span>
-              </button>
-              {isAdmin && (
-                <button type="button" onClick={() => go('/admin')} className={cx('mt-4 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left', route.to === '/admin' ? 'bg-white text-plum' : 'text-white/80 hover:bg-white/10')}>
-                  <Settings size={20} /><span className="text-sm font-semibold">People & settings</span>
-                </button>
-              )}
             </nav>
-            <div className="border-t border-white/10 px-5 py-4 text-xs">
-              <p className="font-semibold">{nameFromEmail(email)}</p>
-              <p className="text-white/60">{me?.roles.filter((r) => r !== 'viewer').join(', ') || 'viewer'}</p>
-              <a href={HUB_URL} className="mt-2 inline-flex items-center gap-1 text-white/70 hover:text-white"><LogOut size={14} /> Back to Emami Apps</a>
+            <div className="border-t border-line p-3">
+              <div className="flex items-center gap-2.5 px-1">
+                <Avatar email={email} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-semibold">{nameFromEmail(email)}</div>
+                  <div className="truncate text-2xs text-muted">{roleText} · {email}</div>
+                </div>
+              </div>
+              {me && <p className="mt-2 px-1 text-[11px] leading-snug text-faint">Source: {me.demo ? 'mock data (SAP not connected yet)' : `SAP ${me.system}`}</p>}
             </div>
           </aside>
 
-          {/* top bar (phones) */}
-          <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-panel/95 px-4 py-3 backdrop-blur md:hidden">
-            <div className="rounded-lg bg-accent p-1.5 text-white"><Layers size={16} /></div>
-            <p className="flex-1 truncate text-sm font-bold">{NAV.find((n) => n.to === route.to)?.label || (route.to === '/admin' ? 'People & settings' : route.to === '/scorecard' ? 'Retailer scorecard' : 'MT Command Centre')}</p>
-            <button type="button" onClick={() => setMenu((m) => !m)} aria-label="Profile" className="flex h-9 w-9 items-center justify-center rounded-full bg-plum text-xs font-bold text-white">
-              {nameFromEmail(email).split(' ').map((p) => p[0]).join('').slice(0, 2)}
-            </button>
-            {menu && (
-              <div className="absolute right-3 top-14 z-40 w-56 rounded-2xl border border-line bg-panel p-2 shadow-pop">
-                <p className="px-3 py-2 text-xs text-muted">{email}</p>
-                <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm hover:bg-sunken" onClick={() => { setMenu(false); go('/scorecard'); }}><Gauge size={16} /> Retailer scorecard</button>
-                {isAdmin && <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm hover:bg-sunken" onClick={() => { setMenu(false); go('/admin'); }}><Settings size={16} /> People & settings</button>}
-                <a href={HUB_URL} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm hover:bg-sunken"><LogOut size={16} /> Back to Emami Apps</a>
-              </div>
-            )}
-          </header>
-
-          {me?.demo && (
-            <div className="flex items-center gap-2 bg-sim/10 px-4 py-2 text-xs font-medium text-sim">
-              <Sparkles size={14} /> Demo data - SAP is not connected yet. Everything works; documents are created in the demo only.
+          <div className="flex min-w-0 flex-1 flex-col overflow-clip bg-bg">
+            <div className="flex bg-plum">
+              <a href="/" className="flex items-center gap-1.5 border-r border-white/20 bg-plum px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-plum-deep"><ArrowLeft size={14} /> Back</a>
             </div>
-          )}
-
-          <main className="mx-auto max-w-6xl px-4 pb-28 pt-4 md:px-8 md:pb-10 md:pt-6">{screen}</main>
-
-          {/* bottom tabs (phones) */}
-          <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
-            {NAV.map((n) => {
-              const on = route.to === n.to;
-              return (
-                <button key={n.to} type="button" onClick={() => go(n.to)} className={cx('flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-2xs font-semibold', on ? 'text-accent' : 'text-faint')}>
-                  <span className={cx('rounded-full px-4 py-1', on && 'bg-accent/10')}><n.icon size={20} /></span>
-                  {n.label}
-                </button>
-              );
-            })}
-          </nav>
+            <header className="relative flex items-center gap-2.5 border-b border-line bg-panel px-4 py-2.5">
+              <button type="button" className="p-1 lg:hidden" onClick={() => setMenu(true)} aria-label="Open menu"><Menu size={22} /></button>
+              <Store size={18} className="text-accent" />
+              <h1 className="text-[15px] font-extrabold">MT Command Centre</h1>
+              <span className="hidden truncate text-2xs text-muted sm:inline">Modern Trade order to cash · {active.label}</span>
+              <div className="flex-1" />
+              {me?.demo && <span className="rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] font-bold text-warn" title="SAP (ZMT_O2C_SRV) is not connected yet: every figure is demo data and documents are created in the demo only.">Mock data</span>}
+              {me && (me.scope.salesOrgs?.length || me.scope.plants?.length) ? (
+                <span className="hidden rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-bold text-accent sm:inline" title="Set by the app admin">
+                  Your scope: {[...(me.scope.salesOrgs || []), ...(me.scope.plants || [])].slice(0, 3).join(', ')}
+                </span>
+              ) : null}
+              <div className="hidden items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-1 md:flex"><Calendar size={13} className="text-accent" /><span className="text-[11.5px] font-bold">{new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</span></div>
+            </header>
+            <main id="mtcc-main" className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
+              <div className={cx('mx-auto', view === 'reports' ? 'max-w-none' : 'max-w-7xl')}>
+                <div className="mb-4 flex items-center gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent to-accent-deep text-white"><active.icon size={20} /></span>
+                  <div className="min-w-0"><h2 className="text-xl font-extrabold tracking-tight">{active.label}</h2><p className="text-[13px] text-muted">{active.hint}</p></div>
+                </div>
+                {me ? <DocHost me={me}>{screen}</DocHost> : screen}
+              </div>
+            </main>
+          </div>
         </div>
       </NavContext.Provider>
     </ToastHost>

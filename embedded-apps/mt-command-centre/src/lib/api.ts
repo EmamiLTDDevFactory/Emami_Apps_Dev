@@ -51,6 +51,20 @@ const get = <R>(path: string, params: Q = {}) => call<R>('GET', path, params);
 const post = <R>(path: string, body: unknown, key?: string) => call<R>('POST', path, {}, body, key);
 
 export const api = {
+  // rev 2: single SAP documents, displays, STO, overview, tasks, reports
+  sapDoc: (action: string, doc: Record<string, unknown>, key: string, testRun = false) =>
+    post<{ testRun: boolean; result: T.DocResult }>(`/documents/${action.toLowerCase().replace(/_/g, '-')}`, { doc, testRun }, key).then((b) => b.result),
+  document: (kind: T.DocKind, no: string) => get<{ document: T.AnyDoc }>(`/documents/${kind}/${encodeURIComponent(no)}`).then((b) => b.document),
+  salesDocuments: (category = '') => get<{ documents: T.Order[] }>('/sales-documents', { category }).then((b) => b.documents),
+  stos: (refresh?: boolean) => get<{ stos: T.Sto[] }>('/sto', { refresh: refresh ? 1 : undefined }).then((b) => b.stos),
+  sto: (po: string) => get<{ sto: T.Sto; history: T.AuditEntry[] }>(`/sto/${encodeURIComponent(po)}`),
+  stoLanes: () => get<{ lanes: T.StoLane[] }>('/sto/lanes').then((b) => b.lanes),
+  stoProposals: () => get<{ proposals: T.StoProposal[] }>('/sto/proposals').then((b) => b.proposals),
+  overview: (refresh?: boolean) => get<T.Overview>('/overview', { refresh: refresh ? 1 : undefined }),
+  tasks: () => get<{ tasks: T.Task[] }>('/tasks').then((b) => b.tasks),
+  reports: () => get<{ reports: T.ReportDef[] }>('/reports').then((b) => b.reports),
+  report: (id: string, f: Q = {}) => get<{ report: T.Report }>(`/reports/${encodeURIComponent(id)}`, f).then((b) => b.report),
+
   me: () => get<T.Me>('/me'),
   home: (refresh?: boolean) => get<T.Home>('/home', { refresh: refresh ? 1 : undefined }),
   vh: (field: string, q = '', ctx: Q = {}) => get<{ values: T.VhValue[]; complete: boolean; label: string }>(`/vh/${field}`, { q, ...ctx }),

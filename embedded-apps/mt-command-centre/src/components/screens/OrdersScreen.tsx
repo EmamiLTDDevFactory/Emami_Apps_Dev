@@ -1,5 +1,6 @@
 'use client';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDoc } from '../Documents';
 import { Named, named, useNames } from '../../lib/names';
 import { AlertTriangle, CheckCircle2, ClipboardList, Download, FileSpreadsheet, Pencil, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { api, newKey } from '@/lib/api';
@@ -12,16 +13,10 @@ const STATUS: Record<string, { label: string; tone: 'good' | 'warn' | 'bad' | 'i
   PART_CONFIRMED: { label: 'Part stock', tone: 'warn' }, UNCONFIRMED: { label: 'Waiting for stock', tone: 'bad' },
 };
 
-export default function OrdersScreen({ me }: { me: Me }) {
-  const { route, go } = useNav();
-  const tab = route.query.tab === 'po' ? 'po' : 'orders';
-  return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-extrabold tracking-tight">Orders</h1>
-      <Tabs tabs={[{ key: 'orders', label: 'Customer orders' }, { key: 'po', label: 'Upload customer POs' }]} value={tab} onChange={(k) => go('/orders', k === 'po' ? { tab: 'po' } : {})} />
-      {tab === 'orders' ? <OrderList /> : <PoUpload me={me} />}
-    </div>
-  );
+export default function OrdersScreen({ me, section }: { me: Me; section?: 'orders' | 'po' }) {
+  const { route } = useNav();
+  const tab = section || (route.query.tab === 'po' ? 'po' : 'orders');
+  return tab === 'orders' ? <OrderList /> : <PoUpload me={me} />;
 }
 
 // ---------------------------------------------------------------- orders
@@ -33,7 +28,8 @@ function OrderList() {
   const filter = route.query.filter ?? 'open';
   const [q, setQ] = useState('');
   const { data, error, loading, reload } = useLoad(() => api.orders(filter), [filter]);
-  const [open, setOpen] = useState<Order | null>(null);
+  const openDoc = useDoc();
+  useEffect(() => { if (route.query.doc) openDoc({ kind: 'sales', no: route.query.doc }); }, [route.query.doc, openDoc]);
   const rows = useMemo(() => {
     const Q = q.trim().toUpperCase();
     return (data?.orders || []).filter((o) => !Q || `${o.salesOrder} ${o.customerPo} ${o.soldToName} ${o.soldTo}`.toUpperCase().includes(Q));
@@ -43,20 +39,20 @@ function OrderList() {
       <SearchBox value={q} onChange={setQ} placeholder="Search customer, PO or order number" />
       <div className="scroll-thin -mx-4 flex gap-2 overflow-x-auto px-4">
         {FILTERS.map((f) => (
-          <button key={f.key} type="button" onClick={() => go('/orders', f.key ? { filter: f.key } : { filter: 'all' })}
+          <button key={f.key} type="button" onClick={() => go('/sales-orders', f.key ? { filter: f.key } : { filter: 'all' })}
             className={cx('min-h-[36px] shrink-0 rounded-full px-3 text-sm font-medium', (filter === f.key || (filter === 'all' && !f.key)) ? 'bg-accent text-white' : 'border border-line bg-panel')}>{f.label}</button>
         ))}
       </div>
       {error && <ErrorBox text={error} retry={reload} />}
       {loading && !data && <ListSkeleton />}
-      {data && !rows.length && <Empty icon={<ClipboardList />} title="No orders here" text="Try another filter, or upload customer POs to create orders." action={<Button onClick={() => go('/orders', { tab: 'po' })}>Upload customer POs</Button>} />}
+      {data && !rows.length && <Empty icon={<ClipboardList />} title="No orders here" text="Try another filter, or upload customer POs to create orders." action={<Button onClick={() => go('/customer-pos')}>Upload customer POs</Button>} />}
       <div className="grid gap-3 md:grid-cols-2">
         {rows.slice(0, 200).map((o) => {
           const st = STATUS[o.status] || { label: o.status, tone: 'muted' as const };
           const conf = o.orderedQty ? Math.min(100, (o.confirmedQty / o.orderedQty) * 100) : 0;
           const dlv = o.orderedQty ? Math.min(100, (o.deliveredQty / o.orderedQty) * 100) : 0;
           return (
-            <Card key={o.salesOrder} onClick={() => setOpen(o)}>
+            <Card key={o.salesOrder} onClick={() => openDoc({ kind: 'sales', no: o.salesOrder })}>
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold"><Named name={o.soldToName} code={o.soldTo} /></p>
@@ -81,49 +77,10 @@ function OrderList() {
         })}
       </div>
       {rows.length > 200 && <p className="text-center text-xs text-muted">Showing 200 of {rows.length} - search to narrow down.</p>}
-      <OrderFlow order={open} onClose={() => setOpen(null)} />
     </>
   );
 }
 
-function OrderFlow({ order, onClose }: { order: Order | null; onClose: () => void }) {
-  const { data, error, loading } = useLoad(() => (order ? api.flow(order.salesOrder) : Promise.resolve(null)), [order?.salesOrder]);
-  const steps = data ? [
-    { label: 'Order received', done: true, text: `Order ${data.order?.salesOrder} · PO ${data.order?.customerPo || '-'}` },
-    { label: 'Delivery created', done: data.deliveries.length > 0, text: data.deliveries.map((d) => d.delivery).join(', ') || 'Not yet' },
-    { label: 'Goods left the plant', done: data.deliveries.some((d) => d.goodsIssued), text: data.deliveries.filter((d) => d.goodsIssued).map((d) => `${d.delivery} on ${day(d.goodsIssueDate)}`).join(', ') || 'Not yet' },
-    { label: 'Invoiced', done: data.billing.length > 0, text: data.billing.map((b) => `${b.billingDoc} · ${inr(b.netValue + b.tax)}`).join(', ') || 'Not yet' },
-    { label: 'Paid', done: data.accounting.length > 0 && data.accounting.every((a) => a.cleared), text: data.accounting.length ? (data.accounting.every((a) => a.cleared) ? 'Payment received' : 'Waiting for payment') : '-' },
-  ] : [];
-  return (
-    <Sheet open={!!order} onClose={onClose} title={order ? named(order.soldToName, order.soldTo) : ''} subtitle={order ? `Order ${order.salesOrder} · ${inr(order.netValue)}` : ''}>
-      {error && <ErrorBox text={error} />}
-      {loading && <ListSkeleton rows={3} />}
-      {data && (
-        <div className="space-y-5">
-          <ol className="relative ml-3 border-l-2 border-line">
-            {steps.map((s) => (
-              <li key={s.label} className="mb-4 ml-5">
-                <span className={cx('absolute -left-[9px] flex h-4 w-4 items-center justify-center rounded-full', s.done ? 'bg-good' : 'border-2 border-line bg-panel')} />
-                <p className={cx('text-sm font-semibold', !s.done && 'text-muted')}>{s.label}</p>
-                <p className="text-xs text-muted">{s.text}</p>
-              </li>
-            ))}
-          </ol>
-          <div>
-            <p className="mb-2 text-sm font-bold">Products</p>
-            {(data.items || []).map((i) => (
-              <div key={i.item} className="flex items-center gap-2 border-b border-line py-2 text-sm last:border-0">
-                <span className="flex-1">{i.materialText}<span className="block text-2xs text-faint">{i.material}</span></span>
-                <span className="num text-right text-xs">{qty(i.qty)} ordered<br /><span className={i.confirmed < i.qty ? 'text-warn' : 'text-good'}>{qty(i.confirmed)} confirmed</span></span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </Sheet>
-  );
-}
 
 // ---------------------------------------------------------------- customer PO upload
 

@@ -40,7 +40,7 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         out.push({ id: 'short-top', kind: 'SHORT_STOCK', severity: top.keyAcc > 0 ? 'high' : 'medium',
             title: `${inr(total)} of orders are waiting for stock`,
             detail: `Biggest: ${top.text || top.material} at plant ${top.plant} - ${top.qty} cases for ${top.customers.size} customer${top.customers.size > 1 ? 's' : ''}${top.keyAcc ? `, ${inr(top.keyAcc)} of it key accounts` : ''}. Decide who gets the available stock first.`,
-            impact: total, count: shortList.length, action: { label: 'Plan short stock', to: '/allocation', query: { plant: top.plant, material: top.material } } });
+            impact: total, count: shortList.length, action: { label: 'Plan short stock', to: 'bop', query: { plant: top.plant, material: top.material } } });
     }
 
     // 2. ready to ship: confirmed, not delivered, no block
@@ -52,7 +52,7 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         out.push({ id: 'ready-ship', kind: 'READY_TO_SHIP', severity: dueNow.length ? 'high' : 'medium',
             title: `${shipTos} deliver${shipTos > 1 ? 'ies' : 'y'} can be created now (${inr(value)})`,
             detail: `${dueNow.length ? `${dueNow.length} order line${dueNow.length > 1 ? 's are' : ' is'} due today or tomorrow. ` : ''}Stock is confirmed - create all deliveries in one go.`,
-            impact: value, count: shipTos, action: { label: 'Create deliveries', to: '/dispatch', query: { tab: 'ready' } } });
+            impact: value, count: shipTos, action: { label: 'Create deliveries', to: 'deliveries', query: { tab: 'ready' } } });
     }
 
     // 3. PO expiring with open quantity (lost sale risk)
@@ -61,7 +61,7 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         const value = expiring.reduce((a, l) => a + open(l) * price(l), 0);
         out.push({ id: 'po-expiry', kind: 'PO_EXPIRY', severity: 'critical', title: `${new Set(expiring.map((l) => l.salesOrder)).size} retailer POs expire in 2 days`,
             detail: `${inr(value)} not yet shipped. After expiry the retailer will refuse the goods at the DC - ship these first or ask for a PO extension.`,
-            impact: value, count: expiring.length, action: { label: 'Ship these first', to: '/orders', query: { filter: 'po-expiring' } } });
+            impact: value, count: expiring.length, action: { label: 'Ship these first', to: 'sales-orders', query: { filter: 'po-expiring' } } });
     }
 
     // 4. appointment soon without goods issue
@@ -70,7 +70,7 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         const value = soon.reduce((a, l) => a + open(l) * price(l), 0);
         out.push({ id: 'appt-soon', kind: 'APPOINTMENT', severity: 'high', title: `${new Set(soon.map((l) => l.shipTo)).size} DC appointments in the next 36 hours are not dispatched`,
             detail: `${inr(value)} at risk of a missed slot (re-booking usually takes 3-5 days). Create delivery, post goods issue and send the ASN.`,
-            impact: value, count: soon.length, action: { label: 'Dispatch now', to: '/dispatch', query: { tab: 'ready', filter: 'appointment' } } });
+            impact: value, count: soon.length, action: { label: 'Dispatch now', to: 'deliveries', query: { tab: 'ready', filter: 'appointment' } } });
     }
 
     // 5. goods issued but not invoiced (revenue not booked)
@@ -78,13 +78,13 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
     if (unbilled.length) {
         out.push({ id: 'unbilled', kind: 'UNBILLED', severity: unbilled.length > 5 ? 'high' : 'medium', title: `${unbilled.length} dispatched deliver${unbilled.length > 1 ? 'ies are' : 'y is'} not invoiced`,
             detail: 'Goods have left the plant but no invoice / e-invoice exists - the truck can be stopped without an e-way bill and revenue is not booked.',
-            impact: 0, count: unbilled.length, action: { label: 'Create invoices', to: '/money', query: { tab: 'invoice' } } });
+            impact: 0, count: unbilled.length, action: { label: 'Create invoices', to: 'billing', query: { tab: 'invoice' } } });
     }
     const notGi = deliveries.filter((d) => !d.goodsIssued && d.createdOn && dayNo(d.createdOn) < today);
     if (notGi.length) {
         out.push({ id: 'no-gi', kind: 'NO_GI', severity: 'medium', title: `${notGi.length} deliver${notGi.length > 1 ? 'ies' : 'y'} from earlier days still without goods issue`,
             detail: 'Picked stock is blocked in the warehouse. Post the goods issue or cancel the delivery.',
-            impact: 0, count: notGi.length, action: { label: 'Post goods issue', to: '/dispatch', query: { tab: 'gi' } } });
+            impact: 0, count: notGi.length, action: { label: 'Post goods issue', to: 'deliveries', query: { tab: 'gi' } } });
     }
 
     // 6. credit-blocked orders
@@ -94,7 +94,7 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         const cust = new Set(credit.map((l) => l.soldToName || l.soldTo));
         out.push({ id: 'credit', kind: 'CREDIT_BLOCK', severity: 'high', title: `${inr(value)} of orders are on credit hold`,
             detail: `${[...cust].slice(0, 3).join(', ')}${cust.size > 3 ? ` and ${cust.size - 3} more` : ''}. Collecting the overdue amount usually releases them.`,
-            impact: value, count: credit.length, action: { label: 'See overdue payments', to: '/money', query: { tab: 'receivables', filter: 'overdue' } } });
+            impact: value, count: credit.length, action: { label: 'See overdue payments', to: 'receivables', query: { filter: 'overdue' } } });
     }
 
     // 7. overdue receivables
@@ -106,18 +106,18 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         const total = overdue.reduce((a, o) => a + o.amount, 0);
         out.push({ id: 'overdue', kind: 'OVERDUE', severity: total > 5e6 ? 'high' : 'medium', title: `${inr(total)} is overdue from retailers`,
             detail: `Largest: ${name} ${inr(amt)}. Send the statement of account and check open deductions before calling.`,
-            impact: total, count: overdue.length, action: { label: 'Follow up', to: '/money', query: { tab: 'receivables', filter: 'overdue' } } });
+            impact: total, count: overdue.length, action: { label: 'Follow up', to: 'receivables', query: { filter: 'overdue' } } });
     }
 
     // 8. cash cases over SLA / ready to auto-apply
     const late = cases.filter((c) => !['RECONCILED', 'REJECTED', 'REVERSED', 'POSTED'].includes(c.status) && c.slaDueAt && Date.parse(c.slaDueAt) < Date.now());
     if (late.length) out.push({ id: 'cash-sla', kind: 'CASH_SLA', severity: 'high', title: `${late.length} payment${late.length > 1 ? 's' : ''} waiting too long to be matched`,
         detail: 'Unapplied cash keeps the customer on credit hold. Most need one check - open and approve.', impact: late.reduce((a, c) => a + (c.amount || 0), 0), count: late.length,
-        action: { label: 'Match payments', to: '/money', query: { tab: 'payments', filter: 'late' } } });
+        action: { label: 'Match payments', to: 'cash-application', query: { filter: 'late' } } });
     const auto = cases.filter((c) => c.status === 'NEW' && c.match?.band === 'AUTO_ELIGIBLE');
     if (auto.length) out.push({ id: 'cash-auto', kind: 'CASH_AUTO', severity: 'info', title: `${auto.length} payment${auto.length > 1 ? 's' : ''} matched with full confidence`,
         detail: 'Exact invoice, payer and amount. Approve them together.', impact: auto.reduce((a, c) => a + (c.amount || 0), 0), count: auto.length,
-        action: { label: 'Approve all', to: '/money', query: { tab: 'payments', filter: 'auto' } } });
+        action: { label: 'Approve all', to: 'cash-application', query: { filter: 'auto' } } });
 
     // 9. near-expiry stock that Modern Trade will refuse (shelf-life rules) - sell it through other channels in time
     if (nearExpiry.length) {
@@ -125,7 +125,7 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         const top = [...nearExpiry].sort((a, b) => b.qty * (b.unitPrice || 0) - a.qty * (a.unitPrice || 0))[0];
         out.push({ id: 'near-expiry', kind: 'NEAR_EXPIRY', severity: value > 500000 ? 'high' : 'medium', title: `${inr(value)} of stock is below 60% shelf life`,
             detail: `Modern Trade DCs refuse it at GRN. Biggest: ${top.materialText || top.material} batch ${top.batch} at plant ${top.plant} (${top.qty} cases, ${top.remainingShelfLifePct}% life left). Offer it to General Trade, eCommerce or a liquidation scheme now.`,
-            impact: value, count: nearExpiry.length, action: { label: 'See stock pick rules', to: '/dispatch', query: { tab: 'rules' } } });
+            impact: value, count: nearExpiry.length, action: { label: 'See stock pick rules', to: 'batch-rules', query: {} } });
     }
 
     // 10. stock in one plant, short in another (transfer opportunity)
@@ -137,7 +137,7 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
         if (spare.length >= 3) {
             out.push({ id: `sto-${s.plant}-${s.material}`, kind: 'TRANSFER', severity: 'info', title: `Move ${s.text || s.material} to plant ${s.plant}?`,
                 detail: `Plant ${s.plant} is short by ${s.qty} cases while plant ${spare[0].plant} confirms all its orders of it. Check stock there and raise a stock transfer.`,
-                impact: s.value, count: 1, action: { label: 'Check stock', to: '/allocation', query: { material: s.material } } });
+                impact: s.value, count: 1, action: { label: 'Check stock', to: 'bop', query: { material: s.material } } });
             break;
         }
     }
@@ -151,7 +151,7 @@ function build({ worklist = [], deliveries = [], openItems = [], cases = [], nea
             title: `${below.length} retailer${below.length > 1 ? 's' : ''} below the fill-rate / OTIF target`,
             detail: `${w.soldToName}: ${w.below.join(', ')}${why ? `. Main reason: ${why.reason.toLowerCase()} (${why.count} orders)` : ''}. Retailers charge penalties and can delist.`,
             impact: below.reduce((a, r) => a + (r.penaltyValue || 0), 0) || below.reduce((a, r) => a + (r.value || 0), 0) * 0.01, count: below.length,
-            action: { label: 'See scorecard', to: '/scorecard', query: {} } });
+            action: { label: 'See scorecard', to: 'scorecard', query: {} } });
     }
     return out.sort((a, b) => SEV[b.severity] - SEV[a.severity] || b.impact - a.impact).slice(0, 12);
 }

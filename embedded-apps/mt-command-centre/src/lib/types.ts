@@ -8,6 +8,7 @@ export interface VhValue { code: string; text: string; extra?: Record<string, st
 export interface Order {
   salesOrder: string; orderType: string; salesOrg: string; distChannel: string; soldTo: string; soldToName: string; shipTo: string; customerPo: string; createdOn: string;
   source: string; netValue: number; currency: string; orderedQty: number; confirmedQty: number; deliveredQty: number; status: string; creditBlocked: boolean; deliveryBlock: string; plants: string[];
+  category?: string; billingBlock?: string; orderReason?: string; referenceDoc?: string; createdBy?: string;
 }
 export interface Line {
   salesOrder: string; item: string; scheduleLine: string; salesOrg: string; plant: string; material: string; materialText: string; soldTo: string; soldToName: string; shipTo: string; shipToName: string;
@@ -19,7 +20,7 @@ export interface Flow {
   deliveries: Delivery[]; billing: Invoice[]; accounting: { document: string; billingDoc: string; amount: number; cleared: boolean }[];
 }
 export interface NewOrder { ref: string; salesOrg: string; distChannel: string; division: string; soldTo: string; shipTo: string; customerPo: string; requestedDate: string; items: { material: string; plant: string; quantity: number }[] }
-export interface DocResult { ref: string; ok: boolean; salesOrder?: string; delivery?: string; materialDoc?: string; billingDoc?: string; messages: { type: string; text: string }[]; unknown?: boolean; simulated?: { netValue: number; tax?: number } }
+export interface DocResult { ref: string; ok: boolean; po?: string; salesOrder?: string; delivery?: string; materialDoc?: string; billingDoc?: string; messages: { type: string; text: string }[]; unknown?: boolean; simulated?: { netValue: number; tax?: number } }
 export type DocAction = 'CREATE_SO' | 'CREATE_DELIVERY' | 'POST_GI' | 'CREATE_BILLING';
 export interface BatchSummary { total: number; ok: number; failed: number; unknown: number }
 export interface Batch { id: string; status: string; action: string; label: string; progress: { done: number; total: number }; results?: DocResult[]; summary?: BatchSummary; createdAt?: string; createdBy?: string; error?: string }
@@ -105,3 +106,30 @@ export interface ScoreRow extends ScoreFigures {
 export interface RetailerTerms { fillRateTarget: number; otifTarget: number; grnTolerancePct: number; transitDays: number; chaseDays: number }
 export interface Scorecard { from: string; until: string; days: number; overall: ScoreFigures; rows: ScoreRow[]; terms: { default: RetailerTerms; customers: Record<string, Partial<RetailerTerms>> } }
 export interface GrnOutcome { kind: string; text: string; shortPct?: number; value?: number; claimId?: string }
+
+// ---------------------------------------------------------------- rev 2: documents, STO, overview, reports
+export type DocKind = 'sales' | 'delivery' | 'billing';
+export type Msg = { type: string; text: string };
+/** A SAP document as displayed (sales document / delivery / billing): header fields + items; shapes differ by kind. */
+export type AnyDoc = Record<string, any> & { items: Record<string, any>[] };
+export interface StoStep { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }
+export interface StoItem { item: string; material: string; materialText: string; qty: number; uom: string; issued: number; received: number; openQty: number; inTransit: number; transferPrice: number }
+export interface Sto {
+  po: string; docType: string; supplyingPlant: string; receivingPlant: string; createdOn: string; createdBy: string; deliveryDate: string; note: string; status: string;
+  gstTreatment: string; leadTimeDays: number; distanceKm: number; netValue: number; delivery: string | null; giDoc: string | null; giDate: string | null; billingDoc: string | null;
+  irn: string | null; ewayBill: string | null; ewbValidTo: string | null; ewbStatus: string; grDocs: string[]; grDate: string | null; dueDate: string; late: boolean; transitLoss: number;
+  items: StoItem[]; steps: StoStep[];
+}
+export interface StoLane { supplyingPlant: string; receivingPlant: string; leadTimeDays: number; docType: string; gstTreatment: string; transferPricePct: number; ewbThreshold: number; distanceKm: number; active: boolean; supplyingState?: string; receivingState?: string }
+export interface StoProposal { receivingPlant: string; supplyingPlant: string; material: string; materialText: string; shortQty: number; inTransit: number; proposedQty: number; leadTimeDays: number; docType: string; value: number; supplierFree: number }
+export interface OvKpi { id: string; label: string; value: number; type: 'money' | 'num' | 'pct'; sub: string; to: string; query: Record<string, string>; tone: 'accent' | 'good' | 'warn' | 'bad'; formula: string }
+export interface Overview {
+  kpis: OvKpi[]; steps: { id: string; label: string; count: number; errors?: number; to: string; query: Record<string, string> }[];
+  watch: { kind: string; tone: 'bad' | 'warn'; title: string; detail: string; to: string; query: Record<string, string> }[];
+  trend: { day: string; ordered: number; invoiced: number }[]; ageing: { label: string; value: number }[]; topCustomers: { key: string; label: string; value: number }[];
+  service: { key: string; label: string; fillRate: number | null; otif: number | null; target?: number }[]; system: string; demo: boolean;
+}
+export interface Task { id: string; type: string; title: string; detail: string; to: string; query: Record<string, string>; late?: boolean }
+export interface ReportDef { id: string; group: string; title: string; hint: string }
+export interface ReportCol { key: string; label: string; type: 'text' | 'code' | 'num' | 'money' | 'date' | 'status'; doc?: 'sales' | 'delivery' | 'billing' | 'sto' }
+export interface Report { id: string; title: string; hint: string; group: string; dateField: string | null; columns: ReportCol[]; rows: Record<string, string | number | null>[]; total: number; kpis: { label: string; value: number; type: string; tone?: 'good' | 'warn' | 'bad' }[] }

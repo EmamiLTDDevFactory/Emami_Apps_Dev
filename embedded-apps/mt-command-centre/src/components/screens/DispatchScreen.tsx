@@ -11,17 +11,13 @@ import BatchSheet, { ResultList } from '../BatchSheet';
 
 type Tab = 'ready' | 'gi' | 'asn' | 'rules';
 
-export default function DispatchScreen({ me }: { me: Me }) {
+export default function DispatchScreen({ me, section }: { me: Me; section?: 'deliveries' | 'asn' | 'rules' }) {
   const { route, go } = useNav();
-  const tab = (['ready', 'gi', 'asn', 'rules'].includes(route.query.tab) ? route.query.tab : 'ready') as Tab;
+  const want = section === 'asn' ? 'asn' : section === 'rules' ? 'rules' : (['ready', 'gi'].includes(route.query.tab) ? route.query.tab : 'ready');
+  const tab = want as Tab;
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight">Dispatch</h1>
-        <p className="text-sm text-muted">Create deliveries in bulk, post goods issue, send the ASN for the DC appointment.</p>
-      </div>
-      <Tabs tabs={[{ key: 'ready', label: 'Ready to ship' }, { key: 'gi', label: 'Goods issue' }, { key: 'asn', label: 'ASN & appointments' }, { key: 'rules', label: 'Stock pick rules' }]}
-        value={tab} onChange={(k) => go('/dispatch', { tab: k })} />
+      {section === 'deliveries' && <Tabs tabs={[{ key: 'ready', label: 'Ready to deliver' }, { key: 'gi', label: 'Deliveries & goods issue' }]} value={tab} onChange={(k) => go('/deliveries', { tab: k })} />}
       {tab === 'ready' && <Ready me={me} />}
       {tab === 'gi' && <GoodsIssue me={me} />}
       {tab === 'asn' && <Asns me={me} />}

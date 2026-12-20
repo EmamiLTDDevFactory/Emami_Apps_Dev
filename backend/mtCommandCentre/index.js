@@ -34,6 +34,7 @@ const INS = require('./insights');
 const PO = require('./po');
 const SR = require('./stockrules');
 const SC = require('./scorecard');
+const REP = require('./reports');
 const { getStore, sha } = require('./store');
 const { ensureSeed } = require('./seed');
 
@@ -183,16 +184,16 @@ router.get('/home', handle(async (req) => {
         store().entities.list('batch', { status: ['RUNNING'], limit: 50 })]);
     const todo = [];
     const mineToApprove = runs.filter((r) => r.status === 'PENDING_APPROVAL' && r.createdBy !== req.email);
-    if (mineToApprove.length && (req.roles.has('approver') || req.roles.has('admin'))) todo.push({ id: 'approve-runs', title: `${mineToApprove.length} short-stock plan${mineToApprove.length > 1 ? 's' : ''} waiting for your approval`, action: { label: 'Review', to: '/allocation', query: { tab: 'plans' } } });
+    if (mineToApprove.length && (req.roles.has('approver') || req.roles.has('admin'))) todo.push({ id: 'approve-runs', title: `${mineToApprove.length} short-stock plan${mineToApprove.length > 1 ? 's' : ''} waiting for your approval`, action: { label: 'Review', to: 'bop', query: { tab: 'plans' } } });
     const approved = runs.filter((r) => r.status === 'APPROVED');
-    if (approved.length && req.roles.has('operator')) todo.push({ id: 'apply-runs', title: `${approved.length} approved plan${approved.length > 1 ? 's' : ''} ready to send to SAP`, action: { label: 'Send to SAP', to: '/allocation', query: { tab: 'plans' } } });
+    if (approved.length && req.roles.has('operator')) todo.push({ id: 'apply-runs', title: `${approved.length} approved plan${approved.length > 1 ? 's' : ''} ready to send to SAP`, action: { label: 'Send to SAP', to: 'bop', query: { tab: 'plans' } } });
     const pos = (await store().entities.list('po', { status: ['READY', 'ERROR'], limit: 2000 })).filter((p) => p.createdBy === req.email || req.roles.has('admin'));
     const readyPos = pos.filter((p) => p.status === 'READY');
-    if (readyPos.length && req.roles.has('operator')) todo.push({ id: 'po-ready', title: `${readyPos.length} uploaded customer PO${readyPos.length > 1 ? 's are' : ' is'} ready to become sales orders`, action: { label: 'Create orders', to: '/orders', query: { tab: 'po' } } });
+    if (readyPos.length && req.roles.has('operator')) todo.push({ id: 'po-ready', title: `${readyPos.length} uploaded customer PO${readyPos.length > 1 ? 's are' : ' is'} ready to become sales orders`, action: { label: 'Create orders', to: 'customer-pos', query: {} } });
     const badPos = pos.filter((p) => p.status === 'ERROR');
-    if (badPos.length && req.roles.has('operator')) todo.push({ id: 'po-fix', title: `${badPos.length} uploaded PO${badPos.length > 1 ? 's need' : ' needs'} a fix (product, location or duplicate)`, action: { label: 'Fix', to: '/orders', query: { tab: 'po', filter: 'error' } } });
+    if (badPos.length && req.roles.has('operator')) todo.push({ id: 'po-fix', title: `${badPos.length} uploaded PO${badPos.length > 1 ? 's need' : ' needs'} a fix (product, location or duplicate)`, action: { label: 'Fix', to: 'customer-pos', query: { filter: 'error' } } });
     const myCases = cases.filter((c) => c.status === 'PROPOSED' && c.proposedBy !== req.email);
-    if (myCases.length && req.roles.has('finance')) todo.push({ id: 'approve-cash', title: `${myCases.length} payment match${myCases.length > 1 ? 'es' : ''} to approve`, action: { label: 'Approve', to: '/money', query: { tab: 'payments', filter: 'proposed' } } });
+    if (myCases.length && req.roles.has('finance')) todo.push({ id: 'approve-cash', title: `${myCases.length} payment match${myCases.length > 1 ? 'es' : ''} to approve`, action: { label: 'Approve', to: 'cash-application', query: { filter: 'proposed' } } });
     const nearExpiry = await nearExpiryStock(req, wl).catch(() => []);
     const score = await scorecardOf(req, 30).catch(() => null);
     return { system: sap.systemLabel(), demo: sap.isMock(), kpis: INS.kpis({ worklist: wl, deliveries: dl, openItems: oi }),
@@ -948,6 +949,208 @@ router.post('/money/claims/:id/action', handle(async (req) => {
     if (!out) throw new NotFound();
     await audit(req, `CLAIM_${action.toUpperCase()}`, id, {});
     return { claim: out };
+}));
+
+// ---------------------------------------------------------------- single SAP documents: "Check in SAP" (test run) then create / change / reverse
+
+/** Who created a document in this app (audit), for maker-checker on approvals. */
+async function creatorOf(no) {
+    const rows = await store().audit.list({ object: String(no), limit: 50 }).catch(() => []);
+    return rows.find((a) => /^DOC_(CREATE_MEMO|CREATE_SO|CREATE_STO)$/.test(a.action))?.actor || null;
+}
+
+router.post('/documents/:action', handle(async (req) => idempotent(req, async () => {
+    const action = str(req.params.action, 24).toUpperCase().replace(/-/g, '_');
+    const def = DOCS.ACTIONS[action];
+    if (!def) throw new BadInput('Unknown SAP action.');
+    const testRun = req.body?.testRun === true;
+    const [doc0] = DOCS.validate(action, [{ ...(req.body?.doc || {}), ref: '1' }], req.scope);
+    // approvals only (billing block / credit release) are finance's; every other order change is the operator's
+    const approvalOnly = action === 'CHANGE_SO' && !doc0.items.length && !doc0.addItems.length && ['customerPo', 'poValidTo', 'deliveryBlock'].every((k) => doc0[k] === undefined)
+        && (doc0.billingBlock !== undefined || doc0.releaseCredit);
+    if (approvalOnly) need(req, 'finance', 'approve memo requests or release credit');
+    else if (action === 'CREATE_BILLING' && req.roles.has('operator')) need(req, 'operator', def.label.toLowerCase());
+    else need(req, def.role, def.label.toLowerCase());
+    let doc = doc0;
+    // approval of a memo request = releasing its billing block: finance, and never the person who created it
+    if (action === 'CHANGE_SO' && doc.billingBlock === '') {
+        const sd = await G.sapSlot(() => sap.document('salesDocument', doc.salesOrder));
+        if (sd && sd.category && sd.category !== 'ORDER') {
+            need(req, 'finance', 'approve credit / debit memo requests');
+            if ((await creatorOf(doc.salesOrder)) === req.email) throw new Forbidden('You created this request - a second person must approve it (four-eyes).');
+        }
+    }
+    if (action === 'CHANGE_SO' && doc.releaseCredit) need(req, 'finance', 'release a credit block');
+    if (['CREATE_STO', 'CREATE_MEMO'].includes(action)) doc = { ...doc, user: req.email };
+    let held = []; let notes = {};
+    if (action === 'CREATE_DELIVERY') {
+        const r = await applyStockRules(req, [doc]);
+        held = r.held; notes = r.notes;
+        if (!r.send.length) return { testRun, result: { ...held[0], ref: '1' } };
+        doc = r.send[0];
+    }
+    const [result] = await DOCS.runChunks(action, [doc], { testRun, requestId: `${testRun ? 'CHK' : 'DOC'}-${crypto.randomUUID().slice(0, 12)}` });
+    const out = notes[doc.ref] ? { ...result, stockRules: notes[doc.ref] } : result;
+    if (!testRun) {
+        forget();
+        const no = out[def.no] || doc.salesOrder || doc.delivery || doc.billingDoc || doc.po || '';
+        await audit(req, `DOC_${action}`, String(no || '-'), { ok: !!out.ok, reason: doc.reason || undefined, messages: (out.messages || []).slice(0, 5).map((m) => m.text) });
+        if (action === 'STO_RECEIVE' && out.ok && out.transitLoss > 0) {
+            const id = await nextId('TSK', 'task');
+            await store().entities.create('task', id, { status: 'OPEN', type: 'STO_TRANSIT_LOSS', title: `Transit loss ${out.transitLoss} CS on STO ${doc.po}`, ref: doc.po, role: 'finance' }, req.email);
+        }
+    }
+    return { testRun, result: out };
+})));
+
+router.get('/documents/:kind/:no', handle(async (req) => {
+    const kind = { sales: 'salesDocument', delivery: 'delivery', billing: 'billing' }[str(req.params.kind, 12)];
+    const no = str(req.params.no, 10);
+    if (!kind || !/^\d{1,10}$/.test(no)) throw new NotFound();
+    const d = await G.sapSlot(() => sap.document(kind, no));
+    if (!d || !inScope(req, { salesOrg: d.salesOrg, plant: d.plant || d.plants?.[0] })) throw new NotFound('Document not found (or outside your scope).');
+    const extra = {};
+    if (kind === 'delivery') {
+        const asn = (await store().entities.list('asn', { limit: 5000 })).find((a) => a.delivery === no && a.status !== 'CANCELLED');
+        extra.asn = asn ? { id: asn.id, status: asn.status, appointmentAt: asn.appointmentAt, grn: asn.grn || null } : null;
+    }
+    if (kind === 'salesDocument') extra.createdInApp = await creatorOf(no);
+    return { document: { ...d, ...extra }, kind: str(req.params.kind, 12) };
+}));
+
+/** Sales documents of one category (credit / debit memo requests, returns) or all. */
+router.get('/sales-documents', handle(async (req) => {
+    const cat = str(req.query.category, 12);
+    const rows = (await ordersInScope(req)).filter((o) => (!cat ? true : cat === 'MEMO' ? o.category && o.category !== 'ORDER' : o.category === cat));
+    rows.sort((a, b) => String(b.createdOn).localeCompare(String(a.createdOn)) || String(b.salesOrder).localeCompare(String(a.salesOrder)));
+    return { documents: rows.slice(0, 2000), total: rows.length };
+}));
+
+// ---------------------------------------------------------------- stock transport orders
+
+const stosOf = (req, refresh) => cached('stos', 60_000, refresh, () => sap.stos()).then((rows) => rows.filter((t) => !req.scope.plants?.length || req.scope.plants.includes(t.supplyingPlant) || req.scope.plants.includes(t.receivingPlant)));
+router.get('/sto', handle(async (req) => ({ stos: await stosOf(req, refreshOf(req)) })));
+router.get('/sto/lanes', handle(async () => ({ lanes: await cached('stoLanes', 600_000, false, () => sap.stoLanes()) })));
+router.get('/sto/proposals', handle(async (req) => ({ proposals: (await cached('stoProposals', 60_000, refreshOf(req), () => sap.stoProposals()))
+    .filter((p) => !req.scope.plants?.length || req.scope.plants.includes(p.receivingPlant) || req.scope.plants.includes(p.supplyingPlant)) })));
+router.get('/sto/:po', handle(async (req) => {
+    const po = str(req.params.po, 10);
+    const t = (await stosOf(req, false)).find((x) => x.po === po);
+    if (!t) throw new NotFound('Stock transport order not found (or outside your plants).');
+    return { sto: t, history: await store().audit.list({ object: po, limit: 50 }).catch(() => []) };
+}));
+
+// ---------------------------------------------------------------- my work: the step waiting for my role
+
+router.get('/tasks', handle(async (req) => {
+    const out = [];
+    const has = (r) => req.roles.has(r) || req.roles.has('admin');
+    const [orders, stos, runs, tasks] = await Promise.all([ordersInScope(req), stosOf(req, false), store().entities.list('run', { status: ['PENDING_APPROVAL', 'APPROVED'], limit: 200 }), store().entities.list('task', { status: ['OPEN'], limit: 500 })]);
+    if (has('finance')) {
+        for (const m of orders.filter((o) => o.category && o.category !== 'ORDER' && o.status === 'APPROVAL')) {
+            const by = await creatorOf(m.salesOrder);
+            if (by !== req.email) out.push({ id: `memo-${m.salesOrder}`, type: 'MEMO_APPROVAL', title: `Approve ${m.category === 'DEBIT_REQ' ? 'debit' : 'credit'} memo request ${m.salesOrder}`, detail: `${m.soldToName} · ${Math.round(m.netValue).toLocaleString('en-IN')} INR`, to: 'billing', query: { tab: 'memos', doc: m.salesOrder } });
+        }
+        for (const m of orders.filter((o) => o.category && o.category !== 'ORDER' && o.status === 'RELEASED')) out.push({ id: `memobill-${m.salesOrder}`, type: 'MEMO_BILLING', title: `Bill approved ${m.category === 'DEBIT_REQ' ? 'debit' : 'credit'} memo ${m.salesOrder}`, detail: m.soldToName, to: 'billing', query: { tab: 'memos', doc: m.salesOrder } });
+        for (const o of orders.filter((x) => x.category === 'ORDER' && x.creditBlocked && x.status !== 'DELIVERED')) out.push({ id: `credit-${o.salesOrder}`, type: 'CREDIT_RELEASE', title: `Order ${o.salesOrder} is blocked for credit`, detail: o.soldToName, to: 'sales-orders', query: { filter: 'blocked', doc: o.salesOrder } });
+    }
+    if (has('approver')) for (const r of runs.filter((x) => x.status === 'PENDING_APPROVAL' && x.createdBy !== req.email)) out.push({ id: `run-${r.id}`, type: 'BOP_APPROVAL', title: `Approve backorder run ${r.id}`, detail: r.variantName || '', to: 'bop', query: { tab: 'plans' } });
+    if (has('operator')) {
+        for (const r of runs.filter((x) => x.status === 'APPROVED')) out.push({ id: `apply-${r.id}`, type: 'BOP_APPLY', title: `Send approved run ${r.id} to SAP`, detail: r.variantName || '', to: 'bop', query: { tab: 'plans' } });
+        for (const t of stos) {
+            const next = t.steps.find((s) => s.state === 'active');
+            if (next && t.status !== 'DELETED') out.push({ id: `sto-${t.po}`, type: 'STO_STEP', title: `STO ${t.po}: ${next.label}`, detail: `plant ${t.supplyingPlant} to ${t.receivingPlant}${t.late ? ' · LATE' : ''}`, to: 'stock-transfers', query: { tab: 'orders', doc: t.po }, late: t.late });
+        }
+    }
+    for (const t of tasks.filter((x) => !x.role || has(x.role))) out.push({ id: t.id, type: t.type, title: t.title, detail: t.ref || '', to: t.type === 'STO_TRANSIT_LOSS' ? 'claims' : 'overview', query: {} });
+    return { tasks: out };
+}));
+
+// ---------------------------------------------------------------- overview dashboard (process step board + KPI tiles, each drills down)
+
+router.get('/overview', handle(async (req) => {
+    const refresh = refreshOf(req);
+    const [orders, wl, dl, billing, oi, stos, asns, cases, claims, pos] = await Promise.all([ordersInScope(req), worklist(req), deliveries(req), listOf(req, 'billing'), listOf(req, 'openItems'),
+        stosOf(req, refresh), store().entities.list('asn', { limit: 5000 }), store().entities.list('case', { limit: 5000 }), store().entities.list('claim', { limit: 5000 }), store().entities.list('po', { status: ['READY', 'ERROR'], limit: 2000 })]);
+    const today = new Date().toISOString().slice(0, 10);
+    const in2 = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+    const month = today.slice(0, 8) + '01';
+    const open = orders.filter((o) => o.category === 'ORDER' && o.status !== 'DELIVERED');
+    const backorderValue = wl.reduce((a, l) => a + Math.max(0, l.requestedQty - l.confirmedQty) * (l.unitPrice || 0), 0);
+    const stuck = open.filter((o) => o.creditBlocked || o.deliveryBlock);
+    const expiring = [...new Set(wl.filter((l) => l.poValidTo && l.poValidTo >= today && l.poValidTo <= in2 && l.requestedQty > l.deliveredQty).map((l) => l.salesOrder))];
+    const ready = DOCS.deliverable(wl);
+    const giPending = dl.filter((d) => !d.goodsIssued);
+    const toBill = dl.filter((d) => d.goodsIssued && !d.billed);
+    const asnByDl = new Set(asns.filter((a) => a.status !== 'CANCELLED').map((a) => a.delivery));
+    const asnPending = dl.filter((d) => d.goodsIssued && !asnByDl.has(d.delivery) && d.goodsIssueDate && d.goodsIssueDate >= new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
+    const invoiced = billing.filter((b) => b.billingDate >= month && !b.cancelled && ['ZF2', 'F2'].includes(b.billingType));
+    const overdue = oi.filter((o) => o.dueDate && o.dueDate < today && o.amount > 0);
+    const unapplied = cases.filter((c) => !['APPLIED', 'POSTED', 'CLOSED', 'REJECTED'].includes(c.status));
+    const openClaims = claims.filter((c) => !['SETTLED', 'REJECTED', 'CLOSED', 'RECOVERED'].includes(c.status));
+    const inTransit = stos.filter((t) => ['IN_TRANSIT', 'PARTIALLY_RECEIVED'].includes(t.status));
+    const ewbPending = stos.filter((t) => t.ewbStatus === 'PENDING' && t.giDoc);
+    const irnPending = billing.filter((b) => !b.cancelled && b.billingType !== 'S1' && !b.irn);
+    const score = await scorecardOf(req, 30).catch(() => null);
+    const sum = (rows, f) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0);
+    const k = (id, label, value, type, sub, to, query, tone, formula) => ({ id, label, value: Math.round(value * 100) / 100, type, sub, to, query, tone, formula });
+    const kpis = [
+        k('orderBook', 'Order book', sum(open, (o) => o.netValue), 'money', `${open.length} open orders`, 'sales-orders', { filter: 'open' }, 'accent', 'Net value of sales orders not fully delivered'),
+        k('backorder', 'Backorder value', backorderValue, 'money', `${wl.filter((l) => l.requestedQty > l.confirmedQty).length} lines short`, 'bop', { tab: 'plans' }, backorderValue > 0 ? 'warn' : 'good', '(Ordered - confirmed) x price on open lines'),
+        k('stuck', 'Stuck orders', stuck.length, 'num', `${expiring.length} POs expire within 2 days`, 'sales-orders', { filter: 'blocked' }, stuck.length ? 'bad' : 'good', 'Orders on credit or delivery block'),
+        k('fill', 'Case fill rate (30 d)', score?.overall?.fillRate ?? 0, 'pct', `OTIF ${score?.overall?.otifPct ?? 0}%`, 'scorecard', {}, (score?.overall?.fillRate ?? 100) >= 95 ? 'good' : 'warn', 'Cases delivered / cases ordered, orders due in the last 30 days'),
+        k('invoiced', 'Invoiced this month', sum(invoiced, (b) => b.netValue), 'money', `${invoiced.length} invoices`, 'billing', { tab: 'register' }, 'accent', 'Net value of invoices dated this month, cancellations excluded'),
+        k('overdue', 'Overdue receivables', sum(overdue, (o) => o.amount), 'money', `of ${Math.round(sum(oi, (o) => o.amount)).toLocaleString('en-IN')} open`, 'receivables', {}, overdue.length ? 'bad' : 'good', 'Open items past their due date'),
+        k('unapplied', 'Cash to apply', sum(unapplied, (c) => c.amount), 'money', `${unapplied.length} receipts`, 'cash-application', {}, unapplied.length ? 'warn' : 'good', 'Bank receipts not yet applied to invoices'),
+        k('claims', 'Open deductions', sum(openClaims, (c) => c.amount), 'money', `${openClaims.length} claims`, 'claims', {}, openClaims.length ? 'warn' : 'good', 'Retailer debit notes not settled'),
+        k('transit', 'Stock in transit', sum(inTransit, (t) => t.items.reduce((a, i) => a + i.inTransit * i.transferPrice, 0)), 'money', `${inTransit.length} STOs · ${inTransit.filter((t) => t.late).length} late`, 'stock-transfers', { tab: 'orders', status: 'IN_TRANSIT' }, inTransit.some((t) => t.late) ? 'warn' : 'accent', 'Transfer value issued and not yet received'),
+        k('compliance', 'IRN / e-way bill pending', irnPending.length + ewbPending.length, 'num', `${irnPending.length} IRN · ${ewbPending.length} e-way bill`, 'reports', { id: 'billing-register' }, irnPending.length + ewbPending.length ? 'bad' : 'good', 'Invoices without IRN; shipped STOs without e-way bill'),
+    ];
+    const steps = [
+        { id: 'pos', label: 'Customer POs to convert', count: pos.filter((p) => p.status === 'READY').length, errors: pos.filter((p) => p.status === 'ERROR').length, to: 'customer-pos', query: {} },
+        { id: 'short', label: 'Lines waiting for stock', count: wl.filter((l) => l.requestedQty > l.confirmedQty).length, to: 'bop', query: { tab: 'plans' } },
+        { id: 'deliver', label: 'Ready to deliver', count: ready.reduce((a, g) => a + g.lines.length, 0), to: 'deliveries', query: { tab: 'ready' } },
+        { id: 'gi', label: 'Goods issue pending', count: giPending.length, to: 'deliveries', query: { tab: 'gi' } },
+        { id: 'asn', label: 'ASN to send', count: asnPending.length, to: 'asn', query: {} },
+        { id: 'bill', label: 'To invoice', count: toBill.length, to: 'billing', query: { tab: 'invoice' } },
+        { id: 'cash', label: 'Cash to apply', count: unapplied.length, to: 'cash-application', query: {} },
+    ];
+    const watch = [
+        ...stuck.slice(0, 5).map((o) => ({ kind: o.creditBlocked ? 'Credit block' : 'Delivery block', tone: 'bad', title: `Order ${o.salesOrder} · ${o.soldToName} (${o.soldTo})`, detail: `${Math.round(o.netValue).toLocaleString('en-IN')} INR held`, to: 'sales-orders', query: { doc: o.salesOrder } })),
+        ...expiring.slice(0, 5).map((so) => ({ kind: 'PO expiring', tone: 'warn', title: `Order ${so}`, detail: 'Customer PO expires within 2 days - deliver or ask for an extension', to: 'sales-orders', query: { doc: so } })),
+        ...inTransit.filter((t) => t.late).slice(0, 5).map((t) => ({ kind: 'STO late', tone: 'warn', title: `STO ${t.po} · plant ${t.supplyingPlant} to ${t.receivingPlant}`, detail: `Expected ${t.dueDate}`, to: 'stock-transfers', query: { tab: 'orders', doc: t.po } })),
+        ...ewbPending.slice(0, 5).map((t) => ({ kind: 'E-way bill', tone: 'bad', title: `STO ${t.po}`, detail: 'Goods issued without e-way bill - create the STO tax invoice', to: 'stock-transfers', query: { tab: 'orders', doc: t.po } })),
+    ];
+    const days14 = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86400000).toISOString().slice(0, 10));
+    const trend = days14.map((d) => ({ day: d, ordered: Math.round(sum(orders.filter((o) => o.category === 'ORDER' && o.createdOn === d), (o) => o.netValue)), invoiced: Math.round(sum(billing.filter((b) => b.billingDate === d && !b.cancelled && b.billingType !== 'S1'), (b) => b.netValue)) }));
+    const buckets = [['Not due', -1e9, 0], ['1-30', 1, 30], ['31-60', 31, 60], ['61-90', 61, 90], ['90+', 91, 1e9]].map(([label, lo, hi]) => ({ label,
+        value: Math.round(sum(oi.filter((o) => { const dd = o.dueDate ? Math.round((Date.parse(today) - Date.parse(o.dueDate)) / 86400000) : 0; return dd >= lo && dd <= hi; }), (o) => o.amount)) }));
+    const byCust = new Map();
+    for (const o of open) byCust.set(o.soldTo, { key: o.soldTo, label: o.soldToName, value: (byCust.get(o.soldTo)?.value || 0) + o.netValue });
+    return { kpis, steps, watch, trend, ageing: buckets, topCustomers: [...byCust.values()].sort((a, b) => b.value - a.value).slice(0, 8).map((x) => ({ ...x, value: Math.round(x.value) })),
+        service: (score?.rows || []).map((r) => ({ key: r.soldTo, label: r.soldToName, fillRate: r.fillRate, otif: r.otifPct, target: r.targets?.otif })), system: sap.systemLabel(), demo: sap.isMock() };
+}));
+
+// ---------------------------------------------------------------- reports
+
+router.get('/reports', handle(async () => ({ reports: REP.catalogue() })));
+router.get('/reports/:id', handle(async (req) => {
+    const id = str(req.params.id, 40);
+    if (!REP.REPORTS.some((r) => r.id === id)) throw new NotFound('Report not found.');
+    if (['bop-runs', 'po-exceptions'].includes(id)) need(req, 'operator', 'see this report');
+    const [orders, wl, dl, billing, oi, stos, lanes, asns, cases, claims, runs, pos] = await Promise.all([ordersInScope(req), worklist(req), deliveries(req), listOf(req, 'billing'), listOf(req, 'openItems'),
+        stosOf(req, false), cached('stoLanes', 600_000, false, () => sap.stoLanes()), store().entities.list('asn', { limit: 5000 }), store().entities.list('case', { limit: 5000 }),
+        store().entities.list('claim', { limit: 5000 }), store().entities.list('run', { limit: 500 }), store().entities.list('po', { limit: 5000 })]);
+    const plants = await VH.textsFor('plant', [...new Set(lanes.flatMap((l) => [l.supplyingPlant, l.receivingPlant]))]).catch(() => ({}));
+    const custNames = await VH.textsFor('soldTo', [...new Set([...claims.map((c) => c.customer), ...oi.map((o) => o.customer)])]).catch(() => ({}));
+    const score = id === 'fill-rate' ? await scorecardOf(req, 30).catch(() => null) : null;
+    const ctx = { today: new Date().toISOString().slice(0, 10), orders, deliveries: dl, billing: billing.map((b) => ({ ...b, soldToName: b.soldToName || custNames[b.soldTo] || '' })),
+        openItems: oi.map((o) => ({ ...o, customerName: o.customerName || custNames[o.customer] || '' })), stos, lanes, asns: asns.filter((a) => inScope(req, a)), cases,
+        claims: claims.map((c) => ({ ...c, customerName: custNames[c.customer] || '' })), runs, pos, scorecard: score?.rows || [],
+        poValid: new Map(wl.filter((l) => l.poValidTo).map((l) => [l.salesOrder, l.poValidTo])), plantName: (p) => (plants[p] ? `${plants[p]} (${p})` : p) };
+    const f = { from: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from)) ? String(req.query.from) : '', to: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to)) ? String(req.query.to) : '',
+        q: str(req.query.q, 40), customer: CODE.test(str(req.query.customer, 18)) ? str(req.query.customer, 18) : '', plant: CODE.test(str(req.query.plant, 10)) ? str(req.query.plant, 10) : '' };
+    return { report: REP.run(id, ctx, f) };
 }));
 
 // ---------------------------------------------------------------- admin

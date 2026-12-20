@@ -21,7 +21,22 @@ const ACTIONS = {
     CREATE_DELIVERY: { label: 'Create deliveries', role: 'operator', no: 'delivery' },
     POST_GI: { label: 'Post goods issue', role: 'operator', no: 'materialDoc' },
     CREATE_BILLING: { label: 'Create invoices', role: 'finance', no: 'billingDoc' },
+    CREATE_MEMO: { label: 'Create credit / debit memo requests and returns', role: 'finance', no: 'salesOrder' },
+    CHANGE_SO: { label: 'Change sales documents', role: 'operator', no: 'salesOrder' },
+    REVERSE_GI: { label: 'Reverse goods issue', role: 'operator', no: 'materialDoc' },
+    DELETE_DELIVERY: { label: 'Delete deliveries', role: 'operator', no: 'delivery' },
+    CANCEL_BILLING: { label: 'Cancel invoices', role: 'finance', no: 'cancellationDoc' },
+    BILL_MEMO: { label: 'Bill credit / debit memos', role: 'finance', no: 'billingDoc' },
+    CREATE_STO: { label: 'Create stock transport orders', role: 'operator', no: 'po' },
+    CHANGE_STO: { label: 'Change stock transport orders', role: 'operator', no: 'po' },
+    STO_DELIVERY: { label: 'Create STO deliveries', role: 'operator', no: 'delivery' },
+    STO_DELETE_DELIVERY: { label: 'Delete STO deliveries', role: 'operator', no: 'delivery' },
+    STO_GI: { label: 'Post STO goods issue', role: 'operator', no: 'materialDoc' },
+    STO_REVERSE_GI: { label: 'Reverse STO goods issue', role: 'operator', no: 'materialDoc' },
+    STO_INVOICE: { label: 'Create STO tax invoices', role: 'finance', no: 'billingDoc' },
+    STO_RECEIVE: { label: 'Post STO goods receipts', role: 'operator', no: 'materialDoc' },
 };
+const CATEGORIES = ['CREDIT_REQ', 'DEBIT_REQ', 'RETURN'];
 
 class BadInput extends Error { constructor(m) { super(m); this.status = 400; } }
 
@@ -85,6 +100,75 @@ function validate(action, docs, scope) {
             const bad = lines.find((l) => l.plant && !inPlant(l.plant));
             if (bad) throw Object.assign(new Error(`${at}: plant ${bad.plant} is outside your scope`), { status: 403 });
             return { ref, lines: lines.map(({ plant, ...l }) => l) }; // eslint-disable-line no-unused-vars
+        }
+        if (action === 'CREATE_MEMO') {
+            const category = str(d.category, 12);
+            if (!CATEGORIES.includes(category)) throw new BadInput(`${at}: document type must be credit memo request, debit memo request or return`);
+            const out = { ref, category, salesOrg: code(d.salesOrg, `${at} sales org`), distChannel: code(d.distChannel, `${at} channel`), division: code(d.division, `${at} division`),
+                soldTo: code(d.soldTo, `${at} customer`), orderReason: code(d.orderReason, `${at} order reason`), referenceDoc: DOCNO.test(String(d.referenceDoc || '')) ? String(d.referenceDoc) : '',
+                customerPo: str(d.customerPo, 35), note: str(d.note, 255),
+                items: (Array.isArray(d.items) ? d.items : []).slice(0, 51).map((it, k) => ({ material: code(it.material, `${at} item ${k + 1} material`), plant: code(it.plant, `${at} item ${k + 1} plant`),
+                    quantity: qty(it.quantity, `${at} item ${k + 1}`), price: Number(it.price) > 0 && Number(it.price) < 1e8 ? Math.round(Number(it.price) * 100) / 100 : 0 })) };
+            if (!out.items.length || out.items.length > 50) throw new BadInput(`${at}: 1-50 items`);
+            if (!inOrg(out.salesOrg)) throw Object.assign(new Error(`${at}: sales org ${out.salesOrg} is outside your scope`), { status: 403 });
+            return out;
+        }
+        if (action === 'CHANGE_SO') {
+            if (!DOCNO.test(String(d.salesOrder))) throw new BadInput(`${at}: sales document number`);
+            const out = { ref, salesOrder: String(d.salesOrder), expectedEtag: str(d.expectedEtag, 400) || undefined };
+            if (d.customerPo !== undefined) out.customerPo = str(d.customerPo, 35);
+            if (d.poValidTo !== undefined) out.poValidTo = date(d.poValidTo, `${at} PO valid to`);
+            if (d.deliveryBlock !== undefined) out.deliveryBlock = d.deliveryBlock ? code(d.deliveryBlock, `${at} delivery block`) : '';
+            if (d.billingBlock !== undefined) out.billingBlock = d.billingBlock ? code(d.billingBlock, `${at} billing block`) : '';
+            if (d.releaseCredit === true) out.releaseCredit = true;
+            out.items = (Array.isArray(d.items) ? d.items : []).slice(0, 101).map((c, k) => {
+                if (!ITEM.test(String(c.item))) throw new BadInput(`${at} change ${k + 1}: item number`);
+                const x = { item: String(c.item).padStart(6, '0') };
+                if (c.qty !== undefined) x.qty = qty(c.qty, `${at} item ${c.item}`);
+                if (c.reject) x.reject = code(c.reject, `${at} item ${c.item} rejection reason`);
+                if (c.requestedDate) x.requestedDate = date(c.requestedDate, `${at} item ${c.item} date`);
+                if (c.deliveryPriority) x.deliveryPriority = code(c.deliveryPriority, `${at} item ${c.item} priority`);
+                return x;
+            });
+            out.addItems = (Array.isArray(d.addItems) ? d.addItems : []).slice(0, 51).map((a, k) => ({ material: code(a.material, `${at} new item ${k + 1} material`), plant: code(a.plant, `${at} new item ${k + 1} plant`), quantity: qty(a.quantity, `${at} new item ${k + 1}`) }));
+            const badPlant = out.addItems.find((a) => !inPlant(a.plant));
+            if (badPlant) throw Object.assign(new Error(`${at}: plant ${badPlant.plant} is outside your scope`), { status: 403 });
+            return out;
+        }
+        if (action === 'REVERSE_GI' || action === 'DELETE_DELIVERY') {
+            if (!DOCNO.test(String(d.delivery))) throw new BadInput(`${at}: delivery number`);
+            return { ref, delivery: String(d.delivery), reason: str(d.reason, 200) };
+        }
+        if (action === 'CANCEL_BILLING') {
+            if (!DOCNO.test(String(d.billingDoc))) throw new BadInput(`${at}: billing document number`);
+            return { ref, billingDoc: String(d.billingDoc), reason: str(d.reason, 200) };
+        }
+        if (action === 'BILL_MEMO') {
+            if (!DOCNO.test(String(d.salesOrder))) throw new BadInput(`${at}: memo request number`);
+            return { ref, salesOrder: String(d.salesOrder) };
+        }
+        if (action === 'CREATE_STO') {
+            const out = { ref, supplyingPlant: code(d.supplyingPlant, `${at} supplying plant`), receivingPlant: code(d.receivingPlant, `${at} receiving plant`),
+                deliveryDate: date(d.deliveryDate, `${at} delivery date`), note: str(d.note, 255),
+                items: (Array.isArray(d.items) ? d.items : []).slice(0, 201).map((it, k) => ({ material: code(it.material, `${at} item ${k + 1} material`), quantity: qty(it.quantity, `${at} item ${k + 1}`) })) };
+            if (!out.items.length || out.items.length > 200) throw new BadInput(`${at}: 1-200 items`);
+            if (out.deliveryDate && out.deliveryDate < today) throw new BadInput(`${at}: the delivery date is in the past`);
+            if (!inPlant(out.supplyingPlant) && !inPlant(out.receivingPlant)) throw Object.assign(new Error(`${at}: both plants are outside your scope`), { status: 403 });
+            return out;
+        }
+        if (action.startsWith('STO_') || action === 'CHANGE_STO') {
+            if (!/^\d{10}$/.test(String(d.po))) throw new BadInput(`${at}: stock transport order number`);
+            const out = { ref, po: String(d.po), reason: str(d.reason, 200) };
+            if (action === 'STO_RECEIVE') {
+                out.items = (Array.isArray(d.items) ? d.items : []).slice(0, 201).map((l, k) => ({ item: String(l.item || '').replace(/\D/g, '').padStart(5, '0').slice(-5), qty: qty(l.qty, `${at} line ${k + 1}`) }));
+                out.closeShort = d.closeShort === true;
+            }
+            if (action === 'CHANGE_STO') {
+                out.delete = d.delete === true;
+                out.deliveryDate = date(d.deliveryDate, `${at} delivery date`);
+                out.items = (Array.isArray(d.items) ? d.items : []).slice(0, 201).map((l, k) => ({ item: String(l.item || '').replace(/\D/g, '').padStart(5, '0').slice(-5), qty: qty(l.qty, `${at} line ${k + 1}`) }));
+            }
+            return out;
         }
         if (action === 'POST_GI') {
             if (!DOCNO.test(String(d.delivery))) throw new BadInput(`${at}: delivery number`);
@@ -165,4 +249,4 @@ function buildAsn(delivery, { appointmentAt, vehicleNo, transporter, lrNo, note 
     };
 }
 
-module.exports = { ACTIONS, validate, runChunks, summary, deliverable, billable, buildAsn, BadInput, MAX_DOCS, CHUNK };
+module.exports = { CATEGORIES, ACTIONS, validate, runChunks, summary, deliverable, billable, buildAsn, BadInput, MAX_DOCS, CHUNK };

@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 import { inr } from '@/lib/format';
 import { getHubEmail, nameFromEmail } from '@/lib/hub';
 import type { Insight, Me } from '@/lib/types';
-import { Button, Card, ErrorBox, Skeleton, Stat, cx, useLoad, useNav } from '../ui';
+import { Button, Card, ErrorBox, Skeleton, cx, useLoad, useNav } from '../ui';
 
 const SEV = {
   critical: { icon: AlertTriangle, ring: 'border-bad/40 bg-bad/5', dot: 'bg-bad', label: 'Act now' },
@@ -39,13 +39,12 @@ function InsightCard({ i }: { i: Insight }) {
 export default function HomeScreen({ me }: { me: Me }) {
   const { go } = useNav();
   const { data, error, loading, reload } = useLoad(() => api.home(), []);
-  const k = data?.kpis;
   return (
     <div className="space-y-6">
       <div className="flex items-end gap-3">
         <div className="flex-1">
           <p className="text-sm text-muted">{greeting()}, {nameFromEmail(getHubEmail()).split(' ')[0]}</p>
-          <h1 className="text-2xl font-extrabold tracking-tight">Here is what needs you today</h1>
+          <h3 className="text-lg font-extrabold tracking-tight">Insights and to-dos for you</h3>
         </div>
         <Button kind="ghost" icon={loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} onClick={() => reload()} aria-label="Refresh">
           <span className="hidden sm:inline">Refresh</span>
@@ -77,18 +76,6 @@ export default function HomeScreen({ me }: { me: Me }) {
           ))}
         </section>
       )}
-
-      {/* numbers */}
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {!k ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20" />) : (
-          <>
-            <Stat label="Open orders" value={k.openOrders.toLocaleString('en-IN')} sub={inr(k.openValue)} onClick={() => go('/orders', { filter: 'open' })} />
-            <Stat label="Order fill rate" value={`${k.fillRate}%`} sub="confirmed of what is ordered" tone={k.fillRate >= 95 ? 'good' : k.fillRate >= 85 ? 'warn' : 'bad'} onClick={() => go('/allocation')} />
-            <Stat label="Dispatched today" value={k.dispatchedToday} sub={`${k.toInvoice} waiting for invoice`} onClick={() => go('/dispatch')} />
-            <Stat label="Overdue from retailers" value={inr(k.overdue)} sub={`of ${inr(k.receivable)} due`} tone={k.overdue > 0 ? 'bad' : 'good'} onClick={() => go('/money', { tab: 'receivables' })} />
-          </>
-        )}
-      </section>
 
       {/* AI insights */}
       <section>
