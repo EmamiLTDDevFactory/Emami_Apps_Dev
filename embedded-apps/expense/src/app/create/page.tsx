@@ -114,7 +114,7 @@ function CreateClaimInner() {
   const searchParams = useSearchParams();
   const { currentUser } = useAuth() as { currentUser: any };
   const editingClaimId = searchParams.get('claimId') || '';
-  const { addClaim, policyLimit, expenseTypes, fetchExpenseTypes, getClaimById, tempClaimForResubmit, setTempClaimForResubmit, claims, fetchAreas, fetchClaims, fetchClaimedMonthsForExpenseType, fetchEligibility, fetchHodApprovers } = useClaim();
+  const { addClaim, policyLimit, expenseTypes, fetchExpenseTypes, getClaimById, tempClaimForResubmit, setTempClaimForResubmit, claims, fetchAreas, fetchClaims, fetchClaimedMonthsForExpenseType, fetchEligibility, fetchHodApprovers, fetchProxyBeneficiaries } = useClaim();
 
   useEffect(() => {
     fetchExpenseTypes();
@@ -267,6 +267,43 @@ function CreateClaimInner() {
   const [successModalVisible, setSuccessModalVisible] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
 
+  // EDSK9B0F6Y (2026-12-21 handoff): "Claiming on behalf of" — only ever populated for a proxy
+  // (currentUser.isProxy), from ProxyBenSet. Empty selection = normal self-claim, unchanged.
+  const [proxyBeneficiaries, setProxyBeneficiaries] = useState<{ benefPernr: string; benefName: string; costCenter: string }[]>([]);
+  const [selectedBenefPernr, setSelectedBenefPernr] = useState('');
+  useEffect(() => {
+    if (!currentUser?.isProxy) { setProxyBeneficiaries([]); return; }
+    let cancelled = false;
+    fetchProxyBeneficiaries().then((rows) => {
+      if (!cancelled) setProxyBeneficiaries(rows);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.isProxy]);
+
+  const selectedBeneficiary = useMemo(
+    () => proxyBeneficiaries.find((b) => b.benefPernr === selectedBenefPernr) || null,
+    [proxyBeneficiaries, selectedBenefPernr],
+  );
+  // True once a beneficiary is actually chosen - drives every "whose data/approval path" branch
+  // below. Per the handoff's section 2.4: a proxy claim has NO approvers at all and goes straight
+  // to Finance, so this also gates off every approver-picker fetch/UI, not just the payload field.
+  const isProxyMode = !!selectedBenefPernr;
+  // Who eligibility/claimed-months checks run against - the beneficiary's PERNR once one is picked,
+  // otherwise the logged-in creator's own (unchanged, normal self-claim behaviour).
+  const effectiveEmpId = selectedBenefPernr || currentUser?.employeeId;
+
+  // Cost Center is read-only everywhere it's shown - safe to just swap it to the beneficiary's own
+  // when one is selected, and back to the creator's own the moment the dropdown is cleared.
+  useEffect(() => {
+    if (selectedBeneficiary) {
+      setCostCenter(selectedBeneficiary.costCenter || '');
+    } else {
+      setCostCenter(currentUser?.CostCenter || currentUser?.costCenter || currentUser?.costcenter || COST_CENTERS[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBeneficiary]);
+
   const resetForm = useCallback(() => {
     setClaimDate(new Date().toISOString().split('T')[0]);
     setExpenseDate('');
@@ -299,6 +336,7 @@ function CreateClaimInner() {
     setMonthClaims({});
     setHodApprovers([]);
     setSelectedHodApprId('');
+    setSelectedBenefPernr('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser, expenseTypes]);
 
@@ -482,6 +520,10 @@ function CreateClaimInner() {
       const formData = mapSAPClaimToFormData(tempClaimForResubmit);
       if (formData) {
         setExistingClaimId(tempClaimForResubmit.ClaimId);
+        // EDSK9B0F6Y: pre-select the original beneficiary on resubmit (read-only rule still holds -
+        // EmpId in the submit payload always comes from currentUser.employeeId below, never from
+        // this header, so the creator can't be swapped on resubmit).
+        setSelectedBenefPernr(tempClaimForResubmit.BenefPernr || '');
         const resolvedDate = formData.claimDate || new Date().toISOString().split('T')[0];
         setClaimDate(resolvedDate);
         setExpenseDate(formData.expenseDate || '');
@@ -616,12 +658,12 @@ function CreateClaimInner() {
     const sapTypeId = expenseTypes.find((et: any) => et.name === expenseType)?.id;
     if (!sapTypeId) return;
     let cancelled = false;
-    fetchClaimedMonthsForExpenseType(sapTypeId).then((months) => {
+    fetchClaimedMonthsForExpenseType(sapTypeId, selectedBenefPernr || undefined).then((months) => {
       if (!cancelled) setSapClaimedMonthKeys(new Set(months));
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMobileExpense, expenseType, expenseTypes]);
+  }, [isMobileExpense, expenseType, expenseTypes, selectedBenefPernr]);
 
   // Months already claimed for this expense type - from claims the app has already fetched (no
   // extra call) merged with the SAP-wide check above.
@@ -673,13 +715,21 @@ function CreateClaimInner() {
   // Non-CTC: Mobile Exp - kicks off the grade-based eligibility cap lookup as soon as a month is
   // picked, so it's usually already back by the time the invoice document is uploaded/OCR'd.
   const fetchEligibilityForMonth = async (monthKey: string) => {
-    if (!currentUser?.employeeId) return;
-    const result = await fetchEligibility(currentUser.employeeId, monthKey);
+    if (!effectiveEmpId) return;
+    const result = await fetchEligibility(effectiveEmpId, monthKey);
     setMonthClaims((prev) => {
       const entry = prev[monthKey] || BLANK_MONTH_ENTRY;
       return { ...prev, [monthKey]: { ...entry, eligibleAmount: result ? result.eligibleAmount : null, eligibilityChecked: true, category: result?.category || null } };
     });
   };
+
+  // Recompute every already-picked month's eligibility against the newly selected beneficiary (or
+  // back against the creator's own once the dropdown is cleared) - per the handoff's instruction to
+  // re-run fetchEligibility/fetchClaimedMonthsForExpenseType every time the dropdown changes.
+  useEffect(() => {
+    pickedMonths.forEach((mk) => fetchEligibilityForMonth(mk));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBenefPernr]);
 
   const selectMonthForSlot = (slotIndex: number, monthKey: string) => {
     setSelectedMonths((prev) => prev.map((mk, i) => (i === slotIndex ? monthKey : mk)));
@@ -722,13 +772,17 @@ function CreateClaimInner() {
   );
   // NS (non-sales) above the cap goes through the HoD pick list; any sales category (SC/SH/SM/
   // SE/SG) above the cap goes straight to the employee's L1 supervisor instead, no choice offered.
-  const needsHodChoice = isMobileExpense && anyMonthAboveEligibility && employeeCategory === 'NS';
-  const needsL1Notice = isMobileExpense && anyMonthAboveEligibility && !!employeeCategory && employeeCategory !== 'NS';
+  // EDSK9B0F6Y: a proxy claim skips approver routing entirely (straight to Finance), so neither
+  // the HoD choice nor the L1 notice applies once a beneficiary is selected.
+  const needsHodChoice = isMobileExpense && anyMonthAboveEligibility && employeeCategory === 'NS' && !isProxyMode;
+  const needsL1Notice = isMobileExpense && anyMonthAboveEligibility && !!employeeCategory && employeeCategory !== 'NS' && !isProxyMode;
 
   // Re-fetches whenever the total claim amount changes, per the backend's "Amount = header
   // TotalAmount" / "re-fetch when the total amount changes" instructions.
   useEffect(() => {
-    if (!needsHodChoice || !currentUser?.employeeId || totalClaimAmount <= 0) {
+    // EDSK9B0F6Y: a proxy claim has no approvers at all (goes straight to Finance) - never call
+    // this for one, per the handoff's section 2.4/Step 2 behaviour table.
+    if (!needsHodChoice || isProxyMode || !currentUser?.employeeId || totalClaimAmount <= 0) {
       setHodApprovers([]);
       setSelectedHodApprId('');
       return;
@@ -744,12 +798,13 @@ function CreateClaimInner() {
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsHodChoice, totalClaimAmount]);
+  }, [needsHodChoice, totalClaimAmount, isProxyMode]);
 
   // ADM approver choice: only for non-mobile claims, re-fetched whenever the amount changes.
   // 0 rows = nothing to choose (single approver, or no multi-approver level for this amount).
+  // Skipped entirely in proxy mode - same reasoning as the HoD fetch above.
   useEffect(() => {
-    if (isMobileExpense || !currentUser?.employeeId || parsedAmount <= 0) {
+    if (isMobileExpense || isProxyMode || !currentUser?.employeeId || parsedAmount <= 0) {
       setAdmApprovers([]);
       setSelectedAdmApprId('');
       return;
@@ -764,7 +819,7 @@ function CreateClaimInner() {
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMobileExpense, parsedAmount]);
+  }, [isMobileExpense, parsedAmount, isProxyMode]);
 
   // Mirrors extractDocumentDetails above, but for one month card: reads the invoice's amount
   // (auto-fills Claim Amount if the user hasn't typed one yet) and its printed date (checked
@@ -1083,6 +1138,9 @@ function CreateClaimInner() {
         // Chosen HoD (non-sales, 2+ candidates) or the single auto-selected one - undefined when
         // there's nothing to choose (sales employee, or 0/1 HoD candidates).
         selAppr: selectedHodApprId || undefined,
+        // EDSK9B0F6Y: who this claim is actually for - ClaimContext drops selAppr and skips
+        // approver routing server-side the moment this is set.
+        benefPernr: selectedBenefPernr || undefined,
         lifnr: null,
         name1: null,
         stcd3: null,
@@ -1142,7 +1200,7 @@ function CreateClaimInner() {
       return;
     }
 
-    if (admApprovers.length >= 2 && !selectedAdmApprId) {
+    if (!isProxyMode && admApprovers.length >= 2 && !selectedAdmApprId) {
       setFormError('Please select the approver to whom this claim should be sent for approval');
       return;
     }
@@ -1164,6 +1222,9 @@ function CreateClaimInner() {
       // ADM approver choice (TR EDSK9B0EVQ) - undefined when there's nothing to choose from
       // (0 or 1 candidate at the first multi-approver DOA level for this amount).
       selAppr: selectedAdmApprId || undefined,
+      // EDSK9B0F6Y: who this claim is actually for - ClaimContext drops selAppr and skips
+      // approver routing server-side the moment this is set.
+      benefPernr: selectedBenefPernr || undefined,
       // ClaimContext/SAP still see one single combined list, exactly as before the two-section
       // split - no backend/data-flow changes needed.
       attachments: [...originalExpenseDocument, ...supportingDocuments],
@@ -1215,6 +1276,27 @@ function CreateClaimInner() {
             </div>
           ))}
         </div>
+
+        {currentUser?.isProxy && proxyBeneficiaries.length > 0 && (
+          <div className="mt-3 border-t border-line pt-3">
+            <Field label="Claiming on behalf of" hint="Leave blank to raise this as your own claim.">
+              <Select
+                value={selectedBenefPernr}
+                onChange={setSelectedBenefPernr}
+                options={[
+                  { value: '', label: 'Myself (normal claim)' },
+                  ...proxyBeneficiaries.map((b) => ({ value: b.benefPernr, label: b.benefName })),
+                ]}
+              />
+            </Field>
+            {selectedBeneficiary && (
+              <div className="mt-2 rounded-lg border border-brand/30 bg-cream/40 px-3 py-2 text-sm text-ink">
+                <p>Cost Center: <span className="font-semibold">{selectedBeneficiary.costCenter}</span></p>
+                <p className="mt-1 text-xs font-semibold text-brand">This claim will go directly to Finance — no approver is needed.</p>
+              </div>
+            )}
+          </div>
+        )}
       </Card>
 
       {/* Original Expense Document - moved ahead of Claim Details so uploading the receipt first

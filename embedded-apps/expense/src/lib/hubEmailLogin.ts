@@ -90,6 +90,7 @@ export interface HubEmailLoginResult {
   role?: UserRole;
   isManager?: boolean;
   isFinance?: boolean;
+  isProxy?: boolean;
   name?: string;
   info?: any;
   error?: string;
@@ -138,8 +139,9 @@ export async function loginWithHubEmail(email: string): Promise<HubEmailLoginRes
     // the single source of truth for it, since it also covers the local/QA test-PERNR allowlist.
     const isManager = asFlag(sapResponse.IsManager);
     const isFinance = asFlag(sapResponse.IsFinance);
+    const isProxy = asFlag(sapResponse.IsProxy);
 
-    return { ok: true, employeeId: employeeId.toUpperCase(), role, isManager, isFinance, name: sapResponse.Name, info };
+    return { ok: true, employeeId: employeeId.toUpperCase(), role, isManager, isFinance, isProxy, name: sapResponse.Name, info };
   } catch {
     return { ok: false, error: 'Could not reach the server.' };
   }

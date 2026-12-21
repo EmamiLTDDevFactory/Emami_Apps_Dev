@@ -73,6 +73,17 @@ export interface ExpenseClaim {
   // FI document number/fiscal year, returned once a claim is actually posted (rawStatus 'S').
   belnr?: string;
   gjahr?: string;
+  // EDSK9B0F6Y (2026-12-21 handoff): proxy claim fields. On SEND (create), only benefPernr is set
+  // (by the creator, picking who the claim is for). On READ, SAP has swapped the owner: employeeId
+  // etc. above are already the BENEFICIARY's (not the creator's) for a proxy claim - proxyPernr /
+  // proxyName identify who actually raised it. isProxyClaim is derived once in
+  // mapSapClaimToExpenseClaim, never computed from employeeId == me (that means nothing for a
+  // proxy claim - see the handoff's "whose data is EmpId" section).
+  benefPernr?: string;
+  benefName?: string;
+  proxyPernr?: string;
+  proxyName?: string;
+  isProxyClaim?: boolean;
 }
 
 export interface SAPError {
@@ -113,6 +124,9 @@ export interface EmployeeProfile {
   // combination (e.g. manager AND finance). `role` is kept only as a display/profile label.
   isManager?: boolean;
   isFinance?: boolean;
+  // EDSK9B0F6Y (2026-12-21 handoff): true = this person has at least one active beneficiary in
+  // SAP's ZEXP_PROXY_MAP, so the "Claiming on behalf of" dropdown shows on Create Claim.
+  isProxy?: boolean;
 }
 
 export interface TaxCode {
