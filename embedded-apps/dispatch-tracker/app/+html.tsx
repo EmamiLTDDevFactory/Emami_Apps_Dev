@@ -19,8 +19,9 @@ export default function Root({ children }: { children: ReactNode }) {
         */}
         <ScrollViewStyleReset />
 
-        {/* Using raw CSS styles as an escape-hatch to ensure the background color never flickers in dark-mode. */}
-        <style dangerouslySetInnerHTML={{ __html: responsiveBackground }} />
+        {/* Static CSS (a constant below, no data) so the background color never flickers in dark-mode. Rendered as
+            the <style> element's text: React writes it out unchanged, as it contains no "</style". */}
+        <style>{responsiveBackground}</style>
         {/* Add any additional <head> elements that you want globally available on web... */}
       </head>
       <body>{children}</body>
