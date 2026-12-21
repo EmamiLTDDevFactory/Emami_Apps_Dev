@@ -98,12 +98,14 @@ function validateUpload(input, known, mapping) {
     if (errors.length) return { lines, errors, warnings, skipped, totals: { total: 0, byHeader: {} }, phasing: 'straight' };
 
     const mul = UNIT[unit];
+    const MONTH_NAMES = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
     const seen = new Map();
     let monthly = 0; let straight = 0;
     const unknownKeys = new Set();
     for (const [i, r] of rows.entries()) {
         const at = Number(r?.row) || i + 2;
-        const err = (m) => errors.push({ row: at, message: m });
+        const where = r?.labels?.sheet && r?.labels?.name ? `${String(r.labels.sheet).slice(0, 40)}, ${String(r.labels.name).slice(0, 80)}: ` : '';
+        const err = (m) => errors.push({ row: at, message: where + m });
         const key = String(r?.key ?? '').trim();
         if (!KEY_RE.test(key)) { err(`Reporting key "${key}" is missing or has characters that are not allowed.`); continue; }
         const g = headerGroup(r?.header, mapping);
@@ -129,14 +131,21 @@ function validateUpload(input, known, mapping) {
             months = Array.from({ length: 12 }, () => annual / 12);
             straight += 1;
         }
-        if (annual < 0 || months.some((m) => m < 0)) { err('Budget amounts cannot be negative.'); continue; }
+        if (annual < 0 || months.some((m) => m < 0)) {
+            const neg = months.map((m, k) => (m < 0 ? MONTH_NAMES[k] : null)).filter(Boolean);
+            err(`Budget amounts cannot be negative${neg.length ? ` (${neg.join(', ')})` : ''}.`); continue;
+        }
         if (annual === 0) { skipped += 1; continue; }
-        const k = `${company}|${key.toUpperCase()}|${g.id}|${site}`;
-        if (seen.has(k)) { err(`Duplicate of row ${seen.get(k)} (same reporting key, header${site ? ', site' : ''}${company ? ', company' : ''}).`); continue; }
+        // Simple template: the same report row may come from several sheets / brand names (BTL Research + BTL Others ...):
+        // one line each (added up on the screens), so the template comes back as uploaded. part = "sheet|BRAND NAME".
+        const part = String(r?.part ?? '').slice(0, 160);
+        const k = `${company}|${key.toUpperCase()}|${g.id}|${site}|${part}`;
+        if (seen.has(k)) { err(part ? `twice on this sheet (also row ${seen.get(k)}).` : `Duplicate of row ${seen.get(k)} (same reporting key, header${site ? ', site' : ''}${company ? ', company' : ''}).`); continue; }
         seen.set(k, at);
         const ref = known.get(key) || known.get(key.toUpperCase());
         if (!ref) unknownKeys.add(key);
         const labels = { category: String(r?.labels?.category ?? '').slice(0, 60), range: String(r?.labels?.range ?? '').slice(0, 60), brand: String(r?.labels?.brand ?? '').slice(0, 60), line: String(r?.labels?.line ?? '').slice(0, 80) };
+        if (part) { labels.sheet = String(r?.labels?.sheet ?? '').slice(0, 40); labels.name = String(r?.labels?.name ?? '').slice(0, 80); }
         lines.push({
             companyCode: company || ref?.companyCode || '', reportingKey: ref ? ref.key : key, headerGroup: g.id, site,
             annual: r2(annual * mul), months: months.map((m) => r2(m * mul)), labels,

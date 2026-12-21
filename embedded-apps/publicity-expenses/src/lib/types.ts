@@ -212,7 +212,16 @@ export interface BudgetVersion { id: number; fy: number; kind: 'OB' | 'RB'; vers
 export interface BudgetStatus { source: 'upload' | 'mock' | 'sap'; active: Partial<Record<'OB' | 'RB', BudgetVersion>>; versions: BudgetVersion[] }
 export interface TemplateLine { key: string; company: string; header: string; headerLabel: string; site: string; category: string; range: string; brand: string; line: string; cy: number; py: number; annual: number | null; months: number[] | null }
 export interface UploadRow { row: number; fy?: number | string | null; key: string; header: string; site?: string; company?: string; annual?: number | string | null; months?: (number | string | null)[]; labels?: { category?: string; range?: string; brand?: string; line?: string } }
+/** Simple budget template (sheets per head, brand names, Rs crore): one row of a head sheet. */
+export interface SimpleBudgetRow { row: number; sheet: string; name: string; months: (number | string | null)[] }
+/** Brand-name list IT keeps: brand name as the users write it -> reporting key (SAP report row); ignore = a total row. */
+export interface BudgetBrand { name: string; key: string; ignore: boolean; note?: string; /** users' sheets the brand is on; empty = every sheet */ sheets?: string[] }
+export interface BudgetBrandsInfo { entries: BudgetBrand[]; updatedBy: string | null; updatedAt: string | null; sheets: { sheet: string; header: string }[]; reportRows: { key: string; product: string; range: string; category: string }[] }
+export interface BudgetBrandsSave { errors: { row: number; message: string }[]; errorCount: number; saved: boolean; count?: number; linked?: number; ignored?: number }
+export interface SimpleTemplate { fy: number; kind: 'OB' | 'RB'; version: number | null; brandCount: number; unplaced: number; sheets: { sheet: string; header: string; rows: { name: string; key: string; months: number[] }[] }[] }
 export interface UploadResult {
+  /** Simple template: brand names with amounts that are not linked to an SAP report row yet (not loaded), in Rs crore. */
+  unlinked?: { sheet: string; name: string; total: number; known: boolean }[];
   errors: { row: number; message: string }[]; errorCount: number; warnings: { row: number; message: string }[]; lineCount: number; skipped: number;
   totals: { total: number; byHeader: Record<string, number> }; phasing: string; previous: { version: number; total: number; byHeader: Record<string, number> } | null; saved: BudgetVersion | null;
   /** One entry per fiscal year in the file (column "Fiscal year"; blank = the selected year); save = false: no amounts, not saved. */
