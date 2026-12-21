@@ -89,6 +89,8 @@ export function DispatchModal({
   const [town, setTown] = useState('');
   const [edd, setEdd] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
+  /** Shown right under the Route Code field — the form-level error sits at the bottom, off-screen when scrolled. */
+  const [routeError, setRouteError] = useState<string | null>(null);
   /** The route the details/transporter list currently belong to — from SAP, or the last successful Fetch. */
   const [confirmedRoute, setConfirmedRoute] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +111,7 @@ export function DispatchModal({
     setTown(routeFromSap ? sapTown : '');
     setEdd(routeFromSap ? sapEdd : null);
     setLookingUp(false);
+    setRouteError(null);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, row.invoice_no]);
@@ -143,10 +146,11 @@ export function DispatchModal({
   async function handleRouteLookup() {
     const rc = routeCode.trim();
     if (!rc) {
-      setError('Enter a Route Code first.');
+      setRouteError('Enter a Route Code first.');
       return;
     }
     setError(null);
+    setRouteError(null);
     setLookingUp(true);
     try {
       const d = await getRouteDetails(row.depot, rc);
@@ -155,7 +159,7 @@ export function DispatchModal({
       setEdd(d.edd ?? null);
       setConfirmedRoute(rc);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not fetch route details. Please try again.');
+      setRouteError(e instanceof ApiError ? e.message : 'Could not fetch route details. Please try again.');
     } finally {
       setLookingUp(false);
     }
@@ -256,6 +260,7 @@ export function DispatchModal({
             onChangeText={(v) => {
               const next = v.toUpperCase();
               setRouteCode(next);
+              setRouteError(null);
               if (next.trim() !== confirmedRoute) {
                 // Route changed after a Fetch: the fetched values and transporter no longer apply.
                 setConfirmedRoute('');
@@ -291,6 +296,8 @@ export function DispatchModal({
           </Pressable>
         ) : null}
       </View>
+
+      {routeError ? <Text style={{ color: colors.red, fontSize: 11, marginTop: 4 }}>{routeError}</Text> : null}
 
       <FieldLabel text="Distance" required />
       <TextField value={distanceKm ? `${Math.round(distanceKm)} km` : ''} onChangeText={() => {}} placeholder="—" disabled />
