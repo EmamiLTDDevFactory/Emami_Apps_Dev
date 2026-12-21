@@ -76,6 +76,10 @@ export interface PendingInvoice {
   distance_km: number;
   edd: string | null;
   status: string;
+  /** Present when SAP already holds them for the invoice (read-only in the dispatch form). */
+  lr_no?: string;
+  vehicle_type?: string;
+  transporter?: string;
 }
 
 /** InvoiceDispSet — streamlit_app/sap/invoices_disp.py */
