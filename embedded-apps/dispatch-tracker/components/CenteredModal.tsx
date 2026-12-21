@@ -24,7 +24,7 @@ export function CenteredModal({
       <Pressable style={styles.backdrop} onPress={onClose}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.centerWrap} pointerEvents="box-none">
           <Pressable onPress={(e) => e.stopPropagation()} style={[styles.card, shadow.lg, { maxWidth, maxHeight: cardMaxHeight }]}>
-            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>{children}</ScrollView>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator stickyHeaderIndices={[0]}>{children}</ScrollView>
           </Pressable>
         </KeyboardAvoidingView>
       </Pressable>
@@ -62,7 +62,8 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   centerWrap: { width: '100%', alignItems: 'center' },
   card: { width: '100%', backgroundColor: colors.surface, borderRadius: radius.lg, padding: 20 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+  // Child 0 of every dialog: pinned to the top of the scroll area, so it needs its own opaque background.
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 4, backgroundColor: colors.surface },
   iconChip: { width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 16, fontWeight: '800' },
   subtitle: { fontSize: 11, color: colors.g400, marginTop: 2 },

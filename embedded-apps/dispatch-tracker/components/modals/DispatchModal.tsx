@@ -178,17 +178,19 @@ export function DispatchModal({
     if (vehicleType === VEHICLE_TYPE_PLACEHOLDER) errs.push('Vehicle Type required.');
     if (isFtl && !vehicleNo.trim())
       errs.push("Vehicle No is required for FTL — enter the vehicle number or 'NA' if not available.");
-    if (!routeCode.trim()) errs.push('Route Code required.');
-    if (!distanceKm) errs.push('Distance required — click Fetch after entering the Route Code.');
-    if (!town.trim()) errs.push('Town required — click Fetch after entering the Route Code.');
-    if (!edd) errs.push('EDD required — click Fetch after entering the Route Code.');
+    // Route-block problems are reported under the Route Code field, not at the bottom of the form.
+    let routeProblem: string | null = null;
+    if (!routeCode.trim()) routeProblem = 'Route Code required.';
+    else if (!distanceKm || !town.trim() || !edd)
+      routeProblem = 'Distance, Town and EDD required — click Fetch to load them for this Route Code.';
+    setRouteError(routeProblem);
     if (!transporter || transporter === TRANSPORTER_PLACEHOLDER) errs.push('Transporter required.');
     else if (isOtherTransporter && !transporterName) errs.push('Transporter name required.');
     if (!cases.trim() || !Number.isFinite(Number(cases)) || Number(cases) <= 0)
       errs.push('Cases required (must be greater than 0).');
 
-    if (errs.length) {
-      setError(errs.join(' · '));
+    if (errs.length || routeProblem) {
+      setError(errs.length ? errs.join(' · ') : null);
       return;
     }
     setError(null);
