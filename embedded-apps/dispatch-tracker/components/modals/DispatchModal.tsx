@@ -153,7 +153,13 @@ export function DispatchModal({
     setRouteError(null);
     setLookingUp(true);
     try {
-      const d = await getRouteDetails(row.depot, rc);
+      // Invoice date as a plain Y-M-D (no timezone conversion) — it is the Fkdat key SAP needs.
+      const fkdat = String(row.invoice_date ?? '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fkdat)) {
+        setRouteError('Invoice date is missing, so route details cannot be fetched.');
+        return;
+      }
+      const d = await getRouteDetails(row.depot, rc, fkdat);
       setDistanceKm(d.distance_km || null);
       setTown(d.town ?? '');
       setEdd(d.edd ?? null);

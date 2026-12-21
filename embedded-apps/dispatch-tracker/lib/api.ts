@@ -244,10 +244,12 @@ export const postCancel = (body: CancelPayload) => postSapAction('InvoiceCanSet'
 export interface RouteDetails { route_code: string; distance_km: number; town: string; edd: string | null; }
 /**
  * RouteDetailsSet — Dispatch dialog's route lookup. Read by KEY (like CreditSet('…')), not $filter:
- * RouteDetailsSet(Werks='UN02',Route='ZGWKOL'). SAP returns Distz (distance), Ort01 (town) and Edd.
+ * RouteDetailsSet(Fkdat=datetime'2010-09-30T00:00:00',Werks='UN02',Route='ZGWKOL') — the three key fields
+ * (Fkdat = invoice date, which SAP adds the TAT to when it has to work out the EDD itself).
+ * SAP returns Distz (distance), Ort01 (town) and Edd.
  */
-export const getRouteDetails = async (werks: string, routeCode: string): Promise<RouteDetails> => {
-  const key = `Werks='${encodeURIComponent(werks)}',Route='${encodeURIComponent(routeCode)}'`;
+export const getRouteDetails = async (werks: string, routeCode: string, invoiceDate: string): Promise<RouteDetails> => {
+  const key = `Fkdat=${sapDateTimeLiteral(invoiceDate)},Werks='${encodeURIComponent(werks)}',Route='${encodeURIComponent(routeCode)}'`;
   let res: any;
   try {
     res = await requestSap(`/RouteDetailsSet(${key})?$format=json`);
