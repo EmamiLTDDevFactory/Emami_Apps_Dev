@@ -243,13 +243,19 @@ export const postCancel = (body: CancelPayload) => postSapAction('InvoiceCanSet'
 
 export interface RouteDetails { route_code: string; distance_km: number; town: string; edd: string | null; }
 /**
- * RouteDetailsSet — Dispatch dialog's route lookup. Werks (plant) + Route go in as the key
- * fields; SAP returns Distz (distance), Ort01 (town) and Edd for that plant/route.
+ * RouteDetailsSet — Dispatch dialog's route lookup. Read by KEY (like CreditSet('…')), not $filter:
+ * RouteDetailsSet(Werks='UN02',Route='ZGWKOL'). SAP returns Distz (distance), Ort01 (town) and Edd.
  */
 export const getRouteDetails = async (werks: string, routeCode: string): Promise<RouteDetails> => {
-  const q = `Werks eq '${encodeURIComponent(werks)}' and Route eq '${encodeURIComponent(routeCode)}'`;
-  const res: any = await requestSap(`/RouteDetailsSet?$filter=${q}&$format=json`);
-  const r = res.d?.results?.[0];
+  const key = `Werks='${encodeURIComponent(werks)}',Route='${encodeURIComponent(routeCode)}'`;
+  let res: any;
+  try {
+    res = await requestSap(`/RouteDetailsSet(${key})?$format=json`);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) throw new ApiError('No route details found for this Route Code.', 404);
+    throw e;
+  }
+  const r = res.d;
   if (!r) throw new ApiError('No route details found for this Route Code.', 404);
   return {
     route_code: (r.Route || routeCode).trim(),
