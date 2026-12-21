@@ -215,6 +215,9 @@ export function DispatchModal({
         vehicle_type: vehicleType,
         transporter: transporterName,
         cases: casesVal,
+        route_code: routeCode.trim(),
+        distance_km: distanceKm,
+        town: town.trim(),
       });
       // Move the row to Dispatched locally so it leaves Pending immediately. SAP's POST
       // returns before the update task commits, so an instant re-read can still miss it;
