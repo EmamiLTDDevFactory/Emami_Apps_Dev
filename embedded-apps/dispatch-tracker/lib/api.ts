@@ -11,7 +11,7 @@ import {
   PendingInvoice,
   ReturnedInvoice,
 } from '@/types/models';
-import { normalizeInvoice } from './sapMapping';
+import { normalizeInvoice, parseDate, parseFloatSafe } from './sapMapping';
 
 const TOKEN_KEY = 'dis_session_token';
 
@@ -240,6 +240,24 @@ export const postCancel = (body: CancelPayload) => postSapAction('InvoiceCanSet'
 // -------------------------------------------------------------------------
 // Lookups
 // -------------------------------------------------------------------------
+
+export interface RouteDetails { route_code: string; distance_km: number; town: string; edd: string | null; }
+/**
+ * RouteDetailsSet — Dispatch dialog's route lookup. Werks (plant) + Route go in as the key
+ * fields; SAP returns Distz (distance), Ort01 (town) and Edd for that plant/route.
+ */
+export const getRouteDetails = async (werks: string, routeCode: string): Promise<RouteDetails> => {
+  const q = `Werks eq '${encodeURIComponent(werks)}' and Route eq '${encodeURIComponent(routeCode)}'`;
+  const res: any = await requestSap(`/RouteDetailsSet?$filter=${q}&$format=json`);
+  const r = res.d?.results?.[0];
+  if (!r) throw new ApiError('No route details found for this Route Code.', 404);
+  return {
+    route_code: (r.Route || routeCode).trim(),
+    distance_km: parseFloatSafe(r.Distz),
+    town: (r.Ort01 || '').trim(),
+    edd: parseDate(r.Edd),
+  };
+};
 
 export const getTransporters = async (routeCode: string): Promise<string[]> => {
   const res: any = await requestSap(`/TransportSet?$filter=Route eq '${encodeURIComponent(routeCode)}'&$format=json`);
