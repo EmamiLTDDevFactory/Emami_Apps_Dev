@@ -500,7 +500,7 @@ const RAW_VIEWS: RawView[] = [
     ],
   },
   {
-    id: 'mrp1', label: 'Data - MRP 1', table: 'MARC', category: 'Production and MRP',
+    id: 'mrp1', label: 'MRP 1', table: 'MARC', category: 'Production and MRP',
     groups: [
       {
         title: 'General / MRP Procedure',
@@ -539,7 +539,7 @@ const RAW_VIEWS: RawView[] = [
     ],
   },
   {
-    id: 'mrp2', label: 'Data - MRP 2', table: 'MARC', category: 'Production and MRP',
+    id: 'mrp2', label: 'MRP 2', table: 'MARC', category: 'Production and MRP',
     groups: [
       {
         title: 'Procurement / Scheduling',
@@ -577,7 +577,7 @@ const RAW_VIEWS: RawView[] = [
     ],
   },
   {
-    id: 'mrp3', label: 'Data - MRP 3', table: 'MARC', category: 'Production and MRP',
+    id: 'mrp3', label: 'MRP 3', table: 'MARC', category: 'Production and MRP',
     groups: [
       {
         title: 'Forecast Req./ Planning Data',
@@ -610,7 +610,7 @@ const RAW_VIEWS: RawView[] = [
     ],
   },
   {
-    id: 'mrp4', label: 'Data - MRP 4', table: 'MARC', category: 'Production and MRP',
+    id: 'mrp4', label: 'MRP 4', table: 'MARC', category: 'Production and MRP',
     groups: [
       {
         title: 'Bom explosions/dependend Req. & Discontin. Ind',
@@ -646,7 +646,7 @@ const RAW_VIEWS: RawView[] = [
     ],
   },
   {
-    id: 'forecast', label: 'Data - Forcasting', table: 'MPOP', category: 'Production and MRP',
+    id: 'forecast', label: 'Forecasting', table: 'MPOP', category: 'Production and MRP',
     groups: [
       {
         title: 'General / No. of period req. Data',
@@ -688,7 +688,7 @@ const RAW_VIEWS: RawView[] = [
     ],
   },
   {
-    id: 'storage1', label: 'Plant Data - Storage 1', table: 'MARC / MARD', category: 'Plant and storage',
+    id: 'storage1', label: 'General Plant Data / Storage 1', table: 'MARC / MARD', category: 'Plant and storage',
     groups: [
       {
         title: 'General Data',
@@ -725,7 +725,7 @@ const RAW_VIEWS: RawView[] = [
     ],
   },
   {
-    id: 'storage2', label: 'Plant Data - Storage 2', table: 'MARA / MARC', category: 'Plant and storage',
+    id: 'storage2', label: 'General Plant Data / Storage 2', table: 'MARA / MARC', category: 'Plant and storage',
     groups: [
       {
         title: 'Weight/Volume Data',
@@ -907,7 +907,7 @@ const RAW_VIEWS: RawView[] = [
     ],
   },
   {
-    id: 'costing1', label: 'Data - Costing 1', table: 'MARC / MBEW', category: 'Accounting and costing',
+    id: 'costing1', label: 'Costing 1', table: 'MARC / MBEW', category: 'Accounting and costing',
     groups: [
       {
         title: 'General Data',
@@ -946,7 +946,7 @@ const RAW_VIEWS: RawView[] = [
     ],
   },
   {
-    id: 'costing2', label: 'Data - Costing 2', table: 'MBEW', category: 'Accounting and costing',
+    id: 'costing2', label: 'Costing 2', table: 'MBEW', category: 'Accounting and costing',
     groups: [
       {
         title: 'Std. cost estimate / Planned prices',

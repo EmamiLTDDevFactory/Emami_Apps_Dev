@@ -223,7 +223,7 @@ const lastCall = (method, re) => [...state.calls].reverse().find((c) => c.method
   await step('request page: field control and allowed actions decide; edit, save draft, submit', async () => {
     await page.goto(`${BASE}/master/material/requests/view/?id=MC0000001000`);
     await page.getByRole('heading', { name: 'DRAFT SAMPLE CREAM' }).waitFor();
-    await page.locator('.vn-item', { hasText: 'Data - MRP 1' }).click();
+    await page.locator('.vn-item', { hasText: 'MRP 1' }).click();
     const minbe = page.locator('#f-reorderPoint');
     await minbe.waitFor();
     assert.equal(await minbe.inputValue(), '5');
@@ -246,7 +246,7 @@ const lastCall = (method, re) => [...state.calls].reverse().find((c) => c.method
   await step('approver: SAP message mapped to the field, then approve with the changed data', async () => {
     await page.goto(`${BASE}/master/material/requests/view/?id=MC0000002000`);
     await page.getByRole('heading', { name: 'APPROVER SAMPLE OIL' }).waitFor();
-    await page.locator('.vn-item', { hasText: 'Data - MRP 1' }).click();
+    await page.locator('.vn-item', { hasText: 'MRP 1' }).click();
     await page.locator('#f-reorderPoint').fill('0');
     await page.getByRole('button', { name: /^Approve$/ }).last().click();
     await page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click();
