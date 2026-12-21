@@ -1,0 +1,17 @@
+@AbapCatalog.sqlViewName: 'ZIMTPOMRP'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'ZMRP valid today for a customer PO + material (A840)'
+// A840 key (read in SE11, EDS 900): KAPPL KSCHL BSTNK MATNR DATBI DATAB KNUMH.
+define view ZI_MT_PoMrpRecord as select from a840 as a
+  inner join konp as k on k.knumh = a.knumh and k.kopos = '01'
+{
+  key a.bstnk as PoNo,
+  key a.matnr as Material,
+      k.kbetr as Mrp,
+      k.konwa as Currency,
+      a.datab as ValidFrom,
+      a.datbi as ValidTo
+}
+where a.kappl = 'V' and a.kschl = 'ZMRP' and k.loevm_ko = ''
+  and a.datab <= $session.system_date and a.datbi >= $session.system_date

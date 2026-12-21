@@ -1,0 +1,83 @@
+MT Command Centre - Retailer PO to sales order (B2B engine): new DDIC objects, package ZMT_O2C
+================================================================================================
+Read with docs/design/B2B_SO_LOGIC.md. Existing staging tables ZB2B_PO_HEADER / ZB2B_PO_ITEM (filled by the
+EDI / bot / manual upload) are NOT changed: the engine reads them and writes back the same status fields the
+old ZB2B_SALES_AUTO program writes (STATUS, REMARKS, SALES_DOC_NO, SALES_ITEM, REASON_REJ, SAP_MRP,
+SAP_NET_VAL, DIFF_PRICE, MRP_CHECK, COST_CHECK). Fields read from SAP EDS 900 on 2026-12-20:
+  ZB2B_PO_HEADER (25): MANDT PO_NO(key, BSTKD 35) SOURCE_DATA PO_CREATION_DATE SALES_DOC_TYP SALES_ORG DISTR_CHANNEL
+     DIVISION SOLD_TO_PARTY SHIP_TO_PARTY PO_VALIDITY_DATE PO_EXTENSOIN_DATE VAL_EXTEN_REASON DOCUMENT_NAME
+     ASN_REQUIRE STATUS REMARKS SALES_DOC_NO ENTRY_DATE ERROR_REQUIRE DIFF_PRICE ENTRY_TIME MRP_CHECK COST_CHECK FLAG
+  ZB2B_PO_ITEM (28): MANDT PO_NO PO_ITEM(key, EBELP) SOURCE_DATA ORD_QUANTITY UOM ARTICLE_CODE MATERIAL DEPOT WERKS
+     MRP ORD_TAX_VAL ORD_NET_VAL TOTAL_ORD_VAL REASON_REJ EAN STATUS REMARKS SALES_DOC_NO SALES_ITEM ENTRY_DATE
+     ARTICLE_DESC SAP_MRP SAP_NET_VAL MRP_CHECK COST_CHECK DIFF_PRICE FLAG
+  NOTE: the header key is PO_NO only. Two retailers sending the same PO number collide. Recommended (not done
+  here, it changes the upload program): add SOLD_TO_PARTY to the key. The engine refuses a PO whose number
+  already has an order for another sold-to.
+
+1. Transparent table ZMT_B2B_RULE - how each retailer's POs are checked (replaces hard-coded STVARV / XD02 flags)
+   Delivery class A, data browser display allowed, size category 0, buffering: single records, log data changes ON
+   Field        Key Data element        Type  Len Description
+   MANDT        X   MANDT               CLNT    3
+   KUNNR        X   KUNNR               CHAR   10 Sold-to
+   VTWEG        X   VTWEG               CHAR    2 Distribution channel (blank = every channel)
+   VALID_TO     X   DATBI               DATS    8 Valid to
+   VALID_FROM       DATAB               DATS    8 Valid from
+   MRP_CHECK        ZMT_FLAG            CHAR    1 X = PO MRP must be in stock (default X)
+   PRICE_MODE       ZMT_B2B_PRICE_MODE  CHAR    1 E Emami price final / Z zero tolerance / T tolerance per piece (fixed values)
+   TOL_PER_PC       ZMT_B2B_TOL         DEC  7,2  Tolerance in INR per piece (mode T), 0.00 - 50.00
+   PO_INCL_GST      ZMT_FLAG            CHAR    1 X = the PO net value includes GST (removed at 18% before comparing)
+   CHANGED_BY       ZMT_APP_USER        CHAR   80 Emami Apps user (lower case)
+   CHANGED_ON       TIMESTAMPL          DEC    21
+   Customers without a row: MRP check on, Emami price final (mode E). Freshness % and transit days stay in ZMT_CUST
+   (ZFRSHN, ZTRANS_DY), which the app updates in the same LUW when they are given.
+
+2. Transparent table ZMT_B2B_RES - what the engine decided for every PO line (the "Why?" panel of the app)
+   Delivery class A, size category 3, buffering off.
+   MANDT        X   MANDT               CLNT    3
+   PO_NO        X   BSTKD               CHAR   35
+   PO_ITEM      X   EBELP               NUMC    5 00000 = header row (rule used, processed at / by)
+   RUN_ID           SYSUUID_C32         CHAR   32 ZMT_B2B_RUN-RUN_ID
+   OUTCOME          ZMT_B2B_OUTCOME     CHAR   12 ON_ORDER / REJECTED / NOT_ON_ORDER
+   ABGRU            ABGRU               CHAR    2 Reason given to the order item
+   QUEUE            ZMT_B2B_QUEUE       CHAR   10 PRICE / STOCK / MAPPING / BLOCKED / blank
+   ZDO5             KBETR               CURR 11,2 ZDO5 amount passed to the item (positive here, negative in pricing)
+   PO_MRP_REC       ZMT_FLAG            CHAR    1 X = ZMRP record created in A840 for PO + material
+   RESULT_JSON      ZMT_RESULT_JSON     STRING    The engine result for the line (checks, FEFO batches, price)
+   RESOLUTION_JSON  ZMT_RESULT_JSON     STRING    Last decision taken in the app (type, material, by, at)
+   PROCESSED_BY     ZMT_APP_USER        CHAR   80 Job user or Emami Apps user
+   PROCESSED_AT     TIMESTAMPL          DEC    21
+   Secondary index: none needed (always read by PO_NO).
+
+3. Transparent table ZMT_B2B_RUN - one row per engine run (job or "Run now"), shown on the app's run bar
+   MANDT        X   MANDT               CLNT    3
+   RUN_ID       X   SYSUUID_C32         CHAR   32
+   STARTED_AT       TIMESTAMPL          DEC    21
+   STARTED_BY       ZMT_APP_USER        CHAR   80 'Job ZMT_B2B_SO_CREATE (HH:MM)' or the app user
+   POS              INT4                INT4   10 POs looked at
+   CREATED          INT4                INT4   10 orders created or updated
+   PARTIAL          INT4                INT4   10 orders with rejected / left-out lines
+   ERRORS           INT4                INT4   10 POs without an order
+   Housekeeping: ZMT_DOC_IDEMP_CLEANUP also deletes runs older than 180 days.
+
+4. Append structure ZAVBAP_MT on VBAP, plus the matching appends the SD BAPIs need:
+   VBAP     ZZMRP  ZMT_PO_MRP  CURR 13,2 (reference VBAK-WAERK)  MRP printed on the customer PO
+   VBAPKOZ  ZZMRP  ZMT_PO_MRP  CURR 13,2      VBAPKOZX ZZMRP  CHAR 1
+   BAPE_VBAP ZZMRP CHAR 16 (extension structures must be character-like)   BAPE_VBAPX ZZMRP CHAR 1
+   Batch determination (ZSD_MODERN_TRADE_ECOMM_BTCH_DT, corrected) only picks batches with this MRP.
+   MV45AFZZ USEREXIT_MOVE_FIELD_TO_VBAP is NOT needed: the BAPI fills it through EXTENSIONIN.
+
+5. Data elements / domains
+   ZMT_FLAG CHAR1 (fixed values ' ', 'X')   ZMT_B2B_PRICE_MODE CHAR1 (E, Z, T)   ZMT_B2B_TOL DEC 7,2
+   ZMT_B2B_OUTCOME CHAR12   ZMT_B2B_QUEUE CHAR10   ZMT_PO_MRP CURR 13,2
+
+6. Lock object EZMT_B2B_PO on ZB2B_PO_HEADER, mode E, parameter PO_NO: the job and "Run now" never process the
+   same PO at the same time; a line action also takes it.
+
+7. Customising (SD, transport from DEV): VOV3 / table TVAG + TVAGT rejection reasons
+   12  Price difference beyond tolerance   (exists? check TVAGT; the logic file calls it "012" - ABGRU is CHAR 2)
+   M1  Material excluded for the customer   M2  Material blocked for sales
+   M3  MRP not available in stock           M4  Fresh stock not available
+   All five: "Statistical" OFF, so the rejected value is not in the order value.
+
+8. Authorisation: the gateway user and the job user need V_VBAK_VKO / V_VBAK_AAT (01, 02) for the MT sales orgs,
+   V_KONH_VKS (01) for condition type ZMRP (A840 records), S_TABU_NAM read on ZB2B_*, ZMT_B2B_*.

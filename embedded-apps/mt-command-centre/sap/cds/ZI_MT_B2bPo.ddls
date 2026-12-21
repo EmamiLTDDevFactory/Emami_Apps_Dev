@@ -1,0 +1,41 @@
+@AbapCatalog.sqlViewName: 'ZIMTB2BPO'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'Retailer POs in staging (ZB2B) with the rule and result used'
+@ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #M, dataClass: #TRANSACTIONAL }
+// Entity set B2bPoSet. Everything shown on the app's Retailer POs screen comes from SAP: the staging header
+// (written by the EDI / bot / manual upload), the order the engine created (SALES_DOC_NO), the header result row
+// of ZMT_B2B_RES (PO_ITEM 00000: rule used as JSON, processed at / by) and the freshness settings of ZMT_CUST.
+// Window: still open (status blank / R / O) or received in the last 45 days.
+// DCL ZI_MT_B2BPO restricts rows to the sales organisations of the caller (V_VBAK_VKO).
+define view ZI_MT_B2bPo as select from zb2b_po_header as h
+  left outer to one join kna1 as ag on ag.kunnr = h.sold_to_party
+  left outer to one join kna1 as we on we.kunnr = h.ship_to_party
+  left outer to one join zmt_cust as c on c.kunnr = h.sold_to_party
+  left outer to one join zmt_b2b_res as r on r.po_no = h.po_no and r.po_item = '00000'
+{
+  key h.po_no            as PoNo,
+      h.source_data      as SourceData,
+      h.sales_doc_typ    as DocType,
+      h.sales_org        as SalesOrg,
+      h.distr_channel    as DistrChannel,
+      h.division         as Division,
+      h.sold_to_party    as SoldTo,
+      ag.name1           as SoldToName,
+      h.ship_to_party    as ShipTo,
+      we.name1           as ShipToName,
+      h.po_creation_date as PoDate,
+      case when h.po_extensoin_date <> '00000000' then h.po_extensoin_date else h.po_validity_date end as ValidTo,
+      h.document_name    as DocumentName,
+      h.status           as Status,
+      h.remarks          as Remarks,
+      h.sales_doc_no     as SalesDocNo,
+      concat( h.entry_date, h.entry_time ) as EntryAt,
+      r.processed_at     as ProcessedAt,
+      r.processed_by     as ProcessedBy,
+      r.result_json      as RuleJson,
+      c.zfrshn           as Freshness,
+      c.ztrans_dy        as TransitDays
+}
+where h.status = '' or h.status = 'R' or h.status = 'O'
+   or h.entry_date >= dats_add_days( $session.system_date, -45, 'INITIAL' )

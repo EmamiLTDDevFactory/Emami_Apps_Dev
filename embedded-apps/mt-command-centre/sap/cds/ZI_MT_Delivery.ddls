@@ -1,0 +1,29 @@
+@AbapCatalog.sqlViewName: 'ZIMTDLV'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT outbound delivery headers (last 60 days)'
+@ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #L, dataClass: #TRANSACTIONAL }
+// Item level (the app groups by document). Rolling window on the creation date keeps every read small;
+// all codes are SAP codes - names come from the value-help views / text tables.
+// DCL ZI_MT_DELIVERY restricts rows to the sales organisations of the caller - see sap/README.md.
+define view ZI_MT_Delivery as select from likp as h
+  inner join vbuk as s on s.vbeln = h.vbeln
+  left outer to one join kna1 as ag on ag.kunnr = h.kunag
+  left outer to one join kna1 as we on we.kunnr = h.kunnr
+  left outer to one join vbkd as d on d.vbeln = h.vbeln and d.posnr = '000000'
+{
+  key h.vbeln as Delivery,
+      h.erdat as CreatedOn,
+      h.vstel as ShippingPoint,
+      h.werks as Plant,
+      h.vkorg as SalesOrg,
+      h.kunag as SoldTo,
+      ag.name1 as SoldToName,
+      h.kunnr as ShipTo,
+      we.name1 as ShipToName,
+      d.bstkd as CustomerPo,
+      case when s.wbstk = 'C' then 'X' else '' end as GoodsIssued,
+      h.wadat_ist as GoodsIssueDate,
+      case when s.fkstk = 'C' then 'X' else '' end as Billed
+}
+where h.lfart <> '' and h.vbtyp = 'J' and h.erdat >= dats_add_days( $session.system_date, -60, 'INITIAL' )

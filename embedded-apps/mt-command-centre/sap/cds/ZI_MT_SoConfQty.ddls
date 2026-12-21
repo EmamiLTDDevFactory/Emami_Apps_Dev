@@ -1,0 +1,12 @@
+@AbapCatalog.sqlViewName: 'ZIMTSOCONF'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: confirmed qty per order item'
+// Only ever read joined to ZI_MT_SalesOrder (filtered by key and window), so HANA aggregates just those items.
+define view ZI_MT_SoConfQty as select from vbep as e
+{
+  key e.vbeln as SalesOrder,
+  key e.posnr as Item,
+      sum( e.bmeng ) as ConfirmedQty
+}
+group by e.vbeln, e.posnr

@@ -1,0 +1,43 @@
+// One DCL source per role in ADT; kept together here for review.
+
+@EndUserText.label: 'MT: ZI_MT_SalesOrder by sales organisation'
+@MappingRole: true
+define role ZI_MT_SALESORDER {
+  grant select on ZI_MT_SalesOrder
+    where ( SalesOrg ) = aspect pfcg_auth( V_VBAK_VKO, VKORG, ACTVT = '03' );
+}
+
+@EndUserText.label: 'MT: ZI_MT_Delivery by sales organisation'
+@MappingRole: true
+define role ZI_MT_DELIVERY {
+  grant select on ZI_MT_Delivery
+    where ( SalesOrg ) = aspect pfcg_auth( V_VBAK_VKO, VKORG, ACTVT = '03' );
+}
+
+@EndUserText.label: 'MT: ZI_MT_Billing by sales organisation'
+@MappingRole: true
+define role ZI_MT_BILLING {
+  grant select on ZI_MT_Billing
+    where ( SalesOrg ) = aspect pfcg_auth( V_VBRK_VKO, VKORG, ACTVT = '03' );
+}
+
+@EndUserText.label: 'MT: ZI_MT_CustomerVH by sales organisation'
+@MappingRole: true
+define role ZI_MT_CUSTOMERVH {
+  grant select on ZI_MT_CustomerVH
+    where ( SalesOrganization ) = aspect pfcg_auth( V_VBAK_VKO, VKORG, ACTVT = '03' );
+}
+
+@EndUserText.label: 'MT: ZI_MT_B2bPo by sales organisation'
+@MappingRole: true
+define role ZI_MT_B2BPO {
+  grant select on ZI_MT_B2bPo
+    where ( SalesOrg ) = aspect pfcg_auth( V_VBAK_VKO, VKORG, ACTVT = '03' );
+}
+
+@EndUserText.label: 'MT: ZI_MT_B2bLine by sales organisation'
+@MappingRole: true
+define role ZI_MT_B2BLINE {
+  grant select on ZI_MT_B2bLine
+    where ( SalesOrg ) = aspect pfcg_auth( V_VBAK_VKO, VKORG, ACTVT = '03' );
+}

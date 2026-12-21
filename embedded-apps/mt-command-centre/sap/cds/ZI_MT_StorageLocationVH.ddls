@@ -1,0 +1,13 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHLGORT'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: Storage location'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
+define view ZI_MT_StorageLocationVH as select from t001l as k
+{
+  key k.lgort as Code,
+    k.lgobe as Text,
+    upper( concat_with_space( k.lgort, coalesce( k.lgobe, '' ), 1 ) ) as SearchText,
+    k.werks as Plant
+}

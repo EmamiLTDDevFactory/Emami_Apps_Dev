@@ -1,0 +1,20 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHKUNNR'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT value help: sold-to party per sales area'
+@ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #L, dataClass: #MASTER }
+// One row per customer and sales area (KNVV): filtered by SalesOrganization / DistributionChannel from the app.
+// DCL ZI_MT_CUSTOMERVH restricts to the sales areas of the caller (V_KNA1_VKO) - see sap/README.md.
+define view ZI_MT_CustomerVH as select from knvv as v
+  inner join kna1 as k on k.kunnr = v.kunnr
+{
+  key v.kunnr as Code,
+  key v.vkorg as SalesOrganization,
+  key v.vtweg as DistributionChannel,
+  key v.spart as Division,
+      k.name1 as Text,
+      k.ort01 as City,
+      v.kdgrp as CustomerGroup,
+      upper( concat_with_space( concat_with_space( v.kunnr, k.name1, 1 ), k.ort01, 1 ) ) as SearchText
+}
+where v.loevm = '' and k.loevm = '' and k.aufsd = ''

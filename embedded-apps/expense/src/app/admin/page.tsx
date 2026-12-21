@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Building2, ChevronRight, FileText, IndianRupee, Landmark, RefreshCw, Search, Settings2, ShieldAlert, User } from 'lucide-react';
+import { Building2, ChevronRight, FileText, IndianRupee, Landmark, RefreshCw, Search, Settings2, ShieldAlert, User, UserCog } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useClaim } from '../../context/ClaimContext';
 import { ExpenseClaim } from '../../types';
@@ -174,6 +174,24 @@ export default function AdminPage() {
           </div>
           <Button variant="primary" onClick={() => router.push('/internal-order/')} className="shrink-0">
             Open Internal Order Maintenance
+            <ChevronRight size={14} />
+          </Button>
+        </div>
+      </Card>
+
+      <Card className="mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand/10 text-brand">
+              <UserCog size={18} />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-ink">Proxy Claim Mapping</p>
+              <p className="text-xs text-inkSoft">Maintain who may raise an expense claim on behalf of whom (ZEXP_PROXY_MAP).</p>
+            </div>
+          </div>
+          <Button variant="primary" onClick={() => router.push('/proxy-map/')} className="shrink-0">
+            Open Proxy Claim Mapping
             <ChevronRight size={14} />
           </Button>
         </div>

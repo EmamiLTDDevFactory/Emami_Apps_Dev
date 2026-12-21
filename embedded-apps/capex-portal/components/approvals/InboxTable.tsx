@@ -49,45 +49,43 @@ export default function InboxTable(p: InboxTableProps) {
   const td = 'border-b border-sap-line px-3 py-2 align-middle';
   const patch = (next: Partial<RowFilters>) => p.onFiltersChange({ ...p.filters, ...next });
   const dirty = p.filters.query || p.filters.sla || p.filters.werks || p.filters.currLevel || p.filters.capextype;
-  // Header row drawn here (not via Card's title/actions, whose right side can't stretch): title on the left,
-  // the filters spread evenly across all the space in between (justify-between => equal gaps), and
-  // Approve Selected / Refresh on the right. Each label sits LEFT of its box so the bar stays one slim row
-  // the height of the buttons; on a narrow window the filters wrap instead of squeezing.
+  // Header row drawn here (not via Card's title/actions, whose right side can't stretch): fixed-width title,
+  // then the filters, then Approve Selected / Refresh. The filters are one CSS grid of 5 (label, box) pairs:
+  // labels take their natural width and every box gets an identical 1fr share of what is left, so all five
+  // boxes are exactly the same size and together fill the bar. The title has the same fixed width in both
+  // tables, so the CPE and Budget filters line up under each other. Labels sit LEFT of their box (one slim
+  // row the height of the buttons); below ~560px of filter space the grid moves to its own line.
   // Priority filter removed from both tables on request - RowFilters.priority stays '' so it never filters.
   const lbl = 'whitespace-nowrap text-[11px] font-bold text-sap-muted';
-  const sel = 'w-[80px]';
-  const inline = 'flex shrink-0 items-center gap-1.5';
+  const gap = 'pl-2.5'; // extra space before every label except the first, so pairs read as groups
+  const box = 'w-full min-w-0';
+  const fid = (f: string) => `${p.budget ? 'bud' : 'cpe'}-f-${f}`;
   return (
     <Card className="mb-4">
-      <header className="-mx-4 -mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-sap-line px-4 py-2.5">
-        <h2 className="shrink-0 text-[13px] font-extrabold text-sap-ink">{p.title} <span className="ml-1 text-[11px] font-semibold text-sap-muted">({p.rows.length})</span></h2>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <label className={inline}><span className={lbl}>Search</span>
-            <Input type="search" className="w-[130px]" placeholder="Doc no. or title" value={p.filters.query} onChange={(e) => patch({ query: e.target.value })} />
-          </label>
-          <label className={inline}><span className={lbl}>SLA</span>
-            <Select className="w-[88px]" value={p.filters.sla} onChange={(e) => patch({ sla: e.target.value as SlaState | '' })}>
-              <option value="">All</option><option value="breached">Breached</option><option value="atRisk">At Risk</option><option value="onTrack">On Track</option>
-            </Select>
-          </label>
-          <label className={inline}><span className={lbl}>Plant</span>
-            <Select className={sel} value={p.filters.werks} onChange={(e) => patch({ werks: e.target.value })}>
-              <option value="">All</option>
-              {p.filterOptions.werks.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </Select>
-          </label>
-          <label className={inline}><span className={lbl}>Currently With</span>
-            <Select className={sel} value={p.filters.currLevel} onChange={(e) => patch({ currLevel: e.target.value })}>
-              <option value="">All</option>
-              {p.filterOptions.currLevel.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </Select>
-          </label>
-          <label className={inline}><span className={lbl}>Capex Type</span>
-            <Select className={sel} value={p.filters.capextype} onChange={(e) => patch({ capextype: e.target.value })}>
-              <option value="">All</option>
-              {p.filterOptions.capextype.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </Select>
-          </label>
+      <header className="-mx-4 -mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-sap-line px-4 py-2.5">
+        <h2 className="w-[135px] shrink-0 whitespace-nowrap text-[13px] font-extrabold text-sap-ink">{p.title} <span className="ml-1 text-[11px] font-semibold text-sap-muted">({p.rows.length})</span></h2>
+        <div className="grid min-w-[560px] flex-1 items-center gap-x-1.5" style={{ gridTemplateColumns: 'repeat(5, auto minmax(0, 1fr))' }}>
+          <label htmlFor={fid('q')} className={lbl}>Search</label>
+          <Input id={fid('q')} type="search" className={box} placeholder="Doc / title" value={p.filters.query} onChange={(e) => patch({ query: e.target.value })} />
+          <label htmlFor={fid('sla')} className={`${lbl} ${gap}`}>SLA</label>
+          <Select id={fid('sla')} className={box} value={p.filters.sla} onChange={(e) => patch({ sla: e.target.value as SlaState | '' })}>
+            <option value="">All</option><option value="breached">Breached</option><option value="atRisk">At Risk</option><option value="onTrack">On Track</option>
+          </Select>
+          <label htmlFor={fid('plant')} className={`${lbl} ${gap}`}>Plant</label>
+          <Select id={fid('plant')} className={box} value={p.filters.werks} onChange={(e) => patch({ werks: e.target.value })}>
+            <option value="">All</option>
+            {p.filterOptions.werks.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Select>
+          <label htmlFor={fid('with')} className={`${lbl} ${gap}`}>Currently With</label>
+          <Select id={fid('with')} className={box} value={p.filters.currLevel} onChange={(e) => patch({ currLevel: e.target.value })}>
+            <option value="">All</option>
+            {p.filterOptions.currLevel.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Select>
+          <label htmlFor={fid('type')} className={`${lbl} ${gap}`}>Capex Type</label>
+          <Select id={fid('type')} className={box} value={p.filters.capextype} onChange={(e) => patch({ capextype: e.target.value })}>
+            <option value="">All</option>
+            {p.filterOptions.capextype.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Select>
         </div>
         <span className="flex shrink-0 items-center gap-2">
           {dirty && <Button onClick={() => p.onFiltersChange(NO_ROW_FILTERS)}>Clear</Button>}

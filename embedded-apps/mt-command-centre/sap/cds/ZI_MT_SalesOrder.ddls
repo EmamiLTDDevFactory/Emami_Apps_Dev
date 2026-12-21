@@ -1,0 +1,43 @@
+@AbapCatalog.sqlViewName: 'ZIMTSO'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT sales order items (last 120 days)'
+@ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #L, dataClass: #TRANSACTIONAL }
+// Item level (the app groups by document). Rolling window on the creation date keeps every read small;
+// all codes are SAP codes - names come from the value-help views / text tables.
+// DCL ZI_MT_SALESORDER restricts rows to the sales organisations of the caller - see sap/README.md.
+define view ZI_MT_SalesOrder as select from vbap as p
+  inner join vbak as a on a.vbeln = p.vbeln
+  inner join vbup as u on u.vbeln = p.vbeln and u.posnr = p.posnr
+  inner join vbuk as k on k.vbeln = p.vbeln
+  left outer to one join vbkd as d on d.vbeln = p.vbeln and d.posnr = '000000'
+  left outer to one join vbpa as we on we.vbeln = p.vbeln and we.posnr = '000000' and we.parvw = 'WE'
+  left outer to one join kna1 as c on c.kunnr = a.kunnr
+  left outer to one join ZI_MT_SoConfQty as q on q.SalesOrder = p.vbeln and q.Item = p.posnr
+  left outer to one join ZI_MT_SoDlvQty  as l on l.SalesOrder = p.vbeln and l.Item = p.posnr
+{
+  key p.vbeln as SalesOrder,
+  key p.posnr as Item,
+      a.auart as OrderType,
+      a.vkorg as SalesOrg,
+      a.vtweg as DistChannel,
+      a.kunnr as SoldTo,
+      c.name1 as SoldToName,
+      coalesce( we.kunnr, a.kunnr ) as ShipTo,
+      d.bstkd as CustomerPo,
+      a.erdat as CreatedOn,
+      a.vdatu as RequestedDate,
+      p.werks as Plant,
+      p.matnr as Material,
+      p.arktx as MaterialText,
+      p.vrkme as Uom,
+      p.netwr as NetValue,
+      a.waerk as Currency,
+      p.kwmeng as OrderedQty,
+      coalesce( q.ConfirmedQty, 0 ) as ConfirmedQty,
+      coalesce( l.DeliveredQty, 0 ) as DeliveredQty,
+      case when k.cmgst = 'B' or k.cmgst = 'C' then 'X' else '' end as CreditBlocked,
+      a.lifsk as DeliveryBlock,
+      p.abgru as Rejection   // rejected items are listed for the service level (line / case fill); the app keeps them out of values
+}
+where a.vbtyp = 'C' and a.erdat >= dats_add_days( $session.system_date, -120, 'INITIAL' )

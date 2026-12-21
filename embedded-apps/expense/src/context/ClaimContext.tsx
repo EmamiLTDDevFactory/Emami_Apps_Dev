@@ -3,7 +3,7 @@
 import axios from 'axios';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL, SAP_BASE_URL } from '../config/api';
-import { AreaCode, Attachment, CcAreaRow, ClaimKPIs, ClaimStatus, ConfigLogRow, ConfigVarName, ConfigVarRow, DoaChainRow, ExpenseClaim, MobCapRow, MobileMonthItem, OrderRow, SAPError, TaxCode } from '../types';
+import { AreaCode, Attachment, CcAreaRow, ClaimKPIs, ClaimStatus, ConfigLogRow, ConfigVarName, ConfigVarRow, DoaChainRow, ExpenseClaim, MobCapRow, MobileMonthItem, OrderRow, ProxyMapRow, SAPError, TaxCode } from '../types';
 import { getClaimCreatedTimestamp } from '../utils/claim-date';
 import { getHubToken } from '../lib/hubEmailLogin';
 import { useAuth } from './AuthContext';
@@ -31,7 +31,7 @@ interface ClaimContextType {
   // already-approved/posted month would otherwise silently fall off the "already claimed" check).
   // Returns [] on any failure (EmpId isn't confirmed filterable on ClaimHeaderSet yet) rather than
   // blocking the UI - this is a defense-in-depth check layered on top of the local-claims one.
-  fetchClaimedMonthsForExpenseType: (expenseTypeId: string) => Promise<string[]>;
+  fetchClaimedMonthsForExpenseType: (expenseTypeId: string, empIdOverride?: string) => Promise<string[]>;
   // Non-CTC: Mobile Exp - grade-based monthly cap lookup. Returns null on any failure (best-effort,
   // doesn't block the month card). eligibleAmount is null when NoCap='X' (explicitly uncapped) or
   // CapFound is blank (no cap row found for this grade) - both mean "don't enforce a cap or show a
@@ -42,6 +42,10 @@ interface ClaimContextType {
   // array (not an error) when there's nothing to choose - the backend falls back to the
   // supervisor flow in that case.
   fetchHodApprovers: (empId: string, amount: number, mode?: 'ADM') => Promise<{ apprId: string; apprName: string; apprEmail: string }[]>;
+  // EDSK9B0F6Y (2026-12-21 handoff): "Claiming on behalf of" - who the signed-in user (a proxy) may
+  // raise a claim for, from SAP's ZEXP_PROXY_MAP (admin-maintained, one proxy -> many beneficiaries).
+  // Empty for everyone who isn't a proxy - the Create Claim screen hides the dropdown in that case.
+  fetchProxyBeneficiaries: () => Promise<{ benefPernr: string; benefName: string; costCenter: string }[]>;
   updateDraft: (id: string, claimData: Partial<ExpenseClaim>, isDraft: boolean) => { success: boolean; warning?: string };
   deleteClaim: (id: string) => void;
   // Manager Actions
@@ -74,6 +78,12 @@ interface ClaimContextType {
   fetchOrders: (filters?: { setname?: string; kostl?: string; aufnr?: string; active?: boolean }) => Promise<OrderRow[]>;
   createOrderRow: (row: OrderRow, adminPernr: string) => Promise<OrderRow>;
   updateOrderRow: (row: OrderRow, adminPernr: string) => Promise<OrderRow>;
+  // Proxy Claim Mapping Maintenance (EDSK9B0F78) - who may raise a claim for whom. Aenam (the
+  // logged-in admin's PERNR) is mandatory on the list call, not just create/update - unlike
+  // OrderSet above, SAP refuses an un-scoped list of this table.
+  fetchProxyMap: (adminPernr: string, filters?: { proxyPernr?: string; benefPernr?: string; active?: boolean }) => Promise<ProxyMapRow[]>;
+  createProxyMapRow: (row: ProxyMapRow, adminPernr: string) => Promise<ProxyMapRow>;
+  updateProxyMapRow: (row: ProxyMapRow, adminPernr: string) => Promise<ProxyMapRow>;
   // Configuration Maintenance Actions — CRUD against the new ConfigVarSet/ConfigLogSet entities,
   // replacing the former STVARV-maintained variables (ZEXP_ADMIN, ZEXP_FINANCE,
   // ZEXP_EXPTYPE_SET, ZEXP_MOBILE_SET, ZEXP_NON_CTC_GO_LIVE, ZFI_EXPENCE_CLAIM).
@@ -342,6 +352,15 @@ const mapSapClaimToExpenseClaim = (sap: any, expenseTypes: any[]): ExpenseClaim 
     expenseAmt: parseFloat(sap.ExpenseAmt || '0') || 0,
     taxAmaount: parseFloat(sap.TaxAmaount || '0') || 0,
     receiptNo,
+    // EDSK9B0F6Y (2026-12-21 handoff): on a proxy claim, employeeId/employeeName/etc. above are
+    // already the BENEFICIARY's (SAP swaps the owner on read) - proxyPernr/proxyName are who
+    // actually raised it. '00000000' means "not a proxy claim" per the handoff, same as a blank
+    // SelAppr/CurrentApprover elsewhere in this mapper.
+    benefPernr: sap.BenefPernr || '',
+    benefName: sap.BenefName || '',
+    proxyPernr: sap.ProxyPernr || '',
+    proxyName: sap.ProxyName || '',
+    isProxyClaim: !!sap.ProxyPernr && sap.ProxyPernr !== '00000000',
     workflowHistory: [],
   };
 };
@@ -782,6 +801,16 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       sapPayload.SelAppr = String(selAppr).replace(/\D/g, '').padStart(8, '0').slice(0, 8);
     }
 
+    // EDSK9B0F6Y (2026-12-21 handoff): proxy claim - EmpId/EmpName/etc. above stay the logged-in
+    // creator's (set from claimData.employeeId, same as always); only BenefPernr is added. A proxy
+    // claim has no approver choice at all (goes straight to Finance), so SelAppr must never be sent
+    // even if one happened to be computed above for some other reason.
+    const benef = String((claimData as any).benefPernr || '').replace(/\D/g, '');
+    if (benef && benef !== empIdNumeric) {
+      sapPayload.BenefPernr = benef.padStart(8, '0').slice(0, 8);
+      delete sapPayload.SelAppr;
+    }
+
     // 3. Submit directly to SAP
     // Attachments travel as base64 inside the JSON body rather than a raw multipart upload.
     try {
@@ -887,10 +916,14 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // one the month picker already does. EmpId filterability on ClaimHeaderSet isn't confirmed yet
   // (same open prerequisite as the Admin search screen's EmpId/EmpName/Status/CostCenter filters),
   // so this fails soft to [] rather than blocking the month picker.
-  const fetchClaimedMonthsForExpenseType = async (_expenseTypeId: string): Promise<string[]> => {
-    if (!currentUser?.employeeId) return [];
+  const fetchClaimedMonthsForExpenseType = async (_expenseTypeId: string, empIdOverride?: string): Promise<string[]> => {
+    // EDSK9B0F6Y (2026-12-21 handoff): a proxy claim's already-claimed months must be checked
+    // against the BENEFICIARY's history, not the logged-in creator's - pass their PERNR here
+    // instead of relying on currentUser.employeeId.
+    const forEmpId = empIdOverride || currentUser?.employeeId;
+    if (!forEmpId) return [];
     try {
-      const empIdNumeric = currentUser.employeeId.replace(/\D/g, '').padStart(8, '0');
+      const empIdNumeric = forEmpId.replace(/\D/g, '').padStart(8, '0');
       const filter = encodeURIComponent(`EmpId eq '${empIdNumeric}'`);
       // CLAIMNAV's own per-line PeriodFrom/ExpenseDate is unreliable on this landscape (comes back
       // empty on the list call, and inconsistently even on a single-record re-read of the same
@@ -967,6 +1000,27 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return rows.map((r: any) => ({ apprId: r.ApprId, apprName: r.ApprName, apprEmail: r.ApprEmail }));
     } catch (err) {
       console.warn('[fetchHodApprovers] best-effort check failed:', err);
+      return [];
+    }
+  };
+
+  // EDSK9B0F6Y (2026-12-21 handoff): ProxyBenSet - same open-to-the-browser SAP set as HodApproverSet
+  // above. ProxyPernr is mandatory on the filter (SAP answers 400 "Filter ProxyPernr is required."
+  // without it) - fails soft to [] like every other best-effort list here, which also just means the
+  // dropdown stays hidden rather than blocking Create Claim.
+  const fetchProxyBeneficiaries = async (): Promise<{ benefPernr: string; benefName: string; costCenter: string }[]> => {
+    try {
+      const myEmpId = currentUser?.employeeId;
+      if (!myEmpId) return [];
+      const empIdNumeric = myEmpId.replace(/\D/g, '').padStart(8, '0');
+      const filter = encodeURIComponent(`ProxyPernr eq '${empIdNumeric}'`);
+      const response = await sapClient.get(`${SAP_BASE_URL}/ProxyBenSet?$filter=${filter}&$format=json`);
+      if (response.status < 200 || response.status >= 300) return [];
+
+      const rows = extractSapResults(response.data);
+      return rows.map((r: any) => ({ benefPernr: r.BenefPernr, benefName: r.BenefName, costCenter: r.CostCenter }));
+    } catch (err) {
+      console.warn('[fetchProxyBeneficiaries] best-effort check failed:', err);
       return [];
     }
   };
@@ -1631,6 +1685,59 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return handleSapWriteResponse(response, 'Failed to update internal order row');
   };
 
+  // Proxy Claim Mapping Maintenance (ProxyMapSet, TR EDSK9B0F78) - who may raise a claim for whom
+  // (ZEXP_PROXY_MAP). Composite key (ProxyPernr, BenefPernr), both locked once created - same shape
+  // as OrderSet above. Aenam is mandatory on the list filter too (unlike OrderSet), same mechanism
+  // ConfigVarSet already uses: SAP checks the caller is an admin from Aenam, not from anything the
+  // frontend asserts about itself.
+  const padPernr = (v: string) => (v || '').toString().replace(/\D/g, '').padStart(8, '0');
+
+  const fetchProxyMap = async (adminPernr: string, filters?: { proxyPernr?: string; benefPernr?: string; active?: boolean }): Promise<ProxyMapRow[]> => {
+    const parts = [`Aenam eq '${padPernr(adminPernr)}'`];
+    if (filters?.proxyPernr) parts.push(`ProxyPernr eq '${padPernr(filters.proxyPernr)}'`);
+    if (filters?.benefPernr) parts.push(`BenefPernr eq '${padPernr(filters.benefPernr)}'`);
+    if (filters?.active !== undefined) parts.push(`Active eq ${filters.active}`);
+    const filterQuery = `$filter=${encodeURIComponent(parts.join(' and '))}&`;
+    const response = await sapClient.get(`${SAP_BASE_URL}/ProxyMapSet?${filterQuery}$format=json`);
+    if (response.status < 200 || response.status >= 300) {
+      const errData = response.data;
+      const errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || 'Failed to fetch proxy mappings';
+      throw new Error(errMsg);
+    }
+    return extractSapResults(response.data) as ProxyMapRow[];
+  };
+
+  const buildProxyMapPayload = (row: ProxyMapRow, adminPernr: string) => ({
+    ProxyPernr: padPernr(row.ProxyPernr),
+    BenefPernr: padPernr(row.BenefPernr),
+    Active: row.Active,
+    Aenam: padPernr(adminPernr),
+  });
+
+  const createProxyMapRow = async (row: ProxyMapRow, adminPernr: string): Promise<ProxyMapRow> => {
+    const postData = buildProxyMapPayload(row, adminPernr);
+    const response = await sapClient.post(`${SAP_BASE_URL}/ProxyMapSet`, postData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return handleSapWriteResponse(response, 'Failed to create proxy mapping') as ProxyMapRow;
+  };
+
+  // PUT must resend the full object incl. Active - ProxyPernr/BenefPernr can't change once created.
+  // No DELETE - SAP refuses it with "Delete not allowed - set Active = false using update".
+  const updateProxyMapRow = async (row: ProxyMapRow, adminPernr: string): Promise<ProxyMapRow> => {
+    const putData = buildProxyMapPayload(row, adminPernr);
+    const keyUrl = `ProxyMapSet(ProxyPernr='${padPernr(row.ProxyPernr)}',BenefPernr='${padPernr(row.BenefPernr)}')`;
+    let response = await sapClient.put(`${SAP_BASE_URL}/${keyUrl}`, putData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (response.status === 405) {
+      response = await sapClient.post(`${SAP_BASE_URL}/ProxyMapSet`, putData, {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return handleSapWriteResponse(response, 'Failed to update proxy mapping') as ProxyMapRow;
+  };
+
   // Configuration Maintenance (ConfigVarSet/ConfigLogSet, live on dev 2026-11-24) — replaces the
   // former STVARV variables. Aenam (the logged-in admin's PERNR) is mandatory on every call, same
   // identity mechanism as DoaChainSet/MobCapSet above; the backend returns "Not authorised to
@@ -1721,8 +1828,17 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       .filter((c) => {
         // Role filtering logic (Segregation by EmpId and LoginId)
         if (roleFilter === 'employee') {
-          // My Claims tab: Only show claims where EmpId matches the logged-in user's LoginId
-          if (currentUser && c.employeeId !== currentUser.employeeId) {
+          // My Claims tab: shows where EmpId matches the logged-in user's LoginId - EXCEPT for a
+          // proxy claim, where EmpId is the BENEFICIARY's (per EDSK9B0F6Y section 2.4, SAP has
+          // swapped the owner on read), so the creator would otherwise never see their own proxy
+          // claims here. A proxy claim also counts as "mine" when I'm the one who raised it
+          // (ProxyPernr === me), on top of the normal "I'm the beneficiary" (EmpId === me) case.
+          const employeeNumericE = c.employeeId?.replace(/\D/g, '').padStart(8, '0') || '';
+          const proxyNumericE = c.proxyPernr?.replace(/\D/g, '').padStart(8, '0') || '';
+          const userNumericE = currentUser?.employeeId?.replace(/\D/g, '').padStart(8, '0') || '';
+          const isBeneficiary = employeeNumericE === userNumericE;
+          const isCreator = !!c.isProxyClaim && proxyNumericE === userNumericE;
+          if (currentUser && !isBeneficiary && !isCreator) {
             return false;
           }
         } else if (roleFilter === 'manager') {
@@ -1820,6 +1936,7 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         fetchClaimedMonthsForExpenseType,
         fetchEligibility,
         fetchHodApprovers,
+        fetchProxyBeneficiaries,
         updateDraft,
         deleteClaim,
         approveClaim,
@@ -1844,6 +1961,9 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         fetchOrders,
         createOrderRow,
         updateOrderRow,
+        fetchProxyMap,
+        createProxyMapRow,
+        updateProxyMapRow,
         fetchConfigVars,
         addConfigVar,
         updateConfigVar,

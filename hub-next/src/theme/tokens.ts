@@ -61,6 +61,7 @@ export const appAccents: Record<string, string> = {
   finance: '#5B4FE0', // RC Portal — indigo
   hr: '#EA580C', // Dispatch Tracker — orange
   inventory: '#DB2777', // MoldHealthCheck — pink
+  'mt-command-centre': '#7C3AED', // MT Command Centre — violet (its own brand), apart from the Sales blue
 };
 
 export function catColor(cat: string) {

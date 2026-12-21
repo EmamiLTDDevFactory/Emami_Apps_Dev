@@ -1,0 +1,15 @@
+@AbapCatalog.sqlViewName: 'ZIMTB2BRUN'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Retailer PO engine runs (job and Run now)'
+// Entity set B2bRunSet; the app reads the last 50 ordered by StartedAt desc.
+define view ZI_MT_B2bRun as select from zmt_b2b_run
+{
+  key run_id     as RunId,
+      started_at as StartedAt,
+      started_by as StartedBy,
+      pos        as Pos,
+      created    as Created,
+      partial    as Partial,
+      errors     as Errors
+}

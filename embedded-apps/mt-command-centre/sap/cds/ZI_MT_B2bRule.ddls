@@ -1,0 +1,25 @@
+@AbapCatalog.sqlViewName: 'ZIMTB2BRULE'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Retailer PO rules: every MT customer, with its rule if it has one'
+// Entity set B2bRuleSet. Customers come from ZMT_CUST (freshness %, transit days); the rule from ZMT_B2B_RULE.
+// A customer without a valid rule shows HasRule = blank and gets the default: MRP check on, Emami price final.
+define view ZI_MT_B2bRule as select from zmt_cust as c
+  left outer join zmt_b2b_rule as r on r.kunnr = c.kunnr and r.valid_to >= $session.system_date
+  left outer to one join kna1 as k on k.kunnr = c.kunnr
+{
+  key c.kunnr as SoldTo,
+  key coalesce( r.vtweg, '' ) as DistrChannel,
+  key coalesce( r.valid_to, '99991231' ) as ValidTo,
+      k.name1 as SoldToName,
+      case when r.kunnr is null then '' else 'X' end as HasRule,
+      coalesce( r.mrp_check, 'X' )  as MrpCheck,
+      coalesce( r.price_mode, 'E' ) as PriceMode,
+      r.tol_per_pc  as TolPerPc,
+      r.po_incl_gst as PoInclGst,
+      r.valid_from  as ValidFrom,
+      c.zfrshn      as Freshness,
+      c.ztrans_dy   as TransitDays,
+      r.changed_by  as ChangedBy,
+      r.changed_on  as ChangedOn
+}

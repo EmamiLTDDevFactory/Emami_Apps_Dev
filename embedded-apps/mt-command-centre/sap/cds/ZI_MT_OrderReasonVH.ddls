@@ -1,0 +1,12 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHAUGRU'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: Order reason'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
+define view ZI_MT_OrderReasonVH as select from tvau as k left outer to one join tvaut as t on t.augru = k.augru and t.spras = $session.system_language
+{
+  key k.augru as Code,
+    t.bezei as Text,
+    upper( concat_with_space( k.augru, coalesce( t.bezei, '' ), 1 ) ) as SearchText
+}

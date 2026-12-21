@@ -1,0 +1,17 @@
+@AbapCatalog.sqlViewName: 'ZIMTBATMRP'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MRP per batch (A974, ZMRP / ZNMR) valid today'
+// A974 key (read in SE11, EDS 900): KAPPL KSCHL MATNR CHARG DATBI DATAB KNUMH.
+// ZNMR (new MRP) wins over ZMRP when both are valid for the same batch.
+define view ZI_MT_BatchMrp as select from a974 as a
+  inner join konp as k on k.knumh = a.knumh and k.kopos = '01'
+{
+  key a.matnr as Material,
+  key a.charg as Batch,
+  key a.kschl as ConditionType,
+      k.kbetr as Mrp,
+      k.konwa as Currency
+}
+where a.kappl = 'V' and ( a.kschl = 'ZMRP' or a.kschl = 'ZNMR' ) and k.loevm_ko = ''
+  and a.datab <= $session.system_date and a.datbi >= $session.system_date

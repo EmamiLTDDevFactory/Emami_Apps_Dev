@@ -15,7 +15,7 @@ interface AuthContextType {
   setActiveRole: (role: UserRole | null) => void;
   // QA-only: lets RoleSwitcher toggle these independently of a real SAP login, since they're now
   // real state (not mutated on the PROFILES object) so toggling one actually re-renders.
-  setCapabilityFlags: (flags: { isManager?: boolean; isFinance?: boolean; isAdmin?: boolean }) => void;
+  setCapabilityFlags: (flags: { isManager?: boolean; isFinance?: boolean; isAdmin?: boolean; isProxy?: boolean }) => void;
   validEmployeeIds: string[];
 }
 
@@ -78,14 +78,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isManager, setIsManager] = useState(false);
   const [isFinance, setIsFinance] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isProxy, setIsProxy] = useState(false);
 
-  const currentUser = activeRole ? { ...PROFILES[activeRole], isManager, isFinance, isAdmin } : null;
+  const currentUser = activeRole ? { ...PROFILES[activeRole], isManager, isFinance, isAdmin, isProxy } : null;
   const isAuthenticated = !!activeRole;
 
-  const setCapabilityFlags = (flags: { isManager?: boolean; isFinance?: boolean; isAdmin?: boolean }) => {
+  const setCapabilityFlags = (flags: { isManager?: boolean; isFinance?: boolean; isAdmin?: boolean; isProxy?: boolean }) => {
     if (flags.isManager !== undefined) setIsManager(flags.isManager);
     if (flags.isFinance !== undefined) setIsFinance(flags.isFinance);
     if (flags.isAdmin !== undefined) setIsAdmin(flags.isAdmin);
+    if (flags.isProxy !== undefined) setIsProxy(flags.isProxy);
   };
 
   const validEmployeeIds = Object.values(PROFILES).map((p) => p.employeeId);
@@ -157,7 +159,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // already uses.
         const cachedInfo = parsedSession?.info;
         const hubEmailForRefresh = getHubEmail();
-        if (cachedInfo && hubEmailForRefresh && (cachedInfo.IsManager === undefined || cachedInfo.IsFinance === undefined)) {
+        if (cachedInfo && hubEmailForRefresh && (cachedInfo.IsManager === undefined || cachedInfo.IsFinance === undefined || cachedInfo.IsProxy === undefined)) {
           if (await tryHubEmailLogin()) return;
         }
 
@@ -183,6 +185,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsAdmin(resolveIsAdmin(info, employeeId));
         setIsManager(asFlag(info?.IsManager));
         setIsFinance(asFlag(info?.IsFinance));
+        setIsProxy(asFlag(info?.IsProxy));
         setActiveRole(role);
       } catch (error) {
         console.error('Failed to restore user session:', error);
@@ -228,6 +231,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsAdmin(resolveIsAdmin(info, employeeId));
       setIsManager(asFlag(info?.IsManager));
       setIsFinance(asFlag(info?.IsFinance));
+      setIsProxy(asFlag(info?.IsProxy));
 
       const sessionData = JSON.stringify({ role, employeeId, name, info });
       if (typeof window !== 'undefined' && window.sessionStorage) {
@@ -242,6 +246,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsManager(false);
     setIsFinance(false);
     setIsAdmin(false);
+    setIsProxy(false);
     if (typeof window !== 'undefined' && window.sessionStorage) {
       window.sessionStorage.removeItem('user_session');
     }

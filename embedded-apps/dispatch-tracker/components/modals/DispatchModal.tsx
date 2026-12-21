@@ -17,7 +17,7 @@ import {
 } from '@/components/Form';
 
 const VEHICLE_TYPE_PLACEHOLDER = '— Select —';
-const VEHICLE_TYPE_OPTIONS = [VEHICLE_TYPE_PLACEHOLDER, 'FTL (Full Truck Load)', 'PTL (Part Truck Load)', 'Trip'];
+const VEHICLE_TYPE_OPTIONS = [VEHICLE_TYPE_PLACEHOLDER, 'FTL (Full Truck Load)', 'PTL (Part Truck Load)'];
 const TRANSPORTER_PLACEHOLDER = '— Select Transporter —';
 /** Appended to the route's transporter list so a depot can dispatch via a carrier SAP
  *  doesn't have on that route. Picking it reveals a free-text box, and whatever is typed
@@ -27,8 +27,15 @@ const TRANSPORTER_OTHER_MAX = 100;
 const VEHICLE_TYPE_SHORT: Record<string, string> = {
   'FTL (Full Truck Load)': 'FTL',
   'PTL (Part Truck Load)': 'PTL',
-  Trip: 'Trip',
 };
+
+/** Map whatever SAP holds for Vehicle Type (e.g. "FTL", "ptl", "FTL (Full Truck Load)") to a dropdown option. */
+function sapVehicleType(raw?: string): string {
+  const v = (raw ?? '').trim().toUpperCase();
+  if (v.startsWith('FTL')) return 'FTL (Full Truck Load)';
+  if (v.startsWith('PTL')) return 'PTL (Part Truck Load)';
+  return '';
+}
 
 /** Ported 1:1 from the "dispatch" inline form in dis_shared_components.py render_pending() (§ _sh_action == "dispatch"). */
 export function DispatchModal({
@@ -44,6 +51,16 @@ export function DispatchModal({
 }) {
   const { applyLocalStatus } = useData();
   const invDate = toDate(row.invoice_date);
+
+  // LR Number, Vehicle Type and Transporter come from SAP when it already has them: shown
+  // read-only (greyed out). When SAP has no value the field stays editable. Dispatch Date,
+  // Vehicle No and Cases are always editable.
+  const sapLr = (row.lr_no ?? '').trim();
+  const sapVType = sapVehicleType(row.vehicle_type);
+  const sapTransporter = (row.transporter ?? '').trim();
+  const lrLocked = !!sapLr;
+  const vehicleTypeLocked = !!sapVType;
+  const transporterLocked = !!sapTransporter;
 
   const [dispatchDate, setDispatchDate] = useState<Date>(todayDate());
   const [lrNo, setLrNo] = useState('');
@@ -62,21 +79,24 @@ export function DispatchModal({
   useEffect(() => {
     if (!visible) return;
     setDispatchDate(todayDate());
-    setLrNo('');
-    setVehicleType(VEHICLE_TYPE_PLACEHOLDER);
+    setLrNo(sapLr);
+    setVehicleType(sapVType || VEHICLE_TYPE_PLACEHOLDER);
     setVehicleNo('');
-    setTransporter(TRANSPORTER_PLACEHOLDER);
+    setTransporter(sapTransporter || TRANSPORTER_PLACEHOLDER);
     setOtherTransporter('');
     setCases(String(row.no_of_cases ?? 0));
     setError(null);
-    setTransporterOptions([TRANSPORTER_PLACEHOLDER, TRANSPORTER_OTHER]);
+    // A SAP-supplied transporter is locked, so make sure it is in the list even if the route's list lacks it.
+    const withSap = (opts: string[]) =>
+      sapTransporter && !opts.includes(sapTransporter) ? [sapTransporter, ...opts] : opts;
+    setTransporterOptions(withSap([TRANSPORTER_PLACEHOLDER, TRANSPORTER_OTHER]));
     getTransporters(row.route_code)
-      .then((opts) => setTransporterOptions([TRANSPORTER_PLACEHOLDER, ...opts, TRANSPORTER_OTHER]))
-      .catch(() => setTransporterOptions([TRANSPORTER_PLACEHOLDER, TRANSPORTER_OTHER]));
+      .then((opts) => setTransporterOptions(withSap([TRANSPORTER_PLACEHOLDER, ...opts, TRANSPORTER_OTHER])))
+      .catch(() => setTransporterOptions(withSap([TRANSPORTER_PLACEHOLDER, TRANSPORTER_OTHER])));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, row.invoice_no]);
 
-  const isFtlOrTrip = vehicleType === 'FTL (Full Truck Load)' || vehicleType === 'Trip';
+  const isFtl = vehicleType === 'FTL (Full Truck Load)';
   const isOtherTransporter = transporter === TRANSPORTER_OTHER;
   /** The single value that goes to SAP, whichever way it was chosen. */
   const transporterName = (isOtherTransporter ? otherTransporter : transporter).trim();
@@ -92,10 +112,12 @@ export function DispatchModal({
       errs.push(`Date before Invoice Date (${fd(row.invoice_date)}).`);
     if (!lrNo.trim()) errs.push('LR Number required.');
     if (vehicleType === VEHICLE_TYPE_PLACEHOLDER) errs.push('Vehicle Type required.');
-    if (isFtlOrTrip && !vehicleNo.trim())
-      errs.push("Vehicle No is required for FTL/Trip — enter the vehicle number or 'NA' if not available.");
+    if (isFtl && !vehicleNo.trim())
+      errs.push("Vehicle No is required for FTL — enter the vehicle number or 'NA' if not available.");
     if (!transporter || transporter === TRANSPORTER_PLACEHOLDER) errs.push('Transporter required.');
     else if (isOtherTransporter && !transporterName) errs.push('Transporter name required.');
+    if (!cases.trim() || !Number.isFinite(Number(cases)) || Number(cases) <= 0)
+      errs.push('Cases required (must be greater than 0).');
 
     if (errs.length) {
       setError(errs.join(' · '));
@@ -159,22 +181,28 @@ export function DispatchModal({
       />
 
       <FieldLabel text="LR Number" required />
-      <TextField value={lrNo} onChangeText={setLrNo} placeholder="Enter LR number" />
+      <TextField value={lrNo} onChangeText={setLrNo} placeholder="Enter LR number" disabled={lrLocked} />
 
       <FieldLabel text="Vehicle Type" required />
-      <SelectField value={vehicleType} options={VEHICLE_TYPE_OPTIONS} onChange={setVehicleType} />
+      <SelectField
+        value={vehicleType}
+        options={VEHICLE_TYPE_OPTIONS}
+        onChange={setVehicleType}
+        disabled={vehicleTypeLocked}
+      />
 
-      <FieldLabel text="Vehicle No" required={isFtlOrTrip} />
+      <FieldLabel text="Vehicle No" required={isFtl} />
       <TextField
         value={vehicleNo}
         onChangeText={setVehicleNo}
-        placeholder={isFtlOrTrip ? 'e.g. WB12AB3456 or NA' : 'e.g. WB12AB3456'}
+        placeholder={isFtl ? 'e.g. WB12AB3456 or NA' : 'e.g. WB12AB3456'}
       />
 
       <FieldLabel text="Transporter" required />
       <SelectField
         value={transporter}
         options={transporterOptions}
+        disabled={transporterLocked}
         onChange={(v) => {
           setTransporter(v);
           if (v !== TRANSPORTER_OTHER) setOtherTransporter('');

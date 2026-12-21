@@ -1,0 +1,172 @@
+export interface Me { email: string; roles: string[]; scope: { salesOrgs?: string[]; plants?: string[] }; system: string; demo: boolean; writes: string }
+export interface Action { label: string; to: string; query?: Record<string, string> }
+export interface Insight { id: string; kind: string; severity: 'critical' | 'high' | 'medium' | 'info'; title: string; detail: string; impact: number; count: number; action: Action }
+export interface Kpis { openOrders: number; openValue: number; fillRate: number; dispatchedToday: number; toInvoice: number; overdue: number; receivable: number }
+export interface Home { system: string; demo: boolean; kpis: Kpis; insights: Insight[]; todo: { id: string; title: string; action: Action }[]; running: { id: string; label: string; progress: { done: number; total: number } }[] }
+export interface VhValue { code: string; text: string; extra?: Record<string, string | number> }
+
+export interface Order {
+  salesOrder: string; orderType: string; salesOrg: string; distChannel: string; soldTo: string; soldToName: string; shipTo: string; customerPo: string; createdOn: string;
+  source: string; netValue: number; currency: string; orderedQty: number; confirmedQty: number; deliveredQty: number; status: string; creditBlocked: boolean; deliveryBlock: string; plants: string[];
+  category?: string; billingBlock?: string; orderReason?: string; referenceDoc?: string; createdBy?: string;
+}
+export interface Line {
+  salesOrder: string; item: string; scheduleLine: string; salesOrg: string; plant: string; material: string; materialText: string; soldTo: string; soldToName: string; shipTo: string; shipToName: string;
+  customerGroup: string; requestedQty: number; confirmedQty: number; deliveredQty: number; requestedDate: string; unitPrice: number; uom: string; customerPo: string; poValidTo?: string;
+  appointmentAt?: string | null; creditBlocked?: boolean; deliveryBlock?: string; promotion?: boolean;
+}
+export interface Flow {
+  order?: Order; items?: { item: string; material: string; materialText: string; qty: number; confirmed: number; delivered: number; unitPrice: number }[];
+  deliveries: Delivery[]; billing: Invoice[]; accounting: { document: string; billingDoc: string; amount: number; cleared: boolean }[];
+}
+export interface NewOrder { ref: string; salesOrg: string; distChannel: string; division: string; soldTo: string; shipTo: string; customerPo: string; requestedDate: string; items: { material: string; plant: string; quantity: number }[] }
+export interface DocResult { ref: string; ok: boolean; po?: string; salesOrder?: string; delivery?: string; materialDoc?: string; billingDoc?: string; messages: { type: string; text: string }[]; unknown?: boolean; simulated?: { netValue: number; tax?: number } }
+export type DocAction = 'CREATE_SO' | 'CREATE_DELIVERY' | 'POST_GI' | 'CREATE_BILLING';
+export interface BatchSummary { total: number; ok: number; failed: number; unknown: number }
+export interface Batch { id: string; status: string; action: string; label: string; progress: { done: number; total: number }; results?: DocResult[]; summary?: BatchSummary; createdAt?: string; createdBy?: string; error?: string }
+
+// short stock
+export interface FieldDef { label: string; type: 'code' | 'bool' | 'number'; vh?: string; options?: string[] }
+export interface BopMeta { fields: Record<string, FieldDef>; ops: Record<string, string[]>; sortable: Record<string, string>; strategies: string[] }
+export interface Condition { field: string; op: string; values: (string | number)[] }
+export interface SegmentInput { name: string; description?: string; groups: Condition[][]; sort: { field: string; dir: 'asc' | 'desc' }[] }
+export interface Segment extends SegmentInput { id: string; version: number; status: string; demo?: boolean; updatedAt?: string }
+export interface SegmentPreview { count: number; orders: number; customers: number; value: number }
+export interface VariantSettings { maxReductionPct: number; fairnessCapPct: number; highValueImpact: number; protectAppointmentHours: number; freezeExpiredPo: boolean }
+export interface VariantInput { name: string; description?: string; steps: { segmentId: string; strategy: string }[]; settings: VariantSettings }
+export interface Variant extends VariantInput { id: string; version: number; status: string }
+export interface RunLine {
+  key: string; salesOrder: string; item: string; plant: string; material: string; materialText: string; soldTo: string; soldToName: string; demand: number; baseline: number; proposed: number;
+  delta: number; strategy: string | null; segment: string; rank: number | null; score: number; status: string; reason: string; approval: string; flags: string[]; explanation: string; outcome?: string; sapMessage?: string; unitPrice: number;
+  customerGroup?: string; requestedDate?: string; protection?: string | null;
+}
+export interface RunGroup { key: string; plant: string; material: string; materialText: string; status: string; exceptions: string[]; freeAtp: number; pool?: number; demand: number; baseline: number; proposed: number; lines: number; changed: number; fillBefore: number; fillAfter: number; benefit: number; harm: number }
+export interface Run {
+  id: string; version: number; status: string; variantId: string; variantName: string; createdBy: string; createdAt: string;
+  totals: { lines: number; groups: number; changed: number; gained: number; lost: number; infeasible: number; elevated: number; approval: string; benefit: number; harm: number };
+  groups?: RunGroup[]; lines?: RunLine[]; history: { at: string; by: string; what: string }[]; staleReason?: string; approvalExpiresAt?: string; outcome?: { applied: number; failed: number }; filter?: { plants: string[]; materials: string[] };
+}
+
+// dispatch
+export interface ReadyLine { salesOrder: string; item: string; plant: string; material: string; materialText: string; qty: number; uom: string; requestedDate: string; customerPo: string; appointmentAt?: string | null; value: number }
+export interface ReadyGroup { key: string; plant: string; shipTo: string; shipToName: string; soldToName: string; lines: ReadyLine[]; value: number; earliest: string }
+export interface Delivery {
+  delivery: string; createdOn: string; plant: string; soldTo: string; soldToName: string; shipTo: string; shipToName: string; customerPo: string; goodsIssued: boolean; goodsIssueDate: string | null;
+  billed: boolean; billingDoc?: string; items: { item: string; material: string; materialText: string; qty: number; uom: string; batch: string; expiryDate: string | null; salesOrder: string }[]; asn?: { id: string; status: string } | null;
+}
+export interface Billable { delivery: string; soldTo: string; soldToName: string; plant: string; goodsIssued: boolean; createdOn: string; customerPo: string; items: number; blocked: string }
+export interface Asn { id: string; version: number; status: string; delivery: string; shipToName: string; soldToName: string; customerPo: string; appointmentAt: string | null; vehicleNo: string; transporter: string; totalQty: number; items: { material: string; materialText: string; ean: string; qty: number; batch: string; expiryDate: string | null }[]; grn?: { no: string; shortQty: number; outcome?: GrnOutcome | null } }
+
+// money
+export interface Invoice { billingDoc: string; billingDate: string; soldTo: string; soldToName: string; netValue: number; tax: number; currency: string; irn?: string; customerPo?: string; deliveries: string[] }
+export interface OpenItem { billingDoc: string; customer: string; customerName: string; amount: number; dueDate: string; documentDate: string }
+export interface Receivable { customer: string; customerName: string; open: number; overdue: number; items: number; oldestDue: string }
+export interface CashMatch { payer: string | null; caseType: string; caseLabel: string; severity: string; band: string; score: number; hardBlock: boolean; flags: { code: string; severity: string; text: string }[]; best: { kind: string; invoices: string[]; invoiceTotal: number; difference: number; parts: Record<string, number> } | null; exposure: number }
+export interface CashCase { id: string; version: number; status: string; amount: number; receipt: { remitter: string; narrative: string; utr: string; valueDate: string }; match: CashMatch; slaDueAt: string; proposedBy?: string; history: { at: string; by: string; what: string }[]; demo?: boolean }
+export interface Claim { id: string; version: number; status: string; reason: string; reasonLabel: string; amount: number; customer: string; customerName?: string; customerRef: string; invoices: string[]; flags: string[]; evidence: { name: string; provided: boolean }[]; note: string; createdBy: string; createdAt: string; acceptedAmount?: number; customerPo?: string; contest?: string; chaseBy?: string; asn?: string }
+
+// customer PO upload
+export interface PoLine { casePack?: number; row: number; material: string; materialText: string; article: string; ean: string; matchedBy: string; qty: number; uom: string; price: number | null; plant: string; issues: string[]; sapPrice?: number; variancePct?: number | null; confirmedQty?: number }
+export interface CustomerPo {
+  id: string; version: number; status: string; poNumber: string; soldTo: string; soldToName?: string; shipTo: string; shipToName?: string; shipToFrom?: string; poDate: string; poValidTo: string; deliveryDate: string; lines: PoLine[]; lineCount: number;
+  issues: string[]; warnings: string[]; sapIssues?: string[]; value: number; sapValue?: number | null; checkedAt?: string | null; salesOrder?: string | null; fileName: string; createdAt: string;
+}
+
+// admin
+export interface Member { email: string; roles: string[]; scope: { salesOrgs?: string[]; plants?: string[] }; updatedBy?: string; updatedAt?: string }
+export interface AuditEntry { id: number; at: string; actor: string; action: string; object: string; detail: Record<string, unknown> }
+export interface Health { system: string; source: string; writes: string; sap: { active: number; waiting: number; max: number }; store: string; cache: number }
+
+// stock pick rules (batch determination)
+export interface BatchFieldDef { label: string; type: 'code' | 'number' | 'date' | 'bool'; unit?: string; vh?: string; options?: string[]; help?: string }
+export interface StockRuleMeta {
+  scopeFields: Record<string, FieldDef>; batchFields: Record<string, BatchFieldDef>; ops: Record<string, string[]>; scopeOps: Record<string, string[]>;
+  sortFields: Record<string, string>; sortModes: Record<string, string>;
+}
+export interface StockRuleInput {
+  name: string; description?: string; priority: number; active: boolean; validFrom?: string; validTo?: string;
+  scope: Condition[][]; requirements: Condition[]; sortMode: string; sort: { field: string; dir: 'asc' | 'desc' }[];
+  split: { maxBatches: number; minQtyPerBatch: number; wholeCases: boolean; allowPartial: boolean };
+  options: { matchPoMrp: boolean; noOlderThanLastShipped: boolean };
+}
+export interface StockRule extends StockRuleInput { id: string; version: number; status: string; demo?: boolean; updatedAt?: string; updatedBy?: string }
+export interface BatchPick { batch: string; qty: number; expiryDate: string; mfgDate: string; mrp: number; remainingShelfLifePct: number; storageLocation?: string }
+export interface StockPreview {
+  available: boolean; note?: string; keyDate?: string;
+  line?: { salesOrder: string; item: string; material: string; materialText: string; plant: string; soldToName: string; qty: number };
+  pick?: { ruleName: string; picks: BatchPick[]; excluded: { batch: string; expiryDate: string; remainingShelfLifePct: number; qty: number; reasons: string[] }[]; pickedQty: number; shortQty: number; ok: boolean; explanation: string };
+  batches?: { batch: string; qty: number; mfgDate: string; expiryDate: string; mrp: number; batchStatus: string; remainingShelfLifePct: number; remainingShelfLifeDays: number }[];
+}
+
+// supply protection (S/4 aATP style)
+export type SpMode = 'LOG' | 'ENFORCE' | 'OFF';
+export type SpChar = 'soldTo' | 'customerGroup' | 'salesOrg' | 'distChannel';
+export interface SpGroup { id?: string; name: string; priority?: number; qty: number; match: Partial<Record<SpChar, string[]>>; byBucket?: Record<string, number> }
+export interface SpGroupFigures { id: string; name: string; priority: number; protected: number; consumed: number; remaining: number; demand: number }
+export interface SpObject { id: string; material: string; plant: string; bucket: 'WEEK' | 'MONTH'; mode: SpMode; validFrom: string; validTo: string; note?: string; groups: SpGroup[];
+  active: boolean; buckets: { bucket: string; ends: string; groups: SpGroupFigures[] }[]; alerts: { tone: 'bad' | 'warn' | 'info'; text: string }[] }
+export interface SpCheck { confirmable: number; wouldConfirm?: number; held: number; group: string | null; mode: SpMode | null; enforce: boolean; object: string | null; bucket: string | null; holders: { name: string; priority: number; qty: number }[] }
+
+// retailer scorecard
+export interface ScoreFigures { orders: number; fillRate: number | null; lineFillRate: number | null; lines: number; inFullPct: number | null; onTimePct: number | null; otifPct: number | null; value: number; missReasons: { reason: string; count: number }[] }
+export interface ScoreRow extends ScoreFigures {
+  soldTo: string; soldToName: string; targets: { fillRate: number; lineFill: number; otif: number }; asnOnTimePct: number | null; grnShortPct: number | null; penalties: number; penaltyValue: number; below: string[];
+  dcs: (ScoreFigures & { shipTo: string; shipToName: string })[];
+}
+export interface RetailerTerms { fillRateTarget: number; lineFillTarget: number; otifTarget: number; grnTolerancePct: number; transitDays: number; chaseDays: number }
+export interface Scorecard { from: string; until: string; days: number; overall: ScoreFigures; rows: ScoreRow[]; terms: { default: RetailerTerms; customers: Record<string, Partial<RetailerTerms>> } }
+export interface GrnOutcome { kind: string; text: string; shortPct?: number; value?: number; claimId?: string }
+
+// ---------------------------------------------------------------- rev 2: documents, STO, overview, reports
+export type DocKind = 'sales' | 'delivery' | 'billing';
+export type Msg = { type: string; text: string };
+/** A SAP document as displayed (sales document / delivery / billing): header fields + items; shapes differ by kind. */
+export type AnyDoc = Record<string, any> & { items: Record<string, any>[] };
+export interface StoStep { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }
+export interface StoItem { item: string; material: string; materialText: string; qty: number; uom: string; issued: number; received: number; openQty: number; inTransit: number; transferPrice: number }
+export interface Sto {
+  po: string; docType: string; supplyingPlant: string; receivingPlant: string; createdOn: string; createdBy: string; deliveryDate: string; note: string; status: string;
+  gstTreatment: string; leadTimeDays: number; distanceKm: number; netValue: number; delivery: string | null; giDoc: string | null; giDate: string | null; billingDoc: string | null;
+  irn: string | null; ewayBill: string | null; ewbValidTo: string | null; ewbStatus: string; grDocs: string[]; grDate: string | null; dueDate: string; late: boolean; transitLoss: number;
+  items: StoItem[]; steps: StoStep[];
+}
+export interface StoLane { supplyingPlant: string; receivingPlant: string; leadTimeDays: number; docType: string; gstTreatment: string; transferPricePct: number; ewbThreshold: number; distanceKm: number; active: boolean; supplyingState?: string; receivingState?: string }
+export interface StoProposal { receivingPlant: string; supplyingPlant: string; material: string; materialText: string; shortQty: number; inTransit: number; proposedQty: number; leadTimeDays: number; docType: string; value: number; supplierFree: number }
+export interface OvKpi { id: string; label: string; value: number; type: 'money' | 'num' | 'pct'; sub: string; to: string; query: Record<string, string>; tone: 'accent' | 'good' | 'warn' | 'bad'; formula: string }
+export interface Overview {
+  kpis: OvKpi[]; steps: { id: string; label: string; count: number; errors?: number; errorsLabel?: string; to: string; query: Record<string, string> }[];
+  watch: { kind: string; tone: 'bad' | 'warn'; title: string; detail: string; to: string; query: Record<string, string> }[];
+  trend: { day: string; ordered: number; invoiced: number }[]; ageing: { label: string; value: number }[]; topCustomers: { key: string; label: string; value: number }[];
+  service: { key: string; label: string; fillRate: number | null; otif: number | null; target?: number }[]; system: string; demo: boolean;
+}
+export interface Task { id: string; type: string; title: string; detail: string; to: string; query: Record<string, string>; late?: boolean }
+export interface ReportDef { id: string; group: string; title: string; hint: string }
+export interface ReportCol { key: string; label: string; type: 'text' | 'code' | 'num' | 'money' | 'date' | 'status'; doc?: 'sales' | 'delivery' | 'billing' | 'sto' }
+export interface Report { id: string; title: string; hint: string; group: string; dateField: string | null; columns: ReportCol[]; rows: Record<string, string | number | null>[]; total: number; kpis: { label: string; value: number; type: string; tone?: 'good' | 'warn' | 'bad' }[] }
+
+// ---------------------------------------------------------------- retailer POs (ZB2B staging -> sales orders, engine ZCL_MT_B2B_SO_ENGINE)
+export type B2bQueue = 'MAPPING' | 'PRICE' | 'STOCK' | 'BLOCKED';
+export type B2bQueueState = 'OPEN' | 'WAITING_APPROVAL' | 'WAITING_RETAILER' | 'CLOSED' | 'RESOLVED';
+export interface B2bCheck { id: string; label: string; ok: boolean; detail: string }
+export interface B2bPrice { mode: 'E' | 'Z' | 'T'; zslp: number; zcmt: number | null; diff: number | null; tol: number; zcmtAmount: number | null; zmdfAmount: number | null; zdo5Amount: number }
+export interface B2bBatch { batch: string; storageLocation: string; mrp: number; mfgDate: string; expiryDate: string; remainingPct: number; freeQty: number }
+export interface B2bResult { outcome: 'ON_ORDER' | 'REJECTED' | 'NOT_ON_ORDER'; reason: { code: string; text: string } | null; queue: B2bQueue | null; checks: B2bCheck[]; warnings: string[];
+  createMrpRecord: boolean; fefo: B2bBatch[]; freshQty: number; price: B2bPrice | null }
+export interface B2bNote { id: string; type: string; status: string; reason: string; by: string; at: string | null; decidedBy: string; decidedAt: string | null; material: string }
+export interface B2bLine {
+  poItem: string; article: string; ean: string; description: string; material: string; materialText: string; plant: string; qty: number; uom: string; mrp: number; netValue: number;
+  status: string; remarks: string; salesItem: string; result: B2bResult | null; resolution: { type: string; by: string; at: string; to?: string; zdo5?: number; approvedBy?: string } | null;
+  mrpRecord: { mrp: number } | null; orderItem: { material: string; rejection: string; qty: number; confirmed: number; inDelivery: boolean; zdo5: number } | null;
+  notes: B2bNote[]; queueState: B2bQueueState | null;
+}
+export interface B2bRule { soldTo: string; soldToName?: string; hasRule?: boolean; channel: string; mrpCheck: boolean; priceMode: 'E' | 'Z' | 'T'; tolPerPc: number; poInclGst: boolean;
+  validFrom: string; validTo: string; freshness: number | null; transitDays: number | null; changedBy?: string; changedOn?: string }
+export interface B2bPo {
+  poNo: string; source: string; docType: string; salesOrg: string; channel: string; division: string; soldTo: string; soldToName: string; shipTo: string; shipToName: string;
+  poDate: string; validTo: string; documentName: string; status: '' | 'R' | 'S' | 'O' | 'E'; remarks: string; salesOrder: string; entryAt: string; processedAt: string | null; processedBy: string;
+  rule: B2bRule & { source?: string }; cust: { freshness: number; transitDays: number } | null; lines: B2bLine[];
+}
+export interface B2bRun { at: string; by: string; pos: number; created: number; partial: number; errors: number }
+export interface B2bList { pos: B2bPo[]; runs: B2bRun[]; counts: { waiting: number; price: number; stock: number; mapping: number; blocked: number; approvals: number };
+  reasons: Record<string, { code: string; text: string }>; queues: Record<B2bQueue, string>; priceModes: Record<string, string>; schedule: string }
+export interface B2bSubstitute { material: string; text: string; crs: string; level: 'SAME_CRS' | 'ALT_CRS'; freshQty: number; enough: boolean; batch: string; mrp: number | null; remainingPct: number | null }

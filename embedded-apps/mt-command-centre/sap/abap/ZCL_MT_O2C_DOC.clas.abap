@@ -1,0 +1,338 @@
+"! <p>MT Command Centre - creates SAP documents for DocRequestSet (ZMT_O2C_SRV) in bulk.</p>
+"! <ul>
+"! <li>One LUW per document: the BAPI, and the idempotency row (ZMT_DOC_IDEMP, via update function
+"!     Z_MT_IDEMP_SAVE IN UPDATE TASK) commit together - a document is never created twice, even if the app
+"!     retries after a timeout (same RequestId + Ref returns the stored answer).</li>
+"! <li>ENQUEUE EZMT_DOC_IDEMP on RequestId + Ref so two concurrent retries cannot both run.</li>
+"! <li>AUTHORITY-CHECK per document for the gateway user (V_VBAK_VKO, V_LIKP_VST, V_VBRK_VKO / V_VBRK_FKA).</li>
+"! <li>TestRun = 'X': BAPI simulation / checks only, ROLLBACK, nothing is kept.</li>
+"! <li>CREATE_DELIVERY with batches: delivery created by BAPI_OUTB_DELIVERY_CREATE_SLS, then the batch split
+"!     given by the app is set with BAPI_OUTB_DELIVERY_CHANGE in the SAME LUW; every batch is rechecked
+"!     here (free stock, not expired, shelf life >= the minimum the app sent) - if a batch fails, the whole
+"!     delivery is rolled back and the reason is returned, so SAP never ships a near-expiry batch.</li>
+"! <li>No dynamic SQL, no SUBMIT, no generic table access. Messages go back as text, never short dumps.</li>
+"! </ul>
+CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    TYPES:
+      BEGIN OF ty_msg, type TYPE bapi_mtype, text TYPE bapi_msg, END OF ty_msg,
+      tt_msg TYPE STANDARD TABLE OF ty_msg WITH EMPTY KEY,
+      BEGIN OF ty_result,
+        ref TYPE string, ok TYPE abap_bool, unknown TYPE abap_bool,
+        sales_order TYPE vbeln_va, delivery TYPE vbeln_vl, material_doc TYPE mblnr, billing_doc TYPE vbeln_vf,
+        messages TYPE tt_msg,
+      END OF ty_result,
+      tt_result TYPE STANDARD TABLE OF ty_result WITH EMPTY KEY.
+    "! Entry point from ZCL_ZMT_O2C_DPC_EXT->DOCREQUESTSET_CREATE_ENTITY. Returns the Result JSON.
+    CLASS-METHODS process
+      IMPORTING iv_request_id TYPE zmt_request_id iv_action TYPE zmt_action iv_test_run TYPE abap_bool
+                iv_payload TYPE string iv_app_user TYPE zmt_app_user
+      RETURNING VALUE(rv_result) TYPE string.
+
+  PRIVATE SECTION.
+    TYPES:
+      BEGIN OF ty_item, material TYPE matnr, plant TYPE werks_d, quantity TYPE kwmeng, uom TYPE vrkme, END OF ty_item,
+      BEGIN OF ty_batch, batch TYPE charg_d, qty TYPE lfimg, storage_location TYPE lgort_d, min_shelf_life_days TYPE i, END OF ty_batch,
+      BEGIN OF ty_line, sales_order TYPE vbeln_va, item TYPE posnr_va, qty TYPE lfimg, batches TYPE STANDARD TABLE OF ty_batch WITH EMPTY KEY, END OF ty_line,
+      BEGIN OF ty_doc,
+        ref TYPE string,
+        order_type TYPE auart, sales_org TYPE vkorg, dist_channel TYPE vtweg, division TYPE spart,
+        sold_to TYPE kunag, ship_to TYPE kunwe, customer_po TYPE bstkd, customer_po_date TYPE string, po_valid_to TYPE string,
+        requested_date TYPE string, items TYPE STANDARD TABLE OF ty_item WITH EMPTY KEY,
+        lines TYPE STANDARD TABLE OF ty_line WITH EMPTY KEY,
+        delivery TYPE vbeln_vl, deliveries TYPE STANDARD TABLE OF vbeln_vl WITH EMPTY KEY,
+      END OF ty_doc,
+      tt_doc TYPE STANDARD TABLE OF ty_doc WITH EMPTY KEY.
+    CLASS-DATA gv_test TYPE abap_bool.
+    CLASS-METHODS one IMPORTING iv_action TYPE zmt_action is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS create_so IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS create_delivery IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS post_gi IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS create_billing IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS check_batch IMPORTING iv_matnr TYPE matnr iv_werks TYPE werks_d is_b TYPE ty_batch RETURNING VALUE(rv_error) TYPE string.
+    CLASS-METHODS to_date IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE dats.
+    CLASS-METHODS add_bapiret IMPORTING it TYPE bapiret2_t CHANGING cs TYPE ty_result.
+    CLASS-METHODS fail IMPORTING iv TYPE string CHANGING cs TYPE ty_result.
+ENDCLASS.
+
+CLASS zcl_mt_o2c_doc IMPLEMENTATION.
+
+  METHOD process.
+    DATA: BEGIN OF ls_in, docs TYPE tt_doc, END OF ls_in,
+          BEGIN OF ls_out, results TYPE tt_result, END OF ls_out.
+    gv_test = iv_test_run.
+    /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case CHANGING data = ls_in ).
+    IF lines( ls_in-docs ) > 100.   " the app sends chunks of 25
+      ls_out-results = VALUE #( ( ref = 'ALL' messages = VALUE #( ( type = 'E' text = 'At most 100 documents per request' ) ) ) ).
+      rv_result = /ui2/cl_json=>serialize( data = ls_out pretty_name = /ui2/cl_json=>pretty_mode-camel_case ).
+      RETURN.
+    ENDIF.
+
+    LOOP AT ls_in-docs INTO DATA(ls_doc).
+      DATA(lv_ref) = CONV zmt_doc_ref( ls_doc-ref ).
+      " already done (retry after a timeout): answer from the stored result, create nothing
+      IF gv_test = abap_false.
+        SELECT SINGLE result FROM zmt_doc_idemp INTO @DATA(lv_stored)
+          WHERE request_id = @iv_request_id AND ref = @lv_ref.
+        IF sy-subrc = 0.
+          DATA ls_stored TYPE ty_result.
+          /ui2/cl_json=>deserialize( EXPORTING json = lv_stored pretty_name = /ui2/cl_json=>pretty_mode-camel_case CHANGING data = ls_stored ).
+          APPEND ls_stored TO ls_out-results.
+          CONTINUE.
+        ENDIF.
+        CALL FUNCTION 'ENQUEUE_EZMT_DOC_IDEMP'
+          EXPORTING request_id = iv_request_id ref = lv_ref _wait = abap_false
+          EXCEPTIONS foreign_lock = 1 system_failure = 2 OTHERS = 3.
+        IF sy-subrc <> 0.
+          APPEND VALUE #( ref = ls_doc-ref unknown = abap_true messages = VALUE #( ( type = 'W' text = 'This document is being created right now by another request' ) ) ) TO ls_out-results.
+          CONTINUE.
+        ENDIF.
+      ENDIF.
+
+      DATA(ls_res) = one( iv_action = iv_action is_doc = ls_doc ).
+      ls_res-ref = ls_doc-ref.
+
+      IF gv_test = abap_false AND ls_res-ok = abap_true.
+        " the idempotency row is written by the update task that also writes the document
+        CALL FUNCTION 'Z_MT_IDEMP_SAVE' IN UPDATE TASK
+          EXPORTING iv_request_id = iv_request_id iv_ref = lv_ref iv_action = iv_action iv_app_user = iv_app_user
+                    iv_result = /ui2/cl_json=>serialize( data = ls_res pretty_name = /ui2/cl_json=>pretty_mode-camel_case ).
+        DATA lt_commit TYPE bapiret2_t.
+        CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = abap_true IMPORTING return = lt_commit.
+      ELSE.
+        CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+      ENDIF.
+      IF gv_test = abap_false.
+        CALL FUNCTION 'DEQUEUE_EZMT_DOC_IDEMP' EXPORTING request_id = iv_request_id ref = lv_ref.
+      ENDIF.
+      APPEND ls_res TO ls_out-results.
+    ENDLOOP.
+    rv_result = /ui2/cl_json=>serialize( data = ls_out pretty_name = /ui2/cl_json=>pretty_mode-camel_case ).
+  ENDMETHOD.
+
+  METHOD one.
+    TRY.
+        CASE iv_action.
+          WHEN 'CREATE_SO'.       rs = create_so( is_doc ).
+          WHEN 'CREATE_DELIVERY'. rs = create_delivery( is_doc ).
+          WHEN 'POST_GI'.         rs = post_gi( is_doc ).
+          WHEN 'CREATE_BILLING'.  rs = create_billing( is_doc ).
+          WHEN OTHERS.            fail( EXPORTING iv = |Action { iv_action } is not offered| CHANGING cs = rs ).
+        ENDCASE.
+      CATCH cx_root INTO DATA(lx).   " never a dump towards the app; the text only, no stack
+        fail( EXPORTING iv = lx->get_text( ) CHANGING cs = rs ).
+    ENDTRY.
+  ENDMETHOD.
+
+  METHOD create_so.
+    AUTHORITY-CHECK OBJECT 'V_VBAK_VKO' ID 'VKORG' FIELD is_doc-sales_org ID 'VTWEG' FIELD is_doc-dist_channel
+                                        ID 'SPART' FIELD is_doc-division ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to create orders in sales org { is_doc-sales_org }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_VBAK_AAT' ID 'AUART' FIELD is_doc-order_type ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation for order type { is_doc-order_type }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    " duplicate customer PO for the same sold-to is refused (VBKD-BSTKD), as retailers resend POs
+    IF is_doc-customer_po IS NOT INITIAL AND gv_test = abap_false.
+      SELECT SINGLE k~vbeln FROM vbkd AS k INNER JOIN vbak AS a ON a~vbeln = k~vbeln
+        WHERE k~bstkd = @is_doc-customer_po AND k~posnr = '000000' AND a~kunnr = @is_doc-sold_to AND a~vbtyp = 'C'
+        INTO @DATA(lv_dup).
+      IF sy-subrc = 0.
+        fail( EXPORTING iv = |PO { is_doc-customer_po } already has sales order { lv_dup }| CHANGING cs = rs ). RETURN.
+      ENDIF.
+    ENDIF.
+
+    DATA: ls_head TYPE bapisdhd1, ls_headx TYPE bapisdhd1x, lt_items TYPE STANDARD TABLE OF bapisditm, lt_itemsx TYPE STANDARD TABLE OF bapisditmx,
+          lt_partners TYPE STANDARD TABLE OF bapiparnr, lt_sched TYPE STANDARD TABLE OF bapischdl, lt_schedx TYPE STANDARD TABLE OF bapischdlx,
+          lt_ret TYPE bapiret2_t, lv_vbeln TYPE vbeln_va.
+    ls_head = VALUE #( doc_type = is_doc-order_type sales_org = is_doc-sales_org distr_chan = is_doc-dist_channel division = is_doc-division
+                       purch_no_c = is_doc-customer_po purch_date = to_date( is_doc-customer_po_date ) req_date_h = to_date( is_doc-requested_date )
+                       bindg_date = to_date( is_doc-po_valid_to ) ).
+    ls_headx = VALUE #( updateflag = 'I' doc_type = 'X' sales_org = 'X' distr_chan = 'X' division = 'X' purch_no_c = 'X' purch_date = 'X' req_date_h = 'X' bindg_date = 'X' ).
+    lt_partners = VALUE #( ( partn_role = 'AG' partn_numb = is_doc-sold_to ) ( partn_role = 'WE' partn_numb = is_doc-ship_to ) ).
+    LOOP AT is_doc-items INTO DATA(ls_it).
+      DATA(lv_pos) = CONV posnr_va( sy-tabix * 10 ).
+      APPEND VALUE #( itm_number = lv_pos material = ls_it-material plant = ls_it-plant target_qty = ls_it-quantity target_qu = ls_it-uom ) TO lt_items.
+      APPEND VALUE #( itm_number = lv_pos updateflag = 'I' material = 'X' plant = 'X' target_qty = 'X' target_qu = 'X' ) TO lt_itemsx.
+      APPEND VALUE #( itm_number = lv_pos sched_line = '0001' req_qty = ls_it-quantity req_date = to_date( is_doc-requested_date ) ) TO lt_sched.
+      APPEND VALUE #( itm_number = lv_pos sched_line = '0001' updateflag = 'I' req_qty = 'X' req_date = 'X' ) TO lt_schedx.
+    ENDLOOP.
+    CALL FUNCTION 'BAPI_SALESORDER_CREATEFROMDAT2'
+      EXPORTING order_header_in = ls_head order_header_inx = ls_headx testrun = gv_test
+      IMPORTING salesdocument = lv_vbeln
+      TABLES return = lt_ret order_items_in = lt_items order_items_inx = lt_itemsx order_partners = lt_partners
+             order_schedules_in = lt_sched order_schedules_inx = lt_schedx.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    IF rs-ok = abap_true AND gv_test = abap_false.
+      rs-ok = xsdbool( lv_vbeln IS NOT INITIAL ).
+      rs-sales_order = lv_vbeln.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD create_delivery.
+    DATA: lt_req TYPE STANDARD TABLE OF bapidlvreftosalesorder, lt_ret TYPE bapiret2_t, lv_vbeln TYPE vbeln_vl,
+          lt_created TYPE STANDARD TABLE OF bapidlvitemcreated.
+    " authorisation on the sales org of every order, and every batch rechecked before anything is created
+    LOOP AT is_doc-lines INTO DATA(ls_l).
+      SELECT SINGLE a~vkorg, a~vtweg, a~spart, p~matnr, p~werks, p~vstel FROM vbak AS a INNER JOIN vbap AS p ON p~vbeln = a~vbeln
+        WHERE a~vbeln = @ls_l-sales_order AND p~posnr = @ls_l-item INTO @DATA(ls_o).
+      IF sy-subrc <> 0.
+        fail( EXPORTING iv = |Order item { ls_l-sales_order }/{ ls_l-item } not found| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      AUTHORITY-CHECK OBJECT 'V_LIKP_VST' ID 'VSTEL' FIELD ls_o-vstel ID 'ACTVT' FIELD '01'.
+      IF sy-subrc <> 0.
+        fail( EXPORTING iv = |No authorisation for shipping point { ls_o-vstel }| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      LOOP AT ls_l-batches INTO DATA(ls_b).
+        DATA(lv_err) = check_batch( iv_matnr = ls_o-matnr iv_werks = ls_o-werks is_b = ls_b ).
+        IF lv_err IS NOT INITIAL.
+          fail( EXPORTING iv = |{ ls_l-sales_order }/{ ls_l-item }: { lv_err }| CHANGING cs = rs ). RETURN.
+        ENDIF.
+      ENDLOOP.
+      APPEND VALUE #( ref_doc = ls_l-sales_order ref_item = ls_l-item dlv_qty = ls_l-qty ) TO lt_req.
+    ENDLOOP.
+    IF gv_test = abap_true.   " checks passed; the delivery BAPI has no simulation mode
+      rs-ok = abap_true.
+      APPEND VALUE #( type = 'S' text = 'Checks passed: order items, authorisation and batches' ) TO rs-messages.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_OUTB_DELIVERY_CREATE_SLS'
+      IMPORTING delivery = lv_vbeln
+      TABLES sales_order_items = lt_req created_items = lt_created return = lt_ret.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    IF lv_vbeln IS INITIAL OR line_exists( lt_ret[ type = 'E' ] ).
+      rs-ok = abap_false. RETURN.
+    ENDIF.
+
+    " explicit batch split from the stock pick rules: sub-items 9xxxxx under each delivery item (HIGHER_LEVEL)
+    DATA: ls_hd TYPE bapiobdlvhdrchg, ls_hdc TYPE bapiobdlvhdrctrlchg, lt_it TYPE STANDARD TABLE OF bapiobdlvitemchg,
+          lt_itc TYPE STANDARD TABLE OF bapiobdlvitemctrlchg, lt_ret2 TYPE bapiret2_t, lv_sub TYPE posnr_vl VALUE '900000'.
+    ls_hd-deliv_numb = lv_vbeln. ls_hdc-deliv_numb = lv_vbeln.
+    LOOP AT is_doc-lines INTO ls_l WHERE batches IS NOT INITIAL.
+      READ TABLE lt_created INTO DATA(ls_c) WITH KEY ref_doc = ls_l-sales_order ref_item = ls_l-item.
+      CHECK sy-subrc = 0.
+      SELECT SINGLE matnr, werks, vrkme, umvkz, umvkn FROM lips WHERE vbeln = @lv_vbeln AND posnr = @ls_c-deliv_item INTO @DATA(ls_li).
+      LOOP AT ls_l-batches INTO ls_b.
+        lv_sub += 1.
+        APPEND VALUE #( deliv_numb = lv_vbeln deliv_item = lv_sub hieraritem = ls_c-deliv_item usehieritm = '1' material = ls_li-matnr
+                        batch = ls_b-batch dlv_qty = ls_b-qty dlv_qty_imunit = ls_b-qty sales_unit = ls_li-vrkme
+                        fact_unit_nom = ls_li-umvkz fact_unit_denom = ls_li-umvkn ) TO lt_it.
+        APPEND VALUE #( deliv_numb = lv_vbeln deliv_item = lv_sub chg_delqty = 'X' ) TO lt_itc.
+      ENDLOOP.
+    ENDLOOP.
+    IF lt_it IS NOT INITIAL.
+      CALL FUNCTION 'BAPI_OUTB_DELIVERY_CHANGE'
+        EXPORTING header_data = ls_hd header_control = ls_hdc delivery = lv_vbeln
+        TABLES item_data = lt_it item_control = lt_itc return = lt_ret2.
+      add_bapiret( EXPORTING it = lt_ret2 CHANGING cs = rs ).
+      IF line_exists( lt_ret2[ type = 'E' ] ) OR line_exists( lt_ret2[ type = 'A' ] ).
+        rs-ok = abap_false.   " caller rolls back the whole LUW: no delivery without the chosen batches
+        APPEND VALUE #( type = 'E' text = 'Batch split refused by SAP - the delivery was not created' ) TO rs-messages.
+        RETURN.
+      ENDIF.
+    ENDIF.
+    rs-ok = abap_true.
+    rs-delivery = lv_vbeln.
+  ENDMETHOD.
+
+  METHOD check_batch.
+    SELECT SINGLE clabs FROM mchb WHERE matnr = @iv_matnr AND werks = @iv_werks AND lgort = @is_b-storage_location AND charg = @is_b-batch
+      INTO @DATA(lv_free).
+    IF sy-subrc <> 0 OR lv_free < is_b-qty.
+      rv_error = |batch { is_b-batch } has only { lv_free } free in { is_b-storage_location }|. RETURN.
+    ENDIF.
+    SELECT SINGLE vfdat, zustd FROM mch1 WHERE matnr = @iv_matnr AND charg = @is_b-batch INTO @DATA(ls_m).
+    IF ls_m-zustd = abap_true.
+      rv_error = |batch { is_b-batch } is restricted|. RETURN.
+    ENDIF.
+    IF ls_m-vfdat IS NOT INITIAL AND ls_m-vfdat - sy-datum < is_b-min_shelf_life_days.
+      rv_error = |batch { is_b-batch } expires { ls_m-vfdat DATE = USER } - below the { is_b-min_shelf_life_days } days the rule needs|.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD post_gi.
+    SELECT SINGLE vstel, wbstk FROM likp INNER JOIN vbuk ON vbuk~vbeln = likp~vbeln WHERE likp~vbeln = @is_doc-delivery INTO @DATA(ls_d).
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |Delivery { is_doc-delivery } not found| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_LIKP_VST' ID 'VSTEL' FIELD ls_d-vstel ID 'ACTVT' FIELD '02'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation for shipping point { ls_d-vstel }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF ls_d-wbstk = 'C'.
+      fail( EXPORTING iv = |Goods issue is already posted for { is_doc-delivery }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF gv_test = abap_true.
+      rs-ok = abap_true. RETURN.
+    ENDIF.
+    DATA: ls_vbkok TYPE vbkok, lt_prot TYPE STANDARD TABLE OF prott, lv_err TYPE xfeld.
+    ls_vbkok = VALUE #( vbeln_vl = is_doc-delivery vbeln = is_doc-delivery wabuc = 'X' wadat_ist = sy-datum ).
+    CALL FUNCTION 'WS_DELIVERY_UPDATE'
+      EXPORTING vbkok_wa = ls_vbkok synchron = 'X' commit = ' ' delivery = is_doc-delivery update_picking = 'X'
+      IMPORTING ef_error_in_goods_issue_0 = lv_err
+      TABLES prot = lt_prot
+      EXCEPTIONS error_message = 1 OTHERS = 2.
+    LOOP AT lt_prot INTO DATA(ls_p) WHERE msgty CA 'EA'.
+      MESSAGE ID ls_p-msgid TYPE 'E' NUMBER ls_p-msgno WITH ls_p-msgv1 ls_p-msgv2 ls_p-msgv3 ls_p-msgv4 INTO DATA(lv_t).
+      APPEND VALUE #( type = 'E' text = lv_t ) TO rs-messages.
+    ENDLOOP.
+    rs-ok = xsdbool( sy-subrc = 0 AND lv_err IS INITIAL AND NOT line_exists( rs-messages[ type = 'E' ] ) ).
+    IF rs-ok = abap_true.
+      rs-material_doc = |GI { is_doc-delivery }|.   " the material document number is read back by the app from DocFlowSet
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD create_billing.
+    DATA: lt_in TYPE STANDARD TABLE OF bapivbrk, lt_ret TYPE STANDARD TABLE OF bapireturn1, lt_succ TYPE STANDARD TABLE OF bapivbrksuccess.
+    LOOP AT is_doc-deliveries INTO DATA(lv_dl).
+      SELECT SINGLE vkorg FROM likp WHERE vbeln = @lv_dl INTO @DATA(lv_vkorg).
+      AUTHORITY-CHECK OBJECT 'V_VBRK_VKO' ID 'VKORG' FIELD lv_vkorg ID 'ACTVT' FIELD '01'.
+      IF sy-subrc <> 0.
+        fail( EXPORTING iv = |No authorisation to invoice in sales org { lv_vkorg }| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      APPEND VALUE #( ref_doc = lv_dl ref_doc_ca = 'J' ) TO lt_in.
+    ENDLOOP.
+    CALL FUNCTION 'BAPI_BILLINGDOC_CREATEMULTIPLE'
+      EXPORTING testrun = gv_test
+      TABLES billingdatain = lt_in return = lt_ret success = lt_succ.
+    LOOP AT lt_ret INTO DATA(ls_r) WHERE type CA 'EAW'.
+      APPEND VALUE #( type = ls_r-type text = ls_r-message ) TO rs-messages.
+    ENDLOOP.
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    IF rs-ok = abap_true AND gv_test = abap_false.
+      READ TABLE lt_succ INTO DATA(ls_s) INDEX 1.
+      rs-billing_doc = ls_s-bill_doc.
+      rs-ok = xsdbool( rs-billing_doc IS NOT INITIAL ).
+      IF rs-ok = abap_true.
+        SELECT SINGLE fkart FROM vbrk WHERE vbeln = @rs-billing_doc INTO @DATA(lv_fkart).
+        AUTHORITY-CHECK OBJECT 'V_VBRK_FKA' ID 'FKART' FIELD lv_fkart ID 'ACTVT' FIELD '01'.
+        IF sy-subrc <> 0.
+          rs-ok = abap_false.   " caller rolls back
+          APPEND VALUE #( type = 'E' text = |No authorisation for billing type { lv_fkart }| ) TO rs-messages.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD to_date.
+    " yyyy-mm-dd from the app
+    IF strlen( iv ) >= 10.
+      rv = iv(4) && iv+5(2) && iv+8(2).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD add_bapiret.
+    LOOP AT it INTO DATA(ls) WHERE type CA 'EAW' OR ( type = 'S' AND id = 'V1' AND number = '311' ).
+      APPEND VALUE #( type = ls-type text = ls-message ) TO cs-messages.
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD fail.
+    cs-ok = abap_false.
+    APPEND VALUE #( type = 'E' text = iv ) TO cs-messages.
+  ENDMETHOD.
+
+ENDCLASS.

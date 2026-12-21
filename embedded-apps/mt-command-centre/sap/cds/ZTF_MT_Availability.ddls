@@ -1,0 +1,22 @@
+@EndUserText.label: 'Cumulative ATP per time bucket for one plant + material (AMDP)'
+@ClientDependent: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+// Parameters are pushed into the HANA procedure: no full scans of VBAP / VBEP / MCHB / LIPS.
+// The data scope (sales org / plant) of the user is enforced by the app and by the gateway user's roles.
+define table function ZTF_MT_Availability
+  with parameters
+    @Environment.systemField: #CLIENT
+    p_clnt : mandt,
+    p_werks : werks_d,
+    p_matnr : matnr
+returns {
+  key mandt     : mandt;
+  key Plant     : werks_d;
+  key Material  : matnr;
+  key Bucket    : abap.char(6);
+      Stock     : abap.dec(15,3);
+      Inbound   : abap.dec(15,3);
+      Committed : abap.dec(15,3);
+      AtpQty    : abap.dec(15,3);
+}
+implemented by method zcl_mt_o2c_amdp=>atp;

@@ -1,0 +1,19 @@
+@EndUserText.label: 'Newest batch already shipped to a customer for a material (AMDP)'
+@ClientDependent: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+// Parameters are pushed into the HANA procedure: no full scans of VBAP / VBEP / MCHB / LIPS.
+// The data scope (sales org / plant) of the user is enforced by the app and by the gateway user's roles.
+define table function ZTF_MT_LastShippedBatch
+  with parameters
+    @Environment.systemField: #CLIENT
+    p_clnt : mandt,
+    p_kunnr : kunnr,
+    p_matnr : matnr
+returns {
+  key mandt           : mandt;
+  key SoldTo          : kunnr;
+  key Material        : matnr;
+      ManufactureDate : hsdat;
+      Batch           : charg_d;
+}
+implemented by method zcl_mt_o2c_amdp=>last_shipped;

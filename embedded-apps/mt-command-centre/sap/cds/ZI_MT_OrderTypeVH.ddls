@@ -1,0 +1,13 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHAUART'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: Sales document type'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
+define view ZI_MT_OrderTypeVH as select from tvak as k left outer to one join tvakt as t on t.auart = k.auart and t.spras = $session.system_language
+{
+  key k.auart as Code,
+    t.bezei as Text,
+    upper( concat_with_space( k.auart, coalesce( t.bezei, '' ), 1 ) ) as SearchText
+}
+where k.vbtyp = 'C' or k.vbtyp = 'H' or k.vbtyp = 'K' or k.vbtyp = 'L'

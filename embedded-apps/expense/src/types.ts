@@ -73,6 +73,17 @@ export interface ExpenseClaim {
   // FI document number/fiscal year, returned once a claim is actually posted (rawStatus 'S').
   belnr?: string;
   gjahr?: string;
+  // EDSK9B0F6Y (2026-12-21 handoff): proxy claim fields. On SEND (create), only benefPernr is set
+  // (by the creator, picking who the claim is for). On READ, SAP has swapped the owner: employeeId
+  // etc. above are already the BENEFICIARY's (not the creator's) for a proxy claim - proxyPernr /
+  // proxyName identify who actually raised it. isProxyClaim is derived once in
+  // mapSapClaimToExpenseClaim, never computed from employeeId == me (that means nothing for a
+  // proxy claim - see the handoff's "whose data is EmpId" section).
+  benefPernr?: string;
+  benefName?: string;
+  proxyPernr?: string;
+  proxyName?: string;
+  isProxyClaim?: boolean;
 }
 
 export interface SAPError {
@@ -113,6 +124,9 @@ export interface EmployeeProfile {
   // combination (e.g. manager AND finance). `role` is kept only as a display/profile label.
   isManager?: boolean;
   isFinance?: boolean;
+  // EDSK9B0F6Y (2026-12-21 handoff): true = this person has at least one active beneficiary in
+  // SAP's ZEXP_PROXY_MAP, so the "Claiming on behalf of" dropdown shows on Create Claim.
+  isProxy?: boolean;
 }
 
 export interface TaxCode {
@@ -211,6 +225,25 @@ export interface OrderRow {
   Aufnr: string; // internal order, e.g. 200088240 (no leading zeros required)
   Active: boolean;
   Aenam?: string; // logged-in admin's PERNR - UI must send this on every POST/PUT
+  // Audit fields - all backend-filled, read-only. Do not send Ernam/Erdat/Erzet/Aedat/Aezet.
+  Ernam?: string;
+  Erdat?: string;
+  Erzet?: string;
+  Aedat?: string;
+  Aezet?: string;
+}
+
+// Proxy claim mapping maintenance (ProxyMapSet, TR EDSK9B0F78, live on dev 2026-12-21) - who may
+// raise a claim for whom (ZEXP_PROXY_MAP). One proxy has many rows, one per beneficiary. Composite
+// key (ProxyPernr, BenefPernr), both locked once created - same pattern as OrderRow's key. No
+// delete - deactivate via Active=false (PUT), same as every other SM30-style grid here.
+export interface ProxyMapRow {
+  ProxyPernr: string; // employee who may raise claims for others - part of the key
+  BenefPernr: string; // employee the claims can be raised for - part of the key
+  ProxyName?: string; // backend-filled from HR, read-only
+  BenefName?: string; // backend-filled from HR, read-only
+  Active: boolean;
+  Aenam?: string; // logged-in admin's PERNR - must be sent on every GET/POST/PUT
   // Audit fields - all backend-filled, read-only. Do not send Ernam/Erdat/Erzet/Aedat/Aezet.
   Ernam?: string;
   Erdat?: string;

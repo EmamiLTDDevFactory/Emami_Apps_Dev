@@ -138,6 +138,14 @@ try {
     console.error('[publicity-expenses] failed to load:', err.message);
     apiRouter.use('/me/publicity-expenses', (req, res) => res.status(503).json({ success: false, error: 'Marketing Spend Analysis is temporarily unavailable.' }));
 }
+// MT Command Centre (Modern Trade B2B order-to-cash on SAP: orders, short-stock allocation, dispatch, invoices, cash).
+// Rides /api/me; see mtCommandCentre/. If it ever failed to load, only its routes answer 503.
+try {
+    apiRouter.use('/me/mt-command-centre', require('./mtCommandCentre'));
+} catch (err) {
+    console.error('[mt-command-centre] failed to load:', err.message);
+    apiRouter.use('/me/mt-command-centre', (req, res) => res.status(503).json({ success: false, error: 'MT Command Centre is temporarily unavailable.' }));
+}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** First and last name from a request body — both required, trimmed, single-spaced, max 60 chars. */

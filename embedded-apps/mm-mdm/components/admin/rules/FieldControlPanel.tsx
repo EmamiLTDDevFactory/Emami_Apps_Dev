@@ -144,7 +144,7 @@ export default function FieldControlPanel({ canEdit, grouped = false }: { canEdi
             <div className="field">
               <label className="field-label" htmlFor="fc-gview">View</label>
               <select id="fc-gview" value={gView} onChange={(e) => setGView(e.target.value)}>
-                {VIEWS.map((v) => <option key={v.id} value={v.id}>{v.category} › {v.label}</option>)}
+                {VIEWS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
               </select>
             </div>
           )}

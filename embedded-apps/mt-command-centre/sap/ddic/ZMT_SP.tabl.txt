@@ -1,0 +1,58 @@
+MT Command Centre - Supply protection (S/4HANA aATP style on ECC): DDIC objects, package ZMT_O2C
+=================================================================================================
+Read with docs/design/SUPPLY_PROTECTION.md. Maintained from the app (SupplyProtectionSet in ZMT_O2C_SRV), never by hand.
+All tables: delivery class A, data browser display allowed, log data changes ON, size category 0.
+
+1. ZMT_SP_OBJ - protection object (material + plant)            buffering: generic, 1 key field (client)
+   Field        Key Data element        Type  Len Description
+   MANDT        X   MANDT               CLNT    3
+   OBJ_ID       X   ZMT_SP_ID           CHAR   40 Id given by the app
+   MATNR            MATNR               CHAR   18 Material
+   WERKS            WERKS_D             CHAR    4 Plant
+   BUCKET           ZMT_SP_BUCKET       CHAR    1 W week (Mon-Sun) / M month (fixed values)
+   MODE             ZMT_SP_MODE         CHAR    1 L log only / E enforce / O off (fixed values)
+   VALID_FROM       DATAB               DATS    8 Valid from (requested delivery date)
+   VALID_TO         DATBI               DATS    8 Valid to
+   CHANGED_BY       ZMT_APP_USER        CHAR   80
+   CHANGED_ON       TIMESTAMPL          DEC    21
+   Secondary index ZMT_SP_OBJ~MW on MATNR, WERKS (the stock check reads by material + plant).
+
+2. ZMT_SP_GRP - protection group (priority 1 = highest)
+   MANDT        X   MANDT               CLNT    3
+   OBJ_ID       X   ZMT_SP_ID           CHAR   40
+   GRP_ID       X   ZMT_SP_ID           CHAR   40
+   PRIORITY         INT1                INT1    3 1 = highest
+   GRP_NAME         ZMT_SP_NAME         CHAR   40
+   QTY              ZMT_SP_QTY          QUAN 15,3 Protected quantity per bucket, base unit of measure
+   MEINS            MEINS               UNIT    3 Base unit (from MARA)
+
+3. ZMT_SP_CHR - characteristic values of a group (empty for a characteristic = any value)
+   MANDT        X   MANDT               CLNT    3
+   OBJ_ID       X   ZMT_SP_ID           CHAR   40
+   GRP_ID       X   ZMT_SP_ID           CHAR   40
+   CHAR_NAME    X   ZMT_SP_CHAR         CHAR   10 KUNNR / KDGRP / VKORG / VTWEG (fixed values)
+   CHAR_VALUE   X   ZMT_SP_VALUE        CHAR   18 Sold-to (ALPHA IN), customer group, sales org, channel
+
+4. ZMT_SP_QTY - protected quantity for one bucket (overrides ZMT_SP_GRP-QTY)
+   MANDT        X   MANDT               CLNT    3
+   OBJ_ID       X   ZMT_SP_ID           CHAR   40
+   GRP_ID       X   ZMT_SP_ID           CHAR   40
+   BUCKET_START X   DATUM               DATS    8 Monday of the week / 1st of the month
+   QTY              ZMT_SP_QTY          QUAN 15,3
+   MEINS            MEINS               UNIT    3
+
+5. ZMT_SP_LOG - what the stock check held back (or would have, in log mode); read by the app's dashboard
+   MANDT        X   MANDT               CLNT    3
+   VBELN        X   VBELN_VA            CHAR   10 Sales order
+   POSNR        X   POSNR_VA            NUMC    6 Item
+   CHECKED_AT   X   TIMESTAMPL          DEC    21
+   OBJ_ID           ZMT_SP_ID           CHAR   40
+   GRP_NAME         ZMT_SP_NAME         CHAR   40 Group of the order ('' = unprotected)
+   REQ_QTY          ZMT_SP_QTY          QUAN 15,3
+   HELD_QTY         ZMT_SP_QTY          QUAN 15,3 Kept for higher groups
+   CONF_QTY         ZMT_SP_QTY          QUAN 15,3 Confirmed after protection
+   MODE             ZMT_SP_MODE         CHAR    1
+   MEINS            MEINS               UNIT    3
+
+6. TVARVC parameter ZMT_SP_ACTIVE (type P): blank = the stock-check enhancement does nothing (default after transport);
+   X = it runs. Switch per system without a transport. The per-object MODE still decides log only / enforce.

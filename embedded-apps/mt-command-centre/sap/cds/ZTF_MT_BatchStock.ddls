@@ -1,0 +1,25 @@
+@EndUserText.label: 'Free batch stock with shelf life and MRP for one plant + material (AMDP)'
+@ClientDependent: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+// Parameters are pushed into the HANA procedure: no full scans of VBAP / VBEP / MCHB / LIPS.
+// The data scope (sales org / plant) of the user is enforced by the app and by the gateway user's roles.
+define table function ZTF_MT_BatchStock
+  with parameters
+    @Environment.systemField: #CLIENT
+    p_clnt : mandt,
+    p_werks : werks_d,
+    p_matnr : matnr
+returns {
+  key mandt                   : mandt;
+  key Plant                   : werks_d;
+  key Material                : matnr;
+  key StorageLocation         : lgort_d;
+  key Batch                   : charg_d;
+  key StockStatus             : abap.char(12);
+      FreeQty                 : abap.dec(15,3);
+      ManufactureDate         : hsdat;
+      ShelfLifeExpirationDate : vfdat;
+      Mrp                     : abap.dec(15,2);
+      ManufacturingPlant      : werks_d;
+}
+implemented by method zcl_mt_o2c_amdp=>batch_stock;
