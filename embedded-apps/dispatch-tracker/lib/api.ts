@@ -198,7 +198,7 @@ async function postSapAction(entitySet: string, payload: any): Promise<{ ok: tru
   return { ok: true };
 }
 
-export interface DispatchPayload { invoice_no: string; werks: string; row_data: object; dispatch_date: string; edd: string | null; lr_no: string; vehicle_no: string; vehicle_type: string; transporter: string; cases: number; }
+export interface DispatchPayload { invoice_no: string; werks: string; row_data: object; dispatch_date: string; edd: string | null; lr_no: string; vehicle_no: string; vehicle_type: string; transporter: string; cases: number; route_code: string; distance_km: number | null; town: string; }
 export const postDispatch = (body: DispatchPayload) => postSapAction('InvoiceDispSet', {
   Vbeln: body.invoice_no,
   Werks: body.werks,
@@ -207,6 +207,10 @@ export const postDispatch = (body: DispatchPayload) => postSapAction('InvoiceDis
   // it, SAP's backend was recalculating EDD off the dispatch date instead of keeping the one
   // set at invoice creation.
   Edd: formatSAPDate(body.edd),
+  // Route details shown in the dialog (from SAP, or fetched via RouteDetailsSet).
+  Route: body.route_code,
+  Distz: body.distance_km != null ? String(body.distance_km) : "",
+  Ort01: body.town,
   LrNo: body.lr_no,
   VehicleNo: body.vehicle_no,
   VehicleType: body.vehicle_type,
