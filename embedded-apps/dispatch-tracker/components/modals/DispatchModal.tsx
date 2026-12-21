@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { colors } from '@/constants/theme';
-import { fd, fmtCw, isoDate, todayDate, toDate } from '@/lib/format';
-import { ApiError, getTransporters, postDispatch } from '@/lib/api';
+import { fd, fmtCw, isoDate, sfloat, todayDate, toDate } from '@/lib/format';
+import { ApiError, getRouteDetails, getTransporters, postDispatch } from '@/lib/api';
 import { useData } from '@/contexts/DataContext';
 import { PendingInvoice } from '@/types/models';
 import { CenteredModal, ModalHeader } from '@/components/CenteredModal';
@@ -59,6 +60,16 @@ export function DispatchModal({
   const sapVType = sapVehicleType(row.vehicle_type);
   const sapTransporter = (row.transporter ?? '').trim();
   const lrLocked = !!sapLr;
+  // Route Code / Distance / Town / EDD: shown from SAP when present (read-only). If the route code
+  // is missing it is typed in and the lookup button fills Distance, Town and EDD.
+  // Route Code, Distance, Town and EDD are one unit: either SAP supplies all of them (all read-only),
+  // or none are used — Route Code is then typed in and Fetch fills the other three (always read-only).
+  const sapDistance = sfloat(row.distance_km) || null;
+  const sapTown = (row.town ?? '').trim();
+  const sapEdd = row.edd ?? null;
+  const routeFromSap = !!(row.route_code ?? '').trim() && !!sapDistance && !!sapTown && !!toDate(sapEdd);
+  const sapRoute = routeFromSap ? (row.route_code ?? '').trim() : '';
+  const routeLocked = routeFromSap;
   const vehicleTypeLocked = !!sapVType;
   const transporterLocked = !!sapTransporter;
 
@@ -73,6 +84,13 @@ export function DispatchModal({
   ]);
   const [otherTransporter, setOtherTransporter] = useState('');
   const [cases, setCases] = useState('0');
+  const [routeCode, setRouteCode] = useState('');
+  const [distanceKm, setDistanceKm] = useState<number | null>(null);
+  const [town, setTown] = useState('');
+  const [edd, setEdd] = useState<string | null>(null);
+  const [lookingUp, setLookingUp] = useState(false);
+  /** The route the details/transporter list currently belong to — from SAP, or the last successful Fetch. */
+  const [confirmedRoute, setConfirmedRoute] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -85,21 +103,63 @@ export function DispatchModal({
     setTransporter(sapTransporter || TRANSPORTER_PLACEHOLDER);
     setOtherTransporter('');
     setCases(String(row.no_of_cases ?? 0));
+    setRouteCode(sapRoute);
+    setConfirmedRoute(sapRoute);
+    setDistanceKm(routeFromSap ? sapDistance : null);
+    setTown(routeFromSap ? sapTown : '');
+    setEdd(routeFromSap ? sapEdd : null);
+    setLookingUp(false);
     setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, row.invoice_no]);
+
+  // Transporters belong to the route, so the list is (re)loaded for the confirmed route only.
+  useEffect(() => {
+    if (!visible) return;
     // A SAP-supplied transporter is locked, so make sure it is in the list even if the route's list lacks it.
     const withSap = (opts: string[]) =>
       sapTransporter && !opts.includes(sapTransporter) ? [sapTransporter, ...opts] : opts;
     setTransporterOptions(withSap([TRANSPORTER_PLACEHOLDER, TRANSPORTER_OTHER]));
-    getTransporters(row.route_code)
-      .then((opts) => setTransporterOptions(withSap([TRANSPORTER_PLACEHOLDER, ...opts, TRANSPORTER_OTHER])))
-      .catch(() => setTransporterOptions(withSap([TRANSPORTER_PLACEHOLDER, TRANSPORTER_OTHER])));
+    if (!confirmedRoute) return;
+    let cancelled = false;
+    getTransporters(confirmedRoute)
+      .then((opts) => {
+        if (!cancelled) setTransporterOptions(withSap([TRANSPORTER_PLACEHOLDER, ...opts, TRANSPORTER_OTHER]));
+      })
+      .catch(() => {
+        if (!cancelled) setTransporterOptions(withSap([TRANSPORTER_PLACEHOLDER, TRANSPORTER_OTHER]));
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, row.invoice_no]);
+  }, [visible, confirmedRoute, row.invoice_no]);
 
   const isFtl = vehicleType === 'FTL (Full Truck Load)';
   const isOtherTransporter = transporter === TRANSPORTER_OTHER;
   /** The single value that goes to SAP, whichever way it was chosen. */
   const transporterName = (isOtherTransporter ? otherTransporter : transporter).trim();
+
+  async function handleRouteLookup() {
+    const rc = routeCode.trim();
+    if (!rc) {
+      setError('Enter a Route Code first.');
+      return;
+    }
+    setError(null);
+    setLookingUp(true);
+    try {
+      const d = await getRouteDetails(row.depot, rc);
+      setDistanceKm(d.distance_km || null);
+      setTown(d.town ?? '');
+      setEdd(d.edd ?? null);
+      setConfirmedRoute(rc);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not fetch route details. Please try again.');
+    } finally {
+      setLookingUp(false);
+    }
+  }
 
   async function handleSubmit() {
     const errs: string[] = [];
@@ -114,6 +174,10 @@ export function DispatchModal({
     if (vehicleType === VEHICLE_TYPE_PLACEHOLDER) errs.push('Vehicle Type required.');
     if (isFtl && !vehicleNo.trim())
       errs.push("Vehicle No is required for FTL — enter the vehicle number or 'NA' if not available.");
+    if (!routeCode.trim()) errs.push('Route Code required.');
+    if (!distanceKm) errs.push('Distance required — click Fetch after entering the Route Code.');
+    if (!town.trim()) errs.push('Town required — click Fetch after entering the Route Code.');
+    if (!edd) errs.push('EDD required — click Fetch after entering the Route Code.');
     if (!transporter || transporter === TRANSPORTER_PLACEHOLDER) errs.push('Transporter required.');
     else if (isOtherTransporter && !transporterName) errs.push('Transporter name required.');
     if (!cases.trim() || !Number.isFinite(Number(cases)) || Number(cases) <= 0)
@@ -133,7 +197,7 @@ export function DispatchModal({
         werks: row.depot,
         row_data: row,
         dispatch_date: isoDate(dispatchDate),
-        edd: row.edd,
+        edd,
         lr_no: lrNo.trim(),
         vehicle_no: vehicleNo.trim(),
         vehicle_type: vehicleType,
@@ -149,6 +213,10 @@ export function DispatchModal({
         vehicle_no: vehicleNo.trim(),
         vehicle_type: vehicleType,
         transporter: transporterName,
+        route_code: routeCode.trim(),
+        town,
+        edd,
+        ...(distanceKm ? { distance_km: distanceKm } : {}),
         // postDispatch sends Fkimg blank (not 0) when cases is 0, so only patch what SAP got.
         ...(casesVal ? { no_of_cases: casesVal } : {}),
       });
@@ -169,7 +237,7 @@ export function DispatchModal({
         icon="🚚"
         title="Dispatch Invoice"
         titleColor={colors.greenDk}
-        subtitle={`Invoice · ${row.invoice_no} · ${fmtCw(row.no_of_cases, row.gross_weight_kg)} · ${fd(row.invoice_date)} · ${row.customer_name}, ${row.town}`}
+        subtitle={`Invoice · ${row.invoice_no} · ${fmtCw(row.no_of_cases, row.gross_weight_kg)} · ${fd(row.invoice_date)} · ${row.customer_name}`}
       />
 
       <FieldLabel text="Dispatch Date" required />
@@ -179,6 +247,59 @@ export function DispatchModal({
         minimumDate={invDate ?? undefined}
         maximumDate={todayDate()}
       />
+
+      <FieldLabel text="Route Code" required />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <TextField
+            value={routeCode}
+            onChangeText={(v) => {
+              const next = v.toUpperCase();
+              setRouteCode(next);
+              if (next.trim() !== confirmedRoute) {
+                // Route changed after a Fetch: the fetched values and transporter no longer apply.
+                setConfirmedRoute('');
+                setDistanceKm(null);
+                setTown('');
+                setEdd(null);
+                if (!transporterLocked) {
+                  setTransporter(TRANSPORTER_PLACEHOLDER);
+                  setOtherTransporter('');
+                }
+              }
+            }}
+            placeholder="Enter route code"
+            disabled={routeLocked}
+          />
+        </View>
+        {!routeLocked ? (
+          <Pressable
+            onPress={handleRouteLookup}
+            disabled={lookingUp}
+            accessibilityLabel="Fetch distance, town and EDD for this route code"
+            style={{
+              height: 34,
+              paddingHorizontal: 12,
+              borderRadius: 6,
+              backgroundColor: colors.green,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: lookingUp ? 0.6 : 1,
+            }}
+          >
+            <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{lookingUp ? '…' : 'Fetch'}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <FieldLabel text="Distance" required />
+      <TextField value={distanceKm ? `${Math.round(distanceKm)} km` : ''} onChangeText={() => {}} placeholder="—" disabled />
+
+      <FieldLabel text="Town" required />
+      <TextField value={town} onChangeText={() => {}} placeholder="—" disabled />
+
+      <FieldLabel text="EDD" required />
+      <TextField value={edd ? fd(edd) : ''} onChangeText={() => {}} placeholder="—" disabled />
 
       <FieldLabel text="LR Number" required />
       <TextField value={lrNo} onChangeText={setLrNo} placeholder="Enter LR number" disabled={lrLocked} />
@@ -199,10 +320,13 @@ export function DispatchModal({
       />
 
       <FieldLabel text="Transporter" required />
+      {!confirmedRoute && !transporterLocked ? (
+        <Text style={{ fontSize: 10, color: colors.g500, marginBottom: 4 }}>Fill the Route details first — transporters depend on the route.</Text>
+      ) : null}
       <SelectField
         value={transporter}
         options={transporterOptions}
-        disabled={transporterLocked}
+        disabled={transporterLocked || !confirmedRoute}
         onChange={(v) => {
           setTransporter(v);
           if (v !== TRANSPORTER_OTHER) setOtherTransporter('');

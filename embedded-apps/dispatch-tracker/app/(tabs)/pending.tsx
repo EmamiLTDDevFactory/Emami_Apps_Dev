@@ -17,9 +17,8 @@ import { DispatchModal } from '@/components/modals/DispatchModal';
 import { PendingCancelModal } from '@/components/modals/PendingCancelModal';
 
 const PAGE_SIZE = 7;
-const GROUP_OPTIONS = ['None', 'Town', 'Customer Name', 'Route Code'];
+const GROUP_OPTIONS = ['None', 'Customer Name', 'Route Code'];
 const GROUP_FIELD: Record<string, keyof PendingInvoice> = {
-  Town: 'town',
   'Customer Name': 'customer_name',
   'Route Code': 'route_code',
 };
@@ -37,7 +36,6 @@ export default function PendingScreen() {
 
   const [search, setSearch] = useState('');
   const [depotFilter, setDepotFilter] = useState('All Depots');
-  const [townFilter, setTownFilter] = useState('All Towns');
   const [groupBy, setGroupBy] = useState('None');
   const [showAll, setShowAll] = useState(false);
   const [page, setPage] = useState(1);
@@ -48,7 +46,7 @@ export default function PendingScreen() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, depotFilter, townFilter, groupBy]);
+  }, [search, depotFilter, groupBy]);
 
   const sorted = useMemo(() => {
     if (!pendCache) return [];
@@ -70,32 +68,22 @@ export default function PendingScreen() {
     return ['All Depots', ...Array.from(set).sort()];
   }, [sorted]);
 
-  const townOptions = useMemo(() => {
-    const set = new Set<string>();
-    sorted.forEach((r) => {
-      if (r.town) set.add(r.town);
-    });
-    return ['All Towns', ...Array.from(set).sort()];
-  }, [sorted]);
-
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return sorted.filter((r) => {
       if (q) {
-        const hay = [r.invoice_no, r.customer_id, r.customer_name, r.town, r.route_code]
+        const hay = [r.invoice_no, r.customer_id, r.customer_name, r.route_code]
           .map((v) => String(v ?? '').toLowerCase())
           .join(' | ');
         if (!hay.includes(q)) return false;
       }
       if (readOnly && depotFilter !== 'All Depots' && (r.depot ?? '') !== depotFilter) return false;
-      if (townFilter !== 'All Towns' && (r.town ?? '') !== townFilter) return false;
       return true;
     });
-  }, [sorted, search, depotFilter, townFilter, readOnly]);
+  }, [sorted, search, depotFilter, readOnly]);
 
   const gsv = filtered.reduce((s, r) => s + (sfloat(r.invoice_value) ?? 0), 0);
   const cases = filtered.reduce((s, r) => s + (sfloat(r.no_of_cases) ?? 0), 0);
-  const towns = new Set(filtered.map((r) => r.town).filter(Boolean)).size;
 
   function toggleExpanded(invoiceNo: string) {
     setExpanded((s) => ({ ...s, [invoiceNo]: !s[invoiceNo] }));
@@ -140,10 +128,9 @@ export default function PendingScreen() {
           <SearchInput
             value={search}
             onChangeText={setSearch}
-            placeholder="Invoice · Customer · Town · Route Code · Customer Code"
+            placeholder="Invoice · Customer · Route Code · Customer Code"
           />
           {readOnly ? <FilterSelect value={depotFilter} options={depotOptions} onChange={setDepotFilter} minWidth={120} /> : null}
-          <FilterSelect value={townFilter} options={townOptions} onChange={setTownFilter} minWidth={120} />
           <FilterSelect value={groupBy} options={GROUP_OPTIONS} onChange={setGroupBy} minWidth={120} />
           <Pressable style={[styles.toggle, showAll && styles.toggleActive]} onPress={() => setShowAll((s) => !s)}>
             <Text style={[styles.toggleText, showAll && styles.toggleTextActive]}>Show All</Text>
@@ -154,7 +141,6 @@ export default function PendingScreen() {
           <KPICard compact icon="⏳" label="Pending" value={`${filtered.length}/${sorted.length}`} color={colors.amber} />
           <KPICard compact icon="💰" label="GSV" value={finr(gsv)} color={colors.amber} />
           <KPICard compact icon="📦" label="Total Cases" value={fmtCases(cases, '0')} color={colors.teal} />
-          <KPICard compact icon="📍" label="Towns" value={String(towns)} color={colors.navy} />
         </View>
       </View>
 
@@ -269,7 +255,7 @@ function GroupedList({
   onDispatch: (row: PendingInvoice) => void;
   onCancel: (row: PendingInvoice) => void;
 }) {
-  const field = GROUP_FIELD[groupBy] ?? 'town';
+  const field = GROUP_FIELD[groupBy] ?? 'customer_name';
   const groups = useMemo(() => {
     const map = new Map<string, PendingInvoice[]>();
     rows.forEach((r) => {
@@ -336,7 +322,6 @@ function PendingRowCard({
   onDispatch: () => void;
   onCancel: () => void;
 }) {
-  const distance = sfloat(row.distance_km);
   const detailRows: [string, string][] = [
     ['Customer ID', row.customer_id || '—'],
     ['Channel', row.channel || '—'],
@@ -344,8 +329,6 @@ function PendingRowCard({
     ['Cases / Weight', fmtCw(row.no_of_cases, row.gross_weight_kg)],
     ['Order Date', fd(row.order_receiving_date)],
     ['Payment Date', fd(row.payment_receiving_date)],
-    ['Distance', distance ? `${distance.toFixed(0)} km` : '—'],
-    ['Route Code', row.route_code || '—'],
   ];
 
   return (
@@ -369,12 +352,6 @@ function PendingRowCard({
         </HeaderField>
         <HeaderField label="Customer" style={{ flexGrow: 2, minWidth: 120 }}>
           <Text style={styles.fieldValueDark}>{(row.customer_name || '—').slice(0, 26)}</Text>
-        </HeaderField>
-        <HeaderField label="Town">
-          <Text style={styles.townText}>{row.town || '—'}</Text>
-        </HeaderField>
-        <HeaderField label="EDD">
-          <Text style={[styles.fieldValue, eddStyle(row.edd)]}>{fd(row.edd)}</Text>
         </HeaderField>
       </View>
 
