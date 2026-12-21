@@ -334,7 +334,7 @@ function PendingRowCard({
   return (
     <View style={[styles.card, shadow.sm]}>
       <View style={styles.cardHeader}>
-        <HeaderField label="Invoice No" style={{ flexGrow: 2, minWidth: 140 }}>
+        <HeaderField label="Invoice No">
           <View style={styles.invoiceRow}>
             <Text style={styles.invoiceNo}>{row.invoice_no}</Text>
             {row.depot ? (
@@ -350,7 +350,7 @@ function PendingRowCard({
         <HeaderField label="Value">
           <Text style={styles.valueText}>{finr(row.invoice_value)}</Text>
         </HeaderField>
-        <HeaderField label="Customer" style={{ flexGrow: 2, minWidth: 120 }}>
+        <HeaderField label="Customer">
           <Text style={styles.fieldValueDark}>{(row.customer_name || '—').slice(0, 26)}</Text>
         </HeaderField>
       </View>
@@ -454,7 +454,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
   },
-  headerField: { minWidth: 80, gap: 2 },
+  // Equal-width columns so the four header fields spread evenly across the row; they wrap below minWidth.
+  headerField: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 130, gap: 2 },
   headerFieldLabel: { fontSize: 9, color: colors.g500, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   invoiceRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 },
   invoiceNo: { fontSize: 13, fontWeight: '800', color: colors.g900 },
