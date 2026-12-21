@@ -233,6 +233,25 @@ export interface OrderRow {
   Aezet?: string;
 }
 
+// Proxy claim mapping maintenance (ProxyMapSet, TR EDSK9B0F78, live on dev 2026-12-21) - who may
+// raise a claim for whom (ZEXP_PROXY_MAP). One proxy has many rows, one per beneficiary. Composite
+// key (ProxyPernr, BenefPernr), both locked once created - same pattern as OrderRow's key. No
+// delete - deactivate via Active=false (PUT), same as every other SM30-style grid here.
+export interface ProxyMapRow {
+  ProxyPernr: string; // employee who may raise claims for others - part of the key
+  BenefPernr: string; // employee the claims can be raised for - part of the key
+  ProxyName?: string; // backend-filled from HR, read-only
+  BenefName?: string; // backend-filled from HR, read-only
+  Active: boolean;
+  Aenam?: string; // logged-in admin's PERNR - must be sent on every GET/POST/PUT
+  // Audit fields - all backend-filled, read-only. Do not send Ernam/Erdat/Erzet/Aedat/Aezet.
+  Ernam?: string;
+  Erdat?: string;
+  Erzet?: string;
+  Aedat?: string;
+  Aezet?: string;
+}
+
 // Admin configuration maintenance (ConfigVarSet/ConfigLogSet, live on dev 2026-11-24) - replaces
 // the former STVARV variables. Each variable is a list of lines (Numb = line number, backend-
 // assigned on create); High is only meaningful for ZEXP_FINANCE ('POST' | 'PARK').

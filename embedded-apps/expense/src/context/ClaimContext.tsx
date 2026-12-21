@@ -3,7 +3,7 @@
 import axios from 'axios';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL, SAP_BASE_URL } from '../config/api';
-import { AreaCode, Attachment, CcAreaRow, ClaimKPIs, ClaimStatus, ConfigLogRow, ConfigVarName, ConfigVarRow, DoaChainRow, ExpenseClaim, MobCapRow, MobileMonthItem, OrderRow, SAPError, TaxCode } from '../types';
+import { AreaCode, Attachment, CcAreaRow, ClaimKPIs, ClaimStatus, ConfigLogRow, ConfigVarName, ConfigVarRow, DoaChainRow, ExpenseClaim, MobCapRow, MobileMonthItem, OrderRow, ProxyMapRow, SAPError, TaxCode } from '../types';
 import { getClaimCreatedTimestamp } from '../utils/claim-date';
 import { getHubToken } from '../lib/hubEmailLogin';
 import { useAuth } from './AuthContext';
@@ -78,6 +78,12 @@ interface ClaimContextType {
   fetchOrders: (filters?: { setname?: string; kostl?: string; aufnr?: string; active?: boolean }) => Promise<OrderRow[]>;
   createOrderRow: (row: OrderRow, adminPernr: string) => Promise<OrderRow>;
   updateOrderRow: (row: OrderRow, adminPernr: string) => Promise<OrderRow>;
+  // Proxy Claim Mapping Maintenance (EDSK9B0F78) - who may raise a claim for whom. Aenam (the
+  // logged-in admin's PERNR) is mandatory on the list call, not just create/update - unlike
+  // OrderSet above, SAP refuses an un-scoped list of this table.
+  fetchProxyMap: (adminPernr: string, filters?: { proxyPernr?: string; benefPernr?: string; active?: boolean }) => Promise<ProxyMapRow[]>;
+  createProxyMapRow: (row: ProxyMapRow, adminPernr: string) => Promise<ProxyMapRow>;
+  updateProxyMapRow: (row: ProxyMapRow, adminPernr: string) => Promise<ProxyMapRow>;
   // Configuration Maintenance Actions — CRUD against the new ConfigVarSet/ConfigLogSet entities,
   // replacing the former STVARV-maintained variables (ZEXP_ADMIN, ZEXP_FINANCE,
   // ZEXP_EXPTYPE_SET, ZEXP_MOBILE_SET, ZEXP_NON_CTC_GO_LIVE, ZFI_EXPENCE_CLAIM).
@@ -1679,6 +1685,59 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return handleSapWriteResponse(response, 'Failed to update internal order row');
   };
 
+  // Proxy Claim Mapping Maintenance (ProxyMapSet, TR EDSK9B0F78) - who may raise a claim for whom
+  // (ZEXP_PROXY_MAP). Composite key (ProxyPernr, BenefPernr), both locked once created - same shape
+  // as OrderSet above. Aenam is mandatory on the list filter too (unlike OrderSet), same mechanism
+  // ConfigVarSet already uses: SAP checks the caller is an admin from Aenam, not from anything the
+  // frontend asserts about itself.
+  const padPernr = (v: string) => (v || '').toString().replace(/\D/g, '').padStart(8, '0');
+
+  const fetchProxyMap = async (adminPernr: string, filters?: { proxyPernr?: string; benefPernr?: string; active?: boolean }): Promise<ProxyMapRow[]> => {
+    const parts = [`Aenam eq '${padPernr(adminPernr)}'`];
+    if (filters?.proxyPernr) parts.push(`ProxyPernr eq '${padPernr(filters.proxyPernr)}'`);
+    if (filters?.benefPernr) parts.push(`BenefPernr eq '${padPernr(filters.benefPernr)}'`);
+    if (filters?.active !== undefined) parts.push(`Active eq ${filters.active}`);
+    const filterQuery = `$filter=${encodeURIComponent(parts.join(' and '))}&`;
+    const response = await sapClient.get(`${SAP_BASE_URL}/ProxyMapSet?${filterQuery}$format=json`);
+    if (response.status < 200 || response.status >= 300) {
+      const errData = response.data;
+      const errMsg = errData?.error?.message?.value || errData?.error || errData?.d?.Message || errData?.Message || 'Failed to fetch proxy mappings';
+      throw new Error(errMsg);
+    }
+    return extractSapResults(response.data) as ProxyMapRow[];
+  };
+
+  const buildProxyMapPayload = (row: ProxyMapRow, adminPernr: string) => ({
+    ProxyPernr: padPernr(row.ProxyPernr),
+    BenefPernr: padPernr(row.BenefPernr),
+    Active: row.Active,
+    Aenam: padPernr(adminPernr),
+  });
+
+  const createProxyMapRow = async (row: ProxyMapRow, adminPernr: string): Promise<ProxyMapRow> => {
+    const postData = buildProxyMapPayload(row, adminPernr);
+    const response = await sapClient.post(`${SAP_BASE_URL}/ProxyMapSet`, postData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return handleSapWriteResponse(response, 'Failed to create proxy mapping') as ProxyMapRow;
+  };
+
+  // PUT must resend the full object incl. Active - ProxyPernr/BenefPernr can't change once created.
+  // No DELETE - SAP refuses it with "Delete not allowed - set Active = false using update".
+  const updateProxyMapRow = async (row: ProxyMapRow, adminPernr: string): Promise<ProxyMapRow> => {
+    const putData = buildProxyMapPayload(row, adminPernr);
+    const keyUrl = `ProxyMapSet(ProxyPernr='${padPernr(row.ProxyPernr)}',BenefPernr='${padPernr(row.BenefPernr)}')`;
+    let response = await sapClient.put(`${SAP_BASE_URL}/${keyUrl}`, putData, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (response.status === 405) {
+      response = await sapClient.post(`${SAP_BASE_URL}/ProxyMapSet`, putData, {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return handleSapWriteResponse(response, 'Failed to update proxy mapping') as ProxyMapRow;
+  };
+
   // Configuration Maintenance (ConfigVarSet/ConfigLogSet, live on dev 2026-11-24) — replaces the
   // former STVARV variables. Aenam (the logged-in admin's PERNR) is mandatory on every call, same
   // identity mechanism as DoaChainSet/MobCapSet above; the backend returns "Not authorised to
@@ -1902,6 +1961,9 @@ export const ClaimProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         fetchOrders,
         createOrderRow,
         updateOrderRow,
+        fetchProxyMap,
+        createProxyMapRow,
+        updateProxyMapRow,
         fetchConfigVars,
         addConfigVar,
         updateConfigVar,
