@@ -7,7 +7,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowDownUp, Download, Layers, PieChart, Tags, TrendingUp } from 'lucide-react';
 import { useApp } from '@/lib/context';
-import { growth, pct, pctPlain, share, short, UNIT_LABEL } from '@/lib/format';
+import { budgetName, growth, pct, pctPlain, share, short, UNIT_LABEL } from '@/lib/format';
 import { categoryOf, pareto, productOf, rangeOf, rollup } from '@/lib/model';
 import type { SummaryRow } from '@/lib/types';
 import { CLASS_COLOR, Pareto, StackedRows } from '../charts';
@@ -59,7 +59,7 @@ export default function Brands() {
     const XLSX = await import('xlsx');
     const div = unit === 'lakh' ? 1e5 : unit === 'crore' ? 1e7 : 1;
     const r2 = (v: number) => Math.round((v / div) * 100) / 100;
-    const out = [[level === 'category' ? 'Category' : level === 'range' ? 'Brand family' : 'Product', `CY ${sel.cy} (${UNIT_LABEL[unit]})`, `PY ${sel.py} (${UNIT_LABEL[unit]})`, 'Growth %', 'Share of spend %', 'Share change pp', 'ATL share %', `RB ${sel.cy} (${UNIT_LABEL[unit]})`, 'Utilised %'],
+    const out = [[level === 'category' ? 'Category' : level === 'range' ? 'Brand family' : 'Product', `CY ${sel.cy} (${UNIT_LABEL[unit]})`, `PY ${sel.py} (${UNIT_LABEL[unit]})`, 'Growth %', 'Share of spend %', 'Share change pp', 'ATL share %', `${budgetName(meta)} ${sel.cy} (${UNIT_LABEL[unit]})`, 'Utilised %'],
       ...sorted.map((r) => [r.label, r2(r.cy), r2(r.py), r.g === null ? '' : +r.g.toFixed(1), +r.sh.toFixed(2), +r.shd.toFixed(2), r.atl === null ? '' : +r.atl.toFixed(1), r2(r.rby), r.u === null ? '' : +r.u.toFixed(1)])];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(out), 'Products');
@@ -102,7 +102,7 @@ export default function Brands() {
           <table className="w-full text-left text-[12px]">
             <thead className="sticky top-0 bg-panel">
               <tr className="border-b border-line text-2xs uppercase tracking-wide text-muted">
-                <Th k="label" right={false}>Name</Th><Th k="cy">CY {sel.cy}</Th><Th k="py">PY</Th><Th k="g">Growth</Th><Th k="sh">Share</Th><Th k="shd">Share Δ pp</Th><Th k="atl">ATL %</Th><Th k="u">RB used</Th>
+                <Th k="label" right={false}>Name</Th><Th k="cy">CY {sel.cy}</Th><Th k="py">PY</Th><Th k="g">Growth</Th><Th k="sh">Share</Th><Th k="shd">Share Δ pp</Th><Th k="atl">ATL %</Th><Th k="u">{budgetName(meta)} used</Th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">

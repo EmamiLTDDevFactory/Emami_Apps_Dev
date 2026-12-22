@@ -137,6 +137,8 @@ export interface Meta {
   /** Where the PY budget (fiscal year n-1) comes from: an upload of that year, mock, or none (0). */
   pyBudget?: 'upload' | 'mock' | 'none';
   pyBudgetVersions?: Record<string, { id: number; version: number; uploadedBy: string; uploadedAt: string; total: number }>;
+  /** Budget in force, like versioning: the year's RB once it has one, else its OB (the RB fields carry it). cy / py year. */
+  budgetBasis?: { cy: 'RB' | 'OB'; py: 'RB' | 'OB' };
   system: string;
   fy: string;
   /** Latest selected period. */

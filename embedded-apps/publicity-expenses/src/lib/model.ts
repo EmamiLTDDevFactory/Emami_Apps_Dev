@@ -2,7 +2,7 @@
  * Report model: summary rows -> MIS tree (category > range > product type > reporting row) with sub-totals, and the
  * roll-ups the dashboards use. Pure functions, no React.
  *
- * Column measures per report-header group (as the MIS layout): RB FY, RB YTD, OB FY, OB YTD, CY Actual HO,
+ * Column measures per report-header group (as the MIS layout): RB FY, RB YTD (budget in force: RB, else OB), CY Actual HO,
  * CY Actual Units, CY Total (= HO + Units), PY Total; with G/L columns expanded, CY HO / Units per G/L account.
  * GR Total MIS = the groups with mis = true; GR Total LR = MIS + the other groups (DSR and any unmapped header), so LR
  * always equals the sum of every row.

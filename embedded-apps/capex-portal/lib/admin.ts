@@ -11,6 +11,9 @@ import type { DoaRuleLike } from './rules';
 export interface AdminUser {
   userid: string; fullname: string; email: string; role: string; unit: string;
   isAdmin: boolean; isGlobal: boolean; active: boolean; plants: string[];
+  /** EDSK9B0F7G/7H (2026-12-22 handoff): ZCAPEX_USER.IS_MOULD - may create/edit/submit/carry-forward
+   * and see MOULD budgets/CPEs. Same 'X'/blank pattern as isGlobal. */
+  isMould: boolean;
 }
 export interface AdminConfig { param: string; value: string; remark: string; masked: boolean }
 export interface AdminVh { zdomain: string; keyval: string; textval: string; sortorder: number; active: boolean }
@@ -39,7 +42,7 @@ const str = (v: unknown) => (v === undefined || v === null ? '' : String(v));
 export function normalizeUser(r: Record<string, unknown>): AdminUser {
   return {
     userid: str(r.userid), fullname: str(r.fullname), email: str(r.email), role: str(r.role), unit: str(r.unit),
-    isAdmin: flag(r.isAdmin), isGlobal: flag(r.isGlobal), active: flag(r.active),
+    isAdmin: flag(r.isAdmin), isGlobal: flag(r.isGlobal), active: flag(r.active), isMould: flag(r.isMould),
     plants: Array.isArray(r.plants) ? r.plants.map(str).filter(Boolean) : [],
   };
 }
@@ -75,7 +78,7 @@ const X = (b: boolean) => (b ? 'X' : '');
 /** Save one row. SAP re-validates everything and answers with its own message. */
 export async function saveUser(u: AdminUser): Promise<string> {
   const body = { userid: u.userid.trim().toUpperCase(), fullname: u.fullname.trim(), email: u.email.trim(), role: u.role.trim(), unit: u.unit.trim().toUpperCase(),
-    isAdmin: X(u.isAdmin), isGlobal: X(u.isGlobal), active: X(u.active), plants: u.plants.map((p) => p.trim().toUpperCase()).filter(Boolean) };
+    isAdmin: X(u.isAdmin), isGlobal: X(u.isGlobal), active: X(u.active), isMould: X(u.isMould), plants: u.plants.map((p) => p.trim().toUpperCase()).filter(Boolean) };
   return runSave('USER', body);
 }
 export async function saveDoa(d: AdminDoa): Promise<string> {

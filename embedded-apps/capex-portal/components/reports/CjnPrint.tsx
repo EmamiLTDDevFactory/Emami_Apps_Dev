@@ -2,6 +2,9 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { get, odataKey } from '@/lib/api';
+import { inLakhs } from '@/lib/format';
+import type { Budget } from '@/lib/entities';
 import { Button, Card, ErrorBox, PageHeader, Spinner } from '@/components/ui';
 import { fetchCjnReport, printDate, type CjnReport } from './reportData';
 
@@ -14,10 +17,16 @@ export default function CjnPrint() {
  * two columns, amount (lakh + words), EBITDA impact p.a., payback, brief description, justification,
  * target date of completion, approvals table. "Target Date of Order Placement" and "Other Remarks"
  * are not held anywhere in SAP, so they're left out entirely rather than shown blank and confusing.
+ *
+ * Budget Position (Approved/Committed/Spent/Available) is the one thing the old plain-page "Print"
+ * on Budget Detail had that this didn't - that button is now gone (single print entry point per
+ * screen), so this reads the live Budget record itself for those four figures, same pattern
+ * CpePrint already uses for BudgetTitle/Capextype (not in ReportDataSet's own JSON either).
  */
 function Inner() {
   const id = useSearchParams().get('id') ?? '';
   const [data, setData] = useState<CjnReport | null>(null);
+  const [budget, setBudget] = useState<Budget | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -26,6 +35,7 @@ function Inner() {
     let live = true;
     setLoading(true);
     fetchCjnReport(id).then((r) => { if (live) { setData(r.data); setError(r.error); setLoading(false); } });
+    get<Budget>('BudgetSet' + odataKey(id)).then((r) => { if (live) setBudget(r); }).catch(() => undefined);
     return () => { live = false; };
   }, [id]);
 
@@ -58,6 +68,17 @@ function Inner() {
           {kv('Capex Amount (₹ Lakh)', data.capexamountlakhs)}
         </div>
         <p className="mb-4 text-[12.5px]"><span className="font-bold text-sap-muted">Amount in Words: </span>{data.amountinwords || '-'}</p>
+        {budget && (
+          <>
+            <h3 className="mb-1 mt-4 text-[11px] font-bold uppercase tracking-wide text-sap-muted">Budget Position</h3>
+            <div className="mb-4 grid gap-x-6 sm:grid-cols-2">
+              {kv('Approved', inLakhs(budget.AmtApproved))}
+              {kv('Committed', inLakhs(budget.AmtCommitted))}
+              {kv('Spent', inLakhs(budget.AmtSpent))}
+              {kv('Available', inLakhs(budget.AmtAvailable))}
+            </div>
+          </>
+        )}
         <div className="mb-4 grid gap-x-6 sm:grid-cols-2">
           {kv('EBITDA Impact (p.a.)', data.ebitdaimpact)}
           {kv('Payback', data.paybackcalc)}

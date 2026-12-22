@@ -1,14 +1,14 @@
 'use client';
 /**
  * Executive overview - FMCG A&P KPIs on the expense side:
- * total A&P (GR Total LR) and MIS spend YTD with growth, ATL : BTL ratio and its shift, budget utilisation against RB YTD,
+ * total A&P (GR Total LR) and MIS spend YTD with growth, ATL : BTL ratio and its shift, budget utilisation against the budget in force (RB, else OB) YTD,
  * month spend vs the same month last year, full-year run-rate against RB, monthly trend, header-group and product roll-ups.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarRange, Gauge, IndianRupee, Megaphone, Percent, Scale, ShoppingCart, TrendingUp } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/context';
-import { growth, pct, pctPlain, periodLabel, share, short } from '@/lib/format';
+import { budgetName, growth, pct, pctPlain, periodLabel, share, short } from '@/lib/format';
 import { actuals, productOf, projectFY, rollup, total } from '@/lib/model';
 import { apPct, nsvKeys, ppChange, ppText, ratioText } from '@/lib/nsv';
 import type { TrendMonth } from '@/lib/types';
@@ -67,11 +67,11 @@ export default function Overview() {
         <Kpi icon={IndianRupee} label={`Total A&P spend · ${sel.cy}`} value={short(k.all.cy)} sub={`PY ${short(k.all.py)} · ${pct(growth(k.all.cy, k.all.py))} YoY`} />
         <Kpi icon={Megaphone} label="MIS spend (ATL + BTL heads)" value={short(k.mis.cy)} sub={`${pctPlain(share(k.mis.cy, k.all.cy))} of A&P · ${pct(growth(k.mis.cy, k.mis.py))} YoY`} onClick={() => go('media')} />
         <Kpi icon={Scale} label="ATL : BTL" value={`${Math.round(k.atlShare)} : ${100 - Math.round(k.atlShare)}`} sub={`ATL share ${k.atlShift >= 0 ? '+' : ''}${k.atlShift.toFixed(1)} pp vs PY`} onClick={() => go('media')} />
-        <Kpi icon={Gauge} tone={util !== null && util > 100 ? 'bad' : 'good'} label="Budget utilisation (CY / RB)" value={util === null ? '–' : pctPlain(util)} sub={`RB ${sel.cy} ${short(k.all.rby)} · ${util !== null && util > 100 ? 'over' : 'within'} budget`} onClick={() => go('budget')} />
+        <Kpi icon={Gauge} tone={util !== null && util > 100 ? 'bad' : 'good'} label={`Budget utilisation (CY / ${budgetName(meta)})`} value={util === null ? '–' : pctPlain(util)} sub={`${budgetName(meta)} ${sel.cy} ${short(k.all.rby)} · ${util !== null && util > 100 ? 'over' : 'within'} budget`} onClick={() => go('budget')} />
         {sel.n > 1
           ? <Kpi icon={CalendarRange} label={`Spend in ${periodLabel(filters.fy, sel.latest)} (period ${sel.latest})`} value={short(k.all.cyP)} sub={`Same month PY ${short(k.all.pyP)} · ${pct(growth(k.all.cyP, k.all.pyP))}`} />
           : <Kpi icon={CalendarRange} tone={k.all.cy > k.all.py ? 'warn' : 'good'} label={`Change vs ${sel.py}`} value={`${k.all.cy - k.all.py >= 0 ? '+' : '−'}${short(Math.abs(k.all.cy - k.all.py))}`} sub={`${pct(growth(k.all.cy, k.all.py))} · ${k.all.cy > k.all.py ? 'more' : 'less'} than the same month last year`} />}
-        <Kpi icon={TrendingUp} tone={k.all.rba && proj > k.all.rba ? 'warn' : 'accent'} label="Full-year run-rate" value={short(proj)} sub={`${sel.n === 1 ? 'this month' : `average of ${sel.n} periods`} × 12${k.all.rba ? ` · ${pctPlain(share(proj, k.all.rba))} of RB FY ${short(k.all.rba)}` : ''}`} onClick={() => go('budget')} />
+        <Kpi icon={TrendingUp} tone={k.all.rba && proj > k.all.rba ? 'warn' : 'accent'} label="Full-year run-rate" value={short(proj)} sub={`${sel.n === 1 ? 'this month' : `average of ${sel.n} periods`} × 12${k.all.rba ? ` · ${pctPlain(share(proj, k.all.rba))} of ${budgetName(meta)} FY ${short(k.all.rba)}` : ''}`} onClick={() => go('budget')} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="overview-sales">
@@ -117,7 +117,7 @@ export default function Overview() {
       </div>
 
       {watch.length > 0 && (
-        <Card title="Watch list" sub={`Products above 0.5 % of spend with YoY growth beyond ±25 % or more than 110 % of RB for ${sel.cy} used`}>
+        <Card title="Watch list" sub={`Products above 0.5 % of spend with YoY growth beyond ±25 % or more than 110 % of ${budgetName(meta)} for ${sel.cy} used`}>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {watch.map((b) => (
               <button key={b.key} type="button" onClick={() => go('report', { products: [b.key] })} className="rounded-xl border border-line p-3 text-left transition hover:border-accent/40 hover:bg-sunken">
@@ -125,7 +125,7 @@ export default function Overview() {
                 <div className="num text-2xs text-muted">{fmt(b.cy)} CY · {fmt(b.py)} PY</div>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {b.g !== null && Math.abs(b.g) >= 25 && <Pill tone={b.g > 0 ? 'warn' : 'accent'}>{pct(b.g)} YoY</Pill>}
-                  {b.u !== null && b.u > 110 && <Pill tone="bad">{pctPlain(b.u)} of RB</Pill>}
+                  {b.u !== null && b.u > 110 && <Pill tone="bad">{pctPlain(b.u)} of {budgetName(meta)}</Pill>}
                 </div>
               </button>
             ))}

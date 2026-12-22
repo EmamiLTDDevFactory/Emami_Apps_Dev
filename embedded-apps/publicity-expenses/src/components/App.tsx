@@ -26,7 +26,7 @@ const NAV: { id: View; label: string; hint: string; icon: LucideIcon; admin?: bo
   { id: 'brands', label: 'Products', hint: 'Portfolio, growth, Pareto', icon: Tags },
   { id: 'sales', label: 'Spend vs sales', hint: 'Net sales, A&P % NSV, ROI', icon: Scale },
   { id: 'media', label: 'Media mix', hint: 'ATL / BTL, media, G/L', icon: PieChart },
-  { id: 'budget', label: 'Budget vs actual', hint: 'OB / RB utilisation', icon: Gauge },
+  { id: 'budget', label: 'Budget vs actual', hint: 'Budget utilisation', icon: Gauge },
   { id: 'costcentres', label: 'Cost centres', hint: 'Sites, mapping, reconciliation', icon: Building2 },
   { id: 'settings', label: 'Settings', hint: 'Exclusions, budget upload, mappings', icon: Settings2, admin: true },
 ];
@@ -238,7 +238,7 @@ export default function App() {
             </span>
           )}
           {load.kind === 'ready' && load.meta.budget === 'mock' && (
-            <span className="hidden rounded-full border border-line bg-sunken px-2.5 py-1 text-[11px] font-bold text-muted sm:inline" title="OB / RB come from a mock until the budget table is joined in SAP (phase 2).">Budget: mock</span>
+            <span className="hidden rounded-full border border-line bg-sunken px-2.5 py-1 text-[11px] font-bold text-muted sm:inline" title="The budget comes from a mock until it is uploaded or the budget table is joined in SAP (phase 2).">Budget: mock</span>
           )}
           <div className="hidden items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-1 md:flex"><Calendar size={13} className="text-accent" /><span className="text-[11.5px] font-bold">{new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</span></div>
         </header>

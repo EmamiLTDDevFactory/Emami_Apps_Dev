@@ -1,7 +1,8 @@
 'use client';
 /**
  * The MIS report ("Details Of Advertisement Expenses"), as the layout sheets:
- *  - Summary layout: per report-header group RB FY / RB YTD / OB FY / OB YTD / CY Actual HO / CY Actual Units / CY Total /
+ *  - Summary layout: per report-header group RB FY / RB YTD (the budget in force: RB once the year has one, else OB -
+ *    versioning, user decision 2026-12-22; the label says which) / CY Actual HO / CY Actual Units / CY Total /
  *    PY Total, then GR TOTAL MIS, DSR AND OTHER EXP and GR TOTAL LR.
  *  - Drill-down layout: the same grid with the G/L columns of a group opened (CY HO per G/L, then CY Units per G/L) -
  *    click a group heading, or "All G/L columns".
@@ -12,7 +13,7 @@
 import { Fragment, startTransition, useEffect, useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronRight, Columns3, Download, Equal, IndianRupee, Minus, Plus, Sparkles } from 'lucide-react';
 import { useApp } from '@/lib/context';
-import { fyLabel, growth, pct, RAG_AMBER_UPTO, trendOf, UNIT_LABEL, type Trend } from '@/lib/format';
+import { budgetName, fyLabel, growth, pct, RAG_AMBER_UPTO, trendOf, UNIT_LABEL, type Trend } from '@/lib/format';
 import { buildTree, cyOf, groupColumns, isZero, keysOf, nodeMeasures, zero, type GroupCol, type Measures, type Node } from '@/lib/model';
 import DetailDrawer, { type Cell } from './DetailDrawer';
 import NsvDrawer, { type NsvCell } from './NsvDrawer';
@@ -69,7 +70,7 @@ const STATUS: Record<Trend['kind'], string> = { none: '', new: 'New (no PY = +10
 /** G/L x site columns with no amount in the current selection are left out (the sheet's hidden columns). */
 type GlTotals = Map<string, { ho: number; un: number }>;
 
-function groupCols(g: GroupCol, mode: Mode, open: boolean, fy: string, ytd: string, pyYtd: string, glTotals: GlTotals): Col[] {
+function groupCols(g: GroupCol, mode: Mode, open: boolean, fy: string, ytd: string, pyYtd: string, glTotals: GlTotals, B: string): Col[] {
   const m = (n: Node) => n.byGroup.get(g.id) ?? zero();
   const base = { band: g.label, bandKey: g.id };
   if (mode === 'compact') {
@@ -85,10 +86,8 @@ function groupCols(g: GroupCol, mode: Mode, open: boolean, fy: string, ytd: stri
     value: (n: Node) => { const v = n.byGl.get(`${g.id}|${x.gl}`); return v ? (site === 'HO' ? v.ho : v.un) : 0; }, drill: { group: g.id, site, gl: x.gl },
   })) : []);
   return [
-    { ...base, id: `${g.id}|rba`, label: 'RB', sub: fy, tone: 'budget', value: (n) => m(n).rba },
-    { ...base, id: `${g.id}|rby`, label: 'RB', sub: ytd, tone: 'budget', value: (n) => m(n).rby },
-    { ...base, id: `${g.id}|oba`, label: 'OB', sub: fy, tone: 'budget', value: (n) => m(n).oba },
-    { ...base, id: `${g.id}|oby`, label: 'OB', sub: ytd, tone: 'budget', value: (n) => m(n).oby },
+    { ...base, id: `${g.id}|rba`, label: B, sub: fy, tone: 'budget', value: (n) => m(n).rba },
+    { ...base, id: `${g.id}|rby`, label: B, sub: ytd, tone: 'budget', value: (n) => m(n).rby },
     ...glCols('HO'),
     { ...base, id: `${g.id}|ho`, label: 'CY Actual HO', sub: ytd, value: (n) => m(n).ho, drill: { group: g.id, site: 'HO' } },
     ...glCols('UN'),
@@ -99,7 +98,7 @@ function groupCols(g: GroupCol, mode: Mode, open: boolean, fy: string, ytd: stri
 }
 
 /** GR Total MIS (groups with mis = true) and GR Total LR (every group). misIds = the MIS groups, for the drill-down. */
-function totalCols(id: 'mis' | 'lr', label: string, mode: Mode, fy: string, ytd: string, pyYtd: string, misIds: string[]): Col[] {
+function totalCols(id: 'mis' | 'lr', label: string, mode: Mode, fy: string, ytd: string, pyYtd: string, misIds: string[], B: string): Col[] {
   const pick = (nm: ReturnType<typeof nodeMeasures>): Measures => (id === 'mis' ? nm.mis : nm.lr);
   const base = { band: label, bandKey: id, tone: 'total' as const };
   const d = id === 'mis' ? { groups: misIds } : {};
@@ -111,14 +110,12 @@ function totalCols(id: 'mis' | 'lr', label: string, mode: Mode, fy: string, ytd:
   if (mode === 'compact') {
     const cmp: Col[] = [...cyPy.slice(0, 2), ...varCols(base, id, (_n, nm) => [cyOf(pick(nm)), pick(nm).py])];
     return id === 'lr'
-      ? [...cmp, { ...base, id: 'lr|rby', label: 'RB', sub: ytd, value: (_n, nm) => nm.lr.rby }, { ...base, id: 'lr|ut', label: 'Utilised', sub: 'CY / RB', pct: true, value: (_n, nm) => (nm.lr.rby ? (cyOf(nm.lr) / nm.lr.rby) * 100 : null) }]
+      ? [...cmp, { ...base, id: 'lr|rby', label: B, sub: ytd, value: (_n, nm) => nm.lr.rby }, { ...base, id: 'lr|ut', label: 'Utilised', sub: `CY / ${B}`, pct: true, value: (_n, nm) => (nm.lr.rby ? (cyOf(nm.lr) / nm.lr.rby) * 100 : null) }]
       : cmp;
   }
   return [
-    { ...base, id: `${id}|rba`, label: 'RB', sub: fy, value: (_n, nm) => pick(nm).rba },
-    { ...base, id: `${id}|rby`, label: 'RB', sub: ytd, value: (_n, nm) => pick(nm).rby },
-    { ...base, id: `${id}|oba`, label: 'OB', sub: fy, value: (_n, nm) => pick(nm).oba },
-    { ...base, id: `${id}|oby`, label: 'OB', sub: ytd, value: (_n, nm) => pick(nm).oby },
+    { ...base, id: `${id}|rba`, label: B, sub: fy, value: (_n, nm) => pick(nm).rba },
+    { ...base, id: `${id}|rby`, label: B, sub: ytd, value: (_n, nm) => pick(nm).rby },
     { ...base, id: `${id}|ho`, label: 'CY Actual HO', sub: ytd, value: (_n, nm) => pick(nm).ho, drill: { ...d, site: 'HO' } },
     { ...base, id: `${id}|un`, label: 'CY Actual Units', sub: ytd, value: (_n, nm) => pick(nm).un, drill: { ...d, site: 'UN' } },
     ...cyPy,
@@ -128,7 +125,8 @@ function totalCols(id: 'mis' | 'lr', label: string, mode: Mode, fy: string, ytd:
 interface Line { node: Node; kind: 'header' | 'row' | 'total' | 'grand'; depth: number; label: string; collapsed?: boolean }
 
 export default function Report() {
-  const { rows, all, config, filters, unit, fmt, sel, nsv } = useApp();
+  const { rows, all, config, filters, unit, fmt, sel, nsv, meta } = useApp();
+  const B = budgetName(meta);
   const [mode, setMode] = useState<Mode>('mis');
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
   const [depth, setDepth] = useState<Depth>(1); // opens down to Ranges (user, 2026-12-04)
@@ -170,10 +168,10 @@ export default function Report() {
   const cols = useMemo(() => {
     const out: Col[] = [];
     const mis = groups.filter((g) => g.mis); const rest = groups.filter((g) => !g.mis);
-    for (const g of mis) out.push(...groupCols(g, mode, openGroups.has(g.id), fy, ytd, pyYtd, tree.byGl));
-    out.push(...totalCols('mis', 'GR Total MIS', mode, fy, ytd, pyYtd, mis.map((g) => g.id)));
-    for (const g of rest) out.push(...groupCols(g, mode, openGroups.has(g.id), fy, ytd, pyYtd, tree.byGl));
-    out.push(...totalCols('lr', 'GR Total LR', mode, fy, ytd, pyYtd, mis.map((g) => g.id)));
+    for (const g of mis) out.push(...groupCols(g, mode, openGroups.has(g.id), fy, ytd, pyYtd, tree.byGl, B));
+    out.push(...totalCols('mis', 'GR Total MIS', mode, fy, ytd, pyYtd, mis.map((g) => g.id), B));
+    for (const g of rest) out.push(...groupCols(g, mode, openGroups.has(g.id), fy, ytd, pyYtd, tree.byGl, B));
+    out.push(...totalCols('lr', 'GR Total LR', mode, fy, ytd, pyYtd, mis.map((g) => g.id), B));
     if (showNsv && nsvInfo) {
       const base = { band: 'Net sales value (NSV)', bandKey: 'nsv' };
       const v = (n: Node) => nsvInfo.of(n);
@@ -188,7 +186,7 @@ export default function Report() {
       );
     }
     return out;
-  }, [groups, mode, openGroups, fy, ytd, pyYtd, tree, showNsv, nsvInfo]);
+  }, [groups, mode, openGroups, fy, ytd, pyYtd, tree, showNsv, nsvInfo, B]);
 
   const bands = useMemo(() => {
     const b: { key: string; label: string; span: number; group?: GroupCol }[] = [];

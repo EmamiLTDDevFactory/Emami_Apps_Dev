@@ -48,7 +48,7 @@ const { JWT_SECRET } = require('../sessionAuth');
 const sap = require('./sap');
 const mock = require('./mock');
 const { headerGroup, medium, publicConfig, isUnmapped, validateMapping } = require('./config');
-const { applyMockBudget, applyMockPyBudget, envBudgetSource, validateUpload, applyUploadedBudget, fyCell, PY_FIELDS } = require('./budget');
+const { applyMockBudget, applyMockPyBudget, envBudgetSource, validateUpload, applyUploadedBudget, effectiveBudget, basisOf, fyCell, PY_FIELDS } = require('./budget');
 const R = require('./rules');
 const S = require('./selection');
 const BS = require('./budgetSimple');
@@ -397,6 +397,7 @@ async function reportRows(p, { asOf, mapping, rules, budget = true } = {}) {
         }
     }
     let b = { source: envBudgetSource(), versions: {}, pySource: 'mock', pyVersions: {} };
+    let actives = { cy: null, py: null }; // active uploads of the year and the year before (null = SAP / mock budget)
     if (budget) {
         // The selected year's budget, and the year before's (n-1, same periods) for the PY budget columns.
         const [active, activePy] = await Promise.all([activeBudget(p.fy), activeBudget(Number(p.fy) - 1)]);
@@ -404,18 +405,24 @@ async function reportRows(p, { asOf, mapping, rules, budget = true } = {}) {
         if (Object.keys(active).length) {
             rows = applyUploadedBudget(rows, active, p.periods, mapping);
             b = { ...b, source: 'upload', versions: versionsOf(active) };
+            actives.cy = active;
         } else if (b.source === 'mock') applyMockBudget(rows, p.fy, p.periods);
         if (Object.keys(activePy).length) {
             rows = applyUploadedBudget(rows, activePy, p.periods, mapping, 'py');
             b = { ...b, pySource: 'upload', pyVersions: versionsOf(activePy) };
+            actives.py = activePy;
         } else if (b.source !== 'mock') applyMockPyBudget(rows, p.fy, p.periods); // dummy until year n-1 is uploaded (mock already set it)
         // Budget-only rows of other companies leave with the company filter (a line without company stays).
         if (p.companies.length) rows = rows.filter((r) => !r.IsBudget || !r.CompanyCode || p.companies.includes(r.CompanyCode));
     }
+    // The budget in force, like versioning: the year's RB once it has one, else its OB (user decision 2026-12-22). Every
+    // screen reads the RB fields; decided on the whole year (before any product scope), the same for every user.
+    const basis = { cy: basisOf(actives.cy, rows, 'RBAnnualAmount'), py: basisOf(actives.py, rows, 'PYRBAnnualAmount') };
+    effectiveBudget(rows, basis);
     // After the budget: a row carrying budget (SAP / mock budget) keeps it with its actuals at zero.
     const glOut = cutGls(rows, p.glOut);
     rows = glOut.rows;
-    return { rows, excluded, rules: inForce, budget: b, mapping, rawCount: rows0.length, glRemoved: glOut.removed };
+    return { rows, excluded, rules: inForce, budget: { ...b, basis }, mapping, rawCount: rows0.length, glRemoved: glOut.removed };
 }
 
 /**
@@ -549,7 +556,7 @@ router.get('/summary', handle('summary', async (req) => {
     // What the user's excluded G/L accounts took out (their own brands only).
     const removed = req.inScope ? out.glRemoved.filter(req.inScope) : out.glRemoved;
     const glExcluded = req.glOut ? { gls: [...req.glOut], cy: r2(removed.reduce((a, r) => a + (Number(r.CYYTDAmount) || 0), 0)), py: r2(removed.reduce((a, r) => a + (Number(r.PYYTDAmount) || 0), 0)), rows: removed.length } : null;
-    return { rows: rows.map(summaryRow), meta: meta(p, { sourceRows: out.rawCount, companiesInData, budget: out.budget.source, budgetVersions: out.budget.versions, pyBudget: out.budget.pySource, pyBudgetVersions: out.budget.pyVersions, exclusions: req.inScope ? { ...excl, cy: 0, py: 0, cyP: 0, lines: 0, byRule: [], scoped: true } : excl, scoped: !!req.inScope, company, glExcluded }) };
+    return { rows: rows.map(summaryRow), meta: meta(p, { sourceRows: out.rawCount, companiesInData, budget: out.budget.source, budgetVersions: out.budget.versions, pyBudget: out.budget.pySource, pyBudgetVersions: out.budget.pyVersions, budgetBasis: out.budget.basis, exclusions: req.inScope ? { ...excl, cy: 0, py: 0, cyP: 0, lines: 0, byRule: [], scoped: true } : excl, scoped: !!req.inScope, company, glExcluded }) };
 }));
 
 /** What the report needs of a summary row (the CDS sends ~40 more technical fields; they never reach the browser). */
@@ -1017,7 +1024,8 @@ router.get('/budget/template', requireAdmin, handle('budget-template', async (re
     const active = await store().budget.active(Number(p.fy));
     // Several lines may share key|header|site (simple template: BTL Research + BTL Others of one brand ...): added up.
     const current = new Map();
-    for (const l of active[kind]?.lines || []) {
+    const src = (active[kind] || (kind === 'RB' ? active.OB : null))?.lines || []; // no RB yet: filled with the OB
+    for (const l of src) {
         const k = `${l.reportingKey}|${l.headerGroup}|${l.site}`;
         const c = current.get(k);
         if (!c) current.set(k, { annual: l.annual, months: [...l.months] });
@@ -1034,7 +1042,7 @@ router.get('/budget/template', requireAdmin, handle('budget-template', async (re
         t.cy += r.CYYTDAmount; t.py += r.PYYTDAmount;
         m.set(k, t);
     }
-    for (const l of current.values()) {
+    for (const l of src) {
         const k = `${l.reportingKey}|${l.headerGroup}|${l.site}`;
         if (!m.has(k)) m.set(k, { key: l.reportingKey, company: l.companyCode, header: l.headerGroup, headerLabel: headerGroup(l.headerGroup, mapping).label, site: l.site, category: l.labels?.category || '', range: l.labels?.range || '', brand: l.labels?.brand || '', line: l.labels?.line || '', serial: '', cy: 0, py: 0 });
     }
@@ -1090,19 +1098,22 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
         const v = validateUpload({ ...b, fy: y, rows }, known, mapping);
         const active = okFy(y) ? await store().budget.active(y) : {};
         const prev = active[kind];
+        // Versioning: the first RB of a year starts from the OB in force (the latest version), so heads a team does not
+        // revise keep their OB figures instead of dropping to zero.
+        const base = prev || (kind === 'RB' ? active.OB : null);
         // Simple template: each team may upload only its own sheet(s). The new version = the sheets in this file + every
         // other sheet's lines of the active version (kept as they are), so one team's upload never wipes another's.
-        if (simple && prev && !v.errors.length) {
+        if (simple && base && !v.errors.length) {
             const inFile = new Set(simple.sheets);
             const headersInFile = new Set(BS.SHEETS.filter((x) => inFile.has(x.sheet)).map((x) => x.header));
-            const kept = prev.lines.filter((l) => (l.labels?.sheet ? !inFile.has(l.labels.sheet) : !headersInFile.has(l.headerGroup)));
+            const kept = base.lines.filter((l) => (l.labels?.sheet ? !inFile.has(l.labels.sheet) : !headersInFile.has(l.headerGroup)));
             if (kept.length) {
                 const keptSheets = [...new Set(kept.map((l) => l.labels?.sheet || headerGroup(l.headerGroup, mapping).label))];
                 v.lines.push(...kept.map((l) => ({ companyCode: l.companyCode, reportingKey: l.reportingKey, headerGroup: l.headerGroup, site: l.site, annual: l.annual, months: l.months, labels: l.labels || {} })));
                 const byHeader = {};
                 for (const l of v.lines) byHeader[l.headerGroup] = r2((byHeader[l.headerGroup] || 0) + l.annual);
                 v.totals = { total: r2(v.lines.reduce((t, l) => t + l.annual, 0)), byHeader };
-                v.warnings.push({ row: 0, message: `Kept from the active ${kind} v${prev.version.version} (not in this file): ${keptSheets.join(', ')} - ${kept.length} lines.` });
+                v.warnings.push({ row: 0, message: `Kept from the active ${base === prev ? kind : 'OB'} v${base.version.version} (not in this file): ${keptSheets.join(', ')} - ${kept.length} lines.` });
             }
         }
         const previous = prev ? { version: prev.version.version, total: prev.version.total, byHeader: prev.lines.reduce((o, l) => { o[l.headerGroup] = r2((o[l.headerGroup] || 0) + l.annual); return o; }, {}) } : null;
@@ -1214,9 +1225,10 @@ router.get('/budget/simple', requireAdmin, handle('budget-simple', async (req) =
     if (!okFy(fy)) throw new BadInput('Fiscal year must be a year like 2026.');
     const kind = String(req.query.kind || 'OB').toUpperCase() === 'RB' ? 'RB' : 'OB';
     const [saved, active] = await Promise.all([store().settings.get(BS.SETTING), store().budget.active(fy)]);
-    const lines = active[kind]?.lines || [];
-    const t = BS.simpleTemplate(saved?.entries || [], lines);
-    return { fy, kind, version: active[kind]?.version?.version ?? null, brandCount: (saved?.entries || []).filter((e) => !e.ignore).length, ...t };
+    // Versioning: no RB yet -> the RB template comes filled with the OB in force, for the teams to revise.
+    const from = active[kind] || (kind === 'RB' ? active.OB : null);
+    const t = BS.simpleTemplate(saved?.entries || [], from?.lines || []);
+    return { fy, kind, version: active[kind]?.version?.version ?? null, filledFrom: from ? { kind: from === active[kind] ? kind : 'OB', version: from.version.version } : null, brandCount: (saved?.entries || []).filter((e) => !e.ignore).length, ...t };
 }));
 
 router.get('/budget/versions/:id/lines', requireAdmin, handle('budget-lines', async (req) => {

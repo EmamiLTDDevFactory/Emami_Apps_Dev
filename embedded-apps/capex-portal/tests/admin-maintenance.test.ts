@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { normalizeUser, normalizeDoa, normalizeConfig, normalizeVh, validateUser, validateDoa, validateConfig, validateVh, toRuleLike, type AdminUser, type AdminDoa, type AdminConfig, type AdminVh } from '../lib/admin';
 
-const user = (o: Partial<AdminUser> = {}): AdminUser => ({ userid: 'U1', fullname: 'A', email: 'a@x.com', role: 'Unit Head', unit: 'UN13', isAdmin: false, isGlobal: false, active: true, plants: ['UN13'], ...o });
+const user = (o: Partial<AdminUser> = {}): AdminUser => ({ userid: 'U1', fullname: 'A', email: 'a@x.com', role: 'Unit Head', unit: 'UN13', isAdmin: false, isGlobal: false, active: true, isMould: false, plants: ['UN13'], ...o });
 const doa = (o: Partial<AdminDoa> = {}): AdminDoa => ({ doaid: 'D1', capextype: 'IT', doctype: 'CPE', amountFrom: 0, amountTo: 100, waers: 'INR', rangeText: '', active: true, validFrom: '', validTo: '',
   chain: [{ role: 'Head', approver: 'U1', slaDays: 2, mandatory: true, evalReq: false }], ...o });
 const config = (o: Partial<AdminConfig> = {}): AdminConfig => ({ param: 'PO_PURCH_ORG', value: 'CPD', remark: 'Purchasing org', masked: false, ...o });

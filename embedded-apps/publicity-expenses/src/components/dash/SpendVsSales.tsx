@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowDownUp, CalendarClock, Download, Gauge, IndianRupee, Layers, Percent, Repeat, Scale, ShoppingCart, TrendingUp } from 'lucide-react';
 import { api, type ApiError } from '@/lib/api';
 import { useApp } from '@/lib/context';
-import { growth, pct, pctPlain, periodLabel, range, share, short, UNIT_DIV, UNIT_LABEL } from '@/lib/format';
+import { budgetName, growth, pct, pctPlain, periodLabel, range, share, short, UNIT_DIV, UNIT_LABEL } from '@/lib/format';
 import { categoryOf, lineOf, productOf, projectFY, rangeOf } from '@/lib/model';
 import { apPct, nsvCategory, nsvKeys, nsvProduct, nsvRange, NSV_MIN, ppChange, ppText, ratioText, UNALLOCATED } from '@/lib/nsv';
 import type { NsvDrillResult, NsvKey, SummaryRow, TrendMonth } from '@/lib/types';
@@ -188,7 +188,7 @@ export default function SpendVsSales() {
           value={k.gA === null || k.gN === null ? '–' : ppText(k.gA - k.gN)} sub={`A&P ${pct(k.gA)} · NSV ${pct(k.gN)}${k.gA !== null && k.gN !== null && k.gA - k.gN > 15 ? ' · spend outgrowing sales' : ''}`} />
         <Kpi icon={Repeat} label="Incremental A&P ratio" value={k.incr === null ? 'n/m' : `₹ ${k.incr.toFixed(2)}`} sub={k.incr === null ? 'NSV did not grow - no incremental sales to compare' : 'extra A&P per ₹ 1 of extra NSV vs PY'} />
         <Kpi icon={CalendarClock} label={`Rolling 12 months A&P % · to ${periodLabel(filters.fy, sel.latest)}`} value={monthly ? ratioText(monthly.rolling) : year === 'error' ? '–' : '…'} sub={monthly ? `NSV last 12 months ${short(monthly.rollingNsv)}${filteredNsv ? ' · all products' : ''}` : 'reading the 12 months…'} />
-        <Kpi icon={Gauge} label="Full-year NSV run-rate" value={short(projN)} sub={k.rba ? `RB FY A&P ${short(k.rba)} = ${ratioText(apPct(k.rba, projN))} of it` : `${sel.n === 1 ? 'this month' : `average of ${sel.n} periods`} × 12`} />
+        <Kpi icon={Gauge} label="Full-year NSV run-rate" value={short(projN)} sub={k.rba ? `${budgetName(meta)} FY A&P ${short(k.rba)} = ${ratioText(apPct(k.rba, projN))} of it` : `${sel.n === 1 ? 'this month' : `average of ${sel.n} periods`} × 12`} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">

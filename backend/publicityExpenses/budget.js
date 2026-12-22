@@ -214,6 +214,23 @@ function applyUploadedBudget(rows, active, periods, mapping, year = 'cy') {
     return [...rows, ...added];
 }
 
+/**
+ * The budget in force, like versioning (user decision 2026-12-22): RB is the revised budget that replaces OB as a whole.
+ * Once a year has an RB, every screen uses RB (a row the RB leaves at zero stays zero); until then OB is the budget.
+ * basis = { cy: 'RB' | 'OB', py: 'RB' | 'OB' } (decided per year by the caller). The RB fields carry the budget in force
+ * (annual and YTD), the OB fields keep the opening budget as loaded; deviation = CY - budget YTD.
+ */
+function effectiveBudget(rows, basis) {
+    const n = (v) => Number(v) || 0;
+    for (const r of rows) {
+        if (basis.cy === 'OB') { r.RBAnnualAmount = n(r.OBAnnualAmount); r.RBYTDAmount = n(r.OBYTDAmount); r.CYvsRBYTDDeviation = r2(n(r.CYYTDAmount) - r.RBYTDAmount); }
+        if (basis.py === 'OB') { r.PYRBAnnualAmount = n(r.PYOBAnnualAmount); r.PYRBYTDAmount = n(r.PYOBYTDAmount); }
+    }
+    return rows;
+}
+/** RB in force for a year: an active RB upload, or (SAP / mock budget) any RB amount in the rows. */
+const basisOf = (activeKinds, rows, field) => (activeKinds ? (activeKinds.RB ? 'RB' : 'OB') : rows.some((r) => (Number(r[field]) || 0) > 0) ? 'RB' : 'OB');
+
 /** A fiscal year cell of the template ("2026", 2026, "2026-27", "FY 2026-27", "FY'27"); null = blank (the selected year), NaN = not a year. */
 function fyCell(v) {
     if (v === null || v === undefined || String(v).trim() === '') return null;
@@ -228,4 +245,4 @@ function fyCell(v) {
     return NaN;
 }
 
-module.exports = { applyMockBudget, applyMockPyBudget, envBudgetSource, validateUpload, applyUploadedBudget, fyCell, PY_FIELDS, UNIT };
+module.exports = { applyMockBudget, applyMockPyBudget, envBudgetSource, validateUpload, applyUploadedBudget, effectiveBudget, basisOf, fyCell, PY_FIELDS, UNIT };

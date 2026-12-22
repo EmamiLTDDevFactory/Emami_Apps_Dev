@@ -521,6 +521,10 @@ export interface CurrentUser {
   Role: string;
   Unit: string;
   Fiscalyear: string;
+  /** EDSK9B0F7G/7H (2026-12-22 handoff): 'X' = may create/edit/submit/carry-forward/see MOULD
+   * budgets and CPEs (ZCAPEX_USER.IS_MOULD). Admins bypass this the same way they bypass plants -
+   * see lib/session.tsx's canUseMould. */
+  IsMould?: string;
   UserToPlants?: unknown;
 }
 

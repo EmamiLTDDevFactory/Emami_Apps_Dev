@@ -16,7 +16,7 @@ const byOrder = (a: ValueHelp, b: ValueHelp) => Number(a.Sortorder) - Number(b.S
  * yet) just means an empty list, not an error; the screens treat that as "field not in use".
  */
 export function useBudgetOptions() {
-  const { plants: userPlants, loading: sessionLoading } = useSession();
+  const { plants: userPlants, loading: sessionLoading, canUseMould, isMouldType } = useSession();
   const needPlantVh = !sessionLoading && userPlants.length === 0;
   const types = useList<ValueHelp>('ValueHelpSet', { $filter: "Domain eq 'CAPEXTYPE'" });
   const cats = useList<ValueHelp>('ValueHelpSet', { $filter: "Domain eq 'CATEGORY'" });
@@ -27,7 +27,13 @@ export function useBudgetOptions() {
   const plants = useMemo<Option[]>(() => userPlants.length
     ? userPlants.map((p) => ({ key: p.code, text: p.name }))
     : plantVh.rows.map((r) => ({ key: r.Keyval, text: r.Textval })), [userPlants, plantVh.rows]);
-  const capexTypes = useMemo<Option[]>(() => types.rows.slice().sort(byOrder).map((r) => ({ key: r.Keyval, text: r.Textval })), [types.rows]);
+  // EDSK9B0F7G (2026-12-22 revised handoff §1.1/§0): the Mould type is a real CAPEXTYPE value help
+  // row on SAP, not filtered there - hidden here for anyone without canUseMould (the server would
+  // reject the create anyway, this is purely so the option isn't offered in the first place). Which
+  // row IS Mould comes from ConfigSet MOULD_CAPEXTYPE (isMouldType), never a hardcoded 'MOULD'.
+  const capexTypes = useMemo<Option[]>(() => types.rows.slice().sort(byOrder)
+    .filter((r) => canUseMould || !isMouldType(r.Keyval))
+    .map((r) => ({ key: r.Keyval, text: r.Textval })), [types.rows, canUseMould, isMouldType]);
   const categories = useMemo<Option[]>(() => cats.rows.slice().sort(byOrder).map((r) => ({ key: r.Keyval, text: r.Textval })), [cats.rows]);
   const classifications = useMemo<Option[]>(() => classifs.rows.slice().sort(byOrder).map((r) => ({ key: r.Keyval, text: r.Textval })), [classifs.rows]);
   const departments = useMemo<Option[]>(() => depts.rows.slice().sort(byOrder).map((r) => ({ key: r.Keyval, text: r.Textval })), [depts.rows]);
