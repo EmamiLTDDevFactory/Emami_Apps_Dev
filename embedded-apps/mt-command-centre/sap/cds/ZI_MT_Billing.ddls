@@ -16,6 +16,7 @@ define view ZI_MT_Billing as select from vbrp as p
       k.fkart as BillingType,
       k.fkdat as BillingDate,
       k.vkorg as SalesOrg,
+      k.vtweg as DistChannel,
       k.kunag as SoldTo,
       c.name1 as SoldToName,
       k.kunrg as Payer,

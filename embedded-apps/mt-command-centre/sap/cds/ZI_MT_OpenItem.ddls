@@ -6,13 +6,19 @@
 // Item level (the app groups by document). Rolling window on the creation date keeps every read small;
 // all codes are SAP codes - names come from the value-help views / text tables.
 // DCL ZI_MT_OPENITEM restricts rows to the sales organisations of the caller - see sap/README.md.
+// One row per item and sales area of the customer (KNVV): the reader filters SalesOrg + DistChannel + Division,
+// so only MT customers' items leave the database.
 define view ZI_MT_OpenItem as select from bsid as o
+  inner join knvv as s on s.kunnr = o.kunnr
   left outer join kna1 as c on c.kunnr = o.kunnr
 {
   key o.bukrs as CompanyCode,
   key o.gjahr as FiscalYear,
   key o.belnr as AccountingDoc,
   key o.buzei as Item,
+  key s.vkorg as SalesOrg,
+  key s.vtweg as DistChannel,
+  key s.spart as Division,
       o.kunnr as Customer,
       c.name1 as CustomerName,
       o.vbeln as BillingDoc,

@@ -38,7 +38,7 @@ CLASS zcl_zmt_o2c_mpc DEFINITION PUBLIC INHERITING FROM /iwbep/cl_mgw_push_abs_m
       END OF ts_substitute.
 
     "! Change this time stamp whenever the model changes (metadata cache of the gateway).
-    CONSTANTS gc_generated TYPE timestamp VALUE '20261222184500'.
+    CONSTANTS gc_generated TYPE timestamp VALUE '20261222193000'.
 
     "! SADL definition: entity set name -> CDS view (read only). Shared with the data provider.
     CLASS-METHODS sadl_xml RETURNING VALUE(rv) TYPE string.

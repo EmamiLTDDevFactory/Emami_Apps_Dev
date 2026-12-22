@@ -39,7 +39,7 @@ function config() {
         base, auth, client: env('MTCC_SAP_CLIENT'), user: env('MTCC_SAP_USER'), password: process.env.MTCC_SAP_PASSWORD || '',
         timeout: Number(env('MTCC_SAP_TIMEOUT_MS')) || 60000, writes,
         // MT sales area: the live worklist reads only these (MTCC_SALES_ORG / MTCC_DIST_CHANNEL)
-        salesOrg: env('MTCC_SALES_ORG') || 'EM01', distChannel: env('MTCC_DIST_CHANNEL') || '30',
+        salesOrg: env('MTCC_SALES_ORG') || 'EM01', distChannel: env('MTCC_DIST_CHANNEL') || '30', division: env('MTCC_DIVISION') || '10',
         rfc: { base: rfcBase, client: env('O2C_SAP_CLIENT'), user: env('O2C_SAP_USER'), password: process.env.O2C_SAP_PASSWORD || '',
             fn: (env('O2C_SAP_FUNCTION') || 'Z_SD_O2C_ACTION').toUpperCase(), verify: env('O2C_SAP_TLS_VERIFY').toLowerCase() !== 'false' },
     };
@@ -344,14 +344,19 @@ async function list(kind, where = {}) {
     }
     // Rolling windows (the NW 7.50 views carry no system date; the filter is pushed down to the database).
     const since = (days) => ({ op: 'since', value: new Date(Date.now() - days * 86400000).toISOString().slice(0, 10) });
-    if (kind === 'orders') return shapeOrders(await readSet(SETS.orders, { where: { CreatedOn: since(120), ...where } }));
+    // Only the MT sales area (MTCC_SALES_ORG / MTCC_DIST_CHANNEL / MTCC_DIVISION), filtered in the database.
+    const c = config();
+    const area = { SalesOrg: c.salesOrg, DistChannel: c.distChannel };
+    if (kind === 'orders') return shapeOrders(await readSet(SETS.orders, { where: { CreatedOn: since(120), ...area, ...where } }));
     if (kind === 'deliveries') {
-        const w = { CreatedOn: since(60), ...where };
-        const [heads, items] = await Promise.all([readSet(SETS.deliveries, { where: w }), readSet(SETS.deliveryItems, { where: w })]);
-        return shapeDeliveries(heads, items);
+        // LIKP has no channel: heads by sales org, items by sales org + channel; a delivery without MT items is dropped
+        const [heads, items] = await Promise.all([readSet(SETS.deliveries, { where: { CreatedOn: since(60), SalesOrg: c.salesOrg, ...where } }),
+            readSet(SETS.deliveryItems, { where: { CreatedOn: since(60), ...area, ...where } })]);
+        const withItems = new Set(items.map((i) => i.Delivery));
+        return shapeDeliveries(heads.filter((h) => withItems.has(h.Delivery)), items);
     }
-    if (kind === 'billing') return shapeBilling(await readSet(SETS.billing, { where: { BillingDate: since(120), ...where } }));
-    return (await readSet(SETS[kind], { where })).map(openItem);
+    if (kind === 'billing') return shapeBilling(await readSet(SETS.billing, { where: { BillingDate: since(120), ...area, ...where } }));
+    return (await readSet(SETS[kind], { where: { ...area, Division: c.division, ...where } })).map(openItem);
 }
 
 /**
@@ -423,7 +428,7 @@ async function docFlow(doc) {
     const dlNos = [...new Set(dlItems.map((i) => i.Delivery))].slice(0, 50);
     const heads = dlNos.length ? await readSet(SETS.deliveries, { where: { Delivery: dlNos }, max: 50 }) : [];
     const billing = shapeBilling(billRows);
-    const open = billing.length ? (await readSet(SETS.openItems, { where: { BillingDoc: billing.map((b) => b.billingDoc).slice(0, 50) }, max: 500 })).map((r) => toApp(r, NUM)) : [];
+    const open = billing.length ? (await readSet(SETS.openItems, { where: { SalesOrg: config().salesOrg, DistChannel: config().distChannel, Division: config().division, BillingDoc: billing.map((b) => b.billingDoc).slice(0, 50) }, max: 500 })).map((r) => toApp(r, NUM)) : [];
     return {
         order: shapeOrders(orderRows)[0],
         items: orderRows.map((r) => toApp(r, NUM)).map((r) => ({ item: r.item, material: r.material, materialText: r.materialText, plant: r.plant, qty: r.orderedQty, confirmedQty: r.confirmedQty, deliveredQty: r.deliveredQty, uom: r.uom, rejection: r.rejection || '' })),

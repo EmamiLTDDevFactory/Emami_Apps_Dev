@@ -24,6 +24,8 @@ define view ZI_MT_DeliveryItem as select from lips as i
       b.hsdat as MfgDate,
       b.vfdat as ExpiryDate,
       m.ean11 as Ean,
-      h.erdat as CreatedOn
+      h.erdat as CreatedOn,
+      h.vkorg as SalesOrg,
+      i.vtweg as DistChannel
 }
 where h.vbtyp = 'J' and i.lfimg > 0
