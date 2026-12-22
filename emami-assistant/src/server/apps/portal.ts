@@ -7,13 +7,15 @@ import type { AppDef, PortalAppId, ToolDef, ToolResult } from "../core/types";
 export const APP_INFO: Record<PortalAppId, { name: string; url: string }> = {
   audit_capa: { name: "Audit & CAPA", url: "/apps/audit-capa" },
   timesheet: { name: "TimeSheet", url: "/apps/timesheet" },
+  expense: { name: "Expense", url: "/apps/expense" },
 };
 
-/** "Audit & CAPA", "AQMS", "audit-capa", "TimeSheet", … → app id (undefined if unknown). */
+/** "Audit & CAPA", "AQMS", "audit-capa", "TimeSheet", "Expense", … → app id (undefined if unknown). */
 export function appIdFromText(text: string): PortalAppId | undefined {
   const s = text.toLowerCase().replace(/[^a-z]/g, "");
   if (["auditcapa", "auditandcapa", "aqms", "audit", "capa", "auditcapaapp"].includes(s)) return "audit_capa";
   if (["timesheet", "timesheets", "timesheetapp"].includes(s)) return "timesheet";
+  if (["expense", "expenses", "expenseapp", "nonctc", "nonctcexpense"].includes(s)) return "expense";
   return undefined;
 }
 

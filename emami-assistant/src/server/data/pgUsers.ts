@@ -14,11 +14,15 @@
 //                                             tool here is read-only anyway, so no extra risk)
 //   anything else / inactive / not found   -> no audit_capa access at all (fail closed, never open)
 //
-// This only builds the Audit & CAPA entry in `apps` - a real user's other app access (timesheet
-// etc.) isn't modelled here yet, same open gap as the rest of this prototype port.
+// Expense access (added alongside, not replacing any of the above): resolved from SAP's own
+// LoginSet by email, same call the real Expense app's backend makes (hubAuth.js) - see
+// expenseAdapter.ts's identityForEmail. A person can have audit_capa access, expense access,
+// both, or neither; realUserByEmail below merges whichever apply into one User.apps array. The
+// audit_capa-only code above (appAccessFor/scopeLabelFor/userFromRow) is untouched by this.
 
 import { Pool } from "pg";
 import type { AppAccess, User } from "../core/types";
+import { identityForEmail } from "./expenseAdapter";
 
 function defaultPool(): Pool {
   return new Pool({
@@ -74,15 +78,61 @@ function userFromRow(row: UserRow): User {
   };
 }
 
-/** Real user by email, or undefined if not found, inactive, or their role grants no access at all. */
+/** Expense access for this email, or null - never throws (a SAP/network failure here must not
+ * also take down someone's audit_capa-only access, so it fails closed on just this one app). */
+async function expenseAccessFor(email: string): Promise<Extract<AppAccess, { app: "expense" }> | null> {
+  try {
+    const identity = await identityForEmail(email);
+    return identity ? { app: "expense", role: "user", loginId: identity.loginId, isAdmin: identity.isAdmin } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Real user by email, merging whichever of audit_capa / expense access apply. undefined = neither
+ * app grants this email any access (not found, inactive, unrecognised role, and no SAP LoginSet
+ * match either). */
 export async function realUserByEmail(email: string, pool?: Pool): Promise<User | undefined> {
   const p = pool ?? defaultPool();
-  const { rows } = await p.query<UserRow>(
-    `SELECT id, email, name, role, depot, is_auditor, is_active
-     FROM audit_capa.users WHERE email = $1`,
-    [email],
-  );
-  const row = rows[0];
-  if (!row || !row.is_active) return undefined;
-  return userFromRow(row);
+  // Each app's lookup fails closed on its OWN app only - a Postgres outage must not also take
+  // down expense access (which needs no Postgres at all), and a SAP outage must not take down
+  // audit_capa access either. Previously these were a single Promise.all, so either one failing
+  // threw for both; caught live during the Expense rollout (Postgres unreachable -> the whole
+  // function rejected even though SAP's own identity check would have succeeded on its own).
+  const [pgResult, expense] = await Promise.all([
+    p
+      .query<UserRow>(
+        `SELECT id, email, name, role, depot, is_auditor, is_active
+         FROM audit_capa.users WHERE email = $1`,
+        [email],
+      )
+      .catch((e: Error) => {
+        console.error("[pgUsers] audit_capa lookup failed (Postgres unreachable?):", e.message);
+        return { rows: [] as UserRow[] };
+      }),
+    expenseAccessFor(email),
+  ]);
+  const row = pgResult.rows[0];
+  const aqmsRow = row && row.is_active ? row : undefined;
+  const aqms = aqmsRow ? appAccessFor(aqmsRow) : null;
+
+  if (!aqms && !expense) return undefined;
+
+  const apps: AppAccess[] = [aqms, expense].filter((a): a is AppAccess => a !== null);
+  if (aqmsRow) {
+    // Audit & CAPA already has a real name/id from its own users table - reuse userFromRow's
+    // shape exactly, just with expense appended if it's also there.
+    const base = userFromRow(aqmsRow);
+    return { ...base, apps };
+  }
+  // Expense-only: no audit_capa row at all, so there's no Postgres id/name to borrow - the email
+  // itself is a stable enough id for this in-memory lookup (same pattern pgUsers already uses:
+  // userFromRow's own `token` is also just a derived string, never a real bearer credential).
+  return {
+    id: `expense:${email}`,
+    token: `pg:${email}`,
+    displayName: email,
+    scopeLabel: "Expense user",
+    apps,
+  };
 }

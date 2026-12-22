@@ -180,6 +180,37 @@ export const TEMPLATES = {
     hi: "वह ऑडिट नहीं मिला, या आपके पास उसका एक्सेस नहीं है।",
     bn: "অডিটটি পাওয়া যায়নি, অথবা এতে আপনার অ্যাক্সেস নেই।",
   },
+  /** App-neutral version of the above, for apps/expense.ts - that key's wording says "audit"
+   * specifically (shared with audit-capa), which is wrong for a claim/month/eligibility lookup.
+   * Added as a new key rather than reworded in place, so audit-capa's existing text never changes. */
+  record_not_found: {
+    en: "I couldn't find that, or you don't have access to it.",
+    hi: "वह नहीं मिला, या आपके पास उसका एक्सेस नहीं है।",
+    bn: "এটি পাওয়া যায়নি, অথবা এতে আপনার অ্যাক্সেস নেই।",
+  },
+  // Expense success-path summaries (apps/expense.ts). Missing on first cut - render() fell back
+  // silently to the generic "error" template for every successful expense answer until these were
+  // added, confirmed live against real SAP data for claim 0000000136.
+  "claim.status": {
+    en: "Claim {claim_id} is {status}.",
+    hi: "क्लेम {claim_id} की स्थिति {status} है।",
+    bn: "দাবি {claim_id}-এর অবস্থা {status}।",
+  },
+  "claims.list": {
+    en: "Found {n} {n:claim|claims}.",
+    hi: "{n} क्लेम {n:मिला|मिले}।",
+    bn: "{n}টি দাবি পাওয়া গেছে।",
+  },
+  "claimed_months.list": {
+    en: "{expense_type}: {n} {n:month|months} already claimed.",
+    hi: "{expense_type}: {n} महीने पहले से क्लेम किए जा चुके हैं।",
+    bn: "{expense_type}: {n}টি মাস ইতিমধ্যে দাবি করা হয়েছে।",
+  },
+  "eligibility.check": {
+    en: "Eligibility for {month}: {amount}.",
+    hi: "{month} के लिए पात्रता: {amount}।",
+    bn: "{month}-এর জন্য যোগ্যতা: {amount}।",
+  },
   no_access: {
     en: "You don't have access to that.",
     hi: "आपके पास इसका एक्सेस नहीं है।",
@@ -219,6 +250,19 @@ export const TEMPLATES = {
     en: "I couldn't do that. Try asking about your audits, findings or open CAPAs.",
     hi: "मैं यह नहीं कर सका। अपने ऑडिट, फाइंडिंग या खुले CAPA के बारे में पूछें।",
     bn: "আমি এটা করতে পারিনি। আপনার অডিট, ফাইন্ডিং বা খোলা CAPA নিয়ে জিজ্ঞাসা করুন।",
+  },
+  // Expense-worded variants of help/invalid_call (2026-12-18) - the generic ones above say "audits
+  // and CAPAs", which made no sense shown to an Expense user. Picked via fallbackAppFor() in
+  // orchestrator.ts (currentApp if known, else only when the user has exactly one app at all).
+  "help.expense": {
+    en: "I can help with your expense claims. Try: \"What's the status of claim 0000000136?\", \"List my claims\", \"Which months have I claimed for mobile?\"",
+    hi: "मैं आपके एक्सपेंस क्लेम में मदद कर सकता हूँ। पूछकर देखें: \"क्लेम 0000000136 की स्थिति क्या है?\", \"मेरे क्लेम दिखाओ\", \"मोबाइल के लिए कौन से महीने क्लेम किए गए हैं?\"",
+    bn: "আমি আপনার এক্সপেন্স ক্লেইম নিয়ে সাহায্য করতে পারি। জিজ্ঞাসা করে দেখুন: \"দাবি 0000000136-এর অবস্থা কী?\", \"আমার দাবিগুলো দেখাও\", \"মোবাইলের জন্য কোন মাসগুলো দাবি করা হয়েছে?\"",
+  },
+  "invalid_call.expense": {
+    en: "I couldn't do that. Try asking about your claims, claimed months or eligibility.",
+    hi: "मैं यह नहीं कर सका। अपने क्लेम, क्लेम किए गए महीनों या पात्रता के बारे में पूछें।",
+    bn: "আমি এটা করতে পারিনি। আপনার দাবি, দাবি করা মাস বা যোগ্যতা নিয়ে জিজ্ঞাসা করুন।",
   },
   which_audit: {
     en: "Which audit do you mean? Please include the audit number in your question.",

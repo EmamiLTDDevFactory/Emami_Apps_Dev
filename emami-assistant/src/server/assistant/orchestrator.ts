@@ -176,6 +176,22 @@ export function createOrchestrator(deps: OrchestratorDeps) {
   /** The language of each user's last typed question; chips in "auto" mode answer in it (Ayush, 2026-12-07). */
   const lastTypedLang = new Map<string, Lang>();
 
+  /**
+   * Which app's wording to use for the generic "I can't help with that" templates (help,
+   * invalid_call), when the question itself gives no routing signal - an empty question, the
+   * model's free text failing the no-tool safety check, or a tool call the model invented outside
+   * what it was offered. ctx.currentApp if the caller said which app it's asking from; otherwise
+   * only safe to guess when the user has exactly one app at all - ambiguous with two+, so that case
+   * keeps the original generic/audit-capa wording rather than guessing wrong. Found live
+   * (2026-12-18): an Expense-only user hitting this path saw "I can help with your audits and
+   * CAPAs", which made no sense for their app.
+   */
+  function fallbackAppFor(ctx: RequestCtx): AppId | null {
+    return ctx.currentApp ?? (ctx.user.apps.length === 1 ? ctx.user.apps[0].app : null);
+  }
+  const helpKeyFor = (ctx: RequestCtx) => (fallbackAppFor(ctx) === "expense" ? "help.expense" : "help");
+  const invalidCallKeyFor = (ctx: RequestCtx) => (fallbackAppFor(ctx) === "expense" ? "invalid_call.expense" : "invalid_call");
+
   function startRequest(userId: string, question: string, lang: Lang, currentApp: AppId | null | undefined, source?: "chip"): RequestCtx {
     const user = requireUser(userId);
     const answer: AssistantAnswer = {
@@ -250,7 +266,7 @@ export function createOrchestrator(deps: OrchestratorDeps) {
     }
     if (outcome.decision !== "allowed") {
       ctx.error = outcome.reason;
-      return finish(ctx, outcome.decision, render("invalid_call", {}, lang));
+      return finish(ctx, outcome.decision, render(invalidCallKeyFor(ctx), {}, lang));
     }
 
     const result = outcome.result;
@@ -300,7 +316,7 @@ export function createOrchestrator(deps: OrchestratorDeps) {
       }
     }
 
-    if (!question) return finish(ctx, "no_tool", render("help", {}, lang));
+    if (!question) return finish(ctx, "no_tool", render(helpKeyFor(ctx), {}, lang));
     lastTypedLang.set(user.id, lang);
     if (question.length > MAX_QUESTION_CHARS) {
       ctx.error = "question_too_long";
@@ -354,7 +370,7 @@ export function createOrchestrator(deps: OrchestratorDeps) {
     commit(reply.message, reply.metrics, call);
 
     // No tool: short digit-free text is shown, anything else becomes the help message.
-    if (!call) return finish(ctx, "no_tool", noToolReply(reply.message.content ?? "", lang));
+    if (!call) return finish(ctx, "no_tool", noToolReply(reply.message.content ?? "", lang, helpKeyFor(ctx)));
 
     answer.tool = call.function.name;
     let args: unknown = call.function.arguments ?? {};
@@ -370,11 +386,11 @@ export function createOrchestrator(deps: OrchestratorDeps) {
     // Never execute a tool the user wasn't offered, or arguments that aren't an object.
     if (!prefix.tools.some((t) => t.function.name === call.function.name)) {
       ctx.error = "tool_not_in_list";
-      return finish(ctx, "invalid", render("invalid_call", {}, lang));
+      return finish(ctx, "invalid", render(invalidCallKeyFor(ctx), {}, lang));
     }
     if (!answer.args) {
       ctx.error = "args_not_an_object";
-      return finish(ctx, "invalid", render("invalid_call", {}, lang));
+      return finish(ctx, "invalid", render(invalidCallKeyFor(ctx), {}, lang));
     }
 
     // Invented-audit-number guard (Session 7): an audit number the user never typed in this conversation is not
