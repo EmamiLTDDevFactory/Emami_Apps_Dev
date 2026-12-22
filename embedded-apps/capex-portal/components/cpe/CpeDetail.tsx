@@ -293,7 +293,7 @@ export default function CpeDetail() {
             }} />
         )}
         {canCancel && <CancelDocumentDialog docType="CPE" docId={cpe.Cpeid} isDraft={isDraft} onDone={() => router.push('/cpe/')} />}
-        <Link href={`/reports/cpe/?id=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-secondary">Print Sanction Form</Link>
+        <Link href={`/reports/cpe/?id=${encodeURIComponent(cpe.Cpeid)}`} className="btn btn-secondary">Print</Link>
         <Link href="/cpe/" className="btn btn-secondary">Back</Link>
       </div>
 
