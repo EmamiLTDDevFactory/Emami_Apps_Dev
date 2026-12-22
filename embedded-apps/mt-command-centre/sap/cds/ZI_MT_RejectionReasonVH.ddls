@@ -1,0 +1,12 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHABGRU'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: Reason for rejection'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). Small list: filtered in the app.
+define view ZI_MT_RejectionReasonVH as select from tvag as k left outer join tvagt as t on t.abgru = k.abgru and t.spras = $session.system_language
+{
+  key k.abgru as Code,
+    t.bezei as Text,
+    concat_with_space( k.abgru, coalesce( t.bezei, '' ), 1 ) as SearchText
+}

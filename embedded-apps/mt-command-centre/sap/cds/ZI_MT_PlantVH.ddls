@@ -4,10 +4,12 @@
 @EndUserText.label: 'MT value help: Plant'
 @ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
 // Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
+// NW 7.50 has no upper(): large lists search SAP's upper-case match-code fields (KNA1-MCOD1/MCOD3, MAKT-MAKTG);
+// small code lists are loaded whole and filtered in the app.
 define view ZI_MT_PlantVH as select from t001w as k
 {
   key k.werks as Code,
     k.name1 as Text,
-    upper( concat_with_space( k.werks, coalesce( k.name1, '' ), 1 ) ) as SearchText,
+    concat_with_space( k.werks, coalesce( k.name1, '' ), 1 ) as SearchText,
     k.ort01 as City
 }

@@ -1,0 +1,13 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHBSART'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: STO document type'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). Small list: filtered in the app.
+define view ZI_MT_PurchasingDocTypeVH as select from t161 as k left outer join t161t as t on t.bstyp = k.bstyp and t.bsart = k.bsart and t.spras = $session.system_language
+{
+  key k.bsart as Code,
+    t.batxt as Text,
+    concat_with_space( k.bsart, coalesce( t.batxt, '' ), 1 ) as SearchText
+}
+where k.bstyp = 'F'

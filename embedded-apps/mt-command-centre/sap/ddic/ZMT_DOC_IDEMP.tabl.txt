@@ -10,7 +10,7 @@ ACTION            ZMT_ACTION        CHAR       20  CREATE_SO / CREATE_DELIVERY /
 APP_USER          ZMT_APP_USER      CHAR       80  Emami Apps user who asked (header X-Emami-User)
 CREATED_BY        ERNAM             CHAR       12  Gateway (SAP) user
 CREATED_AT        TIMESTAMPL        DEC        21  UTC time stamp
-RESULT            ZMT_RESULT_JSON   STRING      0  Answer returned to the app (JSON) - replayed on retry
+RESULT_JSON       ZMT_RESULT_JSON   STRING      0  Answer returned to the app (JSON) - replayed on retry
 
 Domains / data elements (all new, package ZMT_O2C):
   ZMT_REQUEST_ID  CHAR40  lower case allowed       ZMT_DOC_REF  CHAR40 lower case allowed

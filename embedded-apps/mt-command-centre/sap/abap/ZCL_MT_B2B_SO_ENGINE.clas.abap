@@ -149,7 +149,7 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
           BEGIN OF ls_runin, docs LIKE STANDARD TABLE OF ls_rundoc WITH EMPTY KEY, END OF ls_runin.
     " a retry of a request already answered returns the stored answer and changes nothing
     IF iv_test_run = abap_false.
-      SELECT SINGLE result FROM zmt_doc_idemp INTO @DATA(lv_stored) WHERE request_id = @iv_request_id AND ref = 'B2B'.
+      SELECT SINGLE result_json FROM zmt_doc_idemp INTO @DATA(lv_stored) WHERE request_id = @iv_request_id AND ref = 'B2B'.
       IF sy-subrc = 0.
         rv_result = lv_stored. RETURN.
       ENDIF.
@@ -157,20 +157,20 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
     TRY.
         CASE iv_action.
           WHEN 'B2B_RUN'.
-            /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case CHANGING data = ls_runin ).
+            /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true CHANGING data = ls_runin ).
             LOOP AT ls_runin-docs INTO ls_rundoc.
               DATA(lt_runs) = run( it_po = ls_rundoc-po_nos iv_test = iv_test_run iv_by = iv_app_user ).
               APPEND VALUE #( ref = ls_rundoc-ref ok = abap_true runs = lt_runs ) TO ls_res-results.
             ENDLOOP.
           WHEN 'B2B_LINE'.
-            /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case CHANGING data = ls_run ).
+            /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true CHANGING data = ls_run ).
             LOOP AT ls_run-docs INTO DATA(ls_line).
               DATA(ls_o) = line_action( is_doc = ls_line iv_by = iv_app_user ).
               ls_o-ref = ls_line-ref.
               APPEND ls_o TO ls_res-results.
             ENDLOOP.
           WHEN 'B2B_RULE_SAVE'.
-            /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case CHANGING data = ls_rules ).
+            /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true CHANGING data = ls_rules ).
             LOOP AT ls_rules-docs INTO DATA(ls_rule).
               DATA(ls_r) = save_rule( is_doc = ls_rule iv_by = iv_app_user ).
               ls_r-ref = ls_rule-ref.
@@ -211,7 +211,7 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
     IF iv_test = abap_false AND rt IS NOT INITIAL.
       INSERT zmt_b2b_run FROM @( VALUE #( run_id = lv_run_id started_at = now( ) started_by = iv_by pos = lines( rt )
         created = REDUCE i( INIT n = 0 FOR r IN rt WHERE ( sales_order IS NOT INITIAL ) NEXT n = n + 1 )
-        partial = REDUCE i( INIT n = 0 FOR r IN rt WHERE ( status = 'O' ) NEXT n = n + 1 )
+        partial_cnt = REDUCE i( INIT n = 0 FOR r IN rt WHERE ( status = 'O' ) NEXT n = n + 1 )
         errors  = REDUCE i( INIT n = 0 FOR r IN rt WHERE ( status = 'E' ) NEXT n = n + 1 ) ) ).
       COMMIT WORK.
     ENDIF.
@@ -244,7 +244,7 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
           IF sy-subrc = 0.
             rs-messages = VALUE #( ( |PO { iv_po_no } already has sales order { lv_dup }| ) ).
             IF iv_test = abap_false.
-              UPDATE zb2b_po_header SET status = 'E' remarks = @( |Already has sales order { lv_dup }| ) WHERE po_no = @iv_po_no.
+              UPDATE zb2b_po_header SET status = 'E', remarks = @( |Already has sales order { lv_dup }| ) WHERE po_no = @iv_po_no.
               COMMIT WORK.
             ENDIF.
             unlock( iv_po_no ). RETURN.
@@ -320,7 +320,7 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
         " PO-specific ZMRP first (A840), in the same LUW, so the order's pricing finds it
         LOOP AT rs-lines INTO ls_res WHERE create_mrp_record = abap_true.
           ls_item = lt_items[ po_item = ls_res-po_item ].
-          DATA(lv_err) = create_po_mrp( iv_po_no = iv_po_no iv_matnr = ls_item-material iv_mrp = ls_item-mrp
+          DATA(lv_err) = create_po_mrp( iv_po_no = iv_po_no iv_matnr = ls_item-material iv_mrp = CONV #( ls_item-mrp )
                                         iv_from = COND #( WHEN ls_head-po_creation_date IS NOT INITIAL THEN ls_head-po_creation_date ELSE sy-datum )
                                         iv_to = COND #( WHEN ls_head-po_extensoin_date > ls_head-po_validity_date THEN ls_head-po_extensoin_date
                                                         WHEN ls_head-po_validity_date IS NOT INITIAL THEN ls_head-po_validity_date ELSE '99991231' ) ).
@@ -329,9 +329,9 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
 
         IF lt_it IS NOT INITIAL AND ls_head-sales_doc_no IS INITIAL.
           ls_hd = VALUE #( doc_type = ls_head-sales_doc_typ sales_org = ls_head-sales_org distr_chan = ls_head-distr_channel division = ls_head-division
-                           purch_no_c = ls_head-po_no purch_date = ls_head-po_creation_date
-                           bindg_date = COND #( WHEN ls_head-po_extensoin_date > ls_head-po_validity_date THEN ls_head-po_extensoin_date ELSE ls_head-po_validity_date ) ).
-          ls_hdx = VALUE #( updateflag = 'I' doc_type = 'X' sales_org = 'X' distr_chan = 'X' division = 'X' purch_no_c = 'X' purch_date = 'X' bindg_date = 'X' ).
+                           purch_no_c = ls_head-po_no purch_date = ls_head-po_creation_date ).
+          " PO validity / extension: ECC BAPISDHD1 has no BINDG_DATE - they go in BAPE_VBAK (PO_VAL_DATE, VAL_EXT_DATE) below
+          ls_hdx = VALUE #( updateflag = 'I' doc_type = 'X' sales_org = 'X' distr_chan = 'X' division = 'X' purch_no_c = 'X' purch_date = 'X' ).
           " the ship-to (retailer DC) only when the staging row has one of its own; otherwise SAP proposes it from the
           " customer master, as ZB2B_SALES_AUTO did. Incoterms and payment terms also come from the customer master.
           lt_par = VALUE #( ( partn_role = 'AG' partn_numb = ls_head-sold_to_party ) ).
@@ -364,7 +364,7 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
         IF line_exists( lt_ret[ type = 'E' ] ) OR line_exists( lt_ret[ type = 'A' ] ).
           CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
           rs-status = 'E'. rs-ok = abap_false.
-          UPDATE zb2b_po_header SET status = 'E' remarks = @( substring( val = concat_lines_of( table = rs-messages sep = '; ' ) len = nmin( val1 = 255 val2 = strlen( concat_lines_of( table = rs-messages sep = '; ' ) ) ) ) )
+          UPDATE zb2b_po_header SET status = 'E', remarks = @( substring( val = concat_lines_of( table = rs-messages sep = '; ' ) len = nmin( val1 = 255 val2 = strlen( concat_lines_of( table = rs-messages sep = '; ' ) ) ) ) )
             WHERE po_no = @iv_po_no.
           COMMIT WORK.
           unlock( iv_po_no ). RETURN.
@@ -522,15 +522,16 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
     " the customer in ZMT_BATCH (status A, valid) if there is one, otherwise not MT01 / ME01
     SELECT SINGLE lgort FROM zmt_batch INTO @DATA(lv_only)
       WHERE bukrs = @iv_bukrs AND kunnr = @iv_kunnr AND vtweg = @iv_vtweg AND matnr = @iv_matnr AND werks = @iv_werks
-        AND validity >= @sy-datum AND status = 'A'.
+        AND valid_from <= @sy-datum AND valid_to >= @sy-datum AND status = 'A'.   " ZMT_BATCH: VALID_FROM / VALID_TO
     SELECT s_loc, f_loc FROM zsd_ecom_sloc INTO TABLE @DATA(lt_ecom).
     SELECT b~charg, b~lgort, b~clabs, m~hsdat, m~vfdat
       FROM mchb AS b INNER JOIN mch1 AS m ON m~matnr = b~matnr AND m~charg = b~charg
       WHERE b~matnr = @iv_matnr AND b~werks = @iv_werks AND b~clabs > 0 AND b~lgort <> 'ED01' AND m~zustd = ''
       INTO TABLE @DATA(lt_b).
     " batch MRP valid today (A974); ZNMR wins over ZMRP
-    SELECT Batch, ConditionType, Mrp FROM zi_mt_batchmrp WHERE Material = @iv_matnr INTO TABLE @DATA(lt_mrp).
-    SORT lt_mrp BY batch condition_type DESCENDING.   " ZNMR before ZMRP
+    SELECT Batch, ConditionType, Mrp FROM zi_mt_batchmrp WHERE Material = @iv_matnr
+      AND ValidFrom <= @sy-datum AND ValidTo >= @sy-datum INTO TABLE @DATA(lt_mrp).   " NW 7.50: validity here
+    SORT lt_mrp BY batch conditiontype DESCENDING.   " ZNMR before ZMRP
     " quantities already in open deliveries (picked, goods issue not posted) are not free any more
     SELECT l~charg, l~lgort, SUM( l~lfimg ) AS qty FROM lips AS l INNER JOIN vbup AS u ON u~vbeln = l~vbeln AND u~posnr = l~posnr
       WHERE l~matnr = @iv_matnr AND l~werks = @iv_werks AND l~charg <> '' AND u~wbsta <> 'C'
@@ -619,16 +620,23 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
     SELECT SINGLE @abap_true FROM kotg001 WHERE kappl = 'V' AND kschl = 'ZXL1' AND kunnr = @is_head-sold_to_party AND matnr = @is_item-material
       AND datab <= @iv_today AND datbi >= @iv_today INTO @rs-excluded.
     IF rs-excluded = abap_false.
-      SELECT SINGLE @abap_true FROM kotg502 WHERE kappl = 'V' AND kschl = 'ZXL1' AND kunnr = @is_head-sold_to_party AND matnr = @is_item-material
-        AND datab <= @iv_today AND datbi >= @iv_today INTO @rs-excluded.
+      " KOTG502 (read in SE11, EDS 900) is keyed by customer group: KAPPL KSCHL KDGRP MATNR DATBI
+      SELECT SINGLE kdgrp FROM knvv WHERE kunnr = @is_head-sold_to_party AND vkorg = @is_head-sales_org
+        AND vtweg = @is_head-distr_channel AND spart = @is_head-division INTO @DATA(lv_kdgrp).
+      IF lv_kdgrp IS NOT INITIAL.
+        SELECT SINGLE @abap_true FROM kotg502 WHERE kappl = 'V' AND kschl = 'ZXL1' AND kdgrp = @lv_kdgrp AND matnr = @is_item-material
+          AND datab <= @iv_today AND datbi >= @iv_today INTO @rs-excluded.
+      ENDIF.
     ENDIF.
     SELECT SINGLE vmsta, vmstd FROM mvke WHERE matnr = @is_item-material AND vkorg = @is_head-sales_org AND vtweg = @is_head-distr_channel INTO @DATA(ls_mvke).
     IF ls_mvke-vmsta IS NOT INITIAL AND ( ls_mvke-vmstd IS INITIAL OR ls_mvke-vmstd <= iv_today ).
       SELECT SINGLE vmstb FROM tvmst WHERE vmsta = @ls_mvke-vmsta AND spras = @sy-langu INTO @DATA(lv_st).   " text from the text table
       rs-sales_status = |{ lv_st } ({ ls_mvke-vmsta })|.
     ENDIF.
-    SELECT SINGLE Mrp FROM zi_mt_materialmrp WHERE Material = @is_item-material INTO @rs-material_mrp.
-    SELECT SINGLE Mrp FROM zi_mt_pomrprecord WHERE PoNo = @is_head-po_no AND Material = @is_item-material INTO @rs-po_mrp_record.
+    SELECT SINGLE Mrp FROM zi_mt_materialmrp WHERE Material = @is_item-material
+      AND ValidFrom <= @sy-datum AND ValidTo >= @sy-datum INTO @rs-material_mrp.
+    SELECT SINGLE Mrp FROM zi_mt_pomrprecord WHERE PoNo = @is_head-po_no AND Material = @is_item-material
+      AND ValidFrom <= @sy-datum AND ValidTo >= @sy-datum INTO @rs-po_mrp_record.
     SELECT SINGLE bukrs FROM tvko WHERE vkorg = @is_head-sales_org INTO @DATA(lv_bukrs).
     rs-batches = batches( iv_matnr = is_item-material iv_werks = is_item-werks iv_kunnr = is_head-sold_to_party
                           iv_bukrs = lv_bukrs iv_vtweg = is_head-distr_channel ).
@@ -638,8 +646,10 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
     DATA: lt_it TYPE STANDARD TABLE OF bapiitemin, lt_par TYPE STANDARD TABLE OF bapipartnr, lt_cond TYPE STANDARD TABLE OF bapicond,
           lt_sch TYPE STANDARD TABLE OF bapischdl, ls_ret TYPE bapireturn, lt_out TYPE STANDARD TABLE OF bapiitemex.
     FIELD-SYMBOLS <it> TYPE zb2b_po_item.
+    DATA lt_in TYPE STANDARD TABLE OF zb2b_po_item WITH EMPTY KEY.
     CLEAR: et_zslp, et_msg.
-    LOOP AT it_items ASSIGNING <it> WHERE material IS NOT INITIAL.
+    lt_in = it_items.   " typed copy: NW 7.50 needs a static row type for LOOP ... WHERE
+    LOOP AT lt_in ASSIGNING <it> WHERE material IS NOT INITIAL.
       APPEND VALUE #( itm_number = CONV posnr_va( <it>-po_item ) material = <it>-material plant = <it>-werks req_qty = <it>-ord_quantity * 1000
                       sales_unit = <it>-uom ) TO lt_it.
     ENDLOOP.
@@ -654,7 +664,7 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
     TYPES: BEGIN OF ty_z, po_item TYPE ebelp, per_pc TYPE ty_amount, END OF ty_z.
     DATA lt_z TYPE HASHED TABLE OF ty_z WITH UNIQUE KEY po_item.
     LOOP AT lt_cond INTO DATA(ls_c) WHERE cond_type = 'ZSLP'.
-      READ TABLE it_items ASSIGNING <it> WITH KEY ('PO_ITEM') = CONV ebelp( ls_c-itm_number ).
+      READ TABLE lt_in ASSIGNING <it> WITH KEY po_item = CONV ebelp( ls_c-itm_number ).
       IF sy-subrc = 0 AND <it>-ord_quantity > 0.
         INSERT VALUE #( po_item = <it>-po_item per_pc = r2( CONV decfloat34( ls_c-condvalue ) / <it>-ord_quantity ) ) INTO TABLE lt_z.
       ENDIF.
@@ -728,12 +738,13 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
         " so a PO price above the Emami price keeps the Emami price)
         SELECT SINGLE zdo5, result_json FROM zmt_b2b_res WHERE po_no = @is_doc-po_no AND po_item = @is_doc-po_item INTO @DATA(ls_res).
         DATA ls_result TYPE ty_result.
-        /ui2/cl_json=>deserialize( EXPORTING json = ls_res-result_json pretty_name = /ui2/cl_json=>pretty_mode-camel_case CHANGING data = ls_result ).
+        /ui2/cl_json=>deserialize( EXPORTING json = ls_res-result_json pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true CHANGING data = ls_result ).
         change_item( EXPORTING iv_vbeln = ls_head-sales_doc_no iv_posnr = ls_item-sales_item iv_unreject = abap_true
                                iv_zdo5 = COND #( WHEN ls_result-price-diff > 0 THEN r2( ls_result-price-diff * ls_item-ord_quantity ) ) iv_waerk = 'INR'
                      IMPORTING et_msg = lt_msg ev_ok = lv_ok ).
       WHEN 'SUBSTITUTE'.
-        IF is_doc-manual = abap_false AND NOT line_exists( substitutes( iv_po_no = is_doc-po_no iv_po_item = is_doc-po_item )[ material = is_doc-material ] ).
+        DATA(lt_subst) = substitutes( iv_po_no = is_doc-po_no iv_po_item = is_doc-po_item ).
+        IF is_doc-manual = abap_false AND NOT line_exists( lt_subst[ material = is_doc-material ] ).
           unlock( is_doc-po_no ).
           rs-messages = VALUE #( ( type = 'E' text = |{ is_doc-material ALPHA = OUT } is not a valid substitute (same MRP and fresh stock needed)| ) ). RETURN.
         ENDIF.
@@ -845,7 +856,7 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD json.
-    rv = /ui2/cl_json=>serialize( data = ia pretty_name = /ui2/cl_json=>pretty_mode-camel_case ).
+    rv = /ui2/cl_json=>serialize( data = ia pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true ).
   ENDMETHOD.
 
   METHOD add_ext.

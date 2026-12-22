@@ -3,9 +3,11 @@
 @AccessControl.authorizationCheck: #CHECK
 @EndUserText.label: 'MT value help: ship-to (DC) of a sold-to, with delivering plant'
 @ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #L, dataClass: #MASTER }
+// NW 7.50 has no upper(): large lists search SAP's upper-case match-code fields (KNA1-MCOD1/MCOD3, MAKT-MAKTG);
+// small code lists are loaded whole and filtered in the app.
 define view ZI_MT_ShipToVH as select from knvp as p
   inner join kna1 as k  on k.kunnr = p.kunn2
-  left outer to one join knvv as w on w.kunnr = p.kunn2 and w.vkorg = p.vkorg and w.vtweg = p.vtweg and w.spart = p.spart
+  left outer join knvv as w on w.kunnr = p.kunn2 and w.vkorg = p.vkorg and w.vtweg = p.vtweg and w.spart = p.spart
 {
   key p.kunn2 as Code,
   key p.kunnr as SoldTo,
@@ -14,6 +16,6 @@ define view ZI_MT_ShipToVH as select from knvp as p
       k.name1 as Text,
       k.ort01 as City,
       w.vwerk as DeliveringPlant,
-      upper( concat_with_space( concat_with_space( p.kunn2, k.name1, 1 ), k.ort01, 1 ) ) as SearchText
+      concat_with_space( concat_with_space( p.kunn2, k.mcod1, 1 ), k.mcod3, 1 ) as SearchText
 }
 where p.parvw = 'WE' and k.loevm = ''

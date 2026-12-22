@@ -10,7 +10,7 @@ All tables: delivery class A, data browser display allowed, log data changes ON,
    MATNR            MATNR               CHAR   18 Material
    WERKS            WERKS_D             CHAR    4 Plant
    BUCKET           ZMT_SP_BUCKET       CHAR    1 W week (Mon-Sun) / M month (fixed values)
-   MODE             ZMT_SP_MODE         CHAR    1 L log only / E enforce / O off (fixed values)
+   SP_MODE          ZMT_SP_MODE         CHAR    1 L log only / E enforce / O off (fixed values)
    VALID_FROM       DATAB               DATS    8 Valid from (requested delivery date)
    VALID_TO         DATBI               DATS    8 Valid to
    CHANGED_BY       ZMT_APP_USER        CHAR   80
@@ -33,7 +33,7 @@ All tables: delivery class A, data browser display allowed, log data changes ON,
    CHAR_NAME    X   ZMT_SP_CHAR         CHAR   10 KUNNR / KDGRP / VKORG / VTWEG (fixed values)
    CHAR_VALUE   X   ZMT_SP_VALUE        CHAR   18 Sold-to (ALPHA IN), customer group, sales org, channel
 
-4. ZMT_SP_QTY - protected quantity for one bucket (overrides ZMT_SP_GRP-QTY)
+4. ZMT_SP_BQTY - protected quantity for one bucket (overrides ZMT_SP_GRP-QTY)
    MANDT        X   MANDT               CLNT    3
    OBJ_ID       X   ZMT_SP_ID           CHAR   40
    GRP_ID       X   ZMT_SP_ID           CHAR   40
@@ -51,7 +51,7 @@ All tables: delivery class A, data browser display allowed, log data changes ON,
    REQ_QTY          ZMT_SP_QTY          QUAN 15,3
    HELD_QTY         ZMT_SP_QTY          QUAN 15,3 Kept for higher groups
    CONF_QTY         ZMT_SP_QTY          QUAN 15,3 Confirmed after protection
-   MODE             ZMT_SP_MODE         CHAR    1
+   SP_MODE          ZMT_SP_MODE         CHAR    1
    MEINS            MEINS               UNIT    3
 
 6. TVARVC parameter ZMT_SP_ACTIVE (type P): blank = the stock-check enhancement does nothing (default after transport);

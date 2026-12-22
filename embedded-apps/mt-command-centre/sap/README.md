@@ -1,6 +1,19 @@
 # MT Command Centre: SAP objects (ECC 6.0 EHP8 on HANA, NW 7.50; S/4-ready)
 
-None of these objects has been compiled in SAP yet, because there is no SAP development access from here. Until they exist and the service is registered, the app runs on **demo data** (`MTCC_SOURCE` not set gives `mock`).
+## 0. Status on 22 Dec 2026: built and active in EDS client 900
+
+Every object below was created and activated in **EDS 900**, package **ZEMAMI**, in request **EDSK9B0F8C** (task EDSK9B0F8D). No existing SAP or Z object was changed.
+The service **ZMT_O2C_SRV** is registered (model ZMT_O2C_MDL, system alias LOCAL) and answers with live data. The sections below are the original design. Where they differ, this section wins:
+
+- **No SEGW project.** The service is code-based. `ZCL_ZMT_O2C_MPC` exposes the CDS views through SADL, the way SEGW's "Reference data source" does, and adds the code-defined sets. `ZCL_ZMT_O2C_DPC` passes CDS reads to the SADL runtime, serves the table functions and `B2bSubstituteSet` itself, and handles `DocRequestSet` creates. `ZCL_ZMT_O2C_DPC_EXT` is not used.
+- **Entity set names.** SADL names a CDS set after its view, for example `ZI_MT_SalesOrder` and `ZI_MT_SalesOrgVH`. The app keeps its own names (`SalesOrderSet` and so on) and maps them in `backend/mtCommandCentre/sap.js` (`sapSet`). The code-defined sets keep their names: `BopWorklistSet`, `AvailabilitySet`, `BatchStockSet`, `LastShippedBatchSet`, `B2bSubstituteSet`, `DocRequestSet`.
+- **Numbers.** CDS sets return document, customer and material numbers without leading zeros. Payload JSON is parsed and written with `conversion_exits` (ALPHA in and out), and the app strips zeros from table-function rows too.
+- **NW 7.50 limits.** The CDS views carry no system-date filters (no `$session.system_date`), so the app filters on `CreatedOn`, `BillingDate` and `EntryDate`. There is no `upper()` (search uses KNA1 MCOD1/MCOD3 and MAKT MAKTG), no `left outer to one join`, and the credit status is read from VBUK.
+- **DDIC.** Domains, data elements, the tables and lock objects, and append `ZAMT_BAPE_VBAPX` (ZZMRP on BAPE_VBAPX) were created by report `ZMT_O2C_DDIC_SETUP`. Reserved words forced the field names RESULT_JSON, PARTIAL_CNT and SP_MODE, and the table name ZMT_SP_BQTY.
+- **Not changed, by rule:** the batch FM `ZSD_MODERN_TRADE_ECOMM_BTCH_DT` (the engine has its own FEFO), and the existing `ZABAPE_VBAPX`.
+- **The empty package ZMT_O2C** was left in place for you to delete.
+
+Until the dev backend can reach this service, the app runs on **demo data** (`MTCC_SOURCE` not set gives `mock`).
 
 ## 1. Why a new service, and not the existing RFC
 
@@ -30,7 +43,7 @@ All objects go in package `ZMT_O2C`, under a transport of your choice.
 | `ZI_MT_SalesOrder` (+ `ZI_MT_SoConfQty`, `ZI_MT_SoDlvQty`), `ZI_MT_Delivery`, `ZI_MT_DeliveryItem`, `ZI_MT_Billing`, `ZI_MT_OpenItem` | CDS views | Lists, item-level. The app groups them. |
 | `ZI_MT_*VH` (17 views) | CDS views | Live drop-downs: code + **name from the SAP text table** in the logon language, plus `SearchText` for type-ahead. |
 | `ZI_MT_access.dcls` | DCL roles | Rows limited to the sales organisations of the caller (V_VBAK_VKO / V_VBRK_VKO). |
-| `ZCL_ZMT_O2C_DPC_EXT` | Gateway class | Only `DOCREQUESTSET_CREATE_ENTITY` has code. Every read set is **mapped to its CDS view in SEGW** (no ABAP). |
+| `ZCL_ZMT_O2C_MPC`, `ZCL_ZMT_O2C_DPC` | Gateway classes (code-based, no SEGW) | MPC: SADL exposure of the CDS views + code-defined sets. DPC: SADL reads, table functions, `DocRequestSet` create. |
 | `ZMT_DOC_IDEMP_CLEANUP` | Report | Weekly job that deletes idempotency rows older than 90 days. |
 
 ## 3. SEGW project `ZMT_O2C` → service `ZMT_O2C_SRV`

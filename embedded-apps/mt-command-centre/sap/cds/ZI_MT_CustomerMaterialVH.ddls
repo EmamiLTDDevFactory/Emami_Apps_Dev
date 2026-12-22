@@ -4,8 +4,10 @@
 @EndUserText.label: 'MT value help: retailer article number -> material (KNMT)'
 @ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #M, dataClass: #MASTER }
 // Customer-material info records (VD51): how each retailer calls our SKU. Used to read retailer PO files.
+// NW 7.50 has no upper(): large lists search SAP's upper-case match-code fields (KNA1-MCOD1/MCOD3, MAKT-MAKTG);
+// small code lists are loaded whole and filtered in the app.
 define view ZI_MT_CustomerMaterialVH as select from knmt as k
-  left outer to one join makt as t on t.matnr = k.matnr and t.spras = $session.system_language
+  left outer join makt as t on t.matnr = k.matnr and t.spras = $session.system_language
 {
   key k.kdmat as Code,
   key k.kunnr as Customer,
@@ -13,5 +15,5 @@ define view ZI_MT_CustomerMaterialVH as select from knmt as k
   key k.vtweg as DistributionChannel,
       k.matnr as Material,
       t.maktx as Text,
-      upper( concat_with_space( k.kdmat, t.maktx, 1 ) ) as SearchText
+      concat_with_space( k.kdmat, t.maktg, 1 ) as SearchText
 }

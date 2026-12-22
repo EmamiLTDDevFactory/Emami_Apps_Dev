@@ -8,7 +8,7 @@
 // Always read with Customer eq '...' and PostingDay between 'yyyymmdd' and 'yyyymmdd' (secondary index KUNNR+BUDAT on
 // BSID / BSAD exists in standard). DCL ZI_MT_CUSTOMERLEDGER restricts to company codes the caller may display.
 define view ZI_MT_CustomerLedger as select from bsid as i
-  left outer to one join kna1 as c on c.kunnr = i.kunnr
+  left outer join kna1 as c on c.kunnr = i.kunnr
 {
   key i.bukrs as CompanyCode,
   key i.kunnr as Customer,
@@ -23,12 +23,14 @@ define view ZI_MT_CustomerLedger as select from bsid as i
       i.vbeln as BillingDoc,
       cast( '' as abap.char( 10 ) ) as ClearingDoc,
       cast( '' as abap.char( 8 ) ) as ClearingDay,
-      cast( dats_add_days( i.zfbdt, cast( i.zbd1t as abap.int4 ), 'INITIAL' ) as abap.char( 8 ) ) as DueDay,
+      cast( i.zfbdt as abap.char( 8 ) ) as BaselineDay,
+      i.zbd1t as PaymentDays,
+      substring( cast( i.budat as abap.char( 8 ) ), 1, 6 ) as PostingMonth,
       cast( 'INR' as abap.cuky( 5 ) ) as Currency
 }
 where i.umskz = ''
 union all select from bsad as a
-  left outer to one join kna1 as c on c.kunnr = a.kunnr
+  left outer join kna1 as c on c.kunnr = a.kunnr
 {
   key a.bukrs as CompanyCode,
   key a.kunnr as Customer,
@@ -43,7 +45,9 @@ union all select from bsad as a
       a.vbeln as BillingDoc,
       a.augbl as ClearingDoc,
       cast( a.augdt as abap.char( 8 ) ) as ClearingDay,
-      cast( dats_add_days( a.zfbdt, cast( a.zbd1t as abap.int4 ), 'INITIAL' ) as abap.char( 8 ) ) as DueDay,
+      cast( a.zfbdt as abap.char( 8 ) ) as BaselineDay,
+      a.zbd1t as PaymentDays,
+      substring( cast( a.budat as abap.char( 8 ) ), 1, 6 ) as PostingMonth,
       cast( 'INR' as abap.cuky( 5 ) ) as Currency
 }
 where a.umskz = ''

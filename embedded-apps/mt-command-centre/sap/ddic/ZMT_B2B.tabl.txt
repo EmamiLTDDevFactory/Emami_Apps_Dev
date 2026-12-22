@@ -55,7 +55,7 @@ SAP_NET_VAL, DIFF_PRICE, MRP_CHECK, COST_CHECK). Fields read from SAP EDS 900 on
    STARTED_BY       ZMT_APP_USER        CHAR   80 'Job ZMT_B2B_SO_CREATE (HH:MM)' or the app user
    POS              INT4                INT4   10 POs looked at
    CREATED          INT4                INT4   10 orders created or updated
-   PARTIAL          INT4                INT4   10 orders with rejected / left-out lines
+   PARTIAL_CNT      INT4                INT4   10 orders with rejected / left-out lines
    ERRORS           INT4                INT4   10 POs without an order
    Housekeeping: ZMT_DOC_IDEMP_CLEANUP also deletes runs older than 180 days.
 

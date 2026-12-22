@@ -76,9 +76,15 @@ let grantOf = async (email) => {
     return grant.rows[0].role === 'Admin' ? 'Admin' : 'User';
 };
 
+// Emami Group employees only: the signed-in email must be on an allowed company domain (MTCC_ALLOWED_DOMAINS,
+// comma separated, default emamigroup.com). Checked before any database or SAP call.
+let allowedDomains = String(process.env.MTCC_ALLOWED_DOMAINS || 'emamigroup.com').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+const companyEmail = (email) => { const at = email.lastIndexOf('@'); return at > 0 && allowedDomains.includes(email.slice(at + 1)); };
+
 async function requireUser(req, res, next) {
     const email = verifiedEmail(req);
     if (!email) return res.status(401).json({ success: false, error: 'Your Emami Apps session has expired. Please sign in again.' });
+    if (!companyEmail(email)) return res.status(403).json({ success: false, error: 'MT Command Centre is for Emami Group employees. Please sign in with your emamigroup.com account.' });
     try {
         const hubRole = await grantOf(email);
         if (!hubRole) return res.status(403).json({ success: false, error: 'You do not have access to MT Command Centre yet. Ask an Emami Apps admin to add you.' });
@@ -251,7 +257,7 @@ async function soBatch(req, testRun) {
 }
 router.post('/orders/check', handle(async (req) => {
     const { docs } = await soBatch(req, true);
-    const results = await DOCS.runChunks('CREATE_SO', docs, { testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` });
+    const results = await DOCS.runChunks('CREATE_SO', docs, { user: req.email, testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` });
     return { results, summary: DOCS.summary(results) };
 }));
 
@@ -452,7 +458,7 @@ async function executeRun(id, actor) {
         return;
     }
     const docs = changed.map((l) => ({ ref: l.key, salesOrder: l.salesOrder, item: l.item, scheduleLine: l.scheduleLine, targetPriority: l.targetPriority, baselineQty: l.baseline, proposedQty: l.proposed, expectedEtag: l.etag }));
-    const results = await DOCS.runChunks('APPLY_ALLOCATION', docs, { testRun: false, requestId: id });
+    const results = await DOCS.runChunks('APPLY_ALLOCATION', docs, { user: actor, testRun: false, requestId: id });
     const byRef = new Map(results.map((r) => [r.ref, r]));
     const applied = results.filter((r) => r.ok).length;
     forget();
@@ -573,7 +579,7 @@ router.post('/po/check', handle(async (req) => {
     const valid = [];
     const invalid = new Map();
     for (const d of docs) { try { valid.push(DOCS.validate('CREATE_SO', [d], req.scope)[0]); } catch (e) { invalid.set(d.ref, e.message); } }
-    const results = valid.length ? await DOCS.runChunks('CREATE_SO', valid, { testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` }) : [];
+    const results = valid.length ? await DOCS.runChunks('CREATE_SO', valid, { user: req.email, testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` }) : [];
     const byRef = new Map(results.map((r) => [String(r.ref), r]));
     const out = [];
     for (const p of pos) {
@@ -677,7 +683,7 @@ router.post('/b2b/run', handle(async (req) => idempotent(req, async () => {
     const list = poNos.length ? poNos : mine.filter((p) => !p.status || p.status === 'R' || p.lines.some((l) => l.status === 'R')).map((p) => p.poNo).slice(0, 200);
     if (!list.length) return { testRun, result: { ok: true, runs: [] } };
     if (sap.source() !== 'odata') await primeProtection(); // the demo engine checks supply protection here; SAP's engine does it in ABAP
-    const [r] = await DOCS.runChunks('B2B_RUN', [{ ref: '1', poNos: list, user: req.email }], { testRun, requestId: `${testRun ? 'CHK' : 'B2B'}-${crypto.randomUUID().slice(0, 12)}` });
+    const [r] = await DOCS.runChunks('B2B_RUN', [{ ref: '1', poNos: list, user: req.email }], { user: req.email, testRun, requestId: `${testRun ? 'CHK' : 'B2B'}-${crypto.randomUUID().slice(0, 12)}` });
     if (r && Array.isArray(r.runs)) r.runs = r.runs.map((x) => ({ ...x, lines: (x.lines || []).map(B2B.normResult) }));
     if (!testRun) { forget(); await audit(req, 'B2B_RUN', poNos.join(',').slice(0, 120) || 'all open', { ok: !!r.ok, pos: (r.runs || []).length }); }
     return { testRun, result: r };
@@ -697,7 +703,7 @@ router.post('/b2b/lines/action', handle(async (req) => idempotent(req, async () 
     const material = b.material !== undefined ? str(b.material, 18).toUpperCase() : '';
     if (['SUBSTITUTE', 'SUBSTITUTE_MANUAL', 'MAP_ARTICLE'].includes(type) && !CODE.test(material)) throw new BadInput('Choose the material.');
     const sapLine = async (sapType, extra = {}) => {
-        const [r] = await DOCS.runChunks('B2B_LINE', [{ ref: '1', poNo, poItem, type: sapType, material, user: req.email, ...extra }], { testRun: false, requestId: `B2L-${crypto.randomUUID().slice(0, 12)}` });
+        const [r] = await DOCS.runChunks('B2B_LINE', [{ ref: '1', poNo, poItem, type: sapType, material, user: req.email, ...extra }], { user: req.email, testRun: false, requestId: `B2L-${crypto.randomUUID().slice(0, 12)}` });
         forget();
         await audit(req, `B2B_${type}`, `${poNo}/${poItem}`, { ok: !!r.ok, material: material || undefined, reason: extra.reason, messages: (r.messages || []).slice(0, 3).map((m) => m.text) });
         return r;
@@ -757,7 +763,7 @@ router.put('/b2b/rules', handle(async (req) => {
     adminOnly(req);
     const r = B2B.cleanRule(req.body || {});
     const del = req.body?.delete === true;
-    const [res] = await DOCS.runChunks('B2B_RULE_SAVE', [{ ref: '1', ...r, delete: del, user: req.email }], { testRun: false, requestId: `B2R-${crypto.randomUUID().slice(0, 12)}` });
+    const [res] = await DOCS.runChunks('B2B_RULE_SAVE', [{ ref: '1', ...r, delete: del, user: req.email }], { user: req.email, testRun: false, requestId: `B2R-${crypto.randomUUID().slice(0, 12)}` });
     forget();
     await audit(req, del ? 'B2B_RULE_DELETE' : 'B2B_RULE_SAVE', r.soldTo, { rule: del ? undefined : r, ok: !!res.ok });
     if (!res.ok) throw Object.assign(new Error((res.messages || []).map((m) => m.text).join('; ') || 'SAP did not save the rule.'), { status: 502 });
@@ -887,7 +893,7 @@ async function startBatch(req, action, docs, onDone, extra = {}) {
     const batch = await store().entities.create('batch', id, { status: 'RUNNING', action, label: `${def.label} (${docs.length + (extra.held?.length || 0)})`, docs, results: [], progress: { done: 0, total: docs.length } }, req.email);
     await audit(req, 'BATCH_STARTED', id, { action, count: docs.length });
     (async () => {
-        const sent = await DOCS.runChunks(action, docs, { testRun: false, requestId: id, onProgress: (sofar) => store().entities.update('batch', id, (b) => ({ ...b, progress: { done: sofar.length, total: docs.length } }), 'system') });
+        const sent = await DOCS.runChunks(action, docs, { user: req.email, testRun: false, requestId: id, onProgress: (sofar) => store().entities.update('batch', id, (b) => ({ ...b, progress: { done: sofar.length, total: docs.length } }), 'system') });
         const results = [...(extra.held || []), ...sent.map((r) => (extra.notes?.[r.ref] ? { ...r, stockRules: extra.notes[r.ref] } : r))];
         forget();
         const sum = DOCS.summary(results);
@@ -914,7 +920,7 @@ router.post('/docs/batches', handle(async (req) => idempotent(req, async () => {
     if (action === 'CREATE_DELIVERY') ({ send: docs, held, notes } = await applyStockRules(req, docs));
     const withNotes = (rs) => rs.map((r) => (notes[r.ref] ? { ...r, stockRules: notes[r.ref] } : r));
     if (req.body?.testRun === true) {
-        const results = [...held, ...withNotes(docs.length ? await DOCS.runChunks(action, docs, { testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` }) : [])];
+        const results = [...held, ...withNotes(docs.length ? await DOCS.runChunks(action, docs, { user: req.email, testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` }) : [])];
         return { testRun: true, results, summary: DOCS.summary(results) };
     }
     if (!docs.length) return { testRun: false, results: held, summary: DOCS.summary(held) };
@@ -1221,7 +1227,7 @@ router.post('/documents/:action', handle(async (req) => idempotent(req, async ()
         if (!r.send.length) return { testRun, result: { ...held[0], ref: '1' } };
         doc = r.send[0];
     }
-    const [result] = await DOCS.runChunks(action, [doc], { testRun, requestId: `${testRun ? 'CHK' : 'DOC'}-${crypto.randomUUID().slice(0, 12)}` });
+    const [result] = await DOCS.runChunks(action, [doc], { user: req.email, testRun, requestId: `${testRun ? 'CHK' : 'DOC'}-${crypto.randomUUID().slice(0, 12)}` });
     const out = notes[doc.ref] ? { ...result, stockRules: notes[doc.ref] } : result;
     if (!testRun) {
         forget();
@@ -1459,4 +1465,4 @@ router.use((req, res) => res.status(404).json({ success: false, error: 'Not foun
 router.use(G.errorHandler);
 
 module.exports = router;
-module.exports._test = { setGrant: (fn) => { grantOf = fn; }, forget };
+module.exports._test = { setGrant: (fn) => { grantOf = fn; }, setDomains: (d) => { allowedDomains = d; }, forget };

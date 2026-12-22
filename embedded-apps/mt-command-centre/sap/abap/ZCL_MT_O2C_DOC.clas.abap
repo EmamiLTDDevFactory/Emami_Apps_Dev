@@ -77,10 +77,10 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
     DATA: BEGIN OF ls_in, docs TYPE tt_doc, END OF ls_in,
           BEGIN OF ls_out, results TYPE tt_result, END OF ls_out.
     gv_test = iv_test_run.
-    /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case CHANGING data = ls_in ).
+    /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true CHANGING data = ls_in ).
     IF lines( ls_in-docs ) > 100.   " the app sends chunks of 25
       ls_out-results = VALUE #( ( ref = 'ALL' messages = VALUE #( ( type = 'E' text = 'At most 100 documents per request' ) ) ) ).
-      rv_result = /ui2/cl_json=>serialize( data = ls_out pretty_name = /ui2/cl_json=>pretty_mode-camel_case ).
+      rv_result = /ui2/cl_json=>serialize( data = ls_out pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true ).
       RETURN.
     ENDIF.
 
@@ -88,11 +88,11 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
       DATA(lv_ref) = CONV zmt_doc_ref( ls_doc-ref ).
       " already done (retry after a timeout): answer from the stored result, create nothing
       IF gv_test = abap_false.
-        SELECT SINGLE result FROM zmt_doc_idemp INTO @DATA(lv_stored)
+        SELECT SINGLE result_json FROM zmt_doc_idemp INTO @DATA(lv_stored)
           WHERE request_id = @iv_request_id AND ref = @lv_ref.
         IF sy-subrc = 0.
           DATA ls_stored TYPE ty_result.
-          /ui2/cl_json=>deserialize( EXPORTING json = lv_stored pretty_name = /ui2/cl_json=>pretty_mode-camel_case CHANGING data = ls_stored ).
+          /ui2/cl_json=>deserialize( EXPORTING json = lv_stored pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true CHANGING data = ls_stored ).
           APPEND ls_stored TO ls_out-results.
           CONTINUE.
         ENDIF.
@@ -110,9 +110,10 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
 
       IF gv_test = abap_false AND ls_res-ok = abap_true.
         " the idempotency row is written by the update task that also writes the document
-        CALL FUNCTION 'Z_MT_IDEMP_SAVE' IN UPDATE TASK
+        DATA(lv_json) = /ui2/cl_json=>serialize( data = ls_res pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true ).
+        CALL FUNCTION 'Z_MT_IDEMP_SAVE' IN UPDATE TASK   " NW 7.50: no expressions in CALL FUNCTION parameters
           EXPORTING iv_request_id = iv_request_id iv_ref = lv_ref iv_action = iv_action iv_app_user = iv_app_user
-                    iv_result = /ui2/cl_json=>serialize( data = ls_res pretty_name = /ui2/cl_json=>pretty_mode-camel_case ).
+                    iv_result = lv_json.
         DATA lt_commit TYPE bapiret2_t.
         CALL FUNCTION 'BAPI_TRANSACTION_COMMIT' EXPORTING wait = abap_true IMPORTING return = lt_commit.
       ELSE.
@@ -123,7 +124,7 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
       ENDIF.
       APPEND ls_res TO ls_out-results.
     ENDLOOP.
-    rv_result = /ui2/cl_json=>serialize( data = ls_out pretty_name = /ui2/cl_json=>pretty_mode-camel_case ).
+    rv_result = /ui2/cl_json=>serialize( data = ls_out pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true ).
   ENDMETHOD.
 
   METHOD one.
@@ -172,9 +173,9 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
           lt_partners TYPE STANDARD TABLE OF bapiparnr, lt_sched TYPE STANDARD TABLE OF bapischdl, lt_schedx TYPE STANDARD TABLE OF bapischdlx,
           lt_ret TYPE bapiret2_t, lv_vbeln TYPE vbeln_va.
     ls_head = VALUE #( doc_type = is_doc-order_type sales_org = is_doc-sales_org distr_chan = is_doc-dist_channel division = is_doc-division
-                       purch_no_c = is_doc-customer_po purch_date = to_date( is_doc-customer_po_date ) req_date_h = to_date( is_doc-requested_date )
-                       bindg_date = to_date( is_doc-po_valid_to ) ).
-    ls_headx = VALUE #( updateflag = 'I' doc_type = 'X' sales_org = 'X' distr_chan = 'X' division = 'X' purch_no_c = 'X' purch_date = 'X' req_date_h = 'X' bindg_date = 'X' ).
+                       purch_no_c = is_doc-customer_po purch_date = to_date( is_doc-customer_po_date ) req_date_h = to_date( is_doc-requested_date ) ).
+    " PO validity: ECC BAPISDHD1 has no BINDG_DATE - the retailer PO dates travel in BAPE_VBAK (PO_VAL_DATE), see the B2B engine
+    ls_headx = VALUE #( updateflag = 'I' doc_type = 'X' sales_org = 'X' distr_chan = 'X' division = 'X' purch_no_c = 'X' purch_date = 'X' req_date_h = 'X' ).
     lt_partners = VALUE #( ( partn_role = 'AG' partn_numb = is_doc-sold_to ) ( partn_role = 'WE' partn_numb = is_doc-ship_to ) ).
     LOOP AT is_doc-items INTO DATA(ls_it).
       DATA(lv_pos) = CONV posnr_va( sy-tabix * 10 ).
@@ -240,7 +241,7 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
       CHECK sy-subrc = 0.
       SELECT SINGLE matnr, werks, vrkme, umvkz, umvkn FROM lips WHERE vbeln = @lv_vbeln AND posnr = @ls_c-deliv_item INTO @DATA(ls_li).
       LOOP AT ls_l-batches INTO ls_b.
-        lv_sub += 1.
+        lv_sub = lv_sub + 1.
         APPEND VALUE #( deliv_numb = lv_vbeln deliv_item = lv_sub hieraritem = ls_c-deliv_item usehieritm = '1' material = ls_li-matnr
                         batch = ls_b-batch dlv_qty = ls_b-qty dlv_qty_imunit = ls_b-qty sales_unit = ls_li-vrkme
                         fact_unit_nom = ls_li-umvkz fact_unit_denom = ls_li-umvkn ) TO lt_it.
