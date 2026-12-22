@@ -10,7 +10,7 @@ import { useDashCategories } from './hooks';
 import FySelect from './FySelect';
 import { buildQueue, icStatusLabel, inboxForYear, meterSegments, queueBreakdown, riskTone, share, slaBreaches, utilTone, type QueueRow } from './logic';
 
-const TYPE_FILTER_OPTIONS = [{ value: 'ALL', text: 'All types' }, { value: 'MOULD', text: 'Mould only' }];
+const TYPE_FILTER_OPTIONS = [{ value: 'ALL', text: 'Budgets' }, { value: 'MOULD', text: 'Mould only' }];
 
 const BAR: Record<string, string> = { success: 'bg-emerald-500', warning: 'bg-amber-500', error: 'bg-red-500', info: 'bg-blue-500', neutral: 'bg-[#4338CA]' };
 
@@ -37,12 +37,16 @@ export default function Dashboard() {
   const [cwipAll, setCwipAll] = useState(false);
   // EDSK9B0F7G/7H (2026-12-22 handoff): 'Mould only' filter - shown only to canUseMould users
   // (see PageHeader actions below), merged into this one dashboard rather than a separate screen.
-  // Lazy: these two only fetch once the filter is actually switched to MOULD, so a user who never
-  // touches it (everyone without the flag never even sees the control) causes zero extra traffic.
+  // Lazy: fetched whenever this person canUseMould at all (not just while the filter is actually
+  // on MOULD) - the "Budgets" view also needs these raw rows for a Mould-capable viewer, to
+  // honestly EXCLUDE Mould rather than show SAP's blended DashboardKpiSet (which, for exactly this
+  // kind of user, includes Mould - confirmed live, 2026-12-23: a Mould-flagged user's "all types"
+  // view was silently blending Mould into every total). Someone without the flag never sees the
+  // filter control at all, so for them this never fetches - zero extra traffic, unchanged.
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'MOULD'>('ALL');
   const isMouldView = typeFilter === 'MOULD';
-  const mouldBudgets = useList<Budget>(isMouldView ? 'BudgetSet' : null);
-  const mouldCpes = useList<CPE>(isMouldView ? 'CPESet' : null);
+  const typedBudgets = useList<Budget>(s.canUseMould ? 'BudgetSet' : null);
+  const typedCpes = useList<CPE>(s.canUseMould ? 'CPESet' : null);
 
   const years = useMemo(() => {
     const set = new Set<string>();
@@ -63,8 +67,14 @@ export default function Dashboard() {
   const cpeFy = useMemo(() => new Map(cpes.rows.map((c) => [c.Cpeid, fyDigits(c.Fiscalyear)] as const)), [cpes.rows]);
   const fyInboxAll = useMemo(() => inboxForYear(inbox.rows, budgetFy, cpeFy, fy), [inbox.rows, budgetFy, cpeFy, fy]);
   // ApprovalInbox already carries Capextype directly (no cross-reference needed, unlike the fiscal-
-  // year match above), so the 'Mould only' slice is just one more filter on the same rows.
-  const fyInbox = useMemo(() => (isMouldView ? fyInboxAll.filter((r) => s.isMouldType(r.Capextype)) : fyInboxAll), [fyInboxAll, isMouldView, s]);
+  // year match above), so both the 'Mould only' slice AND excluding Mould from "Budgets" (for a
+  // Mould-capable viewer) are just one more filter on the same rows - unchanged (fyInboxAll as-is)
+  // for anyone who isn't Mould-capable, since SAP already never sends them a Mould row to begin with.
+  const fyInbox = useMemo(() => {
+    if (isMouldView) return fyInboxAll.filter((r) => s.isMouldType(r.Capextype));
+    if (s.canUseMould) return fyInboxAll.filter((r) => !s.isMouldType(r.Capextype));
+    return fyInboxAll;
+  }, [fyInboxAll, isMouldView, s]);
   const queue = useMemo(() => buildQueue(fyInbox, warn, breach), [fyInbox, warn, breach]);
   const pendingValue = fyInbox.reduce((t, r) => t + num(r.Amount), 0);
   const breached = slaBreaches(fyInbox, breach);
@@ -74,20 +84,32 @@ export default function Dashboard() {
 
   // EDSK9B0F7G/7H: DashboardKpiSet/DashCategorySet/CwipAgeingSet carry no Capextype breakdown at
   // all (handoff's caution - they're SAP-aggregated across every type for whoever's logged in), so
-  // "Mould only" can't reuse them. Summed instead straight from Budget's own server-computed
-  // rollups (AmtApproved/AmtCommitted/AmtSpent/AmtAvailable), same fields BudgetList already shows.
-  const fyMouldBudgets = useMemo(() => mouldBudgets.rows.filter((b) => s.isMouldType(b.Capextype) && fyDigits(b.Fiscalyear) === fy), [mouldBudgets.rows, fy, s]);
-  const fyMouldCpes = useMemo(() => mouldCpes.rows.filter((c) => s.isMouldType(c.Capextype) && fyDigits(c.Fiscalyear) === fy), [mouldCpes.rows, fy, s]);
-  const mouldApprovedCpeValue = fyMouldCpes.filter((c) => isStatus(c.Status, 'APPROVED')).reduce((t, c) => t + num(c.Amount), 0);
+  // neither "Mould only" nor an honest Mould-EXCLUDING "Budgets" can reuse them for a Mould-capable
+  // viewer. Summed instead straight from Budget's own server-computed rollups (AmtApproved/
+  // AmtCommitted/AmtSpent/AmtAvailable), same fields BudgetList already shows.
+  const fyTypedBudgets = useMemo(() => typedBudgets.rows.filter((b) => fyDigits(b.Fiscalyear) === fy), [typedBudgets.rows, fy]);
+  const fyTypedCpes = useMemo(() => typedCpes.rows.filter((c) => fyDigits(c.Fiscalyear) === fy), [typedCpes.rows, fy]);
+  const fyMouldBudgets = useMemo(() => fyTypedBudgets.filter((b) => s.isMouldType(b.Capextype)), [fyTypedBudgets, s]);
+  const fyMouldCpes = useMemo(() => fyTypedCpes.filter((c) => s.isMouldType(c.Capextype)), [fyTypedCpes, s]);
+  const fyNonMouldBudgets = useMemo(() => fyTypedBudgets.filter((b) => !s.isMouldType(b.Capextype)), [fyTypedBudgets, s]);
+  const fyNonMouldCpes = useMemo(() => fyTypedCpes.filter((c) => !s.isMouldType(c.Capextype)), [fyTypedCpes, s]);
+  const approvedCpeValueOf = (rows: CPE[]) => rows.filter((c) => isStatus(c.Status, 'APPROVED')).reduce((t, c) => t + num(c.Amount), 0);
 
-  const total = isMouldView ? fyMouldBudgets.reduce((t, b) => t + num(b.AmtApproved), 0) : num(k?.TotalBudget);
-  const committed = isMouldView ? fyMouldBudgets.reduce((t, b) => t + num(b.AmtCommitted), 0) : num(k?.Committed);
-  const spent = isMouldView ? fyMouldBudgets.reduce((t, b) => t + num(b.AmtSpent), 0) : num(k?.Spent);
-  const available = isMouldView ? fyMouldBudgets.reduce((t, b) => t + num(b.AmtAvailable), 0) : num(k?.Available);
-  const approvedCpeValue = isMouldView ? mouldApprovedCpeValue : num(k?.ApprovedCpe);
+  // "Budgets" (!isMouldView) shows SAP's own blended aggregate for anyone who isn't Mould-capable -
+  // unchanged, byte-identical to before this feature existed. Only a Mould-capable viewer gets the
+  // honestly-recomputed, Mould-excluded numbers instead (since SAP's own aggregate blends Mould in
+  // for exactly that person - the thing this whole rework fixes).
+  const typedFyBudgets = isMouldView ? fyMouldBudgets : fyNonMouldBudgets;
+  const typedApprovedCpeValue = isMouldView ? approvedCpeValueOf(fyMouldCpes) : approvedCpeValueOf(fyNonMouldCpes);
+  const useTypedNumbers = isMouldView || s.canUseMould;
+  const total = useTypedNumbers ? typedFyBudgets.reduce((t, b) => t + num(b.AmtApproved), 0) : num(k?.TotalBudget);
+  const committed = useTypedNumbers ? typedFyBudgets.reduce((t, b) => t + num(b.AmtCommitted), 0) : num(k?.Committed);
+  const spent = useTypedNumbers ? typedFyBudgets.reduce((t, b) => t + num(b.AmtSpent), 0) : num(k?.Spent);
+  const available = useTypedNumbers ? typedFyBudgets.reduce((t, b) => t + num(b.AmtAvailable), 0) : num(k?.Available);
+  const approvedCpeValue = useTypedNumbers ? typedApprovedCpeValue : num(k?.ApprovedCpe);
   const seg = meterSegments(spent, committed, approvedCpeValue, total);
-  const loading = (kpis.loading && !kpis.rows.length) || (isMouldView && ((mouldBudgets.loading && !mouldBudgets.rows.length) || (mouldCpes.loading && !mouldCpes.rows.length)));
-  const error = kpis.error || inbox.error || cwip.error || (isMouldView ? (mouldBudgets.error || mouldCpes.error) : '');
+  const loading = (kpis.loading && !kpis.rows.length) || (useTypedNumbers && ((typedBudgets.loading && !typedBudgets.rows.length) || (typedCpes.loading && !typedCpes.rows.length)));
+  const error = kpis.error || inbox.error || cwip.error || (useTypedNumbers ? (typedBudgets.error || typedCpes.error) : '');
   const go = (href: string) => router.push(href);
 
   const queueCols: Column<QueueRow>[] = [
@@ -134,7 +156,7 @@ export default function Dashboard() {
           <FySelect years={years} value={fy} onChange={setFy} />
         </>}
       />
-      {error && <div className="mb-3"><ErrorBox message={error} onRetry={() => { kpis.reload(); inbox.reload(); cwip.reload(); if (isMouldView) { mouldBudgets.reload(); mouldCpes.reload(); } }} /></div>}
+      {error && <div className="mb-3"><ErrorBox message={error} onRetry={() => { kpis.reload(); inbox.reload(); cwip.reload(); if (useTypedNumbers) { typedBudgets.reload(); typedCpes.reload(); } }} /></div>}
       {loading ? <Spinner /> : (
         <>
           {/* Hero: utilisation meter */}
@@ -181,6 +203,11 @@ export default function Dashboard() {
               <Kpi label="Negotiation savings YTD" tone="success" value={fmtInr(k?.SavingsYtd)} foot="Negotiation vs L1" />
             </>)}
           </div>
+          {!isMouldView && s.canUseMould && (
+            <p className="mb-4 -mt-2 text-[11px] text-sap-muted">
+              Capitalized, CWIP pending capitalization, Avg approval cycle and Negotiation savings aren&apos;t split by capex type in SAP yet, so these four may still include MOULD. Every other figure here excludes it.
+            </p>
+          )}
 
           {breached > 0 && (
             <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-[12px] text-red-800">
@@ -195,7 +222,7 @@ export default function Dashboard() {
             </Card>
             {isMouldView ? (
               <Card title="MOULD Budgets" actions={<Button variant="primary" onClick={() => go('/budget/create/')}>New MOULD Budget</Button>}>
-                <DataTable columns={mouldBudgetCols} rows={fyMouldBudgets} rowKey={(b) => b.Budgetid} onRowClick={(b) => go(`/budget/detail/?id=${encodeURIComponent(b.Budgetid)}`)} loading={mouldBudgets.loading && !mouldBudgets.rows.length} empty="No MOULD budgets for this fiscal year." />
+                <DataTable columns={mouldBudgetCols} rows={fyMouldBudgets} rowKey={(b) => b.Budgetid} onRowClick={(b) => go(`/budget/detail/?id=${encodeURIComponent(b.Budgetid)}`)} loading={typedBudgets.loading && !typedBudgets.rows.length} empty="No MOULD budgets for this fiscal year." />
               </Card>
             ) : (
               <Card title="Budget by category">
@@ -215,7 +242,7 @@ export default function Dashboard() {
 
           {isMouldView ? (
             <Card title="MOULD CPEs" className="mb-4">
-              <DataTable columns={mouldCpeCols} rows={fyMouldCpes} rowKey={(c) => c.Cpeid} onRowClick={(c) => go(`/cpe/detail/?id=${encodeURIComponent(c.Cpeid)}`)} loading={mouldCpes.loading && !mouldCpes.rows.length} empty="No MOULD CPEs for this fiscal year." />
+              <DataTable columns={mouldCpeCols} rows={fyMouldCpes} rowKey={(c) => c.Cpeid} onRowClick={(c) => go(`/cpe/detail/?id=${encodeURIComponent(c.Cpeid)}`)} loading={typedCpes.loading && !typedCpes.rows.length} empty="No MOULD CPEs for this fiscal year." />
               <p className="mt-2 text-[11px] text-sap-muted">CWIP ageing and capitalization are not split by capex type (SAP carries no type on them) - see the main Dashboard for those.</p>
             </Card>
           ) : (
