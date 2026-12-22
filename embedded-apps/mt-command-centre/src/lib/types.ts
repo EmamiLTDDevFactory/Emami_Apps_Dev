@@ -146,7 +146,17 @@ export interface Overview {
   service: { key: string; label: string; fillRate: number | null; otif: number | null; target?: number }[]; system: string; demo: boolean;
 }
 export interface Task { id: string; type: string; title: string; detail: string; to: string; query: Record<string, string>; late?: boolean }
-export interface ReportDef { id: string; group: string; title: string; hint: string }
+export interface ReportDef { id: string; group: string; title: string; hint: string; screen?: string }
+/** Customer ledger (statement of account): one FI line item; debit or credit is filled, balance runs. */
+export interface LedgerLine {
+  postingDate: string; docType: string; typeText: string; document: string; billingDoc: string; reference: string; amount: number; debit: number; credit: number; balance: number;
+  dueDate: string | null; clearingDoc: string | null; clearingDate: string | null; open: boolean;
+}
+export interface Ledger {
+  customer: string; customerName: string; currency: string; from: string; to: string; opening: number; debits: number; credits: number; closing: number;
+  totals: { dr: number; cr: number; balanced: boolean }; debit: LedgerLine[]; credit: LedgerLine[]; statement: LedgerLine[];
+  summary: { invoices: number; receipts: number; openInPeriod: number; openCount: number };
+}
 export interface ReportCol { key: string; label: string; type: 'text' | 'code' | 'num' | 'money' | 'date' | 'status'; doc?: 'sales' | 'delivery' | 'billing' | 'sto' }
 export interface Report { id: string; title: string; hint: string; group: string; dateField: string | null; columns: ReportCol[]; rows: Record<string, string | number | null>[]; total: number; kpis: { label: string; value: number; type: string; tone?: 'good' | 'warn' | 'bad' }[] }
 

@@ -1,0 +1,49 @@
+@AbapCatalog.sqlViewName: 'ZIMTCUSTLEDG'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT customer ledger line items (open + cleared)'
+@ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #XL, dataClass: #TRANSACTIONAL }
+// Customer ledger / statement of account (FBL5N with open and cleared items): BSID (open) UNION ALL BSAD (cleared),
+// normal items only (UMSKZ = '', no down payments / guarantees), amount in local currency signed by SHKZG (S + / H -).
+// Always read with Customer eq '...' and PostingDay between 'yyyymmdd' and 'yyyymmdd' (secondary index KUNNR+BUDAT on
+// BSID / BSAD exists in standard). DCL ZI_MT_CUSTOMERLEDGER restricts to company codes the caller may display.
+define view ZI_MT_CustomerLedger as select from bsid as i
+  left outer to one join kna1 as c on c.kunnr = i.kunnr
+{
+  key i.bukrs as CompanyCode,
+  key i.kunnr as Customer,
+  key i.gjahr as FiscalYear,
+  key i.belnr as AccountingDoc,
+  key i.buzei as Item,
+      c.name1 as CustomerName,
+      cast( i.budat as abap.char( 8 ) ) as PostingDay,
+      i.blart as DocType,
+      case i.shkzg when 'H' then -i.dmbtr else i.dmbtr end as Amount,
+      i.xblnr as Reference,
+      i.vbeln as BillingDoc,
+      cast( '' as abap.char( 10 ) ) as ClearingDoc,
+      cast( '' as abap.char( 8 ) ) as ClearingDay,
+      cast( dats_add_days( i.zfbdt, cast( i.zbd1t as abap.int4 ), 'INITIAL' ) as abap.char( 8 ) ) as DueDay,
+      cast( 'INR' as abap.cuky( 5 ) ) as Currency
+}
+where i.umskz = ''
+union all select from bsad as a
+  left outer to one join kna1 as c on c.kunnr = a.kunnr
+{
+  key a.bukrs as CompanyCode,
+  key a.kunnr as Customer,
+  key a.gjahr as FiscalYear,
+  key a.belnr as AccountingDoc,
+  key a.buzei as Item,
+      c.name1 as CustomerName,
+      cast( a.budat as abap.char( 8 ) ) as PostingDay,
+      a.blart as DocType,
+      case a.shkzg when 'H' then -a.dmbtr else a.dmbtr end as Amount,
+      a.xblnr as Reference,
+      a.vbeln as BillingDoc,
+      a.augbl as ClearingDoc,
+      cast( a.augdt as abap.char( 8 ) ) as ClearingDay,
+      cast( dats_add_days( a.zfbdt, cast( a.zbd1t as abap.int4 ), 'INITIAL' ) as abap.char( 8 ) ) as DueDay,
+      cast( 'INR' as abap.cuky( 5 ) ) as Currency
+}
+where a.umskz = ''

@@ -529,7 +529,7 @@ test('stock transport orders: lane check, full chain to receipt, transit loss ta
         assert.ok(ov.body.kpis.length >= 8 && ov.body.kpis.every((k) => k.to), 'every KPI drills down');
         assert.equal(ov.body.trend.length, 14);
         const cat = await call('GET', '/reports', 'view@x.in');
-        for (const r of cat.body.reports.filter((x) => !['bop-runs', 'po-exceptions'].includes(x.id))) {
+        for (const r of cat.body.reports.filter((x) => !['bop-runs', 'po-exceptions'].includes(x.id) && !x.screen)) { // screen: own screen (customer ledger)
             const rr = await call('GET', `/reports/${r.id}`, 'view@x.in');
             assert.equal(rr.status, 200, `${r.id}: ${JSON.stringify(rr.body)}`);
             assert.ok(rr.body.report.columns.length && Array.isArray(rr.body.report.rows), r.id);

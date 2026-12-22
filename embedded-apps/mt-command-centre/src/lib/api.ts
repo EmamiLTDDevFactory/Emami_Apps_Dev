@@ -71,6 +71,7 @@ export const api = {
   stoProposals: () => get<{ proposals: T.StoProposal[] }>('/sto/proposals').then((b) => b.proposals),
   overview: (refresh?: boolean) => get<T.Overview>('/overview', { refresh: refresh ? 1 : undefined }),
   tasks: () => get<{ tasks: T.Task[] }>('/tasks').then((b) => b.tasks),
+  ledger: (customer: string, from: string, to: string) => get<{ ledger: T.Ledger }>(`/ledger/${encodeURIComponent(customer)}`, { from, to }).then((b) => b.ledger),
   reports: () => get<{ reports: T.ReportDef[] }>('/reports').then((b) => b.reports),
   report: (id: string, f: Q = {}) => get<{ report: T.Report }>(`/reports/${encodeURIComponent(id)}`, f).then((b) => b.report),
 

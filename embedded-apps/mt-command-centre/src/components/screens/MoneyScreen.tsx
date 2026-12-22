@@ -197,7 +197,7 @@ function CaseSheet({ c, me, onClose, onChanged }: { c: CashCase; me: Me; onClose
 // ---------------------------------------------------------------- receivables
 
 function Receivables() {
-  const { route } = useNav();
+  const { route, go } = useNav();
   const { data, error, loading, reload } = useLoad(() => api.receivables(), []);
   const [q, setQ] = useState('');
   const overdueOnly = route.query.filter === 'overdue';
@@ -218,6 +218,7 @@ function Receivables() {
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1"><p className="truncate font-semibold"><Named name={c.customerName} code={c.customer} /></p><p className="text-xs text-muted">{plural(c.items, 'open invoice')} · oldest due {day(c.oldestDue)}</p></div>
             <div className="text-right"><p className="num font-bold">{inr(c.open)}</p>{c.overdue > 0 && <p className="num text-xs font-semibold text-bad">{inr(c.overdue)} overdue</p>}</div>
+            <Button size="sm" onClick={() => go('/reports', { id: 'customer-ledger', customer: c.customer })} title="Statement of account in T format">Ledger</Button>
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken"><div className="h-full rounded-full bg-bad" style={{ width: `${c.open ? Math.min(100, (c.overdue / c.open) * 100) : 0}%` }} /></div>
         </Card>

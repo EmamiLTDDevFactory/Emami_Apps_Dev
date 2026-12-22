@@ -412,7 +412,30 @@ H2('Claims & deductions')
 shot('claims', 'Claims: each retailer deduction with its reason, amount and evidence.', width=140)
 P('Record every deduction - scheme, rate difference, shortage, damage / expiry, listing fees, fill-rate / OTIF penalty, QC reject. Tick the evidence as it arrives; accept (full or part) or reject with a note. A penalty on a PO we delivered on time and in full is marked <b>Can be contested</b>.')
 H2('Receivables')
-shot('receivables', 'Receivables: due and overdue per customer, oldest due date first.', width=140)
+shot('receivables', 'Receivables: due and overdue per customer, oldest due date first. Ledger opens the customer\'s statement of account.', width=140)
+
+H2('Customer ledger (T format)')
+P('<b>What for:</b> the statement of account a retailer\'s finance team asks for, and the first thing to open when their books and ours disagree. '
+  'It is the SAP customer line-item view (FBL5N with open and cleared items), laid out the way accounts are read in India.')
+shot('ledger-t', 'Reports &gt; Cash &gt; Customer ledger: opening balance, debits, credits and closing balance on top; Dr and Cr sides below, each ending on the same total.', width=150)
+steps([
+    'Open <b>Reports &gt; Cash &gt; Customer ledger (T format)</b>, or tap <b>Ledger</b> next to a customer in <b>Receivables</b>.',
+    'Choose the customer and the period: this month, last month, this quarter, this or last financial year, or your own dates (up to 3 years).',
+    '<b>T format</b>: the <b>Dr</b> side lists the balance brought forward (if the retailer owed us), invoices and debit notes. The <b>Cr</b> side lists receipts, credit notes, returns credits and cancellations. '
+    'The smaller side carries <b>Balance c/d</b>, so both sides add up to the same total.',
+    '<b>Date-wise with balance</b> lists the same entries in date order with a running balance (Dr / Cr) after each one.',
+    'Tap a document number to open the invoice or credit note. <b>Unpaid</b> marks invoices still open today.',
+    '<b>PDF</b> opens the print window: choose <b>Save as PDF</b>. Only the statement is printed, Dr and Cr side by side. <b>Excel</b> downloads the date-wise statement.',
+])
+shot('ledger-statement', 'Date-wise with balance: every entry in date order with the balance after it.', width=150)
+table([
+    ['Figure', 'How it is worked out'],
+    ['Opening balance', 'Everything posted to the customer before the start date (debits minus credits)'],
+    ['Debits / Credits', 'Invoices and debit notes / receipts, credit notes, returns credits and cancellations posted in the period, incl. GST'],
+    ['Closing balance', 'Opening + debits - credits. For a period ending today it equals what is still open on the account'],
+], [45, 125])
+box('A payment that settles an invoice less a credit note shows once, at the net amount received; the credit note shows on its own date. '
+    'Down payments and other special items are not on the statement. They will be added if finance wants them.', 'Good to know', ACCENT)
 
 # ------------------------------------------------------------------ 12 scorecard & reports
 story.append(PageBreak())
@@ -429,7 +452,7 @@ table([
 P('Choose 7, 30 or 90 days. Tap a chain for each DC and <b>What to fix</b>. Credit / debit memos and returns are not counted as orders. <b>Targets &amp; tolerances</b> (approvers): case fill, line fill and OTIF targets, GRN tolerance, transit days.')
 H2('Reports')
 shot('reports', 'Report catalogue by area; every report filters by date, customer and plant and exports to Excel.', width=140)
-P('Order to delivery: Retailer PO to sales order, Order book, Stuck orders, Service level by customer, Delivery register, ASN &amp; GRN register, Billing register, Credit / debit memos &amp; returns. Stock transfers: STO register, Stock in transit, Lane performance. Cash: Receivables ageing, Cash application, Claims &amp; deductions. Governance: Backorder runs, Customer PO exceptions. Document numbers in a report open the document; <b>Excel</b> downloads what you see.')
+P('Order to delivery: Retailer PO to sales order, Order book, Stuck orders, Service level by customer, Delivery register, ASN &amp; GRN register, Billing register, Credit / debit memos &amp; returns. Stock transfers: STO register, Stock in transit, Lane performance. Cash: Receivables ageing, Customer ledger (T format), Cash application, Claims &amp; deductions. Governance: Backorder runs, Customer PO exceptions. Document numbers in a report open the document; <b>Excel</b> downloads what you see.')
 
 # ------------------------------------------------------------------ 13 batch rules
 story.append(PageBreak())
@@ -470,6 +493,7 @@ table([
     ['SAP did not answer in time - was the document created?', 'The result says so. Even if you retry, SAP will not create a second document for the same request.'],
     ['Why was a delivery line held?', 'No batch met the batch selection rule. Use Check batches or Try it to see the reasons.'],
     ['I cannot approve my own request', 'Correct - a different person must approve (four-eyes).'],
+    ['The retailer says their balance differs from ours - where do I look?', 'Open their Customer ledger for the same period, download it as PDF or Excel and compare it line by line with their statement. The usual causes: a payment not yet applied, a claim deducted but not booked, an invoice they have not received (GRN pending).'],
     ['A retailer sends back goods - where do I start?', 'From the invoice they were billed on: Sales orders &gt; Create &gt; Return against an invoice, or Return goods on the invoice.'],
     ['Why is there no credit for the return yet?', 'The credit follows the goods receipt and a second person\'s approval. Receive the goods, have finance approve, then create the returns credit.'],
     ['The app says only N cases can still be returned', 'Earlier returns against the same invoice line already took back the rest.'],
@@ -491,6 +515,7 @@ table([
     ['Supply protection', 'Stock kept for priority customer groups per week or month (S/4HANA advanced ATP); lower groups and other orders cannot use it'],
     ['BOP', 'Backorder processing: segments, variants (Win, Gain, Redistribute, Fill, Lose) and runs'],
     ['IRN', 'Invoice reference number of the GST e-invoice'],
+    ['Balance b/d, c/d', 'Brought down (from the previous period) and carried down (to the next): the opening and closing balance of the ledger'],
     ['Return with reference', 'A return order copied from the invoice it reverses (SAP order type RE); quantities are checked against the invoice'],
     ['Billing block 08', 'Holds the credit of a return until the goods are received and a second person approves'],
     ['Blocked returns stock (651)', 'Where returned goods are booked on receipt, until quality releases (453) or scraps (551) them'],
@@ -507,6 +532,7 @@ steps([
     'Backend settings: MTCC_SOURCE=odata, gateway URL and user; keep MTCC_SAP_WRITES=off for testing, then switch on after sign-off.',
     'Set the real batch selection rules, customer PO rules and retailer targets; test one PO → order → delivery → goods issue → invoice end to end.',
     'Supply protection in SAP (docs/design/SUPPLY_PROTECTION.md): tables ZMT_SP_*, class ZCL_MT_SUPPLY_PROTECT, the call in the sales stock-check user exit (confirm the exit in EDS first), TVARVC ZMT_SP_ACTIVE left blank until tested; run every protection in Log only for one to two weeks before Protecting.',
+    'Customer ledger (sap/README.md section 8): CDS ZI_MT_CustomerLedger and ZI_MT_CustomerMonthBalance with DCL on company code, entity sets CustomerLedgerSet and CustomerMonthBalanceSet; confirm document types and whether special items are wanted.',
     'Customer returns (sap/README.md section 7): CDS ZI_MT_InvoiceReturnable, entity set InvoiceReturnableSet; confirm return order type (billing block 08), copy control F2 to return (pricing type D), returns item category billing relevance A (credit = received), movement 651 and the returns storage location.',
     'Already live from SAP today: plants, customers and materials in the drop-downs (Logistic Hub service ZTMS_SRV, read only).',
 ])

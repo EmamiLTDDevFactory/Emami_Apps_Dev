@@ -190,3 +190,20 @@ The app always reads it with `$filter=BillingDocument eq '…'`.
 ### 7.4 After the goods receipt (outside the app for now)
 
 Returned stock stays in **blocked returns stock** until quality decides: to unrestricted (453) or scrapped (551). This is done in MIGO by the plant. A quality decision step in the app is a possible later addition.
+
+## 8. Customer ledger in T format (statement of account)
+
+The app shows each customer's ledger for a period: opening balance, then every invoice, debit note, receipt, credit note, returns credit and cancellation, then the closing balance. Two views are offered: T format (Dr / Cr, balance b/d and c/d) and date-wise with a running balance. Both download as PDF and Excel. This is the FBL5N view with open and cleared items, and it reads only.
+
+| Object | Type | Purpose |
+|---|---|---|
+| `ZI_MT_CustomerLedger` + DCL role `ZI_MT_CUSTOMERLEDGER` | CDS view | BSID (open) UNION ALL BSAD (cleared) line items. Normal items only (UMSKZ blank). Amount is signed by SHKZG. Rows are limited to the caller's company codes (F_BKPF_BUK). |
+| `ZI_MT_CustomerMonthBalance` + DCL role | CDS view | Balance per customer and posting month, used for the opening balance without scanning all history. |
+
+**SEGW:** CustomerLedgerSet → `ZI_MT_CustomerLedger` (keys CompanyCode, Customer, FiscalYear, AccountingDoc, Item). CustomerMonthBalanceSet → `ZI_MT_CustomerMonthBalance`.
+
+**To confirm:**
+1. **Indexes:** BSID / BSAD have the index KUNNR + BUDAT (standard index 1 on BUKRS, KUNNR, …). The app always filters by customer and posting date.
+2. **Document types:** RV (billing), DZ (payment), DG / DR (manual credit / debit notes), AB (clearing). The app names them; other types show their code.
+3. **Special G/L items** (UMSKZ, for example down payments A) are left out. Add them as a separate block if finance wants them on the statement.
+4. **Gateway user:** F_BKPF_BUK display (03) for the MT company codes only.

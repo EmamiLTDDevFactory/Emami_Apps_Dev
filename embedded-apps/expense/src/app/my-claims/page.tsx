@@ -143,7 +143,8 @@ function MyClaimsInner() {
   const filteredClaims = filterClaims('employee', searchQuery, selectedExpenseType, selectedStatus);
 
   // Every distinct beneficiary among this user's OWN proxy claims (i.e. claims they raised, not
-  // ones they're the beneficiary of) - only ever non-empty for an actual proxy.
+  // ones they're the beneficiary of) - only ever non-empty for an actual proxy. Drives the "For"
+  // dropdown shown next to the year/month/date filters, not a chip+modal (unlike Type/Status).
   const beneficiaryOptions = useMemo(() => {
     const userNumeric = currentUser?.employeeId?.replace(/\D/g, '').padStart(8, '0') || '';
     const seen = new Map<string, string>();
@@ -268,6 +269,14 @@ function MyClaimsInner() {
               </Chip>
             ))}
           </div>
+          {beneficiaryOptions.length > 0 && (
+            <Select
+              value={selectedBenefPernr}
+              onChange={setSelectedBenefPernr}
+              options={[{ value: 'All', label: 'For: All' }, ...beneficiaryOptions.map(([pernr, name]) => ({ value: pernr, label: `For: ${name}` }))]}
+              className="!h-8 !w-[180px] !py-1 text-xs"
+            />
+          )}
           <Select value={selectedMonth} onChange={setSelectedMonth} options={MONTH_OPTIONS} className="!h-8 !w-[140px] !py-1 text-xs" />
           <span className="text-xs font-semibold text-inkSoft">From</span>
           <DateField label="From date" value={dateFrom} onChange={setDateFrom} className="!h-8 !w-[140px] !py-1 text-xs" />
