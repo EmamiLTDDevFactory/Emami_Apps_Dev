@@ -59,12 +59,23 @@ SAP_NET_VAL, DIFF_PRICE, MRP_CHECK, COST_CHECK). Fields read from SAP EDS 900 on
    ERRORS           INT4                INT4   10 POs without an order
    Housekeeping: ZMT_DOC_IDEMP_CLEANUP also deletes runs older than 180 days.
 
-4. Append structure ZAVBAP_MT on VBAP, plus the matching appends the SD BAPIs need:
-   VBAP     ZZMRP  ZMT_PO_MRP  CURR 13,2 (reference VBAK-WAERK)  MRP printed on the customer PO
-   VBAPKOZ  ZZMRP  ZMT_PO_MRP  CURR 13,2      VBAPKOZX ZZMRP  CHAR 1
-   BAPE_VBAP ZZMRP CHAR 16 (extension structures must be character-like)   BAPE_VBAPX ZZMRP CHAR 1
-   Batch determination (ZSD_MODERN_TRADE_ECOMM_BTCH_DT, corrected) only picks batches with this MRP.
-   MV45AFZZ USEREXIT_MOVE_FIELD_TO_VBAP is NOT needed: the BAPI fills it through EXTENSIONIN.
+4. Item MRP and the B2B custom fields on the order (BAPI extension). CHECKED IN EDS 900 ON 22-12-2026 (DD03L):
+   field            VBAP / VBAK   VBAPKOZ(X) / VBAKKOZ(X)   BAPE_VBAP / BAPE_VBAK   BAPE_VBAPX / BAPE_VBAKX
+   ZZMRP            CURR 11       CURR 11 / X flag          CURR 11                 MISSING  <- the only addition
+   PO_ITEM          NUMC 5        yes / yes                 yes                     yes
+   ARTICLE_CODE     CHAR 40       yes / yes                 yes                     yes
+   EAN              CHAR 30       yes / yes                 yes                     yes
+   PO_NO            CHAR 35       yes / yes                 yes                     yes
+   PO_VAL_DATE      DATS          yes / yes                 yes                     yes
+   VAL_EXT_DATE     DATS          yes / yes                 yes                     yes
+   VAL_EXT_REASON   CHAR 40       yes / yes                 yes                     yes
+   TO DO: append ZZMRP CHAR 1 (data element CHAR1) to BAPE_VBAPX (e.g. in its existing append ZABAPE_VBAPX).
+   Without the X flag the BAPI does not move ZZMRP into VBAP. Nothing else is needed: the engine fills all the
+   fields above as ZB2B_SALES_AUTO did, so the ASN (ZB2B_ASN_CREATE), billing exit (ZSD_EXIT_RV60AFZZ) and reports
+   keep working. BAPE_VBAP is not character-like (ZZMRP CURR), so the engine moves the structures into
+   EXTENSIONIN with CL_ABAP_CONTAINER_UTILITIES (method ADD_EXT), the way the SD BAPIs read them back.
+   Batch determination (ZSD_MODERN_TRADE_ECOMM_BTCH_DT, corrected) only picks batches with VBAP-ZZMRP.
+   MV45AFZZ USEREXIT_MOVE_FIELD_TO_VBAP is NOT needed: the BAPI fills the fields through EXTENSIONIN.
 
 5. Data elements / domains
    ZMT_FLAG CHAR1 (fixed values ' ', 'X')   ZMT_B2B_PRICE_MODE CHAR1 (E, Z, T)   ZMT_B2B_TOL DEC 7,2

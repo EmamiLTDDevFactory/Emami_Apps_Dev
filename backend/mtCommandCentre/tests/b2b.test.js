@@ -82,6 +82,13 @@ test('price: Emami price final, zero tolerance, tolerance per piece with ZDO5 on
     const above = B2B.evaluateLine(line({ netValue: 5020 }), T(0.3)); // PO above Emami: Emami price kept, no ZDO5 (ZDO5 is negative-only)
     assert.equal(above.outcome, 'ON_ORDER'); assert.equal(above.price.zdo5Amount, 0);
     assert.equal(B2B.evaluateLine(line({ netValue: 4900 }), T(0.3)).reason.code, '12');
+    // the remark names the side, as SD does (ZB2B.docx): PO below Emami vs PO above Emami
+    const below = B2B.evaluateLine(line({ netValue: 4900 }), T(0.3));
+    assert.equal(below.price.side, 'PO_BELOW');
+    assert.match(below.checks.at(-1).detail, /^Emami sales price mismatch in SO line/);
+    const over = B2B.evaluateLine(line({ netValue: 5100 }), T(0.3));
+    assert.equal(over.price.side, 'PO_ABOVE');
+    assert.match(over.checks.at(-1).detail, /^Vendor cost price mismatch in PO line/);
     // PO value including GST is brought to the net basis first
     assert.equal(B2B.evaluateLine(line({ netValue: 5900 }), T(0.3, { poInclGst: true })).price.zcmt, 50);
     // no PO price -> Emami price, not a rejection
@@ -272,4 +279,13 @@ test('supply protection API: approvers maintain, everyone sees, what-if check, e
         assert.equal((await call('PUT', '/supply-protection', 'ap@x.in', { id, remove: true })).status, 200);
         assert.equal((await call('GET', '/supply-protection', 'view@x.in')).body.objects.length, 0);
     } finally { s.close(); }
+});
+
+test('item MRP on the order (VBAP-ZZMRP): PO MRP when checked, else the MRP of the first FEFO batch', () => {
+    assert.equal(B2B.evaluateLine(line(), ctx()).itemMrp, 100);
+    // MRP check off and the PO says 120: the item must not be tied to 120 (no stock at 120); it takes the FEFO batch's MRP
+    const off = B2B.evaluateLine(line({ mrp: 120 }), ctx({ rule: { ...B2B.DEFAULT_RULE, mrpCheck: false }, batches: [batch({ batch: 'A', mrp: 95, mfgDate: '2026-04-01', expiryDate: '2028-04-01' }), batch({ batch: 'B', mrp: 100 })] }));
+    assert.equal(off.outcome, 'ON_ORDER');
+    assert.equal(off.fefo[0].batch, 'A');
+    assert.equal(off.itemMrp, 95);
 });

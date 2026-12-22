@@ -295,7 +295,7 @@ steps([
     'Choose the <b>return reason</b>, add the retailer\'s debit note number, then <b>Check in SAP</b> and <b>Create return order</b>. The return is saved with <b>billing block 08</b>: no credit yet.',
     'When the goods arrive at the plant, the warehouse taps <b>Receive returned goods</b> and enters what physically arrived. SAP creates the returns delivery and books the cases into <b>blocked returns stock</b> (movement 651). Part of it can arrive later.',
     'A second person in finance taps <b>Approve the credit</b>. Never the person who created the return.',
-    'Finance taps <b>Create returns credit</b>. The credit note (ZRE, with IRN) is <b>only for the cases received</b>, at the invoice price. If more cases arrive later, they are credited the same way.',
+    'Finance taps <b>Create returns credit</b>. The credit note (billing type ZBRE, with IRN) is <b>only for the cases received</b>, at the invoice price. If more cases arrive later, they are credited the same way.',
 ])
 shot('return-doc', 'The return in the document drawer: four steps (return order, goods received, credit approved, credit note), the invoice it refers to, and what is received and credited per line.', width=150)
 shot('return-receive', 'Receive returned goods: enter the cases that physically arrived; the credit follows these cases.', width=110)

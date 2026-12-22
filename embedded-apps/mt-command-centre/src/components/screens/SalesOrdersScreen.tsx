@@ -21,7 +21,7 @@ import ReturnFromInvoice from './ReturnFromInvoice';
 
 type Tab = 'orders' | 'memos' | 'create';
 const CATS = [
-  { id: 'ORDER', label: 'Sales order', hint: 'Standard order (ZOR) - stock is confirmed, then delivered and invoiced' },
+  { id: 'ORDER', label: 'Sales order', hint: 'MT sales order (ZOD1) - stock is confirmed, then delivered and invoiced' },
   { id: 'RETURN', label: 'Return against an invoice', hint: 'Goods coming back (damaged, expiry, recall) - copied from the invoice, credit after the goods are received' },
   { id: 'CREDIT_REQ', label: 'Credit memo request', hint: 'Price difference, scheme, short supply claim - needs a second person to approve' },
   { id: 'DEBIT_REQ', label: 'Debit memo request', hint: 'Under-billing, freight or other charge to the retailer - needs approval' },

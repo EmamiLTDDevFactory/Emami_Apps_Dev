@@ -15,7 +15,7 @@ import { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, Play, Search, XCircle } from 'lucide-react';
 import { api, newKey } from '@/lib/api';
 import { day, inr, plural, qty, time } from '@/lib/format';
-import { Named } from '@/lib/names';
+import { Named, useNames } from '@/lib/names';
 import type { B2bLine, B2bList, B2bPo, B2bQueue, B2bRule, B2bSubstitute, Me } from '@/lib/types';
 import { DocLink } from '../Documents';
 import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, Modal, Notice, SearchBox, Tabs, ValuePicker, cx, inputCls, textareaCls, useAction, useLoad, useNav } from '../ui';
@@ -111,13 +111,44 @@ const match = (p: B2bPo, k: string) => !k || (k === 'W' ? p.status === '' || p.s
 function PoList({ me, data, focus, onChanged }: { me: Me; data: B2bList; focus: string; onChanged: () => void }) {
   const [q, setQ] = useState(focus);
   const [status, setStatus] = useState('');
+  // the filters SD asked for (ZB2B.docx 4.1): sales org, channel, customer, PO validity; sorted by PO number and line
+  const [f, setF] = useState({ salesOrg: '', channel: '', soldTo: '', valid: '' });
+  const orgs = useNames('salesOrg');
+  const chans = useNames('distChannel');
+  const today = new Date().toISOString().slice(0, 10);
+  const soon = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  const opts = useMemo(() => {
+    const u = (k: (p: B2bPo) => string) => [...new Set(data.pos.map(k).filter(Boolean))].sort();
+    const names = new Map(data.pos.map((p) => [p.soldTo, p.soldToName]));
+    return { salesOrg: u((p) => p.salesOrg), channel: u((p) => p.channel), soldTo: u((p) => p.soldTo).map((c) => [c, names.get(c) || c] as const) };
+  }, [data]);
+  const validOk = (p: B2bPo) => !f.valid || (f.valid === 'expired' ? !!p.validTo && p.validTo < today : f.valid === 'soon' ? !!p.validTo && p.validTo >= today && p.validTo <= soon : !p.validTo || p.validTo >= today);
   const rows = useMemo(() => {
     const Q = q.trim().toUpperCase();
-    return data.pos.filter((p) => match(p, status) && (!Q || `${p.poNo} ${p.soldTo} ${p.soldToName} ${p.salesOrder} ${p.lines.map((l) => `${l.article} ${l.material} ${l.materialText}`).join(' ')}`.toUpperCase().includes(Q)));
-  }, [data, q, status]);
+    return data.pos.filter((p) => match(p, status) && (!f.salesOrg || p.salesOrg === f.salesOrg) && (!f.channel || p.channel === f.channel) && (!f.soldTo || p.soldTo === f.soldTo) && validOk(p)
+      && (!Q || `${p.poNo} ${p.soldTo} ${p.soldToName} ${p.salesOrder} ${p.lines.map((l) => `${l.article} ${l.material} ${l.materialText}`).join(' ')}`.toUpperCase().includes(Q)))
+      .sort((a, b) => a.poNo.localeCompare(b.poNo, 'en', { numeric: true }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, q, status, f]);
+  const sel = (k: keyof typeof f, label: string, list: readonly (readonly [string, string])[]) => (
+    <label className="min-w-0 flex-1 basis-40 text-2xs text-muted">{label}
+      <select className={cx(inputCls, 'mt-1')} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })}>
+        <option value="">All</option>
+        {list.map(([v, t]) => <option key={v} value={v}>{t === v ? v : `${t} (${v})`}</option>)}
+      </select>
+    </label>
+  );
+  const active = Object.values(f).some(Boolean);
   return (
     <div className="space-y-3">
       <SearchBox value={q} onChange={setQ} placeholder="Search PO, customer, article, material or sales order" />
+      <div className="flex flex-wrap gap-2">
+        {sel('salesOrg', 'Sales org', opts.salesOrg.map((v) => [v, orgs[v] || v] as const))}
+        {sel('channel', 'Channel', opts.channel.map((v) => [v, chans[v] || v] as const))}
+        {sel('soldTo', 'Customer', opts.soldTo)}
+        {sel('valid', 'PO validity', [['open', 'Still valid'], ['soon', 'Expires in 3 days'], ['expired', 'Expired']])}
+        {active && <button type="button" onClick={() => setF({ salesOrg: '', channel: '', soldTo: '', valid: '' })} className="min-h-[40px] self-end rounded-lg px-3 text-sm font-medium text-accent">Clear filters</button>}
+      </div>
       <div className="scroll-thin -mx-1 flex gap-2 overflow-x-auto px-1">
         {[['', 'All'], ['S', 'Order created'], ['O', 'Some lines rejected'], ['E', 'No order'], ['W', 'Waiting']].map(([k, l]) => {
           const n = data.pos.filter((p) => match(p, k)).length;
@@ -139,7 +170,7 @@ function PoCard({ me, po, open: open0, onChanged }: { me: Me; po: B2bPo; open: b
       <button type="button" onClick={() => setOpen(!open)} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left">
         {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold">PO {po.poNo} <span className="font-normal text-muted">· {po.source} · {day(po.poDate)}</span></p>
+          <p className="text-sm font-bold">PO {po.poNo} <span className="font-normal text-muted">· {po.source} · {day(po.poDate)}{po.validTo ? ` · valid till ${day(po.validTo)}` : ''}</span></p>
           <p className="text-[13px] text-muted"><Named name={po.soldToName} code={po.soldTo} /> · to <Named name={po.shipToName} code={po.shipTo} /></p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-2xs">
@@ -152,7 +183,7 @@ function PoCard({ me, po, open: open0, onChanged }: { me: Me; po: B2bPo; open: b
         <div className="space-y-2 border-t border-line px-4 py-3">
           <p className="text-2xs text-muted">Rule: {po.rule?.source === 'default' ? 'no customer rule - default' : 'customer rule'} · MRP check {po.rule?.mrpCheck ? 'on' : 'off'} · price {po.rule?.priceMode === 'T' ? `tolerance ±₹${po.rule.tolPerPc}/PC` : po.rule?.priceMode === 'Z' ? 'must match' : 'Emami price final'}
             {po.cust ? ` · freshness ${po.cust.freshness}% at arrival (${po.cust.transitDays} days transit)` : ''}{po.processedAt ? ` · processed ${time(po.processedAt)} by ${po.processedBy}` : ''}</p>
-          {po.lines.map((l) => <LineRow key={l.poItem} me={me} po={po} l={l} onChanged={onChanged} />)}
+          {[...po.lines].sort((a, b) => a.poItem.localeCompare(b.poItem)).map((l) => <LineRow key={l.poItem} me={me} po={po} l={l} onChanged={onChanged} />)}
         </div>
       )}
     </div>

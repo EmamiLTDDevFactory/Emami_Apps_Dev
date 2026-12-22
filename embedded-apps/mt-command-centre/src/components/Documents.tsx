@@ -14,7 +14,7 @@ import { AlertTriangle, CheckCircle2, Circle, CircleDot, FileText, Info, ShieldC
 import { api, newKey } from '@/lib/api';
 import { day, inr, qty } from '@/lib/format';
 import { Named, named, useNames } from '@/lib/names';
-import type { AnyDoc, DocResult, Me, Sto } from '@/lib/types';
+import type { AnyDoc, CreditExposure, DocResult, Me, Sto } from '@/lib/types';
 import { Badge, Button, ErrorBox, Field, ListSkeleton, Modal, Sheet, Tabs, cx, inputBase, inputCls, textareaCls, useLoad, useNav, useToast } from './ui';
 
 // ---------------------------------------------------------------- open a document from anywhere
@@ -198,8 +198,12 @@ function DocDrawer({ me, doc, onClose }: { me: Me; doc: DocRef; onClose: () => v
 // ---------------------------------------------------------------- sales document
 
 function SalesDoc({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void }) {
+  // credit position of the customer, loaded only for a credit-blocked order: the release is decided on these numbers
+  const creditLoad = useLoad<CreditExposure | null>(() => (d.creditBlocked && d.soldTo ? api.credit(d.soldTo) : Promise.resolve(null)), [d.creditBlocked, d.soldTo]);
+  const credit = creditLoad.data;
   const [tab, setTab] = useState<'items' | 'flow' | 'change'>('items');
   const rej = useNames('rejectionReason');
+  const otypes = useNames('orderType');
   const dblk = useNames('deliveryBlock');
   const reasons = useNames('orderReason');
   const plants = useNames('plant');
@@ -219,13 +223,15 @@ function SalesDoc({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void }) 
         <Fact label="Sold-to"><Named name={d.soldToName} code={d.soldTo} /></Fact>
         <Fact label="Ship-to"><Named name={d.shipToName} code={d.shipTo} /></Fact>
         <Fact label="Customer PO">{d.customerPo}{d.poValidTo ? <span className="text-faint"> · valid to {day(d.poValidTo)}</span> : null}</Fact>
-        <Fact label="Document type">{d.orderType}</Fact>
+        <Fact label="Document type"><Named name={otypes[d.orderType]} code={d.orderType} /></Fact>
         <Fact label="Created">{day(d.createdOn)}</Fact>
         <Fact label="Net value">{inr(d.netValue, true)}</Fact>
         <Fact label="Tax (GST)">{inr(d.tax, true)}</Fact>
         {isMemo ? <Fact label="Order reason"><Named name={reasons[d.orderReason]} code={d.orderReason} /></Fact> : <Fact label="Source">{d.source}</Fact>}
         {isMemo && <Fact label="Reference invoice"><DocLink kind="billing" no={d.referenceDoc} /></Fact>}
       </div>
+
+      {!isMemo && d.creditBlocked && (creditLoad.error ? <ErrorBox text={creditLoad.error} /> : credit ? <CreditPanel c={credit} current={d.salesOrder} /> : <ListSkeleton rows={2} />)}
 
       <div className="flex flex-wrap gap-2">
         {isMemo && d.billingBlock && (
@@ -239,7 +245,7 @@ function SalesDoc({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void }) 
         )}
         {!isMemo && d.creditBlocked && (
           <SapAction me={me} action="CHANGE_SO" doc={{ salesOrder: d.salesOrder, releaseCredit: true, expectedEtag: d.etag }} label="Release credit block"
-            confirm={`Release the credit block on order ${d.salesOrder} (${inr(d.netValue, true)}) for ${named(d.soldToName, d.soldTo)}? Finance decision, kept in the audit trail.`} onDone={reload} />
+            confirm={`Release the credit block on order ${d.salesOrder} (${inr(d.netValue, true)}) for ${named(d.soldToName, d.soldTo)}?${credit ? ` Exposure ${inr(credit.totals.exposure, true)}${credit.limit !== null ? ` against a limit of ${inr(credit.limit, true)} (${credit.headroom! < 0 ? `${inr(-credit.headroom!, true)} over` : `${inr(credit.headroom!, true)} headroom`})` : ''}.` : ''} Finance decision, kept in the audit trail.`} onDone={reload} />
         )}
         {!isMemo && d.deliveryBlock && (
           <SapAction me={me} action="CHANGE_SO" doc={{ salesOrder: d.salesOrder, deliveryBlock: '', expectedEtag: d.etag }} label="Remove delivery block"
@@ -515,13 +521,13 @@ function BillingDoc({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void }
   const types = useNames('billingType');
   const closeAll = useContext(CloseAllContext);
   const { go } = useNav();
-  const returnable = d.billingType === 'ZF2' && !d.cancelled && (d.items || []).length > 0;
+  const returnable = d.billingType === 'ZBI1' && !d.cancelled && (d.items || []).length > 0;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         {d.cancelled ? <Badge tone="bad">Cancelled by {d.cancellationDoc}</Badge> : <Badge tone="good">Active</Badge>}
         {d.cancels && <Badge tone="muted">Cancels {d.cancels}</Badge>}
-        {d.billingType === 'ZRE' && d.reference && <span className="inline-flex items-center gap-1 text-2xs text-muted">Returns credit against invoice <DocLink kind="billing" no={d.reference} /></span>}
+        {d.billingType === 'ZBRE' && d.reference && <span className="inline-flex items-center gap-1 text-2xs text-muted">Returns credit against invoice <DocLink kind="billing" no={d.reference} /></span>}
         {d.cleared ? <Badge tone="good">Paid (cleared)</Badge> : d.openAmount ? <Badge tone="warn">Open {inr(d.openAmount, true)} · due {day(d.dueDate)}</Badge> : null}
       </div>
       <div className="grid grid-cols-2 gap-3 rounded-2xl border border-line bg-panel p-4 sm:grid-cols-4">
@@ -651,6 +657,63 @@ export function StoDoc({ me, t, reload }: { me: Me; t: Sto; reload: () => void }
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+/** Credit position before a credit release (FD32 view): limit, what makes up the exposure, and the documents behind it. */
+export function CreditPanel({ c, current }: { c: CreditExposure; current?: string }) {
+  const [open, setOpen] = useState<'' | 'orders' | 'deliveries' | 'invoices'>('');
+  const over = c.headroom !== null && c.headroom < 0;
+  const pct = c.usedPct === null ? null : Math.min(100, c.usedPct);
+  const parts: { id: 'invoices' | 'deliveries' | 'orders'; label: string; value: number; n: number; hint: string }[] = [
+    { id: 'invoices', label: 'Open invoices', value: c.totals.receivables, n: c.openInvoices.length, hint: c.totals.overdue > 0 ? `${inr(c.totals.overdue, true)} overdue` : 'none overdue' },
+    { id: 'deliveries', label: 'Delivered, not billed', value: c.totals.deliveries, n: c.openDeliveries.length, hint: 'deliveries not yet invoiced' },
+    { id: 'orders', label: 'Ordered, not delivered', value: c.totals.orders, n: c.openOrders.length, hint: 'includes the blocked orders' },
+  ];
+  return (
+    <div className={cx('rounded-xl border p-3', over ? 'border-bad/40 bg-bad/5' : 'border-line bg-sunken/40')}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-sm font-bold">Credit position of <Named name={c.customerName} code={c.customer} /></p>
+        <p className="text-2xs text-muted">{c.creditArea ? `Credit area ${c.creditArea}` : ''}{c.riskCategory ? ` · risk ${c.riskCategory}` : ''}</p>
+      </div>
+      <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+        <div><p className="text-2xs text-muted">Credit limit</p><p className="text-sm font-bold">{c.limit === null ? 'Not set' : inr(c.limit, true)}</p></div>
+        <div><p className="text-2xs text-muted">Exposure</p><p className="text-sm font-bold">{inr(c.totals.exposure, true)}</p></div>
+        <div><p className="text-2xs text-muted">{over ? 'Over limit by' : 'Headroom'}</p><p className={cx('text-sm font-bold', over ? 'text-bad' : 'text-good')}>{c.headroom === null ? '-' : inr(Math.abs(c.headroom), true)}</p></div>
+      </div>
+      {pct !== null && (
+        <div className="mt-2" role="img" aria-label={`${c.usedPct}% of the credit limit used`}>
+          <div className="h-2 overflow-hidden rounded-full bg-line"><div className={cx('h-full rounded-full', over ? 'bg-bad' : pct > 85 ? 'bg-warn' : 'bg-good')} style={{ width: `${pct}%` }} /></div>
+          <p className="mt-1 text-2xs text-muted">{c.usedPct}% of the limit used</p>
+        </div>
+      )}
+      <div className="mt-2 space-y-1">
+        {parts.map((p) => (
+          <div key={p.id}>
+            <button type="button" onClick={() => setOpen(open === p.id ? '' : p.id)} className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-panel" aria-expanded={open === p.id}>
+              <span><b>{p.label}</b> <span className="text-muted">· {p.n} · {p.hint}</span></span>
+              <span className="font-semibold">{inr(p.value, true)}</span>
+            </button>
+            {open === p.id && (
+              <div className="mb-1 ml-2 space-y-1 border-l border-line pl-3 text-[13px]">
+                {p.id === 'orders' && c.openOrders.map((o) => (
+                  <p key={o.salesOrder} className="flex flex-wrap justify-between gap-2"><span><DocLink kind="sales" no={o.salesOrder} />{o.salesOrder === current ? ' (this order)' : ''}{o.creditBlocked ? <span className="text-bad"> · credit block</span> : ''} <span className="text-muted">· {day(o.createdOn)}{o.customerPo ? ` · PO ${o.customerPo}` : ''}</span></span><span>{inr(o.openValue, true)}</span></p>
+                ))}
+                {p.id === 'deliveries' && c.openDeliveries.map((x) => (
+                  <p key={x.delivery} className="flex flex-wrap justify-between gap-2"><span><DocLink kind="delivery" no={x.delivery} /> <span className="text-muted">· {day(x.createdOn)} · {x.goodsIssued ? 'goods issued' : 'not yet shipped'}</span></span><span>{inr(x.value, true)}</span></p>
+                ))}
+                {p.id === 'invoices' && c.openInvoices.map((x) => (
+                  <p key={x.document} className="flex flex-wrap justify-between gap-2"><span><DocLink kind="billing" no={x.document} /> <span className={cx(x.overdueDays > 0 ? 'text-bad' : 'text-muted')}>· due {day(x.dueDate)}{x.overdueDays > 0 ? ` · ${x.overdueDays} days overdue` : ''}</span></span><span>{inr(x.amount, true)}</span></p>
+                ))}
+                {p.id === 'invoices' && c.totals.credits < 0 && <p className="text-muted">Less credit notes / payments on account {inr(c.totals.credits, true)}</p>}
+                {p.n === 0 && <p className="text-muted">None.</p>}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-2xs text-muted">{c.rule}</p>
     </div>
   );
 }

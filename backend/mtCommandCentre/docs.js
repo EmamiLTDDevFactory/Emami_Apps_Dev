@@ -81,7 +81,7 @@ function validate(action, docs, scope) {
         const at = `Document ${ref}`;
         if (action === 'CREATE_SO') {
             const out = {
-                ref, orderType: code(d.orderType || 'ZOR', `${at} order type`), salesOrg: code(d.salesOrg, `${at} sales org`), distChannel: code(d.distChannel, `${at} channel`),
+                ref, orderType: code(d.orderType || 'ZOD1', `${at} order type`), salesOrg: code(d.salesOrg, `${at} sales org`), distChannel: code(d.distChannel, `${at} channel`),
                 division: code(d.division, `${at} division`), soldTo: code(d.soldTo, `${at} sold-to`), shipTo: code(d.shipTo || d.soldTo, `${at} ship-to`),
                 customerPo: str(d.customerPo, 35), customerPoDate: date(d.customerPoDate, `${at} PO date`), poValidTo: date(d.poValidTo, `${at} PO valid to`),
                 requestedDate: date(d.requestedDate, `${at} requested date`, true), source: ['EDI', 'PORTAL', 'EMAIL', 'MANUAL'].includes(d.source) ? d.source : 'MANUAL',

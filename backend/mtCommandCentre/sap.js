@@ -513,4 +513,14 @@ async function b2bRuns() {
     return (await readSet('B2bRunSet', { top: 50, max: 50, orderby: 'StartedAt desc' })).map((r) => ({ at: r.StartedAt, by: r.StartedBy, pos: Number(r.Pos) || 0, created: Number(r.Created) || 0, partial: Number(r.Partial) || 0, errors: Number(r.Errors) || 0 }));
 }
 
-module.exports = { ledger, returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+/** Credit limit of a customer (CreditLimitSet = ZI_MT_CreditLimit over KNKK; credit control area from the sales org). */
+async function creditLimit(customer) {
+    if (isMock()) return mock.creditLimit(customer);
+    if (source() === 'rfc') return null;
+    const kunnr = /^\d+$/.test(customer) ? customer.padStart(10, '0') : customer;
+    const rows = await readSet('CreditLimitSet', { where: { Customer: kunnr }, top: 20 });
+    const r = rows.sort((a, b) => (Number(b.CreditLimit) || 0) - (Number(a.CreditLimit) || 0))[0];
+    return r ? { limit: Number(r.CreditLimit) || 0, currency: r.Currency || 'INR', area: r.CreditArea || '', riskCategory: r.RiskCategory || '', blocked: r.Blocked === 'X' || r.Blocked === true } : null;
+}
+
+module.exports = { creditLimit, ledger, returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

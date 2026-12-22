@@ -30,11 +30,12 @@ CLASS zcl_mt_b2b_so_engine DEFINITION PUBLIC FINAL CREATE PUBLIC.
       tt_batch TYPE STANDARD TABLE OF ty_batch WITH EMPTY KEY,
       BEGIN OF ty_price,
         mode TYPE c LENGTH 1, zslp TYPE ty_amount, zcmt TYPE ty_amount, zcmt_given TYPE abap_bool, diff TYPE ty_amount, tol TYPE ty_amount,
-        zcmt_amount TYPE ty_amount, zmdf_amount TYPE ty_amount, zdo5_amount TYPE ty_amount,
+        zcmt_amount TYPE ty_amount, zmdf_amount TYPE ty_amount, zdo5_amount TYPE ty_amount, side TYPE string,
       END OF ty_price,
       BEGIN OF ty_result,
         po_item TYPE ebelp, outcome TYPE string, reason TYPE ty_reason, queue TYPE string, create_mrp_record TYPE abap_bool,
         checks TYPE tt_check, warnings TYPE string_table, fefo TYPE tt_batch, fresh_qty TYPE i, price TYPE ty_price,
+        item_mrp TYPE ty_amount,   " MRP the order item carries (VBAP-ZZMRP)
       END OF ty_result,
       tt_result TYPE STANDARD TABLE OF ty_result WITH EMPTY KEY,
       BEGIN OF ty_rule,
@@ -134,6 +135,8 @@ CLASS zcl_mt_b2b_so_engine DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS unlock IMPORTING iv_po_no TYPE bstkd.
     CLASS-METHODS now RETURNING VALUE(rv) TYPE timestampl.
     CLASS-METHODS json IMPORTING ia TYPE any RETURNING VALUE(rv) TYPE string.
+    "! BAPI extension row: a character-like BAPE_* structure split over VALUEPART1..4 (it can be longer than 240)
+    CLASS-METHODS add_ext IMPORTING iv_structure TYPE te_struc is_data TYPE any CHANGING ct_ext TYPE bapiparex_t.
 ENDCLASS.
 
 CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
@@ -290,12 +293,15 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
                           po_itm_no = 'X' reason_rej = xsdbool( ls_res-reason-code IS NOT INITIAL ) ) TO lt_itx.
           APPEND VALUE #( itm_number = lv_posnr sched_line = '0001' req_qty = ls_item-ord_quantity req_date = sy-datum ) TO lt_sch.
           APPEND VALUE #( itm_number = lv_posnr sched_line = '0001' updateflag = 'I' req_qty = 'X' req_date = 'X' ) TO lt_schx.
-          " PO MRP on the item (VBAP-ZZMRP): batch determination only picks batches with this MRP
+          " item MRP (VBAP-ZZMRP: batch determination only picks batches with this MRP) and the B2B fields
+          " ZB2B_SALES_AUTO filled, which the ASN, billing exit and reports read: PO item, article, EAN
           DATA ls_bape TYPE bape_vbap. DATA ls_bapex TYPE bape_vbapx.
-          ls_bape = VALUE #( vbeln = ls_head-sales_doc_no posnr = lv_posnr zzmrp = |{ ls_item-mrp DECIMALS = 2 }| ).   " CHAR 16 in BAPE_VBAP
-          ls_bapex = VALUE #( vbeln = ls_head-sales_doc_no posnr = lv_posnr zzmrp = 'X' ).
-          APPEND VALUE #( structure = 'BAPE_VBAP' valuepart1 = ls_bape ) TO lt_ext.
-          APPEND VALUE #( structure = 'BAPE_VBAPX' valuepart1 = ls_bapex ) TO lt_ext.
+          DATA(lv_item_mrp) = COND ty_amount( WHEN ls_res-item_mrp > 0 THEN ls_res-item_mrp ELSE ls_item-mrp ).
+          ls_bape = VALUE #( vbeln = ls_head-sales_doc_no posnr = lv_posnr zzmrp = lv_item_mrp   " BAPE_VBAP-ZZMRP is CURR 11 on EDS; add_ext moves it byte-wise
+                             po_item = ls_item-po_item article_code = ls_item-article_code ean = ls_item-ean ).
+          ls_bapex = VALUE #( vbeln = ls_head-sales_doc_no posnr = lv_posnr zzmrp = 'X' po_item = 'X' article_code = 'X' ean = 'X' ).
+          add_ext( EXPORTING iv_structure = 'BAPE_VBAP' is_data = ls_bape CHANGING ct_ext = lt_ext ).
+          add_ext( EXPORTING iv_structure = 'BAPE_VBAPX' is_data = ls_bapex CHANGING ct_ext = lt_ext ).
           " customer price as ZCMT (fixed amount = line value), and the agreed difference as ZDO5 (negative only)
           IF ls_res-price-zcmt_given = abap_true.
             APPEND VALUE #( itm_number = lv_posnr cond_type = 'ZCMT' cond_value = ls_res-price-zcmt_amount currency = lv_waerk ) TO lt_cnd.
@@ -326,7 +332,19 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
                            purch_no_c = ls_head-po_no purch_date = ls_head-po_creation_date
                            bindg_date = COND #( WHEN ls_head-po_extensoin_date > ls_head-po_validity_date THEN ls_head-po_extensoin_date ELSE ls_head-po_validity_date ) ).
           ls_hdx = VALUE #( updateflag = 'I' doc_type = 'X' sales_org = 'X' distr_chan = 'X' division = 'X' purch_no_c = 'X' purch_date = 'X' bindg_date = 'X' ).
-          lt_par = VALUE #( ( partn_role = 'AG' partn_numb = ls_head-sold_to_party ) ( partn_role = 'WE' partn_numb = ls_head-ship_to_party ) ).
+          " the ship-to (retailer DC) only when the staging row has one of its own; otherwise SAP proposes it from the
+          " customer master, as ZB2B_SALES_AUTO did. Incoterms and payment terms also come from the customer master.
+          lt_par = VALUE #( ( partn_role = 'AG' partn_numb = ls_head-sold_to_party ) ).
+          IF ls_head-ship_to_party IS NOT INITIAL AND ls_head-ship_to_party <> ls_head-sold_to_party.
+            APPEND VALUE #( partn_role = 'WE' partn_numb = ls_head-ship_to_party ) TO lt_par.
+          ENDIF.
+          " PO validity / extension on the order header (VBAK custom fields of ZB2B_SALES_AUTO, read by later programs)
+          DATA ls_bapk TYPE bape_vbak. DATA ls_bapkx TYPE bape_vbakx.
+          ls_bapk = VALUE #( po_val_date = ls_head-po_validity_date val_ext_date = ls_head-po_extensoin_date
+                             val_ext_reason = ls_head-val_exten_reason po_no = ls_head-po_no ).
+          ls_bapkx = VALUE #( po_val_date = 'X' val_ext_date = 'X' val_ext_reason = 'X' po_no = 'X' ).
+          add_ext( EXPORTING iv_structure = 'BAPE_VBAK' is_data = ls_bapk CHANGING ct_ext = lt_ext ).
+          add_ext( EXPORTING iv_structure = 'BAPE_VBAKX' is_data = ls_bapkx CHANGING ct_ext = lt_ext ).
           CALL FUNCTION 'BAPI_SALESORDER_CREATEFROMDAT2'
             EXPORTING order_header_in = ls_hd order_header_inx = ls_hdx
             IMPORTING salesdocument = lv_vbeln
@@ -452,6 +470,8 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
     IF rs-fresh_qty < is_line-qty.
       APPEND |Only { rs-fresh_qty } of { CONV i( is_line-qty ) } PC are fresh enough today - SAP confirms the rest when stock arrives| TO rs-warnings.
     ENDIF.
+    " the item is tied to the PO MRP when it was checked, otherwise to the MRP of the first FEFO batch
+    rs-item_mrp = COND #( WHEN ls_rule-mrp_check = abap_true AND lv_po_mrp > 0 THEN lv_po_mrp ELSE lt_fresh[ 1 ]-mrp ).
     APPEND VALUE #( id = 'FRESH' label = 'Fresh stock (shelf life at arrival)' ok = abap_true
                     detail = |{ rs-fresh_qty } PC in { lines( lt_fresh ) } batch{ COND string( WHEN lines( lt_fresh ) > 1 THEN 'es' ) } with { lv_min }%+ on { iso( lv_arrival ) } (FEFO: { lt_fresh[ 1 ]-batch } first)| ) TO rs-checks.
 
@@ -477,8 +497,12 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
                                        WHEN rs-price-diff > 0 THEN |PO { rs-price-zcmt }/PC is { rs-price-diff } below Emami { lv_zslp }/PC - within { rs-price-tol }; ZDO5 { rs-price-zdo5_amount } applied|
                                        ELSE |PO { rs-price-zcmt }/PC is above Emami { lv_zslp }/PC - within { rs-price-tol }; Emami price kept| ) ) TO rs-checks.
     ELSE.
+      " the two directions as SD names them: PO above Emami = vendor cost price mismatch in the PO line,
+      " PO below Emami = Emami sales price mismatch in the SO line
+      rs-price-side = COND #( WHEN rs-price-diff < 0 THEN 'PO_ABOVE' ELSE 'PO_BELOW' ).
       fail_check( EXPORTING iv_id = 'PRICE' iv_label = 'Price'
-                            iv_detail = |Emami { lv_zslp }/PC vs PO { rs-price-zcmt }/PC: difference { rs-price-diff }/PC is beyond {
+                            iv_detail = |{ COND string( WHEN rs-price-diff < 0 THEN 'Vendor cost price mismatch in PO line (PO price above Emami price)'
+                                                        ELSE 'Emami sales price mismatch in SO line (PO price below Emami price)' ) }: Emami { lv_zslp }/PC vs PO { rs-price-zcmt }/PC, difference { abs( rs-price-diff ) }/PC is beyond {
                                          COND string( WHEN ls_rule-price_mode = 'Z' THEN 'zero tolerance' ELSE |the { rs-price-tol }/PC tolerance| ) }|
                             iv_reason = '12' iv_reason_text = 'Price difference beyond tolerance' iv_queue = 'PRICE' CHANGING cs = rs ).
     ENDIF.
@@ -822,6 +846,13 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
 
   METHOD json.
     rv = /ui2/cl_json=>serialize( data = ia pretty_name = /ui2/cl_json=>pretty_mode-camel_case ).
+  ENDMETHOD.
+
+  METHOD add_ext.
+    DATA lv_c TYPE c LENGTH 960.
+    cl_abap_container_utilities=>fill_container_c( EXPORTING im_value = is_data IMPORTING ex_container = lv_c ).
+    APPEND VALUE #( structure = iv_structure valuepart1 = lv_c(240) valuepart2 = lv_c+240(240)
+                    valuepart3 = lv_c+480(240) valuepart4 = lv_c+720(240) ) TO ct_ext.
   ENDMETHOD.
 
 ENDCLASS.

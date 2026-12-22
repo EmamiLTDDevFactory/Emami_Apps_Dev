@@ -472,7 +472,7 @@ test('documents: change order, memo maker-checker, GI reversal order, invoice ca
         const stale = await call('POST', '/documents/change-so', 'op@x.in', { doc: { salesOrder: so.salesOrder, deliveryBlock: 'Z1', expectedEtag: doc.etag } });
         assert.equal(stale.body.result.ok, false, 'old etag is refused');
         // credit memo request: finance creates, the same person cannot approve, a second finance user can
-        const inv = mock.billing().find((b) => b.billingType === 'ZF2');
+        const inv = mock.billing().find((b) => b.billingType === 'ZBI1');
         const memo = await call('POST', '/documents/create-memo', 'fin@x.in', { doc: { category: 'CREDIT_REQ', salesOrg: 'EM01', distChannel: '30', division: '10', soldTo: inv.soldTo, orderReason: 'Z02', referenceDoc: inv.billingDoc, items: [{ material: 'F10001', plant: '2102', quantity: 2, price: 100 }] } });
         assert.equal(memo.body.result.ok, true, JSON.stringify(memo.body));
         const memoNo = memo.body.result.salesOrder;

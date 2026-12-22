@@ -61,7 +61,7 @@ function overview(id, s) {
     }
     case 'invoiced': {
         const v = sum(s.invoiced, (b) => b.netValue);
-        return out({ ...base, rule: `Invoices (billing types ZF2 / F2) dated from ${s.month} to today, without cancelled ones; net value before GST.`,
+        return out({ ...base, rule: `Invoices (billing type ZBI1 Domestic Invoice) dated from ${s.month} to today, without cancelled ones; net value before GST.`,
             parts: [{ label: 'Invoices', value: s.invoiced.length, type: 'num' }], result: { label: 'Invoiced this month', value: v, type: 'money' }, total: 'netValue', equation: `Σ net value of ${s.invoiced.length} invoices = ${money(v)}`,
             columns: [C('billingDoc', 'Invoice', 'code', 'billing'), C('billingDate', 'Date', 'date'), C('customer', 'Customer'), C('customerPo', 'Customer PO', 'code'), C('netValue', 'Net value', 'money'), C('tax', 'GST', 'money')],
             rows: s.invoiced.map((b) => ({ billingDoc: b.billingDoc, billingDate: b.billingDate, customer: `${b.soldToName || ''} (${b.soldTo})`.trim(), customerPo: b.customerPo, netValue: b.netValue, tax: b.tax, miss: !b.irn })),

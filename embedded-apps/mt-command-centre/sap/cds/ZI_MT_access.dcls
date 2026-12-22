@@ -62,3 +62,10 @@ define role ZI_MT_B2BLINE {
   grant select on ZI_MT_B2bLine
     where ( SalesOrg ) = aspect pfcg_auth( V_VBAK_VKO, VKORG, ACTVT = '03' );
 }
+
+@EndUserText.label: 'MT: ZI_MT_CreditLimit by credit control area'
+@MappingRole: true
+define role ZI_MT_CREDITLIMIT {
+  grant select on ZI_MT_CreditLimit
+    where ( CreditArea ) = aspect pfcg_auth( F_KNKA_KKB, KKBER, ACTVT = '03' );
+}

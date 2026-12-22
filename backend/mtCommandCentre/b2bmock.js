@@ -127,7 +127,7 @@ const remarkOf = (r) => (r.outcome === 'ON_ORDER' ? (r.warnings[0] || 'On the sa
 
 function itemFor(p, l, r) {
     const casePack = mat(l.material)[5];
-    return { material: l.material, plant: l.plant, quantity: r2(l.qty / casePack), rejection: r.reason?.code || '', poItem: l.poItem, poMrp: l.mrp, zdo5: r.price?.zdo5Amount || 0, zcmt: r.price?.zcmtAmount ?? null };
+    return { material: l.material, plant: l.plant, quantity: r2(l.qty / casePack), rejection: r.reason?.code || '', poItem: l.poItem, poMrp: r.itemMrp ?? l.mrp, article: l.article || '', ean: l.ean || '', zdo5: r.price?.zdo5Amount || 0, zcmt: r.price?.zcmtAmount ?? null };
 }
 
 /** B2B_RUN: convert open staging POs (status blank, or R = reprocess). testRun: evaluate only, nothing saved anywhere. */

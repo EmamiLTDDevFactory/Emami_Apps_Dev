@@ -101,7 +101,7 @@ Rules, corrections and the reasons for them: `docs/design/B2B_SO_LOGIC.md`. The 
 
 | Object | Type | Purpose |
 |---|---|---|
-| `ZMT_B2B_RULE`, `ZMT_B2B_RES`, `ZMT_B2B_RUN`, lock `EZMT_B2B_PO`, VBAP append `ZZMRP` | DDIC | See `ddic/ZMT_B2B.tabl.txt`. |
+| `ZMT_B2B_RULE`, `ZMT_B2B_RES`, `ZMT_B2B_RUN`, lock `EZMT_B2B_PO`, field `ZZMRP` on `BAPE_VBAPX` | DDIC | See `ddic/ZMT_B2B.tabl.txt`. VBAP-ZZMRP and all other B2B order fields already exist (checked in EDS 900 on 22-12-2026). |
 | `ZCL_MT_B2B_SO_ENGINE` | Class | The engine. It is used by the job, by "Run now" and line decisions (DocRequestSet), and by the batch FM. |
 | `ZMT_B2B_SO_CREATE` | Report | The job. Run it hourly from 06:00 to 22:00, plus a 00:00 sweep with `P_SWEEP = X`. |
 | `ZSD_MODERN_TRADE_ECOMM_BTCH_DT` | FM (existing, **corrected**) | Fixes the freshness bug. Adds freshness at arrival and the MRP filter. The interface is kept and only optional parameters are added. |
@@ -127,7 +127,7 @@ DocRequestSet takes three new actions:
 ### 6.3 Activities, in this order
 
 1. **SD customising:** create rejection reasons M1–M4 in VOV3. Check that 12 exists and what its text is. (TVAG is CHAR 2, so the logic file's "012" is 12.)
-2. **DDIC:** create the objects in `ddic/ZMT_B2B.tabl.txt`, including the VBAP / VBAPKOZ / BAPE_VBAP appends.
+2. **DDIC:** create the objects in `ddic/ZMT_B2B.tabl.txt`. On the order side only **BAPE_VBAPX-ZZMRP** (CHAR 1) is new; the rest exists.
 3. **Read-only checks while activating:**
    - the key fields of KOTG502;
    - the field names of ZMT_BATCH and ZSD_ECOM_SLOC (copied from the old FM);
@@ -141,12 +141,12 @@ DocRequestSet takes three new actions:
 
 ## 7. Customer returns with reference to an invoice
 
-This is the SAP standard return: VA01, order type RE, "Create with reference" to the billing document. In S/4HANA the same steps are the Fiori app *Manage Customer Returns*. The app runs every step in one place:
+This is the SAP standard return: VA01, Emami order type **ZRD1** (a copy of standard RE), "Create with reference" to the billing document. In S/4HANA the same steps are the Fiori app *Manage Customer Returns*. The app runs every step in one place:
 
 1. **Return order.** It is created from the invoice. Customer, sales area, material, plant, batch and price are copied from the invoice. Each line can return at most what was invoiced, minus what earlier returns already took back. The order is saved with **billing block 08**.
-2. **Goods received.** The returns delivery (LR) and the goods receipt (movement **651**, blocked returns stock) are posted in one step. The quantity is what physically arrived, so a partial receipt is fine and the rest can follow later.
+2. **Goods received.** The returns delivery (**ZLR1**) and the goods receipt (movement **651**, blocked returns stock) are posted in one step. The quantity is what physically arrived, so a partial receipt is fine and the rest can follow later.
 3. **Credit approved.** A second person (finance) releases billing block 08. This is four-eyes: never the person who created the return.
-4. **Credit note.** The returns credit (ZRE) covers only the cases received and not yet credited, and gets its IRN.
+4. **Credit note.** The returns credit (billing type **ZBRE**) covers only the cases received and not yet credited, and gets its IRN.
 
 GST: a credit note must be issued by **30 November after the end of the financial year** of the invoice (CGST Act, section 34). The app shows this date on every return and warns when it has passed.
 
@@ -168,24 +168,24 @@ The app always reads it with `$filter=BillingDocument eq '…'`.
 
 ### 7.3 Settings to confirm in the system (display only, change by your normal transport)
 
-1. **Order type** for MT returns (default `ZRE`, otherwise TVARVC parameter `ZMT_RETURN_AUART`):
+1. **Order type** for MT returns: **ZRD1** (TVARVC parameter `ZMT_RETURN_AUART` only if it ever changes). Billing type of the returns credit: **ZBRE** (passed to the billing BAPI; TVARVC `ZMT_RETURN_FKART` only if it changes). Check in VOV8 for ZRD1:
    - VOV8: billing block **08**;
    - document category H;
-   - delivery type LR;
+   - delivery type **ZLR1** (Returns Delivery) - confirmed in EDS 900;
    - order reason mandatory.
-2. **Copy control billing → order** (VTAF, F2 → ZRE):
+2. **Copy control billing → order** (VTAF, ZBI1 → ZRD1; and VTFL, ZLR1 → ZBRE):
    - item: copy quantity, pricing type **D** (copy prices unchanged) so the credit is at the invoice price;
    - batch copied;
    - "Update document flow" on, so ZI_MT_ReturnedQty sees the reference.
 3. **Item category** for MT returns (REN or a copy):
    - billing relevance **A (delivery-related)**, so the credit equals the quantity received. Standard REN is B (order-related), which credits the ordered quantity even if fewer cases came back.
    - returns flag set.
-4. **Delivery type LR / item category REN:**
+4. **Delivery type ZLR1 / the MT return item category:**
    - movement type **651** (blocked returns stock);
    - storage location for returns per plant. The app sends `RT01` unless a plant-specific one is set later.
 5. **Return reasons** (TVAU, texts TVAUT): R01 damaged in transit, R02 expired or near expiry, R03 wrong article or MRP, R04 excess over PO, R05 quality complaint, R06 recall. Use your own codes if they differ; the app reads the names from TVAUT.
 6. **Signatures** (SE37): check `BAPI_CUSTOMERRETURN_CREATE` (RETURN_ITEMS_IN-REF_DOC / REF_DOC_IT / REF_DOC_CA, RETURN_TEXT) and `BAPI_DELIVERYPROCESSING_EXEC` (structures BAPIDELICIOUSREQUEST / BAPIDELICIOUSCREATEDITEMS) on your release. Neither BAPI may commit inside, because the class commits once, together with the idempotency row.
-7. **Roles for the gateway user:** V_VBAK_AAT for the return order type, V_LIKP_VST (create) for the plants' shipping points, V_VBRK_FKA for the returns credit type. MT sales orgs and plants only.
+7. **Roles for the gateway user:** V_VBAK_AAT for the return order type, V_LIKP_VST (create) for the plants' shipping points, V_VBRK_FKA for ZBRE. MT sales orgs and plants only.
 
 ### 7.4 After the goods receipt (outside the app for now)
 
@@ -207,3 +207,22 @@ The app shows each customer's ledger for a period: opening balance, then every i
 2. **Document types:** RV (billing), DZ (payment), DG / DR (manual credit / debit notes), AB (clearing). The app names them; other types show their code.
 3. **Special G/L items** (UMSKZ, for example down payments A) are left out. Add them as a separate block if finance wants them on the statement.
 4. **Gateway user:** F_BKPF_BUK display (03) for the MT company codes only.
+
+## 9. Credit position before a credit release, and credit / debit memo requests
+
+Emami SD types (EDS 900, sales area EM01 / 30 / 10, confirmed by SD on 22-12-2026):
+
+| Flow | Order type | Delivery | Billing | Billing block |
+|---|---|---|---|---|
+| MT sales order | ZOD1 Depot Sales | ZLF1 | ZBI1 Domestic Invoice (cancel S1) | - |
+| Credit memo request | ZCR1 Cr Req Norm w ref | - | ZCR1 Credit Memo (cancel S2) | 08 Check Credit Memo |
+| Debit memo request | ZDR1 Dr Req Norm w ref | - | ZDR1 Debit Memo | 09 Check Debit Memo |
+| Customer return | ZRD1 Depot Rtrns | ZLR1 Returns Delivery | ZBRE Credit for Returns (cancel S2) | 08 |
+
+| Object | Type | Purpose |
+|---|---|---|
+| `ZI_MT_CreditLimit` + DCL role `ZI_MT_CREDITLIMIT` | CDS view | KNKK credit limit per customer and credit control area (F_KNKA_KKB). Entity set **CreditLimitSet**, keys Customer, CreditArea. |
+| `ZCL_MT_O2C_DOC` | Class (changed) | `CREATE_MEMO` CREDIT_REQ / DEBIT_REQ creates ZCR1 / ZDR1 with `BAPI_SALESDOCUMENT_CREATE` (with reference to the invoice when given); `BILL_MEMO` bills them order-related with the order type's billing type. Types can be overridden by TVARVC parameters `ZMT_CREDIT_AUART`, `ZMT_DEBIT_AUART`, `ZMT_RETURN_AUART`, `ZMT_RETURN_FKART`; the claim price goes into the condition named in `ZMT_MEMO_PRICE_KSCHL` (leave empty to let SAP price it). |
+
+The exposure the app shows = open items (BSID) + delivered not billed + ordered not delivered, from the existing sets; only the limit is new.
+

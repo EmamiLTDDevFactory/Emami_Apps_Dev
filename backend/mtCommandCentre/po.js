@@ -198,7 +198,7 @@ function applyCheck(po, result) {
 
 /** PO -> CREATE_SO document for docs.validate. */
 const toOrder = (po, area) => ({
-    ref: po.id, orderType: area.orderType || 'ZOR', salesOrg: area.salesOrg, distChannel: area.distChannel, division: area.division, soldTo: po.soldTo, shipTo: po.shipTo,
+    ref: po.id, orderType: area.orderType || 'ZOD1', salesOrg: area.salesOrg, distChannel: area.distChannel, division: area.division, soldTo: po.soldTo, shipTo: po.shipTo,
     customerPo: po.poNumber, customerPoDate: po.poDate || '', poValidTo: po.poValidTo || '', requestedDate: po.deliveryDate, source: 'PORTAL',
     items: po.lines.map((l) => ({ material: l.material, plant: l.plant, quantity: l.qty, uom: l.uom === 'EA' ? 'EA' : '' })),
 });

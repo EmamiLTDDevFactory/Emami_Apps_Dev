@@ -38,6 +38,7 @@ const SR = require('./stockrules');
 const SC = require('./scorecard');
 const SP = require('./supplyprotect');
 const LEDGER = require('./ledger');
+const CREDIT = require('./credit');
 const BASIS = require('./basis');
 const REP = require('./reports');
 const B2B = require('./b2b');
@@ -1074,6 +1075,17 @@ router.get('/ledger/:customer', handle(async (req) => {
     return { ledger: LEDGER.shape(raw, p) };
 }));
 
+/** Credit exposure of a customer (limit, open invoices, deliveries not billed, orders not delivered): shown before a
+ *  credit block is released, so the decision is taken on the numbers (FD32 / VKM1 view). */
+router.get('/credit/:customer', handle(async (req) => {
+    const customer = str(req.params.customer, 10).toUpperCase();
+    if (!/^[0-9A-Z]{1,10}$/.test(customer)) throw new BadInput('Customer number.');
+    // scope decides who may look at the customer; the exposure itself is customer-wide, as SAP's credit check is
+    if ((req.scope.salesOrgs?.length || req.scope.plants?.length) && !(await ordersInScope(req)).some((o) => o.soldTo === customer)) throw new NotFound('Customer not found (or outside your scope).');
+    const [orders, deliveries, openItems, limit] = await Promise.all([listOf(req, 'orders'), listOf(req, 'deliveries'), listOf(req, 'openItems'), G.sapSlot(() => sap.creditLimit(customer))]);
+    return { credit: CREDIT.exposure(customer, { limit, orders, deliveries, openItems, today: new Date().toISOString().slice(0, 10) }) };
+}));
+
 router.post('/money/receipts', handle(async (req) => idempotent(req, async () => {
     need(req, 'finance', 'upload bank receipts');
     const receipts = CASH.parseReceipts(req.body?.rows);
@@ -1325,7 +1337,7 @@ async function overviewOf(req) {
     const toBill = dl.filter((d) => d.goodsIssued && !d.billed);
     const asnByDl = new Set(asns.filter((a) => a.status !== 'CANCELLED').map((a) => a.delivery));
     const asnPending = dl.filter((d) => d.goodsIssued && !asnByDl.has(d.delivery) && d.goodsIssueDate && d.goodsIssueDate >= new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-    const invoiced = billing.filter((b) => b.billingDate >= month && !b.cancelled && ['ZF2', 'F2'].includes(b.billingType));
+    const invoiced = billing.filter((b) => b.billingDate >= month && !b.cancelled && ['ZBI1', 'F2'].includes(b.billingType));
     const overdue = oi.filter((o) => o.dueDate && o.dueDate < today && o.amount > 0);
     const unapplied = cases.filter((c) => !['APPLIED', 'POSTED', 'CLOSED', 'REJECTED'].includes(c.status));
     const openClaims = claims.filter((c) => !['SETTLED', 'REJECTED', 'CLOSED', 'RECOVERED'].includes(c.status));

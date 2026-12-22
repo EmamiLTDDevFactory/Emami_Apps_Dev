@@ -152,6 +152,14 @@ export interface LedgerLine {
   postingDate: string; docType: string; typeText: string; document: string; billingDoc: string; reference: string; amount: number; debit: number; credit: number; balance: number;
   dueDate: string | null; clearingDoc: string | null; clearingDate: string | null; open: boolean;
 }
+export interface CreditExposure {
+  customer: string; customerName: string; currency: string; limit: number | null; creditArea: string; riskCategory: string;
+  totals: { receivables: number; invoices: number; credits: number; overdue: number; deliveries: number; orders: number; exposure: number };
+  headroom: number | null; usedPct: number | null; rule: string;
+  openOrders: { salesOrder: string; createdOn: string; customerPo: string; creditBlocked: boolean; openValue: number }[];
+  openDeliveries: { delivery: string; createdOn: string; goodsIssued: boolean; customerPo: string; value: number }[];
+  openInvoices: { document: string; documentDate: string; dueDate: string; amount: number; overdueDays: number }[];
+}
 export interface Ledger {
   customer: string; customerName: string; currency: string; from: string; to: string; opening: number; debits: number; credits: number; closing: number;
   totals: { dr: number; cr: number; balanced: boolean }; debit: LedgerLine[]; credit: LedgerLine[]; statement: LedgerLine[];
