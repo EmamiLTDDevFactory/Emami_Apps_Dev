@@ -87,20 +87,31 @@ export default function Dashboard() {
   // neither "Mould only" nor an honest Mould-EXCLUDING "Budgets" can reuse them for a Mould-capable
   // viewer. Summed instead straight from Budget's own server-computed rollups (AmtApproved/
   // AmtCommitted/AmtSpent/AmtAvailable), same fields BudgetList already shows.
-  const fyTypedBudgets = useMemo(() => typedBudgets.rows.filter((b) => fyDigits(b.Fiscalyear) === fy), [typedBudgets.rows, fy]);
-  const fyTypedCpes = useMemo(() => typedCpes.rows.filter((c) => fyDigits(c.Fiscalyear) === fy), [typedCpes.rows, fy]);
+  // canSeePlant guards against EDSK9B0F7G §2's OWN change: plain BudgetSet now also returns every
+  // OTHER unit's approved COMMONPOOL/PROJECTS/ADDITIONAL budgets (so pickers work cross-plant) -
+  // without this filter, a Mould-capable unit user's totals/tables here would silently include
+  // every other unit's pool budgets too. Correctly bypassed for isGlobal/isAdmin, same as
+  // everywhere else. Deliberately NOT status-filtered here - fyMouldBudgets/fyMouldCpes (below)
+  // feed the "MOULD Budgets"/"MOULD CPEs" TABLES, which should list every status (same as
+  // BudgetList/CpeList do), not just approved ones.
+  const fyTypedBudgets = useMemo(() => typedBudgets.rows.filter((b) => fyDigits(b.Fiscalyear) === fy && s.canSeePlant(b.Werks)), [typedBudgets.rows, fy, s]);
+  const fyTypedCpes = useMemo(() => typedCpes.rows.filter((c) => fyDigits(c.Fiscalyear) === fy && s.canSeePlant(c.Werks)), [typedCpes.rows, fy, s]);
   const fyMouldBudgets = useMemo(() => fyTypedBudgets.filter((b) => s.isMouldType(b.Capextype)), [fyTypedBudgets, s]);
   const fyMouldCpes = useMemo(() => fyTypedCpes.filter((c) => s.isMouldType(c.Capextype)), [fyTypedCpes, s]);
-  const fyNonMouldBudgets = useMemo(() => fyTypedBudgets.filter((b) => !s.isMouldType(b.Capextype)), [fyTypedBudgets, s]);
-  const fyNonMouldCpes = useMemo(() => fyTypedCpes.filter((c) => !s.isMouldType(c.Capextype)), [fyTypedCpes, s]);
   const approvedCpeValueOf = (rows: CPE[]) => rows.filter((c) => isStatus(c.Status, 'APPROVED')).reduce((t, c) => t + num(c.Amount), 0);
 
   // "Budgets" (!isMouldView) shows SAP's own blended aggregate for anyone who isn't Mould-capable -
   // unchanged, byte-identical to before this feature existed. Only a Mould-capable viewer gets the
   // honestly-recomputed, Mould-excluded numbers instead (since SAP's own aggregate blends Mould in
   // for exactly that person - the thing this whole rework fixes).
-  const typedFyBudgets = isMouldView ? fyMouldBudgets : fyNonMouldBudgets;
-  const typedApprovedCpeValue = isMouldView ? approvedCpeValueOf(fyMouldCpes) : approvedCpeValueOf(fyNonMouldCpes);
+  // Hero/KPI totals, unlike the tables above, ARE restricted to APPROVED budgets - matching the
+  // hero's own "Total approved budget" label. A DRAFT/REJECTED budget's AmtApproved is just its
+  // requested amount (set at creation, before any approval - see buildBudgetPayload), never
+  // actually committed/spent against, so counting it here would inflate the total while adding
+  // nothing to committed/spent and skew utilisation% artificially low.
+  const approvedFyBudgets = useMemo(() => fyTypedBudgets.filter((b) => isStatus(b.Status, 'APPROVED')), [fyTypedBudgets]);
+  const typedFyBudgets = approvedFyBudgets.filter((b) => s.isMouldType(b.Capextype) === isMouldView);
+  const typedApprovedCpeValue = approvedCpeValueOf(fyTypedCpes.filter((c) => s.isMouldType(c.Capextype) === isMouldView));
   const useTypedNumbers = isMouldView || s.canUseMould;
   const total = useTypedNumbers ? typedFyBudgets.reduce((t, b) => t + num(b.AmtApproved), 0) : num(k?.TotalBudget);
   const committed = useTypedNumbers ? typedFyBudgets.reduce((t, b) => t + num(b.AmtCommitted), 0) : num(k?.Committed);
@@ -194,10 +205,10 @@ export default function Dashboard() {
             )}
             <Kpi label="Available" tone="success" value={fmtInr(available)} foot={shareText(available, total)} onClick={() => go('/budget/')} />
             {!isMouldView && (
-              <Kpi label="CWIP pending capitalization" tone="warning" value={fmtInr(cwipPending)} foot={`${cwip.rows.length || num(k?.CwipAssets)} assets, avg ${cwip.rows.length ? Math.round(cwip.rows.reduce((t, c) => t + num(c.AgeDays), 0) / cwip.rows.length) : num(k?.CwipAvgAge)} days old`} onClick={() => go('/capitalization/')} />
+              <Kpi label="Assets awaiting capitalization" tone="warning" value={fmtInr(cwipPending)} foot={`${cwip.rows.length || num(k?.CwipAssets)} assets, avg ${cwip.rows.length ? Math.round(cwip.rows.reduce((t, c) => t + num(c.AgeDays), 0) / cwip.rows.length) : num(k?.CwipAvgAge)} days old`} onClick={() => go('/capitalization/')} />
             )}
             <Kpi label="Pending approvals" tone="warning" value={<>{fyInbox.length} <span className="text-[12px] font-semibold text-sap-muted">items</span></>} foot={fmtInr(pendingValue)} onClick={() => go('/approvals/')} />
-            <Kpi label="SLA breaches" tone="error" value={<>{breached} <span className="text-[12px] font-semibold text-sap-muted">items</span></>} foot={`Pending over ${breach} days`} onClick={() => go('/approvals/?sla=BREACH')} />
+            <Kpi label="Overdue approvals" tone="error" value={<>{breached} <span className="text-[12px] font-semibold text-sap-muted">items</span></>} foot={`Pending over ${breach} days`} onClick={() => go('/approvals/?sla=BREACH')} />
             {!isMouldView && (<>
               <Kpi label="Avg approval cycle" tone="neutral" value={<>{num(k?.CycleTimeDays)} <span className="text-[12px] font-semibold text-sap-muted">days</span></>} foot={`down from ${num(k?.CycleTimeBefore)} days`} />
               <Kpi label="Negotiation savings YTD" tone="success" value={fmtInr(k?.SavingsYtd)} foot="Negotiation vs L1" />
@@ -205,7 +216,7 @@ export default function Dashboard() {
           </div>
           {!isMouldView && s.canUseMould && (
             <p className="mb-4 -mt-2 text-[11px] text-sap-muted">
-              Capitalized, CWIP pending capitalization, Avg approval cycle and Negotiation savings aren&apos;t split by capex type in SAP yet, so these four may still include MOULD. Every other figure here excludes it.
+              Capitalized, Assets awaiting capitalization, Avg approval cycle and Negotiation savings aren&apos;t split by capex type in SAP yet, so these four may still include MOULD. Every other figure here excludes it.
             </p>
           )}
 
