@@ -233,12 +233,15 @@ export function cpeFieldsEditable(budgetCapexType: string): boolean {
   return budgetCapexType === 'COMMONPOOL' || budgetCapexType === 'ADDITIONAL' || budgetCapexType === 'PROJECTS';
 }
 
-/** EDSK9B0F6I (2026-12-18 handoff §1): under a COMMONPOOL budget only, the CPE carries the
- * raiser's own plant instead of the pool's - Plant becomes a required dropdown of the signed-in
- * user's own plants. Every other budget type (including ADDITIONAL/PROJECTS, which already get
- * cpeFieldsEditable()'s other fields) keeps Plant read-only from the budget, unchanged. */
-export function cpePlantEditable(budgetCapexType: string): boolean {
-  return budgetCapexType === 'COMMONPOOL';
+/** EDSK9B0F6I (2026-12-18 handoff §1), widened by EDSK9B0F7G (2026-12-22 handoff §2): under any
+ * "open" budget type (ConfigSet OPEN_BUDGET_TYPES - COMMONPOOL/PROJECTS/ADDITIONAL on DEV, but
+ * never assume that literal set) the CPE carries the raiser's own plant instead of the budget's -
+ * Plant becomes a required dropdown of the signed-in user's own plants. Every other budget type
+ * keeps Plant read-only from the budget, unchanged. `isOpenType` is the session's own helper
+ * (lib/session.tsx) - passed in rather than imported, so this file stays pure/no-React like the
+ * rest of cpe/logic.ts. */
+export function cpePlantEditable(budgetCapexType: string, isOpenType: (t: string) => boolean): boolean {
+  return isOpenType(budgetCapexType);
 }
 
 // ---------------------------------------------------------------- validation

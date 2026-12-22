@@ -40,7 +40,7 @@ export default function CpeCreate() {
    * instead of always creating a new one. */
   const editId = useSearchParams().get('id') ?? '';
   const session = useSession();
-  const { fiscalYear, cfgNum, config } = session;
+  const { fiscalYear, cfgNum, config, isOpenType } = session;
   const { busy, run } = useAction();
 
   const budgets = useList<Budget>('BudgetSet', { $filter: "Status eq 'APPROVED'" });
@@ -108,12 +108,14 @@ export default function CpeCreate() {
    * re-typed, and re-read the live budget for the block. Under a COMMONPOOL/ADDITIONAL/PROJECTS
    * budget these four are only a starting point - cpeFieldsEditable() lets the person change them
    * on the form afterwards (EDSK9B0F51, 2026-12-17 gap report §3); under BUDGETED they stay exactly
-   * this, the screen renders them read-only. EDSK9B0F6I (2026-12-18 handoff §1): a COMMONPOOL budget
-   * is the one exception for Plant specifically - the CPE goes on the raiser's OWN plant, not the
-   * pool's, so this defaults to the signed-in user's first plant instead of the budget's Werks
-   * (cpePlantEditable() then lets the Plant field below offer a dropdown of their other plants too). */
+   * this, the screen renders them read-only. EDSK9B0F6I (2026-12-18 handoff §1), widened by
+   * EDSK9B0F7G (2026-12-22 handoff §2): an "open" budget type (session.isOpenType, ConfigSet
+   * OPEN_BUDGET_TYPES) is the one exception for Plant specifically - the CPE goes on the raiser's
+   * OWN plant, not the budget's, so this defaults to the signed-in user's first plant instead of
+   * the budget's Werks (cpePlantEditable() then lets the Plant field below offer a dropdown of
+   * their other plants too). */
   function plantFor(b: Budget): { plant: string; plantName: string } {
-    if (b.Capextype === 'COMMONPOOL' && userPlants.length) return { plant: userPlants[0].key, plantName: userPlants[0].text };
+    if (isOpenType(b.Capextype) && userPlants.length) return { plant: userPlants[0].key, plantName: userPlants[0].text };
     return { plant: b.Werks, plantName: b.PlantName };
   }
   async function applyBudget(id: string) {
@@ -173,9 +175,10 @@ export default function CpeCreate() {
    * budget (EDSK9B0F51, 2026-12-17 gap report §3). Based on the budget's own type, not the CPE
    * draft's - once editable, the person may pick a different capexType than the budget's own. */
   const ownFieldsEditable = cpeFieldsEditable(budget?.Capextype || '');
-  // EDSK9B0F6I (2026-12-18 handoff §1/§2): Plant only becomes a required dropdown, and the per-CPE
-  // ceiling only applies, under a COMMONPOOL budget - every other type is unaffected either way.
-  const poolPlantEditable = cpePlantEditable(budget?.Capextype || '');
+  // EDSK9B0F6I (2026-12-18 handoff §1/§2), widened by EDSK9B0F7G §2: Plant becomes a required
+  // dropdown under any open budget type now (ConfigSet OPEN_BUDGET_TYPES); the per-CPE ceiling
+  // (CP_CPE_LIMIT) stays COMMONPOOL-specific - the new handoff doesn't touch that limit.
+  const poolPlantEditable = cpePlantEditable(budget?.Capextype || '', isOpenType);
   const cpCpeLimit = budget?.Capextype === 'COMMONPOOL' ? cfgNum('CP_CPE_LIMIT', 0) : 0;
   const bad = showErrors ? fieldErrors(draft, rules, { plantEditable: poolPlantEditable, cpCpeLimit }) : {};
   const quotesShort = amount > rules.threeQuoteLimit && draft.vendors.length < 3;

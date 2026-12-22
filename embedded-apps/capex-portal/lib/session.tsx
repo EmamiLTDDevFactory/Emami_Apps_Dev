@@ -11,6 +11,23 @@ export interface Session {
   isAdmin: boolean; isGlobal: boolean; active: boolean;
   /** Admin role of this app in Emami Apps (Admin Center): sees and uses the maintenance screens. Not the SAP IsAdmin flag. */
   hubAdmin: boolean;
+  /** EDSK9B0F7G/7H (2026-12-22 handoff): ZCAPEX_USER.IS_MOULD - may create/edit/submit/carry-forward
+   * and see MOULD budgets/CPEs. Prefer `canUseMould` in screens (admins bypass the flag, same as plants). */
+  isMould: boolean;
+  /** isMould || isAdmin - the actual gate to use everywhere (admin bypasses the flag). */
+  canUseMould: boolean;
+  /** EDSK9B0F7G (2026-12-22 revised handoff, §0): ConfigSet param MOULD_CAPEXTYPE - the actual
+   * CAPEXTYPE value that is "Mould" on this system (DEV='MOULD', but never assume that literal -
+   * QA/PRD can differ, and blank means the feature is off there). Prefer `isMouldType` below over
+   * reading this directly. */
+  mouldType: string;
+  /** t === config.MOULD_CAPEXTYPE, and always false when that param is blank (feature off) - never
+   * compare a Capextype value against the literal 'MOULD' anywhere, per the handoff's instruction. */
+  isMouldType: (t: string | null | undefined) => boolean;
+  /** EDSK9B0F7G §0: ConfigSet param OPEN_BUDGET_TYPES (comma list, e.g. "COMMONPOOL,PROJECTS,ADDITIONAL")
+   * - types every unit may see once APPROVED (handoff §2). Mould is never open, regardless of this list. */
+  openBudgetTypes: string[];
+  isOpenType: (t: string | null | undefined) => boolean;
   /** SAP plant codes this person may see (empty + isGlobal = every plant) */
   plants: { code: string; name: string }[];
   fiscalYear: string;
@@ -25,13 +42,14 @@ export interface Session {
 
 const empty: Session = {
   loading: true, error: '', userId: '', fullName: '', email: '', role: '', unit: '', isAdmin: false, isGlobal: false, active: false, hubAdmin: false,
+  isMould: false, canUseMould: false, mouldType: '', isMouldType: () => false, openBudgetTypes: [], isOpenType: () => false,
   plants: [], fiscalYear: '', config: {}, cfgNum: (_p, f) => f, canSeePlant: () => false, reload: () => undefined,
 };
 const Ctx = createContext<Session>(empty);
 export const useSession = () => useContext(Ctx);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<Omit<Session, 'cfgNum' | 'canSeePlant' | 'reload'>>({ ...empty });
+  const [state, setState] = useState<Omit<Session, 'cfgNum' | 'canSeePlant' | 'reload' | 'isMouldType' | 'isOpenType'>>({ ...empty });
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
 
@@ -53,10 +71,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const me = ok(u).rows[0];
         const config: Record<string, string> = {};
         ok(c).rows.forEach((r) => { config[r.Param] = r.Value; });
+        const isAdmin = me?.IsAdmin === 'X';
+        const isMould = me?.IsMould === 'X';
         setState({
           loading: false, error: '',
           userId: me?.Userid ?? '', fullName: me?.Fullname ?? '', email: me?.Email ?? '', role: me?.Role ?? '', unit: me?.Unit ?? '',
-          isAdmin: me?.IsAdmin === 'X', isGlobal: me?.IsGlobal === 'X', active: me?.Active === 'X', hubAdmin,
+          isAdmin, isGlobal: me?.IsGlobal === 'X', active: me?.Active === 'X', hubAdmin,
+          isMould, canUseMould: isMould || isAdmin,
+          mouldType: config.MOULD_CAPEXTYPE || '',
+          openBudgetTypes: (config.OPEN_BUDGET_TYPES || '').split(',').map((t) => t.trim().toUpperCase()).filter(Boolean),
           plants: ok(p).rows.map((r) => ({ code: r.Werks, name: r.PlantName })), fiscalYear: me?.Fiscalyear ?? '', config,
         });
       } catch (e) {
@@ -71,6 +94,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     reload,
     cfgNum: (param, fallback) => { const n = Number(state.config[param]); return Number.isFinite(n) && state.config[param] !== undefined && state.config[param] !== '' ? n : fallback; },
     canSeePlant: (werks) => state.isGlobal || state.isAdmin || state.plants.some((x) => x.code === werks),
+    isMouldType: (t) => !!state.mouldType && t === state.mouldType,
+    isOpenType: (t) => !!t && state.openBudgetTypes.includes(t.trim().toUpperCase()),
   }), [state, reload]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
