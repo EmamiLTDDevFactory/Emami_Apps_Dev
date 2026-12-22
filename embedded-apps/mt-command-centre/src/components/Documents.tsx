@@ -15,7 +15,7 @@ import { api, newKey } from '@/lib/api';
 import { day, inr, qty } from '@/lib/format';
 import { Named, named, useNames } from '@/lib/names';
 import type { AnyDoc, DocResult, Me, Sto } from '@/lib/types';
-import { Badge, Button, ErrorBox, Field, ListSkeleton, Modal, Sheet, Tabs, cx, inputCls, textareaCls, useLoad, useNav, useToast } from './ui';
+import { Badge, Button, ErrorBox, Field, ListSkeleton, Modal, Sheet, Tabs, cx, inputBase, inputCls, textareaCls, useLoad, useNav, useToast } from './ui';
 
 // ---------------------------------------------------------------- open a document from anywhere
 
@@ -24,6 +24,8 @@ const DocContext = createContext<(ref: DocRef) => void>(() => {});
 export const useDoc = () => useContext(DocContext);
 /** Called after any successful SAP write, so the screen behind the drawer reloads when the drawer closes. */
 const ChangedContext = createContext<() => void>(() => {});
+/** Closes every open drawer (used before jumping to another screen from a document). */
+const CloseAllContext = createContext<() => void>(() => {});
 
 export function DocHost({ me, children }: { me: Me; children: ReactNode }) {
   const [stack, setStack] = useState<DocRef[]>([]);
@@ -32,10 +34,12 @@ export function DocHost({ me, children }: { me: Me; children: ReactNode }) {
   const dirty = useRef(false);
   const changed = useCallback(() => { dirty.current = true; }, []);
   const open = useCallback((ref: DocRef) => setStack((s) => [...s.filter((x) => !(x.kind === ref.kind && x.no === ref.no)), ref].slice(-4)), []);
+  const closeAll = useCallback(() => setStack([]), []);
   const top = stack[stack.length - 1];
   return (
     <DocContext.Provider value={open}>
       <ChangedContext.Provider value={changed}>
+       <CloseAllContext.Provider value={closeAll}>
         <div key={rev}>{children}</div>
         {top && <DocDrawer key={`${top.kind}-${top.no}`} me={me} doc={top} onClose={() => {
           setStack((s) => s.slice(0, -1));
@@ -44,6 +48,7 @@ export function DocHost({ me, children }: { me: Me; children: ReactNode }) {
             if (dirty.current) { dirty.current = false; setRev((r) => r + 1); }
           }
         }} />}
+       </CloseAllContext.Provider>
       </ChangedContext.Provider>
     </DocContext.Provider>
   );
@@ -75,7 +80,7 @@ export function Messages({ list }: { list?: { type: string; text: string }[] }) 
 const roleOf: Record<string, string> = {
   CREATE_SO: 'operator', CHANGE_SO: 'operator', CREATE_DELIVERY: 'operator', POST_GI: 'operator', REVERSE_GI: 'operator', DELETE_DELIVERY: 'operator', CREATE_BILLING: 'finance',
   CANCEL_BILLING: 'finance', CREATE_MEMO: 'finance', BILL_MEMO: 'finance', CREATE_STO: 'operator', CHANGE_STO: 'operator', STO_DELIVERY: 'operator', STO_DELETE_DELIVERY: 'operator',
-  STO_GI: 'operator', STO_REVERSE_GI: 'operator', STO_INVOICE: 'finance', STO_RECEIVE: 'operator', APPROVE: 'finance',
+  STO_GI: 'operator', STO_REVERSE_GI: 'operator', STO_INVOICE: 'finance', STO_RECEIVE: 'operator', APPROVE: 'finance', RECEIVE_RETURN: 'operator',
 };
 export const can = (me: Me, action: string) => me.roles.includes('admin') || me.roles.includes(roleOf[action] || 'operator') || (action === 'CREATE_BILLING' && me.roles.includes('operator'));
 
@@ -169,6 +174,7 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
 const STATUS_TONE: Record<string, 'good' | 'warn' | 'bad' | 'info' | 'muted'> = {
   DELIVERED: 'good', BILLED: 'good', COMPLETED: 'good', GOODS_ISSUED: 'info', CONFIRMED: 'info', RELEASED: 'info', IN_TRANSIT: 'info', PARTIAL: 'warn', PART_CONFIRMED: 'warn',
   UNCONFIRMED: 'bad', APPROVAL: 'warn', PICKED: 'warn', DELIVERY_CREATED: 'warn', OPEN: 'muted', PARTIALLY_RECEIVED: 'warn', DELETED: 'muted', CANCELLED: 'bad', ACTIVE: 'good',
+  AWAITING_RETURN: 'warn', PART_RECEIVED: 'warn', TO_CREDIT: 'info', CREDITED: 'good',
 };
 export const StatusBadge = ({ s }: { s: string }) => <Badge tone={STATUS_TONE[s] || 'muted'}>{String(s || '-').replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase())}</Badge>;
 const TITLE: Record<DocRef['kind'], string> = { sales: 'Sales document', delivery: 'Outbound delivery', billing: 'Billing document', sto: 'Stock transport order' };
@@ -199,6 +205,7 @@ function SalesDoc({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void }) 
   const plants = useNames('plant');
   const isMemo = d.category && d.category !== 'ORDER';
   const delivered = d.deliveredQty > 0;
+  if (d.category === 'RETURN') return <ReturnDoc me={me} d={d} reload={reload} />;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -384,15 +391,137 @@ function DeliveryDoc({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void 
   );
 }
 
+// ---------------------------------------------------------------- customer return (with reference to an invoice)
+
+const STEP_ICON = { done: <CheckCircle2 size={16} className="text-good" />, active: <CircleDot size={16} className="text-accent" />, todo: <Circle size={16} className="text-faint" /> };
+
+/** Return order: invoice reference, goods receipt, four-eyes approval of the credit, credit only for what came back. */
+function ReturnDoc({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void }) {
+  const reasons = useNames('orderReason');
+  const plants = useNames('plant');
+  const live = d.items.filter((i) => !i.rejection);
+  const total = live.reduce((a, i) => a + i.qty, 0);
+  const rcv = live.reduce((a, i) => a + (i.receivedQty || 0), 0);
+  const cr = live.reduce((a, i) => a + (i.creditedQty || 0), 0);
+  const toCredit = rcv - cr;
+  const steps: { label: string; state: keyof typeof STEP_ICON; detail: string }[] = [
+    { label: 'Return order', state: 'done', detail: `Against invoice ${d.referenceDoc}` },
+    { label: 'Goods received', state: rcv >= total ? 'done' : 'active', detail: `${qty(rcv)} of ${qty(total)} cases` },
+    { label: 'Credit approved', state: !d.billingBlock ? 'done' : rcv > 0 ? 'active' : 'todo', detail: d.billingBlock ? 'Second person (finance)' : 'Billing block released' },
+    { label: 'Credit note', state: cr >= total ? 'done' : cr > 0 || (toCredit > 0 && !d.billingBlock) ? 'active' : 'todo', detail: cr ? `${qty(cr)} cases credited` : 'For the cases received' },
+  ];
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusBadge s={d.status} />
+        {d.billingBlock && <Badge tone="warn">Billing block {d.billingBlock} - credit waits for approval</Badge>}
+        {d.createdInApp && <Badge tone="muted">Created in app by {d.createdInApp}</Badge>}
+      </div>
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Return progress">
+        {steps.map((s) => (
+          <li key={s.label} className={cx('flex items-start gap-2 rounded-xl border p-2.5', s.state === 'active' ? 'border-accent/50 bg-accent/5' : 'border-line bg-panel')}>
+            <span className="mt-0.5 shrink-0">{STEP_ICON[s.state]}</span>
+            <span className="min-w-0"><span className="block text-[13px] font-bold">{s.label}</span><span className="block text-2xs text-muted">{s.detail}</span></span>
+          </li>
+        ))}
+      </ol>
+      <div className="grid grid-cols-2 gap-3 rounded-2xl border border-line bg-panel p-4 sm:grid-cols-4">
+        <Fact label="Customer"><Named name={d.soldToName} code={d.soldTo} /></Fact>
+        <Fact label="Reference invoice"><DocLink kind="billing" no={d.referenceDoc} /></Fact>
+        <Fact label="Return reason"><Named name={reasons[d.orderReason]} code={d.orderReason} /></Fact>
+        <Fact label="Retailer reference">{d.customerPo}</Fact>
+        <Fact label="Created">{day(d.createdOn)}</Fact>
+        <Fact label="Return value (net)">{inr(d.netValue, true)}</Fact>
+        <Fact label="Received">{qty(rcv)} / {qty(total)} CS</Fact>
+        <Fact label="Credited">{qty(cr)} CS</Fact>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {rcv < total && <ReceiveReturn me={me} d={d} reload={reload} />}
+        {d.billingBlock && (
+          <SapAction me={me} action="CHANGE_SO" doc={{ salesOrder: d.salesOrder, billingBlock: '' }} label="Approve the credit"
+            why={d.createdInApp === me.email ? 'You created this return - a second person approves the credit' : false}
+            confirm={`Approve the credit for return ${d.salesOrder} (${inr(d.netValue, true)} if everything comes back)? The billing block ${d.billingBlock} is removed; the credit note is still only for the cases received.`} onDone={reload} />
+        )}
+        {!d.billingBlock && toCredit > 0 && (
+          <SapAction me={me} action="BILL_MEMO" doc={{ salesOrder: d.salesOrder }} label={`Create returns credit (${qty(toCredit)} CS)`}
+            confirm={`Credit ${qty(toCredit)} received cases of return ${d.salesOrder} against invoice ${d.referenceDoc}: a returns credit with IRN is posted to the customer account.`} onDone={reload} />
+        )}
+        {rcv === 0 && !d.billingBlock && <span className="inline-flex items-center gap-1 text-2xs text-muted"><Info size={12} /> The credit follows the goods receipt</span>}
+      </div>
+
+      <div className="scroll-thin overflow-x-auto rounded-2xl border border-line bg-panel">
+        <table className="w-full text-left text-[13px]">
+          <thead><tr className="border-b border-line text-2xs uppercase tracking-wide text-muted">{['Item', 'Product', 'Batch', 'Invoice item', 'Plant', 'Return qty', 'Received', 'Credited', 'Price', 'Net value'].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 font-bold">{h}</th>)}</tr></thead>
+          <tbody className="divide-y divide-line">
+            {d.items.map((i) => (
+              <tr key={i.item} className={cx(i.rejection && 'opacity-60')}>
+                <td className="px-3 py-2">{Number(i.item)}</td>
+                <td className="px-3 py-2"><Named name={i.materialText} code={i.material} /></td>
+                <td className="px-3 py-2 font-mono text-2xs">{i.batch || '-'}</td>
+                <td className="px-3 py-2">{i.refItem ? Number(i.refItem) : '-'}</td>
+                <td className="px-3 py-2"><Named name={plants[i.plant]} code={i.plant} /></td>
+                <td className="num px-3 py-2">{qty(i.qty)} {i.uom}</td>
+                <td className={cx('num px-3 py-2', (i.receivedQty || 0) < i.qty && 'text-warn')}>{qty(i.receivedQty)}</td>
+                <td className="num px-3 py-2">{qty(i.creditedQty)}</td>
+                <td className="num px-3 py-2">{inr(i.unitPrice, true)}</td>
+                <td className="num px-3 py-2">{inr(i.netValue, true)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {((d.returnDeliveries || []).length > 0 || (d.invoices || []).length > 0) && (
+        <div className="space-y-2 rounded-2xl border border-line bg-panel p-4 text-[13px]">
+          <p className="text-2xs font-bold uppercase tracking-wide text-muted">Goods receipts and credits</p>
+          {(d.returnDeliveries || []).map((x: AnyDoc) => (
+            <p key={x.delivery} className="flex flex-wrap items-center gap-2"><Truck size={14} className="text-faint" /> Returns delivery <b>{x.delivery}</b> · {day(x.date)} · {qty(x.qty)} CS into storage location {x.storageLocation} (blocked returns stock) · material document {x.materialDoc}</p>
+          ))}
+          {(d.invoices || []).map((x: AnyDoc) => (
+            <p key={x.billingDoc} className="flex flex-wrap items-center gap-2"><FileText size={14} className="text-faint" /> Returns credit <DocLink kind="billing" no={x.billingDoc} /> · {day(x.billingDate)} · {inr(x.netValue, true)} {x.cancelled && <Badge tone="bad">Cancelled</Badge>}</p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Returns delivery + goods receipt: the user enters what physically arrived (defaults to what is still open). */
+function ReceiveReturn({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void }) {
+  const open = d.items.filter((i) => !i.rejection && i.qty - (i.receivedQty || 0) > 0);
+  const [got, setGot] = useState<Record<string, string>>(() => Object.fromEntries(open.map((i) => [i.item, String(i.qty - (i.receivedQty || 0))])));
+  return (
+    <SapAction me={me} action="RECEIVE_RETURN" label="Receive returned goods"
+      doc={() => ({ salesOrder: d.salesOrder, lines: open.map((i) => ({ item: i.item, qty: Number(got[i.item]) || 0 })) })}
+      confirm={`Post the goods receipt for return ${d.salesOrder}: SAP creates the returns delivery and books the cases into blocked returns stock (movement 651). Enter what physically arrived - the credit will be for these cases.`}
+      extra={(
+        <div className="space-y-2 rounded-xl border border-line p-3">
+          {open.map((i) => (
+            <label key={i.item} className="flex items-center justify-between gap-3 text-[13px]">
+              <span className="min-w-0 truncate"><Named name={i.materialText} code={i.material} /> <span className="text-faint">· open {qty(i.qty - (i.receivedQty || 0))} {i.uom}</span></span>
+              <input type="number" min={0} max={i.qty - (i.receivedQty || 0)} className={cx('h-9 w-24 shrink-0', inputBase)} value={got[i.item] ?? ''} onChange={(e) => setGot((g) => ({ ...g, [i.item]: e.target.value }))} aria-label={`Cases received for item ${Number(i.item)}`} />
+            </label>
+          ))}
+        </div>
+      )}
+      onDone={reload} />
+  );
+}
+
 // ---------------------------------------------------------------- billing document
 
 function BillingDoc({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void }) {
   const types = useNames('billingType');
+  const closeAll = useContext(CloseAllContext);
+  const { go } = useNav();
+  const returnable = d.billingType === 'ZF2' && !d.cancelled && (d.items || []).length > 0;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         {d.cancelled ? <Badge tone="bad">Cancelled by {d.cancellationDoc}</Badge> : <Badge tone="good">Active</Badge>}
         {d.cancels && <Badge tone="muted">Cancels {d.cancels}</Badge>}
+        {d.billingType === 'ZRE' && d.reference && <span className="inline-flex items-center gap-1 text-2xs text-muted">Returns credit against invoice <DocLink kind="billing" no={d.reference} /></span>}
         {d.cleared ? <Badge tone="good">Paid (cleared)</Badge> : d.openAmount ? <Badge tone="warn">Open {inr(d.openAmount, true)} · due {day(d.dueDate)}</Badge> : null}
       </div>
       <div className="grid grid-cols-2 gap-3 rounded-2xl border border-line bg-panel p-4 sm:grid-cols-4">
@@ -414,9 +543,20 @@ function BillingDoc({ me, d, reload }: { me: Me; d: AnyDoc; reload: () => void }
         </div>
         {d.irn && <p className="mt-2 break-all font-mono text-2xs text-faint">IRN {d.irn}</p>}
       </div>
+      {(d.returns || []).length > 0 && (
+        <div className="space-y-1.5 rounded-2xl border border-line bg-panel p-4 text-[13px]">
+          <p className="text-2xs font-bold uppercase tracking-wide text-muted">Returns against this invoice</p>
+          {(d.returns as AnyDoc[]).map((x) => (
+            <p key={x.salesOrder} className="flex flex-wrap items-center gap-2">Return <DocLink kind="sales" no={x.salesOrder} /> · {day(x.createdOn)} · {qty(x.qty)} CS <StatusBadge s={x.status} /></p>
+          ))}
+        </div>
+      )}
       {!d.cancelled && d.billingType !== 'S1' && (
-        <div className="flex justify-end">
-          <SapAction me={me} action="CANCEL_BILLING" doc={{ billingDoc: d.billingDoc }} label="Cancel invoice" reason danger why={d.cleared && 'Paid - reset the clearing in Finance first'}
+        <div className="flex flex-wrap justify-end gap-2">
+          {returnable && can(me, 'CREATE_MEMO') && (
+            <Button size="sm" onClick={() => { closeAll(); go('/sales-orders', { tab: 'create', type: 'RETURN', invoice: d.billingDoc }); }}>Return goods</Button>
+          )}
+          <SapAction me={me} action="CANCEL_BILLING" doc={{ billingDoc: d.billingDoc }} label="Cancel invoice" reason danger why={(d.cleared && 'Paid - reset the clearing in Finance first') || ((d.returns || []).length > 0 && 'A return refers to this invoice - settle the return first')}
             confirm={`Cancel ${d.billingDoc}? SAP posts a cancellation (S1) and the IRN must be cancelled within 24 hours (no active e-way bill may remain).`} onDone={reload} />
         </div>
       )}

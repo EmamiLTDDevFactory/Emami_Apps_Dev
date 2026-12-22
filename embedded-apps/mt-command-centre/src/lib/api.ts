@@ -55,6 +55,7 @@ export const api = {
   sapDoc: (action: string, doc: Record<string, unknown>, key: string, testRun = false) =>
     post<{ testRun: boolean; result: T.DocResult }>(`/documents/${action.toLowerCase().replace(/_/g, '-')}`, { doc, testRun }, key).then((b) => b.result),
   document: (kind: T.DocKind, no: string) => get<{ document: T.AnyDoc }>(`/documents/${kind}/${encodeURIComponent(no)}`).then((b) => b.document),
+  returnable: (invoice: string) => get<{ invoice: T.ReturnInvoice }>(`/returns/invoice/${encodeURIComponent(invoice)}`).then((b) => b.invoice),
   salesDocuments: (category = '') => get<{ documents: T.Order[] }>('/sales-documents', { category }).then((b) => b.documents),
   // retailer POs (EDI / bot / manual staging) -> sales orders
   b2bPos: (refresh?: boolean) => get<T.B2bList>('/b2b/pos', { refresh: refresh ? 1 : undefined }),

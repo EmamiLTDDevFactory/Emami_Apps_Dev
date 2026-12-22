@@ -4,8 +4,9 @@
  *   Orders            all sales orders (open / waiting for stock / PO expiring / on hold); click = display + change
  *   Memos & returns   credit / debit memo requests and returns with their approval state (four-eyes: billing block
  *                     until a second person approves, then billed with IRN)
- *   Create            one form for a sales order, credit or debit memo request or return - "Check in SAP" (simulation)
- *                     then create; the new document opens at once
+ *   Create            one form for a sales order, credit or debit memo request - "Check in SAP" (simulation) then
+ *                     create; the new document opens at once. A return always starts from the invoice it reverses
+ *                     (ReturnFromInvoice: SAP return order with reference to the billing document).
  */
 import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
@@ -16,11 +17,12 @@ import type { Me } from '@/lib/types';
 import { DocLink, SapAction, StatusBadge, useDoc } from '../Documents';
 import { Button, Card, Empty, ErrorBox, Field, ListSkeleton, SearchBox, Tabs, ValuePicker, cx, inputCls, textareaCls, useLoad, useNav } from '../ui';
 import OrdersScreen from './OrdersScreen';
+import ReturnFromInvoice from './ReturnFromInvoice';
 
 type Tab = 'orders' | 'memos' | 'create';
 const CATS = [
   { id: 'ORDER', label: 'Sales order', hint: 'Standard order (ZOR) - stock is confirmed, then delivered and invoiced' },
-  { id: 'RETURN', label: 'Return order', hint: 'Goods coming back (damaged, expiry, recall) - credit after the return is received' },
+  { id: 'RETURN', label: 'Return against an invoice', hint: 'Goods coming back (damaged, expiry, recall) - copied from the invoice, credit after the goods are received' },
   { id: 'CREDIT_REQ', label: 'Credit memo request', hint: 'Price difference, scheme, short supply claim - needs a second person to approve' },
   { id: 'DEBIT_REQ', label: 'Debit memo request', hint: 'Under-billing, freight or other charge to the retailer - needs approval' },
 ] as const;
@@ -50,7 +52,7 @@ export function MemoList({ pending }: { pending?: boolean } = {}) {
   const open = useDoc();
   const rows = useMemo(() => {
     const Q = q.trim().toUpperCase();
-    return (data || []).filter((o) => (!pending || o.status !== 'BILLED') && (!Q || `${o.salesOrder} ${o.soldTo} ${o.soldToName} ${o.customerPo}`.toUpperCase().includes(Q)));
+    return (data || []).filter((o) => (!pending || !['BILLED', 'CREDITED'].includes(o.status)) && (!Q || `${o.salesOrder} ${o.soldTo} ${o.soldToName} ${o.customerPo}`.toUpperCase().includes(Q)));
   }, [data, q, pending]);
   return (
     <div className="space-y-3">
@@ -96,7 +98,8 @@ const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().
 
 function CreateDocument({ me }: { me: Me }) {
   const open = useDoc();
-  const [cat, setCat] = useState<(typeof CATS)[number]['id']>('ORDER');
+  const { route } = useNav();
+  const [cat, setCat] = useState<(typeof CATS)[number]['id']>(CATS.some((c) => c.id === route.query.type) ? route.query.type as (typeof CATS)[number]['id'] : 'ORDER');
   const [soldTo, setSoldTo] = useState<string[]>([]);
   const [soldToName, setSoldToName] = useState('');
   const [shipTo, setShipTo] = useState<string[]>([]);
@@ -124,18 +127,22 @@ function CreateDocument({ me }: { me: Me }) {
       items: filled.map((r) => ({ material: r.material, plant: r.plant, quantity: Number(r.quantity), price: Number(r.price) || 0 })) };
 
   const reset = () => { setItems([blank()]); setPo(''); setRefDoc(''); setNote(''); setPoValidTo(''); };
+  const chooser = (
+    <Card title="What do you want to create?">
+      <div className="grid gap-2 sm:grid-cols-2">
+        {CATS.map((c) => (
+          <button key={c.id} type="button" onClick={() => setCat(c.id)} className={cx('rounded-xl border p-3 text-left transition', cat === c.id ? 'border-accent bg-accent/5 ring-1 ring-accent' : 'border-line hover:border-accent/40')}>
+            <p className="text-sm font-bold">{c.label}</p><p className="text-2xs text-muted">{c.hint}</p>
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
+  if (cat === 'RETURN') return <div className="space-y-4">{chooser}<ReturnFromInvoice me={me} initialInvoice={route.query.invoice || ''} /></div>;
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
-        <Card title="What do you want to create?">
-          <div className="grid gap-2 sm:grid-cols-2">
-            {CATS.map((c) => (
-              <button key={c.id} type="button" onClick={() => setCat(c.id)} className={cx('rounded-xl border p-3 text-left transition', cat === c.id ? 'border-accent bg-accent/5 ring-1 ring-accent' : 'border-line hover:border-accent/40')}>
-                <p className="text-sm font-bold">{c.label}</p><p className="text-2xs text-muted">{c.hint}</p>
-              </button>
-            ))}
-          </div>
-        </Card>
+        {chooser}
         <Card title="Customer and sales area">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Sold-to party" required><ValuePicker field="soldTo" label="Sold-to party" value={soldTo} multi={false} onName={(_, n) => setSoldToName(n)} onChange={(v) => { setSoldTo(v); setShipTo([]); }} /></Field>
@@ -159,7 +166,7 @@ function CreateDocument({ me }: { me: Me }) {
                 <Field label="Plant"><ValuePicker field="plant" label="Plant" value={r.plant ? [r.plant] : []} multi={false} onChange={(v) => setItem(i, 'plant', v[0] || '')} /></Field>
                 <Field label="Quantity (CS)"><input type="number" min={1} className={inputCls} value={r.quantity} onChange={(e) => setItem(i, 'quantity', e.target.value)} /></Field>
                 <button type="button" onClick={() => setItems((rows) => (rows.length > 1 ? rows.filter((_, j) => j !== i) : [blank()]))} className="grid h-9 w-9 place-items-center rounded-lg text-muted hover:bg-bad/10 hover:text-bad" aria-label={`Remove item ${i + 1}`}><Trash2 size={16} /></button>
-                {!isOrder && cat !== 'RETURN' && <Field label="Amount per case (₹)" hint="Empty = SAP pricing" className="sm:col-span-4"><input type="number" min={0} step="0.01" className={cx(inputCls, 'sm:max-w-[200px]')} value={r.price} onChange={(e) => setItem(i, 'price', e.target.value)} /></Field>}
+                {!isOrder && <Field label="Amount per case (₹)" hint="Empty = SAP pricing" className="sm:col-span-4"><input type="number" min={0} step="0.01" className={cx(inputCls, 'sm:max-w-[200px]')} value={r.price} onChange={(e) => setItem(i, 'price', e.target.value)} /></Field>}
               </div>
             ))}
           </div>

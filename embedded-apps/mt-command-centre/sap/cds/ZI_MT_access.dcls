@@ -21,6 +21,13 @@ define role ZI_MT_BILLING {
     where ( SalesOrg ) = aspect pfcg_auth( V_VBRK_VKO, VKORG, ACTVT = '03' );
 }
 
+@EndUserText.label: 'MT: ZI_MT_InvoiceReturnable by sales organisation'
+@MappingRole: true
+define role ZI_MT_INVOICERETURNABLE {
+  grant select on ZI_MT_InvoiceReturnable
+    where ( SalesOrg ) = aspect pfcg_auth( V_VBRK_VKO, VKORG, ACTVT = '03' );
+}
+
 @EndUserText.label: 'MT: ZI_MT_CustomerVH by sales organisation'
 @MappingRole: true
 define role ZI_MT_CUSTOMERVH {
