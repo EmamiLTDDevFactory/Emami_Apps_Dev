@@ -215,9 +215,14 @@ export interface UploadRow { row: number; fy?: number | string | null; key: stri
 /** Simple budget template (sheets per head, brand names, Rs crore): one row of a head sheet. */
 export interface SimpleBudgetRow { row: number; sheet: string; name: string; months: (number | string | null)[] }
 /** Brand-name list IT keeps: brand name as the users write it -> reporting key (SAP report row); ignore = a total row. */
-export interface BudgetBrand { name: string; key: string; ignore: boolean; note?: string; /** users' sheets the brand is on; empty = every sheet */ sheets?: string[] }
+export interface BudgetBrand { name: string; key: string; ignore: boolean; note?: string; /** new product, not in SAP yet: the server makes key NEW-... */ newProduct?: boolean; /** users' sheets the brand is on; empty = every sheet */ sheets?: string[] }
 export interface BudgetBrandsInfo { entries: BudgetBrand[]; updatedBy: string | null; updatedAt: string | null; sheets: { sheet: string; header: string }[]; reportRows: { key: string; product: string; range: string; category: string }[] }
-export interface BudgetBrandsSave { errors: { row: number; message: string }[]; errorCount: number; saved: boolean; count?: number; linked?: number; ignored?: number }
+export interface BudgetBrandsSave {
+  errors: { row: number; message: string }[]; errorCount: number; saved: boolean; count?: number; linked?: number; ignored?: number; newProducts?: number;
+  /** links that change (old key -> new key) and the active budget versions with lines under the old key */
+  relinked?: { name: string; from: string; to: string }[]; moves?: { fy: number; kind: 'OB' | 'RB'; version: number; lines: number; amount: number }[];
+  created?: { fy: number; kind: 'OB' | 'RB'; version: number }[];
+}
 export interface SimpleTemplate { fy: number; kind: 'OB' | 'RB'; version: number | null; brandCount: number; unplaced: number; sheets: { sheet: string; header: string; rows: { name: string; key: string; months: number[] }[] }[] }
 export interface UploadResult {
   /** Simple template: brand names with amounts that are not linked to an SAP report row yet (not loaded), in Rs crore. */

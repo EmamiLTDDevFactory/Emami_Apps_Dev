@@ -137,3 +137,59 @@ test('simple template routes: brand list (admin only), upload in crore shown in 
         db.pool.query = realQuery;
     }
 });
+
+test('negative amounts are made positive and listed; a new product loads as its own row and moves to SAP when linked', async () => {
+    const t = BS.toUploadRows([{ row: 3, sheet: 'BTL Others', name: 'Vapourising Rub', months: M(0.0542, -0.0208, '-0.01') }], [{ name: 'Vapourising Rub', key: 'K' }], 2026);
+    assert.deepEqual(t.rows[0].months.slice(0, 3), [0.0542, 0.0208, 0.01]);
+    assert.deepEqual(t.madePositive, [{ sheet: 'BTL Others', name: 'Vapourising Rub', months: ['May', 'Jun'] }]);
+    const nv = BS.validateBrands([{ name: 'NR Super Strong', newProduct: true }, { name: 'NR Super-Strong!', newProduct: true }, { name: 'X', key: 'NEW-NR-SUPER-STRONG-3' }], ['NEW-NR-SUPER-STRONG-2']);
+    assert.deepEqual(nv.entries.map((e) => e.key), ['NEW-NR-SUPER-STRONG', 'NEW-NR-SUPER-STRONG-4', 'NEW-NR-SUPER-STRONG-3'], 'unique placeholder keys');
+
+    resetMemoryStore();
+    const realQuery = db.pool.query;
+    db.pool.query = stubAccess;
+    const app = express();
+    app.use(express.json({ limit: '6mb' }));
+    app.use('/x', router);
+    const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, () => resolve(s)); });
+    const base = `http://127.0.0.1:${server.address().port}/x`;
+    const call = (method, path, email, body) => fetch(base + path, { method, headers: { Authorization: `Bearer ${token(email)}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined })
+        .then(async (r) => ({ status: r.status, body: await r.json() }));
+    const A = 'admin@emamigroup.com'; const U = 'user@emamigroup.com';
+    try {
+        const tpl = (await call('GET', '/budget/template?fy=2026&period=12&kind=OB', A)).body;
+        const [k1, k2] = [...new Set(tpl.lines.map((l) => l.key))];
+        await call('PUT', '/budget/brands', A, { entries: [{ name: 'Old Brand', key: k1 }, { name: 'NR Super Strong', newProduct: true }] });
+        const up = (await call('POST', '/budget/upload', A, { fy: 2026, kind: 'OB', layout: 'simple', fileName: 'f.xlsx', rows: [
+            { row: 3, sheet: 'ATL', name: 'Old Brand', months: M(1, -0.5) },
+            { row: 4, sheet: 'ATL', name: 'NR Super Strong', months: M(0.4) },
+        ] })).body;
+        assert.equal(up.errorCount, 0);
+        assert.equal(up.saved.total, 1.9e7, '1 + |-0.5| + 0.4 crore');
+        assert.ok(up.warnings.some((w) => /Negative amounts made positive: ATL, Old Brand \(May\)/.test(w.message)));
+        const rows = (await call('GET', '/summary?fy=2026&period=12', U)).body.rows;
+        const nr = rows.filter((r) => r.ReportingKey === 'NEW-NR-SUPER-STRONG');
+        assert.equal(nr.reduce((a, r) => a + r.OBAnnualAmount, 0), 0.4e7, 'new product: its own budget row');
+        assert.ok(nr.every((r) => r.ItemCategory === BS.NEW_CATEGORY && r.Product === 'NR Super Strong'));
+
+        // SAP now has it: change the link on screen -> the dry run shows what moves, the save makes a new version.
+        const list = (await call('GET', '/budget/brands?fy=2026', A)).body.entries;
+        const edited = list.map((e) => (e.name === 'NR Super Strong' ? { ...e, key: k2 } : e));
+        const dry = (await call('PUT', '/budget/brands', A, { entries: edited, dryRun: true })).body;
+        assert.deepEqual(dry.moves, [{ fy: 2026, kind: 'OB', version: 1, lines: 1, amount: 0.4e7 }]);
+        const saved = (await call('PUT', '/budget/brands', A, { entries: edited })).body;
+        assert.deepEqual(saved.created, [{ fy: 2026, kind: 'OB', version: 2 }]);
+        const after = (await call('GET', '/summary?fy=2026&period=12', U)).body.rows;
+        assert.equal(after.filter((r) => r.ReportingKey === 'NEW-NR-SUPER-STRONG').length, 0);
+        assert.equal(after.filter((r) => r.ReportingKey === k2).reduce((a, r) => a + r.OBAnnualAmount, 0), 0.4e7, 'moved to the SAP row (uploaded OB replaces the mock budget)');
+        assert.ok(!after.filter((r) => r.ReportingKey === k2).some((r) => r.ItemCategory === BS.NEW_CATEGORY), 'SAP names, not the new-product label');
+        const back = (await call('GET', '/budget/simple?fy=2026&kind=OB', A)).body;
+        assert.equal(back.sheets[0].rows.find((r) => r.name === 'NR Super Strong').months[0], 0.4e7, 'template unchanged for the team');
+        const log = (await call('GET', '/audit', A)).body.entries;
+        assert.ok(log.some((e) => e.action === 'budget.relink'));
+        assert.equal((await call('PUT', '/budget/brands', A, { entries: edited, moveBudget: false, dryRun: true })).body.moves.length, 0);
+    } finally {
+        server.close();
+        db.pool.query = realQuery;
+    }
+});
