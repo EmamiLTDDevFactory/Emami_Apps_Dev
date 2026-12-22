@@ -1,5 +1,8 @@
 // Amounts arrive in INR (company code currency). The MIS shows Rs lakh by default; crore and rupees on request.
 export type Unit = 'lakh' | 'crore' | 'inr';
+/** Name of the budget in force (versioning): RB once the year has a revised budget, else OB. The RB fields carry it. */
+export const budgetName = (meta: { budgetBasis?: { cy: 'RB' | 'OB'; py: 'RB' | 'OB' } } | null | undefined, year: 'cy' | 'py' = 'cy') => meta?.budgetBasis?.[year] ?? 'RB';
+
 export const UNIT_DIV: Record<Unit, number> = { lakh: 1e5, crore: 1e7, inr: 1 };
 export const UNIT_LABEL: Record<Unit, string> = { lakh: '₹ lakh', crore: '₹ crore', inr: '₹' };
 

@@ -85,6 +85,15 @@ Stored in Postgres schema `publicity_expenses` (created on first use, additive o
   which active budgets carry the old link and moves them (a new version each, audit `budget.relink`, roll-back as any
   version). The link list offers SAP rows with postings this year or last year. Step-by-step guide for the teams:
   *Budget upload - step-by-step guide.pdf* in the *Budget manual template* folder.
+- **Budget in force = latest version (user decision 2026-12-22)** - RB is the revised budget that replaces OB as a whole,
+  like versioning. Per fiscal year the server decides once (`effectiveBudget` / `basisOf` in budget.js, called at the
+  end of `reportRows`): the year has an active RB upload (or, on SAP / mock budget, any RB amount) -> RB everywhere, a
+  row the RB leaves at zero stays zero; else OB. The RB fields carry the budget in force (annual, YTD, deviation; PY
+  the same for year n-1), the OB fields keep the opening budget as loaded, `meta.budgetBasis = { cy, py }`. Screens
+  show one budget only, labelled RB or OB as in force (MIS report: no OB columns; Budget vs actual: no OB column, card
+  *Budget in force* instead of the OB -> RB revision). The first RB of a year starts from the OB: a simple-template RB
+  upload keeps the other sheets of the active OB, and both templates (simple and code-based) of RB come filled with
+  the OB until an RB exists. Total Generics / Total Ethical Existing are total rows (user decision 2026-12-22).
 - **Mappings** - spend class (ATL / BTL / other) and GR Total MIS membership of each header group, a group for report
   headers SAP sends that the app does not know, and the media / activity bucket of any G/L.
 - **Product access** - which products each user sees, and adding a person to the app (see *Product access* below).

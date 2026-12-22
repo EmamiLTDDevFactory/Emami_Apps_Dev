@@ -152,6 +152,10 @@ test('budget upload: template -> fill -> check -> save as a version -> report us
   // PY budget: FY'26 not uploaded -> dummy, said on the screen; the KPI compares RB with the PY RB of the same periods.
   await expect(page.getByTestId('py-budget-dummy')).toBeVisible();
   await expect(page.getByText(/RB budget vs/)).toBeVisible();
+  // Versioning: the uploaded RB is the budget in force; no OB column next to it.
+  await expect(page.getByText('Budget in force', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Revised budget - replaces the OB/)).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: /^OB / })).toHaveCount(0);
 });
 
 test('simple budget: IT links brand names, users upload their sheets in Rs crore, an unknown brand is linked in the check', async ({ page }, info) => {
