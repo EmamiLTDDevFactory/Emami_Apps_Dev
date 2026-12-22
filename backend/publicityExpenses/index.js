@@ -51,6 +51,7 @@ const { headerGroup, medium, publicConfig, isUnmapped, validateMapping } = requi
 const { applyMockBudget, applyMockPyBudget, envBudgetSource, validateUpload, applyUploadedBudget, fyCell, PY_FIELDS } = require('./budget');
 const R = require('./rules');
 const S = require('./selection');
+const BS = require('./budgetSimple');
 const G = require('./guard');
 const { getStore } = require('./store');
 const { createNsv } = require('./nsv');
@@ -1014,7 +1015,14 @@ router.get('/budget/template', requireAdmin, handle('budget-template', async (re
     const mapping = await mappingNow();
     const rows = enrich(await selectionSummary(p), mapping);
     const active = await store().budget.active(Number(p.fy));
-    const current = new Map((active[kind]?.lines || []).map((l) => [`${l.reportingKey}|${l.headerGroup}|${l.site}`, l]));
+    // Several lines may share key|header|site (simple template: BTL Research + BTL Others of one brand ...): added up.
+    const current = new Map();
+    for (const l of active[kind]?.lines || []) {
+        const k = `${l.reportingKey}|${l.headerGroup}|${l.site}`;
+        const c = current.get(k);
+        if (!c) current.set(k, { annual: l.annual, months: [...l.months] });
+        else { c.annual = r2(c.annual + l.annual); l.months.forEach((m, i) => { c.months[i] += m; }); }
+    }
     const m = new Map();
     for (const r of rows) {
         const k = `${r.ReportingKey}|${r.HeaderGroup}|`;
@@ -1042,7 +1050,16 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
     const fy = Number(b.fy);
     const kind = String(b.kind || '').toUpperCase();
     const mapping = await mappingNow();
-    const input = Array.isArray(b.rows) ? b.rows : [];
+    let input = Array.isArray(b.rows) ? b.rows : [];
+    // Simple template (sheets per head, brand names, Rs crore): brand names -> reporting keys via the IT brand-name list.
+    let simple = null;
+    if (b.layout === 'simple') {
+        if (input.length > 20000) throw new BadInput('At most 20000 lines per upload.');
+        const brands = (await store().settings.get(BS.SETTING))?.entries || [];
+        simple = BS.toUploadRows(input, brands, fy);
+        input = simple.rows;
+        b.unit = 'crore';
+    }
     // One file may carry several fiscal years (column "Fiscal year"; blank = the selected year): one version per year.
     const yearErrors = [];
     const groups = new Map();
@@ -1068,15 +1085,35 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
         const v = validateUpload({ ...b, fy: y, rows }, known, mapping);
         const active = okFy(y) ? await store().budget.active(y) : {};
         const prev = active[kind];
+        // Simple template: each team may upload only its own sheet(s). The new version = the sheets in this file + every
+        // other sheet's lines of the active version (kept as they are), so one team's upload never wipes another's.
+        if (simple && prev && !v.errors.length) {
+            const inFile = new Set(simple.sheets);
+            const headersInFile = new Set(BS.SHEETS.filter((x) => inFile.has(x.sheet)).map((x) => x.header));
+            const kept = prev.lines.filter((l) => (l.labels?.sheet ? !inFile.has(l.labels.sheet) : !headersInFile.has(l.headerGroup)));
+            if (kept.length) {
+                const keptSheets = [...new Set(kept.map((l) => l.labels?.sheet || headerGroup(l.headerGroup, mapping).label))];
+                v.lines.push(...kept.map((l) => ({ companyCode: l.companyCode, reportingKey: l.reportingKey, headerGroup: l.headerGroup, site: l.site, annual: l.annual, months: l.months, labels: l.labels || {} })));
+                const byHeader = {};
+                for (const l of v.lines) byHeader[l.headerGroup] = r2((byHeader[l.headerGroup] || 0) + l.annual);
+                v.totals = { total: r2(v.lines.reduce((t, l) => t + l.annual, 0)), byHeader };
+                v.warnings.push({ row: 0, message: `Kept from the active ${kind} v${prev.version.version} (not in this file): ${keptSheets.join(', ')} - ${kept.length} lines.` });
+            }
+        }
         const previous = prev ? { version: prev.version.version, total: prev.version.total, byHeader: prev.lines.reduce((o, l) => { o[l.headerGroup] = r2((o[l.headerGroup] || 0) + l.annual); return o; }, {}) } : null;
         years.push({ fy: y, v, previous });
     }
     const many = years.length > 1;
     const errors = [...yearErrors, ...years.flatMap((y) => y.v.errors.map((e) => (e.row === 0 && many ? { ...e, message: `FY ${y.fy}: ${e.message}` } : e)))].sort((a, c) => a.row - c.row);
     // A year whose lines are all blank / zero is not saved (the active budget of that year stays); a file with no amounts at all is an error.
+    const warnings0 = [];
     const filled = years.filter((y) => y.v.lines.length);
-    if (!errors.length && !filled.length) errors.push({ row: 0, message: 'The file has no budget amounts - fill Annual (or the months) for at least one line.' });
+    if (simple?.badSheets.length) warnings0.push({ row: 0, message: `Sheet(s) not read: ${simple.badSheets.join(', ')} - the template's sheets are ${BS.SHEETS.map((x) => x.sheet).join(', ')}.` });
+    if (simple?.unlinked.length) warnings0.push({ row: 0, message: `${simple.unlinked.length} brand name(s) are not linked to an SAP report row yet - NOT loaded (Rs ${r2(simple.unlinked.reduce((a, u) => a + u.total, 0))} crore). Link them below and check again.` });
+    if (simple?.ignored) warnings0.push({ row: 0, message: `${simple.ignored} total row(s) skipped (the app makes every total itself).` });
+    if (!errors.length && !filled.length) errors.push({ row: 0, message: simple?.unlinked.length ? 'None of the brand names with amounts is linked to an SAP report row yet - link them below.' : 'The file has no budget amounts - fill Annual (or the months) for at least one line.' });
     const warnings = [
+        ...warnings0,
         ...years.flatMap((y) => y.v.warnings.map((w) => (many ? { ...w, message: `FY ${y.fy}: ${w.message}` } : w))),
         ...(many ? years.filter((y) => !y.v.lines.length).map((y) => ({ row: 0, message: `FY ${y.fy}: no amounts in the file - not saved, the active ${kind} of that year stays.` })) : []),
     ];
@@ -1086,6 +1123,7 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
         errors: errors.slice(0, 500), errorCount: errors.length, warnings,
         lineCount: years.reduce((s, y) => s + y.v.lines.length, 0), skipped: years.reduce((s, y) => s + y.v.skipped, 0),
         totals: main ? main.v.totals : { total: 0, byHeader: {} }, phasing: main ? main.v.phasing : 'straight', previous: main ? main.previous : null, years: yearOut,
+        unlinked: simple ? simple.unlinked.map((u) => ({ ...u, total: r2(u.total) })) : [],
     };
     if (b.dryRun || errors.length) return { ...summary, saved: null, savedAll: [] };
     const note = String(b.note || '').trim().slice(0, 300);
@@ -1096,6 +1134,55 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
         savedAll.push(version);
     }
     return { ...summary, saved: savedAll.find((v) => Number(v.fy) === fy) || savedAll[0] || null, savedAll };
+}));
+
+/* Simple budget template (budgetSimple.js): the brand-name list IT keeps, and the template filled with the active version.
+   GET /budget/brands             list + SAP report rows to link to (admin)
+   PUT /budget/brands { entries, mode: replace | merge }   save (from the IT file or links made in the upload check)
+   GET /budget/simple?fy&kind     sheets x brand names x 12 months (rupees) of the active version */
+router.get('/budget/brands', requireAdmin, handle('budget-brands', async (req) => {
+    const fy = Number(req.query.fy);
+    const saved = await store().settings.get(BS.SETTING);
+    const rows = okFy(fy) ? await rawSummary({ fy: String(fy), period: 12 }).catch(() => []) : [];
+    const rowsOf = new Map();
+    for (const r of rows) {
+        if (!r.ReportingKey || rowsOf.has(r.ReportingKey)) continue;
+        rowsOf.set(r.ReportingKey, { key: r.ReportingKey, product: String(r.Product || r.MISHeading || r.ProductGroup || '').trim(), range: String(r.ProductRange || '').trim(), category: String(r.ItemCategory || r.ProductGroup || '').trim() });
+    }
+    return { entries: saved?.entries || [], updatedBy: saved?.updatedBy ?? null, updatedAt: saved?.updatedAt ?? null, sheets: BS.SHEETS.map((x) => ({ sheet: x.sheet, header: x.header })), reportRows: [...rowsOf.values()].sort((a, c) => a.product.localeCompare(c.product)) };
+}));
+
+router.put('/budget/brands', requireAdmin, handle('budget-brands-save', async (req) => {
+    const mode = req.body?.mode === 'merge' ? 'merge' : 'replace';
+    const v = BS.validateBrands(req.body?.entries);
+    if (v.errors) return { errors: v.errors.slice(0, 200), errorCount: v.errors.length, saved: false };
+    const before = (await store().settings.get(BS.SETTING))?.entries || [];
+    let entries = v.entries;
+    // merge = links made in the upload check: update those names, keep the rest (and the order). Sheets: added to the
+    // brand's sheets (a brand that had none = every sheet gets the sheets it was linked from).
+    if (mode === 'merge') {
+        const m = new Map(v.entries.map((e) => [BS.norm(e.name), e]));
+        entries = before.map((e) => { const n = m.get(BS.norm(e.name)); return n ? { ...n, note: n.note || e.note || '', sheets: [...new Set([...(n.sheets?.length ? e.sheets || [] : []), ...(n.sheets || [])])] } : e; });
+        const had = new Set(before.map((e) => BS.norm(e.name)));
+        entries.push(...v.entries.filter((e) => !had.has(BS.norm(e.name))));
+        const again = BS.validateBrands(entries);
+        if (again.errors) return { errors: again.errors.slice(0, 200), errorCount: again.errors.length, saved: false };
+    }
+    if (req.body?.dryRun) return { errors: [], errorCount: 0, saved: false, count: entries.length, linked: entries.filter((e) => e.key).length, ignored: entries.filter((e) => e.ignore).length };
+    await store().settings.set(BS.SETTING, { entries, updatedBy: req.email, updatedAt: new Date().toISOString() }, req.email);
+    const changed = mode === 'merge' ? v.entries.map((e) => `${e.name} -> ${e.ignore ? 'total row' : e.key || 'not linked'}`) : undefined;
+    await audit(req, 'budget.brands.save', { mode, count: entries.length, linked: entries.filter((e) => e.key).length, ignored: entries.filter((e) => e.ignore).length, before: before.length, changed });
+    return { errors: [], errorCount: 0, saved: true, count: entries.length, linked: entries.filter((e) => e.key).length, ignored: entries.filter((e) => e.ignore).length };
+}));
+
+router.get('/budget/simple', requireAdmin, handle('budget-simple', async (req) => {
+    const fy = Number(req.query.fy);
+    if (!okFy(fy)) throw new BadInput('Fiscal year must be a year like 2026.');
+    const kind = String(req.query.kind || 'OB').toUpperCase() === 'RB' ? 'RB' : 'OB';
+    const [saved, active] = await Promise.all([store().settings.get(BS.SETTING), store().budget.active(fy)]);
+    const lines = active[kind]?.lines || [];
+    const t = BS.simpleTemplate(saved?.entries || [], lines);
+    return { fy, kind, version: active[kind]?.version?.version ?? null, brandCount: (saved?.entries || []).filter((e) => !e.ignore).length, ...t };
 }));
 
 router.get('/budget/versions/:id/lines', requireAdmin, handle('budget-lines', async (req) => {

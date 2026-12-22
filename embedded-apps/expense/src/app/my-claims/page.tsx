@@ -96,9 +96,14 @@ function MyClaimsInner() {
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilterSearch, setTypeFilterSearch] = useState('');
   const [selectedExpenseType, setSelectedExpenseType] = useState('All');
+  // EDSK9B0F6Y: lets a proxy filter their own "My Claims" down to one beneficiary's claims -
+  // client-side only (same pattern as the other filters here), built from whichever benefPernr/
+  // benefName pairs already appear in this person's own fetched claims.
+  const [selectedBenefPernr, setSelectedBenefPernr] = useState('All');
   const [selectedStatus, setSelectedStatus] = useState(() => getStatusParamValue(searchParams.get('status')));
   const [typeFilterModal, setTypeFilterModal] = useState(false);
   const [statusFilterModal, setStatusFilterModal] = useState(false);
+  const [benefFilterModal, setBenefFilterModal] = useState(false);
   const [messageModal, setMessageModal] = useState<MessageModalState>(null);
   // Fiscal-year slider: always-on, 5 years visible (2 before, selected in the middle, 2 after).
   // Clicking any visible year re-centers the window on it — defaults to the current year.
@@ -137,6 +142,20 @@ function MyClaimsInner() {
 
   const filteredClaims = filterClaims('employee', searchQuery, selectedExpenseType, selectedStatus);
 
+  // Every distinct beneficiary among this user's OWN proxy claims (i.e. claims they raised, not
+  // ones they're the beneficiary of) - only ever non-empty for an actual proxy.
+  const beneficiaryOptions = useMemo(() => {
+    const userNumeric = currentUser?.employeeId?.replace(/\D/g, '').padStart(8, '0') || '';
+    const seen = new Map<string, string>();
+    filteredClaims.forEach((c) => {
+      if (!c.isProxyClaim) return;
+      const proxyNumeric = c.proxyPernr?.replace(/\D/g, '').padStart(8, '0') || '';
+      if (proxyNumeric !== userNumeric) return; // this is a claim raised FOR this user, not BY them
+      if (c.benefPernr) seen.set(c.benefPernr, c.benefName || c.benefPernr);
+    });
+    return Array.from(seen.entries());
+  }, [filteredClaims, currentUser?.employeeId]);
+
   // The 5 years currently visible in the slider — 2 before, the selected year in the middle, 2
   // after. Pure integer arithmetic, not clamped to years that actually have claims, so the window
   // keeps sliding freely in either direction even into years with no data (shows an empty state).
@@ -162,6 +181,9 @@ function MyClaimsInner() {
       }
     }
     next = next.filter((c) => getSubmittedYear(c) === selectedFiscalYear);
+    if (selectedBenefPernr !== 'All') {
+      next = next.filter((c) => c.benefPernr === selectedBenefPernr);
+    }
     if (selectedMonth || dateFrom || dateTo) {
       next = next.filter((c) => {
         const ts = getClaimCreatedTimestamp(c);
@@ -174,7 +196,7 @@ function MyClaimsInner() {
       });
     }
     return [...next].sort((a, b) => getClaimCreatedTimestamp(b) - getClaimCreatedTimestamp(a));
-  }, [filteredClaims, period, selectedFiscalYear, selectedMonth, dateFrom, dateTo]);
+  }, [filteredClaims, period, selectedFiscalYear, selectedMonth, dateFrom, dateTo, selectedBenefPernr]);
 
   const handleExportExcel = () => {
     if (displayedClaims.length === 0) {
@@ -224,6 +246,11 @@ function MyClaimsInner() {
           <Chip tone="brand" onClick={() => setStatusFilterModal(true)}>
             Status: {displayStatusLabel(selectedStatus)}
           </Chip>
+          {beneficiaryOptions.length > 0 && (
+            <Chip tone="brand" onClick={() => setBenefFilterModal(true)}>
+              For: {selectedBenefPernr === 'All' ? 'All' : (beneficiaryOptions.find(([pernr]) => pernr === selectedBenefPernr)?.[1] || selectedBenefPernr)}
+            </Chip>
+          )}
           <Chip tone="green" icon={Download} onClick={handleExportExcel}>
             Export Excel
           </Chip>
@@ -278,6 +305,17 @@ function MyClaimsInner() {
 
               <p className="line-clamp-2 text-xs text-inkSoft">{claim.justification}</p>
 
+              {claim.isProxyClaim && (() => {
+                const userNumeric = currentUser?.employeeId?.replace(/\D/g, '').padStart(8, '0') || '';
+                const proxyNumeric = claim.proxyPernr?.replace(/\D/g, '').padStart(8, '0') || '';
+                const amICreator = proxyNumeric === userNumeric;
+                return (
+                  <span className="w-fit rounded-full border border-brand bg-white px-2 py-0.5 text-[10px] font-bold text-brand">
+                    {amICreator ? `For: ${claim.benefName} (${claim.benefPernr})` : `Raised by: ${claim.proxyName} (${claim.proxyPernr})`}
+                  </span>
+                );
+              })()}
+
               <div className="flex items-start justify-between border-t border-line pt-2 text-2xs font-medium text-inkFaint">
                 <div className="flex flex-col items-start gap-1">
                   <span>Cost Center: {claim.costCenter}</span>
@@ -331,6 +369,30 @@ function MyClaimsInner() {
             >
               <span>{displayStatusLabel(item)}</span>
               {selectedStatus === item && <span className="text-brand">✓</span>}
+            </button>
+          ))}
+        </div>
+      </Modal>
+
+      <Modal open={benefFilterModal} title="Filter by Beneficiary" onClose={() => setBenefFilterModal(false)}>
+        <div className="flex flex-col">
+          <button
+            type="button"
+            onClick={() => { setSelectedBenefPernr('All'); setBenefFilterModal(false); }}
+            className="flex items-center justify-between border-b border-line py-3 text-left text-sm text-ink last:border-b-0"
+          >
+            <span>All</span>
+            {selectedBenefPernr === 'All' && <span className="text-brand">✓</span>}
+          </button>
+          {beneficiaryOptions.map(([pernr, name]) => (
+            <button
+              key={pernr}
+              type="button"
+              onClick={() => { setSelectedBenefPernr(pernr); setBenefFilterModal(false); }}
+              className="flex items-center justify-between border-b border-line py-3 text-left text-sm text-ink last:border-b-0"
+            >
+              <span>{name}</span>
+              {selectedBenefPernr === pernr && <span className="text-brand">✓</span>}
             </button>
           ))}
         </div>

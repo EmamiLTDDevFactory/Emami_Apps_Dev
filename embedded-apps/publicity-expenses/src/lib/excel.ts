@@ -13,6 +13,16 @@ export async function readSheet(file: File, prefer?: string): Promise<{ sheet: s
   return { sheet, rows };
 }
 
+/** Every sheet of a workbook as rows of cells (the simple budget template has one sheet per budget head). */
+export async function readBook(file: File): Promise<{ names: string[]; sheets: Record<string, Cell[][]> }> {
+  if (file.size > 8 * 1024 * 1024) throw new Error('The file is larger than 8 MB.');
+  const XLSX = await import('xlsx');
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const sheets: Record<string, Cell[][]> = {};
+  for (const n of wb.SheetNames) sheets[n] = XLSX.utils.sheet_to_json<Cell[]>(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: true });
+  return { names: wb.SheetNames, sheets };
+}
+
 const normH = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /**

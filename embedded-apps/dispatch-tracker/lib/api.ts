@@ -11,17 +11,17 @@ import {
   PendingInvoice,
   ReturnedInvoice,
 } from '@/types/models';
-import { normalizeInvoice } from './sapMapping';
+import { normalizeInvoice, parseDate, parseFloatSafe } from './sapMapping';
 
 const TOKEN_KEY = 'dis_session_token';
 
-// SAP system base URLs — NGD is the active one. NWP/NGQ are kept here, commented
+// SAP system base URLs — NWP is the active one. NGD/NGQ are kept here, commented
 // out, for quick switching if needed.
-const API_BASE_NGD = 'https://emdcindpwebapp1-bag2gfhjd9d4gkh6.centralindia-01.azurewebsites.net/api/NGD/ZIT_DISP_INTL_ANALYTICS_SRV';
-// const API_BASE_NWP = 'https://emdcindpwebapp1-bag2gfhjd9d4gkh6.centralindia-01.azurewebsites.net/api/NWP/ZIT_DISP_INTL_ANALYTICS_SRV';
+// const API_BASE_NGD = 'https://emdcindpwebapp1-bag2gfhjd9d4gkh6.centralindia-01.azurewebsites.net/api/NGD/ZIT_DISP_INTL_ANALYTICS_SRV';
+const API_BASE_NWP = 'https://emdcindpwebapp1-bag2gfhjd9d4gkh6.centralindia-01.azurewebsites.net/api/NWP/ZIT_DISP_INTL_ANALYTICS_SRV';
 // const API_BASE_NGQ = 'https://emdcindpwebapp1-bag2gfhjd9d4gkh6.centralindia-01.azurewebsites.net/api/NGQ/ZIT_DISP_INTL_ANALYTICS_SRV';
 
-export const API_BASE_URL = API_BASE_NGD;
+export const API_BASE_URL = API_BASE_NWP;
 
 export class ApiError extends Error {
   status: number;
@@ -198,7 +198,7 @@ async function postSapAction(entitySet: string, payload: any): Promise<{ ok: tru
   return { ok: true };
 }
 
-export interface DispatchPayload { invoice_no: string; werks: string; row_data: object; dispatch_date: string; edd: string | null; lr_no: string; vehicle_no: string; vehicle_type: string; transporter: string; cases: number; }
+export interface DispatchPayload { invoice_no: string; werks: string; row_data: object; dispatch_date: string; edd: string | null; lr_no: string; vehicle_no: string; vehicle_type: string; transporter: string; cases: number; route_code: string; distance_km: number | null; town: string; }
 export const postDispatch = (body: DispatchPayload) => postSapAction('InvoiceDispSet', {
   Vbeln: body.invoice_no,
   Werks: body.werks,
@@ -207,6 +207,10 @@ export const postDispatch = (body: DispatchPayload) => postSapAction('InvoiceDis
   // it, SAP's backend was recalculating EDD off the dispatch date instead of keeping the one
   // set at invoice creation.
   Edd: formatSAPDate(body.edd),
+  // Route details shown in the dialog (from SAP, or fetched via RouteDetailsSet).
+  Route: body.route_code,
+  Distz: body.distance_km != null ? String(body.distance_km) : "",
+  Ort01: body.town,
   LrNo: body.lr_no,
   VehicleNo: body.vehicle_no,
   VehicleType: body.vehicle_type,
@@ -240,6 +244,32 @@ export const postCancel = (body: CancelPayload) => postSapAction('InvoiceCanSet'
 // -------------------------------------------------------------------------
 // Lookups
 // -------------------------------------------------------------------------
+
+export interface RouteDetails { route_code: string; distance_km: number; town: string; edd: string | null; }
+/**
+ * RouteDetailsSet — Dispatch dialog's route lookup. Read by KEY (like CreditSet('…')), not $filter:
+ * RouteDetailsSet(Fkdat=datetime'2010-09-30T00:00:00',Werks='UN02',Route='ZGWKOL') — the three key fields
+ * (Fkdat = invoice date, which SAP adds the TAT to when it has to work out the EDD itself).
+ * SAP returns Distz (distance), Ort01 (town) and Edd.
+ */
+export const getRouteDetails = async (werks: string, routeCode: string, invoiceDate: string): Promise<RouteDetails> => {
+  const key = `Fkdat=${sapDateTimeLiteral(invoiceDate)},Werks='${encodeURIComponent(werks)}',Route='${encodeURIComponent(routeCode)}'`;
+  let res: any;
+  try {
+    res = await requestSap(`/RouteDetailsSet(${key})?$format=json`);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) throw new ApiError('No route details found for this Route Code.', 404);
+    throw e;
+  }
+  const r = res.d;
+  if (!r) throw new ApiError('No route details found for this Route Code.', 404);
+  return {
+    route_code: (r.Route || routeCode).trim(),
+    distance_km: parseFloatSafe(r.Distz),
+    town: (r.Ort01 || '').trim(),
+    edd: parseDate(r.Edd),
+  };
+};
 
 export const getTransporters = async (routeCode: string): Promise<string[]> => {
   const res: any = await requestSap(`/TransportSet?$filter=Route eq '${encodeURIComponent(routeCode)}'&$format=json`);

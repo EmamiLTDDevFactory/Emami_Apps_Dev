@@ -14,6 +14,36 @@ async function signIn(page: Page, token = process.env.E2E_TOKEN || '', email = '
   await page.evaluate(([t, e]) => { localStorage.setItem('emami_apps_session_token', t); localStorage.setItem('emami_apps_user_email', e); }, [token, email]);
 }
 const crore = (s: string) => Number(s.replace(/[^\d.]/g, ''));
+// Capture the workbooks the page builds: a real browser download leaves Playwright + system Edge with a TargetClosedError
+// at teardown (2026-11-23), although the file itself is fine. The Blob is taken where the page creates its URL (a fetch
+// of the blob: URL would be refused by the production CSP).
+async function captureFiles(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __file?: { name: string; b64: string } };
+    const blobs = new Map<string, Blob>();
+    const create = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (b: Blob | MediaSource) => { const u = create(b); if (b instanceof Blob) blobs.set(u, b); return u; };
+    HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) {
+      const blob = blobs.get(this.href);
+      if (!this.download || !blob) return;
+      const name = this.download;
+      blob.arrayBuffer().then((buf) => {
+        let s = ''; new Uint8Array(buf).forEach((b) => { s += String.fromCharCode(b); });
+        w.__file = { name, b64: btoa(s) };
+      });
+    };
+  });
+}
+async function takeFile(page: Page) {
+  await page.waitForFunction(() => !!(window as unknown as { __file?: unknown }).__file, null, { timeout: 30_000 });
+  const f = await page.evaluate(() => { const w = window as unknown as { __file: { name: string; b64: string } }; const x = w.__file; delete (w as { __file?: unknown }).__file; return x; });
+  return { name: f.name, wb: XLSX.read(Buffer.from(f.b64, 'base64'), { type: 'buffer' }) };
+}
+const writeXlsx = (file: string, sheets: [string, unknown[][]][]) => {
+  const wb = XLSX.utils.book_new();
+  for (const [n, rows] of sheets) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), n);
+  fs.writeFileSync(file, XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+};
 
 test('a viewer has no Settings; an admin has', async ({ page }, info) => {
   test.skip(info.project.name === 'mobile-360', 'role check is layout independent');
@@ -79,35 +109,19 @@ test('budget upload: template -> fill -> check -> save as a version -> report us
   await signIn(page);
   await page.goto(`${BASE}?v=settings&fy=2026&p=7`);
   await page.getByRole('tab', { name: /Budget upload/ }).click();
-  await expect(page.getByText('Upload a budget')).toBeVisible({ timeout: 60_000 });
-  await page.getByRole('tab', { name: /RB · revised/ }).click();
-  // Capture the workbook the Template button builds, in the page: a real browser download leaves Playwright + system
-  // Edge with a TargetClosedError at teardown (2026-11-23), although the file itself is fine.
-  await page.evaluate(() => {
-    const w = window as unknown as { __file?: { name: string; b64: string } };
-    // The Blob is taken where the page creates its URL (a fetch of the blob: URL would be refused by the production CSP).
-    const blobs = new Map<string, Blob>();
-    const create = URL.createObjectURL.bind(URL);
-    URL.createObjectURL = (b: Blob | MediaSource) => { const u = create(b); if (b instanceof Blob) blobs.set(u, b); return u; };
-    HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) {
-      const blob = blobs.get(this.href);
-      if (!this.download || !blob) return;
-      const name = this.download;
-      blob.arrayBuffer().then((buf) => {
-        let s = ''; new Uint8Array(buf).forEach((b) => { s += String.fromCharCode(b); });
-        w.__file = { name, b64: btoa(s) };
-      });
-    };
-  });
-  await page.getByRole('button', { name: /Template \(RB/ }).click();
-  await page.waitForFunction(() => !!(window as unknown as { __file?: unknown }).__file, null, { timeout: 30_000 });
-  const file = await page.evaluate(() => (window as unknown as { __file: { name: string; b64: string } }).__file);
+  const adv = page.getByTestId('budget-advanced');
+  await adv.locator('summary').click({ timeout: 60_000 });
+  await expect(adv.getByText('Upload a budget - code-based template')).toBeVisible();
+  await adv.getByRole('tab', { name: /RB · revised/ }).click();
+  await captureFiles(page);
+  await adv.getByRole('button', { name: /Template \(RB/ }).click();
+  const file = await takeFile(page);
   expect(file.name).toMatch(/-RB-lakh\.xlsx$/);
   const dir = test.info().outputPath();
   fs.mkdirSync(dir, { recursive: true });
 
   // Fill 30 lines: annual 12 lakh each, the first one phased by month.
-  const wb = XLSX.read(Buffer.from(file.b64, 'base64'), { type: 'buffer' });
+  const wb = file.wb;
   expect(wb.SheetNames).toEqual(['Budget', 'Read me']);
   const ws = wb.Sheets.Budget;
   const rows = XLSX.utils.sheet_to_json<(string | number | null)[]>(ws, { header: 1, defval: null });
@@ -122,12 +136,12 @@ test('budget upload: template -> fill -> check -> save as a version -> report us
   XLSX.utils.book_append_sheet(wb2, XLSX.utils.aoa_to_sheet(rows), 'Budget');
   fs.writeFileSync(out, XLSX.write(wb2, { type: 'buffer', bookType: 'xlsx' }));
 
-  await page.getByLabel('Budget file').setInputFiles(out);
+  await adv.getByLabel('Budget file', { exact: true }).setInputFiles(out);
   const check = page.getByTestId('budget-check');
   await expect(check).toContainText('30 budget lines', { timeout: 30_000 });
   await expect(check).toContainText('ready to save');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/d-budget-check.png`, fullPage: true });
-  await page.getByLabel('Version note').fill('E2E RB');
+  await adv.getByLabel('Version note').fill('E2E RB');
   await page.getByRole('button', { name: /Save as RB FY'27 v\d+/ }).click();
   await expect(page.getByText(/RB FY'27 version \d+ saved and active/)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Budget: mock')).toHaveCount(0);
@@ -138,6 +152,75 @@ test('budget upload: template -> fill -> check -> save as a version -> report us
   // PY budget: FY'26 not uploaded -> dummy, said on the screen; the KPI compares RB with the PY RB of the same periods.
   await expect(page.getByTestId('py-budget-dummy')).toBeVisible();
   await expect(page.getByText(/RB budget vs/)).toBeVisible();
+});
+
+test('simple budget: IT links brand names, users upload their sheets in Rs crore, an unknown brand is linked in the check', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile-360', 'desktop flow');
+  await signIn(page);
+  await page.goto(`${BASE}?v=settings&fy=2026&p=7`);
+  await page.getByRole('tab', { name: /Budget upload/ }).click();
+  const simple = page.getByTestId('budget-simple');
+  await expect(simple).toBeVisible({ timeout: 60_000 });
+  const dir = test.info().outputPath();
+  fs.mkdirSync(dir, { recursive: true });
+
+  // IT: download the IT file (its second sheet lists the SAP report rows), link two brand names, mark a total row, upload.
+  const adv = page.getByTestId('budget-advanced');
+  await adv.locator('summary').click();
+  await captureFiles(page);
+  await adv.getByTestId('budget-brands-download').click();
+  const it = await takeFile(page);
+  expect(it.wb.SheetNames).toEqual(['Brand link', 'SAP report rows']);
+  const ref = XLSX.utils.sheet_to_json<string[]>(it.wb.Sheets['SAP report rows'], { header: 1, defval: '' }).slice(3).filter((r) => r[0]);
+  expect(ref.length).toBeGreaterThan(5);
+  const [k1, k2] = [ref[0][0], ref[1][0]];
+  const itFile = path.join(dir, 'budget-brand-names-IT.xlsx');
+  writeXlsx(itFile, [['Brand link', [['For IT'], [], [], ['Brand name', 'Use as', 'Reporting key', 'SAP product (info)', 'Brand family (info)', 'Note'],
+    ['E2E Brand One', 'Brand', k1], ['E2E RANGE TOTAL', 'Total row', ''], ['E2E Brand New', 'Brand', '']]]]);
+  await adv.getByLabel('Brand names file').setInputFiles(itFile);
+  await expect(page.getByText(/3 names, 1 linked to SAP, 1 total rows/)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Save list' }).click();
+  await expect(page.getByText(/Brand-name list saved: 3 names/)).toBeVisible();
+  await adv.locator('summary').click();
+
+  // Users: the template is one sheet per head, brand names + 12 months, Rs crore.
+  await simple.getByRole('button', { name: /Template FY'27 OB/ }).click();
+  const tpl = await takeFile(page);
+  expect(tpl.name).toMatch(/-OB-Rs-crore\.xlsx$/);
+  expect(tpl.wb.SheetNames).toEqual(['Start here', 'ATL', 'BTL Research', 'BTL Others', 'Visibility MT', 'Visibility E-com', 'Model', 'Creative']);
+  const atl = XLSX.utils.sheet_to_json<unknown[]>(tpl.wb.Sheets.ATL, { header: 1, defval: null });
+  expect(atl[1].slice(0, 2)).toEqual(['Brand', 'Apr-26']);
+  expect(atl.slice(2).map((r) => r[0])).toEqual(['E2E Brand One', 'E2E Brand New']);
+
+  const m = (...v: number[]) => [...v, ...Array(12 - v.length).fill(null)];
+  const users = path.join(dir, 'budget-simple-users.xlsx');
+  writeXlsx(users, [
+    ['Start here', [['Marketing budget'], [], ['Fiscal year', '2026-27'], ['Budget', 'RB (revised budget)'], ['Amounts in', 'Rs crore']]],
+    ['ATL', [['ATL budget'], ['Brand', ...atl[1].slice(1) as string[]], ['E2E Brand One', ...m(1, 1)], ['E2E RANGE TOTAL', ...m(9)], ['E2E Brand New', ...m(0.5)]]],
+    ['BTL Others', [['BTL Others budget'], ['Brand', ...atl[1].slice(1) as string[]], ['  e2e brand one ', ...m(0.25, 0.25)]]],
+  ]);
+  await simple.getByLabel('Simple budget file').setInputFiles(users);
+  const check = page.getByTestId('budget-simple-check');
+  await expect(check).toContainText('RB FY\'27', { timeout: 30_000 });
+  await expect(check).toContainText('sheets ATL, BTL Others');
+  await expect(check).toContainText(/total row/);
+  // The RB saved by the test above stays for the heads not in this file (each team uploads only its sheets).
+  await expect(check).toContainText(/Kept from the active RB v\d+ \(not in this file\): .*Creative/);
+  const lines = async () => Number((await check.textContent())?.match(/(\d+) budget lines/)?.[1]);
+  const before = await lines();
+  const unlinked = page.getByTestId('budget-unlinked');
+  await expect(unlinked).toContainText('E2E Brand New');
+  await expect(unlinked).toContainText('Rs 0.5 crore not loaded');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/d-budget-simple-check.png`, fullPage: true });
+
+  // Link the new brand once, the file is checked again: 3 lines, Rs 2.5 crore = 250 lakh.
+  await unlinked.getByLabel('SAP product for E2E Brand New').selectOption(k2);
+  await unlinked.getByRole('button', { name: /Save links and check again/ }).click();
+  await expect(page.getByText(/1 brand name\(s\) linked/)).toBeVisible({ timeout: 15_000 });
+  await expect.poll(lines).toBe(before + 1);
+  await expect(page.getByTestId('budget-unlinked')).toHaveCount(0);
+  await page.getByTestId('budget-simple-save').click();
+  await expect(page.getByText(/RB FY'27 version \d+ saved and active/)).toBeVisible({ timeout: 15_000 });
 });
 
 test('mapping: a header group can change spend class', async ({ page }, info) => {

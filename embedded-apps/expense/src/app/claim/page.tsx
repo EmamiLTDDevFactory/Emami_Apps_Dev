@@ -377,7 +377,12 @@ function ClaimDetailInner() {
     header.Status === 'P' ? 'Awaiting Posting' :
     header.Status === 'S' ? 'Posted' : header.Status;
 
-  const claimOwner = currentUser && currentUser.employeeId === header.EmpId;
+  // EDSK9B0F6Y: on a proxy claim, header.EmpId is the BENEFICIARY's PERNR (SAP has swapped the
+  // owner on read - handoff section 2.4), so only the CREATOR (ProxyPernr) may resubmit it; the
+  // beneficiary must never get Resubmit on a claim they didn't raise themselves.
+  const isProxyClaimDetail = !!header.ProxyPernr && header.ProxyPernr !== '00000000';
+  const proxyNumericDetail = (header.ProxyPernr || '').toString().replace(/\D/g, '').padStart(8, '0');
+  const claimOwner = !!currentUser && (isProxyClaimDetail ? proxyNumericDetail === currentUserId : claimRaiserId === currentUserId);
   const canEdit = claimOwner && (header.Status === 'R' || String(header.Status).toLowerCase() === 'rejected');
 
   const groupedLines: any[] = [];
@@ -445,6 +450,11 @@ function ClaimDetailInner() {
         <div>
           <h1 className="text-lg font-extrabold text-ink">Claim ID:{displayClaimNumber(header.ClaimId)}</h1>
           <p className="text-sm text-inkSoft">{header.EmpName} • {formatDate(header.ClaimDate || header.CreatedOn)}</p>
+          {isProxyClaimDetail && (
+            <p className="mt-1 w-fit rounded-full border border-brand bg-white px-2 py-0.5 text-[10px] font-bold text-brand">
+              {proxyNumericDetail === currentUserId ? `For: ${header.BenefName || header.EmpName} (${header.EmpId})` : `Raised by: ${header.ProxyName} (${header.ProxyPernr})`}
+            </p>
+          )}
         </div>
         {canEdit && (
           <Button

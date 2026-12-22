@@ -60,6 +60,23 @@ Stored in Postgres schema `publicity_expenses` (created on first use, additive o
   (seeded from the PY spend; `meta.pyBudget = 'mock'`) and Budget vs actual says so (user decision 2026-12-16).
   Budget vs actual shows *PY RB* (same periods), *Budget growth* and PY utilisation. Existing data needed no change:
   every stored version already carries its fiscal year (dev, checked 2026-12-16: OB FY'27 v1, 146 lines, active).
+- **Simple budget template (added 2026-12-21, user request: the code-based template was too hard for the teams)** - the
+  main budget upload. Users' file: *Start here* (fiscal year, OB / RB) + one sheet per budget head as the teams keep it
+  today - ATL, BTL Research, BTL Others, Visibility MT, Visibility E-com, Model, Creative - brand names down, Apr - Mar
+  across, **Rs crore** (the teams' unit; the server converts with `unit = crore`, every screen and the MIS report stay
+  in lakh). No codes, no in-between total rows (NR RANGE, OTC Total ...), no H1 / H2 / TOTAL / UPTO / PY columns.
+  Sheets map to report headers: ATL -> ATL; BTL Research, BTL Others, Visibility MT, Visibility E-com -> BTL; Model ->
+  Modelling; Creative -> Creative. Brand names become report rows through the **brand-name list** IT keeps (setting
+  `budgetBrands`: name, reporting key or *total row*, sheets; IT file down / up under Settings > Budget > *IT / advanced*;
+  `GET / PUT /budget/brands`, audit `budget.brands.save`). A brand name with no key is **not loaded**: the check lists it
+  with its amount in crore and an admin links it there once (added to the list with its sheet). Each line keeps its
+  sheet and brand name (`labels.sheet / name`, part of the line identity), so BTL Research and BTL Others of the same
+  brand are two lines added up on the screens, and the template download (`GET /budget/simple`) gives the teams their
+  own sheets back, filled. **One team may upload only its sheet**: the other sheets of the active version are kept and
+  a new version is made (said in the check). Code: `backend/publicityExpenses/budgetSimple.js`,
+  `src/components/settings/BudgetSimple.tsx`; tests `tests/budgetSimple.test.js`, e2e *simple budget*. The code-based
+  template (reporting key x header) is still there under *IT / advanced*. Files for the teams and IT (FY 2026-27 OB,
+  filled from the teams' files of 21-Dec-2026) are in the *Budget manual template* folder of the project share.
 - **Mappings** - spend class (ATL / BTL / other) and GR Total MIS membership of each header group, a group for report
   headers SAP sends that the app does not know, and the media / activity bucket of any G/L.
 - **Product access** - which products each user sees, and adding a person to the app (see *Product access* below).

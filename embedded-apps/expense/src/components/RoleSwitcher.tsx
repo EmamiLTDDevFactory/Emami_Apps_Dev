@@ -9,10 +9,11 @@ import { useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { cx } from './ui';
 
-const TOGGLES: { key: 'isManager' | 'isFinance' | 'isAdmin'; label: string }[] = [
+const TOGGLES: { key: 'isManager' | 'isFinance' | 'isAdmin' | 'isProxy'; label: string }[] = [
   { key: 'isManager', label: 'Manager' },
   { key: 'isFinance', label: 'Finance' },
   { key: 'isAdmin', label: 'Admin' },
+  { key: 'isProxy', label: 'Proxy' },
 ];
 
 export function RoleSwitcher() {

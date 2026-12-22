@@ -7,6 +7,7 @@
 import { compactPeriods } from './format';
 import { getHubToken } from './hub';
 import type {
+  BudgetBrand, BudgetBrandsInfo, BudgetBrandsSave, SimpleBudgetRow, SimpleTemplate,
   AppConfig, AuditEntry, Breakdown, BudgetLine, BudgetStatus, Candidate, DrillRequest, DrillResult, Impact, MappingInfo, Mapping, Me, Meta, Rule, RuleWithImpact,
   SummaryRow, TemplateLine, TrendMonth, UploadResult, UploadRow, ExclusionMeta, Dimension, NsvDrillRequest, NsvDrillResult, NsvSlice, NsvSummary, AccessInfo, BrandScope, AccessBulkRow, AccessBulkResult,
 } from './types';
@@ -77,7 +78,11 @@ export const api = {
   bulkRules: (rows: unknown[], dryRun: boolean, fileName: string) => call<{ errors: { row: number; message: string }[]; valid: number; created: Rule[] }>('POST', '/exclusions/bulk', {}, { rows, dryRun, fileName }),
   budget: (fy: string) => get<BudgetStatus>('/budget', { fy }),
   budgetTemplate: (p: Period, kind: 'OB' | 'RB') => get<{ lines: TemplateLine[] }>('/budget/template', { ...qp(p), kind }).then((b) => b.lines),
-  uploadBudget: (body: { fy: number; kind: 'OB' | 'RB'; unit: string; rows: UploadRow[]; fileName: string; note: string; dryRun: boolean }) => call<UploadResult>('POST', '/budget/upload', {}, body),
+  uploadBudget: (body: { fy: number; kind: 'OB' | 'RB'; unit: string; rows: UploadRow[] | SimpleBudgetRow[]; layout?: 'simple'; fileName: string; note: string; dryRun: boolean }) => call<UploadResult>('POST', '/budget/upload', {}, body),
+  /** Simple budget template: the brand-name list (IT), its save (replace from the IT file / merge from the upload check), the template data. */
+  budgetBrands: (fy: string) => get<BudgetBrandsInfo>('/budget/brands', { fy }),
+  saveBudgetBrands: (body: { entries: (Partial<BudgetBrand> & { row?: number })[]; mode: 'replace' | 'merge'; dryRun?: boolean }) => call<BudgetBrandsSave>('PUT', '/budget/brands', {}, body),
+  budgetSimple: (fy: string, kind: 'OB' | 'RB') => get<SimpleTemplate>('/budget/simple', { fy, kind }),
   budgetLines: (id: number) => get<{ lines: BudgetLine[] }>(`/budget/versions/${id}/lines`).then((b) => b.lines),
   activateBudget: (id: number) => call('POST', `/budget/versions/${id}/activate`, {}, {}),
   deactivateBudget: (fy: number, kind: 'OB' | 'RB') => call('POST', '/budget/deactivate', {}, { fy, kind }),

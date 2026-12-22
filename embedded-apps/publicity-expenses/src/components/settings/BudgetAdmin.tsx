@@ -15,6 +15,7 @@ import { fmtDateTime, fyLabel, short, UNIT_DIV, UNIT_LABEL, type Unit } from '@/
 import { MONTHS, mapColumns, readSheet, writeBook, type Cell } from '@/lib/excel';
 import type { BudgetStatus, BudgetVersion, UploadResult, UploadRow } from '@/lib/types';
 import { Button, Card, Field, Notice, Pill, Select, Skeleton, Tabs, cx, inputCls } from '../ui';
+import { BudgetBrandNames, SimpleBudget } from './BudgetSimple';
 
 type Kind = 'OB' | 'RB';
 const KIND_LABEL: Record<Kind, string> = { OB: 'OB - opening budget', RB: 'RB - revised budget' };
@@ -44,8 +45,8 @@ export default function BudgetAdmin() {
   const [msg, setMsg] = useState<{ tone: 'good' | 'bad' | 'warn'; text: string } | null>(null);
   const label = (id: string) => config.groups.find((g) => g.id === id)?.label ?? id;
 
-  const load = useCallback(() => {
-    setStatus(null);
+  const load = useCallback((quiet?: boolean) => {
+    if (quiet !== true) setStatus(null); // quiet: keep the page (and the simple card's message) while the list refreshes
     api.budget(filters.fy).then(setStatus).catch((e: ApiError) => setStatus({ error: e.message }));
     api.budget(pyFy).then(setPyStatus).catch(() => setPyStatus(null));
   }, [filters.fy, pyFy]);
@@ -189,7 +190,13 @@ export default function BudgetAdmin() {
         PY budget for the screens ({fyLabel(pyFy)}, fiscal year {pyFy}, same periods): {pyActive.length ? pyActive.map((k) => `${k} v${pyStatus?.active[k]?.version} (${short(pyStatus?.active[k]?.total ?? 0)})`).join(' · ') : 'not uploaded - dummy figures (from the PY spend) until it is'}. Worked out by the app from the upload of that year; to add it, choose &quot;{fyLabel(pyFy)} + {fyLabel(filters.fy)}&quot; for the template.
       </p>
 
-      <Card title="Upload a budget" sub="1. download the template  2. fill Annual (and months if phased), keep the Fiscal year  3. pick the file - it is checked first  4. save (one version per year)">
+      <SimpleBudget onSaved={() => { load(true); refreshAll(); }} />
+
+      <details className="group rounded-2xl border border-line bg-panel" data-testid="budget-advanced">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-bold">IT / advanced: brand names for the budget, and the code-based template (reporting key x header)</summary>
+        <div className="space-y-3 p-3 pt-0">
+      <BudgetBrandNames />
+      <Card title="Upload a budget - code-based template" sub="1. download the template  2. fill Annual (and months if phased), keep the Fiscal year  3. pick the file - it is checked first  4. save (one version per year)">
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Budget type"><Tabs<Kind> label="Budget type" value={kind} onChange={setKind} tabs={[{ id: 'OB', label: 'OB · opening' }, { id: 'RB', label: 'RB · revised' }]} /></Field>
           <Field label="Years in template"><Tabs<'cy' | 'both'> label="Years in template" value={years} onChange={setYears} tabs={[{ id: 'cy', label: fyLabel(filters.fy) }, { id: 'both', label: `${fyLabel(pyFy)} + ${fyLabel(filters.fy)}` }]} /></Field>
@@ -245,6 +252,8 @@ export default function BudgetAdmin() {
           </div>
         )}
       </Card>
+        </div>
+      </details>
 
       <Card title={`Version history · ${fyLabel(filters.fy)}`} sub="Every upload is kept; make an earlier version active to roll back" bodyClass="p-0" actions={<History size={15} className="text-faint" />}>
         {status.versions.length === 0 ? <p className="p-4 text-sm text-muted">No uploads for {fyLabel(filters.fy)} yet.</p> : (

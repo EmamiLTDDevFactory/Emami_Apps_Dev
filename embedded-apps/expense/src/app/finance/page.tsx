@@ -598,6 +598,13 @@ export default function FinancePage() {
                     <div>
                       <p className="text-sm font-bold text-ink">Claim ID:{displayClaimNumber(claim.id)}</p>
                       <p className="text-xs font-semibold text-brand">{claim.employeeName} ({claim.department})</p>
+                      {/* EDSK9B0F6Y: claim.employeeName/department are already the BENEFICIARY's
+                          (SAP swaps the owner on read) - this just surfaces who actually raised it. */}
+                      {claim.isProxyClaim && (
+                        <p className="mt-0.5 w-fit rounded-full border border-brand bg-white px-2 py-0.5 text-[10px] font-bold text-brand">
+                          Raised by: {claim.proxyName} ({claim.proxyPernr})
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-col items-end gap-1">
                       <p className="text-base font-extrabold text-ink">₹{formatCurrency(claim.amount)}</p>

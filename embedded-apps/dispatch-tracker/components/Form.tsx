@@ -17,17 +17,21 @@ export function TextField({
   placeholder,
   multiline,
   keyboardType,
+  disabled,
 }: {
   value: string;
   onChangeText: (v: string) => void;
   placeholder?: string;
   multiline?: boolean;
   keyboardType?: 'default' | 'numeric' | 'decimal-pad';
+  /** Read-only + greyed out (value supplied by SAP). */
+  disabled?: boolean;
 }) {
   return (
     <TextInput
-      style={[styles.input, multiline && styles.textarea]}
+      style={[styles.input, multiline && styles.textarea, disabled && styles.inputDisabled]}
       value={value}
+      editable={!disabled}
       onChangeText={onChangeText}
       placeholder={placeholder}
       placeholderTextColor={colors.g400}
@@ -118,19 +122,28 @@ export function SelectField({
   options,
   onChange,
   placeholder = '— Select —',
+  disabled,
 }: {
   value: string;
   options: string[];
   onChange: (v: string) => void;
   placeholder?: string;
+  /** Not openable + greyed out (value supplied by SAP). */
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <View>
-      <Pressable style={styles.input} onPress={() => setOpen((o) => !o)}>
-        <Text style={{ color: value ? colors.nearBlack : colors.g400, fontSize: 12 }}>{value || placeholder}</Text>
+      <Pressable
+        style={[styles.input, disabled && styles.inputDisabled]}
+        onPress={() => !disabled && setOpen((o) => !o)}
+        disabled={disabled}
+      >
+        <Text style={{ color: value ? (disabled ? colors.g500 : colors.nearBlack) : colors.g400, fontSize: 12 }}>
+          {value || placeholder}
+        </Text>
       </Pressable>
-      {open && (
+      {open && !disabled && (
         // ScrollView, not View: the list had maxHeight 220 but nothing to scroll with and no
         // clipping, so any list taller than that (the transporter list on a busy route is ~9
         // rows / ~320px) simply spilled out of the box. The overflowing rows painted on top of
@@ -207,6 +220,7 @@ const styles = StyleSheet.create({
     minHeight: 34,
     justifyContent: 'center',
   },
+  inputDisabled: { backgroundColor: colors.g100, color: colors.g500, opacity: 0.85 },
   textarea: { minHeight: 80, textAlignVertical: 'top' },
   dropdown: {
     marginTop: 4,
