@@ -47,3 +47,16 @@ body { @apply bg-bg font-sans text-ink antialiased; font-feature-settings: 'cv11
 
 /* tables */
 .grid-table th { position: sticky; top: 0; background: rgb(var(--sunken)); z-index: 1; }
+
+/* Printing one area (customer ledger -> browser "Save as PDF"): everything else is hidden. */
+@media print {
+  @page { size: A4; margin: 12mm; }
+  html, body, main { background: #fff !important; }
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: absolute; left: 0; top: 0; width: 100%; }
+  .no-print { display: none !important; }
+  .print-area * { box-shadow: none !important; }
+}
+.print-only { display: none; }
+@media print { .print-only { display: block; } }

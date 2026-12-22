@@ -1,0 +1,17 @@
+@AbapCatalog.sqlViewName: 'ZIMTCUSTMBAL'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT customer balance per posting month'
+@ObjectModel.usageType: { serviceQuality: #B, sizeCategory: #L, dataClass: #TRANSACTIONAL }
+// Opening balance of the customer ledger without reading all history line by line: the app sums the months before the
+// period start (PostingMonth lt 'yyyymm') and adds the days of the start month from ZI_MT_CustomerLedger.
+// Alternative for very old accounts: KNC1 period totals (UM01S..UM16H) - same result, kept simple here.
+define view ZI_MT_CustomerMonthBalance as select from ZI_MT_CustomerLedger
+{
+  key CompanyCode,
+  key Customer,
+  key left( PostingDay, 6 ) as PostingMonth,
+      max( CustomerName ) as CustomerName,
+      sum( Amount ) as Amount
+}
+group by CompanyCode, Customer, left( PostingDay, 6 )

@@ -37,6 +37,7 @@ const PO = require('./po');
 const SR = require('./stockrules');
 const SC = require('./scorecard');
 const SP = require('./supplyprotect');
+const LEDGER = require('./ledger');
 const REP = require('./reports');
 const B2B = require('./b2b');
 const { getStore, sha } = require('./store');
@@ -1059,6 +1060,18 @@ router.get('/money/receivables', handle(async (req) => {
     return { customers: [...by.values()].sort((a, b) => b.overdue - a.overdue || b.open - a.open), items: oi.slice(0, 5000) };
 }));
 
+/** Customer ledger in T format (statement of account) for a period; default = this financial year to date. */
+router.get('/ledger/:customer', handle(async (req) => {
+    const customer = str(req.params.customer, 10).toUpperCase();
+    if (!/^[0-9A-Z]{1,10}$/.test(customer)) throw new BadInput('Customer number.');
+    const p = LEDGER.period(req.query.from, req.query.to, new Date().toISOString().slice(0, 10));
+    // a user limited to some sales organisations sees only customers they sell to there
+    if (req.scope.salesOrgs?.length && !(await ordersInScope(req)).some((o) => o.soldTo === customer)) throw new NotFound('Customer not found (or outside your scope).');
+    const raw = await G.sapSlot(() => sap.ledger(customer, p.from, p.to));
+    if (!raw) throw new NotFound('No accounting entries for this customer.');
+    return { ledger: LEDGER.shape(raw, p) };
+}));
+
 router.post('/money/receipts', handle(async (req) => idempotent(req, async () => {
     need(req, 'finance', 'upload bank receipts');
     const receipts = CASH.parseReceipts(req.body?.rows);
@@ -1365,7 +1378,7 @@ router.get('/overview', handle(async (req) => {
 router.get('/reports', handle(async () => ({ reports: REP.catalogue() })));
 router.get('/reports/:id', handle(async (req) => {
     const id = str(req.params.id, 40);
-    if (!REP.REPORTS.some((r) => r.id === id)) throw new NotFound('Report not found.');
+    if (!REP.REPORTS.some((r) => r.id === id && !r.screen)) throw new NotFound('Report not found.');
     if (['bop-runs', 'po-exceptions'].includes(id)) need(req, 'operator', 'see this report');
     const [orders, wl, dl, billing, oi, stos, lanes, asns, cases, claims, runs, pos] = await Promise.all([ordersInScope(req), worklist(req), deliveries(req), listOf(req, 'billing'), listOf(req, 'openItems'),
         stosOf(req, false), cached('stoLanes', 600_000, false, () => sap.stoLanes()), store().entities.list('asn', { limit: 5000 }), store().entities.list('case', { limit: 5000 }),

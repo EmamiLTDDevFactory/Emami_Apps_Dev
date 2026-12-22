@@ -82,6 +82,8 @@ const REPORTS = [
         columns: [['customerName', 'Customer', 'text'], ['billingDoc', 'Invoice', 'code', 'billing'], ['documentDate', 'Invoice date', 'date'], ['dueDate', 'Due', 'date'], ['overdueDays', 'Overdue days', 'num'], ['bucket', 'Bucket', 'status'], ['amount', 'Open amount', 'money']],
         rows: (c) => c.openItems.map((o) => { const od = Math.max(0, days(o.dueDate, c.today) || 0); return { ...o, overdueDays: od, bucket: od ? bucketOf(od) : 'NOT_DUE' }; }),
         kpis: (r) => [['Open items', r.length], ['Open amount', sum(r, 'amount'), 'money'], ['Overdue', sum(r.filter((x) => x.overdueDays > 0), 'amount'), 'money', 'warn'], ['Over 90 days', sum(r.filter((x) => x.overdueDays > 90), 'amount'), 'money', 'bad']] },
+    // its own screen (T format, opening / closing balance); listed here so it sits with the other Cash reports
+    { id: 'customer-ledger', group: 'Cash', title: 'Customer ledger (T format)', hint: 'Statement of account: Dr / Cr with opening and closing balance, PDF and Excel', screen: 'ledger' },
     { id: 'cash-application', group: 'Cash', title: 'Cash application', hint: 'Bank receipts and their match to invoices', date: 'createdAt',
         columns: [['id', 'Case', 'code'], ['caseLabel', 'Case type', 'text'], ['remitter', 'Remitter', 'text'], ['valueDate', 'Value date', 'date'], ['amount', 'Amount', 'money'], ['score', 'Match score', 'num'], ['band', 'Band', 'status'], ['status', 'Status', 'status']],
         rows: (c) => c.cases.map((x) => ({ ...x, caseLabel: x.match?.caseLabel || '', remitter: x.receipt?.remitter || '', valueDate: x.receipt?.valueDate || null, score: x.match?.score ?? null, band: x.match?.band || '' })),
@@ -101,7 +103,7 @@ const REPORTS = [
 ];
 
 const KPI_TONES = new Set(['good', 'warn', 'bad']);
-function catalogue() { return REPORTS.map(({ id, group, title, hint }) => ({ id, group, title, hint })); }
+function catalogue() { return REPORTS.map(({ id, group, title, hint, screen }) => ({ id, group, title, hint, ...(screen ? { screen } : {}) })); }
 
 /** Run one report with filters { from, to, q, customer, plant }. */
 function run(id, ctx, f = {}) {

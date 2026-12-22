@@ -77,6 +77,7 @@ function filterOf(where) {
             if (v.op === 'contains') parts.push(`substringof(${lit(v.value)},${field})`);
             else if (v.op === 'startswith') parts.push(`startswith(${field},${lit(v.value)})`);
             else if (['ge', 'le', 'gt', 'lt', 'ne'].includes(v.op)) parts.push(`${field} ${v.op} ${lit(v.value)}`);
+            else if (v.op === 'between') parts.push(`${field} ge ${lit(v.from)} and ${field} le ${lit(v.to)}`);
             continue;
         }
         const list = (Array.isArray(v) ? v : [v]).filter((x) => x !== undefined && x !== null && x !== '');
@@ -445,6 +446,36 @@ async function returnable(no) {
         blocked: cancelled ? `Invoice ${no} is cancelled - nothing to return against` : !lines.some((l) => l.returnableQty > 0) ? `Everything on invoice ${no} has already been returned` : '', lines };
 }
 
+/**
+ * Customer ledger lines for a period + opening balance. SAP: CustomerLedgerSet over ZI_MT_CustomerLedger (BSID open +
+ * BSAD cleared line items, signed by SHKZG) and CustomerMonthBalanceSet (ZI_MT_CustomerMonthBalance: per posting month),
+ * so the opening balance is months before `from` plus the days of `from`'s own month - never a scan of all history.
+ */
+async function ledger(customer, from, to) {
+    if (isMock()) return mock.ledger(customer, from, to);
+    if (source() === 'rfc') return null;
+    const kunnr = /^\d+$/.test(customer) ? customer.padStart(10, '0') : customer;
+    const ymd8 = (d) => d.replace(/-/g, '');
+    const monthStart = `${from.slice(0, 8)}01`;
+    const prevDay = new Date(Date.parse(`${from}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+    const [rows, months, head] = await Promise.all([
+        readSet('CustomerLedgerSet', { where: { Customer: kunnr, PostingDay: { op: 'between', from: ymd8(from), to: ymd8(to) } }, top: 5000, max: 20000 }),
+        readSet('CustomerMonthBalanceSet', { where: { Customer: kunnr, PostingMonth: { op: 'lt', value: ymd8(from).slice(0, 6) } }, top: 1000, max: 5000 }),
+        from > monthStart ? readSet('CustomerLedgerSet', { where: { Customer: kunnr, PostingDay: { op: 'between', from: ymd8(monthStart), to: ymd8(prevDay) } }, top: 5000, max: 20000 }) : [],
+    ]);
+    const day = (v) => (/^\d{8}$/.test(String(v || '')) ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6)}` : null);
+    const TEXT = { RV: 'Invoice', DR: 'Debit note', DG: 'Credit note', DZ: 'Payment received', AB: 'Clearing', SA: 'Journal entry' };
+    const lines = rows.map((r) => {
+        const amount = Number(r.Amount) || 0;
+        return { postingDate: day(r.PostingDay), docType: r.DocType, typeText: r.DocType === 'RV' && amount < 0 ? 'Credit note' : TEXT[r.DocType] || r.DocType,
+            document: r.AccountingDoc, billingDoc: r.BillingDoc || '', reference: r.Reference || '', amount, dueDate: day(r.DueDay),
+            clearingDoc: r.ClearingDoc || null, clearingDate: day(r.ClearingDay), open: !r.ClearingDoc };
+    });
+    const opening = months.reduce((a, m) => a + (Number(m.Amount) || 0), 0) + head.reduce((a, r) => a + (Number(r.Amount) || 0), 0);
+    if (!lines.length && !months.length && !head.length) return null;
+    return { customer, customerName: rows[0]?.CustomerName || months[0]?.CustomerName || '', currency: rows[0]?.Currency || 'INR', opening, lines };
+}
+
 // ---------------------------------------------------------------- retailer PO conversion (ZB2B staging, engine ZCL_MT_B2B_SO_ENGINE)
 
 /** B2bPoSet (header) + B2bLineSet (line with the engine's last result as JSON in ResultJson) -> the app's PO shape. */
@@ -482,4 +513,4 @@ async function b2bRuns() {
     return (await readSet('B2bRunSet', { top: 50, max: 50, orderby: 'StartedAt desc' })).map((r) => ({ at: r.StartedAt, by: r.StartedBy, pos: Number(r.Pos) || 0, created: Number(r.Created) || 0, partial: Number(r.Partial) || 0, errors: Number(r.Errors) || 0 }));
 }
 
-module.exports = { returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+module.exports = { ledger, returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

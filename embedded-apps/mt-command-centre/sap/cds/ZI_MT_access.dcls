@@ -28,6 +28,20 @@ define role ZI_MT_INVOICERETURNABLE {
     where ( SalesOrg ) = aspect pfcg_auth( V_VBRK_VKO, VKORG, ACTVT = '03' );
 }
 
+@EndUserText.label: 'MT: ZI_MT_CustomerLedger by company code'
+@MappingRole: true
+define role ZI_MT_CUSTOMERLEDGER {
+  grant select on ZI_MT_CustomerLedger
+    where ( CompanyCode ) = aspect pfcg_auth( F_BKPF_BUK, BUKRS, ACTVT = '03' );
+}
+
+@EndUserText.label: 'MT: ZI_MT_CustomerMonthBalance by company code'
+@MappingRole: true
+define role ZI_MT_CUSTOMERMONTHBALANCE {
+  grant select on ZI_MT_CustomerMonthBalance
+    where ( CompanyCode ) = aspect pfcg_auth( F_BKPF_BUK, BUKRS, ACTVT = '03' );
+}
+
 @EndUserText.label: 'MT: ZI_MT_CustomerVH by sales organisation'
 @MappingRole: true
 define role ZI_MT_CUSTOMERVH {

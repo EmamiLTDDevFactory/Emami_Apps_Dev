@@ -152,7 +152,7 @@ function build() {
             items: [{ item: '000010', salesOrder, orderItem: '000010', material: m[0], qty: delivered, uom: 'CS', batch: '', mfgDate: null, expiryDate: null, mrp: null, ean: m[6] || '' }] });
     }
     // some invoices paid already (cleared)
-    world.openItems.forEach((oi, i) => { if (i % 4 === 0) oi.cleared = true; });
+    world.openItems.forEach((oi, i) => { if (i % 4 === 0) pay(world, oi, i); });
     // invoice history of the last ~70 days per retailer (receivables, ageing, cash matching have something real-looking)
     for (const c of CUSTOMERS) {
         const n = 3 + Math.floor(r() * 4);
@@ -169,6 +169,35 @@ function build() {
                 dueDate: iso(t0 - days * DAY + 45 * DAY), amount: Math.round((net + tax) * 100) / 100, currency: 'INR', customerPo: '' });
         }
     }
+    // earlier in the financial year: invoices every ~2 weeks per retailer, paid 30-50 days later, a scheme credit note each
+    // quarter - all cleared, so only the customer ledger shows them (open items, ageing and cash matching stay as they are)
+    const fy0 = Date.parse(`${new Date(t0).getUTCMonth() >= 3 ? new Date(t0).getUTCFullYear() : new Date(t0).getUTCFullYear() - 1}-04-01T00:00:00Z`);
+    for (const c of CUSTOMERS) {
+        let credits = []; // scheme credit notes are adjusted against the next payment (the retailer pays net)
+        for (let d = fy0 + Math.floor(r() * 10) * DAY, k = 0; d < t0 - 75 * DAY; d += (12 + Math.floor(r() * 6)) * DAY, k++) {
+            const credit = k % 7 === 6;
+            const net = credit ? -Math.round((8000 + r() * 40000) / 10) * 10 : Math.round((60000 + r() * 400000) / 10) * 10;
+            const tax = Math.round(net * 0.18 * 100) / 100;
+            const billingDoc = String(++world.seq.bd);
+            const accountingDoc = String(++world.seq.fi);
+            const date = iso(d);
+            world.billing.push({ billingDoc, billingType: credit ? 'ZG2' : 'ZF2', billingDate: date, soldTo: c[0], payer: c[0], netValue: net, tax, currency: 'INR', deliveries: [], salesOrders: [],
+                accountingDoc, irn: `IRN${billingDoc}${'0'.repeat(50)}`.slice(0, 64), customerPo: credit ? `SCHEME-Q${Math.floor(new Date(d).getUTCMonth() / 3) + 1}` : `PO${610000 + world.seq.bd % 1000}`, history: true });
+            const oi = { companyCode: 'EM01', fiscalYear: date.slice(0, 4), accountingDoc, item: '001', customer: c[0], billingDoc, reference: billingDoc, documentDate: date,
+                dueDate: iso(d + 45 * DAY), amount: Math.round((net + tax) * 100) / 100, currency: 'INR', customerPo: '' };
+            world.openItems.push(oi);
+            if (credit) { credits.push(oi); continue; }
+            pay(world, oi, 12 + Math.floor(r() * 20));
+            const less = credits.reduce((a, x) => a + x.amount, 0); // negative
+            oi.paidAmount = Math.round((oi.amount + less) * 100) / 100;
+            for (const x of credits) Object.assign(x, { cleared: true, clearedBy: 'ADJUST', clearingDoc: oi.clearingDoc, clearingDate: oi.clearingDate });
+            credits = [];
+        }
+        // a credit note not yet adjusted stays open, as in SAP
+        for (const x of credits) Object.assign(x, { cleared: false });
+    }
+    // retailers pay invoices that are well past due (customer payment DZ clears the invoice: FI history for the ledger)
+    world.openItems.forEach((oi, i) => { if (!oi.cleared && oi.amount > 0 && oi.documentDate <= iso(t0 - 52 * DAY) && i % 3 !== 0) pay(world, oi, i); });
     seedStos(world);
     for (const p of plants) for (const v of VARIANTS) world.stock[`${p}|${v[0]}`] = { unrestricted: 300, receipts: [] };
     return world;
@@ -327,6 +356,49 @@ function lastShipped(soldTo, material) {
 // ---------------------------------------------------------------- writes (DocRequestSet actions)
 
 const msg = (type, text) => ({ type, text });
+
+/** Demo customer payment (FI document type DZ) that clears an invoice's open item. */
+function pay(w, oi, i) {
+    w.seq.dz = w.seq.dz || 1500010000;
+    const due = Date.parse(`${oi.documentDate}T00:00:00Z`) + (18 + (i % 27)) * DAY;
+    Object.assign(oi, { cleared: true, clearedBy: 'PAYMENT', clearingDoc: String(++w.seq.dz), clearingDate: iso(Math.min(today(), due)) });
+}
+
+// ---------------------------------------------------------------- customer ledger (FI line items: BSID open + BSAD cleared)
+const FI_TYPE = { ZF2: ['RV', 'Invoice'], ZL2: ['RV', 'Debit note'], ZG2: ['RV', 'Credit note'], ZRE: ['RV', 'Returns credit'], S1: ['RV', 'Invoice cancellation'] };
+/** Every FI line item posted to the customer: + debit, - credit. */
+function ledgerLines(customer, w = world()) {
+    const bill = new Map(w.billing.map((b) => [b.billingDoc, b]));
+    const out = [];
+    for (const oi of w.openItems) {
+        if (oi.customer !== customer) continue;
+        const b = bill.get(oi.billingDoc);
+        const [docType, typeText] = FI_TYPE[b?.billingType] || ['RV', 'Invoice'];
+        out.push({ postingDate: oi.documentDate, docType, typeText, document: oi.accountingDoc, billingDoc: oi.billingDoc || '', reference: oi.customerPo || b?.customerPo || '',
+            amount: oi.amount, dueDate: oi.dueDate || null, clearingDoc: oi.clearingDoc || null, clearingDate: oi.clearingDate || null, open: !oi.cleared });
+        if (!oi.cleared) continue;
+        if (oi.clearedBy === 'CANCEL') {
+            const c = bill.get(b?.cancellationDoc);
+            out.push({ postingDate: oi.clearingDate, docType: 'RV', typeText: 'Invoice cancellation', document: c?.accountingDoc || oi.clearingDoc, billingDoc: b?.cancellationDoc || '',
+                reference: `Cancels ${oi.billingDoc}`, amount: -oi.amount, dueDate: null, clearingDoc: oi.clearingDoc, clearingDate: oi.clearingDate, open: false });
+        } else if (oi.clearedBy === 'ADJUST') {
+            // adjusted in the payment of a later invoice: no line of its own, that payment is net of it
+        } else if (oi.clearingDoc) {
+            const paid = oi.paidAmount ?? oi.amount;
+            const adj = Math.round((oi.amount - paid) * 100) / 100;
+            out.push({ postingDate: oi.clearingDate, docType: 'DZ', typeText: paid > 0 ? 'Payment received' : 'Refund paid', document: oi.clearingDoc, billingDoc: '',
+                reference: adj ? `Clears ${oi.billingDoc} less credit note Rs ${adj.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `Clears ${oi.billingDoc}`, amount: -paid, dueDate: null, clearingDoc: oi.clearingDoc, clearingDate: oi.clearingDate, open: false });
+        }
+    }
+    return out;
+}
+/** Ledger for a period: opening balance (everything before `from`) and the lines from..to. */
+function ledger(customer, from, to) {
+    const all = ledgerLines(customer);
+    if (!all.length && !custByCode.has(customer)) return null;
+    const opening = Math.round(all.filter((l) => l.postingDate < from).reduce((a, l) => a + l.amount, 0) * 100) / 100;
+    return { customer, customerName: custName(customer), currency: 'INR', opening, lines: all.filter((l) => l.postingDate >= from && l.postingDate <= to) };
+}
 
 function createSalesOrders(w, docs, { testRun = false } = {}) {
     const results = docs.map((d) => {
@@ -606,7 +678,7 @@ function cancelBilling(w, docs, { testRun = false } = {}) {
             deliveries: [], salesOrders: b.salesOrders, accountingDoc: String(++w.seq.fi), irn: '', customerPo: b.customerPo, cancels: b.billingDoc });
         for (const no of b.deliveries) { const dl = w.deliveries.find((x) => x.delivery === no); if (dl) { dl.billed = false; dl.billingDoc = null; } }
         for (const so of b.salesOrders) { const o = w.orders.find((x) => x.salesOrder === so); if (o?.billingDoc === b.billingDoc) o.billingDoc = null; }
-        if (oi) oi.cleared = true;
+        if (oi) Object.assign(oi, { cleared: true, clearedBy: 'CANCEL', clearingDoc: w.billing[w.billing.length - 1].accountingDoc, clearingDate: iso(today()) });
         return { ref: d.ref, ok: true, cancellationDoc, messages: [msg('S', `Billing document ${d.billingDoc} cancelled by ${cancellationDoc}`)] };
     }) };
 }
@@ -1039,4 +1111,4 @@ function write(action, docs, opts) {
     return fn(world(), docs, opts);
 }
 
-module.exports = { returnable, gstCreditNoteBy, VARIANTS, matByCode, shipToByCode, lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };
+module.exports = { ledger, ledgerLines, returnable, gstCreditNoteBy, VARIANTS, matByCode, shipToByCode, lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };
