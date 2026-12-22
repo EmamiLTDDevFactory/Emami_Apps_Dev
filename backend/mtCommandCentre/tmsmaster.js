@@ -6,7 +6,8 @@
 
    Sets used (checked 20 Dec 2026):
      PlantSet       T001W + ADRC          Werks, Name1, Ort01, Regio            whole list, cached 1 h
-     CustomerSet    KNA1 (not deleted)    Kunnr, Name1, Ort01, Regio, Zone      first 5000 by number (ABAP cap) + exact Kunnr lookup
+     CustomerSet    KNA1 (not deleted)    Kunnr, Name1, Ort01, Regio, Zone      first 5000 by number (ABAP cap) + exact Kunnr lookups
+                                          (typed number and its 10 one-digit completions: part numbers beyond the cap)
      DpMaterialSet  MARA + MAKT + MARM    Matnr, Maktx, Spart, Meins, CasePack, Brand, Mtart   finished goods (FERT), cached 1 h
    Not offered by ZTMS_SRV (so they stay on ZMT_O2C_SRV / demo): sales area of a customer (KNVV), ship-to partners (KNVP),
    customer group, retailer article codes (KNMT).
@@ -56,14 +57,22 @@ const covers = (field) => configured() && FIELDS.includes(field);
 /** The whole (capped) list of one field, shaped like the value helps: [{ code, text, extra }]. */
 const all = (field) => once(`all|${field}`, async () => (await SETS[field]()).map(SHAPE[field]).filter((r) => r.code));
 
+const exact = (k) => once(`one|${k}`, async () => (await get(`CustomerSet?$filter=${encodeURIComponent(`Kunnr eq ${q(k.padStart(10, '0'))}`)}`)).map(SHAPE.soldTo).filter((r) => r.code === k));
+
 /** Search: exact code first (CustomerSet also finds numbers beyond the 5000 cap), then text / code / city contains. */
 async function search(field, text, top) {
     const Q = str(text).toUpperCase();
     const list = await all(field);
     const hits = Q ? list.filter((r) => r.code.toUpperCase().includes(Q) || r.text.toUpperCase().includes(Q) || (r.extra.city || '').toUpperCase().includes(Q)) : list;
-    if (field === 'soldTo' && /^\d{3,10}$/.test(Q) && !hits.some((r) => r.code === strip0(Q))) {
-        const one = await once(`one|${Q}`, async () => (await get(`CustomerSet?$filter=${encodeURIComponent(`Kunnr eq ${q(Q.padStart(10, '0'))}`)}`)).map(SHAPE.soldTo));
-        hits.unshift(...one.filter((r) => r.code === strip0(Q)));
+    if (field === 'soldTo' && /^\d{3,10}$/.test(Q)) {
+        // CustomerSet answers only "first 5000" or one exact Kunnr (no starts-with), so a number beyond the cap is found by
+        // exact lookups: the number itself and, from 5 digits on, its ten one-digit-longer numbers (30003 -> 300030..300039),
+        // so the customer shows while the code is still being typed. Primary-key reads, cached 1 h, missing ones too.
+        const want = [Q, ...(Q.length >= 5 && Q.length < 10 ? [...'0123456789'].map((d) => Q + d) : [])].map(strip0)
+            .filter((k) => !hits.some((r) => r.code === k));
+        const found = await Promise.all(want.map((k) => exact(k).catch(() => [])));
+        const seen = new Set(hits.map((r) => r.code));
+        hits.unshift(...found.flat().filter((r) => !seen.has(r.code) && seen.add(r.code)).sort((a, b) => a.code.localeCompare(b.code)));
     }
     return hits.slice(0, top);
 }

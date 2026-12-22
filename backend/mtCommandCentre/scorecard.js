@@ -101,7 +101,7 @@ function build({ orders = [], deliveries = [], asns = [], claims = [], terms = {
     }).sort((a, b) => b.below.length - a.below.length || (a.otifPct ?? 101) - (b.otifPct ?? 101));
     const all = blank();
     facts.forEach((o) => add(all, o));
-    return { from, until, days, overall: view(all), rows };
+    return { from, until, days, overall: view(all), rows, facts };
 }
 
 /**

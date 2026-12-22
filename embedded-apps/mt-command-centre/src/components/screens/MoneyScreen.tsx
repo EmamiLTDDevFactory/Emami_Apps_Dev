@@ -5,6 +5,7 @@ import { Banknote, CheckCircle2, FileText, Plus, Receipt, Upload } from 'lucide-
 import { api, newKey } from '@/lib/api';
 import { day, inr, plural, time } from '@/lib/format';
 import type { CashCase, Claim, Me } from '@/lib/types';
+import { BasisSheet } from '../Basis';
 import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, SearchBox, Sheet, Tabs, ValuePicker, cx, inputCls, useAction, useLoad, useNav } from '../ui';
 import BatchSheet from '../BatchSheet';
 
@@ -204,11 +205,13 @@ function Receivables() {
   const rows = (data?.customers || []).filter((c) => (!overdueOnly || c.overdue > 0) && (!q || `${c.customerName} ${c.customer}`.toUpperCase().includes(q.toUpperCase())));
   const total = rows.reduce((a, c) => a + c.open, 0);
   const over = rows.reduce((a, c) => a + c.overdue, 0);
+  // the tiles open their basis (invoice by invoice); while a search narrows the list, the tiles are the sum shown below
+  const [how, setHow] = useState<'receivable' | 'overdue' | null>(null);
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
-        <Card className="p-3"><p className="text-xs text-muted">Due from customers</p><p className="num text-xl font-bold">{inr(total)}</p></Card>
-        <Card className="p-3"><p className="text-xs text-muted">Overdue</p><p className="num text-xl font-bold text-bad">{inr(over)}</p></Card>
+        <Card className="p-3" onClick={q || overdueOnly ? undefined : () => setHow('receivable')}><p className="text-xs text-muted">Due from customers</p><p className="num text-xl font-bold">{inr(total)}</p>{!q && !overdueOnly && <p className="text-2xs font-semibold text-accent">How is this calculated?</p>}</Card>
+        <Card className="p-3" onClick={q ? undefined : () => setHow('overdue')}><p className="text-xs text-muted">Overdue</p><p className="num text-xl font-bold text-bad">{inr(over)}</p>{!q && <p className="text-2xs font-semibold text-accent">How is this calculated?</p>}</Card>
       </div>
       <SearchBox value={q} onChange={setQ} placeholder="Search customer" />
       {error && <ErrorBox text={error} retry={reload} />}
@@ -223,6 +226,7 @@ function Receivables() {
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken"><div className="h-full rounded-full bg-bad" style={{ width: `${c.open ? Math.min(100, (c.overdue / c.open) * 100) : 0}%` }} /></div>
         </Card>
       ))}
+      {how && <BasisSheet title={how === 'overdue' ? 'Overdue' : 'Due from customers'} deps={[how]} load={() => api.basisOverview(how)} onClose={() => setHow(null)} />}
     </div>
   );
 }

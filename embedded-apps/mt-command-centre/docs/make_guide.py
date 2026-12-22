@@ -188,12 +188,25 @@ story.append(PageBreak())
 H1('3. Overview and My work')
 H2('Overview')
 P('<b>What for:</b> one look at the whole cycle - money, stock and where documents are stuck.')
-shot('overview', 'Overview: ten key figures (each opens the documents behind it), the order-to-cash steps with counts, the watch list and charts.')
+shot('overview', 'Overview: ten key figures (each shows how it is calculated and the documents behind it), the order-to-cash steps with counts, the watch list and charts.')
 bullets([
-    '<b>Key figures</b> - order book, backorder value, stuck orders, case fill, line fill and OTIF, invoiced this month, overdue receivables, cash to apply, open deductions, stock in transit, IRN / e-way bill pending. Hover for how each is worked out; click to drill down.',
+    '<b>Key figures</b> - order book, backorder value, stuck orders, case fill, line fill and OTIF, invoiced this month, overdue receivables, cash to apply, open deductions, stock in transit, IRN / e-way bill pending. Tap for how each is worked out and the documents behind it; its button opens the screen to act.',
     '<b>Order to cash - where documents are waiting</b> - step 1 Retailer PO exceptions, then uploaded POs, lines waiting for stock, ready to deliver, goods issue pending, ASN to send, to invoice. Red text means something needs a fix.',
     '<b>Watch list</b> - orders blocked, POs about to expire, late transfers. <b>Charts</b> - ordered against invoiced for 14 days.',
 ])
+H2('How is this calculated? (every figure)')
+P('Tap any key figure or percentage - on the Overview, the Retailer scorecard (all retailers, one retailer, one DC, ASN on time, short at GRN) and Receivables - '
+  'and the app shows how it was worked out, with the real numbers, and the documents behind it.')
+shot('basis', 'Case fill: the rule in plain words, the working (cases delivered ÷ cases on the PO = case fill) and every order behind it, misses first with the reason.', width=150)
+bullets([
+    '<b>The rule</b> in plain words, and the period it covers.',
+    '<b>The working</b> with the real numbers, for example 8,692 ÷ 15,620 = 55.6 %. For a money figure, the parts it is made of.',
+    '<b>The documents</b> one row each (order, invoice, STO ...), with what each row counts as. Rows that pull the figure down are flagged and listed first; <b>Only the flagged</b> shows just those.',
+    'Tap a document number to open it. <b>Excel</b> downloads the rule, the working and the rows. The button at the bottom opens the screen where you act.',
+])
+P('<b>Reports:</b> the tiles above a report (open items, overdue, IRN pending ...) are buttons. Tap one and the table shows only the rows that make that tile, with their total; <b>Show all rows</b> goes back.')
+shot('basis-report', 'Receivables ageing: tapping Overdue shows the six invoices that make ₹23.9 lakh, with their total.', width=140)
+
 H2('My work')
 P('<b>What for:</b> your to-do list across the whole app - approvals, blocks, late transfers, retailer PO decisions - oldest and late first, plus AI insight cards with one-tap actions.')
 shot('mywork', 'My work: each task says what is wrong and opens the exact place to act.', width=140)

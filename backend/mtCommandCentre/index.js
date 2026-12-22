@@ -38,6 +38,7 @@ const SR = require('./stockrules');
 const SC = require('./scorecard');
 const SP = require('./supplyprotect');
 const LEDGER = require('./ledger');
+const BASIS = require('./basis');
 const REP = require('./reports');
 const B2B = require('./b2b');
 const { getStore, sha } = require('./store');
@@ -1028,7 +1029,8 @@ router.post('/supply-protection/check', handle(async (req) => {
 router.get('/scorecard', handle(async (req) => {
     const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
     const terms = await retailerTerms();
-    return { ...(await scorecardOf(req, days)), terms: { default: SC.termsFor(terms), customers: terms.customers || {} } };
+    const { facts, ...sc } = await scorecardOf(req, days); // facts: only for /basis/scorecard
+    return { ...sc, terms: { default: SC.termsFor(terms), customers: terms.customers || {} } };
 }));
 router.put('/scorecard/terms', handle(async (req) => {
     if (!req.roles.has('approver') && !req.roles.has('admin')) need(req, 'approver', 'set retailer terms');
@@ -1306,7 +1308,8 @@ router.get('/tasks', handle(async (req) => {
 
 // ---------------------------------------------------------------- overview dashboard (process step board + KPI tiles, each drills down)
 
-router.get('/overview', handle(async (req) => {
+/** Overview figures, and the sets of documents each KPI is calculated from (its basis: /basis/overview/:id). */
+async function overviewOf(req) {
     const refresh = refreshOf(req);
     const [orders, wl, dl, billing, oi, stos, asns, cases, claims, pos] = await Promise.all([ordersInScope(req), worklist(req), deliveries(req), listOf(req, 'billing'), listOf(req, 'openItems'),
         stosOf(req, refresh), store().entities.list('asn', { limit: 5000 }), store().entities.list('case', { limit: 5000 }), store().entities.list('claim', { limit: 5000 }), store().entities.list('po', { status: ['READY', 'ERROR'], limit: 2000 })]);
@@ -1369,8 +1372,28 @@ router.get('/overview', handle(async (req) => {
         value: Math.round(sum(oi.filter((o) => { const dd = o.dueDate ? Math.round((Date.parse(today) - Date.parse(o.dueDate)) / 86400000) : 0; return dd >= lo && dd <= hi; }), (o) => o.amount)) }));
     const byCust = new Map();
     for (const o of open) byCust.set(o.soldTo, { key: o.soldTo, label: o.soldToName, value: (byCust.get(o.soldTo)?.value || 0) + o.netValue });
-    return { kpis, steps, watch, trend, ageing: buckets, topCustomers: [...byCust.values()].sort((a, b) => b.value - a.value).slice(0, 8).map((x) => ({ ...x, value: Math.round(x.value) })),
+    const body = { kpis: kpis.map((x) => ({ ...x, basis: true })), steps, watch, trend, ageing: buckets, topCustomers: [...byCust.values()].sort((a, b) => b.value - a.value).slice(0, 8).map((x) => ({ ...x, value: Math.round(x.value) })),
         service: (score?.rows || []).map((r) => ({ key: r.soldTo, label: r.soldToName, fillRate: r.fillRate, otif: r.otifPct, target: r.targets?.otif })), system: sap.systemLabel(), demo: sap.isMock() };
+    return { body, sets: { kpis, open, wl, stuck, invoiced, overdue, oi, unapplied, openClaims, inTransit, irnPending, ewbPending, score, today, month } };
+}
+router.get('/overview', handle(async (req) => (await overviewOf(req)).body));
+
+// ---------------------------------------------------------------- basis: how a figure is calculated, and from which documents
+router.get('/basis/overview/:id', handle(async (req) => {
+    const id = str(req.params.id, 30);
+    if (!BASIS.OVERVIEW.includes(id)) throw new NotFound('No such figure.');
+    const { sets } = await overviewOf(req);
+    return { basis: BASIS.overview(id, sets) };
+}));
+router.get('/basis/scorecard', handle(async (req) => {
+    const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+    const metric = str(req.query.metric, 20);
+    if (!BASIS.SCORE.includes(metric)) throw new BadInput('Metric.');
+    const soldTo = str(req.query.soldTo, 10).toUpperCase();
+    const shipTo = str(req.query.shipTo, 10).toUpperCase();
+    if ((soldTo && !/^[0-9A-Z]{1,10}$/.test(soldTo)) || (shipTo && !/^[0-9A-Z]{1,10}$/.test(shipTo))) throw new BadInput('Customer number.');
+    const [sc, asns] = await Promise.all([scorecardOf(req, days), store().entities.list('asn', { limit: 5000 })]);
+    return { basis: BASIS.scorecard(sc, asns, { metric, soldTo, shipTo }) };
 }));
 
 // ---------------------------------------------------------------- reports

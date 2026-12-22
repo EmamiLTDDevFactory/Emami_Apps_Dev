@@ -225,7 +225,9 @@ test('live master data from Logistic Hub ZTMS_SRV: plants, customers (incl. exac
         urls.push(decodeURIComponent(u));
         assert.equal(o.headers.Authorization, undefined);  // the gateway signs in, the app sends no password
         const rows = u.includes('PlantSet') ? [{ Werks: '1001', Name1: 'Pondicherry', Ort01: 'Puducherry', Regio: 'PY' }]
-            : decodeURIComponent(u).includes('Kunnr eq') ? [{ Kunnr: '0000912345', Name1: 'Spencer Retail', Ort01: 'Kolkata', Zone: 'West Bengal' }]
+            : decodeURIComponent(u).includes("Kunnr eq '0000912345'") ? [{ Kunnr: '0000912345', Name1: 'Spencer Retail', Ort01: 'Kolkata', Zone: 'West Bengal' }]
+            : decodeURIComponent(u).includes("Kunnr eq '0000300030'") ? [{ Kunnr: '0000300030', Name1: 'Narangi Stores', Ort01: 'Guwahati', Zone: 'Assam' }]
+            : decodeURIComponent(u).includes('Kunnr eq') ? []
             : u.includes('CustomerSet') ? [{ Kunnr: '0000300010', Name1: 'Reliance Retail', Ort01: 'Mumbai', Zone: 'Maharashtra' }]
             : [{ Matnr: '000000000010001234', Maktx: 'Boroplus 80ml', Spart: '10', Meins: 'EA', CasePack: '48', Brand: 'BOROPLUS', Mtart: 'FERT' }];
         return { ok: true, status: 200, text: async () => JSON.stringify({ d: { results: rows } }) };
@@ -235,6 +237,12 @@ test('live master data from Logistic Hub ZTMS_SRV: plants, customers (incl. exac
         assert.equal((await vh.values('plant', {})).values[0].text, 'Pondicherry');
         assert.equal((await vh.values('soldTo', { q: 'reliance' })).values[0].code, '300010');
         assert.equal((await vh.values('soldTo', { q: '912345' })).values[0].text, 'Spencer Retail');
+        // a part number beyond the 5000 cap: 30003 already finds 300030 (one-digit completions), and so does 300030
+        assert.deepEqual((await vh.values('soldTo', { q: '30003' })).values.map((v) => v.code), ['300030']);
+        assert.equal((await vh.values('soldTo', { q: '300030' })).values[0].text, 'Narangi Stores');
+        const n = urls.length;
+        await vh.values('soldTo', { q: '30003' });
+        assert.equal(urls.length, n, 'lookups are cached (missing numbers too)');
         const m = (await vh.values('material', { q: 'boro' })).values[0];
         assert.equal(m.code, '10001234'); assert.equal(m.extra.casePack, 48);
         assert.ok(urls.some((u) => u.includes("Mtart eq 'FERT'")));

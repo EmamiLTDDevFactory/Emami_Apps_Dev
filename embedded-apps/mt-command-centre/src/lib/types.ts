@@ -158,7 +158,16 @@ export interface Ledger {
   summary: { invoices: number; receipts: number; openInPeriod: number; openCount: number };
 }
 export interface ReportCol { key: string; label: string; type: 'text' | 'code' | 'num' | 'money' | 'date' | 'status'; doc?: 'sales' | 'delivery' | 'billing' | 'sto' }
-export interface Report { id: string; title: string; hint: string; group: string; dateField: string | null; columns: ReportCol[]; rows: Record<string, string | number | null>[]; total: number; kpis: { label: string; value: number; type: string; tone?: 'good' | 'warn' | 'bad' }[] }
+/** How a report tile is made: rows = indexes into Report.rows it counts / adds up / averages. */
+export interface KpiBasis { how: 'count' | 'sum' | 'avg'; field: string | null; count: number; rows: number[]; text: string }
+export interface Report { id: string; title: string; hint: string; group: string; dateField: string | null; columns: ReportCol[]; rows: Record<string, string | number | null>[]; total: number; kpis: { label: string; value: number; type: string; tone?: 'good' | 'warn' | 'bad'; basis?: KpiBasis }[] }
+/** Basis of a figure: the rule, the working with real numbers, and the documents it is built from (misses first). */
+export interface Basis {
+  id: string; title: string; rule: string; formula?: string; equation: string; period?: string; note?: string;
+  parts: { label: string; value: number; type: string }[]; result: { label: string; value: number | null; type: string; share?: number | null };
+  columns: { key: string; label: string; type: string; doc?: string }[]; rows: (Record<string, string | number | boolean | null> & { miss?: boolean })[];
+  count: number; truncated: boolean; total?: string; action?: { label: string; to: string; query: Record<string, string> } | null;
+}
 
 // ---------------------------------------------------------------- retailer POs (ZB2B staging -> sales orders, engine ZCL_MT_B2B_SO_ENGINE)
 export type B2bQueue = 'MAPPING' | 'PRICE' | 'STOCK' | 'BLOCKED';

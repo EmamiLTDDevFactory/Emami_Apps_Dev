@@ -72,6 +72,8 @@ export const api = {
   overview: (refresh?: boolean) => get<T.Overview>('/overview', { refresh: refresh ? 1 : undefined }),
   tasks: () => get<{ tasks: T.Task[] }>('/tasks').then((b) => b.tasks),
   ledger: (customer: string, from: string, to: string) => get<{ ledger: T.Ledger }>(`/ledger/${encodeURIComponent(customer)}`, { from, to }).then((b) => b.ledger),
+  basisOverview: (id: string) => get<{ basis: T.Basis }>(`/basis/overview/${encodeURIComponent(id)}`).then((b) => b.basis),
+  basisScore: (metric: string, days: number, soldTo?: string, shipTo?: string) => get<{ basis: T.Basis }>('/basis/scorecard', { metric, days, soldTo, shipTo }).then((b) => b.basis),
   reports: () => get<{ reports: T.ReportDef[] }>('/reports').then((b) => b.reports),
   report: (id: string, f: Q = {}) => get<{ report: T.Report }>(`/reports/${encodeURIComponent(id)}`, f).then((b) => b.report),
 
