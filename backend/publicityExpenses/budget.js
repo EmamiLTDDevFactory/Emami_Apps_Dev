@@ -143,7 +143,7 @@ function validateUpload(input, known, mapping) {
         if (seen.has(k)) { err(part ? `twice on this sheet (also row ${seen.get(k)}).` : `Duplicate of row ${seen.get(k)} (same reporting key, header${site ? ', site' : ''}${company ? ', company' : ''}).`); continue; }
         seen.set(k, at);
         const ref = known.get(key) || known.get(key.toUpperCase());
-        if (!ref) unknownKeys.add(key);
+        if (!ref && !/^NEW-/i.test(key)) unknownKeys.add(key); // NEW-...: a new product of the simple template, not in SAP by design
         const labels = { category: String(r?.labels?.category ?? '').slice(0, 60), range: String(r?.labels?.range ?? '').slice(0, 60), brand: String(r?.labels?.brand ?? '').slice(0, 60), line: String(r?.labels?.line ?? '').slice(0, 80) };
         if (part) { labels.sheet = String(r?.labels?.sheet ?? '').slice(0, 40); labels.name = String(r?.labels?.name ?? '').slice(0, 80); }
         lines.push({

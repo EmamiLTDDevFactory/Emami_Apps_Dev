@@ -1045,6 +1045,17 @@ router.get('/budget/template', requireAdmin, handle('budget-template', async (re
     return { kind, lines, activeVersion: active[kind]?.version ?? null };
 }));
 
+/** Reporting keys known in SAP for a year (period 12 = every row with postings in the year so far or last year). */
+async function knownKeys(y) {
+    const known = new Map();
+    if (!okFy(y)) return known;
+    for (const r of await rawSummary({ fy: String(y), period: 12 }).catch(() => [])) {
+        if (!known.has(r.ReportingKey)) known.set(r.ReportingKey, { key: r.ReportingKey, companyCode: r.CompanyCode });
+        if (!known.has(r.ReportingKey.toUpperCase())) known.set(r.ReportingKey.toUpperCase(), { key: r.ReportingKey, companyCode: r.CompanyCode });
+    }
+    return known;
+}
+
 router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) => {
     const b = req.body || {};
     const fy = Number(b.fy);
@@ -1075,13 +1086,7 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
     const years = [];
     for (const [y, rows] of [...groups.entries()].sort((a, c) => a[0] - c[0])) {
         // Reporting keys known in SAP for the year (period 12 = every row with postings in the year so far or last year).
-        const known = new Map();
-        if (okFy(y)) {
-            for (const r of await rawSummary({ fy: String(y), period: 12 }).catch(() => [])) {
-                if (!known.has(r.ReportingKey)) known.set(r.ReportingKey, { key: r.ReportingKey, companyCode: r.CompanyCode });
-                if (!known.has(r.ReportingKey.toUpperCase())) known.set(r.ReportingKey.toUpperCase(), { key: r.ReportingKey, companyCode: r.CompanyCode });
-            }
-        }
+        const known = await knownKeys(y);
         const v = validateUpload({ ...b, fy: y, rows }, known, mapping);
         const active = okFy(y) ? await store().budget.active(y) : {};
         const prev = active[kind];
@@ -1110,6 +1115,7 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
     const filled = years.filter((y) => y.v.lines.length);
     if (simple?.badSheets.length) warnings0.push({ row: 0, message: `Sheet(s) not read: ${simple.badSheets.join(', ')} - the template's sheets are ${BS.SHEETS.map((x) => x.sheet).join(', ')}.` });
     if (simple?.unlinked.length) warnings0.push({ row: 0, message: `${simple.unlinked.length} brand name(s) are not linked to an SAP report row yet - NOT loaded (Rs ${r2(simple.unlinked.reduce((a, u) => a + u.total, 0))} crore). Link them below and check again.` });
+    if (simple?.madePositive.length) warnings0.push({ row: 0, message: `Negative amounts made positive: ${simple.madePositive.slice(0, 10).map((x) => `${x.sheet}, ${x.name} (${x.months.join(', ')})`).join('; ')}${simple.madePositive.length > 10 ? ` and ${simple.madePositive.length - 10} more` : ''}.` });
     if (simple?.ignored) warnings0.push({ row: 0, message: `${simple.ignored} total row(s) skipped (the app makes every total itself).` });
     if (!errors.length && !filled.length) errors.push({ row: 0, message: simple?.unlinked.length ? 'None of the brand names with amounts is linked to an SAP report row yet - link them below.' : 'The file has no budget amounts - fill Annual (or the months) for at least one line.' });
     const warnings = [
@@ -1130,7 +1136,7 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
     const savedAll = [];
     for (const y of filled) {
         const version = await store().budget.create({ fy: y.fy, kind, note, fileName: String(b.fileName || '').slice(0, 120), unit: String(b.unit).toLowerCase(), phasing: y.v.phasing }, y.v.lines, req.email);
-        await audit(req, 'budget.upload', { fy: y.fy, kind, version: version.version, id: version.id, lines: y.v.lines.length, total: y.v.totals.total, fileName: version.fileName, note, yearsInFile: years.map((x) => x.fy) });
+        await audit(req, 'budget.upload', { fy: y.fy, kind, version: version.version, id: version.id, lines: y.v.lines.length, total: y.v.totals.total, fileName: version.fileName, note, yearsInFile: years.map((x) => x.fy), ...(simple ? { layout: 'simple', madePositive: simple.madePositive.length, unlinked: simple.unlinked.length } : {}) });
         savedAll.push(version);
     }
     return { ...summary, saved: savedAll.find((v) => Number(v.fy) === fy) || savedAll[0] || null, savedAll };
@@ -1138,12 +1144,14 @@ router.post('/budget/upload', requireAdmin, handle('budget-upload', async (req) 
 
 /* Simple budget template (budgetSimple.js): the brand-name list IT keeps, and the template filled with the active version.
    GET /budget/brands             list + SAP report rows to link to (admin)
-   PUT /budget/brands { entries, mode: replace | merge }   save (from the IT file or links made in the upload check)
+   PUT /budget/brands { entries, mode: replace | merge, dryRun, moveBudget }   save (IT file, the on-screen list, links made
+       in the upload check); entries[].newProduct = not in SAP yet (key NEW-...); a changed link moves the loaded budget
    GET /budget/simple?fy&kind     sheets x brand names x 12 months (rupees) of the active version */
 router.get('/budget/brands', requireAdmin, handle('budget-brands', async (req) => {
     const fy = Number(req.query.fy);
     const saved = await store().settings.get(BS.SETTING);
-    const rows = okFy(fy) ? await rawSummary({ fy: String(fy), period: 12 }).catch(() => []) : [];
+    // SAP report rows of the year and the year before (a product with no posting yet this year can still be linked).
+    const rows = okFy(fy) ? (await Promise.all([fy, fy - 1].filter(okFy).map((y) => rawSummary({ fy: String(y), period: 12 }).catch(() => [])))).flat() : [];
     const rowsOf = new Map();
     for (const r of rows) {
         if (!r.ReportingKey || rowsOf.has(r.ReportingKey)) continue;
@@ -1154,9 +1162,10 @@ router.get('/budget/brands', requireAdmin, handle('budget-brands', async (req) =
 
 router.put('/budget/brands', requireAdmin, handle('budget-brands-save', async (req) => {
     const mode = req.body?.mode === 'merge' ? 'merge' : 'replace';
-    const v = BS.validateBrands(req.body?.entries);
-    if (v.errors) return { errors: v.errors.slice(0, 200), errorCount: v.errors.length, saved: false };
     const before = (await store().settings.get(BS.SETTING))?.entries || [];
+    const sent = new Set((Array.isArray(req.body?.entries) ? req.body.entries : []).map((e) => BS.norm(e?.name)));
+    const v = BS.validateBrands(req.body?.entries, mode === 'merge' ? before.filter((e) => BS.isNewKey(e.key) && !sent.has(BS.norm(e.name))).map((e) => e.key) : []);
+    if (v.errors) return { errors: v.errors.slice(0, 200), errorCount: v.errors.length, saved: false };
     let entries = v.entries;
     // merge = links made in the upload check: update those names, keep the rest (and the order). Sheets: added to the
     // brand's sheets (a brand that had none = every sheet gets the sheets it was linked from).
@@ -1168,11 +1177,36 @@ router.put('/budget/brands', requireAdmin, handle('budget-brands-save', async (r
         const again = BS.validateBrands(entries);
         if (again.errors) return { errors: again.errors.slice(0, 200), errorCount: again.errors.length, saved: false };
     }
-    if (req.body?.dryRun) return { errors: [], errorCount: 0, saved: false, count: entries.length, linked: entries.filter((e) => e.key).length, ignored: entries.filter((e) => e.ignore).length };
+    // A brand that changes link (e.g. new product -> its SAP row once SAP has it): the budget already loaded under the old
+    // link moves with it - a new version of every active budget that has such lines (moveBudget, default on).
+    const oldKey = new Map(before.filter((e) => e.key).map((e) => [BS.norm(e.name), e.key]));
+    const changes = new Map();
+    for (const e of entries) { const o = oldKey.get(BS.norm(e.name)); if (o && e.key && o.toUpperCase() !== e.key.toUpperCase()) changes.set(BS.norm(e.name), { name: e.name, from: o, to: e.key }); }
+    const moveBudget = req.body?.moveBudget !== false;
+    const moves = [];
+    if (changes.size && moveBudget) {
+        const active = (await store().budget.versions(null)).filter((x) => x.status === 'active');
+        for (const ver of active) {
+            const lines = await store().budget.lines(ver.id);
+            const known = await knownKeys(ver.fy);
+            const r = BS.relinkLines(lines, changes, (k) => known.get(k)?.companyCode || known.get(String(k).toUpperCase())?.companyCode || '');
+            if (r.moved) moves.push({ version: ver, lines: r.lines, moved: r.moved, amount: r2(r.amount) });
+        }
+    }
+    const summary = { count: entries.length, linked: entries.filter((e) => e.key).length, ignored: entries.filter((e) => e.ignore).length, newProducts: entries.filter((e) => BS.isNewKey(e.key)).length,
+        relinked: [...changes.values()], moves: moves.map((m) => ({ fy: m.version.fy, kind: m.version.kind, version: m.version.version, lines: m.moved, amount: m.amount })) };
+    if (req.body?.dryRun) return { errors: [], errorCount: 0, saved: false, ...summary };
     await store().settings.set(BS.SETTING, { entries, updatedBy: req.email, updatedAt: new Date().toISOString() }, req.email);
-    const changed = mode === 'merge' ? v.entries.map((e) => `${e.name} -> ${e.ignore ? 'total row' : e.key || 'not linked'}`) : undefined;
-    await audit(req, 'budget.brands.save', { mode, count: entries.length, linked: entries.filter((e) => e.key).length, ignored: entries.filter((e) => e.ignore).length, before: before.length, changed });
-    return { errors: [], errorCount: 0, saved: true, count: entries.length, linked: entries.filter((e) => e.key).length, ignored: entries.filter((e) => e.ignore).length };
+    const created = [];
+    for (const m of moves) {
+        const note = `Brand links changed: ${[...changes.values()].map((c) => `${c.name} ${c.from} -> ${c.to}`).join(', ')}`.slice(0, 300);
+        const nv = await store().budget.create({ fy: m.version.fy, kind: m.version.kind, note, fileName: m.version.fileName || '', unit: m.version.unit || 'crore', phasing: m.version.phasing || 'monthly' }, m.lines, req.email);
+        created.push({ fy: nv.fy, kind: nv.kind, version: nv.version });
+        await audit(req, 'budget.relink', { fy: nv.fy, kind: nv.kind, from: m.version.version, version: nv.version, id: nv.id, lines: m.moved, amount: m.amount, changes: [...changes.values()] });
+    }
+    const changed = mode === 'merge' ? v.entries.map((e) => `${e.name} -> ${e.ignore ? 'total row' : e.key || 'not linked'}`) : [...changes.values()].map((c) => `${c.name} ${c.from} -> ${c.to}`);
+    await audit(req, 'budget.brands.save', { mode, count: summary.count, linked: summary.linked, ignored: summary.ignored, before: before.length, changed, budgetVersions: created });
+    return { errors: [], errorCount: 0, saved: true, ...summary, created };
 }));
 
 router.get('/budget/simple', requireAdmin, handle('budget-simple', async (req) => {

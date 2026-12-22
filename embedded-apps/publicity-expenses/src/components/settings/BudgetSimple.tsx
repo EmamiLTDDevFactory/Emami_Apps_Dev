@@ -10,7 +10,7 @@
  * A brand name that is not linked yet is not loaded: the check lists it with its amount and an admin links it once.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, FileSpreadsheet, Link2, ListChecks, Upload } from 'lucide-react';
+import { CheckCircle2, FileSpreadsheet, Link2, ListChecks, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { api, type ApiError } from '@/lib/api';
 import { useApp } from '@/lib/context';
 import { fmtDateTime, fyLabel, short } from '@/lib/format';
@@ -91,7 +91,7 @@ export function SimpleBudget({ onSaved }: { onSaved: () => void }) {
         ['How to fill it'],
         ['1. Open the sheet of your budget head (ATL, BTL Research, BTL Others, Visibility MT, Visibility E-com, Model, Creative).'],
         ['2. Type each brand\'s budget in the month columns, in Rs crore. No budget = leave it blank.'],
-        ['3. Upload in the app: Settings > Budget > Upload. It is checked first; nothing is saved until you confirm.'], [],
+        ['3. Delete the other teams\' tabs, then send the file (admin: Settings > Budget upload). Only the sheets in the file are replaced; the rest stays. A minus amount is taken as plus.'], [],
         ['New brand?', 'Type its name in an empty row at the end of the sheet. The app asks once which SAP product it is.'],
         ['Not needed', 'Codes, total rows (NR RANGE, OTC Total ...), H1 / H2 / TOTAL / UPTO columns, previous-year figures - the app makes them.'],
         [], [t.version ? `Filled with the active ${kind} version ${t.version} of ${fyText(fy)}.` : `No ${kind} uploaded for ${fyText(fy)} yet - figures blank.`],
@@ -128,10 +128,10 @@ export function SimpleBudget({ onSaved }: { onSaved: () => void }) {
   async function saveLinks() {
     if (!file || !result?.unlinked) return;
     // One entry per brand name (first choice wins), with every sheet it was linked from.
-    const by = new Map<string, { name: string; key: string; ignore: boolean; sheets: string[] }>();
+    const by = new Map<string, { name: string; key: string; ignore: boolean; newProduct: boolean; sheets: string[] }>();
     for (const u of result.unlinked) {
       const v = links[`${u.sheet}|${u.name}`]; if (!v) continue;
-      const e = by.get(norm(u.name)) ?? { name: u.name, key: v === '__ignore' ? '' : v, ignore: v === '__ignore', sheets: [] };
+      const e = by.get(norm(u.name)) ?? { name: u.name, key: v.startsWith('__') ? '' : v, ignore: v === '__ignore', newProduct: v === '__new', sheets: [] };
       e.sheets.push(u.sheet); by.set(norm(u.name), e);
     }
     const uniq = [...by.values()];
@@ -205,6 +205,7 @@ export function SimpleBudget({ onSaved }: { onSaved: () => void }) {
                           <td className="py-1 text-muted">{u.sheet}</td><td className="font-semibold">{u.name}</td><td className="num text-right">{r4(u.total)}</td>
                           <td className="pl-3"><select aria-label={`SAP product for ${u.name}`} value={links[k] ?? ''} onChange={(e) => setLinks({ ...links, [k]: e.target.value })} className="h-8 w-full max-w-[24rem] rounded-lg border border-line bg-panel px-2 text-xs">
                             <option value="">Not linked yet - leave out</option>
+                            <option value="__new">New product - not in SAP yet (load as its own row)</option>
                             <option value="__ignore">It is a total row - always skip</option>
                             {productOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                           </select></td>
@@ -238,40 +239,62 @@ export function SimpleBudget({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-/** IT: the brand-name list (brand name as the users write it -> SAP report row; total rows to skip). Excel down and up. */
+const SHEET_SHORT: Record<string, string> = { ATL: 'ATL', 'BTL Research': 'BTL R', 'BTL Others': 'BTL O', 'Visibility MT': 'Vis MT', 'Visibility E-com': 'Vis E-com', Model: 'Model', Creative: 'Creative' };
+const isNew = (k: string) => /^NEW-/i.test(k);
+type Draft = { id: number; name: string; link: string; sheets: string[]; note: string };
+/** Link select value: '' not linked, __ignore total row, __new new product (key made on save), NEW-... kept, else the SAP key. */
+const toDraft = (e: BudgetBrand, id: number): Draft => ({ id, name: e.name, link: e.ignore ? '__ignore' : e.key, sheets: e.sheets ?? [], note: e.note ?? '' });
+const fromDraft = (d: Draft) => ({ name: d.name.trim(), key: d.link.startsWith('__') ? '' : d.link, ignore: d.link === '__ignore', newProduct: d.link === '__new', sheets: d.sheets, note: d.note });
+type Filter = 'all' | 'open' | 'new' | 'total';
+
+/**
+ * Brand names for the budget (admin / IT): brand name as the teams write it -> SAP report row, "new product - not in SAP
+ * yet" (loaded as its own row), or "total row" (skipped). Kept on screen (search, link, sheets, add, delete) or in Excel.
+ * Changing a link moves the budget already loaded under the old link (a new budget version, shown before saving).
+ */
 export function BudgetBrandNames() {
-  const { filters } = useApp();
+  const { filters, refreshAll } = useApp();
   const [info, setInfo] = useState<BudgetBrandsInfo | { error: string } | null>(null);
-  const [check, setCheck] = useState<{ file: string; entries: (BudgetBrand & { row: number })[]; res: BudgetBrandsSave } | null>(null);
+  const [check, setCheck] = useState<{ title: string; entries: ReturnType<typeof fromDraft>[]; res: BudgetBrandsSave; move: boolean } | null>(null);
+  const [edit, setEdit] = useState<Draft[] | null>(null);
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const load = () => { setInfo(null); api.budgetBrands(filters.fy).then(setInfo).catch((e: ApiError) => setInfo({ error: e.message })); };
   useEffect(load, [filters.fy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const options = useMemo(() => (info && !('error' in info) ? info.reportRows : []).map((r) => ({ value: r.key, label: `${r.product || r.key} (${r.key})${r.range ? ` · ${r.range}` : ''}` })), [info]);
 
   if (!info) return <Card><Skeleton rows={3} /></Card>;
   if ('error' in info) return <Notice>{info.error}</Notice>;
   const i = info;
-  const linked = i.entries.filter((e) => e.key).length; const totals = i.entries.filter((e) => e.ignore).length;
+  const linked = i.entries.filter((e) => e.key && !isNew(e.key)).length; const newOnes = i.entries.filter((e) => isNew(e.key)).length;
+  const totals = i.entries.filter((e) => e.ignore).length; const open = i.entries.length - linked - newOnes - totals;
   const productOf = new Map(i.reportRows.map((r) => [r.key.toUpperCase(), r]));
 
   async function download() {
     const rows: Cell[][] = [
       ['For IT - brand names of the simple budget template -> SAP report row. Users never see this file.'],
-      ['Use as: "Brand" (needs the reporting key to be loaded) or "Total row" (skipped, e.g. NR RANGE). Blank key = not linked yet: its budget is not loaded and the upload check lists it. Sheets: the users\' sheets the brand is listed on (ATL, BTL Research, BTL Others, Visibility MT, Visibility E-com, Model, Creative); blank = every sheet.'],
+      ['Use as: "Brand" (loaded with its reporting key), "New product" (not in SAP yet: loaded as its own row; change it to Brand with the SAP key later - the loaded budget moves with it) or "Total row" (skipped, e.g. NR RANGE). Brand with a blank key = not linked yet: not loaded, the upload check lists it. Sheets: the users\' sheets the brand is on; blank = every sheet. The same can be done on screen: Edit on screen.'],
       [],
       ['Brand name', 'Use as', 'Reporting key', 'Sheets', 'SAP product (info)', 'Brand family (info)', 'Note'],
-      ...i.entries.map((e) => { const p = productOf.get(e.key.toUpperCase()); return [e.name, e.ignore ? 'Total row' : 'Brand', e.key, (e.sheets ?? []).join(', '), p?.product ?? '', p?.range ?? '', e.note ?? '']; }),
+      ...i.entries.map((e) => { const p = productOf.get(e.key.toUpperCase()); return [e.name, e.ignore ? 'Total row' : isNew(e.key) ? 'New product' : 'Brand', e.key, (e.sheets ?? []).join(', '), p?.product ?? '', p?.range ?? '', e.note ?? '']; }),
     ];
-    const ref: Cell[][] = [['SAP report rows with postings in the year (to pick the reporting key)'], [], ['Reporting key', 'SAP product', 'Brand family', 'Category'], ...i.reportRows.map((r) => [r.key, r.product, r.range, r.category])];
+    const ref: Cell[][] = [['SAP report rows with postings this year or last year (to pick the reporting key)'], [], ['Reporting key', 'SAP product', 'Brand family', 'Category'], ...i.reportRows.map((r) => [r.key, r.product, r.range, r.category])];
     await writeBook(`Budget-brand-names-IT-${new Date().toISOString().slice(0, 10)}.xlsx`, [
-      { name: 'Brand link', rows, widths: [40, 12, 14, 34, 32, 24, 60], freeze: { rows: 4 } },
+      { name: 'Brand link', rows, widths: [40, 12, 26, 34, 32, 24, 60], freeze: { rows: 4 } },
       { name: 'SAP report rows', rows: ref, widths: [14, 36, 26, 24], freeze: { rows: 3 } },
     ]);
   }
 
+  async function dryRun(title: string, entries: ReturnType<typeof fromDraft>[]) {
+    setBusy(true); setMsg(null);
+    try { setCheck({ title, entries, res: await api.saveBudgetBrands({ mode: 'replace', entries, dryRun: true }), move: true }); }
+    catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+  }
+
   async function pick(f: File | undefined) {
     if (!f) return;
-    setMsg(null); setCheck(null); setBusy(true);
     try {
       const book = await readBook(f);
       const name = book.names.find((n) => /brand link/i.test(n)) ?? book.names[0];
@@ -280,30 +303,43 @@ export function BudgetBrandNames() {
       const entries = data.slice(headerRow + 1).map((r, k) => {
         const use = String(col.use === undefined ? '' : r[col.use] ?? '').trim();
         const key = String(r[col.key] ?? '').trim();
-        return { row: headerRow + k + 2, name: String(r[col.name] ?? '').trim(), key: /total/i.test(use) ? '' : key, ignore: /total/i.test(use), note: col.note === undefined ? '' : String(r[col.note] ?? '').slice(0, 200), sheets: col.sheets === undefined ? [] : String(r[col.sheets] ?? '').split(/[,;|]/).map((x) => x.trim()).filter(Boolean) };
+        const total = /total/i.test(use); const fresh = /new/i.test(use);
+        return { row: headerRow + k + 2, name: String(r[col.name] ?? '').trim(), key: total || (fresh && !isNew(key)) ? '' : key, ignore: total, newProduct: fresh && !isNew(key), note: col.note === undefined ? '' : String(r[col.note] ?? '').slice(0, 200), sheets: col.sheets === undefined ? [] : String(r[col.sheets] ?? '').split(/[,;|]/).map((x) => x.trim()).filter(Boolean) };
       }).filter((e) => e.name);
-      const res = await api.saveBudgetBrands({ mode: 'replace', entries, dryRun: true });
-      setCheck({ file: f.name, entries, res });
-    } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+      await dryRun(`IT file ${f.name}`, entries);
+    } catch (e) { setMsg((e as Error).message); }
   }
 
   async function confirm() {
     if (!check) return;
     setBusy(true);
     try {
-      const res = await api.saveBudgetBrands({ mode: 'replace', entries: check.entries });
+      const res = await api.saveBudgetBrands({ mode: 'replace', entries: check.entries, moveBudget: check.move });
       if (!res.saved) { setCheck({ ...check, res }); return; }
-      setCheck(null); setMsg(`Brand-name list saved: ${res.count} names, ${res.linked} linked to SAP, ${res.ignored} total rows.`); load();
+      const moved = res.created?.length ? ` Loaded budget moved with the changed links: new version ${res.created.map((c) => `${c.kind} ${fyLabel(String(c.fy))} v${c.version}`).join(', ')}.` : '';
+      setCheck(null); setEdit(null); setMsg(`Brand-name list saved: ${res.count} names, ${res.linked} linked.${moved}`); load();
+      if (res.created?.length) refreshAll();
     } catch (e) { setMsg((e as ApiError).message); } finally { setBusy(false); }
   }
 
+  const rows = (edit ?? []).filter((d) => {
+    if (q && !d.name.toUpperCase().includes(q.trim().toUpperCase())) return false;
+    if (filter === 'open') return !d.link;
+    if (filter === 'new') return d.link === '__new' || isNew(d.link);
+    if (filter === 'total') return d.link === '__ignore';
+    return true;
+  });
+  const shown = rows.slice(0, 150);
+  const put = (id: number, patch: Partial<Draft>) => setEdit((list) => list!.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+
   return (
-    <Card title="Brand names for the budget (IT)" sub="How the brand names in the users' budget file link to SAP report rows. Kept by IT in Excel; links made in the upload check are added here."
+    <Card title="Brand names for the budget" sub="How the brand names in the teams' budget file link to SAP. Change it here - new product, new link, total row - no file and no IT change needed."
       actions={<ListChecks size={15} className="text-faint" />}>
       <div className="space-y-2 text-sm" data-testid="budget-brands">
-        <p><b>{i.entries.length}</b> names · <b>{linked}</b> linked to SAP · <b>{totals}</b> total rows (skipped) · <b className={i.entries.length - linked - totals ? 'text-warn' : ''}>{i.entries.length - linked - totals}</b> not linked yet{i.updatedAt ? <span className="text-2xs text-muted"> · last change {fmtDateTime(i.updatedAt)} by {i.updatedBy}</span> : null}</p>
+        <p><b>{i.entries.length}</b> names · <b>{linked}</b> linked to SAP · <b>{newOnes}</b> new products (not in SAP yet) · <b>{totals}</b> total rows (skipped) · <b className={open ? 'text-warn' : ''}>{open}</b> not linked yet{i.updatedAt ? <span className="text-2xs text-muted"> · last change {fmtDateTime(i.updatedAt)} by {i.updatedBy}</span> : null}</p>
         {msg && <Notice tone="good" onClose={() => setMsg(null)}>{msg}</Notice>}
         <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="primary" onClick={() => { setEdit(i.entries.map(toDraft)); setQ(''); setFilter(open ? 'open' : 'all'); }} data-testid="budget-brands-edit"><Pencil size={13} /> Edit on screen</Button>
           <Button size="sm" onClick={download} data-testid="budget-brands-download"><FileSpreadsheet size={13} /> IT file (Excel)</Button>
           <label className={cx('inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-panel px-3 text-xs font-semibold hover:bg-sunken', busy && 'pointer-events-none opacity-50')}>
             <Upload size={13} /> Upload IT file…
@@ -311,14 +347,71 @@ export function BudgetBrandNames() {
           </label>
         </div>
       </div>
-      <Modal open={!!check} onClose={() => setCheck(null)} title="Upload brand names (IT file)" width={560}>
+
+      <Modal open={!!edit && !check} onClose={() => setEdit(null)} title="Brand names for the budget" width={1040}>
+        {edit && (
+          <div className="space-y-3 text-sm" data-testid="budget-brands-editor">
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="relative min-w-[14rem] flex-1">
+                <Search size={14} className="absolute left-2.5 top-2.5 text-faint" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a brand name" aria-label="Find a brand name" className="h-9 w-full rounded-xl border border-line bg-panel pl-8 pr-3 text-sm" />
+              </label>
+              <Tabs<Filter> label="Show" value={filter} onChange={setFilter} tabs={[{ id: 'all', label: 'All' }, { id: 'open', label: 'Not linked' }, { id: 'new', label: 'New products' }, { id: 'total', label: 'Total rows' }]} />
+              <Button size="sm" onClick={() => { const id = Math.max(0, ...edit.map((d) => d.id)) + 1; setEdit([{ id, name: q.trim(), link: '__new', sheets: [], note: '' }, ...edit]); setFilter('all'); }} data-testid="budget-brands-add"><Plus size={13} /> Add brand name</Button>
+            </div>
+            <p className="text-2xs text-muted">Names you add go at the end of the teams&apos; sheets. Link: the SAP product (report row). <b>New product</b> = SAP does not have it yet: its budget loads as its own row; pick the SAP product later and the loaded budget moves with it. <b>Total row</b> = skipped. Sheets: where the brand is listed in the teams&apos; template (none ticked = every sheet).</p>
+            <div className="max-h-[55vh] overflow-auto rounded-xl border border-line">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-panel"><tr className="text-2xs uppercase tracking-wide text-muted"><th className="px-2 py-1.5">Brand name</th><th>Link</th><th>Sheets</th><th className="sr-only">Remove</th></tr></thead>
+                <tbody className="divide-y divide-line">
+                  {shown.map((d) => (
+                    <tr key={d.id} className={cx(!d.link && 'bg-warn/5')}>
+                      <td className="px-2 py-1"><input value={d.name} onChange={(e) => put(d.id, { name: e.target.value })} maxLength={80} aria-label="Brand name" className="h-8 w-full min-w-[10rem] rounded-lg border border-transparent bg-transparent px-1.5 hover:border-line focus:border-accent" /></td>
+                      <td className="py-1 pr-2"><select value={d.link} onChange={(e) => put(d.id, { link: e.target.value })} aria-label={`Link for ${d.name}`} className="h-8 w-full max-w-[22rem] rounded-lg border border-line bg-panel px-2">
+                        <option value="">Not linked yet - not loaded</option>
+                        <option value={isNew(d.link) ? d.link : '__new'}>New product - not in SAP yet</option>
+                        <option value="__ignore">Total row - always skip</option>
+                        {d.link && !d.link.startsWith('__') && !isNew(d.link) && !productOf.has(d.link.toUpperCase()) && <option value={d.link}>{d.link} (no SAP posting yet)</option>}
+                        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select></td>
+                      <td className="py-1 pr-2"><div className="flex flex-wrap gap-1">{SIMPLE_SHEETS.map((sh) => { const on = d.sheets.includes(sh); return (
+                        <button key={sh} type="button" aria-pressed={on} onClick={() => put(d.id, { sheets: on ? d.sheets.filter((x) => x !== sh) : [...d.sheets, sh] })}
+                          className={cx('rounded-full border px-1.5 py-0.5 text-2xs', on ? 'border-accent bg-accent/10 font-semibold text-accent' : 'border-line text-muted')}>{SHEET_SHORT[sh]}</button>
+                      ); })}</div></td>
+                      <td className="pr-2"><button type="button" onClick={() => setEdit(edit.filter((x) => x.id !== d.id))} aria-label={`Remove ${d.name}`} className="rounded-lg p-1.5 text-faint hover:bg-sunken hover:text-bad"><Trash2 size={13} /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!rows.length && <p className="p-4 text-center text-xs text-muted">Nothing to show - change the search or press Add brand name.</p>}
+            </div>
+            {rows.length > shown.length && <p className="text-2xs text-muted">Showing {shown.length} of {rows.length} - type in Find to narrow down.</p>}
+            <div className="flex justify-end gap-2">
+              <Button onClick={() => setEdit(null)}>Cancel</Button>
+              <Button variant="primary" disabled={busy} onClick={() => dryRun('Changes made on screen', [...edit].sort((x, y) => x.id - y.id).map(fromDraft).filter((e) => e.name))} data-testid="budget-brands-check">Check and save…</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={!!check} onClose={() => setCheck(null)} title="Save brand names" width={620}>
         {check && (
-          <div className="space-y-3 text-sm">
+          <div className="space-y-3 text-sm" data-testid="budget-brands-confirm">
             {check.res.errorCount ? (
-              <><Notice tone="bad">{check.file}: {check.res.errorCount} problem(s) - nothing saved.</Notice>
+              <><Notice tone="bad">{check.title}: {check.res.errorCount} problem(s) - nothing saved.</Notice>
                 <ul className="max-h-48 overflow-auto rounded-xl border border-line text-xs">{check.res.errors.map((e, k) => <li key={k} className="border-b border-line px-3 py-1.5 last:border-0"><b>Row {e.row}:</b> {e.message}</li>)}</ul></>
-            ) : <Notice tone="good">{check.file}: {check.res.count} names, {check.res.linked} linked to SAP, {check.res.ignored} total rows. Replaces the current list ({i.entries.length} names).</Notice>}
-            <div className="flex justify-end gap-2"><Button onClick={() => setCheck(null)}>Cancel</Button><Button variant="primary" disabled={busy || !!check.res.errorCount} onClick={confirm}>Save list</Button></div>
+            ) : <Notice tone="good">{check.title}: {check.res.count} names - {check.res.linked} linked ({check.res.newProducts ?? 0} new products), {check.res.ignored} total rows. Replaces the current list ({i.entries.length} names).</Notice>}
+            {!!check.res.relinked?.length && (
+              <div className="rounded-xl border border-line p-3 text-xs">
+                <p className="mb-1 font-bold">Links that change</p>
+                <ul className="space-y-0.5">{check.res.relinked.map((c) => <li key={c.name}>{c.name}: {c.from} → {c.to}</li>)}</ul>
+                {check.res.moves?.length ? (
+                  <label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={check.move} onChange={(e) => setCheck({ ...check, move: e.target.checked })} className="mt-0.5" />
+                    <span>Move the budget already loaded with them: {check.res.moves.map((m) => `${m.kind} ${fyLabel(String(m.fy))} v${m.version} (${m.lines} line${m.lines === 1 ? '' : 's'}, ${short(m.amount)})`).join(', ')} - saved as a new version each (can be rolled back).</span></label>
+                ) : <p className="mt-1 text-muted">No budget loaded under the old links - nothing to move.</p>}
+              </div>
+            )}
+            <div className="flex justify-end gap-2"><Button onClick={() => setCheck(null)}>Back</Button><Button variant="primary" disabled={busy || !!check.res.errorCount} onClick={confirm} data-testid="budget-brands-save">Save list</Button></div>
           </div>
         )}
       </Modal>

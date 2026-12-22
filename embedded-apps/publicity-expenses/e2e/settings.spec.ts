@@ -178,32 +178,46 @@ test('simple budget: IT links brand names, users upload their sheets in Rs crore
   writeXlsx(itFile, [['Brand link', [['For IT'], [], [], ['Brand name', 'Use as', 'Reporting key', 'SAP product (info)', 'Brand family (info)', 'Note'],
     ['E2E Brand One', 'Brand', k1], ['E2E RANGE TOTAL', 'Total row', ''], ['E2E Brand New', 'Brand', '']]]]);
   await adv.getByLabel('Brand names file').setInputFiles(itFile);
-  await expect(page.getByText(/3 names, 1 linked to SAP, 1 total rows/)).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Save list' }).click();
+  await expect(page.getByText(/3 names - 1 linked \(0 new products\), 1 total rows/)).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('budget-brands-save').click();
   await expect(page.getByText(/Brand-name list saved: 3 names/)).toBeVisible();
+  // On screen: a launch SAP does not have yet is added as a new product (no file, no IT).
+  await adv.getByTestId('budget-brands-edit').click();
+  const editor = page.getByTestId('budget-brands-editor');
+  await editor.getByLabel('Find a brand name').fill('E2E Launch');
+  await editor.getByTestId('budget-brands-add').click();
+  await expect(editor.getByLabel('Link for E2E Launch')).toHaveValue('__new');
+  if (SHOTS) await editor.screenshot({ path: `${SHOTS}/g3-brand-editor.png` });
+  await editor.getByTestId('budget-brands-check').click();
+  await expect(page.getByTestId('budget-brands-confirm')).toContainText('4 names - 2 linked (1 new products)');
+  await page.getByTestId('budget-brands-save').click();
+  await expect(page.getByText(/Brand-name list saved: 4 names/)).toBeVisible();
   await adv.locator('summary').click();
 
   // Users: the template is one sheet per head, brand names + 12 months, Rs crore.
+  if (SHOTS) await simple.screenshot({ path: `${SHOTS}/g1-simple-card.png` });
   await simple.getByRole('button', { name: /Template FY'27 OB/ }).click();
   const tpl = await takeFile(page);
   expect(tpl.name).toMatch(/-OB-Rs-crore\.xlsx$/);
   expect(tpl.wb.SheetNames).toEqual(['Start here', 'ATL', 'BTL Research', 'BTL Others', 'Visibility MT', 'Visibility E-com', 'Model', 'Creative']);
   const atl = XLSX.utils.sheet_to_json<unknown[]>(tpl.wb.Sheets.ATL, { header: 1, defval: null });
   expect(atl[1].slice(0, 2)).toEqual(['Brand', 'Apr-26']);
-  expect(atl.slice(2).map((r) => r[0])).toEqual(['E2E Brand One', 'E2E Brand New']);
+  expect(atl.slice(2).map((r) => r[0])).toEqual(['E2E Brand One', 'E2E Brand New', 'E2E Launch']);
 
   const m = (...v: number[]) => [...v, ...Array(12 - v.length).fill(null)];
   const users = path.join(dir, 'budget-simple-users.xlsx');
   writeXlsx(users, [
     ['Start here', [['Marketing budget'], [], ['Fiscal year', '2026-27'], ['Budget', 'RB (revised budget)'], ['Amounts in', 'Rs crore']]],
-    ['ATL', [['ATL budget'], ['Brand', ...atl[1].slice(1) as string[]], ['E2E Brand One', ...m(1, 1)], ['E2E RANGE TOTAL', ...m(9)], ['E2E Brand New', ...m(0.5)]]],
-    ['BTL Others', [['BTL Others budget'], ['Brand', ...atl[1].slice(1) as string[]], ['  e2e brand one ', ...m(0.25, 0.25)]]],
+    ['ATL', [['ATL budget'], ['Brand', ...atl[1].slice(1) as string[]], ['E2E Brand One', ...m(1, 1)], ['E2E RANGE TOTAL', ...m(9)], ['E2E Brand New', ...m(0.5)], ['E2E Launch', ...m(0.3)]]],
+    ['BTL Others', [['BTL Others budget'], ['Brand', ...atl[1].slice(1) as string[]], ['  e2e brand one ', ...m(0.25, -0.25)]]],
   ]);
   await simple.getByLabel('Simple budget file').setInputFiles(users);
   const check = page.getByTestId('budget-simple-check');
   await expect(check).toContainText('RB FY\'27', { timeout: 30_000 });
   await expect(check).toContainText('sheets ATL, BTL Others');
   await expect(check).toContainText(/total row/);
+  await expect(check).toContainText('Negative amounts made positive: BTL Others, e2e brand one (May)');
+  await expect(check).not.toContainText('NEW-E2E-LAUNCH');
   // The RB saved by the test above stays for the heads not in this file (each team uploads only its sheets).
   await expect(check).toContainText(/Kept from the active RB v\d+ \(not in this file\): .*Creative/);
   const lines = async () => Number((await check.textContent())?.match(/(\d+) budget lines/)?.[1]);
@@ -212,6 +226,7 @@ test('simple budget: IT links brand names, users upload their sheets in Rs crore
   await expect(unlinked).toContainText('E2E Brand New');
   await expect(unlinked).toContainText('Rs 0.5 crore not loaded');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/d-budget-simple-check.png`, fullPage: true });
+  if (SHOTS) await page.getByTestId('budget-unlinked').screenshot({ path: `${SHOTS}/g2-link-once.png` });
 
   // Link the new brand once, the file is checked again: 3 lines, Rs 2.5 crore = 250 lakh.
   await unlinked.getByLabel('SAP product for E2E Brand New').selectOption(k2);
@@ -219,8 +234,22 @@ test('simple budget: IT links brand names, users upload their sheets in Rs crore
   await expect(page.getByText(/1 brand name\(s\) linked/)).toBeVisible({ timeout: 15_000 });
   await expect.poll(lines).toBe(before + 1);
   await expect(page.getByTestId('budget-unlinked')).toHaveCount(0);
+  if (SHOTS) await check.screenshot({ path: `${SHOTS}/g2-check-ready.png` });
   await page.getByTestId('budget-simple-save').click();
   await expect(page.getByText(/RB FY'27 version \d+ saved and active/)).toBeVisible({ timeout: 15_000 });
+
+  // SAP now has the launch: link it on screen; its loaded budget moves to the SAP row (new version, shown first).
+  await adv.locator('summary').click();
+  await adv.getByTestId('budget-brands-edit').click();
+  await editor.getByRole('tab', { name: 'New products' }).click();
+  await editor.getByLabel('Link for E2E Launch').selectOption(k1);
+  await editor.getByTestId('budget-brands-check').click();
+  const confirmBox = page.getByTestId('budget-brands-confirm');
+  await expect(confirmBox).toContainText(/E2E Launch: NEW-E2E-LAUNCH → /);
+  await expect(confirmBox).toContainText(/Move the budget already loaded with them: RB FY'27 v\d+ \(1 line,/);
+  if (SHOTS) await confirmBox.screenshot({ path: `${SHOTS}/g4-relink-confirm.png` });
+  await page.getByTestId('budget-brands-save').click();
+  await expect(page.getByText(/Loaded budget moved with the changed links: new version RB FY'27 v\d+/)).toBeVisible({ timeout: 15_000 });
 });
 
 test('mapping: a header group can change spend class', async ({ page }, info) => {

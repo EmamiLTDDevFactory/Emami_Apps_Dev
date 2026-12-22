@@ -77,6 +77,14 @@ Stored in Postgres schema `publicity_expenses` (created on first use, additive o
   `src/components/settings/BudgetSimple.tsx`; tests `tests/budgetSimple.test.js`, e2e *simple budget*. The code-based
   template (reporting key x header) is still there under *IT / advanced*. Files for the teams and IT (FY 2026-27 OB,
   filled from the teams' files of 21-Dec-2026) are in the *Budget manual template* folder of the project share.
+- **Budget upload, 2026-12-22 (user decisions)** - negative amounts in the teams' file are made **positive** (absolute) on
+  upload and listed in the check (audit `budget.upload` counts them). Admins keep the brand-name list **on screen**
+  (*Edit on screen*: find, link to an SAP product, *New product - not in SAP yet*, *Total row*, sheets, add, remove) - no
+  Excel and no IT change needed for a new product. A new product gets key `NEW-<NAME>` and loads as its own budget
+  row (category *NEW PRODUCTS (not in SAP yet)*). When SAP has it, the admin picks the SAP product; the save shows
+  which active budgets carry the old link and moves them (a new version each, audit `budget.relink`, roll-back as any
+  version). The link list offers SAP rows with postings this year or last year. Step-by-step guide for the teams:
+  *Budget upload - step-by-step guide.pdf* in the *Budget manual template* folder.
 - **Mappings** - spend class (ATL / BTL / other) and GR Total MIS membership of each header group, a group for report
   headers SAP sends that the app does not know, and the media / activity bucket of any G/L.
 - **Product access** - which products each user sees, and adding a person to the app (see *Product access* below).

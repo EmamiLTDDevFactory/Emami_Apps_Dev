@@ -9,6 +9,7 @@
 
 import { z } from "zod";
 import { auditCapaApp } from "../apps/audit-capa";
+import { expenseApp } from "../apps/expense";
 import { portalApp } from "../apps/portal";
 import { normaliseArgs } from "./lang";
 import { FORBIDDEN_KEYS, canUseTool, capRows, fieldRoleFor, trimResult } from "./policy";
@@ -23,6 +24,7 @@ const APP_ROLES: Record<AppId, readonly Role[]> = {
   portal: [],
   audit_capa: ["depot", "auditor", "admin"],
   timesheet: ["user"],
+  expense: ["user"],
 };
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
@@ -56,7 +58,7 @@ export function defineApp(app: AppDef): AppDef {
   return app;
 }
 
-export const APPS: readonly AppDef[] = [defineApp(portalApp), defineApp(auditCapaApp)];
+export const APPS: readonly AppDef[] = [defineApp(portalApp), defineApp(auditCapaApp), defineApp(expenseApp)];
 
 export const ALL_TOOLS: readonly AnyToolDef[] = (() => {
   const tools = APPS.flatMap((a) => a.tools);

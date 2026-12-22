@@ -6,7 +6,7 @@ import type { AqmsAdapter } from "../data/adapter";
 
 // ---------- Users, roles, apps ----------
 
-export type AppId = "portal" | "audit_capa" | "timesheet";
+export type AppId = "portal" | "audit_capa" | "timesheet" | "expense";
 /** An app a user can open from the portal ("portal" itself is not one). */
 export type PortalAppId = Exclude<AppId, "portal">;
 
@@ -25,7 +25,12 @@ export type AqmsScope =
 
 export type AppAccess =
   | { app: "audit_capa"; role: AqmsRole; scope: AqmsScope }
-  | { app: "timesheet"; role: "user" };
+  | { app: "timesheet"; role: "user" }
+  /** Non-CTC Expense (CLAUDE.md-style note): loginId is the 8-digit SAP PERNR, already resolved
+   * server-side from SAP's own LoginSet (same as the real Expense app's hubAuth.js) - every
+   * expense tool handler scopes its SAP reads by this, never by anything the model or the request
+   * sends. isAdmin is carried here only for a future admin-only tool; nothing uses it yet. */
+  | { app: "expense"; role: "user"; loginId: string; isAdmin: boolean };
 
 export type User = {
   id: string;

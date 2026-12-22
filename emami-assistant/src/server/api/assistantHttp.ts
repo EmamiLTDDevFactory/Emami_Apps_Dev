@@ -57,7 +57,7 @@ async function main() {
       console.error("[assistant-http] user lookup failed:", (e as Error).message);
       return res.status(502).json({ message: "Could not check access right now." });
     }
-    if (!user) return res.status(403).json({ message: "No Audit & CAPA access for this account." });
+    if (!user) return res.status(403).json({ message: "No assistant access for this account." });
     registerRealUser(user);
 
     try {

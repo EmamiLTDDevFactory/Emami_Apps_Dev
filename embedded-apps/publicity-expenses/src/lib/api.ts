@@ -81,7 +81,7 @@ export const api = {
   uploadBudget: (body: { fy: number; kind: 'OB' | 'RB'; unit: string; rows: UploadRow[] | SimpleBudgetRow[]; layout?: 'simple'; fileName: string; note: string; dryRun: boolean }) => call<UploadResult>('POST', '/budget/upload', {}, body),
   /** Simple budget template: the brand-name list (IT), its save (replace from the IT file / merge from the upload check), the template data. */
   budgetBrands: (fy: string) => get<BudgetBrandsInfo>('/budget/brands', { fy }),
-  saveBudgetBrands: (body: { entries: (Partial<BudgetBrand> & { row?: number })[]; mode: 'replace' | 'merge'; dryRun?: boolean }) => call<BudgetBrandsSave>('PUT', '/budget/brands', {}, body),
+  saveBudgetBrands: (body: { entries: (Partial<BudgetBrand> & { row?: number })[]; mode: 'replace' | 'merge'; dryRun?: boolean; moveBudget?: boolean }) => call<BudgetBrandsSave>('PUT', '/budget/brands', {}, body),
   budgetSimple: (fy: string, kind: 'OB' | 'RB') => get<SimpleTemplate>('/budget/simple', { fy, kind }),
   budgetLines: (id: number) => get<{ lines: BudgetLine[] }>(`/budget/versions/${id}/lines`).then((b) => b.lines),
   activateBudget: (id: number) => call('POST', `/budget/versions/${id}/activate`, {}, {}),
