@@ -638,7 +638,16 @@ const B2B_TYPES = { ACCEPT_PO_PRICE: 'operator', APPROVE: 'approver', DECLINE: '
     SUBSTITUTE_MANUAL: 'approver', REMOVE_REJECTION: 'approver', MAP_ARTICLE: 'approver' };
 const PO_NO = /^[A-Za-z0-9/_.-]{1,35}$/;
 const PO_ITEM = /^\d{1,6}$/;
-const b2bPos = (req) => cached('b2bPos', 30_000, refreshOf(req), () => sap.b2bPos());
+/** Period of the Retailer PO list: 45 (default) / 90 / 180 days, or 0 = all POs. */
+const B2B_PERIODS = [45, 90, 180, 0];
+const b2bDays = (req) => { const d = Number(req.query.days); return B2B_PERIODS.includes(d) ? d : 45; };
+const b2bPos = (req) => { const days = b2bDays(req); return cached(`b2bPos|${days}`, 30_000, refreshOf(req), () => sap.b2bPos({ days })); };
+/** The MT channels the PO filter always offers (names from SAP's TVTWT via the value help); MTCC_B2B_CHANNELS overrides. */
+const b2bChannels = async () => {
+    const codes = String(process.env.MTCC_B2B_CHANNELS || '30,55').split(',').map((c) => c.trim()).filter((c) => /^[0-9A-Z]{2}$/.test(c));
+    const names = await VH.textsFor('distChannel', codes).catch(() => ({}));
+    return codes.map((code) => ({ code, name: names[code] || '' }));
+};
 const b2bInScope = (req, p) => (!req.scope.salesOrgs?.length || req.scope.salesOrgs.includes(p.salesOrg)) && (!req.scope.plants?.length || p.lines.some((l) => !l.plant || req.scope.plants.includes(l.plant)));
 const lineKey = (poNo, poItem) => `${poNo}|${poItem}`;
 
@@ -674,8 +683,8 @@ const b2bCounts = (pos) => {
 };
 
 router.get('/b2b/pos', handle(async (req) => {
-    const [pos, runs] = await Promise.all([b2bView(req), cached('b2bRuns', 30_000, refreshOf(req), () => sap.b2bRuns())]);
-    return { pos, runs: runs.slice(0, 10), counts: b2bCounts(pos), reasons: B2B.REASONS, queues: B2B.QUEUES, priceModes: B2B.PRICE_MODES, schedule: 'Every hour from 06:00 to 22:00, and at 00:00 (job ZMT_B2B_SO_CREATE)' };
+    const [pos, runs, channels] = await Promise.all([b2bView(req), cached('b2bRuns', 30_000, refreshOf(req), () => sap.b2bRuns()), b2bChannels()]);
+    return { pos, runs: runs.slice(0, 10), counts: b2bCounts(pos), days: b2bDays(req), periods: B2B_PERIODS, channels, reasons: B2B.REASONS, queues: B2B.QUEUES, priceModes: B2B.PRICE_MODES, schedule: 'Every hour from 06:00 to 22:00, and at 00:00 (job ZMT_B2B_SO_CREATE)' };
 }));
 
 router.get('/b2b/pos/:po/lines/:item/substitutes', handle(async (req) => {

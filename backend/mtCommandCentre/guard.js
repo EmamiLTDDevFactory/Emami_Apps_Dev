@@ -1,6 +1,8 @@
 /*
    Protection and transport for the MT Command Centre API. Lives in this app's router only: the shared server.js (and
-   every other app on it) is not changed. In memory, per process (PM2 runs one instance of the hub backend).
+   every other app on it) is not changed. Counters are in memory, per process. When nginx balances over several copies
+   (MTCC_INSTANCES; PM2's `instances` env is the fallback), each copy takes its share of every limit, so the totals
+   stay as configured without a shared store (Redis is only worth adding beyond ~4 copies or for exact global counts).
 
    - securityHeaders: every answer (also 401 / 403 / 404 / 405 / 429) says no sniffing, no framing, no caching, no
      referrer, same-site resources only, and drops X-Powered-By. methodAllowList: other methods (TRACE ...) -> 405.
@@ -21,15 +23,18 @@ const gzip = promisify(zlib.gzip);
 const brotli = promisify(zlib.brotliCompress);
 
 const num = (name, dflt) => { const v = Number(process.env[name]); return Number.isFinite(v) && v > 0 ? v : dflt; };
+/** Number of app copies behind the load balancer; every per-process limit below is this copy's share of the total. */
+const instances = () => Math.max(1, Math.floor(num('MTCC_INSTANCES', num('instances', 1))));
+const share = (total, min = 1) => Math.max(min, Math.ceil(total / instances()));
 const LIMITS = {
-    ip: () => num('MTCC_RATE_IP_PER_MIN', 3000), // one office behind one NAT address shares this
-    all: () => num('MTCC_RATE_USER_PER_MIN', 300),
-    refresh: () => num('MTCC_RATE_REFRESH_PER_5MIN', 30),
-    detail: () => num('MTCC_RATE_DETAIL_PER_MIN', 90),
-    change: () => num('MTCC_RATE_CHANGE_PER_MIN', 60),
-    inFlight: () => num('MTCC_RATE_IN_FLIGHT', 8),
-    sap: () => num('MTCC_SAP_MAX_PARALLEL', 6),
-    sapQueue: () => num('MTCC_SAP_MAX_QUEUE', 200),
+    ip: () => share(num('MTCC_RATE_IP_PER_MIN', 3000)), // one office behind one NAT address shares this
+    all: () => share(num('MTCC_RATE_USER_PER_MIN', 300)),
+    refresh: () => share(num('MTCC_RATE_REFRESH_PER_5MIN', 30)),
+    detail: () => share(num('MTCC_RATE_DETAIL_PER_MIN', 90)),
+    change: () => share(num('MTCC_RATE_CHANGE_PER_MIN', 60)),
+    inFlight: () => share(num('MTCC_RATE_IN_FLIGHT', 8), 2),
+    sap: () => share(num('MTCC_SAP_MAX_PARALLEL', 6), 2), // total SAP calls at once across all copies
+    sapQueue: () => share(num('MTCC_SAP_MAX_QUEUE', 200), 20),
 };
 
 function securityHeaders(req, res, next) {

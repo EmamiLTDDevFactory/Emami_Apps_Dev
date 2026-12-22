@@ -441,15 +441,19 @@ async function docFlow(doc) {
 
 // ---------------------------------------------------------------- stock transport orders + single-document display (unified ZMT_O2C_SRV)
 
+// STO sets (StockTransportOrder*, StoLaneVH) are not in ZMT_O2C_SRV yet; MTCC_STO_IN_SAP=on once they are.
+const STO_IN_SAP = () => String(process.env.MTCC_STO_IN_SAP || '').trim().toLowerCase() === 'on';
 const NUM_STO = ['Quantity', 'IssuedQty', 'ReceivedQty', 'OpenQty', 'TransferPrice', 'NetValue', 'LeadTimeDays', 'TransferPricePct', 'EwbThreshold', 'DistanceKm'];
 async function stoLanes() {
     if (isMock()) return mock.lanes();
     if (source() === 'rfc') return [];
+    if (!STO_IN_SAP()) return [];
     return (await readSet('StoLaneVHSet', { top: 1000, max: 1000 })).map((r) => toApp(r, NUM_STO));
 }
 async function stos() {
     if (isMock()) return mock.stos();
     if (source() === 'rfc') return [];
+    if (!STO_IN_SAP()) return []; // ZMT_O2C_SRV has no STO views yet: an empty list, never a broken page
     const [heads, items] = await Promise.all([readSet('StockTransportOrderSet', { max: 5000 }), readSet('StockTransportOrderItemSet', { max: 20000 })]);
     const by = new Map();
     for (const i of items.map((x) => toApp(x, NUM_STO))) (by.get(i.purchaseOrder) || by.set(i.purchaseOrder, []).get(i.purchaseOrder)).push({ ...i, qty: i.quantity, issued: i.issuedQty, received: i.receivedQty });
@@ -464,12 +468,24 @@ async function stoProposals() {
 async function document(kind, no) {
     if (isMock()) return ({ salesDocument: mock.salesDocument, delivery: mock.deliveryDocument, billing: mock.billingDocument })[kind](no);
     if (source() === 'rfc') return null;
-    const set = { salesDocument: 'SalesDocumentSet', delivery: 'OutboundDeliverySet', billing: 'BillingDocumentSet' }[kind];
-    const key = { salesDocument: 'SalesDocument', delivery: 'Delivery', billing: 'BillingDocument' }[kind];
-    const rows = await readSet(set, { where: { [key]: no }, top: 1, max: 1, expand: 'Items' });
-    if (!rows[0]) return null;
-    const h = toApp(rows[0], NUM);
-    return { ...h, items: (rows[0].Items?.results || []).map((r) => toApp(r, NUM)) };
+    // Built from the same item-level CDS sets as the lists, read by document number (key filter, pushed to HANA).
+    if (kind === 'delivery') {
+        const [heads, items] = await Promise.all([readSet(SETS.deliveries, { where: { Delivery: no }, top: 1, max: 1 }), readSet(SETS.deliveryItems, { where: { Delivery: no }, max: 2000 })]);
+        const d = shapeDeliveries(heads, items)[0];
+        if (!d) return null;
+        return { ...d, totalQty: d.items.reduce((a, i) => a + (Number(i.qty) || 0), 0), salesOrders: [...new Set(d.items.map((i) => i.salesOrder).filter(Boolean))],
+            status: d.billed ? 'BILLED' : d.goodsIssued ? 'GOODS_ISSUED' : 'PICKED' };
+    }
+    if (kind === 'billing') {
+        const rows = await readSet(SETS.billing, { where: { BillingDoc: no }, max: 2000 });
+        const b = shapeBilling(rows)[0];
+        return b ? { ...b, items: rows.map((r) => toApp(r, NUM)) } : null;
+    }
+    const flow = await docFlow(no);
+    if (!flow?.order || flow.order.salesOrder !== no) return null; // sales orders (VBTYP C); memo / return requests are not in ZI_MT_SalesOrder
+    return { ...flow.order, category: 'ORDER', items: flow.items.map((i) => ({ ...i, openQty: i.rejection ? 0 : Math.max(0, (i.qty || 0) - (i.deliveredQty || 0)) })),
+        deliveries: flow.deliveries.map((d) => ({ delivery: d.delivery, createdOn: d.createdOn, goodsIssued: d.goodsIssued, billed: d.billed })),
+        invoices: flow.billing.map((x) => ({ billingDoc: x.billingDoc, billingDate: x.billingDate, netValue: x.netValue, cancelled: !!x.cancelled })) };
 }
 
 /**
@@ -530,11 +546,17 @@ async function ledger(customer, from, to) {
 
 /** B2bPoSet (header) + B2bLineSet (line with the engine's last result as JSON in ResultJson) -> the app's PO shape. */
 /** Open retailer POs (status blank / R / O) or any entered in the last 45 days. */
-const b2bWindow = (statusField) => ({ $or: [{ [statusField]: { op: 'oneOf', value: ['', 'R', 'O'] } }, { EntryDate: { op: 'since', value: new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10) } }] });
-async function b2bPos() {
-    if (isMock()) return require('./b2bmock').pos();
+/** Open POs (status '' / R / O) plus those that arrived in the last `days` days; days 0 = every PO. */
+const b2bWindow = (statusField, days = 45) => (days > 0
+    ? { $or: [{ [statusField]: { op: 'oneOf', value: ['', 'R', 'O'] } }, { EntryDate: { op: 'since', value: new Date(Date.now() - days * 86400000).toISOString().slice(0, 10) } }] }
+    : {});
+/** Header fields a PO must carry before SAP can make an order of it (an EDI file that failed mapping leaves them blank). */
+const B2B_REQUIRED = [['salesOrg', 'sales organisation'], ['channel', 'distribution channel'], ['division', 'division'], ['soldTo', 'sold-to party'], ['shipTo', 'ship-to party']];
+const withMissing = (p) => ({ ...p, missing: B2B_REQUIRED.filter(([k]) => !String(p[k] || '').trim()).map(([, label]) => label) });
+async function b2bPos({ days = 45 } = {}) {
+    if (isMock()) return require('./b2bmock').pos().map(withMissing);
     if (source() === 'rfc') return [];
-    const [heads, lines] = await Promise.all([readSet('B2bPoSet', { where: b2bWindow('Status'), top: 2000, max: 5000 }), readSet('B2bLineSet', { where: b2bWindow('HeaderStatus'), top: 5000, max: 20000 })]);
+    const [heads, lines] = await Promise.all([readSet('B2bPoSet', { where: b2bWindow('Status', days), top: 2000, max: 5000 }), readSet('B2bLineSet', { where: b2bWindow('HeaderStatus', days), top: 5000, max: 20000 })]);
     const parse = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
     const byPo = new Map();
     for (const l of lines) {
@@ -547,7 +569,7 @@ async function b2bPos() {
     return heads.map((h) => ({ poNo: h.PoNo, source: h.SourceData, docType: h.DocType, salesOrg: h.SalesOrg, channel: h.DistrChannel, division: h.Division, soldTo: h.SoldTo, soldToName: h.SoldToName,
         shipTo: h.ShipTo, shipToName: h.ShipToName, poDate: h.PoDate, validTo: h.ValidTo, documentName: h.DocumentName, status: h.Status, remarks: h.Remarks, salesOrder: h.SalesDocNo,
         entryAt: h.EntryAt, processedAt: h.ProcessedAt || null, processedBy: h.ProcessedBy || '', rule: parse(h.RuleJson), cust: { freshness: Number(h.Freshness) || 0, transitDays: Number(h.TransitDays) || 0 },
-        lines: byPo.get(h.PoNo) || [] }));
+        lines: byPo.get(h.PoNo) || [] })).map(withMissing);
 }
 async function b2bSubstitutes(poNo, poItem) {
     if (isMock()) return require('./b2bmock').substitutes(poNo, poItem);

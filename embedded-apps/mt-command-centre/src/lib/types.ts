@@ -198,8 +198,12 @@ export interface B2bPo {
   poNo: string; source: string; docType: string; salesOrg: string; channel: string; division: string; soldTo: string; soldToName: string; shipTo: string; shipToName: string;
   poDate: string; validTo: string; documentName: string; status: '' | 'R' | 'S' | 'O' | 'E'; remarks: string; salesOrder: string; entryAt: string; processedAt: string | null; processedBy: string;
   rule: B2bRule & { source?: string }; cust: { freshness: number; transitDays: number } | null; lines: B2bLine[];
+  /** header fields SAP needs that this PO lacks (an EDI file that failed mapping) */
+  missing?: string[];
 }
 export interface B2bRun { at: string; by: string; pos: number; created: number; partial: number; errors: number }
 export interface B2bList { pos: B2bPo[]; runs: B2bRun[]; counts: { waiting: number; price: number; stock: number; mapping: number; blocked: number; approvals: number };
-  reasons: Record<string, { code: string; text: string }>; queues: Record<B2bQueue, string>; priceModes: Record<string, string>; schedule: string }
+  reasons: Record<string, { code: string; text: string }>; queues: Record<B2bQueue, string>; priceModes: Record<string, string>; schedule: string;
+  /** period in days (0 = all POs), the periods offered, and the MT channels the filter always lists */
+  days?: number; periods?: number[]; channels?: { code: string; name: string }[] }
 export interface B2bSubstitute { material: string; text: string; crs: string; level: 'SAME_CRS' | 'ALT_CRS'; freshQty: number; enough: boolean; batch: string; mrp: number | null; remainingPct: number | null }

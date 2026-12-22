@@ -58,7 +58,7 @@ export const api = {
   returnable: (invoice: string) => get<{ invoice: T.ReturnInvoice }>(`/returns/invoice/${encodeURIComponent(invoice)}`).then((b) => b.invoice),
   salesDocuments: (category = '') => get<{ documents: T.Order[] }>('/sales-documents', { category }).then((b) => b.documents),
   // retailer POs (EDI / bot / manual staging) -> sales orders
-  b2bPos: (refresh?: boolean) => get<T.B2bList>('/b2b/pos', { refresh: refresh ? 1 : undefined }),
+  b2bPos: (refresh?: boolean, days?: number) => get<T.B2bList>('/b2b/pos', { refresh: refresh ? 1 : undefined, days }),
   b2bRun: (poNos: string[], testRun: boolean, key: string) => post<{ testRun: boolean; result: { ok: boolean; runs: { poNo: string; ok: boolean; salesOrder?: string; status?: string; remarks?: string; testRun?: boolean; lines?: (T.B2bResult & { poItem: string })[] }[]; messages?: { type: string; text: string }[] } }>('/b2b/run', { poNos, testRun }, key).then((b) => b.result),
   b2bAction: (body: { poNo: string; poItem: string; type: string; material?: string; reason?: string }, key: string) =>
     post<{ message?: string; result?: T.DocResult }>('/b2b/lines/action', body, key),

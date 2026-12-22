@@ -35,7 +35,8 @@ const OUTCOME = { ON_ORDER: { label: 'On the order', tone: 'good' }, REJECTED: {
 export default function RetailerPosScreen({ me }: { me: Me }) {
   const { route, go } = useNav();
   const tab = (['all', 'price', 'stock', 'mapping', 'blocked', 'rules'].includes(route.query.tab) ? route.query.tab : 'all') as Tab;
-  const { data, error, loading, reload } = useLoad(() => api.b2bPos(), []);
+  const days = [45, 90, 180, 0].includes(Number(route.query.days)) && route.query.days !== '' ? Number(route.query.days) : 45;
+  const { data, error, loading, reload } = useLoad(() => api.b2bPos(false, days), [days]);
   const c = data?.counts;
   return (
     <div className="space-y-4">
@@ -50,7 +51,7 @@ export default function RetailerPosScreen({ me }: { me: Me }) {
       ]} />
       {error && <ErrorBox text={error} retry={reload} />}
       {loading && !data && <ListSkeleton />}
-      {data && tab === 'all' && <PoList me={me} data={data} focus={route.query.po || ''} onChanged={reload} />}
+      {data && tab === 'all' && <PoList me={me} data={data} focus={route.query.po || ''} onChanged={reload} days={days} onDays={(d) => go('/retailer-pos', { ...route.query, tab: 'all', days: String(d) })} />}
       {data && ['price', 'stock', 'mapping', 'blocked'].includes(tab) && <Queue me={me} data={data} queue={tab.toUpperCase() as B2bQueue} onChanged={reload} />}
       {tab === 'rules' && <Rules me={me} />}
     </div>
@@ -106,9 +107,12 @@ function RunBar({ me, data, onDone }: { me: Me; data: B2bList | null; onDone: ()
 
 // ---------------------------------------------------------------- all POs
 
-const match = (p: B2bPo, k: string) => !k || (k === 'W' ? p.status === '' || p.status === 'R' : p.status === k);
+const match = (p: B2bPo, k: string) => !k || (k === 'X' ? !!p.missing?.length : k === 'W' ? p.status === '' || p.status === 'R' : p.status === k);
+/** Filter value for "field is blank in SAP" (a PO whose EDI file did not fill it). */
+const NONE = '__none';
+const PERIOD_LABEL = (d: number) => (d ? `Last ${d} days` : 'All POs');
 
-function PoList({ me, data, focus, onChanged }: { me: Me; data: B2bList; focus: string; onChanged: () => void }) {
+function PoList({ me, data, focus, onChanged, days, onDays }: { me: Me; data: B2bList; focus: string; onChanged: () => void; days: number; onDays: (d: number) => void }) {
   const [q, setQ] = useState(focus);
   const [status, setStatus] = useState('');
   // the filters SD asked for (ZB2B.docx 4.1): sales org, channel, customer, PO validity; sorted by PO number and line
@@ -118,14 +122,22 @@ function PoList({ me, data, focus, onChanged }: { me: Me; data: B2bList; focus: 
   const today = new Date().toISOString().slice(0, 10);
   const soon = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   const opts = useMemo(() => {
-    const u = (k: (p: B2bPo) => string) => [...new Set(data.pos.map(k).filter(Boolean))].sort();
+    const u = (k: (p: B2bPo) => string, always: string[] = []) => [...new Set([...always, ...data.pos.map(k).filter(Boolean)])].sort();
+    const blank = (k: (p: B2bPo) => string) => (data.pos.some((p) => !k(p)) ? [[NONE, 'Not set'] as const] : []);
     const names = new Map(data.pos.map((p) => [p.soldTo, p.soldToName]));
-    return { salesOrg: u((p) => p.salesOrg), channel: u((p) => p.channel), soldTo: u((p) => p.soldTo).map((c) => [c, names.get(c) || c] as const) };
-  }, [data]);
+    const chanNames = new Map((data.channels || []).map((c) => [c.code, c.name]));
+    return {
+      salesOrg: [...u((p) => p.salesOrg).map((v) => [v, orgs[v] || v] as const), ...blank((p) => p.salesOrg)],
+      // the MT channels are always offered (even with no PO in the period), names from SAP (TVTWT)
+      channel: [...u((p) => p.channel, (data.channels || []).map((c) => c.code)).map((v) => [v, chans[v] || chanNames.get(v) || v] as const), ...blank((p) => p.channel)],
+      soldTo: [...u((p) => p.soldTo).map((c) => [c, names.get(c) || c] as const), ...blank((p) => p.soldTo)],
+    };
+  }, [data, orgs, chans]);
+  const is = (v: string, want: string) => !want || (want === NONE ? !v : v === want);
   const validOk = (p: B2bPo) => !f.valid || (f.valid === 'expired' ? !!p.validTo && p.validTo < today : f.valid === 'soon' ? !!p.validTo && p.validTo >= today && p.validTo <= soon : !p.validTo || p.validTo >= today);
   const rows = useMemo(() => {
     const Q = q.trim().toUpperCase();
-    return data.pos.filter((p) => match(p, status) && (!f.salesOrg || p.salesOrg === f.salesOrg) && (!f.channel || p.channel === f.channel) && (!f.soldTo || p.soldTo === f.soldTo) && validOk(p)
+    return data.pos.filter((p) => match(p, status) && is(p.salesOrg, f.salesOrg) && is(p.channel, f.channel) && is(p.soldTo, f.soldTo) && validOk(p)
       && (!Q || `${p.poNo} ${p.soldTo} ${p.soldToName} ${p.salesOrder} ${p.lines.map((l) => `${l.article} ${l.material} ${l.materialText}`).join(' ')}`.toUpperCase().includes(Q)))
       .sort((a, b) => a.poNo.localeCompare(b.poNo, 'en', { numeric: true }));
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,19 +155,25 @@ function PoList({ me, data, focus, onChanged }: { me: Me; data: B2bList; focus: 
     <div className="space-y-3">
       <SearchBox value={q} onChange={setQ} placeholder="Search PO, customer, article, material or sales order" />
       <div className="flex flex-wrap gap-2">
-        {sel('salesOrg', 'Sales org', opts.salesOrg.map((v) => [v, orgs[v] || v] as const))}
-        {sel('channel', 'Channel', opts.channel.map((v) => [v, chans[v] || v] as const))}
+        <label className="min-w-0 flex-1 basis-40 text-2xs text-muted">Period
+          <select className={cx(inputCls, 'mt-1')} value={days} onChange={(e) => onDays(Number(e.target.value))}>
+            {(data.periods || [45, 90, 180, 0]).map((d) => <option key={d} value={d}>{PERIOD_LABEL(d)}</option>)}
+          </select>
+        </label>
+        {sel('salesOrg', 'Sales org', opts.salesOrg)}
+        {sel('channel', 'Channel', opts.channel)}
         {sel('soldTo', 'Customer', opts.soldTo)}
         {sel('valid', 'PO validity', [['open', 'Still valid'], ['soon', 'Expires in 3 days'], ['expired', 'Expired']])}
         {active && <button type="button" onClick={() => setF({ salesOrg: '', channel: '', soldTo: '', valid: '' })} className="min-h-[40px] self-end rounded-lg px-3 text-sm font-medium text-accent">Clear filters</button>}
       </div>
+      <p className="text-2xs text-muted">{data.pos.length} PO{data.pos.length === 1 ? '' : 's'}: {days ? `open ones, plus all received in the last ${days} days` : 'every PO in SAP'}.</p>
       <div className="scroll-thin -mx-1 flex gap-2 overflow-x-auto px-1">
-        {[['', 'All'], ['S', 'Order created'], ['O', 'Some lines rejected'], ['E', 'No order'], ['W', 'Waiting']].map(([k, l]) => {
+        {[['', 'All'], ['S', 'Order created'], ['O', 'Some lines rejected'], ['E', 'No order'], ['W', 'Waiting'], ['X', 'Data incomplete']].map(([k, l]) => {
           const n = data.pos.filter((p) => match(p, k)).length;
           return <button key={k || 'all'} type="button" onClick={() => setStatus(k)} className={cx('min-h-[36px] shrink-0 rounded-full px-3 text-sm font-medium', status === k ? 'bg-accent text-white' : 'border border-line bg-panel')}>{l} ({n})</button>;
         })}
       </div>
-      {!rows.length && <Empty icon={<Search />} title="No POs here" text="Try another filter." />}
+      {!rows.length && <Empty icon={<Search />} title="No POs here" text={days ? 'Try another filter, or a longer period.' : 'Try another filter.'} />}
       {rows.map((p) => <PoCard key={p.poNo} me={me} po={p} open={p.poNo === focus} onChanged={onChanged} />)}
     </div>
   );
@@ -176,11 +194,17 @@ function PoCard({ me, po, open: open0, onChanged }: { me: Me; po: B2bPo; open: b
         <div className="flex flex-wrap items-center gap-2 text-2xs">
           {po.salesOrder && <span>Order <DocLink kind="sales" no={po.salesOrder} /></span>}
           <Badge tone={h.tone}>{h.label}</Badge>
+          {!!po.missing?.length && <Badge tone="warn">Data incomplete</Badge>}
           {po.status && <span className="text-muted">{n('ON_ORDER')} on order · {n('REJECTED')} rejected · {n('NOT_ON_ORDER')} left out</span>}
         </div>
       </button>
       {open && (
         <div className="space-y-2 border-t border-line px-4 py-3">
+          {!!po.missing?.length && (
+            <p className="rounded-lg bg-warn/10 px-3 py-2 text-[13px] text-warn">
+              SAP cannot make an order of this PO: it has no {po.missing.join(', ')}. The retailer&rsquo;s file did not fill {po.missing.length === 1 ? 'it' : 'them'}: check this retailer&rsquo;s customer mapping.
+            </p>
+          )}
           <p className="text-2xs text-muted">Rule: {po.rule?.source === 'default' ? 'no customer rule - default' : 'customer rule'} · MRP check {po.rule?.mrpCheck ? 'on' : 'off'} · price {po.rule?.priceMode === 'T' ? `tolerance ±₹${po.rule.tolPerPc}/PC` : po.rule?.priceMode === 'Z' ? 'must match' : 'Emami price final'}
             {po.cust ? ` · freshness ${po.cust.freshness}% at arrival (${po.cust.transitDays} days transit)` : ''}{po.processedAt ? ` · processed ${time(po.processedAt)} by ${po.processedBy}` : ''}</p>
           {[...po.lines].sort((a, b) => a.poItem.localeCompare(b.poItem)).map((l) => <LineRow key={l.poItem} me={me} po={po} l={l} onChanged={onChanged} />)}

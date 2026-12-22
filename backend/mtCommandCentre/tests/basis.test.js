@@ -93,3 +93,17 @@ test('basis: every overview figure equals its working; scorecard % = numerator /
         }
     } finally { s.close(); }
 });
+
+test('limits are split across load-balanced copies (MTCC_INSTANCES)', () => {
+    const { LIMITS } = require('../guard');
+    const before = process.env.MTCC_INSTANCES;
+    try {
+        delete process.env.MTCC_INSTANCES;
+        const one = { all: LIMITS.all(), sap: LIMITS.sap(), inFlight: LIMITS.inFlight() };
+        process.env.MTCC_INSTANCES = '2';
+        assert.equal(LIMITS.all(), Math.ceil(one.all / 2));
+        assert.equal(LIMITS.sap(), Math.max(2, Math.ceil(one.sap / 2)));
+        process.env.MTCC_INSTANCES = '50';
+        assert.equal(LIMITS.inFlight(), 2); // never below the floor
+    } finally { if (before === undefined) delete process.env.MTCC_INSTANCES; else process.env.MTCC_INSTANCES = before; }
+});
