@@ -164,7 +164,7 @@ export default function CpeDetail() {
         title={<span className="flex flex-wrap items-center gap-2">{cpe.Cpeid}<Chip tone={statusTone(status)}>{statusLabel(status)}</Chip></span>}
         subtitle={`${cpe.Title} · ${cpe.PlantName} · ${cpe.CategoryText || cpe.Category} · Budget ${cpe.Budgetid}`}
         back={{ href: '/cpe/', label: 'All CPEs' }}
-        actions={<div className="text-right"><div className="text-[11px] text-white/75">CPE amount</div><div className="font-display text-xl font-extrabold">{inLakhs(cpe.Amount)}</div><div className="text-[11px] text-white/75">With {cpe.CurrLevel || '-'}</div></div>}
+        actions={<div className="text-right"><div className="text-[11px] text-sap-muted">CPE amount</div><div className="font-display text-xl font-extrabold">{inLakhs(cpe.Amount)}</div><div className="text-[11px] text-sap-muted">With {cpe.CurrLevel || '-'}</div></div>}
       />
 
       <div className="space-y-3">

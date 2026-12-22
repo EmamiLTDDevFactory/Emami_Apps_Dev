@@ -33,7 +33,7 @@ export default function Capitalization() {
   return (
     <>
       <PageHeader title="Capitalization" subtitle="CWIP ageing and fixed-asset creation"
-        actions={<div className="text-right text-white"><div className="text-[11px] text-white/75">CWIP Pending</div><div className="font-display text-lg font-extrabold">{fmtInr(sum.value)}</div><div className="text-[11px] text-white/75">{sum.count} assets &middot; avg {sum.avgAge} days old</div></div>} />
+        actions={<div className="text-right"><div className="text-[11px] text-sap-muted">CWIP Pending</div><div className="font-display text-lg font-extrabold">{fmtInr(sum.value)}</div><div className="text-[11px] text-sap-muted">{sum.count} assets &middot; avg {sum.avgAge} days old</div></div>} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Open CWIP" value={sum.count} foot="assets" onClick={() => setOnlyOverdue(false)} />
