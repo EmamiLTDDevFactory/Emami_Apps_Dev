@@ -1223,6 +1223,15 @@ router.get('/documents/:kind/:no', handle(async (req) => {
     return { document: { ...d, ...extra }, kind: str(req.params.kind, 12) };
 }));
 
+/** Return with reference to an invoice: the invoice items, what was already returned and what can still be returned. */
+router.get('/returns/invoice/:no', handle(async (req) => {
+    const no = str(req.params.no, 10);
+    if (!/^\d{1,10}$/.test(no)) throw new NotFound();
+    const inv = await G.sapSlot(() => sap.returnable(no));
+    if (!inv || !inScope(req, { salesOrg: inv.salesOrg, plant: inv.lines[0]?.plant })) throw new NotFound('Invoice not found (or outside your scope).');
+    return { invoice: inv };
+}));
+
 /** Sales documents of one category (credit / debit memo requests, returns) or all. */
 router.get('/sales-documents', handle(async (req) => {
     const cat = str(req.query.category, 12);

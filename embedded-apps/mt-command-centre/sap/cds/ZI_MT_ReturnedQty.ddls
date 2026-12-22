@@ -1,0 +1,17 @@
+@AbapCatalog.sqlViewName: 'ZIMTRETQ'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT returns already made per invoice item'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #L, dataClass: #TRANSACTIONAL }
+// Return items (VBAK-VBTYP = 'H') created with reference to a billing document: VBAP-VGBEL / VGPOS point to the
+// invoice item (VGTYP 'M'). Rejected return items (ABGRU) no longer count. Read only through ZI_MT_InvoiceReturnable,
+// which carries the authority check.
+define view ZI_MT_ReturnedQty as select from vbap as a
+  inner join vbak as h on h.vbeln = a.vbeln
+{
+  key a.vgbel as RefDoc,
+  key a.vgpos as RefItem,
+      sum( a.kwmeng ) as ReturnedQty
+}
+where h.vbtyp = 'H' and a.vgtyp = 'M' and a.abgru = ''
+group by a.vgbel, a.vgpos

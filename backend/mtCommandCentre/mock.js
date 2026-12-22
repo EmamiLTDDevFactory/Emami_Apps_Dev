@@ -21,10 +21,11 @@ const MASTERS = {
     customerGroup: [['Z1', 'MT Key Account'], ['Z2', 'MT Regional Chain'], ['Z3', 'MT Cash & Carry'], ['Z4', 'eCommerce Platform']],
     orderType: [['ZOR', 'MT Standard Order'], ['ZOD1', 'MT Order - Direct'], ['ZFOC', 'Free of Charge'], ['ZRE', 'MT Return'], ['ZCR', 'Credit Memo Request'], ['ZDR', 'Debit Memo Request']],
     deliveryPriority: [['01', 'Very high'], ['02', 'High'], ['03', 'Normal'], ['04', 'Low'], ['05', 'Very low']],
-    orderReason: [['Z01', 'Scheme / promotion claim'], ['Z02', 'Rate difference'], ['Z03', 'Quantity shortage (GRN)'], ['Z04', 'Damage / expiry'], ['Z05', 'Listing / display fee'], ['Z09', 'Other']],
+    orderReason: [['Z01', 'Scheme / promotion claim'], ['Z02', 'Rate difference'], ['Z03', 'Quantity shortage (GRN)'], ['Z04', 'Damage / expiry'], ['Z05', 'Listing / display fee'], ['Z09', 'Other'],
+        ['R01', 'Return: damaged in transit'], ['R02', 'Return: expired / near expiry'], ['R03', 'Return: wrong article or MRP supplied'], ['R04', 'Return: excess over PO'], ['R05', 'Return: quality complaint'], ['R06', 'Return: product recall']],
     materialGroup: [['HAIROIL', 'Hair oils'], ['CREAM', 'Creams & lotions'], ['BALM', 'Balms & pain'], ['TALC', 'Talc & powders'], ['FACE', 'Face care']],
     deliveryBlock: [['ZB', 'Credit hold'], ['Z1', 'Appointment pending'], ['Z2', 'PO expired']],
-    billingBlock: [['ZC', 'Memo approval pending'], ['ZP', 'Price check']],
+    billingBlock: [['08', 'Check credit memo (return)'], ['ZC', 'Memo approval pending'], ['ZP', 'Price check']],
     rejectionReason: [['Z1', 'Customer cancelled - out of stock'], ['Z2', 'PO expired'], ['Z3', 'Price dispute'], ['Z4', 'Duplicate order'], ['Z5', 'Delisted at retailer'],
         ['12', 'Price difference beyond tolerance'], ['M1', 'Material excluded for the customer'], ['M2', 'Material blocked for sales'], ['M3', 'MRP not available in stock'], ['M4', 'Fresh stock not available']],
     billingType: [['ZF2', 'MT Invoice'], ['ZG2', 'MT Credit Memo'], ['ZL2', 'MT Debit Memo'], ['ZRE', 'MT Returns Credit'], ['ZSTI', 'STO Tax Invoice'], ['S1', 'Invoice Cancellation']],
@@ -252,9 +253,14 @@ function orders() {
         const service = require('./sap').SERVICE0();
         if (cat === 'ORDER') for (const i of o.items) require('./sap').serviceLine(service, i.qty, i.delivered, i.rejection);
         if (cat !== 'ORDER') {
+            const rcv = live.reduce((a, i) => a + (i.received || 0), 0);
+            const cr = live.reduce((a, i) => a + (i.credited || 0), 0);
+            const status = cat === 'RETURN'
+                ? (qty > 0 && cr >= qty ? 'CREDITED' : rcv === 0 ? 'AWAITING_RETURN' : o.billingBlock ? 'APPROVAL' : cr < rcv ? 'TO_CREDIT' : 'PART_RECEIVED')
+                : o.billingDoc ? 'BILLED' : o.billingBlock ? 'APPROVAL' : 'RELEASED';
             return { salesOrder: o.salesOrder, orderType: o.orderType, category: cat, salesOrg: o.salesOrg, distChannel: o.distChannel, soldTo: o.soldTo, soldToName: custName(o.soldTo),
-                shipTo: o.shipTo, customerPo: o.customerPo, createdOn: o.createdOn, source: o.source, netValue: value, currency: 'INR', orderedQty: qty, confirmedQty: qty, deliveredQty: 0,
-                status: o.billingDoc ? 'BILLED' : o.billingBlock ? 'APPROVAL' : 'RELEASED', billingBlock: o.billingBlock || '', orderReason: o.orderReason || '', referenceDoc: o.referenceDoc || '',
+                shipTo: o.shipTo, customerPo: o.customerPo, createdOn: o.createdOn, source: o.source, netValue: value, currency: 'INR', orderedQty: qty, confirmedQty: qty, deliveredQty: rcv, creditedQty: cr,
+                status, billingBlock: o.billingBlock || '', orderReason: o.orderReason || '', referenceDoc: o.referenceDoc || '',
                 creditBlocked: false, deliveryBlock: '', plants: [...new Set(o.items.map((i) => i.plant))], requestedDate: null, createdBy: o.createdBy || '' };
         }
         return { salesOrder: o.salesOrder, orderType: o.orderType, category: 'ORDER', salesOrg: o.salesOrg, distChannel: o.distChannel, soldTo: o.soldTo, soldToName: custName(o.soldTo),
@@ -475,6 +481,7 @@ function createMemos(w, docs, { testRun = false } = {}) {
         if (d.referenceDoc && !ref) errs.push(msg('E', `Reference invoice ${d.referenceDoc} not found`));
         if (ref && ref.soldTo !== d.soldTo) errs.push(msg('E', `Invoice ${d.referenceDoc} belongs to another customer`));
         if (d.category === 'RETURN' && !ref) errs.push(msg('E', 'A return needs the invoice it refers to'));
+        if (d.category === 'RETURN' && ref) return errs.length ? { ref: d.ref, ok: false, messages: errs } : createReturn(w, d, ref, testRun);
         const items = (d.items || []).map((it, k) => {
             const m = matByCode.get(it.material);
             if (!m) { errs.push(msg('E', `Material ${it.material} not found`)); return null; }
@@ -587,6 +594,8 @@ function cancelBilling(w, docs, { testRun = false } = {}) {
         const b = w.billing.find((x) => x.billingDoc === d.billingDoc);
         if (!b) return { ref: d.ref, ok: false, messages: [msg('E', `Billing document ${d.billingDoc} not found`)] };
         if (b.billingType === 'S1') return { ref: d.ref, ok: false, messages: [msg('E', 'A cancellation document cannot be cancelled')] };
+        const ret = w.orders.find((o) => o.category === 'RETURN' && o.referenceDoc === b.billingDoc && o.items.some((i) => !i.rejection));
+        if (ret && !b.cancelled) return { ref: d.ref, ok: false, messages: [msg('E', `Return ${ret.salesOrder} refers to invoice ${b.billingDoc} - settle the return first`)] };
         if (b.cancelled) return { ref: d.ref, ok: true, replayed: true, cancellationDoc: b.cancellationDoc, messages: [msg('W', `Billing document ${d.billingDoc} is already cancelled`)] };
         const oi = w.openItems.find((x) => x.billingDoc === b.billingDoc);
         if (oi?.cleared) return { ref: d.ref, ok: false, messages: [msg('E', `The receivable of ${d.billingDoc} is cleared - reset the clearing in Finance first`)] };
@@ -607,6 +616,7 @@ function billMemos(w, docs, { testRun = false } = {}) {
     return { results: docs.map((d) => {
         const o = w.orders.find((x) => x.salesOrder === d.salesOrder);
         if (!o || !o.category || o.category === 'ORDER') return { ref: d.ref, ok: false, messages: [msg('E', `Memo request ${d.salesOrder} not found`)] };
+        if (o.category === 'RETURN') return billReturn(w, d, o, testRun);
         if (o.billingDoc) return { ref: d.ref, ok: true, replayed: true, billingDoc: o.billingDoc, messages: [msg('W', `Already billed: ${o.billingDoc}`)] };
         if (o.billingBlock) return { ref: d.ref, ok: false, messages: [msg('E', `Billing block ${o.billingBlock} - approve the request first`)] };
         const live = o.items.filter((i) => !i.rejection);
@@ -625,6 +635,132 @@ function billMemos(w, docs, { testRun = false } = {}) {
         const what = { ZG2: 'Credit memo', ZL2: 'Debit memo', ZRE: 'Returns credit' }[billingType];
         return { ref: d.ref, ok: true, billingDoc, accountingDoc, messages: [msg('S', `${what} ${billingDoc} has been saved`)] };
     }) };
+}
+
+// ---------------------------------------------------------------- customer returns with reference to an invoice
+// SAP standard: VA01 order type RE "with reference" to the billing document (copy control VTAF F2 -> RE,
+// BAPI_CUSTOMERRETURN_CREATE), billing block 08, returns delivery LR + goods receipt 651 (blocked returns stock),
+// then the returns credit (RE / ZRE) for the quantity actually received.
+
+/** GST: a credit note must be issued by 30 November after the end of the financial year of the supply (CGST Act s.34(2)). */
+const gstCreditNoteBy = (billingDate) => {
+    const d = new Date(`${billingDate}T00:00:00Z`);
+    return `${d.getUTCMonth() >= 3 ? d.getUTCFullYear() + 1 : d.getUTCFullYear()}-11-30`;
+};
+const returnedQty = (w, invoice, refItem) => w.orders.filter((o) => o.category === 'RETURN' && o.referenceDoc === invoice)
+    .reduce((a, o) => a + o.items.filter((i) => i.refItem === refItem && !i.rejection).reduce((s, i) => s + i.qty, 0), 0);
+
+/** The invoice items a return may refer to: invoiced, already returned (open + received return orders), still returnable. */
+function returnable(no, w = world()) {
+    const b = w.billing.find((x) => x.billingDoc === no);
+    if (!b) return null;
+    const lines = [];
+    for (const dn of b.deliveries) {
+        const dl = w.deliveries.find((x) => x.delivery === dn);
+        for (const it of dl?.items || []) {
+            const oi = w.orders.find((o) => o.salesOrder === it.salesOrder)?.items.find((x) => x.item === it.orderItem);
+            const refItem = String((lines.length + 1) * 10).padStart(6, '0'); // same numbering as the invoice items
+            const back = returnedQty(w, no, refItem);
+            lines.push({ refItem, material: it.material, materialText: matText(it.material), plant: dl.plant, batch: it.batch || '', expiryDate: it.expiryDate || null, uom: it.uom,
+                invoicedQty: it.qty, returnedQty: back, returnableQty: Math.max(0, it.qty - back), unitPrice: oi?.unitPrice || 0, salesOrder: it.salesOrder });
+        }
+    }
+    const so = w.orders.find((o) => o.salesOrder === lines[0]?.salesOrder);
+    const blocked = b.billingType !== 'ZF2' ? `${b.billingDoc} is not a customer invoice (type ${b.billingType}) - a return refers to the invoice that was supplied`
+        : b.cancelled ? `Invoice ${no} is cancelled (${b.cancellationDoc}) - nothing to return against`
+        : !lines.length ? `Invoice ${no} has no item detail in SAP to return against` : !lines.some((l) => l.returnableQty > 0) ? `Everything on invoice ${no} has already been returned` : '';
+    const by = gstCreditNoteBy(b.billingDate);
+    return { billingDoc: no, billingType: b.billingType, billingDate: b.billingDate, soldTo: b.soldTo, soldToName: custName(b.soldTo), salesOrg: so?.salesOrg || 'EM01',
+        distChannel: so?.distChannel || '30', division: so?.division || '10', customerPo: b.customerPo || '', blocked, gstCreditNoteBy: by, gstLate: iso(today()) > by,
+        lines: lines.map(({ salesOrder, ...l }) => l) }; // eslint-disable-line no-unused-vars
+}
+
+/** Return order with reference to the invoice: material, plant, batch and price are copied from the invoice; quantity <= still returnable. */
+function createReturn(w, d, ref, testRun) {
+    const r = returnable(ref.billingDoc, w);
+    const errs = [];
+    if (r.blocked) errs.push(msg('E', r.blocked));
+    const asked = new Map();
+    const items = [];
+    (d.items || []).forEach((it) => {
+        const l = r.lines.find((x) => x.refItem === it.refItem);
+        if (!l) { errs.push(msg('E', `Item ${Number(it.refItem) || '?'} is not on invoice ${ref.billingDoc}`)); return; }
+        asked.set(l.refItem, (asked.get(l.refItem) || 0) + it.quantity);
+        items.push({ item: String((items.length + 1) * 10).padStart(6, '0'), refItem: l.refItem, material: l.material, plant: l.plant, batch: l.batch, qty: it.quantity, confirmed: it.quantity,
+            delivered: 0, received: 0, credited: 0, picked: 0, unitPrice: l.unitPrice, uom: l.uom, requestedDate: null, confirmedDate: null, deliveryPriority: '03' });
+    });
+    for (const [refItem, q] of asked) {
+        const l = r.lines.find((x) => x.refItem === refItem);
+        if (q > l.returnableQty) errs.push(msg('E', `Invoice item ${Number(refItem)} (${l.materialText}): only ${l.returnableQty} ${l.uom} can still be returned - invoiced ${l.invoicedQty}, already returned ${l.returnedQty}`));
+    }
+    if (!items.length && !errs.length) errs.push(msg('E', 'Give a return quantity on at least one invoice item'));
+    if (errs.length) return { ref: d.ref, ok: false, messages: errs };
+    const net = items.reduce((a, i) => a + i.qty * i.unitPrice, 0);
+    const sim = { netValue: net, tax: Math.round(net * 0.18 * 100) / 100, currency: 'INR' };
+    const warn = r.gstLate ? [msg('W', `GST: the credit note for invoice ${ref.billingDoc} was due by ${r.gstCreditNoteBy} (CGST s.34) - the credit can carry no GST reduction`)] : [];
+    if (testRun) return { ref: d.ref, ok: true, simulated: sim, messages: [msg('S', `Return can be created: ${items.length} item(s), prices from invoice ${ref.billingDoc}`), ...warn] };
+    const salesOrder = String(++w.seq.so);
+    w.orders.push({ salesOrder, category: 'RETURN', orderType: CATEGORY_TYPE.RETURN, salesOrg: r.salesOrg, distChannel: r.distChannel, division: r.division, soldTo: ref.soldTo, shipTo: ref.soldTo,
+        customerPo: d.customerPo || '', createdOn: iso(today()), source: 'MANUAL', creditBlocked: false, deliveryBlock: '', billingBlock: '08', orderReason: d.orderReason,
+        referenceDoc: ref.billingDoc, note: d.note || '', items, returnDeliveries: [], billingDocs: [] });
+    return { ref: d.ref, ok: true, salesOrder, simulated: sim,
+        messages: [msg('S', `Return order ${salesOrder} has been saved with reference to invoice ${ref.billingDoc} (billing block 08 until the credit is approved)`), ...warn] };
+}
+
+/** Returns delivery (LR) and goods receipt into blocked returns stock (movement 651) in one step - VL01N + post goods receipt. */
+function receiveReturns(w, docs, { testRun = false } = {}) {
+    return { results: docs.map((d) => {
+        const o = w.orders.find((x) => x.salesOrder === d.salesOrder);
+        if (!o || o.category !== 'RETURN') return { ref: d.ref, ok: false, messages: [msg('E', `Return order ${d.salesOrder} not found`)] };
+        const errs = [];
+        const take = [];
+        for (const l of d.lines || []) {
+            const i = o.items.find((x) => x.item === l.item);
+            if (!i || i.rejection) { errs.push(msg('E', `Item ${Number(l.item)} is not on return ${o.salesOrder}`)); continue; }
+            const open = i.qty - (i.received || 0);
+            if (l.qty > open) errs.push(msg('E', `Item ${Number(i.item)} (${matText(i.material)}): only ${open} ${i.uom} still to receive`));
+            else take.push([i, l.qty]);
+        }
+        if (!take.length && !errs.length) errs.push(msg('E', 'Nothing to receive'));
+        if (errs.length) return { ref: d.ref, ok: false, messages: errs };
+        if (testRun) return { ref: d.ref, ok: true, messages: [msg('S', `Returns delivery and goods receipt can be posted (${take.reduce((a, [, q]) => a + q, 0)} CS)`)] };
+        const delivery = String(++w.seq.dl);
+        const materialDoc = String(++w.seq.md);
+        const sloc = d.storageLocation || 'RT01';
+        for (const [i, q] of take) {
+            i.received = (i.received || 0) + q; i.delivered = i.received;
+            const s = w.stock[`${i.plant}|${i.material}`];
+            if (s) s.returnsBlocked = (s.returnsBlocked || 0) + q;
+        }
+        (o.returnDeliveries ||= []).push({ delivery, date: iso(today()), materialDoc, storageLocation: sloc, qty: take.reduce((a, [, q]) => a + q, 0),
+            lines: take.map(([i, q]) => ({ item: i.item, material: i.material, batch: i.batch || '', qty: q })) });
+        return { ref: d.ref, ok: true, delivery, materialDoc,
+            messages: [msg('S', `Returns delivery ${delivery} saved and goods received into blocked returns stock (movement 651, storage location ${sloc}): material document ${materialDoc}`)] };
+    }) };
+}
+
+/** Returns credit (ZRE) for what was received and not yet credited - never for goods that have not come back. */
+function billReturn(w, d, o, testRun) {
+    if (o.billingBlock) return { ref: d.ref, ok: false, messages: [msg('E', `Billing block ${o.billingBlock} - a second person approves the credit first`)] };
+    const due = o.items.filter((i) => !i.rejection).map((i) => [i, (i.received || 0) - (i.credited || 0)]).filter(([, q]) => q > 0);
+    if (!due.length) {
+        const got = o.items.some((i) => i.received > 0);
+        return { ref: d.ref, ok: false, messages: [msg('E', got ? 'Everything received is already credited' : 'No goods received yet - the credit follows the goods receipt')] };
+    }
+    const net = due.reduce((a, [i, q]) => a + q * i.unitPrice, 0);
+    const tax = Math.round(net * 0.18 * 100) / 100;
+    if (testRun) return { ref: d.ref, ok: true, simulated: { netValue: net, tax, currency: 'INR' }, messages: [msg('S', `Returns credit can be created for ${due.reduce((a, [, q]) => a + q, 0)} CS received`)] };
+    const billingDoc = String(++w.seq.bd);
+    const accountingDoc = String(++w.seq.fi);
+    for (const [i, q] of due) i.credited = (i.credited || 0) + q;
+    o.billingDoc = billingDoc;
+    (o.billingDocs ||= []).push(billingDoc);
+    w.billing.push({ billingDoc, billingType: 'ZRE', billingDate: iso(today()), soldTo: o.soldTo, payer: o.soldTo, netValue: -net, tax: -tax, currency: 'INR', deliveries: [], salesOrders: [o.salesOrder],
+        accountingDoc, irn: `IRN${billingDoc}${'0'.repeat(50)}`.slice(0, 64), customerPo: o.customerPo, reference: o.referenceDoc,
+        lines: due.map(([i, q]) => ({ item: i.item, material: i.material, qty: q, uom: i.uom, batch: i.batch || '', unitPrice: i.unitPrice })) });
+    w.openItems.push({ companyCode: 'EM01', fiscalYear: String(new Date().getUTCFullYear()), accountingDoc, item: '001', customer: o.soldTo, billingDoc, reference: o.referenceDoc || billingDoc,
+        documentDate: iso(today()), dueDate: iso(today()), amount: -Math.round((net + tax) * 100) / 100, currency: 'INR', customerPo: o.customerPo });
+    return { ref: d.ref, ok: true, billingDoc, accountingDoc, messages: [msg('S', `Returns credit ${billingDoc} has been saved (accounting document ${accountingDoc}) against invoice ${o.referenceDoc}`)] };
 }
 
 // ---------------------------------------------------------------- stock transport orders (EKKO/EKPO, lanes ZMT_STO_LANE; ECC reuse of ZCL_TMS_STO / ZCL_TMS_PROC)
@@ -836,6 +972,7 @@ function salesDocument(no) {
     const items = o.items.map((i) => ({ item: i.item, material: i.material, materialText: matText(i.material), plant: i.plant, qty: i.qty, confirmedQty: i.confirmed, deliveredQty: i.delivered,
         openQty: i.rejection ? 0 : Math.max(0, i.qty - i.delivered), uom: i.uom, unitPrice: i.unitPrice, netValue: i.qty * i.unitPrice, requestedDate: i.requestedDate, confirmedDate: i.confirmedDate,
         deliveryPriority: i.deliveryPriority, rejection: i.rejection || '', ean: matByCode.get(i.material)?.[6] || '',
+        ...(o.category === 'RETURN' ? { refItem: i.refItem, batch: i.batch || '', receivedQty: i.received || 0, creditedQty: i.credited || 0 } : {}),
         ...(i.poItem ? { poItem: i.poItem, poMrp: i.poMrp ?? null, zdo5: i.zdo5 || 0 } : {}) }));
     const flow = (o.category || 'ORDER') === 'ORDER' ? docFlow(no) : null;
     return { ...head, division: o.division, customerPoDate: o.customerPoDate || null, poValidTo: o.poValidTo || null, promotion: !!o.promotion, appointmentAt: o.appointmentAt || null,
@@ -843,7 +980,9 @@ function salesDocument(no) {
         billingBlock: o.billingBlock || '', orderReason: o.orderReason || '', referenceDoc: o.referenceDoc || '', billingDoc: o.billingDoc || null, note: o.note || '',
         tax: Math.round(head.netValue * 0.18 * 100) / 100, etag: orderEtag(o), items,
         deliveries: flow ? flow.deliveries.map((d) => ({ delivery: d.delivery, createdOn: d.createdOn, goodsIssued: d.goodsIssued, billed: d.billed })) : [],
-        invoices: flow ? flow.billing.map((b) => ({ billingDoc: b.billingDoc, billingDate: b.billingDate, netValue: b.netValue, cancelled: !!b.cancelled })) : (o.billingDoc ? [{ billingDoc: o.billingDoc }] : []) };
+        invoices: flow ? flow.billing.map((b) => ({ billingDoc: b.billingDoc, billingDate: b.billingDate, netValue: b.netValue, cancelled: !!b.cancelled }))
+            : (o.billingDocs || (o.billingDoc ? [o.billingDoc] : [])).map((no) => { const b = w.billing.find((x) => x.billingDoc === no); return { billingDoc: no, billingDate: b?.billingDate || null, netValue: b?.netValue ?? null, cancelled: !!b?.cancelled }; }),
+        ...(o.category === 'RETURN' ? { returnDeliveries: o.returnDeliveries || [] } : {}) };
 }
 function deliveryDocument(no) {
     const d = deliveries().find((x) => x.delivery === no);
@@ -865,7 +1004,12 @@ function billingDocument(no) {
             items.push({ item: String((items.length + 1) * 10).padStart(6, '0'), delivery: dn, salesOrder: it.salesOrder, material: it.material, materialText: matText(it.material), qty: it.qty, uom: it.uom, batch: it.batch || '', unitPrice: oi?.unitPrice || 0, netValue: net, tax: Math.round(net * 0.18 * 100) / 100, hsn: '33059011' });
         }
     }
-    if (!b.deliveries.length) {
+    if (!b.deliveries.length && b.lines) {
+        for (const i of b.lines) {
+            const net = -i.qty * i.unitPrice;
+            items.push({ item: i.item, delivery: '', salesOrder: b.salesOrders[0], material: i.material, materialText: matText(i.material), qty: i.qty, uom: i.uom, batch: i.batch, unitPrice: i.unitPrice, netValue: net, tax: Math.round(net * 0.18 * 100) / 100, hsn: '33059011' });
+        }
+    } else if (!b.deliveries.length) {
         for (const so of b.salesOrders) for (const i of w.orders.find((o) => o.salesOrder === so)?.items || []) {
             if (i.rejection) continue;
             const net = Math.sign(b.netValue || 1) * i.qty * i.unitPrice;
@@ -875,13 +1019,16 @@ function billingDocument(no) {
     const oi = w.openItems.find((x) => x.billingDoc === no);
     const dist = 400 + (Number(no) % 9) * 150;
     const shipped = b.deliveries.length > 0;
-    return { ...b, soldToName: custName(b.soldTo), payerName: custName(b.payer), items, cleared: !!oi?.cleared, openAmount: oi && !oi.cleared ? oi.amount : 0, dueDate: oi?.dueDate || null,
+    const returns = w.orders.filter((o) => o.category === 'RETURN' && o.referenceDoc === no).map((o) => ({ salesOrder: o.salesOrder, createdOn: o.createdOn,
+        qty: o.items.filter((i) => !i.rejection).reduce((a, i) => a + i.qty, 0), status: orders().find((x) => x.salesOrder === o.salesOrder)?.status || '' }));
+    const { lines, ...head } = b; // eslint-disable-line no-unused-vars
+    return { ...head, soldToName: custName(b.soldTo), payerName: custName(b.payer), items, returns, cleared: !!oi?.cleared, openAmount: oi && !oi.cleared ? oi.amount : 0, dueDate: oi?.dueDate || null,
         irnStatus: b.billingType === 'S1' ? 'NOT_REQUIRED' : b.irn ? 'GENERATED' : 'PENDING', ackDate: b.irn ? b.billingDate : null,
         ewayBill: shipped && !b.cancelled ? String(331000000000 + Number(no) % 1000000) : null, ewbValidTo: shipped ? iso(Date.parse(b.billingDate) + Math.ceil(dist / 200) * DAY) : null, distanceKm: shipped ? dist : null };
 }
 
 const ACTIONS = { CREATE_SO: createSalesOrders, CREATE_DELIVERY: createDeliveries, POST_GI: postGoodsIssue, CREATE_BILLING: createBilling, APPLY_ALLOCATION: applyAllocation,
-    CREATE_MEMO: createMemos, CHANGE_SO: changeSalesOrders, REVERSE_GI: reverseGoodsIssue, DELETE_DELIVERY: deleteDeliveries, CANCEL_BILLING: cancelBilling, BILL_MEMO: billMemos,
+    CREATE_MEMO: createMemos, CHANGE_SO: changeSalesOrders, REVERSE_GI: reverseGoodsIssue, DELETE_DELIVERY: deleteDeliveries, CANCEL_BILLING: cancelBilling, BILL_MEMO: billMemos, RECEIVE_RETURN: receiveReturns,
     CREATE_STO: createStos, STO_DELIVERY: (w, d, o) => stoStep(w, d, o, 'DELIVERY'), STO_DELETE_DELIVERY: (w, d, o) => stoStep(w, d, o, 'DELETE_DELIVERY'), STO_GI: (w, d, o) => stoStep(w, d, o, 'GI'),
     STO_REVERSE_GI: (w, d, o) => stoStep(w, d, o, 'REVERSE_GI'), STO_INVOICE: (w, d, o) => stoStep(w, d, o, 'INVOICE'), STO_RECEIVE: (w, d, o) => stoStep(w, d, o, 'RECEIVE'),
     CHANGE_STO: (w, d, o) => stoStep(w, d, o, 'CHANGE') };
@@ -892,4 +1039,4 @@ function write(action, docs, opts) {
     return fn(world(), docs, opts);
 }
 
-module.exports = { VARIANTS, matByCode, shipToByCode, lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };
+module.exports = { returnable, gstCreditNoteBy, VARIANTS, matByCode, shipToByCode, lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };

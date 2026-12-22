@@ -257,8 +257,8 @@ shot('orders', 'Sales orders: filters Open, Waiting for stock, PO expiring, On h
 H2('Tabs')
 bullets([
     '<b>Sales orders</b> - search by customer, PO or order number. Tap an order to open it in the drawer: items, schedule lines, blocks, document flow, and the actions allowed now (change quantity or date, set or release a delivery block, reject an item with a reason).',
-    '<b>Memos &amp; returns</b> - credit and debit memo requests and return orders, with their approval state.',
-    '<b>Create</b> - a new sales order, return order, credit memo request or debit memo request.',
+    '<b>Memos &amp; returns</b> - credit and debit memo requests and returns, with their state (waiting for goods, approval, to credit, credited).',
+    '<b>Create</b> - a new sales order, a return against an invoice, a credit memo request or a debit memo request.',
 ])
 shot('drawer', 'Create: choose what to create, then customer and sales area (Name (code) drop-downs from SAP) and items; the right panel checks in SAP before creating.', width=140)
 H2('How every create or change works')
@@ -270,6 +270,33 @@ steps([
     'Cancellations and reversals always ask for a reason, which is kept in the audit trail.',
 ])
 box('Every create carries a one-time key: a double click or a network retry never makes a second document.', 'Safe by design')
+
+H2('Returns against an invoice')
+P('<b>What for:</b> take goods back from a retailer (damaged in transit, expired, wrong article or MRP, excess over PO, quality, recall) and credit them. '
+  'This is the SAP standard return <b>with reference to the invoice</b> (VA01 order type RE, "Create with reference"; in S/4HANA, <i>Manage Customer Returns</i>). '
+  'The invoice is the starting point, so nobody types products, batches or prices.')
+shot('return-create', 'Sales orders &gt; Create &gt; Return against an invoice: find the invoice, enter what is coming back per line (never more than can still be returned), choose the reason.', width=150)
+steps([
+    'Open <b>Sales orders &gt; Create &gt; Return against an invoice</b> and give the invoice number. Or open any invoice in the app and tap <b>Return goods</b>.',
+    'The app shows each invoice line with batch and expiry, the cases invoiced, the cases already returned and what <b>can still be returned</b>. Enter the return quantity, or tap <b>Return all</b>.',
+    'Choose the <b>return reason</b>, add the retailer\'s debit note number, then <b>Check in SAP</b> and <b>Create return order</b>. The return is saved with <b>billing block 08</b>: no credit yet.',
+    'When the goods arrive at the plant, the warehouse taps <b>Receive returned goods</b> and enters what physically arrived. SAP creates the returns delivery and books the cases into <b>blocked returns stock</b> (movement 651). Part of it can arrive later.',
+    'A second person in finance taps <b>Approve the credit</b>. Never the person who created the return.',
+    'Finance taps <b>Create returns credit</b>. The credit note (ZRE, with IRN) is <b>only for the cases received</b>, at the invoice price. If more cases arrive later, they are credited the same way.',
+])
+shot('return-doc', 'The return in the document drawer: four steps (return order, goods received, credit approved, credit note), the invoice it refers to, and what is received and credited per line.', width=150)
+shot('return-receive', 'Receive returned goods: enter the cases that physically arrived; the credit follows these cases.', width=110)
+shot('return-invoice', 'The invoice shows every return made against it, and the Return goods button. An invoice with a return cannot be cancelled until the return is settled.', width=150)
+table([
+    ['Rule', 'Why'],
+    ['Customer, products, batch and price come from the invoice', 'The credit can only reverse what was sold, at the price it was sold.'],
+    ['At most invoiced minus earlier returns, per line', 'Two returns can never take back the same cases.'],
+    ['Credit only for cases received', 'No credit for goods that never came back. This is the most common leakage in MT returns.'],
+    ['Four-eyes on the credit', 'The person who books a return cannot also approve its money.'],
+    ['GST date shown on every return', 'A credit note must be issued by 30 November after the financial year of the invoice (CGST section 34). The app warns when the date has passed.'],
+], [70, 100])
+box('Returned cases stay in blocked returns stock until quality decides: back to free stock or scrap. The plant does this in SAP (MIGO) for now. '
+    'A return is never a way to pay a scheme or price difference: use a credit memo request for money-only claims.', 'Good to know', WARN)
 
 # ------------------------------------------------------------------ 7 BOP
 story.append(PageBreak())
@@ -354,7 +381,8 @@ shot('billing', 'Billing: To invoice, Invoice register, Memos to approve &amp; b
 bullets([
     '<b>To invoice</b> - tick the dispatched deliveries and create the invoices in one go.',
     '<b>Invoice register</b> - every invoice with IRN and e-way bill state; open one to display it, or cancel it with a reason.',
-    '<b>Memos to approve &amp; bill</b> - approvers release the billing block; then the credit or debit memo is created.',
+    '<b>Memos to approve &amp; bill</b> - approvers release the billing block; then the credit or debit memo is created. Returns appear here too, and are credited only for what was received.',
+    'An invoice in the drawer has <b>Return goods</b>, which starts a return against it, and lists the returns already made against it.',
 ])
 H2('Stock transfers')
 P('<b>What for:</b> move stock from factory to depot (STO) and follow it to the goods receipt - delivery, goods issue, tax invoice with IRN and e-way bill, receipt.')
@@ -442,6 +470,9 @@ table([
     ['SAP did not answer in time - was the document created?', 'The result says so. Even if you retry, SAP will not create a second document for the same request.'],
     ['Why was a delivery line held?', 'No batch met the batch selection rule. Use Check batches or Try it to see the reasons.'],
     ['I cannot approve my own request', 'Correct - a different person must approve (four-eyes).'],
+    ['A retailer sends back goods - where do I start?', 'From the invoice they were billed on: Sales orders &gt; Create &gt; Return against an invoice, or Return goods on the invoice.'],
+    ['Why is there no credit for the return yet?', 'The credit follows the goods receipt and a second person\'s approval. Receive the goods, have finance approve, then create the returns credit.'],
+    ['The app says only N cases can still be returned', 'Earlier returns against the same invoice line already took back the rest.'],
     ['Someone cannot see a plant', 'Their scope in Administration does not include it.'],
     ['"Mock data" pill', 'SAP is not connected yet; documents are created in the demo only.'],
 ], [58, 112])
@@ -460,6 +491,9 @@ table([
     ['Supply protection', 'Stock kept for priority customer groups per week or month (S/4HANA advanced ATP); lower groups and other orders cannot use it'],
     ['BOP', 'Backorder processing: segments, variants (Win, Gain, Redistribute, Fill, Lose) and runs'],
     ['IRN', 'Invoice reference number of the GST e-invoice'],
+    ['Return with reference', 'A return order copied from the invoice it reverses (SAP order type RE); quantities are checked against the invoice'],
+    ['Billing block 08', 'Holds the credit of a return until the goods are received and a second person approves'],
+    ['Blocked returns stock (651)', 'Where returned goods are booked on receipt, until quality releases (453) or scraps (551) them'],
     ['Four-eyes', 'A second person must approve'],
 ], [45, 125])
 
@@ -473,6 +507,7 @@ steps([
     'Backend settings: MTCC_SOURCE=odata, gateway URL and user; keep MTCC_SAP_WRITES=off for testing, then switch on after sign-off.',
     'Set the real batch selection rules, customer PO rules and retailer targets; test one PO → order → delivery → goods issue → invoice end to end.',
     'Supply protection in SAP (docs/design/SUPPLY_PROTECTION.md): tables ZMT_SP_*, class ZCL_MT_SUPPLY_PROTECT, the call in the sales stock-check user exit (confirm the exit in EDS first), TVARVC ZMT_SP_ACTIVE left blank until tested; run every protection in Log only for one to two weeks before Protecting.',
+    'Customer returns (sap/README.md section 7): CDS ZI_MT_InvoiceReturnable, entity set InvoiceReturnableSet; confirm return order type (billing block 08), copy control F2 to return (pricing type D), returns item category billing relevance A (credit = received), movement 651 and the returns storage location.',
     'Already live from SAP today: plants, customers and materials in the drop-downs (Logistic Hub service ZTMS_SRV, read only).',
 ])
 

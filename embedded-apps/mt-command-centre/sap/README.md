@@ -24,7 +24,7 @@ All objects go in package `ZMT_O2C`, under a transport of your choice.
 |---|---|---|
 | `ZMT_DOC_IDEMP` + data elements, lock object `EZMT_DOC_IDEMP` | Table | Documents already created. A retry returns the stored answer and creates nothing. See `ddic/ZMT_DOC_IDEMP.tabl.txt`. |
 | `Z_MT_IDEMP_SAVE` (function group `ZMT_O2C`) | Update module V1 | Writes the idempotency row in the document's own LUW. |
-| `ZCL_MT_O2C_DOC` | Class | CREATE_SO / CREATE_DELIVERY (with batch split) / POST_GI / CREATE_BILLING. Authority checks, simulation, no dumps. |
+| `ZCL_MT_O2C_DOC` | Class | CREATE_SO / CREATE_DELIVERY (with batch split) / POST_GI / CREATE_BILLING, and customer returns (section 7). Authority checks, simulation, no dumps. |
 | `ZCL_MT_O2C_AMDP` | AMDP class | HANA procedures behind the 4 table functions. |
 | `ZTF_MT_BopWorklist`, `ZTF_MT_Availability`, `ZTF_MT_BatchStock`, `ZTF_MT_LastShippedBatch` | CDS table functions | Short-stock worklist, ATP buckets, batch stock (shelf life and MRP), last batch shipped to a customer. |
 | `ZI_MT_SalesOrder` (+ `ZI_MT_SoConfQty`, `ZI_MT_SoDlvQty`), `ZI_MT_Delivery`, `ZI_MT_DeliveryItem`, `ZI_MT_Billing`, `ZI_MT_OpenItem` | CDS views | Lists, item-level. The app groups them. |
@@ -138,3 +138,55 @@ DocRequestSet takes three new actions:
 7. **Cut-over:**
    - Stop the `ZB2B_SALES_AUTO` job.
    - Schedule `ZMT_B2B_SO_CREATE_HOURLY` and `ZMT_B2B_SO_CREATE_SWEEP` under a system user that has the MT roles and V_KONH_VKS for ZMRP.
+
+## 7. Customer returns with reference to an invoice
+
+This is the SAP standard return: VA01, order type RE, "Create with reference" to the billing document. In S/4HANA the same steps are the Fiori app *Manage Customer Returns*. The app runs every step in one place:
+
+1. **Return order.** It is created from the invoice. Customer, sales area, material, plant, batch and price are copied from the invoice. Each line can return at most what was invoiced, minus what earlier returns already took back. The order is saved with **billing block 08**.
+2. **Goods received.** The returns delivery (LR) and the goods receipt (movement **651**, blocked returns stock) are posted in one step. The quantity is what physically arrived, so a partial receipt is fine and the rest can follow later.
+3. **Credit approved.** A second person (finance) releases billing block 08. This is four-eyes: never the person who created the return.
+4. **Credit note.** The returns credit (ZRE) covers only the cases received and not yet credited, and gets its IRN.
+
+GST: a credit note must be issued by **30 November after the end of the financial year** of the invoice (CGST Act, section 34). The app shows this date on every return and warns when it has passed.
+
+### 7.1 Objects (package `ZMT_O2C`)
+
+| Object | Type | Purpose |
+|---|---|---|
+| `ZI_MT_ReturnedQty` | CDS view | Return items (VBAK-VBTYP H) per invoice item (VBAP-VGBEL / VGPOS, VGTYP M). Rejected items do not count. |
+| `ZI_MT_InvoiceReturnable` + DCL role `ZI_MT_INVOICERETURNABLE` | CDS view | Per invoice item: invoiced, already returned, unit price as invoiced, batch, plant. Rows are limited to the caller's sales orgs (V_VBRK_VKO). |
+| `ZCL_MT_O2C_DOC` | Class (changed) | `CREATE_MEMO` with category RETURN uses `BAPI_CUSTOMERRETURN_CREATE`. `RECEIVE_RETURN` uses `BAPI_DELIVERYPROCESSING_EXEC` plus `WS_DELIVERY_UPDATE` (goods receipt). `BILL_MEMO` of a return uses `BAPI_BILLINGDOC_CREATEMULTIPLE` on the received returns deliveries. |
+
+### 7.2 SEGW addition
+
+| Entity set | Map to data source | Keys |
+|---|---|---|
+| InvoiceReturnableSet | `ZI_MT_InvoiceReturnable` | BillingDocument, RefItem |
+
+The app always reads it with `$filter=BillingDocument eq '…'`.
+
+### 7.3 Settings to confirm in the system (display only, change by your normal transport)
+
+1. **Order type** for MT returns (default `ZRE`, otherwise TVARVC parameter `ZMT_RETURN_AUART`):
+   - VOV8: billing block **08**;
+   - document category H;
+   - delivery type LR;
+   - order reason mandatory.
+2. **Copy control billing → order** (VTAF, F2 → ZRE):
+   - item: copy quantity, pricing type **D** (copy prices unchanged) so the credit is at the invoice price;
+   - batch copied;
+   - "Update document flow" on, so ZI_MT_ReturnedQty sees the reference.
+3. **Item category** for MT returns (REN or a copy):
+   - billing relevance **A (delivery-related)**, so the credit equals the quantity received. Standard REN is B (order-related), which credits the ordered quantity even if fewer cases came back.
+   - returns flag set.
+4. **Delivery type LR / item category REN:**
+   - movement type **651** (blocked returns stock);
+   - storage location for returns per plant. The app sends `RT01` unless a plant-specific one is set later.
+5. **Return reasons** (TVAU, texts TVAUT): R01 damaged in transit, R02 expired or near expiry, R03 wrong article or MRP, R04 excess over PO, R05 quality complaint, R06 recall. Use your own codes if they differ; the app reads the names from TVAUT.
+6. **Signatures** (SE37): check `BAPI_CUSTOMERRETURN_CREATE` (RETURN_ITEMS_IN-REF_DOC / REF_DOC_IT / REF_DOC_CA, RETURN_TEXT) and `BAPI_DELIVERYPROCESSING_EXEC` (structures BAPIDELICIOUSREQUEST / BAPIDELICIOUSCREATEDITEMS) on your release. Neither BAPI may commit inside, because the class commits once, together with the idempotency row.
+7. **Roles for the gateway user:** V_VBAK_AAT for the return order type, V_LIKP_VST (create) for the plants' shipping points, V_VBRK_FKA for the returns credit type. MT sales orgs and plants only.
+
+### 7.4 After the goods receipt (outside the app for now)
+
+Returned stock stays in **blocked returns stock** until quality decides: to unrestricted (453) or scrapped (551). This is done in MIGO by the plant. A quality decision step in the app is a possible later addition.

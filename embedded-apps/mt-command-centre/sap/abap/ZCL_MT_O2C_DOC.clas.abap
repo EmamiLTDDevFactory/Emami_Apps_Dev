@@ -10,6 +10,10 @@
 "!     given by the app is set with BAPI_OUTB_DELIVERY_CHANGE in the SAME LUW; every batch is rechecked
 "!     here (free stock, not expired, shelf life >= the minimum the app sent) - if a batch fails, the whole
 "!     delivery is rolled back and the reason is returned, so SAP never ships a near-expiry batch.</li>
+"! <li>Customer returns with reference to an invoice: CREATE_MEMO with category RETURN (BAPI_CUSTOMERRETURN_CREATE,
+"!     material / plant / batch / price taken from the invoice item, quantity <= invoiced minus earlier returns),
+"!     RECEIVE_RETURN (returns delivery + goods receipt 651 in one LUW) and BILL_MEMO of a return (credit for the
+"!     returns deliveries received and not yet billed - never for goods that have not come back).</li>
 "! <li>No dynamic SQL, no SUBMIT, no generic table access. Messages go back as text, never short dumps.</li>
 "! </ul>
 CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
@@ -31,7 +35,8 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
   PRIVATE SECTION.
     TYPES:
-      BEGIN OF ty_item, material TYPE matnr, plant TYPE werks_d, quantity TYPE kwmeng, uom TYPE vrkme, END OF ty_item,
+      BEGIN OF ty_item, material TYPE matnr, plant TYPE werks_d, quantity TYPE kwmeng, uom TYPE vrkme,
+        ref_item TYPE posnr_vf, batch TYPE charg_d, END OF ty_item,
       BEGIN OF ty_batch, batch TYPE charg_d, qty TYPE lfimg, storage_location TYPE lgort_d, min_shelf_life_days TYPE i, END OF ty_batch,
       BEGIN OF ty_line, sales_order TYPE vbeln_va, item TYPE posnr_va, qty TYPE lfimg, batches TYPE STANDARD TABLE OF ty_batch WITH EMPTY KEY, END OF ty_line,
       BEGIN OF ty_doc,
@@ -41,6 +46,9 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
         requested_date TYPE string, items TYPE STANDARD TABLE OF ty_item WITH EMPTY KEY,
         lines TYPE STANDARD TABLE OF ty_line WITH EMPTY KEY,
         delivery TYPE vbeln_vl, deliveries TYPE STANDARD TABLE OF vbeln_vl WITH EMPTY KEY,
+        " returns: category RETURN, the invoice it refers to, the return order (receive / credit), storage location
+        category TYPE string, order_reason TYPE augru, reference_doc TYPE vbeln_vf, note TYPE string,
+        sales_order TYPE vbeln_va, storage_location TYPE lgort_d,
       END OF ty_doc,
       tt_doc TYPE STANDARD TABLE OF ty_doc WITH EMPTY KEY.
     CLASS-DATA gv_test TYPE abap_bool.
@@ -49,6 +57,9 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS create_delivery IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
     CLASS-METHODS post_gi IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
     CLASS-METHODS create_billing IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS create_return IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS receive_return IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS bill_return IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
     CLASS-METHODS check_batch IMPORTING iv_matnr TYPE matnr iv_werks TYPE werks_d is_b TYPE ty_batch RETURNING VALUE(rv_error) TYPE string.
     CLASS-METHODS to_date IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE dats.
     CLASS-METHODS add_bapiret IMPORTING it TYPE bapiret2_t CHANGING cs TYPE ty_result.
@@ -117,6 +128,14 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
           WHEN 'CREATE_DELIVERY'. rs = create_delivery( is_doc ).
           WHEN 'POST_GI'.         rs = post_gi( is_doc ).
           WHEN 'CREATE_BILLING'.  rs = create_billing( is_doc ).
+          WHEN 'CREATE_MEMO'.
+            IF is_doc-category = 'RETURN'.
+              rs = create_return( is_doc ).
+            ELSE.
+              fail( EXPORTING iv = |Credit / debit memo requests are not in this build of ZCL_MT_O2C_DOC yet| CHANGING cs = rs ).
+            ENDIF.
+          WHEN 'RECEIVE_RETURN'.  rs = receive_return( is_doc ).
+          WHEN 'BILL_MEMO'.       rs = bill_return( is_doc ).
           WHEN OTHERS.            fail( EXPORTING iv = |Action { iv_action } is not offered| CHANGING cs = rs ).
         ENDCASE.
       CATCH cx_root INTO DATA(lx).   " never a dump towards the app; the text only, no stack
@@ -295,6 +314,198 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
       ENDIF.
       APPEND VALUE #( ref_doc = lv_dl ref_doc_ca = 'J' ) TO lt_in.
     ENDLOOP.
+    CALL FUNCTION 'BAPI_BILLINGDOC_CREATEMULTIPLE'
+      EXPORTING testrun = gv_test
+      TABLES billingdatain = lt_in return = lt_ret success = lt_succ.
+    LOOP AT lt_ret INTO DATA(ls_r) WHERE type CA 'EAW'.
+      APPEND VALUE #( type = ls_r-type text = ls_r-message ) TO rs-messages.
+    ENDLOOP.
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    IF rs-ok = abap_true AND gv_test = abap_false.
+      READ TABLE lt_succ INTO DATA(ls_s) INDEX 1.
+      rs-billing_doc = ls_s-bill_doc.
+      rs-ok = xsdbool( rs-billing_doc IS NOT INITIAL ).
+      IF rs-ok = abap_true.
+        SELECT SINGLE fkart FROM vbrk WHERE vbeln = @rs-billing_doc INTO @DATA(lv_fkart).
+        AUTHORITY-CHECK OBJECT 'V_VBRK_FKA' ID 'FKART' FIELD lv_fkart ID 'ACTVT' FIELD '01'.
+        IF sy-subrc <> 0.
+          rs-ok = abap_false.   " caller rolls back
+          APPEND VALUE #( type = 'E' text = |No authorisation for billing type { lv_fkart }| ) TO rs-messages.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD create_return.
+    " Return with reference to the invoice (VA01 order type RE, "Create with reference" to the billing document).
+    " Material, plant, batch and unit come from the invoice item - never from the app; the price is copied by the
+    " copy control VBRK -> VBAK (VTAF, pricing type D). Quantity <= invoiced minus earlier returns (ZI_MT_InvoiceReturnable).
+    SELECT SINGLE vkorg, vtweg, spart, kunag, fksto, vbtyp FROM vbrk WHERE vbeln = @is_doc-reference_doc INTO @DATA(ls_inv).
+    IF sy-subrc <> 0 OR ls_inv-vbtyp <> 'M'.
+      fail( EXPORTING iv = |Invoice { is_doc-reference_doc } not found| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF ls_inv-fksto = abap_true.
+      fail( EXPORTING iv = |Invoice { is_doc-reference_doc } is cancelled - nothing to return against| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF ls_inv-kunag <> is_doc-sold_to.
+      fail( EXPORTING iv = |Invoice { is_doc-reference_doc } belongs to another customer| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_VBAK_VKO' ID 'VKORG' FIELD ls_inv-vkorg ID 'VTWEG' FIELD ls_inv-vtweg
+                                        ID 'SPART' FIELD ls_inv-spart ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to create returns in sales org { ls_inv-vkorg }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    " MT return order type: TVARVC ZMT_RETURN_AUART (parameter), default ZRE
+    DATA(lv_auart) = CONV auart( 'ZRE' ).
+    SELECT SINGLE low FROM tvarvc WHERE name = 'ZMT_RETURN_AUART' AND type = 'P' AND numb = '0000' INTO @DATA(lv_tv).
+    IF sy-subrc = 0 AND lv_tv IS NOT INITIAL.
+      lv_auart = lv_tv.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_VBAK_AAT' ID 'AUART' FIELD lv_auart ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation for order type { lv_auart }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+
+    TYPES: BEGIN OF ty_used, ref_item TYPE posnr_vf, qty TYPE kwmeng, END OF ty_used.
+    DATA: ls_head TYPE bapisdhd1, ls_headx TYPE bapisdhd1x, lt_items TYPE STANDARD TABLE OF bapisditm, lt_itemsx TYPE STANDARD TABLE OF bapisditmx,
+          lt_partners TYPE STANDARD TABLE OF bapiparnr, lt_sched TYPE STANDARD TABLE OF bapischdl, lt_schedx TYPE STANDARD TABLE OF bapischdlx,
+          lt_text TYPE STANDARD TABLE OF bapisdtext, lt_used TYPE HASHED TABLE OF ty_used WITH UNIQUE KEY ref_item,
+          lt_ret TYPE bapiret2_t, lv_vbeln TYPE vbeln_va, lv_n TYPE i.
+    ls_head = VALUE #( doc_type = lv_auart sales_org = ls_inv-vkorg distr_chan = ls_inv-vtweg division = ls_inv-spart
+                       ord_reason = is_doc-order_reason purch_no_c = is_doc-customer_po ref_doc = is_doc-reference_doc refdoc_cat = 'M' ).
+    ls_headx = VALUE #( updateflag = 'I' doc_type = 'X' sales_org = 'X' distr_chan = 'X' division = 'X' ord_reason = 'X' purch_no_c = 'X' ref_doc = 'X' refdoc_cat = 'X' ).
+    lt_partners = VALUE #( ( partn_role = 'AG' partn_numb = ls_inv-kunag ) ).
+    LOOP AT is_doc-items INTO DATA(ls_it).
+      SELECT SINGLE Material, Plant, Batch, Uom, InvoicedQty, ReturnedQty FROM zi_mt_invoicereturnable
+        WHERE BillingDocument = @is_doc-reference_doc AND RefItem = @ls_it-ref_item INTO @DATA(ls_ri).
+      IF sy-subrc <> 0.
+        fail( EXPORTING iv = |Item { ls_it-ref_item ALPHA = OUT } is not on invoice { is_doc-reference_doc }| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      ASSIGN lt_used[ ref_item = ls_it-ref_item ] TO FIELD-SYMBOL(<u>).
+      IF sy-subrc <> 0.
+        INSERT VALUE #( ref_item = ls_it-ref_item ) INTO TABLE lt_used ASSIGNING <u>.
+      ENDIF.
+      <u>-qty = <u>-qty + ls_it-quantity.
+      IF <u>-qty > ls_ri-invoicedqty - ls_ri-returnedqty.
+        fail( EXPORTING iv = |Invoice item { ls_it-ref_item ALPHA = OUT }: only { ls_ri-invoicedqty - ls_ri-returnedqty } { ls_ri-uom } can still be returned| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      lv_n = lv_n + 1.
+      DATA(lv_pos) = CONV posnr_va( lv_n * 10 ).
+      APPEND VALUE #( itm_number = lv_pos material = ls_ri-material plant = ls_ri-plant batch = ls_ri-batch target_qty = ls_it-quantity target_qu = ls_ri-uom
+                      ref_doc = is_doc-reference_doc ref_doc_it = ls_it-ref_item ref_doc_ca = 'M' ) TO lt_items.
+      APPEND VALUE #( itm_number = lv_pos updateflag = 'I' material = 'X' plant = 'X' batch = 'X' target_qty = 'X' target_qu = 'X'
+                      ref_doc = 'X' ref_doc_it = 'X' ref_doc_ca = 'X' ) TO lt_itemsx.
+      APPEND VALUE #( itm_number = lv_pos sched_line = '0001' req_qty = ls_it-quantity ) TO lt_sched.
+      APPEND VALUE #( itm_number = lv_pos sched_line = '0001' updateflag = 'I' req_qty = 'X' ) TO lt_schedx.
+    ENDLOOP.
+    IF is_doc-note IS NOT INITIAL.
+      APPEND VALUE #( itm_number = '000000' text_id = '0001' langu = sy-langu text_line = CONV tdline( is_doc-note ) ) TO lt_text.
+    ENDIF.
+    " the order type brings billing block 08 (VOV8): the credit waits for the goods receipt and a second person
+    CALL FUNCTION 'BAPI_CUSTOMERRETURN_CREATE'
+      EXPORTING return_header_in = ls_head return_header_inx = ls_headx testrun = gv_test
+      IMPORTING salesdocument = lv_vbeln
+      TABLES return = lt_ret return_items_in = lt_items return_items_inx = lt_itemsx return_partners = lt_partners
+             return_schedules_in = lt_sched return_schedules_inx = lt_schedx return_text = lt_text.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    IF rs-ok = abap_true AND gv_test = abap_false.
+      rs-ok = xsdbool( lv_vbeln IS NOT INITIAL ).
+      rs-sales_order = lv_vbeln.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD receive_return.
+    " Returns delivery (LR) for the return order, then goods receipt (movement 651, blocked returns stock) - one LUW.
+    " The quantity is what physically arrived; it may be less than the return order (the rest can follow later).
+    SELECT SINGLE vbtyp FROM vbak WHERE vbeln = @is_doc-sales_order INTO @DATA(lv_vbtyp).
+    IF sy-subrc <> 0 OR lv_vbtyp <> 'H'.
+      fail( EXPORTING iv = |Return order { is_doc-sales_order } not found| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    DATA: lt_req TYPE STANDARD TABLE OF bapideliciousrequest, lt_created TYPE STANDARD TABLE OF bapideliciouscreateditems,
+          lt_ret TYPE bapiret2_t.
+    LOOP AT is_doc-lines INTO DATA(ls_l).
+      SELECT SINGLE kwmeng, vrkme, vstel, abgru FROM vbap WHERE vbeln = @is_doc-sales_order AND posnr = @ls_l-item INTO @DATA(ls_p).
+      IF sy-subrc <> 0 OR ls_p-abgru IS NOT INITIAL.
+        fail( EXPORTING iv = |Item { ls_l-item ALPHA = OUT } is not on return { is_doc-sales_order }| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      AUTHORITY-CHECK OBJECT 'V_LIKP_VST' ID 'VSTEL' FIELD ls_p-vstel ID 'ACTVT' FIELD '01'.
+      IF sy-subrc <> 0.
+        fail( EXPORTING iv = |No authorisation for shipping point { ls_p-vstel }| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      " already received on earlier returns deliveries (LIPS of deliveries with VBTYP T for this item)
+      SELECT SUM( i~lfimg ) FROM lips AS i INNER JOIN likp AS h ON h~vbeln = i~vbeln
+        WHERE i~vgbel = @is_doc-sales_order AND i~vgpos = @ls_l-item AND h~vbtyp = 'T' INTO @DATA(lv_done).
+      IF ls_l-qty > ls_p-kwmeng - lv_done.
+        fail( EXPORTING iv = |Item { ls_l-item ALPHA = OUT }: only { ls_p-kwmeng - lv_done } { ls_p-vrkme } still to receive| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      APPEND VALUE #( document_type = 'A' document_numb = is_doc-sales_order document_item = ls_l-item
+                      quantity_sales_uom = ls_l-qty sales_unit = ls_p-vrkme delivery_date = sy-datum ) TO lt_req.
+    ENDLOOP.
+    IF gv_test = abap_true.
+      rs-ok = abap_true.
+      APPEND VALUE #( type = 'S' text = |Returns delivery and goods receipt can be posted| ) TO rs-messages.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_DELIVERYPROCESSING_EXEC'
+      TABLES request = lt_req createditems = lt_created return = lt_ret.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    READ TABLE lt_created INTO DATA(ls_c) INDEX 1.
+    IF line_exists( lt_ret[ type = 'E' ] ) OR line_exists( lt_ret[ type = 'A' ] ) OR ls_c-document_numb IS INITIAL.
+      rs-ok = abap_false.
+      IF NOT line_exists( rs-messages[ type = 'E' ] ).
+        APPEND VALUE #( type = 'E' text = |SAP created no returns delivery| ) TO rs-messages.
+      ENDIF.
+      RETURN.
+    ENDIF.
+    DATA(lv_dl) = CONV vbeln_vl( ls_c-document_numb ).
+    " storage location for returns (from the app, else the item's own); goods receipt = WS_DELIVERY_UPDATE with WABUC
+    DATA: ls_vbkok TYPE vbkok, lt_vbpok TYPE STANDARD TABLE OF vbpok, lt_prot TYPE STANDARD TABLE OF prott, lv_err TYPE xfeld.
+    IF is_doc-storage_location IS NOT INITIAL.
+      LOOP AT lt_created INTO ls_c.
+        APPEND VALUE #( vbeln_vl = lv_dl posnr_vl = ls_c-document_item vbeln = lv_dl posnn = ls_c-document_item lgort = is_doc-storage_location ) TO lt_vbpok.
+      ENDLOOP.
+    ENDIF.
+    ls_vbkok = VALUE #( vbeln_vl = lv_dl vbeln = lv_dl wabuc = 'X' wadat_ist = sy-datum ).
+    CALL FUNCTION 'WS_DELIVERY_UPDATE'
+      EXPORTING vbkok_wa = ls_vbkok synchron = 'X' commit = ' ' delivery = lv_dl update_picking = 'X'
+      IMPORTING ef_error_in_goods_issue_0 = lv_err
+      TABLES vbpok_tab = lt_vbpok prot = lt_prot
+      EXCEPTIONS error_message = 1 OTHERS = 2.
+    DATA(lv_rc) = sy-subrc.
+    LOOP AT lt_prot INTO DATA(ls_pr) WHERE msgty CA 'EA'.
+      MESSAGE ID ls_pr-msgid TYPE 'E' NUMBER ls_pr-msgno WITH ls_pr-msgv1 ls_pr-msgv2 ls_pr-msgv3 ls_pr-msgv4 INTO DATA(lv_t).
+      APPEND VALUE #( type = 'E' text = lv_t ) TO rs-messages.
+    ENDLOOP.
+    rs-ok = xsdbool( lv_rc = 0 AND lv_err IS INITIAL AND NOT line_exists( rs-messages[ type = 'E' ] ) ).
+    IF rs-ok = abap_true.
+      rs-delivery = lv_dl.
+      rs-material_doc = |GR { lv_dl }|.   " the material document number is read back by the app from DocFlowSet
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD bill_return.
+    " Returns credit for what came back: billing with reference to the returns deliveries with goods receipt posted and
+    " not yet billed. Needs the MT return item category with billing relevance A (delivery-related) - see README 7.4.
+    SELECT SINGLE vkorg, vbtyp, faksk FROM vbak WHERE vbeln = @is_doc-sales_order INTO @DATA(ls_h).
+    IF sy-subrc <> 0 OR ls_h-vbtyp <> 'H'.
+      fail( EXPORTING iv = |{ is_doc-sales_order } is not a return order - credit / debit memo requests are not in this build| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF ls_h-faksk IS NOT INITIAL.
+      fail( EXPORTING iv = |Billing block { ls_h-faksk } - a second person approves the credit first| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_VBRK_VKO' ID 'VKORG' FIELD ls_h-vkorg ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to bill in sales org { ls_h-vkorg }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    SELECT DISTINCT f~vbeln FROM vbfa AS f INNER JOIN vbuk AS u ON u~vbeln = f~vbeln
+      WHERE f~vbelv = @is_doc-sales_order AND f~vbtyp_n = 'T' AND u~wbstk = 'C' AND u~fkstk <> 'C'
+      INTO TABLE @DATA(lt_dl).
+    IF lt_dl IS INITIAL.
+      fail( EXPORTING iv = |No goods received that are not yet credited - the credit follows the goods receipt| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    DATA: lt_in TYPE STANDARD TABLE OF bapivbrk, lt_ret TYPE STANDARD TABLE OF bapireturn1, lt_succ TYPE STANDARD TABLE OF bapivbrksuccess.
+    lt_in = VALUE #( FOR d IN lt_dl ( ref_doc = d-vbeln ref_doc_ca = 'T' ) ).
     CALL FUNCTION 'BAPI_BILLINGDOC_CREATEMULTIPLE'
       EXPORTING testrun = gv_test
       TABLES billingdatain = lt_in return = lt_ret success = lt_succ.

@@ -52,6 +52,7 @@ CustomerMaterial.
 | | DeliveryChangeSet, PickDelivery, PostGoodsIssue, ReverseGoodsIssue, DeleteDelivery | BAPI_OUTB_DELIVERY_CHANGE, WS_DELIVERY_UPDATE, WS_REVERSE_GOODS_ISSUE |
 | ASN / appointment | AppointmentSet (ZMT_APPT, + VBELN_VL, DC_SLOT, GATE), AsnSet (new ZMT_ASN; after PGI; items from LIPS; optional DESADV output) | Z tables, NAST |
 | Billing | BillingDocumentSet POST/GET (with V_VBRK checks), CancelBillingDocument | BAPI_BILLINGDOC_CREATEMULTIPLE / _CANCEL1 |
+| Customer return | Return with reference to an invoice: InvoiceReturnableSet (ZI_MT_InvoiceReturnable: invoiced - already returned), CREATE_MEMO RETURN (copy from invoice, billing block 08), RECEIVE_RETURN (returns delivery LR + goods receipt 651), BILL_MEMO (credit for received quantity only) | BAPI_CUSTOMERRETURN_CREATE, BAPI_DELIVERYPROCESSING_EXEC + WS_DELIVERY_UPDATE, BAPI_BILLINGDOC_CREATEMULTIPLE |
 | STO | StockTransportOrderSet POST/GET, StoChangeSet, CreateStoDelivery, PostGoodsIssue, BillingDocumentSet (STO_INV), ReceiveStockTransportOrder (+Batch), ReverseStoReceipt | BAPI_PO_CREATE1 / _CHANGE, BAPI_OUTB_DELIVERY_CREATE_STO, BAPI_GOODSMVT_CREATE / _CANCEL |
 | BOP | BopRunHeaderSet deep insert (LPRIO + SDV03V02 job + reconcile), app auth object ZMT_BOP (16) | BAPI_SALESORDER_CHANGE, SDV03V02 |
 | Bulk | DocRequestSet (B's envelope) dispatching to the typed services: CREATE_SO, CHANGE_SO, CREATE_DELIVERY, CHANGE_DELIVERY, PICK, POST_GI, REVERSE_GI, CREATE_BILLING, CANCEL_BILLING, CREATE_STO, STO_DELIVERY, STO_RECEIVE, APPLY_ALLOCATION, ASN | ZCL_MT_DOC_REQUEST |

@@ -236,7 +236,7 @@ async function rfcWrite(action, docs, { testRun, requestId }) {
 // ---------------------------------------------------------------- facade
 
 const ACTIONS = ['CREATE_SO', 'CREATE_DELIVERY', 'POST_GI', 'CREATE_BILLING', 'APPLY_ALLOCATION', 'CREATE_MEMO', 'CHANGE_SO', 'REVERSE_GI', 'DELETE_DELIVERY',
-    'CANCEL_BILLING', 'BILL_MEMO', 'CREATE_STO', 'CHANGE_STO', 'STO_DELIVERY', 'STO_DELETE_DELIVERY', 'STO_GI', 'STO_REVERSE_GI', 'STO_INVOICE', 'STO_RECEIVE',
+    'CANCEL_BILLING', 'BILL_MEMO', 'RECEIVE_RETURN', 'CREATE_STO', 'CHANGE_STO', 'STO_DELIVERY', 'STO_DELETE_DELIVERY', 'STO_GI', 'STO_REVERSE_GI', 'STO_INVOICE', 'STO_RECEIVE',
     'B2B_RUN', 'B2B_LINE', 'B2B_RULE_SAVE'];
 
 /** Write a batch of documents: { results: [{ ref, ok, <docNo>, messages[] }] }. Never throws for a business error of one document. */
@@ -421,6 +421,30 @@ async function document(kind, no) {
     return { ...h, items: (rows[0].Items?.results || []).map((r) => toApp(r, NUM)) };
 }
 
+/**
+ * What can still be returned on an invoice (return with reference to the billing document).
+ * SAP: InvoiceReturnableSet over ZI_MT_InvoiceReturnable (VBRP minus return items VBAP with VGBEL = invoice, VBTYP H).
+ */
+async function returnable(no) {
+    if (isMock()) return mock.returnable(no);
+    if (source() === 'rfc') return null;
+    const rows = await readSet('InvoiceReturnableSet', { where: { BillingDocument: no }, top: 500, max: 500 });
+    if (!rows.length) return null;
+    const h = rows[0];
+    const lines = rows.map((r) => {
+        const inv = Number(r.InvoicedQty) || 0, back = Number(r.ReturnedQty) || 0;
+        return { refItem: r.RefItem, material: String(r.Material || '').replace(/^0+(?=\d)/, ''), materialText: r.MaterialText, plant: r.Plant, batch: r.Batch || '', expiryDate: null,
+            uom: r.Uom, invoicedQty: inv, returnedQty: back, returnableQty: Math.max(0, inv - back), unitPrice: Number(r.UnitPrice) || 0 };
+    });
+    const ms = /Date\((\d+)/.exec(String(h.BillingDate || ''));
+    const billingDate = ms ? new Date(Number(ms[1])).toISOString().slice(0, 10) : String(h.BillingDate || '').slice(0, 10);
+    const by = mock.gstCreditNoteBy(String(billingDate).slice(0, 10));
+    const cancelled = !!h.Cancelled;
+    return { billingDoc: no, billingType: h.BillingType, billingDate, soldTo: String(h.SoldTo || '').replace(/^0+(?=\d)/, ''), soldToName: h.SoldToName || '', salesOrg: h.SalesOrg,
+        distChannel: h.DistChannel, division: h.Division, customerPo: h.CustomerPo || '', gstCreditNoteBy: by, gstLate: new Date().toISOString().slice(0, 10) > by,
+        blocked: cancelled ? `Invoice ${no} is cancelled - nothing to return against` : !lines.some((l) => l.returnableQty > 0) ? `Everything on invoice ${no} has already been returned` : '', lines };
+}
+
 // ---------------------------------------------------------------- retailer PO conversion (ZB2B staging, engine ZCL_MT_B2B_SO_ENGINE)
 
 /** B2bPoSet (header) + B2bLineSet (line with the engine's last result as JSON in ResultJson) -> the app's PO shape. */
@@ -458,4 +482,4 @@ async function b2bRuns() {
     return (await readSet('B2bRunSet', { top: 50, max: 50, orderby: 'StartedAt desc' })).map((r) => ({ at: r.StartedAt, by: r.StartedBy, pos: Number(r.Pos) || 0, created: Number(r.Created) || 0, partial: Number(r.Partial) || 0, errors: Number(r.Errors) || 0 }));
 }
 
-module.exports = { SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+module.exports = { returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

@@ -122,6 +122,12 @@ export type DocKind = 'sales' | 'delivery' | 'billing';
 export type Msg = { type: string; text: string };
 /** A SAP document as displayed (sales document / delivery / billing): header fields + items; shapes differ by kind. */
 export type AnyDoc = Record<string, any> & { items: Record<string, any>[] };
+/** Return with reference to an invoice: one invoice item and how much of it can still come back. */
+export interface ReturnLine { refItem: string; material: string; materialText: string; plant: string; batch: string; expiryDate: string | null; uom: string; invoicedQty: number; returnedQty: number; returnableQty: number; unitPrice: number }
+export interface ReturnInvoice {
+  billingDoc: string; billingType: string; billingDate: string; soldTo: string; soldToName: string; salesOrg: string; distChannel: string; division: string; customerPo: string;
+  blocked: string; gstCreditNoteBy: string; gstLate: boolean; lines: ReturnLine[];
+}
 export interface StoStep { key: string; label: string; state: 'done' | 'active' | 'todo'; detail: string }
 export interface StoItem { item: string; material: string; materialText: string; qty: number; uom: string; issued: number; received: number; openQty: number; inTransit: number; transferPrice: number }
 export interface Sto {

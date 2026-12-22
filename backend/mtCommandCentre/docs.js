@@ -26,7 +26,8 @@ const ACTIONS = {
     REVERSE_GI: { label: 'Reverse goods issue', role: 'operator', no: 'materialDoc' },
     DELETE_DELIVERY: { label: 'Delete deliveries', role: 'operator', no: 'delivery' },
     CANCEL_BILLING: { label: 'Cancel invoices', role: 'finance', no: 'cancellationDoc' },
-    BILL_MEMO: { label: 'Bill credit / debit memos', role: 'finance', no: 'billingDoc' },
+    BILL_MEMO: { label: 'Bill credit / debit memos and returns credits', role: 'finance', no: 'billingDoc' },
+    RECEIVE_RETURN: { label: 'Receive returned goods (returns delivery + goods receipt)', role: 'operator', no: 'delivery' },
     CREATE_STO: { label: 'Create stock transport orders', role: 'operator', no: 'po' },
     CHANGE_STO: { label: 'Change stock transport orders', role: 'operator', no: 'po' },
     STO_DELIVERY: { label: 'Create STO deliveries', role: 'operator', no: 'delivery' },
@@ -55,6 +56,10 @@ const qty = (v, what) => {
     const n = Number(v);
     if (!Number.isFinite(n) || n <= 0 || n > 1e7) throw new BadInput(`${what}: quantity must be above 0`);
     return Math.round(n * 1000) / 1000;
+};
+const refItem = (v, what) => {
+    if (!ITEM.test(String(v ?? ''))) throw new BadInput(`${what}: the invoice item it refers to`);
+    return String(v).padStart(6, '0');
 };
 const date = (v, what, req = false) => {
     const s = str(v, 10);
@@ -108,8 +113,14 @@ function validate(action, docs, scope) {
                 soldTo: code(d.soldTo, `${at} customer`), orderReason: code(d.orderReason, `${at} order reason`), referenceDoc: DOCNO.test(String(d.referenceDoc || '')) ? String(d.referenceDoc) : '',
                 customerPo: str(d.customerPo, 35), note: str(d.note, 255),
                 items: (Array.isArray(d.items) ? d.items : []).slice(0, 51).map((it, k) => ({ material: code(it.material, `${at} item ${k + 1} material`), plant: code(it.plant, `${at} item ${k + 1} plant`),
-                    quantity: qty(it.quantity, `${at} item ${k + 1}`), price: Number(it.price) > 0 && Number(it.price) < 1e8 ? Math.round(Number(it.price) * 100) / 100 : 0 })) };
+                    quantity: qty(it.quantity, `${at} item ${k + 1}`), price: Number(it.price) > 0 && Number(it.price) < 1e8 ? Math.round(Number(it.price) * 100) / 100 : 0,
+                    ...(category === 'RETURN' ? { refItem: refItem(it.refItem, `${at} item ${k + 1}`), batch: str(it.batch, 10) } : {}) })) };
             if (!out.items.length || out.items.length > 50) throw new BadInput(`${at}: 1-50 items`);
+            if (category === 'RETURN') {
+                // a return always refers to the invoice it reverses (SAP: return order with reference to the billing document)
+                if (!out.referenceDoc) throw new BadInput(`${at}: a return needs the invoice number it refers to`);
+                out.items.forEach((it) => { it.price = 0; }); // the price always comes from the invoice
+            }
             if (!inOrg(out.salesOrg)) throw Object.assign(new Error(`${at}: sales org ${out.salesOrg} is outside your scope`), { status: 403 });
             return out;
         }
@@ -142,6 +153,15 @@ function validate(action, docs, scope) {
         if (action === 'CANCEL_BILLING') {
             if (!DOCNO.test(String(d.billingDoc))) throw new BadInput(`${at}: billing document number`);
             return { ref, billingDoc: String(d.billingDoc), reason: str(d.reason, 200) };
+        }
+        if (action === 'RECEIVE_RETURN') {
+            if (!DOCNO.test(String(d.salesOrder))) throw new BadInput(`${at}: return order number`);
+            const lines = (Array.isArray(d.lines) ? d.lines : []).slice(0, 101).filter((l) => Number(l?.qty) > 0).map((l, k) => {
+                if (!ITEM.test(String(l.item))) throw new BadInput(`${at} line ${k + 1}: item number`);
+                return { item: String(l.item).padStart(6, '0'), qty: qty(l.qty, `${at} line ${k + 1}`) };
+            });
+            if (!lines.length || lines.length > 100) throw new BadInput(`${at}: give the quantity received on at least one item`);
+            return { ref, salesOrder: String(d.salesOrder), lines, storageLocation: d.storageLocation ? code(d.storageLocation, `${at} storage location`) : '' };
         }
         if (action === 'BILL_MEMO') {
             if (!DOCNO.test(String(d.salesOrder))) throw new BadInput(`${at}: memo request number`);
