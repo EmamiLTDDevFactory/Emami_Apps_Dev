@@ -326,7 +326,8 @@ export function SearchBox({ value, onChange, placeholder }: { value: string; onC
   return (
     <label className={cx('flex h-9 items-center gap-2', inputBase)}>
       <Search size={15} className="shrink-0 text-faint" />
-      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="w-full bg-transparent text-sm outline-none placeholder:text-faint" />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} data-autofocus
+        type="search" inputMode="search" autoComplete="off" spellCheck={false} className="w-full bg-transparent text-sm outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden" />
       {value && <button type="button" aria-label="Clear" onClick={() => onChange('')}><X size={14} className="text-faint" /></button>}
     </label>
   );
@@ -335,17 +336,23 @@ export function SearchBox({ value, onChange, placeholder }: { value: string; onC
 /** Side drawer (hub style) with Esc to close and focus moved in/back. */
 export function Drawer({ open, onClose, title, children, width = 640, footer }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; width?: number; footer?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  // callers pass a fresh onClose on every render (e.g. () => setOpen(false)): keep it in a ref so the focus effect
+  // runs only when the drawer opens / closes - otherwise every keystroke in a search box re-ran it and stole focus
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.focus();
+    // a picker's search box gets the cursor (type at once); other drawers focus the panel (Esc and screen readers)
+    const first = ref.current?.querySelector<HTMLElement>('[data-drawer-body] input[data-autofocus]');
+    (first || ref.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
       const dialogs = document.querySelectorAll('[data-drawer]');
-      if (e.key === 'Escape' && dialogs[dialogs.length - 1]?.contains(ref.current)) onClose();
+      if (e.key === 'Escape' && dialogs[dialogs.length - 1]?.contains(ref.current)) close.current();
     };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); prev?.focus?.(); };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
     <div data-drawer className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Details'}>

@@ -43,7 +43,7 @@ export default function ReportsScreen({ me }: { me: Me }) {
         </div>
       </Card>
       <div className="min-w-0">
-        {id === 'customer-ledger' ? <CustomerLedger key={route.query.customer || ''} initialCustomer={route.query.customer || ''} /> : id ? <ReportView key={id} id={id} /> : (
+        {id === 'customer-ledger' ? <CustomerLedger initialCustomer={route.query.customer || ''} /> : id ? <ReportView key={id} id={id} /> : (
           <Empty icon={<FileSpreadsheet />} title="Choose a report" text="Registers for orders, deliveries, ASNs, invoices, memos, stock transfers, receivables and cash - each with filters, totals, drill-down to the SAP document and Excel export - and the customer ledger in T format." />
         )}
       </div>

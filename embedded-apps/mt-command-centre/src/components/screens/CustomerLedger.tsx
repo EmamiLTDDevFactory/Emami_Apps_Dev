@@ -6,7 +6,7 @@
  * A second view lists the same entries date-wise with a running balance. Excel export (the app's own xlsx) and PDF
  * through the browser's "Save as PDF" (print stylesheet prints only this statement) - no extra package, no server cost.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FileSpreadsheet, Printer, Scale } from 'lucide-react';
 import { api } from '@/lib/api';
 import { writeBook, type Cell } from '@/lib/excel';
@@ -43,6 +43,8 @@ export default function CustomerLedger({ initialCustomer = '' }: { initialCustom
   const [from, setFrom] = useState(P.find((p) => p.id === 'fy')!.from);
   const [to, setTo] = useState(P.find((p) => p.id === 'fy')!.to);
   const [view, setView] = useState<'t' | 'statement'>('t');
+  // Ledger button in Receivables while this screen is open: follow the address, keep the chosen period
+  useEffect(() => { if (initialCustomer && initialCustomer !== customer[0]) setCustomer([initialCustomer]); }, [initialCustomer]); // eslint-disable-line react-hooks/exhaustive-deps
   const c = customer[0] || '';
   const { data, error, loading, reload } = useLoad<Ledger | null>(() => (c ? api.ledger(c, from, to) : Promise.resolve(null)), [c, from, to]);
   const pick = (id: string) => { const p = P.find((x) => x.id === id); setPreset(id); if (p) { setFrom(p.from); setTo(p.to); } };
