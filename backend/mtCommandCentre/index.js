@@ -111,14 +111,30 @@ const ID = /^[A-Z]{2,4}-\d{4,9}$/;
 const reasonOf = (v, min = 8) => { const r = str(v, 500); if (r.length < min) throw new BadInput(`Please write a reason (at least ${min} characters).`); return r; };
 const idOf = (v) => { const s = str(v, 20); if (!ID.test(s)) throw new NotFound(); return s; };
 
-/** SAP reads shared across users for a short time (the scope filter is applied per user afterwards). */
-const cache = new Map();
+/**
+ * SAP reads shared across users (the scope filter is applied per user afterwards), stale-while-revalidate:
+ * fresh for `ttl`; after that, for up to STALE_MS more, the last answer is served at once and ONE background
+ * read renews it - nobody waits for SAP on a warm screen. `refresh` (the user's Refresh) always waits for SAP.
+ * Our own writes call forget(), so whoever just changed something reads fresh data.
+ */
+const STALE_MS = 5 * 60_000;
+const cache = new Map(); // key -> { at, p, done, renewing }
 function cached(key, ttl, refresh, load) {
     const hit = cache.get(key);
-    if (!refresh && hit && Date.now() - hit.at < ttl) return hit.p;
-    const p = G.sapSlot(load).catch((e) => { cache.delete(key); throw e; });
-    cache.set(key, { at: Date.now(), p });
-    return p;
+    const age = hit ? Date.now() - hit.at : Infinity;
+    if (!refresh && hit && age < ttl) return hit.p;
+    if (!refresh && hit?.done && age < ttl + STALE_MS) {
+        if (!hit.renewing) {
+            hit.renewing = true;
+            G.sapSlot(load).then((v) => { if (cache.get(key) === hit) cache.set(key, { at: Date.now(), p: Promise.resolve(v), done: true }); },
+                () => { hit.renewing = false; }); // keep serving the last answer; the next request tries again
+        }
+        return hit.p;
+    }
+    const entry = { at: Date.now(), p: null, done: false };
+    entry.p = G.sapSlot(load).then((v) => { entry.done = true; return v; }, (e) => { if (cache.get(key) === entry) cache.delete(key); throw e; });
+    cache.set(key, entry);
+    return entry.p;
 }
 const forget = () => cache.clear();
 const refreshOf = (req) => String(req.query.refresh || '') === '1';

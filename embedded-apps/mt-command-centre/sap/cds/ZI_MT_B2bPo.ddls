@@ -25,7 +25,7 @@ define view ZI_MT_B2bPo as select from zb2b_po_header as h
       h.ship_to_party    as ShipTo,
       we.name1           as ShipToName,
       h.po_creation_date as PoDate,
-      case when h.po_extensoin_date <> '00000000' then h.po_extensoin_date else h.po_validity_date end as ValidTo,
+      case when h.po_extensoin_date > '00000000' then h.po_extensoin_date else h.po_validity_date end as ValidTo,   // '>' also skips blank dates (some POs store spaces), which OData cannot convert
       h.document_name    as DocumentName,
       h.status           as Status,
       h.remarks          as Remarks,
