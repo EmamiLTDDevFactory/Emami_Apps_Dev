@@ -207,3 +207,28 @@ export interface B2bList { pos: B2bPo[]; runs: B2bRun[]; counts: { waiting: numb
   /** period in days (0 = all POs), the periods offered, and the MT channels the filter always lists */
   days?: number; periods?: number[]; channels?: { code: string; name: string }[] }
 export interface B2bSubstitute { material: string; text: string; crs: string; level: 'SAME_CRS' | 'ALT_CRS'; freshQty: number; enough: boolean; batch: string; mrp: number | null; remainingPct: number | null }
+
+// ---------------------------------------------------------------- finished goods stock + material ledger
+export type ExpiryBand = 'EXPIRED' | 'D30' | 'D60' | 'D90' | 'D180' | 'OK' | 'NONE';
+export interface FgBatch { plant: string; plantName: string; storageLocation: string; storageLocationName: string; material: string; materialText: string; materialType: string; scheme: boolean;
+  materialGroup: string; materialGroupText: string; division: string; brand: string; brandName: string; productLine: string; productLineName: string; zBrandCode: string; zBrand: string; salesBrand: string; subBrand: string; skuGroupCode: string; skuGroup: string; skuGroupCodeCrs: string; skuGroupCrs: string; schemeFlag: string; business: string; batch: string; batchRestricted: boolean; uom: string;
+  unrestricted: number; quality: number; blocked: number; restricted: number; inTransfer: number; returnsBlocked: number; total: number; openDelivery: number; deliveryCount: number; availableInBatch: number;
+  mfgDate: string | null; expiryDate: string | null; batchCreatedOn: string | null; ageDays: number | null; daysToExpiry: number | null; shelfLifePct: number | null; expiryBand: ExpiryBand;
+  totalShelfLife: number | null; minShelfLife: number | null; belowMinShelfLife: boolean; cases: number | null; perCase: number | null; mrp: number | null; mrpType: string | null; unitPrice: number; value: number }
+export interface FgMaterial { plant: string; plantName: string; material: string; materialText: string; materialType: string; scheme: boolean; brand: string; brandName: string; productLine: string; productLineName: string; zBrandCode: string; zBrand: string; salesBrand: string; subBrand: string; skuGroupCode: string; skuGroup: string; skuGroupCodeCrs: string; skuGroupCrs: string; schemeFlag: string; business: string;
+  materialGroup: string; materialGroupText: string; uom: string; perCase: number | null; unrestricted: number; quality: number; blocked: number; restricted: number; inTransfer: number; returnsBlocked: number;
+  total: number; value: number; openDelivery: number; openOrder: number; confirmedOrder: number; orderCount: number; freeToSell: number; batches: number; storageLocations: string[];
+  nearestExpiry: string | null; expired: number; nearExpiry: number; cases: number | null; bands: ExpiryBand[]; notFree: boolean }
+export interface FgBatchPage { asOf: string; total: number; page: number; pages: number; size: number; rows: FgBatch[] }
+export interface FgStock { asOf: string; batchCount: number; materials: FgMaterial[];
+  totals: { materials: number; batches: number; unrestricted: number; quality: number; blocked: number; total: number; value: number; expired: number; nearExpiry: number; openDelivery: number; confirmedOrder: number } }
+export interface FgHolder { document: string; item: string; scheduleLine: string; kind: 'order' | 'delivery'; customer: string; customerName: string; storageLocation: string; batch: string; date: string | null; openQty: number; confirmedQty: number; uom: string }
+export interface StockMoveLine { document: string; year: string; item: string; postingDate: string; entryDate: string | null; enteredBy: string; movementType: string; movementText: string; group: string; custom: boolean;
+  storageLocation: string; batch: string; stockType: string; qty: number; receipt: number; issue: number; value: number; currency: string; reference: string; text: string;
+  counterMaterial: string; counterPlant: string; counterStorageLocation: string; counterBatch: string; customer: string; vendor: string; purchaseOrder: string; salesOrder: string; delivery: string;
+  reversedDoc: string; physInvDoc: string; costCenter: string; productionOrder: string; internal?: boolean; balance: number }
+export interface StockLedgerSum { movementType: string; movementText: string; group: string; custom: boolean; qty: number; value: number; lines: number }
+export interface StockLedger { plant: string; plantName: string; material: string; materialText: string; uom: string; storageLocation: string; batch: string; from: string; to: string;
+  opening: number; receipts: number; issues: number; closing: number; stockToday: number; totals: { dr: number; cr: number; balanced: boolean };
+  statement: StockMoveLine[]; lineCount: number; page: number; pages: number; size: number; summary: { dr: StockLedgerSum[]; cr: StockLedgerSum[] }; internalHidden: number; customTypes: string[];
+  attrs: { materialType: string; zBrandCode: string; zBrand: string; salesBrand: string; subBrand: string; skuGroupCode: string; skuGroup: string; skuGroupCodeCrs: string; skuGroupCrs: string; schemeFlag: string; business: string } | null }

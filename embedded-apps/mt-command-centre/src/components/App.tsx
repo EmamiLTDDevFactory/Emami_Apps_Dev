@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, ArrowRightLeft, Calendar, ClipboardList, FileInput, FileSpreadsheet, Gauge, GitBranch, HandCoins, Inbox, Layers, LayoutDashboard, Upload, ListChecks, Menu,
+  ArrowLeft, ArrowRightLeft, Boxes, Calendar, ClipboardList, FileInput, FileSpreadsheet, Gauge, GitBranch, HandCoins, Inbox, Layers, LayoutDashboard, Upload, ListChecks, Menu,
   Receipt, Scale, Settings, ShieldCheck, Store, Truck, Wallet, X, type LucideIcon,
   ShieldHalf,
 } from 'lucide-react';
@@ -39,6 +39,8 @@ import MoneyScreen from './screens/MoneyScreen';
 import ScorecardScreen from './screens/ScorecardScreen';
 import SupplyProtectionScreen from './screens/SupplyProtectionScreen';
 import ReportsScreen from './screens/ReportsScreen';
+import StockScreen from './screens/StockScreen';
+import { OfflineBar, ScreenGuard } from './Resilience';
 import AdminScreen from './screens/AdminScreen';
 
 type Item = { id: string; label: string; hint: string; icon: LucideIcon; role?: string };
@@ -56,6 +58,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { id: 'deliveries', label: 'Outbound deliveries', hint: 'Create deliveries, pick batch, goods issue', icon: Truck },
     { id: 'asn', label: 'ASN & appointments', hint: 'Advance shipping notice, DC slot, GRN', icon: ListChecks },
     { id: 'billing', label: 'Billing', hint: 'Invoices with IRN, memos, cancellations', icon: Receipt },
+    { id: 'fg-stock', label: 'Finished goods stock', hint: 'Batches, expiry, held for orders; material ledger', icon: Boxes },
     { id: 'stock-transfers', label: 'Stock transfers', hint: 'STO plant to depot: deliver, issue, receive', icon: ArrowRightLeft },
     { id: 'doc-flow', label: 'Document flow', hint: 'Find any SAP document and its chain', icon: GitBranch },
   ] },
@@ -162,6 +165,7 @@ export default function App() {
       case 'deliveries': return <DispatchScreen me={me} section="deliveries" />;
       case 'asn': return <DispatchScreen me={me} section="asn" />;
       case 'billing': return <BillingScreen me={me} />;
+      case 'fg-stock': return <StockScreen me={me} />;
       case 'stock-transfers': return <StockTransfersScreen me={me} />;
       case 'doc-flow': return <DocFlowScreen />;
       case 'cash-application': return <MoneyScreen me={me} section="payments" />;
@@ -237,13 +241,14 @@ export default function App() {
               ) : null}
               {me && <div className="hidden items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-1 md:flex"><Calendar size={13} className="text-accent" /><span className="text-[11.5px] font-bold">{new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</span></div>}
             </header>
+            <OfflineBar />
             <main id="mtcc-main" className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
               <div className={cx('mx-auto', view === 'reports' ? 'max-w-none' : 'max-w-7xl')}>
                 {me && <div className="mb-4 flex items-center gap-3">
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent to-accent-deep text-white"><active.icon size={20} /></span>
                   <div className="min-w-0"><h2 className="text-xl font-extrabold tracking-tight">{active.label}</h2><p className="text-[13px] text-muted">{active.hint}</p></div>
                 </div>}
-                {me ? <DocHost me={me}>{screen}</DocHost> : screen}
+                <ScreenGuard key={view} name={view}>{me ? <DocHost me={me}>{screen}</DocHost> : screen}</ScreenGuard>
               </div>
             </main>
           </div>

@@ -1120,4 +1120,76 @@ function creditLimit(customer) {
     return limit ? { limit, currency: 'INR', area: 'EM01', riskCategory: limit < 5000000 ? 'Z02' : 'Z01', blocked: false } : null;
 }
 
-module.exports = { creditLimit, ledger, ledgerLines, returnable, gstCreditNoteBy, VARIANTS, matByCode, shipToByCode, lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };
+// ---------------------------------------------------------------- finished goods stock + material ledger (demo)
+const PLANT_NAME = Object.fromEntries(MASTERS.plant);
+const BRAND = { HAIROIL: ['01', 'NAVRATNA'], CREAM: ['02', 'BOROPLUS'], FACE: ['03', 'FAIR AND HANDSOME'], BALM: ['04', 'ZANDU'], TALC: ['01', 'NAVRATNA'] };
+const SCHEME = ['F90001', 'Navratna Cool Oil 200ml + free comb (scheme)', 'HAIROIL', '10', 3960, 48];
+/** Demo SAP rows in the shape of ZI_MT_FgStock / FgOrderQty / BatchMrp. */
+function fgStock(plant, w = world()) {
+    const stock = [];
+    for (const m of [...MATERIALS, SCHEME]) {
+        const scheme = m === SCHEME;
+        const batches = scheme ? [{ batch: `S${plant}01`, qty: 240, mfgDate: iso(today() - 40 * DAY), expiryDate: iso(today() + 690 * DAY), storageLocation: 'FG01', batchStatus: 'UNRESTRICTED', idx: 0 }] : batchStock(plant, m[0], w);
+        for (const b of batches) {
+            const [brand, brandName] = BRAND[m[2]] || ['09', 'OTHER'];
+            stock.push({ Plant: plant, PlantName: PLANT_NAME[plant] || plant, StorageLocation: b.storageLocation, StorageLocationName: b.storageLocation === 'FG01' ? 'Finished goods' : 'Finished goods 2',
+                Material: m[0], MaterialText: m[1], MaterialType: scheme ? 'FRT2' : 'FERT', MaterialGroup: m[2], MaterialGroupText: m[2][0] + m[2].slice(1).toLowerCase(), Division: m[3],
+                ZBrandCode: `20${m[0].slice(1)}`, ZBrand: brand, SalesBrand: brandName, SubBrand: '', SkuGroupCode: `${m[0].slice(1)}01`, SkuGroup: m[1].toUpperCase(), SkuGroupCodeCrs: `${m[0].slice(1)}0101`, SkuGroupCrs: m[1].toUpperCase(), SchemeFlag: '', Business: '01',
+                Brand: brand, BrandName: brandName, ProductLine: `${brand}00${m[2].length}`, ProductLineName: `${brandName} ${m[2]}`, Uom: 'EA', CaseNumerator: m[5], CaseDenominator: 1,
+                Unrestricted: b.batchStatus === 'QUALITY' ? 0 : b.qty * m[5], QualityInspection: b.batchStatus === 'QUALITY' ? b.qty * m[5] : 0, Blocked: b.idx === 4 ? 24 : 0, Restricted: 0, InTransfer: 0, ReturnsBlocked: b.idx === 3 ? 12 : 0,
+                OpenDeliveryQty: b.idx === 0 ? Math.min(b.qty * m[5], m[5] * 10) : 0, DeliveryCount: b.idx === 0 ? 2 : 0, Batch: b.batch, BatchRestricted: '', ManufactureDate: b.mfgDate, ExpiryDate: b.expiryDate,
+                BatchCreatedOn: b.mfgDate, TotalShelfLife: SHELF_DAYS[m[2]] || 730, MinShelfLife: 180, PriceControl: 'V', MovingPrice: Math.round((m[4] / m[5]) * 0.55 * 100) / 100, StandardPrice: 0, PriceUnit: 1 });
+        }
+    }
+    const orders = MATERIALS.map((m, i) => ({ Plant: plant, Material: m[0], OpenOrderQty: (i % 4) * m[5] * 20, ConfirmedOrderQty: (i % 4) * m[5] * 15, OrderCount: i % 4 }));
+    const mrps = stock.map((r) => ({ Material: r.Material, Batch: r.Batch, ConditionType: 'ZMRP', ValidFrom: r.ManufactureDate, ValidTo: null, Mrp: Math.round(r.MovingPrice * 3.2) }));
+    return { stock, orders, mrps };
+}
+function fgHolders(plant, material) {
+    const m = matByCode.get(material) || SCHEME;
+    const cust = CUSTOMERS.slice(0, 4);
+    return [
+        ...cust.map((c, i) => ({ Document: String(1000600 + i), Item: '000010', ScheduleLine: '0001', DocCategory: 'C', Plant: plant, Material: material, StorageLocation: '', Batch: '', Customer: c[0],
+            AvailabilityDate: iso(today() + i * DAY), OpenQty: m[5] * (5 + i), ConfirmedQty: m[5] * (4 + i), Uom: 'EA' })),
+        { Document: '80004101', Item: '000010', ScheduleLine: '0000', DocCategory: 'J', Plant: plant, Material: material, StorageLocation: 'FG01', Batch: '', Customer: cust[0][0], AvailabilityDate: iso(today()), OpenQty: m[5] * 6, ConfirmedQty: m[5] * 6, Uom: 'EA' },
+    ];
+}
+/** Demo material documents: STO receipts, sales issues, returns, transfers, stock type changes, PI differences, Emami 9xx. */
+function stockMoves(plant, material, from, { storageLocation, batch } = {}) {
+    const m = matByCode.get(material) || SCHEME;
+    const r = rng(Number(String(plant + material).replace(/\D/g, '').slice(-7)) || 7);
+    const out = [];
+    let doc = 4900500000;
+    const add = (days, bwart, text, shkzg, qty, extra = {}) => {
+        const d = iso(today() - days * DAY);
+        out.push({ MaterialDoc: String(doc++), DocYear: d.slice(0, 4), DocItem: '0001', PostingDate: d, EntryDate: d, EnteredBy: 'DEMO', Reference: '', Plant: plant, StorageLocation: extra.sloc || 'FG01',
+            Material: material, Batch: extra.batch || `B${d.slice(2, 4)}${d.slice(5, 7)}${material.slice(-3)}1`, MovementType: bwart, MovementText: text, DebitCredit: shkzg, StockType: '', Quantity: qty, Uom: 'EA',
+            Amount: Math.round(qty * (m[4] / m[5]) * 0.55), Currency: 'INR', CounterMaterial: extra.ummat || material, CounterPlant: extra.umwrk || plant, CounterStorageLocation: extra.umlgo || '', CounterBatch: '',
+            Customer: extra.kunnr || '', Vendor: '', PurchaseOrder: extra.ebeln || '', SalesOrder: '', Delivery: extra.vbeln || '', ReversedDoc: '', PhysInvDoc: extra.iblnr || '', CostCenter: '', ProductionOrder: '', ItemText: '' });
+    };
+    for (let d = 399; d >= 0; d -= 7) {
+        const q = Math.round((r() * 40 + 30)) * m[5];
+        add(d, '101', 'GR goods receipt', 'S', q, { umwrk: '1001', ebeln: String(4500100000 + d) });
+        add(Math.max(0, d - 2), '601', 'GD goods issue:delvy', 'H', Math.round(q * (0.7 + r() * 0.25)), { kunnr: CUSTOMERS[d % CUSTOMERS.length][0], vbeln: String(80003000 + d) });
+        if (d % 28 === 0) add(Math.max(0, d - 3), '653', 'GD returns unrestr.', 'S', m[5] * 2, { kunnr: CUSTOMERS[0][0] });
+        if (d % 35 === 0) { add(Math.max(0, d - 1), '311', 'TF trfr within plant', 'H', m[5] * 5, { umlgo: 'FG02' }); add(Math.max(0, d - 1), '311', 'TF trfr within plant', 'S', m[5] * 5, { sloc: 'FG02', umlgo: 'FG01' }); out[out.length - 1].MaterialDoc = out[out.length - 2].MaterialDoc; doc--; }
+        if (d % 49 === 0) add(Math.max(0, d - 4), '309', 'TF tfr ps.mat.to mat', 'S', m[5] * 3, { ummat: 'F10011' });
+        if (d % 63 === 0) add(Math.max(0, d - 5), '702', 'GI phys.inv.: whse', 'H', m[5], { iblnr: String(100009000 + d) });
+        if (d % 70 === 0) add(Math.max(0, d - 6), '931', '', 'H', m[5] * 2);
+        if (d % 91 === 0) add(Math.max(0, d - 2), '551', 'GI scrapping', 'H', m[5]);
+    }
+    return out.filter((x) => x.PostingDate >= from && (!storageLocation || x.StorageLocation === storageLocation) && (!batch || x.Batch === batch));
+}
+function stockToday(plant, material, { storageLocation, batch } = {}) {
+    const rows = fgStock(plant).stock.filter((x) => x.Material === material && (!storageLocation || x.StorageLocation === storageLocation) && (!batch || x.Batch === batch));
+    const qty = rows.reduce((a, x) => a + x.Unrestricted + x.QualityInspection + x.Blocked + x.Restricted + x.InTransfer + x.ReturnsBlocked, 0);
+    // the demo movements are generated, not posted: start today's stock high enough that the demo ledger never runs below zero
+    return { qty: qty + 20000, materialText: rows[0]?.MaterialText || '', uom: 'EA', plantName: PLANT_NAME[plant] || plant };
+}
+
+function fgMat(material) {
+    return { materialType: material.startsWith('F9') ? 'FRT2' : 'FERT', zBrandCode: `20${material.slice(1)}`, zBrand: '0' + material.slice(1, 3), salesBrand: 'NAVRATNA', subBrand: '',
+        skuGroupCode: `${material.slice(1)}01`, skuGroup: 'DEMO SKU GROUP', skuGroupCodeCrs: `${material.slice(1)}0101`, skuGroupCrs: 'DEMO SKU GROUP (CRS)', schemeFlag: '', business: '01' };
+}
+
+module.exports = { fgMat, fgStock, fgHolders, stockMoves, stockToday, creditLimit, ledger, ledgerLines, returnable, gstCreditNoteBy, VARIANTS, matByCode, shipToByCode, lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };

@@ -26,6 +26,7 @@ export const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in cr
 
 type Q = Record<string, string | number | undefined>;
 async function call<R>(method: string, path: string, params: Q = {}, body?: unknown, key?: string): Promise<R> {
+  if (method !== 'GET') reads.clear(); // a write: no read answer from before it is reused
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v));
   let res: Response;
@@ -47,7 +48,22 @@ async function call<R>(method: string, path: string, params: Q = {}, body?: unkn
   if (!res.ok || !answer || answer.success === false) throw new ApiError(answer?.error || `The server answered ${res.status}.`, res.status, answer?.details);
   return answer as R;
 }
-const get = <R>(path: string, params: Q = {}) => call<R>('GET', path, params);
+// Reads: the same request in flight is shared (double click, two cards asking for the same list), and an answer is
+// reused for 20 s so going back to a screen is instant. Any write (POST / PUT / DELETE) forgets them all, so a screen
+// never shows data older than the user's own change. refresh=1 always goes to the server.
+const READ_TTL = 20_000;
+const reads = new Map<string, { at: number; p: Promise<unknown> }>();
+const get = <R>(path: string, params: Q = {}): Promise<R> => {
+  const key = `${path}?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString()}`;
+  const hit = reads.get(key);
+  if (!params.refresh && hit && Date.now() - hit.at < READ_TTL) return hit.p as Promise<R>;
+  const p = call<R>('GET', path, params);
+  reads.set(key, { at: Date.now(), p });
+  p.catch(() => { if (reads.get(key)?.p === p) reads.delete(key); });
+  if (reads.size > 300) reads.delete(reads.keys().next().value as string);
+  return p;
+};
+export const forgetReads = () => reads.clear();
 const post = <R>(path: string, body: unknown, key?: string) => call<R>('POST', path, {}, body, key);
 
 export const api = {
@@ -72,6 +88,13 @@ export const api = {
   overview: (refresh?: boolean) => get<T.Overview>('/overview', { refresh: refresh ? 1 : undefined }),
   tasks: () => get<{ tasks: T.Task[] }>('/tasks').then((b) => b.tasks),
   credit: (customer: string) => get<{ credit: T.CreditExposure }>(`/credit/${encodeURIComponent(customer)}`).then((b) => b.credit),
+  fgStock: (plant: string, refresh?: boolean) => get<{ stock: T.FgStock }>('/stock/fg', { plant, ...(refresh ? { refresh: '1' } : {}) }).then((b) => b.stock),
+  fgBatches: (plant: string, f: { q?: string; brand?: string; type?: string; bands?: string[]; notFree?: boolean; held?: boolean; material?: string; page?: number; size?: number; all?: boolean; sort?: string; dir?: 1 | -1 }) =>
+    get<T.FgBatchPage>('/stock/fg/batches', { plant, ...(f.q ? { q: f.q } : {}), ...(f.brand ? { brand: f.brand } : {}), ...(f.type ? { type: f.type } : {}), ...(f.bands?.length ? { bands: f.bands.join(',') } : {}),
+      ...(f.notFree ? { notFree: '1' } : {}), ...(f.held ? { held: '1' } : {}), ...(f.material ? { material: f.material } : {}), page: f.page || 1, ...(f.size ? { size: f.size } : {}), ...(f.sort ? { sort: f.sort, dir: f.dir === -1 ? 'desc' : 'asc' } : {}), ...(f.all ? { all: '1' } : {}) }),
+  fgHolders: (plant: string, material: string) => get<{ orders: T.FgHolder[]; deliveries: T.FgHolder[] }>('/stock/fg/holders', { plant, material }),
+  stockLedger: (q: { plant: string; material: string; from: string; to: string; sloc?: string; batch?: string; internal?: boolean; page?: number; all?: boolean }) =>
+    get<{ ledger: T.StockLedger }>('/stock/ledger', { plant: q.plant, material: q.material, from: q.from, to: q.to, ...(q.sloc ? { sloc: q.sloc } : {}), ...(q.batch ? { batch: q.batch } : {}), ...(q.internal ? { internal: '1' } : {}), page: q.page || 1, ...(q.all ? { all: '1' } : {}) }).then((b) => b.ledger),
   ledger: (customer: string, from: string, to: string) => get<{ ledger: T.Ledger }>(`/ledger/${encodeURIComponent(customer)}`, { from, to }).then((b) => b.ledger),
   basisOverview: (id: string) => get<{ basis: T.Basis }>(`/basis/overview/${encodeURIComponent(id)}`).then((b) => b.basis),
   basisScore: (metric: string, days: number, soldTo?: string, shipTo?: string) => get<{ basis: T.Basis }>('/basis/scorecard', { metric, days, soldTo, shipTo }).then((b) => b.basis),

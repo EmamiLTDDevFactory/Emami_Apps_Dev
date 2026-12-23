@@ -127,11 +127,22 @@ function url(path, q = {}) {
     return `${c.base}/${path}?${parts.join('&')}`;
 }
 
+// Circuit breaker for SAP reads: after 5 failures in a row (no answer, timeout, 5xx) reads fail at once for 30 s
+// instead of every user waiting for the timeout while SAP / the gateway is down; one trial read then closes it again.
+const BREAKER = { fails: 0, openUntil: 0, trial: false };
+const BREAK_AFTER = 5, BREAK_MS = 30_000;
+const breakerFail = () => { BREAKER.fails += 1; BREAKER.trial = false; if (BREAKER.fails >= BREAK_AFTER) BREAKER.openUntil = Date.now() + BREAK_MS; };
+const breakerOk = () => { BREAKER.fails = 0; BREAKER.openUntil = 0; BREAKER.trial = false; };
+const breakerState = () => ({ open: Date.now() < BREAKER.openUntil, fails: BREAKER.fails, openUntil: BREAKER.openUntil ? new Date(BREAKER.openUntil).toISOString() : null });
+
 async function getJson(u) {
+    if (Date.now() < BREAKER.openUntil) throw new SapError('SAP is not answering right now. The app will try again in a few seconds.', 503);
+    if (BREAKER.openUntil && !BREAKER.trial) BREAKER.trial = true; // half-open: this read decides
     let res;
     try {
         res = await fetch(u, { headers: { Accept: 'application/json', ...userHeader(), ...authHeaders() }, cache: 'no-store', signal: AbortSignal.timeout(config().timeout) });
-    } catch (e) { throw new SapError(e.name === 'TimeoutError' ? 'SAP did not answer in time.' : 'SAP is not reachable.'); }
+    } catch (e) { breakerFail(); throw new SapError(e.name === 'TimeoutError' ? 'SAP did not answer in time.' : 'SAP is not reachable.'); }
+    if (res.status >= 500) breakerFail(); else breakerOk();
     if (!res.ok) { const e = await errorText(res); throw new SapError(`SAP: ${e.text}`, res.status === 404 ? 404 : 502, e.details); }
     const body = await res.json().catch(() => null);
     if (!body) throw new SapError('SAP answered with something that is not JSON.');
@@ -153,10 +164,10 @@ const clean = (row) => {
 };
 
 /** CDS-backed sets: SADL names each one after its view (ZI_MT_<Name>); the app keeps its own <Name>Set names. */
-const CDS_SETS = new Set(('SalesOrder,Delivery,DeliveryItem,Billing,OpenItem,CustomerLedger,CustomerMonthBalance,InvoiceReturnable,CreditLimit,' +
+const CDS_SETS = new Set(('FgMat,SalesOrder,Delivery,DeliveryItem,Billing,OpenItem,CustomerLedger,CustomerMonthBalance,InvoiceReturnable,CreditLimit,' +
     'B2bPo,B2bLine,B2bRule,B2bRun,SalesOrgVH,DistChannelVH,DivisionVH,PlantVH,ShippingPointVH,StorageLocationVH,CustomerGroupVH,' +
     'OrderTypeVH,DeliveryPriorityVH,OrderReasonVH,MaterialGroupVH,DeliveryBlockVH,BillingBlockVH,RejectionReasonVH,BillingTypeVH,' +
-    'PurchasingDocTypeVH,CustomerVH,ShipToVH,CustomerMaterialVH,MaterialVH').split(','));
+    'PurchasingDocTypeVH,CustomerVH,ShipToVH,CustomerMaterialVH,MaterialVH,StoItem,StoLane,BatchMrp,FgStock,FgOrderQty,FgReq,StockMove,MatStock').split(','));
 const sapSet = (set) => (set.endsWith('Set') && CDS_SETS.has(set.slice(0, -3)) ? `ZI_MT_${set.slice(0, -3)}` : set);
 
 /** All rows of an entity set, client-side paging with $top/$skip (works through the gateway, unlike __next). */
@@ -317,6 +328,69 @@ async function availability(plant, material) {
     if (isMock()) return mock.availability(plant, material);
     if (source() === 'rfc') return [];
     return (await readSet(SETS.availability, { where: { Plant: plant, Material: material } })).map((r) => toApp(r, ['Stock', 'Inbound', 'Committed', 'AtpQty']));
+}
+
+// ---------------------------------------------------------------- finished goods stock + material ledger (stock.js shapes)
+
+
+/** Finished goods + scheme stock of one plant: batch rows, open order qty per material, MRP per batch valid today. */
+async function fgStock(plant) {
+    if (isMock()) return mock.fgStock(plant);
+    if (source() === 'rfc') return null;
+    const [stock, orders] = await Promise.all([
+        readSet('FgStockSet', { where: { Plant: plant }, top: 5000, max: 40000 }),
+        readSet('FgOrderQtySet', { where: { Plant: plant }, top: 5000, max: 20000 }),
+    ]);
+    // MRP: A974 records of the materials in stock that are valid today (NW 7.50 CDS cannot compare with today)
+    const today = new Date().toISOString().slice(0, 10);
+    const mats = [...new Set(stock.map((r) => r.Material))];
+    const chunks = [];
+    for (let i = 0; i < mats.length; i += 40) chunks.push(mats.slice(i, i + 40));
+    // chunks in parallel, 4 at a time: a depot with 400 materials = 10 short reads, ~3 rounds instead of 10
+    const mrps = [];
+    for (let i = 0; i < chunks.length; i += 4) {
+        const part = await Promise.all(chunks.slice(i, i + 4).map((c) => readSet('BatchMrpSet', { where: { Material: c, ValidTo: { op: 'since', value: today } },
+            select: ['Material', 'Batch', 'ConditionType', 'ValidFrom', 'ValidTo', 'Mrp'], top: 5000, max: 20000 }).catch(() => [])));
+        for (const p of part) mrps.push(...p);
+    }
+    return { stock, orders, mrps };
+}
+
+/** Open order schedule lines (C) and open delivery items (J) holding stock of a plant + material. */
+async function fgHolders(plant, material) {
+    if (isMock()) return mock.fgHolders(plant, material);
+    if (source() === 'rfc') return null;
+    return readSet('FgReqSet', { where: { Plant: plant, Material: material }, top: 2000, max: 10000 });
+}
+
+/** Stock today (all stock types) of a plant + material, optionally one storage location / batch. */
+async function stockToday(plant, material, { storageLocation, batch } = {}) {
+    if (isMock()) return mock.stockToday(plant, material, { storageLocation, batch });
+    if (batch) {
+        const rows = await readSet('FgStockSet', { where: { Plant: plant, Material: material, Batch: batch, ...(storageLocation ? { StorageLocation: storageLocation } : {}) }, top: 500, max: 2000 });
+        return { qty: rows.reduce((a, r) => a + ['Unrestricted', 'QualityInspection', 'Blocked', 'Restricted', 'InTransfer', 'ReturnsBlocked'].reduce((b, f) => b + (Number(r[f]) || 0), 0), 0),
+            materialText: rows[0]?.MaterialText || '', uom: rows[0]?.Uom || '', plantName: rows[0]?.PlantName || '' };
+    }
+    const rows = await readSet('MatStockSet', { where: { Plant: plant, Material: material, ...(storageLocation ? { StorageLocation: storageLocation } : {}) }, top: 500, max: 2000 });
+    return { qty: rows.reduce((a, r) => a + ['Unrestricted', 'QualityInspection', 'Blocked', 'Restricted', 'InTransfer', 'ReturnsBlocked'].reduce((b, f) => b + (Number(r[f]) || 0), 0), 0) };
+}
+
+/** Emami's own MARA fields of one finished-goods / scheme material (brand, sales brand, SKU group, CRS SKU group...). */
+async function fgMat(material) {
+    if (isMock()) return mock.fgMat(material);
+    const rows = await readSet('FgMatSet', { where: { Material: material }, top: 1, max: 1 });
+    const r = rows[0];
+    return r ? { materialType: r.MaterialType || '', zBrandCode: r.ZBrandCode || '', zBrand: r.ZBrand || '', salesBrand: r.SalesBrand || '', subBrand: r.SubBrand || '',
+        skuGroupCode: r.SkuGroupCode || '', skuGroup: r.SkuGroup || '', skuGroupCodeCrs: r.SkuGroupCodeCrs || '', skuGroupCrs: r.SkuGroupCrs || '', schemeFlag: r.SchemeFlag || '', business: r.Business || '' } : null;
+}
+
+/** Material document lines of a plant + material posted on or after `from` (to today), optionally one storage location / batch. */
+async function stockMoves(plant, material, from, { storageLocation, batch } = {}) {
+    if (isMock()) return mock.stockMoves(plant, material, from, { storageLocation, batch });
+    if (source() === 'rfc') return null;
+    const rows = await readSet('StockMoveSet', { where: { Plant: plant, Material: material, PostingDate: { op: 'since', value: from },
+        ...(storageLocation ? { StorageLocation: storageLocation } : {}), ...(batch ? { Batch: batch } : {}) }, top: 5000, max: 60000 });
+    return rows;
 }
 
 /** Batches with free stock of one plant/material (BatchStockSet: MCHB + MCH1 HSDAT / VFDAT + MRP characteristic). null = not available (RFC). */
@@ -611,4 +685,4 @@ async function creditLimit(customer) {
     return r ? { limit: Number(r.CreditLimit) || 0, currency: r.Currency || 'INR', area: r.CreditArea || '', riskCategory: r.RiskCategory || '', blocked: r.Blocked === 'X' || r.Blocked === true } : null;
 }
 
-module.exports = { sapSet, clean, creditLimit, ledger, returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+module.exports = { fgMat, breakerState, _resetBreaker: breakerOk, fgStock, fgHolders, stockToday, stockMoves, sapSet, clean, creditLimit, ledger, returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

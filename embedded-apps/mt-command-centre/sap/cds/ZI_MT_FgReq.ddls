@@ -1,0 +1,23 @@
+@AbapCatalog.sqlViewName: 'ZIMTFGREQ'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT: orders and deliveries holding stock (drill-down)'
+// One row per open sales order schedule line (C) or open delivery item (J) of a plant + material.
+// The reader always filters Plant and Material.
+define view ZI_MT_FgReq as select from vbbe as r
+{
+  key r.vbeln     as Document,
+  key r.posnr     as Item,
+  key r.etenr     as ScheduleLine,
+      r.vbtyp     as DocCategory,
+      r.werks     as Plant,
+      r.matnr     as Material,
+      r.lgort     as StorageLocation,
+      r.charg     as Batch,
+      r.kunnr     as Customer,
+      r.mbdat     as AvailabilityDate,
+      r.omeng     as OpenQty,
+      r.vmeng     as ConfirmedQty,
+      r.meins     as Uom
+}
+where r.vbtyp = 'C' or r.vbtyp = 'J'

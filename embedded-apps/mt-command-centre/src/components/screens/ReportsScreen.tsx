@@ -5,7 +5,9 @@
  * totals -> Excel export. Document numbers in a report open the document drawer (drill-through), so a report is never a
  * dead end. ReportView is reused inside other screens (e.g. Billing -> Invoice register).
  */
+import { SortTh, sortRows, type Sort } from '@/lib/sort';
 import CustomerLedger from './CustomerLedger';
+import StockScreen from './StockScreen';
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Download, FileSpreadsheet, Loader2, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -43,7 +45,7 @@ export default function ReportsScreen({ me }: { me: Me }) {
         </div>
       </Card>
       <div className="min-w-0">
-        {id === 'customer-ledger' ? <CustomerLedger initialCustomer={route.query.customer || ''} /> : id ? <ReportView key={id} id={id} /> : (
+        {id === 'customer-ledger' ? <CustomerLedger initialCustomer={route.query.customer || ''} /> : id === 'fg-stock' ? <StockScreen me={me} initialTab="materials" /> : id === 'material-ledger' ? <StockScreen me={me} initialTab="ledger" /> : id ? <ReportView key={id} id={id} /> : (
           <Empty icon={<FileSpreadsheet />} title="Choose a report" text="Registers for orders, deliveries, ASNs, invoices, memos, stock transfers, receivables and cash - each with filters, totals, drill-down to the SAP document and Excel export - and the customer ledger in T format." />
         )}
       </div>
@@ -67,7 +69,7 @@ export function ReportView({ id, compact }: { id: string; compact?: boolean }) {
   const [customer, setCustomer] = useState<string[]>([]);
   const [plant, setPlant] = useState<string[]>([]);
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
+  const [sort, setSort] = useState<Sort>(null);
   const [busy, setBusy] = useState(false);
   // a tapped tile shows only the rows it is made of (its basis)
   const [tile, setTile] = useState<string | null>(null);
@@ -82,7 +84,7 @@ export function ReportView({ id, compact }: { id: string; compact?: boolean }) {
     if (sort) {
       const col = data?.columns.find((c) => c.key === sort.key);
       const numeric = col && ['num', 'money'].includes(col.type);
-      r = [...r].sort((a, b) => (numeric ? (Number(a[sort.key]) || 0) - (Number(b[sort.key]) || 0) : String(a[sort.key] ?? '').localeCompare(String(b[sort.key] ?? ''))) * sort.dir);
+      r = sortRows(r, sort, (x, k) => (numeric && x[k] !== null && x[k] !== undefined && x[k] !== '' ? Number(x[k]) : x[k]));
     }
     return r;
   }, [data, q, sort, picked]);
@@ -147,11 +149,7 @@ export function ReportView({ id, compact }: { id: string; compact?: boolean }) {
             <thead className="sticky top-0 z-10 bg-panel">
               <tr className="border-b border-line text-2xs uppercase tracking-wide text-muted">
                 {data.columns.map((c) => (
-                  <th key={c.key} className={cx('whitespace-nowrap px-3 py-2 font-bold', ['num', 'money'].includes(c.type) && 'text-right')}>
-                    <button type="button" className="inline-flex items-center gap-1 uppercase hover:text-accent" onClick={() => setSort((s) => (s?.key === c.key ? (s.dir === 1 ? { key: c.key, dir: -1 } : null) : { key: c.key, dir: 1 }))}>
-                      {c.label}{sort?.key === c.key && (sort.dir === 1 ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
-                    </button>
-                  </th>
+                  <SortTh key={c.key} label={c.label} k={c.key} sort={sort} onSort={setSort} right={['num', 'money'].includes(c.type)} />
                 ))}
               </tr>
             </thead>

@@ -38,7 +38,7 @@ CLASS zcl_zmt_o2c_mpc DEFINITION PUBLIC INHERITING FROM /iwbep/cl_mgw_push_abs_m
       END OF ts_substitute.
 
     "! Change this time stamp whenever the model changes (metadata cache of the gateway).
-    CONSTANTS gc_generated TYPE timestamp VALUE '20261222193000'.
+    CONSTANTS gc_generated TYPE timestamp VALUE '20261223200000'.
 
     "! SADL definition: entity set name -> CDS view (read only). Shared with the data provider.
     CLASS-METHODS sadl_xml RETURNING VALUE(rv) TYPE string.
@@ -85,7 +85,9 @@ CLASS zcl_zmt_o2c_mpc IMPLEMENTATION.
       `OrderReasonVHSet=ZI_MT_OrderReasonVH,MaterialGroupVHSet=ZI_MT_MaterialGroupVH,DeliveryBlockVHSet=ZI_MT_DeliveryBlockVH,` &&
       `BillingBlockVHSet=ZI_MT_BillingBlockVH,RejectionReasonVHSet=ZI_MT_RejectionReasonVH,BillingTypeVHSet=ZI_MT_BillingTypeVH,` &&
       `PurchasingDocTypeVHSet=ZI_MT_PurchasingDocTypeVH,CustomerVHSet=ZI_MT_CustomerVH,ShipToVHSet=ZI_MT_ShipToVH,` &&
-      `CustomerMaterialVHSet=ZI_MT_CustomerMaterialVH,MaterialVHSet=ZI_MT_MaterialVH`.
+      `CustomerMaterialVHSet=ZI_MT_CustomerMaterialVH,MaterialVHSet=ZI_MT_MaterialVH,` &&
+      `StoItemSet=ZI_MT_StoItem,StoLaneSet=ZI_MT_StoLane,BatchMrpSet=ZI_MT_BatchMrp,` &&
+      `FgStockSet=ZI_MT_FgStock,FgOrderQtySet=ZI_MT_FgOrderQty,FgReqSet=ZI_MT_FgReq,StockMoveSet=ZI_MT_StockMove,MatStockSet=ZI_MT_MatStock,FgMatSet=ZI_MT_FgMat`.
   ENDMETHOD.
 
   METHOD sadl_xml.

@@ -1,0 +1,16 @@
+@AbapCatalog.sqlViewName: 'ZIMTFGDLV'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: stock on open deliveries per batch'
+// VBBE type J = outbound deliveries not yet goods-issued (SAP's own sales requirements), per plant, storage location and batch.
+define view ZI_MT_FgDlvQty as select from vbbe as r
+{
+  key r.werks                    as Plant,
+  key r.matnr                    as Material,
+  key r.lgort                    as StorageLocation,
+  key r.charg                    as Batch,
+      sum( r.omeng )             as OpenDeliveryQty,
+      count( distinct r.vbeln )  as DeliveryCount
+}
+where r.vbtyp = 'J'
+group by r.werks, r.matnr, r.lgort, r.charg

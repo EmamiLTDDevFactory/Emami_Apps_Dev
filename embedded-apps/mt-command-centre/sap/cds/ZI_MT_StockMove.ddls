@@ -1,0 +1,53 @@
+@AbapCatalog.sqlViewName: 'ZIMTSTKMOVE'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT material ledger: stock movements'
+@ObjectModel.usageType: { serviceQuality: #C, sizeCategory: #XL, dataClass: #TRANSACTIONAL }
+// One row per material document line that changes the plant's own stock (MSEG with a storage location, no special
+// stock). Every movement type counts, standard and Emami's own (9xx): receipt or issue is read from MSEG-SHKZG
+// (S = receipt / Dr, H = issue / Cr), never from a fixed list, so a new custom movement type needs no change.
+// The text is SAP's own (T156T, with the same movement indicators as the line). Counterpart fields show the other
+// side of transfers: material to material (309/310), plant to plant (301/303/305), storage location (311/313/315),
+// batch to batch, STO (641/643/101) and physical inventory (701/702, 711/712: PhysInvDoc from ISEG).
+// The reader always filters Plant, Material and PostingDate (MSEG index M: MATNR WERKS ...).
+// DCL ZI_MT_STOCKMOVE: rows of the caller's plants (M_MSEG_WMB).
+define view ZI_MT_StockMove as select from mseg as s
+  left outer join t156t as t on t.spras = $session.system_language and t.bwart = s.bwart and t.sobkz = s.sobkz
+                            and t.kzbew = s.kzbew and t.kzzug = s.kzzug and t.kzvbr = s.kzvbr
+  left outer join ZI_MT_PiDocOfMove as pi on pi.MaterialDoc = s.mblnr and pi.DocYear = s.mjahr
+{
+  key s.mblnr        as MaterialDoc,
+  key s.mjahr        as DocYear,
+  key s.zeile        as DocItem,
+      s.budat_mkpf   as PostingDate,
+      s.cpudt_mkpf   as EntryDate,
+      s.usnam_mkpf   as EnteredBy,
+      s.xblnr_mkpf   as Reference,
+      s.werks        as Plant,
+      s.lgort        as StorageLocation,
+      s.matnr        as Material,
+      s.charg        as Batch,
+      s.bwart        as MovementType,
+      t.btext        as MovementText,
+      s.shkzg        as DebitCredit,
+      s.insmk        as StockType,
+      s.menge        as Quantity,
+      s.meins        as Uom,
+      s.dmbtr        as Amount,
+      s.waers        as Currency,
+      s.ummat        as CounterMaterial,
+      s.umwrk        as CounterPlant,
+      s.umlgo        as CounterStorageLocation,
+      s.umcha        as CounterBatch,
+      s.kunnr        as Customer,
+      s.lifnr        as Vendor,
+      s.ebeln        as PurchaseOrder,
+      s.kdauf        as SalesOrder,
+      s.vbeln_im     as Delivery,
+      s.smbln        as ReversedDoc,
+      pi.PhysInvDoc  as PhysInvDoc,
+      s.kostl        as CostCenter,
+      s.aufnr        as ProductionOrder,
+      s.sgtxt        as ItemText
+}
+where s.lgort <> '' and s.sobkz = ''

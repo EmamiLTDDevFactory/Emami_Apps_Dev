@@ -1106,6 +1106,89 @@ router.get('/ledger/:customer', handle(async (req) => {
     return { ledger: LEDGER.shape(raw, p) };
 }));
 
+// ---------------------------------------------------------------- finished goods stock + material ledger
+const STOCK = require('./stock');
+const PLANT_RE = /^[0-9A-Z]{4}$/;
+const MAT_RE = /^[0-9A-Z_-]{1,18}$/;
+function stockPlant(req) {
+    const plant = str(req.query.plant, 4).toUpperCase();
+    if (!PLANT_RE.test(plant)) throw new BadInput('Choose a plant.');
+    if (req.scope.plants?.length && !req.scope.plants.includes(plant)) throw new Forbidden('This plant is outside your scope.');
+    return plant;
+}
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** Finished goods + scheme stock of one plant (batch rows and per-material totals), cached 5 min per plant. */
+// Shaped once per plant and kept 5 min (stale-while-revalidate): the list, the batch pages and the Excel export all read it.
+const fgShaped = (req, plant) => cached(`fgStock|${plant}`, 5 * 60_000, refreshOf(req), async () => {
+    const raw = await sap.fgStock(plant);
+    return raw ? STOCK.shapeStock(raw, todayIso()) : null;
+});
+const intQ = (v, dflt, max) => Math.min(max, Math.max(1, Number.parseInt(String(v || ''), 10) || dflt));
+
+/** Stock of one plant: totals and one line per material (small). Batch rows come page by page from /stock/fg/batches. */
+router.get('/stock/fg', handle(async (req) => {
+    const plant = stockPlant(req);
+    const s = await fgShaped(req, plant);
+    if (!s) throw new NotFound('Stock is not available from this SAP connection.');
+    const { rows, ...rest } = s;
+    return { stock: { ...rest, batchCount: rows.length } };
+}));
+
+/** Batch rows of one plant, filtered and paged on the server (page size 100, max 500; all=1 for the Excel export, max 50,000). */
+router.get('/stock/fg/batches', handle(async (req) => {
+    const plant = stockPlant(req);
+    const s = await fgShaped(req, plant);
+    if (!s) throw new NotFound('Stock is not available from this SAP connection.');
+    const bands = str(req.query.bands, 60).split(',').filter((b) => ['EXPIRED', 'D30', 'D60', 'D90', 'D180', 'OK', 'NONE'].includes(b));
+    const type = ['FERT', 'FRT2'].includes(String(req.query.type || '')) ? String(req.query.type) : '';
+    const material = str(req.query.material, 18).toUpperCase();
+    const f = { q: str(req.query.q, 60), brand: str(req.query.brand, 18), type, bands, notFree: req.query.notFree === '1', held: req.query.held === '1', material: MAT_RE.test(material) ? material : '',
+        sort: str(req.query.sort, 20), dir: req.query.dir === 'desc' ? 'desc' : 'asc' };
+    const all = req.query.all === '1';
+    const out = STOCK.pageBatches(s.rows, f, { page: intQ(req.query.page, 1, 100000), size: intQ(req.query.size, 100, 500), all });
+    if (all && out.total > 50000) throw new BadInput('Too many rows for one export - narrow the filters.');
+    return { asOf: s.asOf, ...out };
+}));
+
+/** Orders and deliveries holding stock of one plant + material (drill-down), with customer names. */
+router.get('/stock/fg/holders', handle(async (req) => {
+    const plant = stockPlant(req);
+    const material = str(req.query.material, 18).toUpperCase();
+    if (!MAT_RE.test(material)) throw new BadInput('Material number.');
+    const rows = (await G.sapSlot(() => sap.fgHolders(plant, material))) || [];
+    const names = await VH.textsFor('soldTo', [...new Set(rows.map((r) => r.Customer).filter(Boolean))]).catch(() => ({}));
+    const shape = (r) => ({ document: r.Document, item: r.Item, scheduleLine: r.ScheduleLine, kind: r.DocCategory === 'J' ? 'delivery' : 'order', customer: r.Customer || '', customerName: names[r.Customer] || '',
+        storageLocation: r.StorageLocation || '', batch: r.Batch || '', date: r.AvailabilityDate || null, openQty: Number(r.OpenQty) || 0, confirmedQty: Number(r.ConfirmedQty) || 0, uom: r.Uom || '' });
+    const all = rows.map(shape).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    return { plant, material, orders: all.filter((r) => r.kind === 'order'), deliveries: all.filter((r) => r.kind === 'delivery') };
+}));
+
+/** Material (stock) ledger in T form for a plant + material [+ storage location] [+ batch]; default = this financial year. */
+router.get('/stock/ledger', handle(async (req) => {
+    const plant = stockPlant(req);
+    const material = str(req.query.material, 18).toUpperCase();
+    if (!MAT_RE.test(material)) throw new BadInput('Choose a material.');
+    const storageLocation = str(req.query.sloc, 4).toUpperCase();
+    const batch = str(req.query.batch, 10).toUpperCase();
+    if (storageLocation && !/^[0-9A-Z]{1,4}$/.test(storageLocation)) throw new BadInput('Storage location.');
+    if (batch && !/^[0-9A-Z_-]{1,10}$/.test(batch)) throw new BadInput('Batch.');
+    const p = LEDGER.period(req.query.from, req.query.to, todayIso());
+    const opts = { storageLocation, batch };
+    // 2 min cache per scope + period: re-opening the same ledger (or switching T / date-wise views) does not read SAP again
+    const key = `stockLedger|${plant}|${material}|${storageLocation}|${batch}|${p.from}`;
+    const [now, moves] = await cached(key, 2 * 60_000, refreshOf(req), () => Promise.all([sap.stockToday(plant, material, opts), sap.stockMoves(plant, material, p.from, opts)]));
+    if (!moves) throw new NotFound('Material documents are not available from this SAP connection.');
+    const [mat, pl, attrs] = await Promise.all([VH.textsFor('material', [material]).catch(() => ({})), VH.textsFor('plant', [plant]).catch(() => ({})),
+        cached(`fgMat|${material}`, 30 * 60_000, false, () => sap.fgMat(material)).catch(() => null)]);
+    const ledger = STOCK.shapeLedger({ plant, plantName: pl[plant] || now?.plantName || '', material, materialText: mat[material] || now?.materialText || '', uom: moves[0]?.Uom || now?.uom || '',
+        storageLocation, batch, current: now?.qty || 0, moves, showInternal: String(req.query.internal || '') === '1' }, p);
+    // lines page by page (300, max 1000); all=1 for Excel / PDF (max 50,000)
+    const all = req.query.all === '1';
+    if (all && ledger.statement.length > 50000) throw new BadInput('Too many lines for one export - choose a shorter period.');
+    return { ledger: { ...STOCK.pageLedger(ledger, { page: intQ(req.query.page, 1, 100000), size: intQ(req.query.size, 300, 1000), all }), attrs: attrs || null } };
+}));
+
 /** Credit exposure of a customer (limit, open invoices, deliveries not billed, orders not delivered): shown before a
  *  credit block is released, so the decision is taken on the numbers (FD32 / VKM1 view). */
 router.get('/credit/:customer', handle(async (req) => {
@@ -1483,7 +1566,7 @@ router.get('/admin/audit', handle(async (req) => {
 }));
 router.get('/admin/health', handle(async (req) => {
     adminOnly(req);
-    return { system: sap.systemLabel(), source: sap.source(), writes: sap.config().writes, sap: G.sapStats(), store: store().kind, cache: cache.size };
+    return { system: sap.systemLabel(), source: sap.source(), writes: sap.config().writes, sap: G.sapStats(), sapBreaker: sap.breakerState(), store: store().kind, cache: cache.size };
 }));
 
 router.use((req, res) => res.status(404).json({ success: false, error: 'Not found.' }));

@@ -1,0 +1,16 @@
+@AbapCatalog.sqlViewName: 'ZIMTFGORD'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: open and confirmed sales order qty per plant'
+// VBBE type C = open sales order schedule lines. An order line holds stock for a material and plant (the batch is
+// fixed on the delivery), so this is per plant + material. ConfirmedQty = confirmed by ATP and not yet delivered.
+define view ZI_MT_FgOrderQty as select from vbbe as r
+{
+  key r.werks                    as Plant,
+  key r.matnr                    as Material,
+      sum( r.omeng )             as OpenOrderQty,
+      sum( r.vmeng )             as ConfirmedOrderQty,
+      count( distinct r.vbeln )  as OrderCount
+}
+where r.vbtyp = 'C'
+group by r.werks, r.matnr

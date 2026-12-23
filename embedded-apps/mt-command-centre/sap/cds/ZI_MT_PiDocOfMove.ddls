@@ -1,0 +1,15 @@
+@AbapCatalog.sqlViewName: 'ZIMTPIMOVE'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: physical inventory doc of a material doc'
+// ISEG links a physical inventory document (IBLNR) to the material document that posted its difference (701/702,
+// 711/712 ...). MSEG has no IBLNR in this release and MI07 leaves MKPF-XBLNR empty (checked in EDS 900).
+define view ZI_MT_PiDocOfMove as select from iseg as i
+{
+  key i.mblnr         as MaterialDoc,
+  key i.mjahr         as DocYear,
+      max( i.iblnr )  as PhysInvDoc,
+      max( i.gjahr )  as PhysInvYear
+}
+where i.mblnr <> ''
+group by i.mblnr, i.mjahr

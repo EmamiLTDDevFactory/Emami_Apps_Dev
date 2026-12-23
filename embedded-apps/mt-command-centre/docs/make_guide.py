@@ -166,7 +166,7 @@ steps([
 ])
 H2('Finding your way')
 bullets([
-    '<b>Menu on the left</b>, grouped the way SAP order to cash runs: <b>Overview</b> and <b>My work</b> at the top; <b>Order to delivery</b> (Retailer POs, Upload customer POs, Sales orders, Supply protection, Backorder processing, Outbound deliveries, ASN &amp; appointments, Billing, Stock transfers, Document flow); <b>Cash</b> (Cash application, Claims &amp; deductions, Receivables); <b>Analyse &amp; govern</b> (Retailer scorecard, Reports, Batch selection rules, Administration).',
+    '<b>Menu on the left</b>, grouped the way SAP order to cash runs: <b>Overview</b> and <b>My work</b> at the top; <b>Order to delivery</b> (Retailer POs, Upload customer POs, Sales orders, Supply protection, Backorder processing, Outbound deliveries, ASN &amp; appointments, Billing, Finished goods stock, Stock transfers, Document flow); <b>Cash</b> (Cash application, Claims &amp; deductions, Receivables); <b>Analyse &amp; govern</b> (Retailer scorecard, Reports, Batch selection rules, Administration).',
     'Each menu item has a one-line hint saying what it is for. <b>Back</b> at the top returns to Emami Apps.',
     'The <b>Mock data</b> pill at the top right means demo data: everything works, but nothing reaches SAP.',
     'SAP values always show as <b>Name (code)</b> - e.g. "MT Retailer A Hypermarkets Ltd (300010)", "Modern Trade (30)". Names come from SAP text tables; search works on either.',
@@ -353,6 +353,34 @@ steps([
     'The approver gets a task in My work and approves or sends it back with a note.',
     'The order desk sends it to SAP. The app first checks SAP has not changed since the plan was made.',
 ])
+H2('How stock is shared - the five strategies')
+P('Open <b>Backorder processing → How stock is shared</b> for the same pictures in the app. A BOP run puts all open lines of a material and plant in one <b>stock pool</b> (free stock plus what is already confirmed to those lines), then hands the pool out segment by segment, in the order of the variant. Stock given back by Redistribute, Fill or Lose goes back to the pool and is offered from the top again.')
+shot('bop-flow', 'The order in which a BOP run serves the segments. Arrows down: stock handed out; the return path on the right: stock given back goes to Win first.', width=165)
+table([
+    ['Strategy', 'Gets more?', 'Can lose?', 'Use it for'],
+    ['<b>Win</b>', 'Yes, all it needs', 'Never', 'Key accounts, promotion orders with penalty clauses'],
+    ['<b>Gain</b>', 'Yes, if stock is left', 'Never', 'Important chains: keep what they have, top up when possible'],
+    ['<b>Redistribute</b>', 'Maybe', 'Some (up to the fairness cap)', 'Everyone else, shared fairly'],
+    ['<b>Fill</b>', 'Never', 'Some', 'Small orders that should keep part of their stock'],
+    ['<b>Lose</b>', 'Never', 'All', 'Orders whose retailer PO has expired, or orders on hold'],
+], [28, 34, 38, 70])
+shot('bop-example', 'Worked example (illustration only, not SAP data): 140 PC wanted against 100 PC in stock.', width=165)
+box('SAP S/4HANA advanced ATP has exactly five BOP strategies: Win, Gain, Redistribute, Fill and Lose. "Improve" is not one of them (it is not in SAP and would not exist after an S/4HANA move), so the app keeps the five. What "improve" usually means - give a line more stock if possible, never take any away - is <b>Gain</b>.', 'Why there is no "Improve"', WARN)
+
+H2('How this works in our SAP (ECC) with retailer POs from the Z table')
+P('Our ECC has no advanced ATP; the app adds the same two tools on top of standard SAP, with our own objects only (no change to standard SAP or to existing Z programs). Most retailer POs land in the Z table <b>ZB2B_PO_HEADER</b> and its lines; a background job turns them into sales orders on the schedule set in SM36 (today every 15 or 30 minutes). The aATP rules act at two points: <b>during</b> the job when each line is confirmed, and <b>after</b> the job on the orders it made.')
+shot('bop-sap-path', 'From the retailer PO in the Z table to the delivery. The labels show what works today and what is still to be switched on.', width=165)
+table([
+    ['When', 'What happens', 'S/4HANA equivalent'],
+    ['Every job run (15/30 min)', 'The job reads the new PO lines and checks article, price, MRP and freshness, as today.', 'Sales order creation'],
+    ['Every job run - before confirming', '<b>Supply protection</b>: SAP\'s own availability check (our class ZCL_MT_SUPPLY_PROTECT, called from the availability user exit) leaves stock kept for higher-priority groups. A lower-priority PO gets only what is not protected; the rest stays on the order unconfirmed (backorder). The same rule applies to orders keyed in VA01. Starts in "Log only".', 'Supply protection / product allocation at order entry'],
+    ['Every job run - order of processing', 'Proposed: the job takes the lines of one run in segment order (Win segments first), so that within one run a key account is confirmed before a small retailer - not just whoever was read first.', 'Priority at order entry'],
+    ['Once or twice a day, before the delivery wave', '<b>BOP run</b> on the orders that exist: Win, Gain, Redistribute, Fill, Lose. It can be planned as an SM36 job after the order job, or made by the order desk in the app. A second person approves; then the new confirmations are written to the sales orders.', 'Backorder processing job + Monitor BOP Run'],
+    ['Delivery job', 'Deliveries are created for what is confirmed, with batches by the batch selection rules.', 'Delivery creation'],
+], [36, 98, 36])
+box('Do not run BOP every 15 minutes with the order job. Each run can move confirmations that the retailer was already told about, and lines being picked are frozen anyway. In S/4HANA, too, BOP is scheduled as a periodic job (typically before delivery creation), while order entry is protected by supply protection.', 'How often')
+P('<b>Status today:</b> the order job, the checks, the sales orders and the deliveries work today. Supply protection is built and is switched on by the project team (TVARVC ZMT_SP_ACTIVE, chapter 17). BOP plans and approval work in the app; writing the approved confirmations back to SAP is the SAP step still being built.')
+
 H2('Run monitor - how the stock was allocated')
 P('Like the S/4HANA "Monitor BOP Run" app, every plan shows how the stock was shared before anyone approves it:')
 shot('bop-monitor', 'Run monitor: lines improved, worsened, unchanged, not processed and failed in SAP; where the stock went by strategy; and per strategy how many lines are confirmed in full, in part or not at all.', width=120)
@@ -387,7 +415,7 @@ steps([
 
 # ------------------------------------------------------------------ 9 billing & STO
 story.append(PageBreak())
-H1('9. Billing and stock transfers')
+H1('9. Billing, finished goods stock and stock transfers')
 H2('Billing')
 P('<b>What for:</b> invoice everything that has left the plant, see the invoice register with e-invoice (IRN) status, and bill approved memos.')
 shot('billing', 'Billing: To invoice, Invoice register, Memos to approve &amp; bill.', width=140)
@@ -396,6 +424,36 @@ bullets([
     '<b>Invoice register</b> - every invoice with IRN and e-way bill state; open one to display it, or cancel it with a reason.',
     '<b>Memos to approve &amp; bill</b> - approvers release the billing block; then the credit or debit memo is created. Returns appear here too, and are credited only for what was received.',
     'An invoice in the drawer has <b>Return goods</b>, which starts a return against it, and lists the returns already made against it.',
+])
+H2('Finished goods stock')
+P('Menu <b>Finished goods stock</b> (also in <b>Reports → Stock</b>). Choose a plant; you see every finished good (material type <b>FERT</b>) and scheme material (<b>FRT2</b>) that has stock there, straight from SAP (MCHB batch stock, MARA, MCH1, MBEW, VBBE).')
+shot('fg-stock', 'Stock by material: value, unrestricted, quality + blocked, held for customers and stock expiring in 90 days at the top; one line per material below.', width=165)
+table([
+    ['Column', 'What it means', 'From SAP'],
+    ['Brand / SKU group', "Emami's brand and SKU group, shown as Name (code)", 'MARA-ZSALESBRAND (ZBRANDCODE), ZSKUGROUPCRS (ZSKUGRCODECRS)'],
+    ['Unrestricted, Quality, Blocked', 'Stock by stock type', 'MCHB-CLABS, CINSM, CSPEM'],
+    ['Other', 'Restricted, in transfer and returns blocked', 'MCHB-CEINM, CUMLM, CRETM'],
+    ['Cases', 'Quantity in cases', 'MARM unit KAR'],
+    ['On deliveries / Confirmed orders', 'Held for customers: open deliveries and confirmed open order lines', 'VBBE (deliveries J, orders C)'],
+    ['Free to sell', 'Unrestricted less open deliveries less confirmed orders', 'calculated'],
+    ['Nearest expiry, Days left, Shelf life %', 'From the batch dates; shelf life % = days left / total shelf life', 'MCH1-HSDAT, VFDAT; MARA-MHDHB'],
+    ['MRP', 'MRP of the batch valid today', 'batch MRP condition (ZNMR / ZMRP)'],
+    ['Value', 'Quantity x standard or moving price', 'MBEW'],
+], [42 * mm, 70 * mm, 58 * mm])
+P('<b>Batches and expiry</b> lists every batch with storage location, manufactured and expiry date, days left and a coloured expiry band (expired, 30, 60, 90, 180 days, more). The chips at the top filter both tabs: expiry band, <b>Quality / blocked only</b> and <b>Held for customers</b>; Find also searches brand and SKU group. Batches come 100 a page so a large plant opens at once; <b>Excel</b> always downloads every line in two sheets, with all the Emami brand fields.')
+shot('fg-batches', 'Batches and expiry: batch, dates, days left and expiry band; sell the orange and red ones first.', width=165)
+P('Tap a material to see its batches and <b>who is holding this stock</b>: each open delivery and sales order line with customer, date and quantity. The document number opens the document; <b>Material ledger</b> opens the ledger of that material.')
+shot('fg-sheet', 'Material drill-down: batches and the deliveries and orders holding the stock.', width=150)
+H2('Material ledger (T form)')
+P('Tab <b>Material ledger (T form)</b>: choose plant and material, and if you like one storage location or batch, and a period (this month to last financial year, or your own dates). The ledger is built like an account: receipts on the left (Dr), issues on the right (Cr), opening stock b/d and closing stock c/d, both sides adding up to the same total. It is not the MB5B layout.')
+shot('material-ledger', 'T form by movement type: opening stock, receipts and issues grouped by movement, closing stock.', width=165)
+bullets([
+    '<b>Every movement counts</b>: each SAP material document line (MSEG) is a receipt or an issue by its debit / credit sign, so standard and Emami movement types (9xx, X, Y, Z) are all included. Emami types are listed under their own text from T156T.',
+    '<b>Material to material</b> (309 / 310) shows the other material; <b>physical inventory</b> (701 / 702) shows the inventory document; stock transfers show the other plant or storage location; sales issues show the customer and delivery.',
+    '<b>Moves inside the plant</b> (storage location to storage location, stock type changes) add up to zero for the plant and are hidden; tick <b>Show moves inside the plant</b> to see them.',
+    '<b>Opening stock</b> = stock in SAP today less the net movements from the start date, so it always agrees with SAP.',
+    'Three views: <b>T form by movement type</b>, <b>T form, every document</b>, and <b>Date-wise with balance</b> (running stock after every line). Lines come 300 a page; totals are for the whole period. <b>Excel</b> and <b>PDF</b> give every line.',
+    'The header shows the material type, Emami brand and SKU group of the material.',
 ])
 H2('Stock transfers')
 P('<b>What for:</b> move stock from factory to depot (STO) and follow it to the goods receipt - delivery, goods issue, tax invoice with IRN and e-way bill, receipt.')
@@ -465,7 +523,7 @@ table([
 P('Choose 7, 30 or 90 days. Tap a chain for each DC and <b>What to fix</b>. Credit / debit memos and returns are not counted as orders. <b>Targets &amp; tolerances</b> (approvers): case fill, line fill and OTIF targets, GRN tolerance, transit days.')
 H2('Reports')
 shot('reports', 'Report catalogue by area; every report filters by date, customer and plant and exports to Excel.', width=140)
-P('Order to delivery: Retailer PO to sales order, Order book, Stuck orders, Service level by customer, Delivery register, ASN &amp; GRN register, Billing register, Credit / debit memos &amp; returns. Stock transfers: STO register, Stock in transit, Lane performance. Cash: Receivables ageing, Customer ledger (T format), Cash application, Claims &amp; deductions. Governance: Backorder runs, Customer PO exceptions. Document numbers in a report open the document; <b>Excel</b> downloads what you see.')
+P('Order to delivery: Retailer PO to sales order, Order book, Stuck orders, Service level by customer, Delivery register, ASN &amp; GRN register, Billing register, Credit / debit memos &amp; returns. Stock: Finished goods stock, Material ledger (T form). Stock transfers: STO register, Stock in transit, Lane performance. Cash: Receivables ageing, Customer ledger (T format), Cash application, Claims &amp; deductions. Governance: Backorder runs, Customer PO exceptions. Document numbers in a report open the document; <b>Excel</b> downloads what you see. <b>Sort like an ALV grid</b>: click a column heading for ascending, again for descending, a third time for the original order; the arrow beside the heading shows the sort. The same works in the stock tables.')
 
 # ------------------------------------------------------------------ 13 batch rules
 story.append(PageBreak())

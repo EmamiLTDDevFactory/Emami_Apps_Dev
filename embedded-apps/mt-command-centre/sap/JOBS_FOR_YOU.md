@@ -22,9 +22,10 @@ Before you release **EDSK9B0F8C**, take out its line `R3TR DEVC ZMT_O2C`, the ol
 | Gateway classes | 2 | `ZCL_ZMT_O2C_MPC` (model), `ZCL_ZMT_O2C_DPC` (data provider) |
 | Logic classes | 4 | `ZCL_MT_O2C_DOC` (documents), `ZCL_MT_B2B_SO_ENGINE` (retailer PO to sales order), `ZCL_MT_SUPPLY_PROTECT`, AMDP `ZCL_MT_O2C_AMDP` |
 | CDS views | 19 | `ZI_MT_SalesOrder`, `SoConfQty`, `SoDlvQty`, `Delivery`, `DeliveryItem`, `Billing`, `OpenItem`, `CustomerLedger`, `CustomerMonthBalance`, `InvoiceReturnable`, `ReturnedQty`, `CreditLimit`, `MaterialMrp`, `BatchMrp`, `PoMrpRecord`, `B2bPo`, `B2bLine`, `B2bRule`, `B2bRun` |
+| CDS views, stock + STO (23 Dec 2026) | 18 | STO: `ZI_MT_StoItem`, `StoLane` and their 6 helpers. Stock: `ZI_MT_FgMat` (FERT + FRT2 with Emami MARA fields ZBRANDCODE / ZSALESBRAND / ZSKUGRCODECRS / ZSKUGROUPCRS ...), `FgStock` (MCHB per batch), `FgDlvQty`, `FgOrderQty`, `FgReq` (VBBE), `StockMove` (MSEG + T156T), `PiDocOfMove` (ISEG), `MatStock` (MARD) |
 | CDS value helps | 20 | `ZI_MT_SalesOrgVH`, `DistChannelVH`, `DivisionVH`, `OrderTypeVH`, `OrderReasonVH`, `BillingBlockVH`, `DeliveryBlockVH`, `DeliveryPriorityVH`, `CustomerGroupVH`, `MaterialGroupVH`, `PlantVH`, `ShippingPointVH`, `StorageLocationVH`, `CustomerVH`, `ShipToVH`, `MaterialVH`, `CustomerMaterialVH`, `RejectionReasonVH`, `BillingTypeVH`, `PurchasingDocTypeVH` |
 | CDS table functions (HANA) | 4 | `ZTF_MT_Availability`, `ZTF_MT_BatchStock`, `ZTF_MT_BopWorklist`, `ZTF_MT_LastShippedBatch` |
-| Access control (DCL) | 11 | `ZI_MT_SALESORDER`, `DELIVERY`, `BILLING`, `OPENITEM`, `CUSTOMERLEDGER`, `CUSTOMERMONTHBALANCE`, `INVOICERETURNABLE`, `CREDITLIMIT`, `CUSTOMERVH`, `B2BPO`, `B2BLINE` (sales-org based: V_VBAK_VKO / V_VBRK_VKO / F_KNKA_KKB) |
+| Access control (DCL) | 11 | `ZI_MT_SALESORDER`, `DELIVERY`, `BILLING`, `OPENITEM`, `CUSTOMERLEDGER`, `CUSTOMERMONTHBALANCE`, `INVOICERETURNABLE`, `CREDITLIMIT`, `CUSTOMERVH`, `B2BPO`, `B2BLINE` (sales-org based: V_VBAK_VKO / V_VBRK_VKO / F_KNKA_KKB); plus 4 plant-based roles added 23 Dec: `ZI_MT_STOITEM`, `FGSTOCK`, `MATSTOCK` (M_MATE_WRK) and `STOCKMOVE` (M_MSEG_WMB) |
 | Tables | 9 | `ZMT_DOC_IDEMP`, `ZMT_B2B_RULE`, `ZMT_B2B_RES`, `ZMT_B2B_RUN`, `ZMT_SP_OBJ`, `ZMT_SP_GRP`, `ZMT_SP_CHR`, `ZMT_SP_BQTY`, `ZMT_SP_LOG` |
 | Append structure | 1 | `ZAMT_BAPE_VBAPX`: field ZZMRP on the BAPI extension structure BAPE_VBAPX. An append is SAP's own enhancement technique, not a modification |
 | Data elements / domains | 18 + 18 | `ZMT_ACTION`, `APP_USER`, `B2B_AMT`, `B2B_OUTCOME`, `B2B_PRICE_MODE`, `B2B_QUEUE`, `B2B_TOL`, `DOC_REF`, `FLAG`, `REQUEST_ID`, `RESULT_JSON`, `SP_BUCKET`, `SP_CHAR`, `SP_ID`, `SP_MODE`, `SP_NAME`, `SP_QTY`, `SP_VALUE` (same name for the domain and the data element) |
@@ -44,7 +45,7 @@ There is **one** OData service. The app needs nothing else from SAP Gateway: eve
 
 | Service | Version | Entity sets | Backend class | Hub system alias |
 |---|---|---|---|---|
-| **ZMT_O2C_SRV** (namespace /SAP/, model ZMT_O2C_MDL) | 0001 | 39: 33 CDS sets + `AvailabilitySet`, `BatchStockSet`, `BopWorklistSet`, `LastShippedBatchSet`, `B2bSubstituteSet`, `DocRequestSet` (the only one that writes) | `ZCL_ZMT_O2C_DPC` / `ZCL_ZMT_O2C_MPC` | the alias that points to production ECC (on NGD: **GW_ECC**, RFC ED1CLIN900) |
+| **ZMT_O2C_SRV** (namespace /SAP/, model ZMT_O2C_MDL) | 0001 | 48: 42 CDS sets (incl. StoItem, StoLane, FgMat, FgStock, FgOrderQty, FgReq, StockMove, MatStock added 23 Dec) + `AvailabilitySet`, `BatchStockSet`, `BopWorklistSet`, `LastShippedBatchSet`, `B2bSubstituteSet`, `DocRequestSet` (the only one that writes) | `ZCL_ZMT_O2C_DPC` / `ZCL_ZMT_O2C_MPC` | the alias that points to production ECC (on NGD: **GW_ECC**, RFC ED1CLIN900) |
 
 Steps after the imports into production:
 
@@ -59,7 +60,9 @@ Steps after the imports into production:
    - on production ECC: `/IWBEP/CACHE_CLEANUP`.
 5. **Test in `/IWFND/GW_CLIENT`** on NWP with these calls:
    - `/sap/opu/odata/sap/ZMT_O2C_SRV/ZI_MT_SalesOrgVH?$format=json` should return 200;
-   - `/sap/opu/odata/sap/ZMT_O2C_SRV/BopWorklistSet?$top=5&$format=json` should return 200.
+   - `/sap/opu/odata/sap/ZMT_O2C_SRV/BopWorklistSet?$top=5&$format=json` should return 200;
+   - `/sap/opu/odata/sap/ZMT_O2C_SRV/ZI_MT_FgStock?$top=5&$format=json` and `ZI_MT_StockMove?$top=5&$format=json` should return 200.
+   - Users of the stock screens need plant authorisation M_MATE_WRK (display) and M_MSEG_WMB in production ECC; most stores / CFA users already have it.
 6. **Company API gateway:** ask the gateway team to allow `/api/NWP/ZMT_O2C_SRV` for GET and POST, the same as `/api/NGD/...` today. Then set on the production server:
    - `MTCC_SAP_ODATA_BASE=<gateway>/api/NWP/ZMT_O2C_SRV`
    - `MTCC_SAP_AUTH=gateway`
@@ -126,3 +129,7 @@ Say the word and I will build them the same way.
 ## 7. Can I create SAP objects through Chrome?
 
 **Yes.** Everything above was created through ADT (the same REST interface Eclipse uses) and SAP GUI for HTML in your Chrome session, in DEV only. Eclipse was not needed.
+
+## 8. Leftovers removed (23 Dec 2026)
+
+Two unused, never-activated DDL sources from a first attempt, `ZI_MT_BATCHMRPROW` and `ZI_MT_BATCHMRPNOW`, were deleted with your OK (NW 7.50 does not know `$session.system_date`; the MRP is read through `ZI_MT_BatchMrp`). Their deletion is recorded in task EDSK9B0F8D of EDSK9B0F8C (TADIR delete flag X until the request is released); nothing else changed.

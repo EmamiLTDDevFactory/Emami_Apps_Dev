@@ -13,6 +13,7 @@ import type { BopMeta, Me, Run, RunLine, Segment, SegmentInput, SegmentPreview, 
 import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, Sheet, Tabs, ValuePicker, cx, inputCls, useAction, useLoad, useNav } from '../ui';
 import { ConditionGroups, describe, type FieldMeta } from '../Conditions';
 import { OTHER, SERIES, SplitBar } from '../charts';
+import BopFlow from '../BopFlow';
 
 export const STRATEGY: Record<string, { label: string; text: string; tone: 'good' | 'info' | 'warn' | 'bad' | 'muted' }> = {
   // SAP BOP confirmation strategy name first (as in S/4HANA Configure BOP Variant), then what it means
@@ -30,16 +31,17 @@ const RUN_STATUS: Record<string, { label: string; tone: 'good' | 'info' | 'warn'
 
 export default function ShortStockScreen({ me }: { me: Me }) {
   const { route, go } = useNav();
-  const tab = (['plans', 'segments', 'variants'].includes(route.query.tab) ? route.query.tab : 'plans') as 'plans' | 'segments' | 'variants';
+  const tab = (['plans', 'segments', 'variants', 'how'].includes(route.query.tab) ? route.query.tab : 'plans') as 'plans' | 'segments' | 'variants' | 'how';
   const meta = useLoad(() => api.bopMeta(), []);
   return (
     <div className="space-y-4">
-      <Tabs tabs={[{ key: 'plans', label: 'BOP runs' }, { key: 'segments', label: 'BOP segments' }, { key: 'variants', label: 'BOP variants (Win / Gain / Redistribute / Fill / Lose)' }]}
+      <Tabs tabs={[{ key: 'plans', label: 'BOP runs' }, { key: 'segments', label: 'BOP segments' }, { key: 'variants', label: 'BOP variants (Win / Gain / Redistribute / Fill / Lose)' }, { key: 'how', label: 'How stock is shared' }]}
         value={tab} onChange={(k) => go('/bop', { tab: k })} />
       {meta.error && <ErrorBox text={meta.error} retry={meta.reload} />}
       {meta.data && tab === 'plans' && <Plans me={me} />}
       {meta.data && tab === 'segments' && <Segments meta={meta.data} me={me} />}
       {meta.data && tab === 'variants' && <Variants me={me} />}
+      {tab === 'how' && <BopFlow />}
     </div>
   );
 }

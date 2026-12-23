@@ -1,0 +1,32 @@
+@AbapCatalog.sqlViewName: 'ZIMTFGMAT'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: finished goods + scheme with brand codes'
+// Finished goods (MARA MTART FERT) and scheme material (FRT2). Product hierarchy (PRDHA): level 1 = brand (2 chars, e.g. 07 MADHURI),
+// level 3 = product line (10 chars, e.g. 0700220015 MADHURI SHAMPOO). The codes are cut here so that the stock
+// view can join their texts (T179T) as plain fields.
+define view ZI_MT_FgMat as select from mara as m
+{
+  key m.matnr                      as Material,
+      m.mtart                      as MaterialType,
+      m.matkl                      as MaterialGroup,
+      m.spart                      as Division,
+      m.prdha                      as ProductHierarchy,
+      substring( m.prdha, 1, 2 )   as BrandCode,
+      substring( m.prdha, 1, 10 )  as LineCode,
+      m.meins                      as Uom,
+      m.mhdhb                      as TotalShelfLife,
+      m.mhdrz                      as MinShelfLife,
+      // Emami's own MARA fields (append): brand, sales brand, sub-brand, SKU group and CRS SKU group, scheme, business
+      m.zbrandcode                 as ZBrandCode,
+      m.zbrand                     as ZBrand,
+      m.zsalesbrand                as SalesBrand,
+      m.zzsub_brand                as SubBrand,
+      m.zskugrcode                 as SkuGroupCode,
+      m.zskugroup                  as SkuGroup,
+      m.zskugrcodecrs              as SkuGroupCodeCrs,
+      m.zskugroupcrs               as SkuGroupCrs,
+      m.zscheme                    as SchemeFlag,
+      m.zbusiness                  as Business
+}
+where m.mtart = 'FERT' or m.mtart = 'FRT2'
