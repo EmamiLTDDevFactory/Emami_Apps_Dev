@@ -148,14 +148,14 @@ describe('validateDraft', () => {
     const e = validateDraft(newDraft(''), 20);
     expect(e).toEqual(['Budget title is required.', 'Plant / unit is required.', 'Target completion date is required.', 'Budget amount must be greater than zero.', 'Business justification must be at least 20 characters.']);
   });
-  it('Projects type without a reference budget is rejected', () => {
+  it('Projects type without a reference budget is allowed (optional, not required)', () => {
     const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: 'y'.repeat(30), capexType: 'PROJECTS', refBudgetid: '', targetDate: FAR_FUTURE };
-    expect(validateDraft(d)).toEqual(['Reference budget (the common pool to draw from) is required for a Projects or Additional budget.']);
+    expect(validateDraft(d)).toEqual([]);
     expect(validateDraft({ ...d, refBudgetid: 'B-2026-001' })).toEqual([]);
   });
-  it('Additional type without a reference budget is rejected too (same rule as Projects)', () => {
+  it('Additional type without a reference budget is allowed too (same rule as Projects)', () => {
     const d = { ...newDraft('UN13'), title: 'T', amount: '100', justification: 'y'.repeat(30), capexType: 'ADDITIONAL', refBudgetid: '', targetDate: FAR_FUTURE };
-    expect(validateDraft(d)).toEqual(['Reference budget (the common pool to draw from) is required for a Projects or Additional budget.']);
+    expect(validateDraft(d)).toEqual([]);
     expect(validateDraft({ ...d, refBudgetid: 'B-2026-001' })).toEqual([]);
   });
   it('Budget Title over SAP\'s Budget.Title MaxLength=100 (previously the client allowed 120, looser than SAP)', () => {

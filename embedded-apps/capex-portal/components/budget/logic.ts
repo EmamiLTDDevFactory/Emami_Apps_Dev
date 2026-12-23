@@ -102,7 +102,6 @@ export function validateDraft(
   else if (d.title.trim().length > BUDGET_TITLE_MAX) errors.push(`Budget title must be ${BUDGET_TITLE_MAX} characters or fewer (currently ${d.title.trim().length}).`);
   if (!d.plant) errors.push('Plant / unit is required.');
   if (!d.capexType) errors.push('Capex type is required.');
-  if (usesPoolReference(d.capexType) && !d.refBudgetid.trim()) errors.push('Reference budget (the common pool to draw from) is required for a Projects or Additional budget.');
   if (!d.category) errors.push('Category is required.');
   if ((lists?.classifications?.length ?? 0) > 0 && !d.classification) errors.push('Classification is required.');
   if ((lists?.departments?.length ?? 0) > 0 && !d.department) errors.push('Department is required.');
