@@ -12,6 +12,7 @@ import {
   ReturnedInvoice,
 } from '@/types/models';
 import { normalizeInvoice, parseDate, parseFloatSafe } from './sapMapping';
+import { escapeODataString } from './odataEscape';
 
 const TOKEN_KEY = 'dis_session_token';
 
@@ -90,11 +91,11 @@ export interface InvoiceListFilter {
  *  gets rejected with "Invalid parametertype used at function 'eq'" (verified live against
  *  NGD). OData v2's datetime literal (unquoted, datetime'...' prefix) is what SAP expects. */
 function sapDateTimeLiteral(isoDateStr: string): string {
-  return `datetime'${isoDateStr}T00:00:00'`;
+  return `datetime'${escapeODataString(isoDateStr)}T00:00:00'`;
 }
 
 async function fetchInvoicesRaw(entitySet: string, email: string, filter: InvoiceListFilter = {}): Promise<Invoice[]> {
-  const parts = [`Email eq '${email}'`];
+  const parts = [`Email eq '${escapeODataString(email)}'`];
   if (filter.frmDate) parts.push(`FrmDate eq ${sapDateTimeLiteral(filter.frmDate)}`);
   if (filter.toDate) parts.push(`ToDate eq ${sapDateTimeLiteral(filter.toDate)}`);
   const res: any = await requestSap(`/${entitySet}?$filter=${parts.join(' and ')}&$format=json`);
@@ -253,7 +254,7 @@ export interface RouteDetails { route_code: string; distance_km: number; town: s
  * SAP returns Distz (distance), Ort01 (town) and Edd.
  */
 export const getRouteDetails = async (werks: string, routeCode: string, invoiceDate: string): Promise<RouteDetails> => {
-  const key = `Fkdat=${sapDateTimeLiteral(invoiceDate)},Werks='${encodeURIComponent(werks)}',Route='${encodeURIComponent(routeCode)}'`;
+  const key = `Fkdat=${sapDateTimeLiteral(invoiceDate)},Werks='${encodeURIComponent(escapeODataString(werks))}',Route='${encodeURIComponent(escapeODataString(routeCode))}'`;
   let res: any;
   try {
     res = await requestSap(`/RouteDetailsSet(${key})?$format=json`);
@@ -272,12 +273,12 @@ export const getRouteDetails = async (werks: string, routeCode: string, invoiceD
 };
 
 export const getTransporters = async (routeCode: string): Promise<string[]> => {
-  const res: any = await requestSap(`/TransportSet?$filter=Route eq '${encodeURIComponent(routeCode)}'&$format=json`);
+  const res: any = await requestSap(`/TransportSet?$filter=Route eq '${encodeURIComponent(escapeODataString(routeCode))}'&$format=json`);
   const results = res.d?.results || [];
   return results.map((r: any) => (r.Transporter || '').trim()).filter(Boolean);
 };
 
 export const getRetVal = async (creditNote: string): Promise<string> => {
-  const res: any = await requestSap(`/CreditSet('${encodeURIComponent(creditNote)}')?$format=json`);
+  const res: any = await requestSap(`/CreditSet('${encodeURIComponent(escapeODataString(creditNote))}')?$format=json`);
   return res.d?.RetVal || '';
 };
