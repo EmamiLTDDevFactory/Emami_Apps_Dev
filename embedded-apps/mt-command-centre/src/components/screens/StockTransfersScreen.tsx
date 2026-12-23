@@ -14,6 +14,8 @@ import { Plus, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { day, inr, qty } from '@/lib/format';
 import { Named, named, useNames } from '@/lib/names';
+import { SortTh, sortRows, type Sort } from '@/lib/sort';
+import { Pager } from '../Pager';
 import type { Me, StoProposal } from '@/lib/types';
 import { DocLink, SapAction, StatusBadge, useDoc } from '../Documents';
 import { Badge, Card, Empty, ErrorBox, Field, ListSkeleton, SearchBox, Tabs, ValuePicker, cx, inputCls, textareaCls, useLoad, useNav } from '../ui';
@@ -46,10 +48,15 @@ function StoList({ initial }: { initial: string }) {
   const open = useDoc();
   const [status, setStatus] = useState(initial);
   const [q, setQ] = useState('');
+  const [sort, setSort] = useState<Sort>(null);
+  const [pg, setPg] = useState(1);
   const rows = useMemo(() => {
     const Q = q.trim().toUpperCase();
-    return (data || []).filter((t) => (!status || t.status === status) && (!Q || `${t.po} ${t.supplyingPlant} ${t.receivingPlant} ${plants[t.supplyingPlant] || ''} ${plants[t.receivingPlant] || ''} ${t.items.map((i) => `${i.material} ${i.materialText}`).join(' ')}`.toUpperCase().includes(Q)));
-  }, [data, status, q, plants]);
+    const hit = (data || []).filter((t) => (!status || t.status === status) && (!Q || `${t.po} ${t.supplyingPlant} ${t.receivingPlant} ${plants[t.supplyingPlant] || ''} ${plants[t.receivingPlant] || ''} ${t.items.map((i) => `${i.material} ${i.materialText}`).join(' ')}`.toUpperCase().includes(Q)));
+    return sortRows(hit, sort, (t, k) => (k === 'progress' ? t.steps.filter((s) => s.state === 'done').length : k === 'from' ? plants[t.supplyingPlant] || t.supplyingPlant
+      : k === 'to' ? plants[t.receivingPlant] || t.receivingPlant : (t as unknown as Record<string, unknown>)[k]));
+  }, [data, status, q, plants, sort]);
+  useEffect(() => setPg(1), [status, q, sort]);
   return (
     <div className="space-y-3">
       <SearchBox value={q} onChange={setQ} placeholder="Search STO, plant or material" />
@@ -65,9 +72,12 @@ function StoList({ initial }: { initial: string }) {
       {rows.length > 0 && (
         <div className="scroll-thin overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
           <table className="w-full text-left text-[13px]">
-            <thead><tr className="border-b border-line text-2xs uppercase tracking-wide text-muted">{['STO', 'From', 'To', 'Created', 'Expected', 'Value', 'Progress', 'Status'].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 font-bold">{h}</th>)}</tr></thead>
+            <thead><tr className="border-b border-line text-2xs uppercase tracking-wide text-muted">
+              {([['STO', 'po'], ['From', 'from'], ['To', 'to'], ['Created', 'createdOn'], ['Expected', 'dueDate'], ['Value', 'netValue'], ['Progress', 'progress'], ['Status', 'status']] as const)
+                .map(([h, k]) => <SortTh key={k} label={h} k={k} sort={sort} onSort={setSort} />)}
+            </tr></thead>
             <tbody className="divide-y divide-line">
-              {rows.map((t) => {
+              {rows.slice((pg - 1) * 100, pg * 100).map((t) => {
                 const done = t.steps.filter((s) => s.state === 'done').length;
                 return (
                   <tr key={t.po} className="cursor-pointer hover:bg-sunken/60" onClick={() => open({ kind: 'sto', no: t.po })}>
@@ -84,6 +94,7 @@ function StoList({ initial }: { initial: string }) {
               })}
             </tbody>
           </table>
+          <Pager page={pg} pages={Math.max(1, Math.ceil(rows.length / 100))} total={rows.length} size={100} onPage={setPg} what="transfers" />
         </div>
       )}
     </div>
@@ -178,7 +189,8 @@ function CreateSto({ me }: { me: Me }) {
             <li className="flex justify-between"><span className="text-muted">Document type</span><b>{lane.docType}</b></li>
             <li className="flex justify-between gap-2"><span className="text-muted">GST</span><b className="text-right">{lane.gstTreatment === 'TAX_INVOICE' ? 'Inter-state: tax invoice + IRN' : 'Same state: delivery challan'}</b></li>
             <li className="flex justify-between"><span className="text-muted">Lead time</span><b>{lane.leadTimeDays} days</b></li>
-            <li className="flex justify-between"><span className="text-muted">Distance</span><b>{lane.distanceKm} km</b></li>
+            <li className="flex justify-between"><span className="text-muted">Distance</span><b>{lane.distanceKm ? `${lane.distanceKm} km` : '-'}</b></li>
+            {lane.route && <li className="flex justify-between"><span className="text-muted">Route</span><b>{lane.route}</b></li>}
             <li className="flex justify-between"><span className="text-muted">E-way bill above</span><b>{inr(lane.ewbThreshold, true)}</b></li>
           </ul>
         )}
@@ -195,6 +207,10 @@ function CreateSto({ me }: { me: Me }) {
 
 function Lanes() {
   const { data, error, loading, reload } = useLoad(() => api.stoLanes(), []);
+  const [sort, setSort] = useState<Sort>(null);
+  const [pg, setPg] = useState(1);
+  const lanes = useMemo(() => sortRows(data || [], sort, (l, k) => (l as unknown as Record<string, unknown>)[k]), [data, sort]);
+  useEffect(() => setPg(1), [sort]);
   const plants = useNames('plant');
   return (
     <div className="space-y-3">
@@ -203,23 +219,29 @@ function Lanes() {
       {data && (
         <div className="scroll-thin overflow-x-auto rounded-2xl border border-line bg-panel shadow-card">
           <table className="w-full text-left text-[13px]">
-            <thead><tr className="border-b border-line text-2xs uppercase tracking-wide text-muted">{['From', 'To', 'Document type', 'GST treatment', 'Lead time', 'Distance', 'Transfer price', 'E-way bill above', 'Active'].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 font-bold">{h}</th>)}</tr></thead>
+            <thead><tr className="border-b border-line text-2xs uppercase tracking-wide text-muted">
+              {([['From', 'supplyingPlant'], ['To', 'receivingPlant'], ['Document type', 'docType'], ['GST treatment', 'gstTreatment'], ['Lead time', 'leadTimeDays'], ['Distance', 'distanceKm'],
+                ['Route', 'route'], ['STOs', 'orderCount'], ['Last used', 'lastUsed'], ['E-way bill above', 'ewbThreshold']] as const)
+                .map(([h, k]) => <SortTh key={k} label={h} k={k} sort={sort} onSort={setSort} />)}
+            </tr></thead>
             <tbody className="divide-y divide-line">
-              {data.map((l) => (
+              {lanes.slice((pg - 1) * 100, pg * 100).map((l) => (
                 <tr key={`${l.supplyingPlant}-${l.receivingPlant}`}>
                   <td className="px-3 py-2"><Named name={plants[l.supplyingPlant]} code={l.supplyingPlant} />{l.supplyingState && <span className="block text-2xs text-faint">{l.supplyingState}</span>}</td>
                   <td className="px-3 py-2"><Named name={plants[l.receivingPlant]} code={l.receivingPlant} />{l.receivingState && <span className="block text-2xs text-faint">{l.receivingState}</span>}</td>
                   <td className="px-3 py-2">{l.docType}</td>
                   <td className="px-3 py-2">{l.gstTreatment === 'TAX_INVOICE' ? <Badge tone="warn">Tax invoice (inter-state)</Badge> : <Badge tone="muted">Delivery challan</Badge>}</td>
                   <td className="num px-3 py-2">{l.leadTimeDays} d</td>
-                  <td className="num px-3 py-2">{l.distanceKm} km</td>
-                  <td className="num px-3 py-2">{l.transferPricePct}% of list</td>
+                  <td className="num px-3 py-2">{l.distanceKm ? `${l.distanceKm} km` : '-'}</td>
+                  <td className="px-3 py-2">{l.route || '-'}</td>
+                  <td className="num px-3 py-2">{l.orderCount ?? '-'}</td>
+                  <td className="whitespace-nowrap px-3 py-2">{l.lastUsed ? day(l.lastUsed) : '-'}</td>
                   <td className="num px-3 py-2">{inr(l.ewbThreshold, true)}</td>
-                  <td className="px-3 py-2">{l.active ? <Badge tone="good">Yes</Badge> : <Badge tone="muted">No</Badge>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          <Pager page={pg} pages={Math.max(1, Math.ceil(lanes.length / 100))} total={lanes.length} size={100} onPage={setPg} what="lanes" />
         </div>
       )}
     </div>

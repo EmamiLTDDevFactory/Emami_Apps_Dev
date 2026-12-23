@@ -136,7 +136,7 @@ export interface Sto {
   irn: string | null; ewayBill: string | null; ewbValidTo: string | null; ewbStatus: string; grDocs: string[]; grDate: string | null; dueDate: string; late: boolean; transitLoss: number;
   items: StoItem[]; steps: StoStep[];
 }
-export interface StoLane { supplyingPlant: string; receivingPlant: string; leadTimeDays: number; docType: string; gstTreatment: string; transferPricePct: number; ewbThreshold: number; distanceKm: number; active: boolean; supplyingState?: string; receivingState?: string }
+export interface StoLane { supplyingPlant: string; receivingPlant: string; leadTimeDays: number; docType: string; gstTreatment: string; transferPricePct: number; ewbThreshold: number; distanceKm: number; active: boolean; supplyingState?: string; receivingState?: string; route?: string; lastUsed?: string | null; orderCount?: number }
 export interface StoProposal { receivingPlant: string; supplyingPlant: string; material: string; materialText: string; shortQty: number; inTransit: number; proposedQty: number; leadTimeDays: number; docType: string; value: number; supplierFree: number }
 export interface OvKpi { id: string; label: string; value: number; type: 'money' | 'num' | 'pct'; sub: string; to: string; query: Record<string, string>; tone: 'accent' | 'good' | 'warn' | 'bad'; formula: string }
 export interface Overview {

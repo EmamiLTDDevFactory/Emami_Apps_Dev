@@ -1385,7 +1385,7 @@ router.get('/sales-documents', handle(async (req) => {
 
 const stosOf = (req, refresh) => cached('stos', 60_000, refresh, () => sap.stos()).then((rows) => rows.filter((t) => !req.scope.plants?.length || req.scope.plants.includes(t.supplyingPlant) || req.scope.plants.includes(t.receivingPlant)));
 router.get('/sto', handle(async (req) => ({ stos: await stosOf(req, refreshOf(req)) })));
-router.get('/sto/lanes', handle(async () => ({ lanes: await cached('stoLanes', 600_000, false, () => sap.stoLanes()) })));
+router.get('/sto/lanes', handle(async () => ({ lanes: await cached('stoLanes', 6 * 3600_000, false, () => sap.stoLanes()) })));
 router.get('/sto/proposals', handle(async (req) => ({ proposals: (await cached('stoProposals', 60_000, refreshOf(req), () => sap.stoProposals()))
     .filter((p) => !req.scope.plants?.length || req.scope.plants.includes(p.receivingPlant) || req.scope.plants.includes(p.supplyingPlant)) })));
 router.get('/sto/:po', handle(async (req) => {
@@ -1530,7 +1530,7 @@ router.get('/reports/:id', handle(async (req) => {
     if (!REP.REPORTS.some((r) => r.id === id && !r.screen)) throw new NotFound('Report not found.');
     if (['bop-runs', 'po-exceptions'].includes(id)) need(req, 'operator', 'see this report');
     const [orders, wl, dl, billing, oi, stos, lanes, asns, cases, claims, runs, pos] = await Promise.all([ordersInScope(req), worklist(req), deliveries(req), listOf(req, 'billing'), listOf(req, 'openItems'),
-        stosOf(req, false), cached('stoLanes', 600_000, false, () => sap.stoLanes()), store().entities.list('asn', { limit: 5000 }), store().entities.list('case', { limit: 5000 }),
+        stosOf(req, false), cached('stoLanes', 6 * 3600_000, false, () => sap.stoLanes()), store().entities.list('asn', { limit: 5000 }), store().entities.list('case', { limit: 5000 }),
         store().entities.list('claim', { limit: 5000 }), store().entities.list('run', { limit: 500 }), store().entities.list('po', { limit: 5000 })]);
     const plants = await VH.textsFor('plant', [...new Set(lanes.flatMap((l) => [l.supplyingPlant, l.receivingPlant]))]).catch(() => ({}));
     const custNames = await VH.textsFor('soldTo', [...new Set([...claims.map((c) => c.customer), ...oi.map((o) => o.customer)])]).catch(() => ({}));

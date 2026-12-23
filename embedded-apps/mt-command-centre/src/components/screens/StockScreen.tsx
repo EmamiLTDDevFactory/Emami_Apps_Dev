@@ -16,6 +16,7 @@ import { writeBook, type Cell } from '@/lib/excel';
 import { inr, qty } from '@/lib/format';
 import { Named, named } from '@/lib/names';
 import { SortTh, sortRows, type Sort } from '@/lib/sort';
+import { Pager } from '../Pager';
 import type { ExpiryBand, FgBatch, FgBatchPage, FgMaterial, FgStock, Me, StockLedger, StockMoveLine } from '@/lib/types';
 import { DocLink } from '../Documents';
 import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, SearchBox, Sheet, Tabs, ValuePicker, cx, inputCls, useLoad, useNav } from '../ui';
@@ -196,17 +197,6 @@ function MaterialTable({ rows, onOpen }: { rows: FgMaterial[]; onOpen: (m: FgMat
   );
 }
 
-/** Page buttons under a list: shown only when there is more than one page. */
-function Pager({ page, pages, total, size, onPage, what }: { page: number; pages: number; total: number; size: number; onPage: (p: number) => void; what: string }) {
-  if (pages <= 1) return null;
-  return (
-    <div className="flex items-center justify-center gap-2 border-t border-line p-2 text-[13px]">
-      <Button size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
-      <span className="text-muted">{((page - 1) * size + 1).toLocaleString('en-IN')}-{Math.min(total, page * size).toLocaleString('en-IN')} of {total.toLocaleString('en-IN')} {what}</span>
-      <Button size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
-    </div>
-  );
-}
 
 const BATCH_COLS: [string, string][] = [['Material', 'material'], ['Storage location', 'storageLocation'], ['Batch', 'batch'], ['Manufactured', 'mfgDate'], ['Expiry', 'expiryDate'], ['Days left', 'daysToExpiry'],
   ['Shelf life', 'shelfLifePct'], ['Unrestricted', 'unrestricted'], ['Quality', 'quality'], ['Blocked', 'blocked'], ['Other', 'other'], ['On deliveries', 'openDelivery'], ['MRP', 'mrp'], ['Value', 'value']];

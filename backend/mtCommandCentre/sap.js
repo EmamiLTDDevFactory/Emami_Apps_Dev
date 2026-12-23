@@ -24,6 +24,7 @@
 const https = require('https');
 const http = require('http');
 const mock = require('./mock');
+const STO = require('./sto');
 
 const env = (...names) => { for (const n of names) { const v = (process.env[n] || '').trim(); if (v) return v; } return ''; };
 const GATEWAY_RE = /\/api\/[A-Z0-9]{3}\/[^/]+$/i;
@@ -515,23 +516,23 @@ async function docFlow(doc) {
 
 // ---------------------------------------------------------------- stock transport orders + single-document display (unified ZMT_O2C_SRV)
 
-// STO sets (StockTransportOrder*, StoLaneVH) are not in ZMT_O2C_SRV yet; MTCC_STO_IN_SAP=on once they are.
-const STO_IN_SAP = () => String(process.env.MTCC_STO_IN_SAP || '').trim().toLowerCase() === 'on';
-const NUM_STO = ['Quantity', 'IssuedQty', 'ReceivedQty', 'OpenQty', 'TransferPrice', 'NetValue', 'LeadTimeDays', 'TransferPricePct', 'EwbThreshold', 'DistanceKm'];
+// STO from ZMT_O2C_SRV: StoItemSet (ZI_MT_StoItem) and StoLaneSet (ZI_MT_StoLane). On by default since 2026-12-23;
+// MTCC_STO_IN_SAP=off switches them off again (empty list, never a broken page). MTCC_STO_DAYS = how far back to read (default 120).
+const STO_IN_SAP = () => String(process.env.MTCC_STO_IN_SAP || 'on').trim().toLowerCase() !== 'off';
+const stoDays = () => Math.min(730, Math.max(15, Number.parseInt(process.env.MTCC_STO_DAYS || '', 10) || 120));
 async function stoLanes() {
     if (isMock()) return mock.lanes();
     if (source() === 'rfc') return [];
     if (!STO_IN_SAP()) return [];
-    return (await readSet('StoLaneVHSet', { top: 1000, max: 1000 })).map((r) => toApp(r, NUM_STO));
+    return STO.shapeLanes(await readSet('StoLaneSet', { top: 5000, max: 20000 }));
 }
 async function stos() {
     if (isMock()) return mock.stos();
     if (source() === 'rfc') return [];
-    if (!STO_IN_SAP()) return []; // ZMT_O2C_SRV has no STO views yet: an empty list, never a broken page
-    const [heads, items] = await Promise.all([readSet('StockTransportOrderSet', { max: 5000 }), readSet('StockTransportOrderItemSet', { max: 20000 })]);
-    const by = new Map();
-    for (const i of items.map((x) => toApp(x, NUM_STO))) (by.get(i.purchaseOrder) || by.set(i.purchaseOrder, []).get(i.purchaseOrder)).push({ ...i, qty: i.quantity, issued: i.issuedQty, received: i.receivedQty });
-    return heads.map((h) => toApp(h, NUM_STO)).map((h) => ({ ...h, po: h.purchaseOrder, items: by.get(h.purchaseOrder) || [], steps: [] }));
+    if (!STO_IN_SAP()) return [];
+    const from = new Date(Date.now() - stoDays() * 86400000).toISOString().slice(0, 10);
+    const rows = await readSet('StoItemSet', { where: { CreatedOn: { op: 'since', value: from } }, top: 5000, max: 40000 });
+    return STO.shapeStos(rows, new Date().toISOString().slice(0, 10));
 }
 /** Proposals need ATP per plant (computed in the app from the worklist); in SAP mode they come from the same lists. */
 async function stoProposals() {
