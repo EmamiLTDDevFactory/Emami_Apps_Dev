@@ -20,7 +20,11 @@ CLASS zcl_mt_o2c_amdp IMPLEMENTATION.
                   USING vbak vbuk vbap vbup vbep vbkd vbpa kna1 lips.
     -- open, not rejected standard-order items of the sales org / plant
     lt_items = SELECT p.mandt, p.vbeln, p.posnr, a.auart, a.vkorg, a.vtweg, a.spart, a.kunnr, a.erdat, a.lifsk, a.waerk,
-                      hs.cmgst, a.bnddt, p.werks, p.matnr, p.arktx, p.matkl, p.vrkme, p.kwmeng, p.netpr, p.kpein, p.lprio
+                      hs.cmgst,
+                      -- retailer PO validity: Emami fields VBAK-PO_VAL_DATE / VAL_EXT_DATE (B2B order engine), the later one; BNDDT only as fallback
+                      CASE WHEN a.val_ext_date > a.po_val_date AND a.val_ext_date > '00000000' THEN a.val_ext_date
+                           WHEN a.po_val_date > '00000000' THEN a.po_val_date ELSE a.bnddt END AS bnddt,
+                      p.werks, p.matnr, p.arktx, p.matkl, p.vrkme, p.kwmeng, p.netpr, p.kpein, p.lprio
                  FROM vbap AS p
                  INNER JOIN vbak AS a ON a.mandt = p.mandt AND a.vbeln = p.vbeln
                  INNER JOIN vbup AS u ON u.mandt = p.mandt AND u.vbeln = p.vbeln AND u.posnr = p.posnr

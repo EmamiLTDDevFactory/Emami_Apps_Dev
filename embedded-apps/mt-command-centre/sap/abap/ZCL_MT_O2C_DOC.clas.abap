@@ -22,6 +22,13 @@
 "!     (WS_REVERSE_GOODS_ISSUE, only before receipt and invoice), STO_INVOICE (billing of the delivery), STO_RECEIVE
 "!     (101 per batch in transit via BAPI_GOODSMVT_CREATE, close short = PO item delivery completed). The PO history
 "!     (EKBE: 8 delivery, 6 goods issue, 1 goods receipt) is the source of every quantity check.</li>
+"! <li>Sales documents (2026-12-23): CHANGE_SO (BAPI_SALESORDER_CHANGE: customer PO, PO valid to = VBAK-PO_VAL_DATE,
+"!     delivery / billing block, item quantity, date, priority, rejection, new items; credit release via
+"!     SD_ORDER_CREDIT_RELEASE on its own), REVERSE_GI (WS_REVERSE_GOODS_ISSUE, SAP's own simulation in a test run,
+"!     refused once invoiced), DELETE_DELIVERY (only before goods issue), CANCEL_BILLING (BAPI_BILLINGDOC_CANCEL1,
+"!     refused when a return / memo refers to it or the receivable is cleared), APPLY_ALLOCATION (delivery priority of
+"!     the item and, where the plan gives more, SAP's availability re-check of the order; refused when the confirmed
+"!     quantity is no longer what the plan was based on).</li>
 "! <li>No dynamic SQL, no SUBMIT, no generic table access. Messages go back as text, never short dumps.</li>
 "! </ul>
 CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
@@ -32,7 +39,7 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
       BEGIN OF ty_result,
         ref TYPE string, ok TYPE abap_bool, unknown TYPE abap_bool,
         sales_order TYPE vbeln_va, delivery TYPE vbeln_vl, material_doc TYPE mblnr, billing_doc TYPE vbeln_vf,
-        po TYPE ebeln, transit_loss TYPE menge_d,
+        po TYPE ebeln, transit_loss TYPE menge_d, cancellation_doc TYPE vbeln_vf, stale TYPE abap_bool,
         messages TYPE tt_msg,
       END OF ty_result,
       tt_result TYPE STANDARD TABLE OF ty_result WITH EMPTY KEY.
@@ -45,7 +52,8 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PRIVATE SECTION.
     TYPES:
       BEGIN OF ty_item, material TYPE matnr, plant TYPE werks_d, quantity TYPE kwmeng, uom TYPE vrkme,
-        ref_item TYPE posnr_vf, batch TYPE charg_d, price TYPE kbetr, item TYPE ebelp, qty TYPE menge_d, END OF ty_item,
+        ref_item TYPE posnr_vf, batch TYPE charg_d, price TYPE kbetr, item TYPE ebelp, qty TYPE menge_d,
+        reject TYPE abgru, requested_date TYPE string, delivery_priority TYPE lprio, END OF ty_item,
       BEGIN OF ty_batch, batch TYPE charg_d, qty TYPE lfimg, storage_location TYPE lgort_d, min_shelf_life_days TYPE i, END OF ty_batch,
       BEGIN OF ty_line, sales_order TYPE vbeln_va, item TYPE posnr_va, qty TYPE lfimg, batches TYPE STANDARD TABLE OF ty_batch WITH EMPTY KEY, END OF ty_line,
       BEGIN OF ty_doc,
@@ -61,6 +69,11 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
         " stock transport orders
         supplying_plant TYPE reswk, receiving_plant TYPE werks_d, delivery_date TYPE string, po TYPE ebeln, reason TYPE string,
         delete TYPE abap_bool, close_short TYPE abap_bool, user TYPE string,
+        " sales document change: FIELDS lists the header fields the app sent ('' then means: remove, e.g. a block)
+        fields TYPE string_table, delivery_block TYPE lifsk, billing_block TYPE faksk, release_credit TYPE abap_bool,
+        add_items TYPE STANDARD TABLE OF ty_item WITH EMPTY KEY, billing_doc TYPE vbeln_vf,
+        " allocation of one schedule line
+        item TYPE posnr_va, schedule_line TYPE etenr, target_priority TYPE lprio, baseline_qty TYPE menge_d, proposed_qty TYPE menge_d,
       END OF ty_doc,
       BEGIN OF ty_stodl, vbeln TYPE vbeln_vl, wbstk TYPE wbstk, fkstk TYPE fkstk, END OF ty_stodl,
       tt_stodl TYPE STANDARD TABLE OF ty_stodl WITH EMPTY KEY,
@@ -77,6 +90,15 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS tvarvc_p IMPORTING iv_name TYPE rvari_vnam iv_default TYPE clike RETURNING VALUE(rv) TYPE string.
     CLASS-METHODS receive_return IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
     CLASS-METHODS bill_return IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS so_change IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS so_reverse_gi IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS so_delete_delivery IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS cancel_billing IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS apply_allocation IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    "! goods issue reversal of one delivery (sales or STO); the caller has checked status and invoice
+    CLASS-METHODS rev_gi IMPORTING iv_vbeln TYPE vbeln_vl iv_vbtyp TYPE vbtyp RETURNING VALUE(rs) TYPE ty_result.
+    "! deletion of one delivery without goods issue (sales or STO), with the shipping point check
+    CLASS-METHODS del_delivery IMPORTING iv_vbeln TYPE vbeln_vl RETURNING VALUE(rs) TYPE ty_result.
     CLASS-METHODS sto_create IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
     CLASS-METHODS sto_change IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
     CLASS-METHODS sto_delivery IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
@@ -167,6 +189,11 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
             ENDIF.
           WHEN 'RECEIVE_RETURN'.  rs = receive_return( is_doc ).
           WHEN 'BILL_MEMO'.       rs = bill_return( is_doc ).
+          WHEN 'CHANGE_SO'.           rs = so_change( is_doc ).
+          WHEN 'REVERSE_GI'.          rs = so_reverse_gi( is_doc ).
+          WHEN 'DELETE_DELIVERY'.     rs = so_delete_delivery( is_doc ).
+          WHEN 'CANCEL_BILLING'.      rs = cancel_billing( is_doc ).
+          WHEN 'APPLY_ALLOCATION'.    rs = apply_allocation( is_doc ).
           WHEN 'CREATE_STO'.          rs = sto_create( is_doc ).
           WHEN 'CHANGE_STO'.          rs = sto_change( is_doc ).
           WHEN 'STO_DELIVERY'.        rs = sto_delivery( is_doc ).
@@ -333,11 +360,12 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
       IMPORTING ef_error_in_goods_issue_0 = lv_err
       TABLES prot = lt_prot
       EXCEPTIONS error_message = 1 OTHERS = 2.
+    DATA(lv_rc) = sy-subrc.   " the LOOP below overwrites sy-subrc
     LOOP AT lt_prot INTO DATA(ls_p) WHERE msgty CA 'EA'.
       MESSAGE ID ls_p-msgid TYPE 'E' NUMBER ls_p-msgno WITH ls_p-msgv1 ls_p-msgv2 ls_p-msgv3 ls_p-msgv4 INTO DATA(lv_t).
       APPEND VALUE #( type = 'E' text = lv_t ) TO rs-messages.
     ENDLOOP.
-    rs-ok = xsdbool( sy-subrc = 0 AND lv_err IS INITIAL AND NOT line_exists( rs-messages[ type = 'E' ] ) ).
+    rs-ok = xsdbool( lv_rc = 0 AND lv_err IS INITIAL AND NOT line_exists( rs-messages[ type = 'E' ] ) ).
     IF rs-ok = abap_true.
       rs-material_doc = |GI { is_doc-delivery }|.   " the material document number is read back by the app from DocFlowSet
     ENDIF.
@@ -666,6 +694,343 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
     ENDIF.
   ENDMETHOD.
 
+  METHOD rev_gi.
+    rs-delivery = iv_vbeln.
+    DATA: lt_mesg TYPE STANDARD TABLE OF mesg, ls_emkpf TYPE emkpf, lv_budat TYPE budat, lv_sim TYPE c LENGTH 1.
+    lv_budat = sy-datum.
+    lv_sim = gv_test.   " SAP's own simulation of the reversal in a test run
+    CALL FUNCTION 'WS_REVERSE_GOODS_ISSUE'
+      EXPORTING i_vbeln = iv_vbeln i_budat = lv_budat i_tcode = 'VL09' i_vbtyp = iv_vbtyp i_simulate = lv_sim
+      IMPORTING es_emkpf = ls_emkpf
+      TABLES t_mesg = lt_mesg
+      EXCEPTIONS error_reverse_goods_issue = 1 OTHERS = 2.
+    DATA(lv_rc) = sy-subrc.
+    LOOP AT lt_mesg INTO DATA(ls_m) WHERE msgty CA 'EA'.
+      APPEND VALUE #( type = 'E' text = ls_m-text ) TO rs-messages.
+    ENDLOOP.
+    DATA(lv_no) = condense( |{ iv_vbeln ALPHA = OUT }| ).
+    rs-ok = xsdbool( lv_rc = 0 AND NOT line_exists( rs-messages[ type = 'E' ] ) AND ( gv_test = abap_true OR ls_emkpf-mblnr IS NOT INITIAL ) ).
+    IF rs-ok = abap_true AND gv_test = abap_true.
+      APPEND VALUE #( type = 'S' text = |Goods issue of delivery { lv_no } can be reversed| ) TO rs-messages.
+    ELSEIF rs-ok = abap_true.
+      rs-material_doc = ls_emkpf-mblnr.
+      APPEND VALUE #( type = 'S' text = |Goods issue of { lv_no } reversed: material document { ls_emkpf-mblnr }| ) TO rs-messages.
+    ELSEIF NOT line_exists( rs-messages[ type = 'E' ] ).
+      APPEND VALUE #( type = 'E' text = |SAP did not reverse the goods issue of { lv_no }| ) TO rs-messages.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD del_delivery.
+    rs-delivery = iv_vbeln.
+    DATA(lv_no) = condense( |{ iv_vbeln ALPHA = OUT }| ).
+    SELECT SINGLE vstel FROM likp WHERE vbeln = @iv_vbeln INTO @DATA(lv_vstel).
+    AUTHORITY-CHECK OBJECT 'V_LIKP_VST' ID 'VSTEL' FIELD lv_vstel ID 'ACTVT' FIELD '06'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to delete deliveries of shipping point { lv_vstel }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF gv_test = abap_true.
+      rs-ok = abap_true.
+      APPEND VALUE #( type = 'S' text = |Delivery { lv_no } can be deleted| ) TO rs-messages.
+      RETURN.
+    ENDIF.
+    DATA: ls_hd TYPE bapiobdlvhdrchg, ls_hdc TYPE bapiobdlvhdrctrlchg, lt_ret TYPE bapiret2_t.
+    ls_hd-deliv_numb = iv_vbeln.
+    ls_hdc = VALUE #( deliv_numb = iv_vbeln dlv_del = 'X' ).
+    CALL FUNCTION 'BAPI_OUTB_DELIVERY_CHANGE'
+      EXPORTING header_data = ls_hd header_control = ls_hdc delivery = iv_vbeln
+      TABLES return = lt_ret.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    IF rs-ok = abap_true.
+      APPEND VALUE #( type = 'S' text = |Delivery { lv_no } has been deleted| ) TO rs-messages.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD so_reverse_gi.
+    SELECT SINGLE k~vbtyp, k~vstel, u~wbstk, u~fkstk FROM likp AS k INNER JOIN vbuk AS u ON u~vbeln = k~vbeln
+      WHERE k~vbeln = @is_doc-delivery INTO @DATA(ls_d).
+    DATA(lv_no) = condense( |{ is_doc-delivery ALPHA = OUT }| ).
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |Delivery { lv_no } not found| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_LIKP_VST' ID 'VSTEL' FIELD ls_d-vstel ID 'ACTVT' FIELD '02'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation for shipping point { ls_d-vstel }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF ls_d-wbstk <> 'B' AND ls_d-wbstk <> 'C'.
+      fail( EXPORTING iv = |Goods issue has not been posted for { lv_no }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF ls_d-fkstk = 'B' OR ls_d-fkstk = 'C'.
+      SELECT vbeln FROM vbfa WHERE vbelv = @is_doc-delivery AND vbtyp_n = 'M' ORDER BY vbeln DESCENDING INTO TABLE @DATA(lt_inv) UP TO 1 ROWS.
+      DATA(lv_inv) = VALUE #( lt_inv[ 1 ]-vbeln OPTIONAL ).
+      fail( EXPORTING iv = |Delivery { lv_no } is invoiced{ COND string( WHEN lv_inv IS NOT INITIAL THEN | ({ condense( |{ lv_inv ALPHA = OUT }| ) })| ) } - cancel the invoice first| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs = rev_gi( iv_vbeln = is_doc-delivery iv_vbtyp = ls_d-vbtyp ).
+  ENDMETHOD.
+
+  METHOD so_delete_delivery.
+    SELECT SINGLE u~wbstk FROM likp AS k INNER JOIN vbuk AS u ON u~vbeln = k~vbeln WHERE k~vbeln = @is_doc-delivery INTO @DATA(lv_wbstk).
+    DATA(lv_no) = condense( |{ is_doc-delivery ALPHA = OUT }| ).
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |Delivery { lv_no } not found| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF lv_wbstk = 'B' OR lv_wbstk = 'C'.
+      fail( EXPORTING iv = |Goods issue is posted for { lv_no } - reverse the goods issue first| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs = del_delivery( is_doc-delivery ).
+  ENDMETHOD.
+
+  METHOD cancel_billing.
+    DATA(lv_no) = condense( |{ is_doc-billing_doc ALPHA = OUT }| ).
+    SELECT SINGLE vkorg, fkart, fksto, sfakn, vbtyp, bukrs, belnr, gjahr FROM vbrk WHERE vbeln = @is_doc-billing_doc INTO @DATA(ls_b).
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |Invoice { lv_no } not found| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_VBRK_VKO' ID 'VKORG' FIELD ls_b-vkorg ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to cancel invoices of sales org { ls_b-vkorg }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_VBRK_FKA' ID 'FKART' FIELD ls_b-fkart ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation for billing type { ls_b-fkart }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF ls_b-sfakn IS NOT INITIAL OR ls_b-vbtyp = 'N' OR ls_b-vbtyp = 'S'.
+      fail( EXPORTING iv = |{ lv_no } is itself a cancellation and cannot be cancelled| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    " follow-on documents from the document flow (VBFA key = preceding document): cancellation, return, memo request
+    SELECT vbeln, vbtyp_n FROM vbfa WHERE vbelv = @is_doc-billing_doc AND vbtyp_n IN ('N','S','H','K','L') INTO TABLE @DATA(lt_f).
+    IF ls_b-fksto = 'X'.
+      READ TABLE lt_f INTO DATA(ls_c) WITH KEY vbtyp_n = 'N'.
+      IF sy-subrc <> 0.
+        READ TABLE lt_f INTO ls_c WITH KEY vbtyp_n = 'S'.
+      ENDIF.
+      rs-ok = abap_true.
+      rs-cancellation_doc = ls_c-vbeln.
+      APPEND VALUE #( type = 'W' text = |Invoice { lv_no } is already cancelled| ) TO rs-messages.
+      RETURN.
+    ENDIF.
+    LOOP AT lt_f INTO DATA(ls_f) WHERE vbtyp_n = 'H' OR vbtyp_n = 'K' OR vbtyp_n = 'L'.
+      fail( EXPORTING iv = |{ COND string( WHEN ls_f-vbtyp_n = 'H' THEN `Return` ELSE `Memo request` ) } { condense( |{ ls_f-vbeln ALPHA = OUT }| ) } refers to invoice { lv_no } - settle it first| CHANGING cs = rs ).
+      RETURN.
+    ENDLOOP.
+    " paid: the customer line of the accounting document is cleared
+    IF ls_b-belnr IS NOT INITIAL.
+      SELECT SINGLE augbl FROM bseg WHERE bukrs = @ls_b-bukrs AND belnr = @ls_b-belnr AND gjahr = @ls_b-gjahr AND koart = 'D' AND augbl <> ' ' INTO @DATA(lv_augbl).
+      IF sy-subrc = 0.
+        fail( EXPORTING iv = |The receivable of { lv_no } is cleared ({ lv_augbl }) - reset the clearing in Finance first| CHANGING cs = rs ). RETURN.
+      ENDIF.
+    ENDIF.
+    DATA: lt_ret TYPE STANDARD TABLE OF bapireturn1, lt_succ TYPE STANDARD TABLE OF bapivbrksuccess, lv_date TYPE bf_datm1eb.
+    lv_date = sy-datum.
+    CALL FUNCTION 'BAPI_BILLINGDOC_CANCEL1'
+      EXPORTING billingdocument = is_doc-billing_doc testrun = gv_test no_commit = 'X' billingdate = lv_date
+      TABLES return = lt_ret success = lt_succ.
+    LOOP AT lt_ret INTO DATA(ls_r) WHERE type CA 'EAW'.
+      APPEND VALUE #( type = ls_r-type text = ls_r-message ) TO rs-messages.
+    ENDLOOP.
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    IF rs-ok = abap_false.
+      RETURN.
+    ENDIF.
+    IF gv_test = abap_true.
+      APPEND VALUE #( type = 'S' text = |Invoice { lv_no } can be cancelled| ) TO rs-messages.
+      RETURN.
+    ENDIF.
+    READ TABLE lt_succ INTO DATA(ls_s) INDEX 1.
+    rs-ok = xsdbool( sy-subrc = 0 AND ls_s-bill_doc IS NOT INITIAL ).
+    IF rs-ok = abap_true.
+      rs-cancellation_doc = ls_s-bill_doc.
+      rs-billing_doc = is_doc-billing_doc.
+      APPEND VALUE #( type = 'S' text = |Invoice { lv_no } cancelled by { condense( |{ ls_s-bill_doc ALPHA = OUT }| ) }| ) TO rs-messages.
+    ELSE.
+      APPEND VALUE #( type = 'E' text = |SAP did not cancel invoice { lv_no }| ) TO rs-messages.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD so_change.
+    DATA(lv_no) = condense( |{ is_doc-sales_order ALPHA = OUT }| ).
+    SELECT SINGLE vkorg, vtweg, spart, auart, kkber, sbgrp, ctlpc FROM vbak WHERE vbeln = @is_doc-sales_order INTO @DATA(ls_k).
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |Sales document { lv_no } not found| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_VBAK_VKO' ID 'VKORG' FIELD ls_k-vkorg ID 'VTWEG' FIELD ls_k-vtweg ID 'SPART' FIELD ls_k-spart ID 'ACTVT' FIELD '02'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to change sales documents of { ls_k-vkorg } / { ls_k-vtweg }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_VBAK_AAT' ID 'AUART' FIELD ls_k-auart ID 'ACTVT' FIELD '02'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to change { ls_k-auart } documents| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs-sales_order = is_doc-sales_order.
+    SELECT SINGLE cmgst, fkstk FROM vbuk WHERE vbeln = @is_doc-sales_order INTO @DATA(ls_u).
+    DATA(lt_f) = is_doc-fields.
+
+    " credit release (VKM3): on its own, by the credit team's authorisation
+    IF is_doc-release_credit = abap_true.
+      IF is_doc-items IS NOT INITIAL OR is_doc-add_items IS NOT INITIAL OR lt_f IS NOT INITIAL.
+        fail( EXPORTING iv = |Release the credit block on its own, then make the other changes| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      IF ls_u-cmgst <> 'B' AND ls_u-cmgst <> 'C'.
+        fail( EXPORTING iv = |{ lv_no } is not blocked for credit| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      AUTHORITY-CHECK OBJECT 'V_KNKK_FRE' ID 'KKBER' FIELD ls_k-kkber ID 'SBGRP' FIELD ls_k-sbgrp ID 'CTLPC' FIELD ls_k-ctlpc ID 'KLPRZ' DUMMY.
+      IF sy-subrc <> 0.
+        fail( EXPORTING iv = |No authorisation to release credit blocks of credit area { ls_k-kkber }| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      IF gv_test = abap_true.
+        rs-ok = abap_true.
+        APPEND VALUE #( type = 'S' text = |The credit block of { lv_no } can be released| ) TO rs-messages.
+        RETURN.
+      ENDIF.
+      CALL FUNCTION 'SD_ORDER_CREDIT_RELEASE'
+        EXPORTING vbeln = is_doc-sales_order if_synchron = 'X'
+        EXCEPTIONS error_message = 1 OTHERS = 2.
+      IF sy-subrc <> 0.
+        MESSAGE ID sy-msgid TYPE 'E' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO DATA(lv_t).
+        fail( EXPORTING iv = COND #( WHEN lv_t IS NOT INITIAL THEN lv_t ELSE |SAP did not release the credit block of { lv_no }| ) CHANGING cs = rs ). RETURN.
+      ENDIF.
+      rs-ok = abap_true.
+      APPEND VALUE #( type = 'S' text = |Credit block of { lv_no } released| ) TO rs-messages.
+      RETURN.
+    ENDIF.
+
+    DATA: ls_h TYPE bapisdh1, ls_hx TYPE bapisdh1x, lt_it TYPE STANDARD TABLE OF bapisditm, lt_itx TYPE STANDARD TABLE OF bapisditmx,
+          lt_sch TYPE STANDARD TABLE OF bapischdl, lt_schx TYPE STANDARD TABLE OF bapischdlx, lt_ext TYPE STANDARD TABLE OF bapiparex,
+          lt_ret TYPE bapiret2_t, lv_any TYPE abap_bool.
+    ls_hx-updateflag = 'U'.
+    IF line_exists( lt_f[ table_line = `customerPo` ] ).
+      ls_h-purch_no_c = is_doc-customer_po. ls_hx-purch_no_c = 'X'. lv_any = abap_true.
+    ENDIF.
+    IF line_exists( lt_f[ table_line = `deliveryBlock` ] ).
+      ls_h-dlv_block = is_doc-delivery_block. ls_hx-dlv_block = 'X'. lv_any = abap_true.
+    ENDIF.
+    IF line_exists( lt_f[ table_line = `billingBlock` ] ).
+      IF ls_u-fkstk = 'C'.
+        fail( EXPORTING iv = |{ lv_no } is already billed| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      ls_h-bill_block = is_doc-billing_block. ls_hx-bill_block = 'X'. lv_any = abap_true.
+    ENDIF.
+    IF line_exists( lt_f[ table_line = `poValidTo` ] ).
+      " Emami keeps the retailer PO validity in VBAK-PO_VAL_DATE (as the B2B order engine writes it)
+      DATA: ls_bk TYPE bape_vbak, ls_bkx TYPE bape_vbakx, lv_c TYPE c LENGTH 960.
+      ls_bk-vbeln = is_doc-sales_order. ls_bk-po_val_date = to_date( is_doc-po_valid_to ).
+      ls_bkx-vbeln = is_doc-sales_order. ls_bkx-po_val_date = 'X'.
+      cl_abap_container_utilities=>fill_container_c( EXPORTING im_value = ls_bk IMPORTING ex_container = lv_c ).
+      APPEND VALUE #( structure = 'BAPE_VBAK' valuepart1 = lv_c(240) valuepart2 = lv_c+240(240) valuepart3 = lv_c+480(240) valuepart4 = lv_c+720(240) ) TO lt_ext.
+      CLEAR lv_c.
+      cl_abap_container_utilities=>fill_container_c( EXPORTING im_value = ls_bkx IMPORTING ex_container = lv_c ).
+      APPEND VALUE #( structure = 'BAPE_VBAKX' valuepart1 = lv_c(240) valuepart2 = lv_c+240(240) valuepart3 = lv_c+480(240) valuepart4 = lv_c+720(240) ) TO lt_ext.
+      lv_any = abap_true.
+    ENDIF.
+
+    " items: quantity, date, priority, rejection - never below what is delivered, never reject a delivered item
+    SELECT posnr, kwmeng, umvkz, umvkn, matnr, werks FROM vbap WHERE vbeln = @is_doc-sales_order INTO TABLE @DATA(lt_p).
+    SELECT posnv, rfmng, plmin FROM vbfa WHERE vbelv = @is_doc-sales_order AND vbtyp_n = 'J' INTO TABLE @DATA(lt_dlv).
+    LOOP AT is_doc-items INTO DATA(ls_c).
+      DATA(lv_pos) = CONV posnr_va( ls_c-item ).
+      DATA(lv_ipos) = condense( |{ lv_pos ALPHA = OUT }| ).
+      READ TABLE lt_p INTO DATA(ls_p) WITH KEY posnr = lv_pos.
+      IF sy-subrc <> 0.
+        fail( EXPORTING iv = |Item { lv_ipos } not found on { lv_no }| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      DATA(lv_base) = CONV menge_d( 0 ).
+      LOOP AT lt_dlv INTO DATA(ls_dl) WHERE posnv = lv_pos.
+        lv_base = lv_base + COND menge_d( WHEN ls_dl-plmin = '-' THEN 0 - ls_dl-rfmng ELSE ls_dl-rfmng ).
+      ENDLOOP.
+      " delivered in sales units (VBFA counts in base units)
+      DATA(lv_dlvd) = COND menge_d( WHEN ls_p-umvkz > 0 THEN lv_base * ls_p-umvkn / ls_p-umvkz ELSE lv_base ).
+      DATA(ls_i) = VALUE bapisditm( itm_number = lv_pos ).
+      DATA(ls_ix) = VALUE bapisditmx( itm_number = lv_pos updateflag = 'U' ).
+      IF ls_c-reject IS NOT INITIAL.
+        IF lv_dlvd > 0.
+          fail( EXPORTING iv = |Item { lv_ipos } is partly delivered - reduce the quantity instead of rejecting| CHANGING cs = rs ). RETURN.
+        ENDIF.
+        ls_i-reason_rej = ls_c-reject. ls_ix-reason_rej = 'X'.
+      ENDIF.
+      IF ls_c-delivery_priority IS NOT INITIAL.
+        ls_i-dlv_prio = ls_c-delivery_priority. ls_ix-dlv_prio = 'X'.
+      ENDIF.
+      IF ls_c-qty > 0 AND ls_c-qty < lv_dlvd.
+        fail( EXPORTING iv = |Item { lv_ipos }: the quantity cannot go below the delivered { lv_dlvd }| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      DATA(lv_date) = to_date( ls_c-requested_date ).
+      IF ls_c-qty > 0 OR lv_date IS NOT INITIAL.
+        APPEND VALUE #( itm_number = lv_pos sched_line = '0001' req_qty = ls_c-qty req_date = lv_date ) TO lt_sch.
+        APPEND VALUE #( itm_number = lv_pos sched_line = '0001' updateflag = 'U' req_qty = xsdbool( ls_c-qty > 0 ) req_date = xsdbool( lv_date IS NOT INITIAL ) ) TO lt_schx.
+      ENDIF.
+      APPEND ls_i TO lt_it. APPEND ls_ix TO lt_itx.
+      lv_any = abap_true.
+    ENDLOOP.
+
+    " new items after the last one, on the order's first date
+    DATA(lv_last) = REDUCE posnr_va( INIT m = CONV posnr_va( 0 ) FOR p IN lt_p NEXT m = COND #( WHEN p-posnr > m THEN p-posnr ELSE m ) ).
+    SELECT SINGLE edatu FROM vbep WHERE vbeln = @is_doc-sales_order AND etenr = '0001' INTO @DATA(lv_edatu).
+    IF lv_edatu IS INITIAL OR lv_edatu < sy-datum.
+      lv_edatu = sy-datum.
+    ENDIF.
+    LOOP AT is_doc-add_items INTO DATA(ls_a).
+      lv_last = lv_last + 10.
+      APPEND VALUE #( itm_number = lv_last material = ls_a-material plant = ls_a-plant ) TO lt_it.
+      APPEND VALUE #( itm_number = lv_last updateflag = 'I' material = 'X' plant = 'X' ) TO lt_itx.
+      APPEND VALUE #( itm_number = lv_last sched_line = '0001' req_qty = ls_a-quantity req_date = lv_edatu ) TO lt_sch.
+      APPEND VALUE #( itm_number = lv_last sched_line = '0001' updateflag = 'I' req_qty = 'X' req_date = 'X' ) TO lt_schx.
+      lv_any = abap_true.
+    ENDLOOP.
+    IF lv_any = abap_false.
+      fail( EXPORTING iv = |Nothing to change| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_SALESORDER_CHANGE'
+      EXPORTING salesdocument = is_doc-sales_order order_header_in = ls_h order_header_inx = ls_hx simulation = gv_test
+      TABLES return = lt_ret order_item_in = lt_it order_item_inx = lt_itx schedule_lines = lt_sch schedule_linesx = lt_schx extensionin = lt_ext.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    IF rs-ok = abap_true AND gv_test = abap_true.
+      APPEND VALUE #( type = 'S' text = |The change of { lv_no } can be saved| ) TO rs-messages.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD apply_allocation.
+    DATA(lv_no) = |{ condense( |{ is_doc-sales_order ALPHA = OUT }| ) }/{ condense( |{ is_doc-item ALPHA = OUT }| ) }|.
+    SELECT SINGLE vkorg, vtweg, spart FROM vbak WHERE vbeln = @is_doc-sales_order INTO @DATA(ls_k).
+    SELECT SINGLE lprio FROM vbap WHERE vbeln = @is_doc-sales_order AND posnr = @is_doc-item INTO @DATA(lv_lprio).
+    IF sy-subrc <> 0 OR ls_k IS INITIAL.
+      fail( EXPORTING iv = |Order item { lv_no } not found| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'V_VBAK_VKO' ID 'VKORG' FIELD ls_k-vkorg ID 'VTWEG' FIELD ls_k-vtweg ID 'SPART' FIELD ls_k-spart ID 'ACTVT' FIELD '02'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to change orders of { ls_k-vkorg } / { ls_k-vtweg }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs-sales_order = is_doc-sales_order.
+    " the plan was made on this confirmed quantity: if SAP confirms something else now, nothing is changed
+    SELECT SUM( bmeng ) FROM vbep WHERE vbeln = @is_doc-sales_order AND posnr = @is_doc-item INTO @DATA(lv_conf).
+    IF lv_conf <> is_doc-baseline_qty.
+      rs-stale = abap_true.
+      fail( EXPORTING iv = |Order item { lv_no } changed since the simulation (confirmed { lv_conf }, plan made on { is_doc-baseline_qty })| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    DATA: lt_it TYPE STANDARD TABLE OF bapisditm, lt_itx TYPE STANDARD TABLE OF bapisditmx, lt_ret TYPE bapiret2_t, ls_ls TYPE bapisdls.
+    DATA(lv_prio) = COND lprio( WHEN is_doc-target_priority IS NOT INITIAL THEN is_doc-target_priority ELSE lv_lprio ).
+    APPEND VALUE #( itm_number = is_doc-item dlv_prio = lv_prio ) TO lt_it.
+    APPEND VALUE #( itm_number = is_doc-item updateflag = 'U' dlv_prio = 'X' ) TO lt_itx.
+    " more for this line: SAP re-checks availability of the order (its own ATP decides what can be confirmed)
+    IF is_doc-proposed_qty > is_doc-baseline_qty.
+      ls_ls-scheduling = 'X'.
+    ENDIF.
+    CALL FUNCTION 'BAPI_SALESORDER_CHANGE'
+      EXPORTING salesdocument = is_doc-sales_order order_header_inx = VALUE bapisdh1x( updateflag = 'U' ) simulation = gv_test logic_switch = ls_ls
+      TABLES return = lt_ret order_item_in = lt_it order_item_inx = lt_itx.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    IF rs-ok = abap_false.
+      RETURN.
+    ENDIF.
+    IF is_doc-proposed_qty < is_doc-baseline_qty.
+      " ECC has no BAPI that takes a confirmation away; the priority decides at SAP's next rescheduling (V_V2)
+      APPEND VALUE #( type = 'W' text = |{ lv_no }: priority { lv_prio } set; SAP keeps { is_doc-baseline_qty } confirmed until the next rescheduling run| ) TO rs-messages.
+    ELSE.
+      APPEND VALUE #( type = 'S' text = |{ lv_no }: priority { lv_prio }{ COND string( WHEN is_doc-proposed_qty > is_doc-baseline_qty THEN `, availability re-checked` ) }| ) TO rs-messages.
+    ENDIF.
+  ENDMETHOD.
+
   METHOD sto_check.
     SELECT SINGLE bstyp, reswk, bsart, ekorg, loekz FROM ekko WHERE ebeln = @iv_po INTO @DATA(ls_k).
     IF sy-subrc <> 0 OR ls_k-bstyp <> 'F' OR ls_k-reswk IS INITIAL.
@@ -867,32 +1232,14 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
     IF lv_err IS NOT INITIAL.
       fail( EXPORTING iv = lv_err CHANGING cs = rs ). RETURN.
     ENDIF.
-    rs-po = is_doc-po.
     DATA(lt_dl) = sto_dls( is_doc-po ).
     DELETE lt_dl WHERE wbstk <> 'A'.   " A = goods issue not posted yet
     READ TABLE lt_dl INTO DATA(ls_dl) INDEX 1.
     IF sy-subrc <> 0.
       fail( EXPORTING iv = |No delivery without goods issue on { condense( |{ is_doc-po ALPHA = OUT }| ) }| CHANGING cs = rs ). RETURN.
     ENDIF.
-    SELECT SINGLE vstel FROM likp WHERE vbeln = @ls_dl-vbeln INTO @DATA(lv_vstel).
-    AUTHORITY-CHECK OBJECT 'V_LIKP_VST' ID 'VSTEL' FIELD lv_vstel ID 'ACTVT' FIELD '06'.
-    IF sy-subrc <> 0.
-      fail( EXPORTING iv = |No authorisation to delete deliveries of shipping point { lv_vstel }| CHANGING cs = rs ). RETURN.
-    ENDIF.
-    rs-delivery = ls_dl-vbeln.
-    IF gv_test = abap_true.
-      rs-ok = abap_true.
-      APPEND VALUE #( type = 'S' text = |Delivery { condense( |{ ls_dl-vbeln ALPHA = OUT }| ) } can be deleted| ) TO rs-messages.
-      RETURN.
-    ENDIF.
-    DATA: ls_hd TYPE bapiobdlvhdrchg, ls_hdc TYPE bapiobdlvhdrctrlchg, lt_ret TYPE bapiret2_t.
-    ls_hd-deliv_numb = ls_dl-vbeln.
-    ls_hdc = VALUE #( deliv_numb = ls_dl-vbeln dlv_del = 'X' ).
-    CALL FUNCTION 'BAPI_OUTB_DELIVERY_CHANGE'
-      EXPORTING header_data = ls_hd header_control = ls_hdc delivery = ls_dl-vbeln
-      TABLES return = lt_ret.
-    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
-    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    rs = del_delivery( ls_dl-vbeln ).
+    rs-po = is_doc-po.
   ENDMETHOD.
 
   METHOD sto_gi.
@@ -940,29 +1287,8 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
     IF sy-subrc <> 0.
       fail( EXPORTING iv = |No authorisation for shipping point { lv_vstel }| CHANGING cs = rs ). RETURN.
     ENDIF.
-    rs-delivery = ls_dl-vbeln.
-    IF gv_test = abap_true.
-      rs-ok = abap_true.
-      APPEND VALUE #( type = 'S' text = |Goods issue of delivery { condense( |{ ls_dl-vbeln ALPHA = OUT }| ) } can be reversed| ) TO rs-messages.
-      RETURN.
-    ENDIF.
-    DATA: lt_mesg TYPE STANDARD TABLE OF mesg, ls_emkpf TYPE emkpf, lv_budat TYPE budat.
-    lv_budat = sy-datum.
-    CALL FUNCTION 'WS_REVERSE_GOODS_ISSUE'
-      EXPORTING i_vbeln = ls_dl-vbeln i_budat = lv_budat i_tcode = 'VL09' i_vbtyp = 'J'
-      IMPORTING es_emkpf = ls_emkpf
-      TABLES t_mesg = lt_mesg
-      EXCEPTIONS error_reverse_goods_issue = 1 OTHERS = 2.
-    DATA(lv_rc) = sy-subrc.
-    LOOP AT lt_mesg INTO DATA(ls_m) WHERE msgty CA 'EA'.
-      APPEND VALUE #( type = 'E' text = ls_m-text ) TO rs-messages.
-    ENDLOOP.
-    rs-ok = xsdbool( lv_rc = 0 AND ls_emkpf-mblnr IS NOT INITIAL AND NOT line_exists( rs-messages[ type = 'E' ] ) ).
-    IF rs-ok = abap_true.
-      rs-material_doc = ls_emkpf-mblnr.
-    ELSEIF NOT line_exists( rs-messages[ type = 'E' ] ).
-      APPEND VALUE #( type = 'E' text = |SAP did not reverse the goods issue of { condense( |{ ls_dl-vbeln ALPHA = OUT }| ) }| ) TO rs-messages.
-    ENDIF.
+    rs = rev_gi( iv_vbeln = ls_dl-vbeln iv_vbtyp = 'J' ).
+    rs-po = is_doc-po.
   ENDMETHOD.
 
   METHOD sto_invoice.

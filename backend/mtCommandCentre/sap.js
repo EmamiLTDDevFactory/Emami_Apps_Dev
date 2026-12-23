@@ -285,6 +285,8 @@ const ACTIONS = ['CREATE_SO', 'CREATE_DELIVERY', 'POST_GI', 'CREATE_BILLING', 'A
     'CANCEL_BILLING', 'BILL_MEMO', 'RECEIVE_RETURN', 'CREATE_STO', 'CHANGE_STO', 'STO_DELIVERY', 'STO_DELETE_DELIVERY', 'STO_GI', 'STO_REVERSE_GI', 'STO_INVOICE', 'STO_RECEIVE',
     'B2B_RUN', 'B2B_LINE', 'B2B_RULE_SAVE'];
 
+const CHANGE_SO_FIELDS = ['customerPo', 'poValidTo', 'deliveryBlock', 'billingBlock'];
+
 /** Write a batch of documents: { results: [{ ref, ok, <docNo>, messages[] }] }. Never throws for a business error of one document. */
 async function write(action, docs, { testRun = false, requestId, user }) {
     if (!ACTIONS.includes(action)) throw new SapError(`Unknown action ${action}`, 400);
@@ -293,7 +295,9 @@ async function write(action, docs, { testRun = false, requestId, user }) {
     const c = config();
     if (c.writes === 'off') throw new SapError('Creating documents in SAP is switched off on this server (MTCC_SAP_WRITES=off).', 503);
     if (c.writes === 'rfc') return rfcWrite(action, docs, { testRun, requestId });
-    const res = await postDocRequest({ RequestId: String(requestId).slice(0, 40), Action: action, TestRun: testRun ? 'X' : '', Payload: JSON.stringify({ docs }), Result: '', Status: '' }, false, user);
+    // CHANGE_SO: ABAP cannot tell a missing field from an empty one, so the header fields sent are listed ('' = remove a block)
+    const sent = action === 'CHANGE_SO' ? docs.map((d) => ({ ...d, fields: CHANGE_SO_FIELDS.filter((k) => d[k] !== undefined) })) : docs;
+    const res = await postDocRequest({ RequestId: String(requestId).slice(0, 40), Action: action, TestRun: testRun ? 'X' : '', Payload: JSON.stringify({ docs: sent }), Result: '', Status: '' }, false, user);
     return { results: Array.isArray(res.results) ? res.results : [] };
 }
 

@@ -120,7 +120,22 @@ Tested in EDS 900 with test runs only (nothing kept): create, change, delivery, 
 
 Authorisations the STO users need in ECC: `M_BEST_WRK`, `M_BEST_BSA`, `M_BEST_EKO` (create / change), `V_LIKP_VST` (deliveries), `M_MSEG_BWA` 101 + `M_MSEG_WMB` (goods receipt), `V_VBRK_VKO` / `V_VBRK_FKA` (STO invoice).
 
-Still not built in SAP (the app says the action is not available): change order (CHANGE_SO), reverse goods issue of a sales delivery (REVERSE_GI), delete delivery (DELETE_DELIVERY), cancel billing (CANCEL_BILLING), apply allocation (APPLY_ALLOCATION).
+**Sales document actions (built 23 Dec 2026, same class and task):** every action the app offers now runs in SAP.
+
+| Action | SAP | Checks before anything is posted |
+|---|---|---|
+| CHANGE_SO | `BAPI_SALESORDER_CHANGE` (simulation in a test run) | customer PO, PO valid to (Emami field VBAK-PO_VAL_DATE), delivery / billing block (not once billed), item quantity (never below delivered), date, delivery priority, rejection (not once delivered), new items |
+| CHANGE_SO credit release | `SD_ORDER_CREDIT_RELEASE` (as VKM3) | only a credit-blocked order, on its own, with `V_KNKK_FRE` for the order's credit area |
+| REVERSE_GI | `WS_REVERSE_GOODS_ISSUE` (SAP's own simulation in a test run) | goods issue posted, delivery not invoiced (names the invoice to cancel first) |
+| DELETE_DELIVERY | `BAPI_OUTB_DELIVERY_CHANGE` (DLV_DEL) | goods issue not posted |
+| CANCEL_BILLING | `BAPI_BILLINGDOC_CANCEL1` | not itself a cancellation; no return / memo request refers to it; receivable not cleared; already cancelled = answers with the existing cancellation |
+| APPLY_ALLOCATION | `BAPI_SALESORDER_CHANGE` | refused if SAP's confirmed quantity is no longer the one the plan was made on; sets the item's delivery priority; where the plan gives more, SAP re-checks availability of the order. ECC has no BAPI that takes a confirmation away: a lower plan sets the priority and SAP keeps the confirmation until the next rescheduling run (V_V2) - the app says so on the line |
+
+Also fixed: the sales goods issue (POST_GI) read the return code after a loop instead of after the SAP call, so a clean goods issue with no messages could be reported as failed. The allocation worklist now reads the retailer PO validity from VBAK-PO_VAL_DATE / VAL_EXT_DATE (it read BNDDT, which Emami leaves empty).
+
+Tested in EDS 900 with test runs only (nothing kept): order change, delivery deletion, goods issue reversal and allocation pass; wrong states are refused with clear messages. **Invoice cancellation could not be test-run in EDS:** SAP answers "Accumulation table is locked for same Buyer ID" (an Emami enhancement, looks like the TCS accumulation) and "Document 7895124764 is currently being processed" - please have Basis check SM12 for old locks on DEV; the app shows SAP's message as it is.
+
+Additional authorisations: `V_VBAK_AAT` (order type), `V_KNKK_FRE` (credit release, finance only).
 
 ## 6. Decisions taken (as chief architect)
 
