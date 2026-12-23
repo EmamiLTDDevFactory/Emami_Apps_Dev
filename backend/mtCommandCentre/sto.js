@@ -90,7 +90,9 @@ function shapeStos(rows, today) {
             note: t.route ? `Route ${t.route}` : '', status, gstTreatment: taxed ? 'TAX_INVOICE' : 'DELIVERY_CHALLAN', leadTimeDays: t.leadTimeDays, distanceKm: t.distanceKm, netValue: value, currency: t.currency,
             delivery: t.delivery, giDoc: t.giDoc, giDate: t.giDate, billingDoc: t.billingDoc, irn: t.irn, ewayBill: t.ewayBill, ewbValidTo: t.ewbValidTo,
             ewbStatus: !ewbNeeded ? 'NOT_REQUIRED' : t.ewayBill ? 'GENERATED' : 'PENDING', grDocs: t.grDocs, grDate: t.grDate, dueDate: due,
-            late: ['IN_TRANSIT', 'PARTIALLY_RECEIVED'].includes(status) && !!due && due < today, transitLoss: 0,
+            late: ['IN_TRANSIT', 'PARTIALLY_RECEIVED'].includes(status) && !!due && due < today,
+            // closed short: what was issued and never received stays in transit as a loss
+            transitLoss: t.closed ? r3(t.items.reduce((a, i) => a + Math.max(0, i.issued - i.received), 0)) : 0,
             items: t.items.map(({ netValue, ...i }) => i), steps: stepsOf(t, status, taxed, ewbNeeded) }); // eslint-disable-line no-unused-vars
     }
     return out.sort((a, b) => String(b.createdOn).localeCompare(String(a.createdOn)) || b.po.localeCompare(a.po));

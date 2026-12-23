@@ -599,7 +599,7 @@ export function StoDoc({ me, t, reload }: { me: Me; t: Sto; reload: () => void }
         <StatusBadge s={t.status} />
         <Badge tone="muted">{t.docType} · {t.gstTreatment === 'TAX_INVOICE' ? 'inter-state, tax invoice' : 'same state, delivery challan'}</Badge>
         {t.late && <Badge tone="bad">Late - expected {day(t.dueDate)}</Badge>}
-        {t.transitLoss > 0 && <Badge tone="bad">Transit loss {qty(t.transitLoss)} CS</Badge>}
+        {t.transitLoss > 0 && <Badge tone="bad">Transit loss {qty(t.transitLoss)} {t.items[0]?.uom || ''}</Badge>}
       </div>
       <div className="grid grid-cols-2 gap-3 rounded-2xl border border-line bg-panel p-4 sm:grid-cols-4">
         <Fact label="From (supplying)">{from}</Fact>

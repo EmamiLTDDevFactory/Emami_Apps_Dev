@@ -101,17 +101,26 @@ Steps after the imports into production:
 
 **J8. Delete package ZMT_O2C** (empty) whenever convenient.
 
-## 5. Not built in SAP yet
+## 5. Built in SAP, and what is still left
 
-The app already lists these actions. Until SAP has them, it explains that the action is not available:
-- change order (CHANGE_SO);
-- reverse goods issue (REVERSE_GI);
-- delete delivery (DELETE_DELIVERY);
-- cancel billing (CANCEL_BILLING);
-- apply allocation (APPLY_ALLOCATION);
-- the STO actions (CREATE_STO … STO_RECEIVE).
+**Stock transport orders (built 23 Dec 2026, class `ZCL_MT_O2C_DOC`, task EDSK9B0F8D):** all eight STO actions now run in SAP through `DocRequestSet`, with the same idempotency, test-run and authorisation rules as the sales actions.
 
-Say the word and I will build them the same way.
+| Action | SAP | Checks before anything is posted |
+|---|---|---|
+| CREATE_STO | `BAPI_PO_CREATE1` | two different plants; order type, purchasing org and group copied from the last STO of the same lane (else TVARVC `ZMT_STO_BSART` ZST, `ZMT_STO_EKORG` CSTO, `ZMT_STO_EKGRP` FGO); company code of the receiving plant; header text "MT Command Centre - user: note" |
+| CHANGE_STO | `BAPI_PO_CHANGE` | quantity / delivery date per item, or delete (refused while a delivery exists) |
+| STO_DELIVERY | `BAPI_OUTB_DELIVERY_CREATE_STO` | only the open quantity (ordered less already on deliveries, PO history 8) |
+| STO_DELETE_DELIVERY | `BAPI_OUTB_DELIVERY_CHANGE` (DLV_DEL) | only a delivery whose goods issue is not posted |
+| STO_GI | `WS_DELIVERY_UPDATE` (641) | the delivery waiting for goods issue |
+| STO_REVERSE_GI | `WS_REVERSE_GOODS_ISSUE` (VL09) | refused once goods are received or the delivery is invoiced |
+| STO_INVOICE | `BAPI_BILLINGDOC_CREATEMULTIPLE` | issued deliveries that still need billing |
+| STO_RECEIVE | `BAPI_GOODSMVT_CREATE` (101, per batch, against the delivery item) | quantity ≤ what is in transit per batch (PO history 6 less 1); storage location = STO item's, else the batch's code if the receiving plant has it, else TVARVC `ZMT_STO_GR_LGORT`; close short = PO item "delivery completed", the rest is reported as transit loss |
+
+Tested in EDS 900 with test runs only (nothing kept): create, change, delivery, delete delivery, goods issue, reverse goods issue and goods receipt (SAP's own posting simulation) pass; over-receipt, reversal of an invoiced delivery and same-plant STOs are refused with clear messages. **No real STO document has been created yet** - the first real one should be made by a user on dev.
+
+Authorisations the STO users need in ECC: `M_BEST_WRK`, `M_BEST_BSA`, `M_BEST_EKO` (create / change), `V_LIKP_VST` (deliveries), `M_MSEG_BWA` 101 + `M_MSEG_WMB` (goods receipt), `V_VBRK_VKO` / `V_VBRK_FKA` (STO invoice).
+
+Still not built in SAP (the app says the action is not available): change order (CHANGE_SO), reverse goods issue of a sales delivery (REVERSE_GI), delete delivery (DELETE_DELIVERY), cancel billing (CANCEL_BILLING), apply allocation (APPLY_ALLOCATION).
 
 ## 6. Decisions taken (as chief architect)
 

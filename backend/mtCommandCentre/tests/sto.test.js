@@ -55,3 +55,10 @@ test('lanes: most used route wins, old lanes dropped', () => {
     assert.equal(lanes[0].leadTimeDays, 7);
     assert.equal(lanes[0].gstTreatment, 'TAX_INVOICE');
 });
+
+test('STO closed short: delivery completed with less received = transit loss', () => {
+    const [t] = S.shapeStos([row({ Delivery: '81', GiDoc: '49', GiDate: '2026-12-10', IssuedQty: '100', ReceivedQty: '96', DeliveryCompleted: true })], '2026-12-23');
+    assert.equal(t.status, 'COMPLETED');
+    assert.equal(t.transitLoss, 4);
+    assert.equal(t.items[0].openQty, 0);
+});

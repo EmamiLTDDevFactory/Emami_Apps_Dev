@@ -1343,7 +1343,7 @@ router.post('/documents/:action', handle(async (req) => idempotent(req, async ()
         await audit(req, `DOC_${action}`, String(no || '-'), { ok: !!out.ok, reason: doc.reason || undefined, messages: (out.messages || []).slice(0, 5).map((m) => m.text) });
         if (action === 'STO_RECEIVE' && out.ok && out.transitLoss > 0) {
             const id = await nextId('TSK', 'task');
-            await store().entities.create('task', id, { status: 'OPEN', type: 'STO_TRANSIT_LOSS', title: `Transit loss ${out.transitLoss} CS on STO ${doc.po}`, ref: doc.po, role: 'finance' }, req.email);
+            await store().entities.create('task', id, { status: 'OPEN', type: 'STO_TRANSIT_LOSS', title: `Transit loss ${out.transitLoss} (STO unit) on STO ${doc.po}`, ref: doc.po, role: 'finance' }, req.email);
         }
     }
     return { testRun, result: out };

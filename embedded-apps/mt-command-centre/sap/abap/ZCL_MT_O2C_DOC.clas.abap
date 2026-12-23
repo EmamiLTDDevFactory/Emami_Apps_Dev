@@ -16,6 +16,12 @@
 "!     returns deliveries received and not yet billed - never for goods that have not come back).</li>
 "! <li>Credit / debit memo requests: CREATE_MEMO CREDIT_REQ / DEBIT_REQ (ZCR1 / ZDR1, BAPI_SALESDOCUMENT_CREATE, billing
 "!     block 08 / 09 from the order type) and BILL_MEMO (order-related billing ZCR1 / ZDR1).</li>
+"! <li>Stock transport orders (2026-12-23): CREATE_STO (BAPI_PO_CREATE1, lane settings from the last STO on the lane),
+"!     CHANGE_STO (BAPI_PO_CHANGE: quantity, date, delete), STO_DELIVERY (BAPI_OUTB_DELIVERY_CREATE_STO, open quantity),
+"!     STO_DELETE_DELIVERY (BAPI_OUTB_DELIVERY_CHANGE DLV_DEL), STO_GI (641 via WS_DELIVERY_UPDATE), STO_REVERSE_GI
+"!     (WS_REVERSE_GOODS_ISSUE, only before receipt and invoice), STO_INVOICE (billing of the delivery), STO_RECEIVE
+"!     (101 per batch in transit via BAPI_GOODSMVT_CREATE, close short = PO item delivery completed). The PO history
+"!     (EKBE: 8 delivery, 6 goods issue, 1 goods receipt) is the source of every quantity check.</li>
 "! <li>No dynamic SQL, no SUBMIT, no generic table access. Messages go back as text, never short dumps.</li>
 "! </ul>
 CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
@@ -26,6 +32,7 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
       BEGIN OF ty_result,
         ref TYPE string, ok TYPE abap_bool, unknown TYPE abap_bool,
         sales_order TYPE vbeln_va, delivery TYPE vbeln_vl, material_doc TYPE mblnr, billing_doc TYPE vbeln_vf,
+        po TYPE ebeln, transit_loss TYPE menge_d,
         messages TYPE tt_msg,
       END OF ty_result,
       tt_result TYPE STANDARD TABLE OF ty_result WITH EMPTY KEY.
@@ -38,7 +45,7 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PRIVATE SECTION.
     TYPES:
       BEGIN OF ty_item, material TYPE matnr, plant TYPE werks_d, quantity TYPE kwmeng, uom TYPE vrkme,
-        ref_item TYPE posnr_vf, batch TYPE charg_d, price TYPE kbetr, END OF ty_item,
+        ref_item TYPE posnr_vf, batch TYPE charg_d, price TYPE kbetr, item TYPE ebelp, qty TYPE menge_d, END OF ty_item,
       BEGIN OF ty_batch, batch TYPE charg_d, qty TYPE lfimg, storage_location TYPE lgort_d, min_shelf_life_days TYPE i, END OF ty_batch,
       BEGIN OF ty_line, sales_order TYPE vbeln_va, item TYPE posnr_va, qty TYPE lfimg, batches TYPE STANDARD TABLE OF ty_batch WITH EMPTY KEY, END OF ty_line,
       BEGIN OF ty_doc,
@@ -51,7 +58,12 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
         " returns: category RETURN, the invoice it refers to, the return order (receive / credit), storage location
         category TYPE string, order_reason TYPE augru, reference_doc TYPE vbeln_vf, note TYPE string,
         sales_order TYPE vbeln_va, storage_location TYPE lgort_d,
+        " stock transport orders
+        supplying_plant TYPE reswk, receiving_plant TYPE werks_d, delivery_date TYPE string, po TYPE ebeln, reason TYPE string,
+        delete TYPE abap_bool, close_short TYPE abap_bool, user TYPE string,
       END OF ty_doc,
+      BEGIN OF ty_stodl, vbeln TYPE vbeln_vl, wbstk TYPE wbstk, fkstk TYPE fkstk, END OF ty_stodl,
+      tt_stodl TYPE STANDARD TABLE OF ty_stodl WITH EMPTY KEY,
       tt_doc TYPE STANDARD TABLE OF ty_doc WITH EMPTY KEY.
     CLASS-DATA gv_test TYPE abap_bool.
     CLASS-METHODS one IMPORTING iv_action TYPE zmt_action is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
@@ -65,6 +77,19 @@ CLASS zcl_mt_o2c_doc DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS tvarvc_p IMPORTING iv_name TYPE rvari_vnam iv_default TYPE clike RETURNING VALUE(rv) TYPE string.
     CLASS-METHODS receive_return IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
     CLASS-METHODS bill_return IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS sto_create IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS sto_change IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS sto_delivery IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS sto_delete_delivery IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS sto_gi IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS sto_reverse_gi IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS sto_invoice IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    CLASS-METHODS sto_receive IMPORTING is_doc TYPE ty_doc RETURNING VALUE(rs) TYPE ty_result.
+    "! STO exists, is a stock transport order, and the user may act in its receiving plant; returns the error text or ''
+    CLASS-METHODS sto_check IMPORTING iv_po TYPE ebeln iv_actvt TYPE activ_auth RETURNING VALUE(rv_error) TYPE string.
+    "! deliveries of an STO from its PO history (EKBE 8), with goods issue / billing status (VBUK); deleted ones drop out
+    CLASS-METHODS sto_dls IMPORTING iv_po TYPE ebeln RETURNING VALUE(rt) TYPE tt_stodl.
+    CLASS-METHODS ext_date IMPORTING iv TYPE dats RETURNING VALUE(rv) TYPE eeind.
     CLASS-METHODS check_batch IMPORTING iv_matnr TYPE matnr iv_werks TYPE werks_d is_b TYPE ty_batch RETURNING VALUE(rv_error) TYPE string.
     CLASS-METHODS to_date IMPORTING iv TYPE string RETURNING VALUE(rv) TYPE dats.
     CLASS-METHODS add_bapiret IMPORTING it TYPE bapiret2_t CHANGING cs TYPE ty_result.
@@ -142,6 +167,14 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
             ENDIF.
           WHEN 'RECEIVE_RETURN'.  rs = receive_return( is_doc ).
           WHEN 'BILL_MEMO'.       rs = bill_return( is_doc ).
+          WHEN 'CREATE_STO'.          rs = sto_create( is_doc ).
+          WHEN 'CHANGE_STO'.          rs = sto_change( is_doc ).
+          WHEN 'STO_DELIVERY'.        rs = sto_delivery( is_doc ).
+          WHEN 'STO_DELETE_DELIVERY'. rs = sto_delete_delivery( is_doc ).
+          WHEN 'STO_GI'.              rs = sto_gi( is_doc ).
+          WHEN 'STO_REVERSE_GI'.      rs = sto_reverse_gi( is_doc ).
+          WHEN 'STO_INVOICE'.         rs = sto_invoice( is_doc ).
+          WHEN 'STO_RECEIVE'.         rs = sto_receive( is_doc ).
           WHEN OTHERS.            fail( EXPORTING iv = |Action { iv_action } is not offered| CHANGING cs = rs ).
         ENDCASE.
       CATCH cx_root INTO DATA(lx).   " never a dump towards the app; the text only, no stack
@@ -629,6 +662,438 @@ CLASS zcl_mt_o2c_doc IMPLEMENTATION.
           rs-ok = abap_false.   " caller rolls back
           APPEND VALUE #( type = 'E' text = |No authorisation for billing type { lv_fkart }| ) TO rs-messages.
         ENDIF.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD sto_check.
+    SELECT SINGLE bstyp, reswk, bsart, ekorg, loekz FROM ekko WHERE ebeln = @iv_po INTO @DATA(ls_k).
+    IF sy-subrc <> 0 OR ls_k-bstyp <> 'F' OR ls_k-reswk IS INITIAL.
+      rv_error = |{ condense( |{ iv_po ALPHA = OUT }| ) } is not a stock transport order|. RETURN.
+    ENDIF.
+    SELECT SINGLE werks FROM ekpo WHERE ebeln = @iv_po INTO @DATA(lv_werks).
+    AUTHORITY-CHECK OBJECT 'M_BEST_WRK' ID 'WERKS' FIELD lv_werks ID 'ACTVT' FIELD iv_actvt.
+    IF sy-subrc <> 0.
+      rv_error = |No authorisation for stock transport orders of plant { lv_werks }|. RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'M_BEST_BSA' ID 'BSART' FIELD ls_k-bsart ID 'ACTVT' FIELD iv_actvt.
+    IF sy-subrc <> 0.
+      rv_error = |No authorisation for order type { ls_k-bsart }|. RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'M_BEST_EKO' ID 'EKORG' FIELD ls_k-ekorg ID 'ACTVT' FIELD iv_actvt.
+    IF sy-subrc <> 0.
+      rv_error = |No authorisation for purchasing organisation { ls_k-ekorg }|.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD sto_dls.
+    SELECT DISTINCT belnr FROM ekbe WHERE ebeln = @iv_po AND vgabe = '8' INTO TABLE @DATA(lt_b).
+    LOOP AT lt_b INTO DATA(ls_b).
+      SELECT SINGLE wbstk, fkstk FROM vbuk WHERE vbeln = @ls_b-belnr INTO @DATA(ls_u).
+      IF sy-subrc = 0.   " a deleted delivery has no status any more
+        APPEND VALUE #( vbeln = ls_b-belnr wbstk = ls_u-wbstk fkstk = ls_u-fkstk ) TO rt.
+      ENDIF.
+    ENDLOOP.
+    SORT rt BY vbeln.
+  ENDMETHOD.
+
+  METHOD ext_date.
+    " BAPI_PO_* take the date in the user's external format
+    CALL FUNCTION 'CONVERT_DATE_TO_EXTERNAL'
+      EXPORTING date_internal = iv
+      IMPORTING date_external = rv
+      EXCEPTIONS date_internal_is_invalid = 1 OTHERS = 2.
+    IF sy-subrc <> 0.
+      CLEAR rv.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD sto_create.
+    IF is_doc-supplying_plant IS INITIAL OR is_doc-receiving_plant IS INITIAL OR is_doc-supplying_plant = is_doc-receiving_plant.
+      fail( EXPORTING iv = |Choose two different plants| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    " order type, purchasing org / group: as on the last STO of this lane, else Emami's usual settings (TVARVC)
+    DATA(lv_bsart) = CONV esart( tvarvc_p( iv_name = 'ZMT_STO_BSART' iv_default = 'ZST' ) ).
+    DATA(lv_ekorg) = CONV ekorg( tvarvc_p( iv_name = 'ZMT_STO_EKORG' iv_default = 'CSTO' ) ).
+    DATA(lv_ekgrp) = CONV bkgrp( tvarvc_p( iv_name = 'ZMT_STO_EKGRP' iv_default = 'FGO' ) ).
+    SELECT k~bsart, k~ekorg, k~ekgrp, k~aedat FROM ekko AS k INNER JOIN ekpo AS p ON p~ebeln = k~ebeln
+      WHERE k~bstyp = 'F' AND k~reswk = @is_doc-supplying_plant AND p~werks = @is_doc-receiving_plant AND k~loekz = ' ' AND p~loekz = ' '
+      ORDER BY k~aedat DESCENDING
+      INTO TABLE @DATA(lt_last) UP TO 1 ROWS.
+    READ TABLE lt_last INTO DATA(ls_last) INDEX 1.
+    IF sy-subrc = 0.
+      lv_bsart = ls_last-bsart. lv_ekorg = ls_last-ekorg. lv_ekgrp = ls_last-ekgrp.
+    ENDIF.
+    SELECT SINGLE k~bukrs FROM t001w AS w INNER JOIN t001k AS k ON k~bwkey = w~bwkey WHERE w~werks = @is_doc-receiving_plant INTO @DATA(lv_bukrs).
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |Plant { is_doc-receiving_plant } not found| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'M_BEST_WRK' ID 'WERKS' FIELD is_doc-receiving_plant ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to create stock transport orders for plant { is_doc-receiving_plant }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'M_BEST_BSA' ID 'BSART' FIELD lv_bsart ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation for order type { lv_bsart }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    DATA: ls_hdr TYPE bapimepoheader, ls_hdrx TYPE bapimepoheaderx,
+          lt_it TYPE STANDARD TABLE OF bapimepoitem, lt_itx TYPE STANDARD TABLE OF bapimepoitemx,
+          lt_sch TYPE STANDARD TABLE OF bapimeposchedule, lt_schx TYPE STANDARD TABLE OF bapimeposchedulx,
+          lt_txt TYPE STANDARD TABLE OF bapimepotextheader, lt_ret TYPE bapiret2_t, lv_po TYPE ebeln.
+    ls_hdr = VALUE #( comp_code = lv_bukrs doc_type = lv_bsart purch_org = lv_ekorg pur_group = lv_ekgrp suppl_plnt = is_doc-supplying_plant doc_date = sy-datum ).
+    ls_hdrx = VALUE #( comp_code = 'X' doc_type = 'X' purch_org = 'X' pur_group = 'X' suppl_plnt = 'X' doc_date = 'X' ).
+    DATA(lv_date) = to_date( is_doc-delivery_date ).
+    IF lv_date IS INITIAL OR lv_date < sy-datum.
+      lv_date = sy-datum.
+    ENDIF.
+    DATA(lv_ext) = ext_date( lv_date ).
+    LOOP AT is_doc-items INTO DATA(ls_it).
+      DATA(lv_pos) = CONV ebelp( sy-tabix * 10 ).
+      APPEND VALUE #( po_item = lv_pos material = ls_it-material plant = is_doc-receiving_plant quantity = ls_it-quantity po_unit = ls_it-uom ) TO lt_it.
+      APPEND VALUE #( po_item = lv_pos po_itemx = 'X' material = 'X' plant = 'X' quantity = 'X' po_unit = xsdbool( ls_it-uom IS NOT INITIAL ) ) TO lt_itx.
+      APPEND VALUE #( po_item = lv_pos sched_line = '0001' delivery_date = lv_ext quantity = ls_it-quantity ) TO lt_sch.
+      APPEND VALUE #( po_item = lv_pos sched_line = '0001' po_itemx = 'X' sched_linex = 'X' delivery_date = 'X' quantity = 'X' ) TO lt_schx.
+    ENDLOOP.
+    DATA(lv_note) = |MT Command Centre{ COND string( WHEN is_doc-user IS NOT INITIAL THEN | - { is_doc-user }| ) }{ COND string( WHEN is_doc-note IS NOT INITIAL THEN |: { is_doc-note }| ) }|.
+    APPEND VALUE #( text_id = 'F01' text_form = '*' text_line = CONV tdline( lv_note ) ) TO lt_txt.
+    CALL FUNCTION 'BAPI_PO_CREATE1'
+      EXPORTING poheader = ls_hdr poheaderx = ls_hdrx testrun = gv_test
+      IMPORTING exppurchaseorder = lv_po
+      TABLES return = lt_ret poitem = lt_it poitemx = lt_itx poschedule = lt_sch poschedulex = lt_schx potextheader = lt_txt.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    IF rs-ok = abap_true AND gv_test = abap_false.
+      rs-ok = xsdbool( lv_po IS NOT INITIAL ).
+      rs-po = lv_po.
+    ELSEIF rs-ok = abap_true.
+      APPEND VALUE #( type = 'S' text = |Can be created: { lv_bsart }, { is_doc-supplying_plant } to { is_doc-receiving_plant }, purchasing { lv_ekorg } / { lv_ekgrp }| ) TO rs-messages.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD sto_change.
+    DATA(lv_err) = sto_check( iv_po = is_doc-po iv_actvt = '02' ).
+    IF lv_err IS NOT INITIAL.
+      fail( EXPORTING iv = lv_err CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs-po = is_doc-po.
+    DATA: lt_it TYPE STANDARD TABLE OF bapimepoitem, lt_itx TYPE STANDARD TABLE OF bapimepoitemx,
+          lt_sch TYPE STANDARD TABLE OF bapimeposchedule, lt_schx TYPE STANDARD TABLE OF bapimeposchedulx, lt_ret TYPE bapiret2_t.
+    SELECT ebelp, loekz FROM ekpo WHERE ebeln = @is_doc-po AND loekz = ' ' INTO TABLE @DATA(lt_p).
+    IF is_doc-delete = abap_true.
+      IF sto_dls( is_doc-po ) IS NOT INITIAL.
+        fail( EXPORTING iv = |{ condense( |{ is_doc-po ALPHA = OUT }| ) } has a delivery - delete the delivery first| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      LOOP AT lt_p INTO DATA(ls_p).
+        APPEND VALUE #( po_item = ls_p-ebelp delete_ind = 'L' ) TO lt_it.
+        APPEND VALUE #( po_item = ls_p-ebelp po_itemx = 'X' delete_ind = 'X' ) TO lt_itx.
+      ENDLOOP.
+    ELSE.
+      DATA(lv_date) = to_date( is_doc-delivery_date ).
+      DATA(lv_ext) = COND eeind( WHEN lv_date IS NOT INITIAL THEN ext_date( lv_date ) ).
+      LOOP AT lt_p INTO ls_p.
+        READ TABLE is_doc-items INTO DATA(ls_c) WITH KEY item = ls_p-ebelp.
+        DATA(lv_qty) = COND #( WHEN sy-subrc = 0 THEN ls_c-qty ).
+        IF lv_qty > 0.
+          APPEND VALUE #( po_item = ls_p-ebelp quantity = lv_qty ) TO lt_it.
+          APPEND VALUE #( po_item = ls_p-ebelp po_itemx = 'X' quantity = 'X' ) TO lt_itx.
+        ENDIF.
+        IF lv_qty > 0 OR lv_ext IS NOT INITIAL.
+          APPEND VALUE #( po_item = ls_p-ebelp sched_line = '0001' delivery_date = lv_ext quantity = lv_qty ) TO lt_sch.
+          APPEND VALUE #( po_item = ls_p-ebelp sched_line = '0001' po_itemx = 'X' sched_linex = 'X'
+                          delivery_date = xsdbool( lv_ext IS NOT INITIAL ) quantity = xsdbool( lv_qty > 0 ) ) TO lt_schx.
+        ENDIF.
+      ENDLOOP.
+      IF lt_it IS INITIAL AND lt_sch IS INITIAL.
+        fail( EXPORTING iv = |Nothing to change| CHANGING cs = rs ). RETURN.
+      ENDIF.
+    ENDIF.
+    CALL FUNCTION 'BAPI_PO_CHANGE'
+      EXPORTING purchaseorder = is_doc-po testrun = gv_test
+      TABLES return = lt_ret poitem = lt_it poitemx = lt_itx poschedule = lt_sch poschedulex = lt_schx.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+  ENDMETHOD.
+
+  METHOD sto_delivery.
+    DATA(lv_err) = sto_check( iv_po = is_doc-po iv_actvt = '03' ).
+    IF lv_err IS NOT INITIAL.
+      fail( EXPORTING iv = lv_err CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs-po = is_doc-po.
+    DATA: lt_req TYPE STANDARD TABLE OF bapidlvreftosto, lt_created TYPE STANDARD TABLE OF bapidlvitemcreated,
+          lt_ret TYPE bapiret2_t, lv_vbeln TYPE vbeln_vl.
+    " open quantity per item = ordered - already on deliveries (PO history 8)
+    SELECT ebelp, menge, meins FROM ekpo WHERE ebeln = @is_doc-po AND loekz = ' ' AND elikz = ' ' INTO TABLE @DATA(lt_p).
+    SELECT ebelp, menge FROM ekbe WHERE ebeln = @is_doc-po AND vgabe = '8' INTO TABLE @DATA(lt_h).
+    LOOP AT lt_p INTO DATA(ls_p).
+      DATA(lv_done) = CONV menge_d( 0 ).
+      LOOP AT lt_h INTO DATA(ls_h) WHERE ebelp = ls_p-ebelp.
+        lv_done = lv_done + ls_h-menge.
+      ENDLOOP.
+      IF ls_p-menge > lv_done.
+        APPEND VALUE #( ref_doc = is_doc-po ref_item = ls_p-ebelp dlv_qty = ls_p-menge - lv_done sales_unit = ls_p-meins ) TO lt_req.
+      ENDIF.
+    ENDLOOP.
+    IF lt_req IS INITIAL.
+      fail( EXPORTING iv = |Nothing left to deliver on { condense( |{ is_doc-po ALPHA = OUT }| ) }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF gv_test = abap_true.
+      rs-ok = abap_true.
+      APPEND VALUE #( type = 'S' text = |{ lines( lt_req ) } item(s) can be delivered| ) TO rs-messages.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'BAPI_OUTB_DELIVERY_CREATE_STO'
+      IMPORTING delivery = lv_vbeln
+      TABLES stock_trans_items = lt_req created_items = lt_created return = lt_ret.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    IF lv_vbeln IS INITIAL OR line_exists( lt_ret[ type = 'E' ] ) OR line_exists( lt_ret[ type = 'A' ] ).
+      rs-ok = abap_false.
+      IF NOT line_exists( rs-messages[ type = 'E' ] ).
+        APPEND VALUE #( type = 'E' text = |SAP created no delivery| ) TO rs-messages.
+      ENDIF.
+      RETURN.
+    ENDIF.
+    SELECT SINGLE vstel FROM likp WHERE vbeln = @lv_vbeln INTO @DATA(lv_vstel).
+    AUTHORITY-CHECK OBJECT 'V_LIKP_VST' ID 'VSTEL' FIELD lv_vstel ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.   " caller rolls back
+      fail( EXPORTING iv = |No authorisation for shipping point { lv_vstel }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs-ok = abap_true.
+    rs-delivery = lv_vbeln.
+  ENDMETHOD.
+
+  METHOD sto_delete_delivery.
+    DATA(lv_err) = sto_check( iv_po = is_doc-po iv_actvt = '03' ).
+    IF lv_err IS NOT INITIAL.
+      fail( EXPORTING iv = lv_err CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs-po = is_doc-po.
+    DATA(lt_dl) = sto_dls( is_doc-po ).
+    DELETE lt_dl WHERE wbstk <> 'A'.   " A = goods issue not posted yet
+    READ TABLE lt_dl INTO DATA(ls_dl) INDEX 1.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No delivery without goods issue on { condense( |{ is_doc-po ALPHA = OUT }| ) }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    SELECT SINGLE vstel FROM likp WHERE vbeln = @ls_dl-vbeln INTO @DATA(lv_vstel).
+    AUTHORITY-CHECK OBJECT 'V_LIKP_VST' ID 'VSTEL' FIELD lv_vstel ID 'ACTVT' FIELD '06'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to delete deliveries of shipping point { lv_vstel }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs-delivery = ls_dl-vbeln.
+    IF gv_test = abap_true.
+      rs-ok = abap_true.
+      APPEND VALUE #( type = 'S' text = |Delivery { condense( |{ ls_dl-vbeln ALPHA = OUT }| ) } can be deleted| ) TO rs-messages.
+      RETURN.
+    ENDIF.
+    DATA: ls_hd TYPE bapiobdlvhdrchg, ls_hdc TYPE bapiobdlvhdrctrlchg, lt_ret TYPE bapiret2_t.
+    ls_hd-deliv_numb = ls_dl-vbeln.
+    ls_hdc = VALUE #( deliv_numb = ls_dl-vbeln dlv_del = 'X' ).
+    CALL FUNCTION 'BAPI_OUTB_DELIVERY_CHANGE'
+      EXPORTING header_data = ls_hd header_control = ls_hdc delivery = ls_dl-vbeln
+      TABLES return = lt_ret.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+  ENDMETHOD.
+
+  METHOD sto_gi.
+    DATA(lv_err) = sto_check( iv_po = is_doc-po iv_actvt = '03' ).
+    IF lv_err IS NOT INITIAL.
+      fail( EXPORTING iv = lv_err CHANGING cs = rs ). RETURN.
+    ENDIF.
+    DATA(lt_dl) = sto_dls( is_doc-po ).
+    DELETE lt_dl WHERE wbstk <> 'A'.   " A = goods issue not posted yet
+    READ TABLE lt_dl INTO DATA(ls_dl) INDEX 1.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No delivery waiting for goods issue on { condense( |{ is_doc-po ALPHA = OUT }| ) } - create the delivery first| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    DATA(ls_d) = is_doc.
+    ls_d-delivery = ls_dl-vbeln.
+    rs = post_gi( ls_d ).
+    rs-po = is_doc-po.
+    rs-delivery = ls_dl-vbeln.
+    IF gv_test = abap_true AND rs-ok = abap_true.
+      APPEND VALUE #( type = 'S' text = |Goods issue can be posted for delivery { condense( |{ ls_dl-vbeln ALPHA = OUT }| ) }| ) TO rs-messages.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD sto_reverse_gi.
+    DATA(lv_err) = sto_check( iv_po = is_doc-po iv_actvt = '03' ).
+    IF lv_err IS NOT INITIAL.
+      fail( EXPORTING iv = lv_err CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs-po = is_doc-po.
+    SELECT SINGLE belnr FROM ekbe WHERE ebeln = @is_doc-po AND vgabe = '1' INTO @DATA(lv_gr).
+    IF sy-subrc = 0.
+      fail( EXPORTING iv = |Goods were already received on { condense( |{ is_doc-po ALPHA = OUT }| ) } ({ lv_gr }) - the goods issue cannot be reversed| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    DATA(lt_dl) = sto_dls( is_doc-po ).
+    DELETE lt_dl WHERE wbstk <> 'B' AND wbstk <> 'C'.   " goods issue posted (B = partly, C = fully)
+    READ TABLE lt_dl INTO DATA(ls_dl) INDEX 1.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No goods issue to reverse on { condense( |{ is_doc-po ALPHA = OUT }| ) }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    IF ls_dl-fkstk = 'B' OR ls_dl-fkstk = 'C'.
+      fail( EXPORTING iv = |Delivery { condense( |{ ls_dl-vbeln ALPHA = OUT }| ) } is invoiced - cancel the invoice first| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    SELECT SINGLE vstel FROM likp WHERE vbeln = @ls_dl-vbeln INTO @DATA(lv_vstel).
+    AUTHORITY-CHECK OBJECT 'V_LIKP_VST' ID 'VSTEL' FIELD lv_vstel ID 'ACTVT' FIELD '02'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation for shipping point { lv_vstel }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs-delivery = ls_dl-vbeln.
+    IF gv_test = abap_true.
+      rs-ok = abap_true.
+      APPEND VALUE #( type = 'S' text = |Goods issue of delivery { condense( |{ ls_dl-vbeln ALPHA = OUT }| ) } can be reversed| ) TO rs-messages.
+      RETURN.
+    ENDIF.
+    DATA: lt_mesg TYPE STANDARD TABLE OF mesg, ls_emkpf TYPE emkpf, lv_budat TYPE budat.
+    lv_budat = sy-datum.
+    CALL FUNCTION 'WS_REVERSE_GOODS_ISSUE'
+      EXPORTING i_vbeln = ls_dl-vbeln i_budat = lv_budat i_tcode = 'VL09' i_vbtyp = 'J'
+      IMPORTING es_emkpf = ls_emkpf
+      TABLES t_mesg = lt_mesg
+      EXCEPTIONS error_reverse_goods_issue = 1 OTHERS = 2.
+    DATA(lv_rc) = sy-subrc.
+    LOOP AT lt_mesg INTO DATA(ls_m) WHERE msgty CA 'EA'.
+      APPEND VALUE #( type = 'E' text = ls_m-text ) TO rs-messages.
+    ENDLOOP.
+    rs-ok = xsdbool( lv_rc = 0 AND ls_emkpf-mblnr IS NOT INITIAL AND NOT line_exists( rs-messages[ type = 'E' ] ) ).
+    IF rs-ok = abap_true.
+      rs-material_doc = ls_emkpf-mblnr.
+    ELSEIF NOT line_exists( rs-messages[ type = 'E' ] ).
+      APPEND VALUE #( type = 'E' text = |SAP did not reverse the goods issue of { condense( |{ ls_dl-vbeln ALPHA = OUT }| ) }| ) TO rs-messages.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD sto_invoice.
+    DATA(lv_err) = sto_check( iv_po = is_doc-po iv_actvt = '03' ).
+    IF lv_err IS NOT INITIAL.
+      fail( EXPORTING iv = lv_err CHANGING cs = rs ). RETURN.
+    ENDIF.
+    DATA(lt_dl) = sto_dls( is_doc-po ).
+    " goods issued, billing relevant (A / B) and not fully billed
+    DELETE lt_dl WHERE ( wbstk <> 'B' AND wbstk <> 'C' ) OR fkstk = 'C' OR fkstk = ' '.
+    IF lt_dl IS INITIAL.
+      fail( EXPORTING iv = |Nothing to invoice on { condense( |{ is_doc-po ALPHA = OUT }| ) }: no issued delivery that still needs a tax invoice| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    DATA(ls_d) = is_doc.
+    ls_d-deliveries = VALUE #( FOR d IN lt_dl ( d-vbeln ) ).
+    rs = create_billing( ls_d ).
+    rs-po = is_doc-po.
+  ENDMETHOD.
+
+  METHOD sto_receive.
+    DATA(lv_err) = sto_check( iv_po = is_doc-po iv_actvt = '03' ).
+    IF lv_err IS NOT INITIAL.
+      fail( EXPORTING iv = lv_err CHANGING cs = rs ). RETURN.
+    ENDIF.
+    rs-po = is_doc-po.
+    SELECT ebelp, matnr, werks, lgort, meins FROM ekpo WHERE ebeln = @is_doc-po AND loekz = ' ' INTO TABLE @DATA(lt_p).
+    READ TABLE lt_p INTO DATA(ls_p0) INDEX 1.
+    AUTHORITY-CHECK OBJECT 'M_MSEG_BWA' ID 'BWART' FIELD '101' ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation for movement type 101| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    AUTHORITY-CHECK OBJECT 'M_MSEG_WMB' ID 'WERKS' FIELD ls_p0-werks ID 'ACTVT' FIELD '01'.
+    IF sy-subrc <> 0.
+      fail( EXPORTING iv = |No authorisation to post goods receipts in plant { ls_p0-werks }| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    " in transit per item and batch = issued (history 6) - received (history 1), each with its debit / credit sign
+    SELECT ebelp, vgabe, shkzg, menge, charg FROM ekbe WHERE ebeln = @is_doc-po AND ( vgabe = '6' OR vgabe = '1' ) INTO TABLE @DATA(lt_h).
+    TYPES: BEGIN OF ty_tr, ebelp TYPE ebelp, charg TYPE charg_d, qty TYPE menge_d, END OF ty_tr.
+    DATA: lt_tr TYPE SORTED TABLE OF ty_tr WITH UNIQUE KEY ebelp charg.
+    LOOP AT lt_h INTO DATA(ls_h).
+      " issue 641 (H) and a receipt reversal 102 (H) add to transit; an issue reversal 642 (S) and a receipt 101 (S) take away
+      DATA(lv_q) = COND menge_d( WHEN ls_h-shkzg = 'H' THEN ls_h-menge ELSE 0 - ls_h-menge ).
+      READ TABLE lt_tr ASSIGNING FIELD-SYMBOL(<tr>) WITH TABLE KEY ebelp = ls_h-ebelp charg = ls_h-charg.
+      IF sy-subrc = 0.
+        <tr>-qty = <tr>-qty + lv_q.
+      ELSE.
+        INSERT VALUE #( ebelp = ls_h-ebelp charg = ls_h-charg qty = lv_q ) INTO TABLE lt_tr.
+      ENDIF.
+    ENDLOOP.
+    " delivery items of the issued deliveries: storage location and delivery item per batch
+    DATA(lt_dl) = sto_dls( is_doc-po ).
+    DELETE lt_dl WHERE wbstk <> 'B' AND wbstk <> 'C'.   " goods issue posted (B = partly, C = fully)
+    IF lt_dl IS INITIAL.
+      fail( EXPORTING iv = |Nothing in transit on { condense( |{ is_doc-po ALPHA = OUT }| ) }: post the goods issue first| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    SELECT vbeln, posnr, vgpos, charg, lgort FROM lips FOR ALL ENTRIES IN @lt_dl
+      WHERE vbeln = @lt_dl-vbeln AND lfimg > 0 INTO TABLE @DATA(lt_li).
+    DATA: lt_gm TYPE STANDARD TABLE OF bapi2017_gm_item_create, lt_ret TYPE bapiret2_t, lv_mblnr TYPE mblnr, lv_myear TYPE mjahr,
+          lv_left_all TYPE menge_d.
+    DATA(lv_gr_lgort) = CONV lgort_d( tvarvc_p( iv_name = 'ZMT_STO_GR_LGORT' iv_default = '' ) ).
+    LOOP AT is_doc-items INTO DATA(ls_it) WHERE qty > 0.
+      READ TABLE lt_p INTO DATA(ls_p) WITH KEY ebelp = ls_it-item.
+      IF sy-subrc <> 0.
+        fail( EXPORTING iv = |Item { condense( |{ ls_it-item ALPHA = OUT }| ) } is not on { condense( |{ is_doc-po ALPHA = OUT }| ) }| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      DATA(lv_need) = ls_it-qty.
+      DATA(lv_avail) = CONV menge_d( 0 ).
+      LOOP AT lt_tr INTO DATA(ls_tr) WHERE ebelp = ls_it-item AND qty > 0.
+        lv_avail = lv_avail + ls_tr-qty.
+        CHECK lv_need > 0.
+        DATA(lv_take) = nmin( val1 = lv_need val2 = ls_tr-qty ).
+        lv_need = lv_need - lv_take.
+        " storage location: the STO item's, else the batch's own code if the receiving plant has it, else TVARVC ZMT_STO_GR_LGORT
+        DATA(lv_posnr) = CONV posnr_vl( ls_it-item ).
+        READ TABLE lt_li INTO DATA(ls_li) WITH KEY vgpos = lv_posnr charg = ls_tr-charg.
+        DATA(lv_lgort) = ls_p-lgort.
+        IF lv_lgort IS INITIAL AND ls_li-lgort IS NOT INITIAL.
+          SELECT SINGLE lgort FROM t001l WHERE werks = @ls_p-werks AND lgort = @ls_li-lgort INTO @lv_lgort.
+        ENDIF.
+        IF lv_lgort IS INITIAL.
+          lv_lgort = lv_gr_lgort.
+        ENDIF.
+        IF lv_lgort IS INITIAL.
+          fail( EXPORTING iv = |Item { condense( |{ ls_it-item ALPHA = OUT }| ) }: no storage location to receive into at { ls_p-werks } (set it on the STO item)| CHANGING cs = rs ). RETURN.
+        ENDIF.
+        APPEND VALUE #( material = ls_p-matnr plant = ls_p-werks stge_loc = lv_lgort batch = ls_tr-charg move_type = '101' mvt_ind = 'B'
+                        entry_qnt = lv_take entry_uom = ls_p-meins po_number = is_doc-po po_item = ls_it-item
+                        deliv_numb_to_search = ls_li-vbeln deliv_item_to_search = ls_li-posnr ) TO lt_gm.
+        CLEAR ls_li.
+      ENDLOOP.
+      IF lv_need > 0.
+        fail( EXPORTING iv = |Item { condense( |{ ls_it-item ALPHA = OUT }| ) }: only { lv_avail } { ls_p-meins } in transit| CHANGING cs = rs ). RETURN.
+      ENDIF.
+      lv_left_all = lv_left_all + lv_avail - ls_it-qty.
+    ENDLOOP.
+    IF lt_gm IS INITIAL.
+      fail( EXPORTING iv = |Give the quantity received on at least one item| CHANGING cs = rs ). RETURN.
+    ENDIF.
+    DATA: ls_head TYPE bapi2017_gm_head_01, ls_code TYPE bapi2017_gm_code.
+    ls_head = VALUE #( pstng_date = sy-datum doc_date = sy-datum ref_doc_no = is_doc-po header_txt = 'MT Command Centre' ).
+    ls_code-gm_code = '01'.
+    CALL FUNCTION 'BAPI_GOODSMVT_CREATE'
+      EXPORTING goodsmvt_header = ls_head goodsmvt_code = ls_code testrun = gv_test
+      IMPORTING materialdocument = lv_mblnr matdocumentyear = lv_myear
+      TABLES goodsmvt_item = lt_gm return = lt_ret.
+    add_bapiret( EXPORTING it = lt_ret CHANGING cs = rs ).
+    rs-ok = xsdbool( NOT line_exists( lt_ret[ type = 'E' ] ) AND NOT line_exists( lt_ret[ type = 'A' ] ) ).
+    IF rs-ok = abap_false OR gv_test = abap_true.
+      RETURN.
+    ENDIF.
+    rs-ok = xsdbool( lv_mblnr IS NOT INITIAL ).
+    rs-material_doc = lv_mblnr.
+    " close short: the rest will not come - delivery completed on the received items; what stays in transit is the loss
+    IF rs-ok = abap_true AND is_doc-close_short = abap_true.
+      DATA: lt_it TYPE STANDARD TABLE OF bapimepoitem, lt_itx TYPE STANDARD TABLE OF bapimepoitemx, lt_ret2 TYPE bapiret2_t.
+      LOOP AT is_doc-items INTO ls_it WHERE qty > 0.
+        APPEND VALUE #( po_item = ls_it-item no_more_gr = 'X' ) TO lt_it.
+        APPEND VALUE #( po_item = ls_it-item po_itemx = 'X' no_more_gr = 'X' ) TO lt_itx.
+      ENDLOOP.
+      CALL FUNCTION 'BAPI_PO_CHANGE'
+        EXPORTING purchaseorder = is_doc-po
+        TABLES return = lt_ret2 poitem = lt_it poitemx = lt_itx.
+      add_bapiret( EXPORTING it = lt_ret2 CHANGING cs = rs ).
+      IF line_exists( lt_ret2[ type = 'E' ] ) OR line_exists( lt_ret2[ type = 'A' ] ).
+        rs-ok = abap_false.   " caller rolls back the receipt as well: nothing half done
+        APPEND VALUE #( type = 'E' text = |The STO could not be closed - nothing was posted| ) TO rs-messages.
+        RETURN.
+      ENDIF.
+      rs-transit_loss = lv_left_all.
+      IF lv_left_all > 0.
+        APPEND VALUE #( type = 'W' text = |Closed short: { lv_left_all } stays in transit as a loss for finance to settle| ) TO rs-messages.
       ENDIF.
     ENDIF.
   ENDMETHOD.
