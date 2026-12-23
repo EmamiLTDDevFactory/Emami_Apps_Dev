@@ -141,7 +141,12 @@ export async function loginWithHubEmail(email: string): Promise<HubEmailLoginRes
     const isFinance = asFlag(sapResponse.IsFinance);
     const isProxy = asFlag(sapResponse.IsProxy);
 
-    return { ok: true, employeeId: employeeId.toUpperCase(), role, isManager, isFinance, isProxy, name: sapResponse.Name, info };
+    // sapResponse.Name can come back blank for a given PERNR - without a fallback here,
+    // AuthContext's PROFILES default ('John Doe' etc.) silently stays as this real employee's
+    // name, including on any claim they go on to submit (EmpName is sent straight from it).
+    const name = sapResponse.Name || nameFromEmail(email);
+
+    return { ok: true, employeeId: employeeId.toUpperCase(), role, isManager, isFinance, isProxy, name, info };
   } catch {
     return { ok: false, error: 'Could not reach the server.' };
   }
