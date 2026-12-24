@@ -313,6 +313,18 @@ test('simulate POs again (converted ones too, nothing saved) and the admin "chec
         assert.equal((await call('POST', '/b2b/simulate', 'view@x.in', { poNos: [] })).status, 400);
         assert.equal((await call('POST', '/b2b/simulate', 'view@x.in', { poNos: ['NOT-MINE-1'] })).status, 403);
 
+        // a PO older than the list period (45 days) can still be simulated / decided by number
+        const sapMod = require('../sap');
+        const realPos = sapMod.b2bPos;
+        sapMod.b2bPos = async (o = {}) => (await realPos(o)).filter((p) => o.days === 0 || p.poNo !== 'QH-7781902');
+        router._test.forget();
+        try {
+            assert.ok(!(await call('GET', '/b2b/pos', 'view@x.in')).body.pos.some((p) => p.poNo === 'QH-7781902'), 'not in the 45-day list');
+            const old = await call('POST', '/b2b/simulate', 'view@x.in', { poNos: ['QH-7781902'] });
+            assert.equal(old.status, 200, JSON.stringify(old.body));
+            assert.equal(old.body.result.runs[0].simulated, true);
+        } finally { sapMod.b2bPos = realPos; router._test.forget(); }
+
         // check only: admin only, with a reason; postings refused, checks and simulations still run
         assert.equal((await call('PUT', '/admin/sap-mode', 'op@x.in', { checkOnly: true, reason: 'UAT in production' })).status, 403);
         assert.equal((await call('PUT', '/admin/sap-mode', 'admin@x.in', { checkOnly: true })).status, 400);

@@ -654,7 +654,8 @@ const PO_ITEM = /^\d{1,6}$/;
 /** Period of the Retailer PO list: 45 (default) / 90 / 180 days, or 0 = all POs. */
 const B2B_PERIODS = [45, 90, 180, 0];
 const b2bDays = (req) => { const d = Number(req.query.days); return B2B_PERIODS.includes(d) ? d : 45; };
-const b2bPos = (req) => { const days = b2bDays(req); return cached(`b2bPos|${days}`, 30_000, refreshOf(req), () => sap.b2bPos({ days })); };
+/** `days` overrides the list period: 0 = all POs (used when one PO is looked up by number, whatever the list shows). */
+const b2bPos = (req, days = b2bDays(req)) => { return cached(`b2bPos|${days}`, 30_000, refreshOf(req), () => sap.b2bPos({ days })); };
 /** The MT channels the PO filter always offers (names from SAP's TVTWT via the value help); MTCC_B2B_CHANNELS overrides. */
 const b2bChannels = async () => {
     const codes = String(process.env.MTCC_B2B_CHANNELS || '30,55').split(',').map((c) => c.trim()).filter((c) => /^[0-9A-Z]{2}$/.test(c));
@@ -675,8 +676,8 @@ function lineState(l, notes) {
     if (n?.type === 'KEEP_REJECTION') return 'CLOSED';
     return 'OPEN';
 }
-async function b2bView(req) {
-    const [pos, notes] = await Promise.all([b2bPos(req), store().entities.list('b2bnote', { limit: 5000 })]);
+async function b2bView(req, days) {
+    const [pos, notes] = await Promise.all([b2bPos(req, days ?? b2bDays(req)), store().entities.list('b2bnote', { limit: 5000 })]);
     const byLine = new Map();
     for (const n of notes.sort((a, b) => String(b.createdAt || b.id).localeCompare(String(a.createdAt || a.id)))) {
         const k = lineKey(n.poNo, n.poItem);
@@ -705,7 +706,7 @@ router.get('/b2b/pos/:po/lines/:item/substitutes', handle(async (req) => {
     const poNo = str(req.params.po, 35);
     const poItem = str(req.params.item, 6);
     if (!PO_NO.test(poNo) || !PO_ITEM.test(poItem)) throw new NotFound();
-    const p = (await b2bView(req)).find((x) => x.poNo === poNo);
+    const p = (await b2bView(req, 0)).find((x) => x.poNo === poNo);
     if (!p) throw new NotFound();
     return { substitutes: await G.sapSlot(() => sap.b2bSubstitutes(poNo, poItem.padStart(5, '0'))) };
 }));
@@ -714,7 +715,7 @@ router.post('/b2b/run', handle(async (req) => idempotent(req, async () => {
     need(req, 'operator', 'convert retailer POs');
     const poNos = Array.isArray(req.body?.poNos) ? req.body.poNos.map((x) => str(x, 35)).filter((x) => PO_NO.test(x)).slice(0, 200) : [];
     const testRun = req.body?.testRun === true;
-    const mine = await b2bView(req);
+    const mine = await b2bView(req, poNos.length ? 0 : undefined); // chosen POs: any age; "all open": the list period
     const visible = new Set(mine.map((p) => p.poNo));
     if (poNos.some((x) => !visible.has(x))) throw new Forbidden('One of these POs is outside your scope.');
     // "all open" is always sent as the user's own POs: SAP must never convert another sales org's POs for this user
@@ -732,7 +733,7 @@ router.post('/b2b/run', handle(async (req) => idempotent(req, async () => {
 router.post('/b2b/simulate', handle(async (req) => {
     const poNos = Array.isArray(req.body?.poNos) ? [...new Set(req.body.poNos.map((x) => str(x, 35)).filter((x) => PO_NO.test(x)))].slice(0, 20) : [];
     if (!poNos.length) throw new BadInput('Choose at least one PO (up to 20).');
-    const visible = new Set((await b2bView(req)).map((p) => p.poNo));
+    const visible = new Set((await b2bView(req, 0)).map((p) => p.poNo)); // all POs: the PO may be older than the list period
     if (poNos.some((x) => !visible.has(x))) throw new Forbidden('One of these POs is outside your scope.');
     if (sap.source() !== 'odata') await primeProtection();
     const [r] = await DOCS.runChunks('B2B_SIMULATE', [{ ref: '1', poNos, user: req.email }], { user: req.email, testRun: true, requestId: `SIM-${crypto.randomUUID().slice(0, 12)}` });
@@ -748,7 +749,7 @@ router.post('/b2b/lines/action', handle(async (req) => idempotent(req, async () 
     const poNo = str(b.poNo, 35);
     const poItem = str(b.poItem, 6).padStart(5, '0');
     if (!PO_NO.test(poNo) || !PO_ITEM.test(poItem)) throw new BadInput('PO number / item.');
-    const p = (await b2bView(req)).find((x) => x.poNo === poNo);
+    const p = (await b2bView(req, 0)).find((x) => x.poNo === poNo);
     const l = p?.lines.find((x) => x.poItem === poItem);
     if (!l) throw new NotFound('PO line not found (or outside your scope).');
     const material = b.material !== undefined ? str(b.material, 18).toUpperCase() : '';
