@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { getHubEmail, loginWithHubEmail } from '../lib/hubEmailLogin';
 import { resolveIsAdmin } from '../lib/adminAccess';
+import { isHubSuperAdmin } from '../lib/hubAccessApi';
 import { EmployeeProfile, UserRole } from '../types';
 
 interface AuthContextType {
@@ -187,6 +188,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsFinance(asFlag(info?.IsFinance));
         setIsProxy(asFlag(info?.IsProxy));
         setActiveRole(role);
+        // Upgrade-only: a hub-wide Super Admin is treated as an Expense admin too, same as SAP's
+        // own IsAdmin flag already is. Runs after the line above, never instead of it - on a slow
+        // or failed lookup this just leaves resolveIsAdmin's result as-is, it never revokes admin.
+        if (hubEmailForRefresh) {
+          isHubSuperAdmin(hubEmailForRefresh).then((isSuper) => { if (isSuper) setIsAdmin(true); });
+        }
       } catch (error) {
         console.error('Failed to restore user session:', error);
         if (typeof window !== 'undefined' && window.sessionStorage) {
@@ -232,6 +239,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsManager(asFlag(info?.IsManager));
       setIsFinance(asFlag(info?.IsFinance));
       setIsProxy(asFlag(info?.IsProxy));
+      // Upgrade-only: see the identical comment on the restoreSession path above.
+      const hubEmail = getHubEmail();
+      if (hubEmail) {
+        isHubSuperAdmin(hubEmail).then((isSuper) => { if (isSuper) setIsAdmin(true); });
+      }
 
       const sessionData = JSON.stringify({ role, employeeId, name, info });
       if (typeof window !== 'undefined' && window.sessionStorage) {
