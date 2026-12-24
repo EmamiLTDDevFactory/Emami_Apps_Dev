@@ -203,7 +203,7 @@ test('simple budget: IT links brand names, users upload their sheets in Rs crore
   await simple.getByRole('button', { name: /Template FY'27 OB/ }).click();
   const tpl = await takeFile(page);
   expect(tpl.name).toMatch(/-OB-Rs-crore\.xlsx$/);
-  expect(tpl.wb.SheetNames).toEqual(['Start here', 'ATL', 'BTL Research', 'BTL Others', 'Visibility MT', 'Visibility E-com', 'Model', 'Creative']);
+  expect(tpl.wb.SheetNames).toEqual(['Start here', 'ATL', 'Film', 'BTL Research', 'BTL Others', 'Visibility MT', 'Visibility E-com', 'Model', 'Creative']);
   const atl = XLSX.utils.sheet_to_json<unknown[]>(tpl.wb.Sheets.ATL, { header: 1, defval: null });
   expect(atl[1].slice(0, 2)).toEqual(['Brand', 'Apr-26']);
   expect(atl.slice(2).map((r) => r[0])).toEqual(['E2E Brand One', 'E2E Brand New', 'E2E Launch']);

@@ -1,8 +1,8 @@
 /*
   Simple budget template (2026-12-21, user request: the code-based template was too hard for the brand / finance teams).
 
-  The users keep what they know: one sheet per budget head (ATL, BTL Research, BTL Others, Visibility MT, Visibility
-  E-com, Model, Creative), their own brand names down, Apr - Mar across, amounts in Rs crore, no codes and no total rows.
+  The users keep what they know: one sheet per budget head (ATL, Film, BTL Research, BTL Others, Visibility MT, Visibility
+  E-com, Model, Creative - Film added 2026-12-24: Film = report header FILM PROD, user), their own brand names down, Apr - Mar across, amounts in Rs crore, no codes and no total rows.
   The app turns it into budget lines: sheet -> report header, brand name -> reporting key (SAP report row) through the
   brand-name list IT keeps (setting "budgetBrands", from the IT file), crore -> rupees (shown in lakh as before).
   Each line keeps its sheet and brand name (labels), so the template comes back exactly as it was uploaded.
@@ -18,6 +18,7 @@
 const SETTING = 'budgetBrands';
 const SHEETS = [
     { sheet: 'ATL', header: 'ATL', aliases: ['ATL'] },
+    { sheet: 'Film', header: 'FILM PROD', aliases: ['FILM', 'FLIM', 'FILM PROD', 'FILM PRODUCTION', 'FILMPROD'] },
     { sheet: 'BTL Research', header: 'BTL', aliases: ['BTL RESEARCH'] },
     { sheet: 'BTL Others', header: 'BTL', aliases: ['BTL OTHERS', 'BTL OTHER'] },
     { sheet: 'Visibility MT', header: 'BTL', aliases: ['VISIBILITY MT', 'MT'] },
@@ -130,7 +131,7 @@ function simpleTemplate(entries, lines) {
     const byName = new Map(names.map((e) => [norm(e.name), e]));
     const at = new Map(); // sheet|NAME -> row
     sheets.forEach((s) => s.rows.forEach((r) => at.set(`${s.sheet}|${norm(r.name)}`, r)));
-    const fallbackSheet = { ATL: 'ATL', BTL: 'BTL Others', MODELLING: 'Model', CREATIVE: 'Creative' };
+    const fallbackSheet = { ATL: 'ATL', 'FILM PROD': 'Film', BTL: 'BTL Others', MODELLING: 'Model', CREATIVE: 'Creative' };
     let unplaced = 0;
     for (const l of lines || []) {
         let r = l.labels?.sheet ? at.get(`${l.labels.sheet}|${norm(l.labels.name)}`) : null;

@@ -85,6 +85,9 @@ Stored in Postgres schema `publicity_expenses` (created on first use, additive o
   which active budgets carry the old link and moves them (a new version each, audit `budget.relink`, roll-back as any
   version). The link list offers SAP rows with postings this year or last year. Step-by-step guide for the teams:
   *Budget upload - step-by-step guide.pdf* in the *Budget manual template* folder.
+- **Film sheet (user 2026-12-24)** - the simple template has a Film sheet (after ATL): Film = report header FILM PROD,
+  the existing MIS column. Read also when spelt "Flim" / "Film Prod". The PL sheet of the function's file (business-level
+  DSR / IMD figures, not by brand) is not read - pending the user's decision.
 - **Budget in force = latest version (user decision 2026-12-22)** - RB is the revised budget that replaces OB as a whole,
   like versioning. Per fiscal year the server decides once (`effectiveBudget` / `basisOf` in budget.js, called at the
   end of `reportRows`): the year has an active RB upload (or, on SAP / mock budget, any RB amount) -> RB everywhere, a

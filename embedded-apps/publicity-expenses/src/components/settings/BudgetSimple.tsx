@@ -3,7 +3,7 @@
  * Simple budget template (2026-12-21, user request: the code-based template was too hard for the brand / finance teams).
  *
  * Users' file: "Start here" (fiscal year, OB / RB) + one sheet per budget head as they keep it today - ATL, BTL Research,
- * BTL Others, Visibility MT, Visibility E-com, Model, Creative - brand names down, Apr - Mar across, Rs crore. No codes,
+ * BTL Others, Visibility MT, Visibility E-com, Model, Creative, Film (= FILM PROD) - brand names down, Apr - Mar across, Rs crore. No codes,
  * no total rows, no H1 / H2 / TOTAL / PY columns. The server turns brand names into SAP report rows with the brand-name
  * list IT keeps ("IT file": brand name -> reporting key, or "total row" to skip), converts crore to rupees (screens show
  * lakh as before) and keeps each line's sheet + brand name, so the download gives the users their own sheets back.
@@ -23,8 +23,8 @@ const CR = 1e7;
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
 const norm = (s: unknown) => String(s ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
 /** Sheets of the users' file (same list as the server, budgetSimple.js); the upload matches names loosely. */
-export const SIMPLE_SHEETS = ['ATL', 'BTL Research', 'BTL Others', 'Visibility MT', 'Visibility E-com', 'Model', 'Creative'];
-const SHEET_ALIAS: Record<string, string> = { 'VISIBILITY ECOM': 'Visibility E-com', 'VISIBILITY E COM': 'Visibility E-com', ECOM: 'Visibility E-com', 'E-COM': 'Visibility E-com', MT: 'Visibility MT', MODELLING: 'Model', MODELING: 'Model', 'BTL OTHER': 'BTL Others' };
+export const SIMPLE_SHEETS = ['ATL', 'Film', 'BTL Research', 'BTL Others', 'Visibility MT', 'Visibility E-com', 'Model', 'Creative'];
+const SHEET_ALIAS: Record<string, string> = { FLIM: 'Film', 'FILM PROD': 'Film', 'FILM PRODUCTION': 'Film', FILMPROD: 'Film', 'VISIBILITY ECOM': 'Visibility E-com', 'VISIBILITY E COM': 'Visibility E-com', ECOM: 'Visibility E-com', 'E-COM': 'Visibility E-com', MT: 'Visibility MT', MODELLING: 'Model', MODELING: 'Model', 'BTL OTHER': 'BTL Others' };
 const sheetOf = (n: string) => SIMPLE_SHEETS.find((s) => norm(s) === norm(n).replace(/[–—]/g, '-')) ?? SHEET_ALIAS[norm(n)] ?? null;
 const monthLabels = (fy: number) => ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'].map((m, i) => `${m}-${String((i < 9 ? fy : fy + 1) % 100).padStart(2, '0')}`);
 const fyText = (fy: number) => `${fy}-${String((fy + 1) % 100).padStart(2, '0')}`;
@@ -89,7 +89,7 @@ export function SimpleBudget({ onSaved }: { onSaved: () => void }) {
         ['Marketing budget - simple template'], [],
         ['Fiscal year', fyText(fy)], ['Budget', kind === 'OB' ? 'OB (opening budget)' : 'RB (revised budget)'], ['Amounts in', 'Rs crore'], [],
         ['How to fill it'],
-        ['1. Open the sheet of your budget head (ATL, BTL Research, BTL Others, Visibility MT, Visibility E-com, Model, Creative).'],
+        ['1. Open the sheet of your budget head (ATL, Film, BTL Research, BTL Others, Visibility MT, Visibility E-com, Model, Creative).'],
         ['2. Type each brand\'s budget in the month columns, in Rs crore. No budget = leave it blank.'],
         ['3. Delete the other teams\' tabs, then send the file (admin: Settings > Budget upload). Only the sheets in the file are replaced; the rest stays. A minus amount is taken as plus.'], [],
         ['New brand?', 'Type its name in an empty row at the end of the sheet. The app asks once which SAP product it is.'],
@@ -239,7 +239,7 @@ export function SimpleBudget({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-const SHEET_SHORT: Record<string, string> = { ATL: 'ATL', 'BTL Research': 'BTL R', 'BTL Others': 'BTL O', 'Visibility MT': 'Vis MT', 'Visibility E-com': 'Vis E-com', Model: 'Model', Creative: 'Creative' };
+const SHEET_SHORT: Record<string, string> = { ATL: 'ATL', Film: 'Film', 'BTL Research': 'BTL R', 'BTL Others': 'BTL O', 'Visibility MT': 'Vis MT', 'Visibility E-com': 'Vis E-com', Model: 'Model', Creative: 'Creative' };
 const isNew = (k: string) => /^NEW-/i.test(k);
 type Draft = { id: number; name: string; link: string; sheets: string[]; note: string };
 /** Link select value: '' not linked, __ignore total row, __new new product (key made on save), NEW-... kept, else the SAP key. */

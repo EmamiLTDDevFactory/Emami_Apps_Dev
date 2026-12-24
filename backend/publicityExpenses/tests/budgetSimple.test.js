@@ -27,7 +27,7 @@ test('brand-name list: cleaned, total rows have no key, duplicates and bad keys 
     assert.match(BS.validateBrands([{ name: 'NRO', key: 'A' }, { name: 'nro', key: 'B' }]).errors[0].message, /twice/);
     assert.match(BS.validateBrands([{ name: 'X', key: '<script>' }]).errors[0].message, /not allowed/);
     assert.match(BS.validateBrands([{ name: 'X', key: 'K1', ignore: true }]).errors[0].message, /total row/);
-    assert.deepEqual(BS.validateBrands([{ name: 'A', key: 'K', sheets: 'ATL; visibility ecom, Film' }]).entries[0].sheets, ['ATL', 'Visibility E-com']);
+    assert.deepEqual(BS.validateBrands([{ name: 'A', key: 'K', sheets: 'ATL; visibility ecom, PL' }]).entries[0].sheets, ['ATL', 'Visibility E-com']);
     const t = BS.simpleTemplate([{ name: 'A', key: 'K', sheets: ['ATL'] }, { name: 'B', key: 'L', sheets: [] }, { name: 'T', ignore: true }],
         [{ reportingKey: 'K', headerGroup: 'BTL', months: Array(12).fill(1), labels: { sheet: 'BTL Others', name: 'A' } }]);
     const names = (sh) => t.sheets.find((x) => x.sheet === sh).rows.map((r) => r.name);
@@ -48,13 +48,13 @@ test('simple rows -> budget lines: sheet = header, name = key, totals skipped, u
         { row: 6, sheet: 'ATL', name: 'Brand never seen', months: M(1) },
         { row: 7, sheet: 'ATL', name: 'Empty new row', months: M() },
         { row: 3, sheet: 'BTL Research', name: 'NRO', months: M(0.5) },
-        { row: 3, sheet: 'Film', name: 'NRO', months: M(1) },
+        { row: 3, sheet: 'PL', name: 'NRO', months: M(1) },
     ], brands, 2026);
     assert.equal(t.rows.length, 2);
     assert.deepEqual(t.rows.map((r) => [r.key, r.header, r.part]), [['K1', 'ATL', 'ATL|NRO'], ['K1', 'BTL', 'BTL Research|NRO']]);
     assert.equal(t.ignored, 1);
     assert.deepEqual(t.unlinked.map((u) => [u.name, u.total, u.known]), [['NR Super Strong', 0.2, true], ['Brand never seen', 1, false]]);
-    assert.deepEqual(t.badSheets, ['Film']);
+    assert.deepEqual(t.badSheets, ['PL']);
 });
 
 test('simple template routes: brand list (admin only), upload in crore shown in lakh, link once, template comes back as uploaded', async () => {
@@ -75,7 +75,7 @@ test('simple template routes: brand list (admin only), upload in crore shown in 
         const tpl = (await call('GET', '/budget/template?fy=2026&period=12&kind=OB', A)).body;
         const keys = [...new Set(tpl.lines.map((l) => l.key))].slice(0, 2);
         const info = (await call('GET', '/budget/brands?fy=2026', A)).body;
-        assert.equal(info.sheets.length, 7);
+        assert.equal(info.sheets.length, 8);
         assert.ok(info.reportRows.length > 10 && info.reportRows.some((r) => r.key === keys[0]));
 
         const bad = (await call('PUT', '/budget/brands', A, { entries: [{ name: 'A', key: 'K' }, { name: 'a', key: 'K' }] })).body;
@@ -192,4 +192,12 @@ test('negative amounts are made positive and listed; a new product loads as its 
         server.close();
         db.pool.query = realQuery;
     }
+});
+
+test('Film sheet (also spelt "Flim") is the FILM PROD report header (user 2026-12-24)', () => {
+    const BS = require('../budgetSimple');
+    assert.equal(BS.sheetOf('Flim').sheet, 'Film');
+    assert.equal(BS.sheetOf('FILM PROD').header, 'FILM PROD');
+    const t = BS.toUploadRows([{ row: 3, sheet: 'Flim', name: 'NRO', months: [2] }], [{ name: 'NRO', key: '1.01.01.01' }], 2026);
+    assert.deepEqual([t.rows.length, t.rows[0].header, t.rows[0].labels.sheet, t.badSheets.length], [1, 'FILM PROD', 'Film', 0]);
 });
