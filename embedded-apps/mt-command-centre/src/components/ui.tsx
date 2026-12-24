@@ -20,6 +20,12 @@ export interface Route { to: string; query: Record<string, string> }
 export const NavContext = createContext<{ route: Route; go: (to: string, query?: Record<string, string>) => void }>({ route: { to: '/', query: {} }, go: () => {} });
 export const useNav = () => useContext(NavContext);
 
+// ---------------------------------------------------------------- "check only" (admin switch)
+// While on, buttons that post to SAP (Button posts) are disabled; checks and simulations keep working.
+export const CheckOnlyContext = createContext(false);
+export const useCheckOnly = () => useContext(CheckOnlyContext);
+export const CHECK_ONLY_TEXT = 'Check only is on: SAP checks run, but nothing is posted. An admin can switch it off under Admin.';
+
 // ---------------------------------------------------------------- toasts
 
 type Toast = { id: number; kind: 'ok' | 'error' | 'info'; text: string };
@@ -110,14 +116,19 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
   variant?: BtnVariant; size?: 'sm' | 'md';
   /** Alias of variant (older screens). */ kind?: BtnVariant;
   busy?: boolean; icon?: ReactNode;
-}>(function Button({ variant, kind, size = 'md', busy, icon, className, children, disabled, ...p }, ref) {
+  /** The button posts a document in SAP: disabled while "check only" is on. */ posts?: boolean;
+}>(function Button({ variant, kind, size = 'md', busy, icon, className, children, disabled, posts, ...p }, ref) {
   const v = variant || kind || 'secondary';
+  const checkOnly = useContext(CheckOnlyContext);
+  const blocked = !!posts && checkOnly;
   return (
     <button
       ref={ref}
       type="button"
       {...p}
-      disabled={disabled || busy}
+      title={blocked ? CHECK_ONLY_TEXT : p.title}
+      aria-disabled={blocked || undefined}
+      disabled={disabled || busy || blocked}
       className={cx('inline-flex items-center justify-center border font-semibold whitespace-nowrap transition-all active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none', BTN[v], SIZE[size], className)}
     >
       {busy ? <Loader2 size={14} className="animate-spin" /> : icon}

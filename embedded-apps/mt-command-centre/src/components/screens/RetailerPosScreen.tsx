@@ -12,11 +12,11 @@
  *   Customer rules  MRP check, price mode (Emami price / zero tolerance / tolerance per piece), freshness, transit days
  */
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, Play, Search, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, FlaskConical, Play, Search, XCircle } from 'lucide-react';
 import { api, newKey } from '@/lib/api';
 import { day, inr, plural, qty, time } from '@/lib/format';
 import { Named, useNames } from '@/lib/names';
-import type { B2bLine, B2bList, B2bPo, B2bQueue, B2bRule, B2bSubstitute, Me } from '@/lib/types';
+import type { B2bLine, B2bList, B2bPo, B2bQueue, B2bRule, B2bRun, B2bSubstitute, Me } from '@/lib/types';
 import { DocLink } from '../Documents';
 import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, Modal, Notice, SearchBox, Tabs, ValuePicker, cx, inputCls, textareaCls, useAction, useLoad, useNav } from '../ui';
 
@@ -81,21 +81,11 @@ function RunBar({ me, data, onDone }: { me: Me; data: B2bList | null; onDone: ()
       <Modal open={!!preview} onClose={() => setPreview(null)} title="Check before creating orders" width={760}>
         {preview && (
           <div className="space-y-3">
-            <p className="text-[13px] text-muted">Nothing is saved yet. This is what SAP will do with each PO line:</p>
-            {preview.runs.map((r) => (
-              <div key={r.poNo} className="rounded-xl border border-line p-3">
-                <p className="text-sm font-bold">PO {r.poNo}</p>
-                <ul className="mt-1 space-y-1 text-[13px]">
-                  {(r.lines || []).map((l) => (
-                    <li key={l.poItem} className="flex gap-2"><span className="w-12 shrink-0 text-faint">{l.poItem}</span><Badge tone={OUTCOME[l.outcome].tone}>{OUTCOME[l.outcome].label}{l.reason ? ` ${l.reason.code}` : ''}</Badge>
-                      <span className="min-w-0 text-muted">{l.checks[l.checks.length - 1]?.detail}{l.createMrpRecord ? ' · ZMRP record will be created for this PO' : ''}</span></li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+            <p className="text-[13px] text-muted">Nothing is saved yet. This is what SAP will do with each PO line{preview.runs.some((r) => r.simulated) ? ', with SAP\u2019s own order simulation (price, tax, confirmed quantity)' : ''}:</p>
+            <SimRuns runs={preview.runs} />
             <div className="flex justify-end gap-2">
               <Button onClick={() => setPreview(null)}>Cancel</Button>
-              <Button variant="primary" busy={busy === 'run'} onClick={() => run('run', () => api.b2bRun(preview.runs.map((r) => r.poNo), false, key),
+              <Button variant="primary" posts busy={busy === 'run'} onClick={() => run('run', () => api.b2bRun(preview.runs.map((r) => r.poNo), false, key),
                 (r) => `${r.runs.filter((x) => x.ok).length} sales order(s) created or updated`).then((r) => { if (r) { setPreview(null); onDone(); } })}>Create sales orders</Button>
             </div>
           </div>
@@ -179,8 +169,60 @@ function PoList({ me, data, focus, onChanged, days, onDays }: { me: Me; data: B2
   );
 }
 
+// ---------------------------------------------------------------- check / simulation result (rules + SAP order simulation)
+
+const rs2 = (n: number) => `₹${(Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function SimRuns({ runs }: { runs: B2bRun[] }) {
+  return (
+    <div className="space-y-3">
+      {runs.map((r) => (
+        <div key={r.poNo} className="rounded-xl border border-line p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="flex-1 text-sm font-bold">PO {r.poNo}</p>
+            {r.simulated && (r.sapOk
+              ? <Badge tone="good">SAP order value {rs2(r.sapNetValue || 0)} + tax {rs2(r.sapTax || 0)}</Badge>
+              : <Badge tone="bad">SAP would refuse this order</Badge>)}
+          </div>
+          <ul className="mt-1 space-y-1.5 text-[13px]">
+            {(r.lines || []).map((l) => (
+              <li key={l.poItem} className="flex flex-wrap gap-2">
+                <span className="w-12 shrink-0 text-faint">{l.poItem}</span>
+                <Badge tone={OUTCOME[l.outcome].tone}>{OUTCOME[l.outcome].label}{l.reason ? ` ${l.reason.code}` : ''}</Badge>
+                <span className="min-w-0 flex-1 text-muted">
+                  {l.checks[l.checks.length - 1]?.detail}{l.createMrpRecord ? ' · ZMRP record will be created for this PO' : ''}
+                  {l.sapNetValue ? <span className="block text-ink">SAP{l.outcome === 'REJECTED' ? ' (if accepted)' : ''}: {rs2(l.sapNetValue)} + tax {rs2(l.sapTax || 0)} · confirms {qty(l.sapConfirmed || 0)}{l.sapConfDate ? ` on ${day(l.sapConfDate)}` : ''}</span> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {!!r.messages?.length && <ul className="mt-2 space-y-0.5 rounded-lg bg-sunken px-3 py-2 text-2xs text-muted">{r.messages.map((m, k) => <li key={k}>{m}</li>)}</ul>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Simulate a PO again (converted ones too): all lines as a new order, rules + SAP's order simulation. Saves nothing. */
+function SimulateModal({ po, onClose }: { po: B2bPo; onClose: () => void }) {
+  const { data, error, loading } = useLoad(() => api.b2bSimulate([po.poNo]), [po.poNo]);
+  return (
+    <Modal open onClose={onClose} title={`Simulate PO ${po.poNo} in SAP`} width={760}>
+      <div className="space-y-3">
+        <p className="text-[13px] text-muted">Every line of the PO as if it were a new order today: the same rules as the job, then SAP&rsquo;s own order simulation. Nothing is saved{po.salesOrder ? ` and order ${Number(po.salesOrder)} is not touched` : ''}.</p>
+        {error && <ErrorBox text={error} />}
+        {loading && <ListSkeleton rows={3} />}
+        {data?.runs && <SimRuns runs={data.runs} />}
+        {data && !data.ok && <ErrorBox text={(data.messages || []).map((m) => m.text).join(' ') || 'SAP did not answer.'} />}
+        <div className="flex justify-end"><Button onClick={onClose}>Close</Button></div>
+      </div>
+    </Modal>
+  );
+}
+
 function PoCard({ me, po, open: open0, onChanged }: { me: Me; po: B2bPo; open: boolean; onChanged: () => void }) {
   const [open, setOpen] = useState(open0);
+  const [sim, setSim] = useState(false);
   const h = HEAD[po.status] || HEAD[''];
   const n = (o: string) => po.lines.filter((l) => l.result?.outcome === o).length;
   return (
@@ -205,6 +247,11 @@ function PoCard({ me, po, open: open0, onChanged }: { me: Me; po: B2bPo; open: b
               SAP cannot make an order of this PO: it has no {po.missing.join(', ')}. The retailer&rsquo;s file did not fill {po.missing.length === 1 ? 'it' : 'them'}: check this retailer&rsquo;s customer mapping.
             </p>
           )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" icon={<FlaskConical size={14} />} onClick={() => setSim(true)}>Simulate in SAP</Button>
+            <span className="text-2xs text-muted">Rules + SAP order simulation for every line - nothing is saved</span>
+          </div>
+          {sim && <SimulateModal po={po} onClose={() => setSim(false)} />}
           <p className="text-2xs text-muted">Rule: {po.rule?.source === 'default' ? 'no customer rule - default' : 'customer rule'} · MRP check {po.rule?.mrpCheck ? 'on' : 'off'} · price {po.rule?.priceMode === 'T' ? `tolerance ±₹${po.rule.tolPerPc}/PC` : po.rule?.priceMode === 'Z' ? 'must match' : 'Emami price final'}
             {po.cust ? ` · freshness ${po.cust.freshness}% at arrival (${po.cust.transitDays} days transit)` : ''}{po.processedAt ? ` · processed ${time(po.processedAt)} by ${po.processedBy}` : ''}</p>
           {[...po.lines].sort((a, b) => a.poItem.localeCompare(b.poItem)).map((l) => <LineRow key={l.poItem} me={me} po={po} l={l} onChanged={onChanged} />)}

@@ -157,3 +157,15 @@ Additional authorisations: `V_VBAK_AAT` (order type), `V_KNKK_FRE` (credit relea
 ## 8. Leftovers removed (23 Dec 2026)
 
 Two unused, never-activated DDL sources from a first attempt, `ZI_MT_BATCHMRPROW` and `ZI_MT_BATCHMRPNOW`, were deleted with your OK (NW 7.50 does not know `$session.system_date`; the MRP is read through `ZI_MT_BatchMrp`). Their deletion is recorded in task EDSK9B0F8D of EDSK9B0F8C (TADIR delete flag X until the request is released); nothing else changed.
+
+## 9. Simulation for testing in production (24 Dec 2026)
+
+`ZCL_MT_B2B_SO_ENGINE` changed in EDS (request EDSK9B0F8C, active). No OData model change, so nothing to do on NGD.
+
+- **Simulate a retailer PO in SAP.** New DocRequestSet action `B2B_SIMULATE`: any PO, including converted ones, all its lines, as if it were a new order. It applies the same rules as the job, then `BAPI_SALESORDER_SIMULATE` (price, tax, confirmed quantity and date, SAP messages). It never saves, never locks and never changes staging. In the app, use "Simulate in SAP" on a PO.
+- **PO check ("Run now").** For up to 20 POs, the check now also shows SAP's own order simulation. Rejected lines are priced "as if accepted" but are not counted in the order total.
+- **Fixed (was already there):**
+  - The staging loader writes customer numbers without leading zeros (`28418`). The engine now converts them (ALPHA) when it reads a PO. Before this, the customer's freshness (ZMT_CUST), the customer rule (ZMT_B2B_RULE) and the duplicate-order check silently missed these POs.
+  - The ZSLP price check sent an empty ship-to partner, which SAP rejected ("Specify either address number or address handle").
+- **Tested in EDS (nothing saved):** converted PO 4061993894, line 1: ₹494.70 + ₹24.74 tax, 120 confirmed on 24 Dec. POs without a customer, or with a customer that has no KNA1 record in EDS (28418, 30904), show SAP's message instead.
+- **"Check only" switch (app, Admin > System).** An admin with a reason switches it on while people test with real data. Every check and simulation still runs; every posting is refused by the server and the buttons are disabled. Recommended: on in production until UAT sign-off. The server default can be set with `MTCC_CHECK_ONLY=on`.

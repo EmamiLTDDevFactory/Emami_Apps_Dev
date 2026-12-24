@@ -134,7 +134,7 @@ export function SapAction({ me, action, doc, label, confirm, why, reason, danger
           {result && <div className="space-y-1.5"><p className="text-2xs font-bold uppercase tracking-wide text-muted">{result.ok ? 'SAP says' : 'SAP refused'}</p><Messages list={result.messages} /></div>}
           <div className="flex flex-wrap justify-end gap-2 border-t border-line pt3 pt-3">
             <Button size="md" variant="secondary" busy={busy === 'check'} disabled={!!busy || (reason && why2.trim().length < 5)} onClick={() => run(true)}>Check in SAP</Button>
-            <Button size="md" variant={danger ? 'danger' : 'primary'} busy={busy === 'post'} disabled={!!busy || (reason && why2.trim().length < 5)} onClick={() => run(false)}>{danger ? label : `${label} in SAP`}</Button>
+            <Button size="md" posts variant={danger ? 'danger' : 'primary'} busy={busy === 'post'} disabled={!!busy || (reason && why2.trim().length < 5)} onClick={() => run(false)}>{danger ? label : `${label} in SAP`}</Button>
           </div>
           <p className="text-2xs text-faint">&quot;Check in SAP&quot; runs SAP&apos;s own checks without saving. The second button posts a real document{me.demo ? ' (demo data now)' : ''}.</p>
         </div>

@@ -23,7 +23,7 @@ import { api, ApiError } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
 import { getHubEmail, hasHubSession, nameFromEmail } from '@/lib/hub';
 import type { Me } from '@/lib/types';
-import { Avatar, Button, NavContext, ToastHost, cx, type Route } from './ui';
+import { Avatar, Button, CHECK_ONLY_TEXT, CheckOnlyContext, NavContext, ToastHost, cx, type Route } from './ui';
 import { DocHost } from './Documents';
 import OverviewScreen from './screens/OverviewScreen';
 import MyWorkScreen from './screens/MyWorkScreen';
@@ -183,6 +183,7 @@ export default function App() {
   return (
     <ToastHost>
       <NavContext.Provider value={nav}>
+      <CheckOnlyContext.Provider value={!!me?.checkOnly}>
         <div className="flex h-screen overflow-clip bg-plum">
           {menu && <div className="fixed inset-0 z-30 bg-plum-deep/50 backdrop-blur-sm lg:hidden" onClick={() => setMenu(false)} />}
           <aside className={cx('z-40 flex w-64 shrink-0 flex-col border-r border-line bg-panel transition-transform', 'fixed inset-y-0 left-0 lg:static', menu ? 'translate-x-0' : '-translate-x-full lg:translate-x-0')}>
@@ -233,6 +234,7 @@ export default function App() {
               <h1 className="text-[15px] font-extrabold">MT Command Centre</h1>
               <span className="hidden truncate text-2xs text-muted sm:inline">Modern Trade order to cash · {active.label}</span>
               <div className="flex-1" />
+              {me?.checkOnly && <span className="rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-bold text-accent" title={CHECK_ONLY_TEXT}>Check only</span>}
               {me?.demo && <span className="rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] font-bold text-warn" title="SAP (ZMT_O2C_SRV) is not connected yet: every figure is demo data and documents are created in the demo only.">Mock data</span>}
               {me && (me.scope.salesOrgs?.length || me.scope.plants?.length) ? (
                 <span className="hidden rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-bold text-accent sm:inline" title="Set by the app admin">
@@ -244,6 +246,7 @@ export default function App() {
             <OfflineBar />
             <main id="mtcc-main" className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
               <div className={cx('mx-auto', view === 'reports' ? 'max-w-none' : 'max-w-7xl')}>
+                {me?.checkOnly && <p role="status" className="mb-3 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-[13px] font-semibold text-accent">{CHECK_ONLY_TEXT}</p>}
                 {me && <div className="mb-4 flex items-center gap-3">
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent to-accent-deep text-white"><active.icon size={20} /></span>
                   <div className="min-w-0"><h2 className="text-xl font-extrabold tracking-tight">{active.label}</h2><p className="text-[13px] text-muted">{active.hint}</p></div>
@@ -253,6 +256,7 @@ export default function App() {
             </main>
           </div>
         </div>
+      </CheckOnlyContext.Provider>
       </NavContext.Provider>
     </ToastHost>
   );

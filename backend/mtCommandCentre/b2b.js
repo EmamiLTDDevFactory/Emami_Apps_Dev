@@ -118,7 +118,7 @@ function evaluateLine(line, ctx) {
         return fail('FRESH', 'Fresh stock (shelf life at arrival)', `Needs ${minFresh}% shelf life on ${arrival}; best batch at this MRP has ${best ? `${best.remainingPct}%` : 'no shelf-life data'}`, REASONS.FRESH, 'STOCK');
     }
     if (out.freshQty < qty) warnings.push(`Only ${out.freshQty} of ${qty} PC are fresh enough today - SAP confirms the rest when stock arrives`);
-    // ---- supply protection (S/4 aATP style): leave the protection of higher-priority customer groups untouched
+    // ---- supply protection: leave the protection of higher-priority customer groups untouched
     const sp = ctx.protect ? ctx.protect(Math.min(out.freshQty, qty)) : null;
     if (sp && sp.object) {
         const who = sp.holders.map((h) => `${h.name} ${h.qty}`).join(', ');

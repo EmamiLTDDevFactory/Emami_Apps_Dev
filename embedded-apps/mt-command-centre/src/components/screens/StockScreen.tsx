@@ -55,12 +55,13 @@ function StockView({ tab, plant, setQ }: { tab: Tab; plant: string; setQ: (q: Re
   const [onlyHeld, setOnlyHeld] = useState(false);
   const [onlyQb, setOnlyQb] = useState(false);
   const [open, setOpen] = useState<FgMaterial | null>(null);
-  // brand = Emami's brand (ZBRANDCODE / ZSALESBRAND) where the material has one, else the product-hierarchy brand
-  const brandOf = (m: { zBrandCode: string; salesBrand: string; brand: string; brandName: string }) => (m.zBrandCode ? [m.zBrandCode, named(m.salesBrand, m.zBrandCode)] : [m.brand, m.brandName]) as [string, string];
-  const brands = useMemo(() => [...new Map((data?.materials || []).map(brandOf)).entries()].filter(([b]) => b).sort((a, b) => a[1].localeCompare(b[1])), [data]);
+  // brand = Emami's sales brand (ZSALESBRAND, the description of ZBRANDCODE) where the material has one, else the
+  // product-hierarchy brand name. Users pick the brand by its description; the long code is not shown in the list.
+  const brandLabel = (m: { zBrandCode: string; salesBrand: string; brand: string; brandName: string }) => (m.zBrandCode ? m.salesBrand || m.zBrandCode : m.brandName || m.brand).trim();
+  const brands = useMemo(() => [...new Set((data?.materials || []).map(brandLabel))].filter(Boolean).sort((a, b) => a.localeCompare(b)), [data]);
   const s = search.trim().toLowerCase();
-  const hit = (x: { material: string; materialText: string; brand: string; zBrandCode: string; materialType: string; skuGroupCrs: string; skuGroup: string; salesBrand: string }, extra = '') =>
-    (!s || `${x.material} ${x.materialText} ${x.skuGroupCrs} ${x.skuGroup} ${x.salesBrand} ${extra}`.toLowerCase().includes(s)) && (!brand || (x.zBrandCode || x.brand) === brand) && (!type || x.materialType === type);
+  const hit = (x: { material: string; materialText: string; brand: string; brandName: string; zBrandCode: string; materialType: string; skuGroupCrs: string; skuGroup: string; salesBrand: string }, extra = '') =>
+    (!s || `${x.material} ${x.materialText} ${x.skuGroupCrs} ${x.skuGroup} ${x.salesBrand} ${extra}`.toLowerCase().includes(s)) && (!brand || brandLabel(x) === brand) && (!type || x.materialType === type);
   const mats = useMemo(() => (data?.materials || []).filter((m) => hit(m) && (!bands.length || m.bands.some((b) => bands.includes(b))) && (!onlyQb || m.notFree)
     && (!onlyHeld || m.openDelivery + m.confirmedOrder > 0)), [data, s, brand, type, bands, onlyQb, onlyHeld]); // eslint-disable-line react-hooks/exhaustive-deps
   // batch rows: filtered and paged on the server (100 a page), only for the Batches tab
@@ -106,7 +107,7 @@ function StockView({ tab, plant, setQ }: { tab: Tab; plant: string; setQ: (q: Re
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <select className={cx(inputCls, 'h-9')} style={{ width: 'auto', maxWidth: '100%' }} value={brand} onChange={(e) => setBrand(e.target.value)} aria-label="Brand">
               <option value="">All brands</option>
-              {brands.map(([b, n]) => <option key={b} value={b}>{named(n, b)}</option>)}
+              {brands.map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
             <select className={cx(inputCls, 'h-9')} style={{ width: 'auto', maxWidth: '100%' }} value={type} onChange={(e) => setType(e.target.value)} aria-label="Material type">
               <option value="">Finished goods and scheme</option><option value="FERT">Finished goods (FERT)</option><option value="FRT2">Scheme material (FRT2)</option>

@@ -137,6 +137,19 @@ function cached(key, ttl, refresh, load) {
     return entry.p;
 }
 const forget = () => cache.clear();
+
+// ---------------------------------------------------------------- "check only" (admin switch; default MTCC_CHECK_ONLY=on|off)
+// While on, every SAP posting is refused in sap.write; "Check in SAP" and simulations still run. Read at most every 15 s
+// (several app instances pick up a change within that time).
+let checkOnlyCache = { at: 0, v: false };
+async function checkOnly() {
+    if (Date.now() - checkOnlyCache.at < 15_000) return checkOnlyCache.v;
+    const saved = await store().settings.get('sapMode').catch(() => null);
+    const v = saved && typeof saved.checkOnly === 'boolean' ? saved.checkOnly : String(process.env.MTCC_CHECK_ONLY || '').trim().toLowerCase() === 'on';
+    checkOnlyCache = { at: Date.now(), v };
+    return v;
+}
+sap.setCheckOnly(checkOnly);
 const refreshOf = (req) => String(req.query.refresh || '') === '1';
 
 const worklist = (req) => cached('worklist', 60_000, refreshOf(req), () => sap.worklist()).then((rows) => rows.filter((l) => inScope(req, l)));
@@ -198,7 +211,7 @@ router.use(...G.userLimits);
 
 // ---------------------------------------------------------------- me + home
 
-router.get('/me', handle(async (req) => ({ email: req.email, roles: [...req.roles], scope: req.scope, system: sap.systemLabel(), demo: sap.isMock(), writes: sap.isMock() ? 'demo' : sap.config().writes })));
+router.get('/me', handle(async (req) => ({ email: req.email, roles: [...req.roles], scope: req.scope, system: sap.systemLabel(), demo: sap.isMock(), checkOnly: await checkOnly(), writes: sap.isMock() ? 'demo' : sap.config().writes })));
 
 /** Batches that the strictest Modern Trade rule would refuse (stock that must go elsewhere before it expires). 10 min cache. */
 async function nearExpiryStock(req, wl) {
@@ -714,6 +727,19 @@ router.post('/b2b/run', handle(async (req) => idempotent(req, async () => {
     return { testRun, result: r };
 })));
 
+// Simulate POs again - any PO, converted ones too, all lines, as a new order: the rules + SAP's own order simulation
+// (price, tax, confirmed quantity, SAP messages). Nothing is saved anywhere, so viewers may use it; up to 20 POs.
+router.post('/b2b/simulate', handle(async (req) => {
+    const poNos = Array.isArray(req.body?.poNos) ? [...new Set(req.body.poNos.map((x) => str(x, 35)).filter((x) => PO_NO.test(x)))].slice(0, 20) : [];
+    if (!poNos.length) throw new BadInput('Choose at least one PO (up to 20).');
+    const visible = new Set((await b2bView(req)).map((p) => p.poNo));
+    if (poNos.some((x) => !visible.has(x))) throw new Forbidden('One of these POs is outside your scope.');
+    if (sap.source() !== 'odata') await primeProtection();
+    const [r] = await DOCS.runChunks('B2B_SIMULATE', [{ ref: '1', poNos, user: req.email }], { user: req.email, testRun: true, requestId: `SIM-${crypto.randomUUID().slice(0, 12)}` });
+    if (r && Array.isArray(r.runs)) r.runs = r.runs.map((x) => ({ ...x, lines: (x.lines || []).map(B2B.normResult) }));
+    return { result: r };
+}));
+
 router.post('/b2b/lines/action', handle(async (req) => idempotent(req, async () => {
     const b = req.body || {};
     const type = str(b.type, 24).toUpperCase();
@@ -1015,7 +1041,7 @@ router.put('/asn/:id', handle(async (req) => {
 
 // ---------------------------------------------------------------- retailer scorecard
 
-// ---------------------------------------------------------------- supply protection (S/4 aATP style, docs/design/SUPPLY_PROTECTION.md)
+// ---------------------------------------------------------------- supply protection (docs/design/SUPPLY_PROTECTION.md)
 const protections = async () => ((await store().settings.get('supplyProtection')) || {}).objects || [];
 /** Consumption needs ALL open orders of the material (other users' orders consume protection too), not only the user's scope. */
 const allConsumption = () => cached('worklist', 60_000, false, () => sap.worklist()).then(SP.consumptionOf);
@@ -1563,6 +1589,20 @@ router.get('/admin/audit', handle(async (req) => {
     adminOnly(req);
     if (String(req.query.verify) === '1') return { verify: await store().audit.verify() };
     return { entries: await store().audit.list({ object: str(req.query.object, 60) || undefined, limit: 300 }) };
+}));
+router.get('/admin/sap-mode', handle(async (req) => {
+    adminOnly(req);
+    const saved = await store().settings.get('sapMode');
+    return { checkOnly: await checkOnly(), changedBy: saved?.by || null, changedAt: saved?.at || null, reason: saved?.reason || '' };
+}));
+router.put('/admin/sap-mode', handle(async (req) => {
+    adminOnly(req);
+    if (typeof req.body?.checkOnly !== 'boolean') throw new BadInput('checkOnly must be true or false.');
+    const reason = reasonOf(req.body.reason, 5);
+    await store().settings.set('sapMode', { checkOnly: req.body.checkOnly, reason, by: req.email, at: new Date().toISOString() }, req.email);
+    checkOnlyCache = { at: 0, v: false };
+    await audit(req, req.body.checkOnly ? 'CHECK_ONLY_ON' : 'CHECK_ONLY_OFF', 'sap-mode', { reason });
+    return { checkOnly: await checkOnly() };
 }));
 router.get('/admin/health', handle(async (req) => {
     adminOnly(req);

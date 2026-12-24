@@ -67,7 +67,7 @@ function ToInvoice({ me }: { me: Me }) {
       {sel.length > 0 && (
         <div className="sticky bottom-20 z-10 flex items-center gap-2 rounded-2xl bg-plum p-3 text-white shadow-pop md:bottom-4">
           <p className="flex-1 text-sm font-semibold">{plural(sel.length, 'delivery', 'deliveries')}</p>
-          <Button kind="good" busy={busy === 'inv'} onClick={() => void run('inv', () => api.batch('CREATE_BILLING', sel.map((d) => ({ ref: d, deliveries: [d] })), newKey())).then((r) => { if (r?.batch) { setBatch(r.batch.id); setSel([]); } })}>Create {plural(sel.length, 'invoice')}</Button>
+          <Button kind="good" posts busy={busy === 'inv'} onClick={() => void run('inv', () => api.batch('CREATE_BILLING', sel.map((d) => ({ ref: d, deliveries: [d] })), newKey())).then((r) => { if (r?.batch) { setBatch(r.batch.id); setSel([]); } })}>Create {plural(sel.length, 'invoice')}</Button>
         </div>
       )}
       {batch && <BatchSheet id={batch} onClose={() => { setBatch(''); void reload(); }} />}

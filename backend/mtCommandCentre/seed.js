@@ -1,7 +1,7 @@
 /*
    Demo content for the app's own objects, so every screen shows something real-looking on day one, while SAP data
    is the mock (no SAP connected) - or when MTCC_DEMO_SEED=on. Runs once per store (setting 'seeded'); never when SAP
-   is connected unless asked. Segments + a variant (S/4 style), bank receipts matched against the open items,
+   is connected unless asked. Segments + a variant, bank receipts matched against the open items,
    claims and an ASN. Everything carries demo: true and the screen labels it.
 */
 const sap = require('./sap');

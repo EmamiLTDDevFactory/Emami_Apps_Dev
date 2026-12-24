@@ -1,4 +1,4 @@
-export interface Me { email: string; roles: string[]; scope: { salesOrgs?: string[]; plants?: string[] }; system: string; demo: boolean; writes: string }
+export interface Me { email: string; roles: string[]; scope: { salesOrgs?: string[]; plants?: string[] }; system: string; demo: boolean; writes: string; checkOnly?: boolean }
 export interface Action { label: string; to: string; query?: Record<string, string> }
 export interface Insight { id: string; kind: string; severity: 'critical' | 'high' | 'medium' | 'info'; title: string; detail: string; impact: number; count: number; action: Action }
 export interface Kpis { openOrders: number; openValue: number; fillRate: number; dispatchedToday: number; toInvoice: number; overdue: number; receivable: number }
@@ -98,7 +98,7 @@ export interface StockPreview {
   batches?: { batch: string; qty: number; mfgDate: string; expiryDate: string; mrp: number; batchStatus: string; remainingShelfLifePct: number; remainingShelfLifeDays: number }[];
 }
 
-// supply protection (S/4 aATP style)
+// supply protection
 export type SpMode = 'LOG' | 'ENFORCE' | 'OFF';
 export type SpChar = 'soldTo' | 'customerGroup' | 'salesOrg' | 'distChannel';
 export interface SpGroup { id?: string; name: string; priority?: number; qty: number; match: Partial<Record<SpChar, string[]>>; byBucket?: Record<string, number> }
@@ -184,7 +184,12 @@ export interface B2bCheck { id: string; label: string; ok: boolean; detail: stri
 export interface B2bPrice { mode: 'E' | 'Z' | 'T'; zslp: number; zcmt: number | null; diff: number | null; tol: number; zcmtAmount: number | null; zmdfAmount: number | null; zdo5Amount: number }
 export interface B2bBatch { batch: string; storageLocation: string; mrp: number; mfgDate: string; expiryDate: string; remainingPct: number; freeQty: number }
 export interface B2bResult { outcome: 'ON_ORDER' | 'REJECTED' | 'NOT_ON_ORDER'; reason: { code: string; text: string } | null; queue: B2bQueue | null; checks: B2bCheck[]; warnings: string[];
-  createMrpRecord: boolean; fefo: B2bBatch[]; freshQty: number; price: B2bPrice | null }
+  createMrpRecord: boolean; fefo: B2bBatch[]; freshQty: number; price: B2bPrice | null;
+  /** SAP order simulation (check runs / simulate): net value, tax, confirmed quantity and date. Rejected lines: as if accepted. */
+  sapNetValue?: number; sapTax?: number; sapConfirmed?: number; sapConfDate?: string }
+/** One PO of a check run or a simulation (messages are SAP / engine texts). */
+export interface B2bRun { poNo: string; ok: boolean; salesOrder?: string; status?: string; remarks?: string; testRun?: boolean; lines?: (B2bResult & { poItem: string })[];
+  messages?: string[]; simulated?: boolean; sapOk?: boolean; sapNetValue?: number; sapTax?: number }
 export interface B2bNote { id: string; type: string; status: string; reason: string; by: string; at: string | null; decidedBy: string; decidedAt: string | null; material: string }
 export interface B2bLine {
   poItem: string; article: string; ean: string; description: string; material: string; materialText: string; plant: string; qty: number; uom: string; mrp: number; netValue: number;

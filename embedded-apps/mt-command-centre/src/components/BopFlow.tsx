@@ -1,6 +1,6 @@
 'use client';
 /**
- * "How stock is shared": the S/4HANA advanced ATP backorder-processing (BOP) model drawn for users, and where it sits
+ * "How stock is shared": the backorder-processing (BOP) model drawn for users, and where it sits
  * in Emami's ECC flow (retailer PO in the Z table -> background job -> sales order -> BOP run -> delivery).
  * Colours follow the strategy colours of the BOP monitor (SERIES order Win..Lose), so a colour means the same everywhere.
  */
@@ -22,7 +22,7 @@ export function BopAllocationFlow() {
   return (
     <Card className="p-4">
       <h3 className="text-base font-bold">How a BOP run shares short stock</h3>
-      <p className="mt-1 text-[13px] text-muted">Same model as S/4HANA advanced ATP. The run takes every open line of the material and plant, puts them in segments, and hands out the stock in the order of the variant.</p>
+      <p className="mt-1 text-[13px] text-muted">The run takes every open line of the material and plant, puts them in segments, and hands out the stock in the order of the variant.</p>
       <div className="mt-4 grid grid-cols-[1fr_auto] gap-x-3">
         <div className="space-y-1.5">
           <div className="rounded-xl border-2 border-dashed border-line bg-sunken px-3 py-2.5 text-sm">
@@ -124,7 +124,7 @@ export function BopInOurSap() {
   return (
     <Card className="p-4">
       <h3 className="text-base font-bold">From retailer PO to delivery in our SAP</h3>
-      <p className="mt-1 text-[13px] text-muted">Two tools work together, as in S/4HANA: <b>supply protection</b> acts <i>before</i> a line is confirmed (inside the order job), <b>BOP</b> acts <i>after</i> (on orders that already exist).</p>
+      <p className="mt-1 text-[13px] text-muted">Two tools work together: <b>supply protection</b> acts <i>before</i> a line is confirmed (inside the order job), <b>BOP</b> acts <i>after</i> (on orders that already exist).</p>
       <ol className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {PATH.map((p, i) => (
           <li key={p.title} className="relative rounded-xl border border-line bg-panel p-3">

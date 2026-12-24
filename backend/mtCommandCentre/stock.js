@@ -205,12 +205,15 @@ const BATCH_SORT = {
     daysToExpiry: (r) => r.daysToExpiry, shelfLifePct: (r) => r.shelfLifePct, unrestricted: (r) => r.unrestricted, quality: (r) => r.quality, blocked: (r) => r.blocked,
     other: (r) => r.restricted + r.inTransfer + r.returnsBlocked, openDelivery: (r) => r.openDelivery, mrp: (r) => r.mrp, value: (r) => r.value,
 };
+/** The brand users pick from: the sales brand description (ZSALESBRAND) where set, else the product-hierarchy brand name. */
+const brandLabel = (r) => String(r.zBrandCode ? r.salesBrand || r.zBrandCode : r.brandName || r.brand || '').trim();
+
 /** Server-side filter + page of batch rows. f: { q, brand, type, bands[], notFree, held, material }. */
 function pageBatches(rows, f = {}, { page = 1, size = 100, all = false } = {}) {
     const q = String(f.q || '').trim().toLowerCase();
     const bands = new Set(f.bands || []);
     const hit = rows.filter((r) => (!f.material || r.material === f.material) && (!q || `${r.material} ${r.materialText} ${r.batch} ${r.skuGroupCrs} ${r.skuGroup} ${r.salesBrand}`.toLowerCase().includes(q))
-        && (!f.brand || (r.zBrandCode || r.brand) === f.brand) && (!f.type || r.materialType === f.type) && (!bands.size || bands.has(r.expiryBand))
+        && (!f.brand || brandLabel(r) === f.brand) && (!f.type || r.materialType === f.type) && (!bands.size || bands.has(r.expiryBand))
         && (!f.notFree || r.quality + r.blocked + r.restricted + r.returnsBlocked > 0) && (!f.held || r.openDelivery > 0));
     if (f.sort && Object.hasOwn(BATCH_SORT, f.sort)) {
         const get = BATCH_SORT[f.sort], dir = f.dir === 'desc' ? -1 : 1;

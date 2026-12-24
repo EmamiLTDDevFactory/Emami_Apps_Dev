@@ -22,7 +22,9 @@ export class ApiError extends Error {
   }
 }
 
-export const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+// crypto.randomUUID needs a secure context; getRandomValues works everywhere (never Math.random - VAPT)
+export const newKey = (): string => (typeof crypto.randomUUID === 'function' ? crypto.randomUUID()
+  : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b: number) => b.toString(16).padStart(2, '0')).join(''));
 
 type Q = Record<string, string | number | undefined>;
 async function call<R>(method: string, path: string, params: Q = {}, body?: unknown, key?: string): Promise<R> {
@@ -75,7 +77,11 @@ export const api = {
   salesDocuments: (category = '') => get<{ documents: T.Order[] }>('/sales-documents', { category }).then((b) => b.documents),
   // retailer POs (EDI / bot / manual staging) -> sales orders
   b2bPos: (refresh?: boolean, days?: number) => get<T.B2bList>('/b2b/pos', { refresh: refresh ? 1 : undefined, days }),
-  b2bRun: (poNos: string[], testRun: boolean, key: string) => post<{ testRun: boolean; result: { ok: boolean; runs: { poNo: string; ok: boolean; salesOrder?: string; status?: string; remarks?: string; testRun?: boolean; lines?: (T.B2bResult & { poItem: string })[] }[]; messages?: { type: string; text: string }[] } }>('/b2b/run', { poNos, testRun }, key).then((b) => b.result),
+  b2bRun: (poNos: string[], testRun: boolean, key: string) => post<{ testRun: boolean; result: { ok: boolean; runs: T.B2bRun[]; messages?: { type: string; text: string }[] } }>('/b2b/run', { poNos, testRun }, key).then((b) => b.result),
+  /** Any PO (converted ones too), all lines, as a new order: rules + SAP order simulation. Nothing is saved. */
+  b2bSimulate: (poNos: string[]) => post<{ result: { ok: boolean; runs?: T.B2bRun[]; messages?: { type: string; text: string }[] } }>('/b2b/simulate', { poNos }, newKey()).then((b) => b.result),
+  sapMode: () => get<{ checkOnly: boolean; changedBy: string | null; changedAt: string | null; reason: string }>('/admin/sap-mode'),
+  setSapMode: (checkOnly: boolean, reason: string) => call<{ checkOnly: boolean }>('PUT', '/admin/sap-mode', {}, { checkOnly, reason }),
   b2bAction: (body: { poNo: string; poItem: string; type: string; material?: string; reason?: string }, key: string) =>
     post<{ message?: string; result?: T.DocResult }>('/b2b/lines/action', body, key),
   b2bSubstitutes: (poNo: string, poItem: string) => get<{ substitutes: T.B2bSubstitute[] }>(`/b2b/pos/${encodeURIComponent(poNo)}/lines/${encodeURIComponent(poItem)}/substitutes`).then((b) => b.substitutes),

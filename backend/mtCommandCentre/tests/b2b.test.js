@@ -290,3 +290,43 @@ test('item MRP on the order (VBAP-ZZMRP): PO MRP when checked, else the MRP of t
     assert.equal(off.fefo[0].batch, 'A');
     assert.equal(off.itemMrp, 95);
 });
+
+test('simulate POs again (converted ones too, nothing saved) and the admin "check only" switch', async () => {
+    mock.reset(); router._test.forget();
+    const { s, call } = await server();
+    try {
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'op@x.in', roles: ['operator'], scope: {} });
+        const run = await call('POST', '/b2b/run', 'op@x.in', { poNos: ['QH-7781902'] });
+        assert.equal(run.body.result.runs[0].status, 'S');
+        const before = (await call('GET', '/b2b/pos', 'view@x.in')).body.pos.find((p) => p.poNo === 'QH-7781902');
+        // a viewer may simulate (read only); converted PO, every line, SAP values on the lines that go on the order
+        const sim = await call('POST', '/b2b/simulate', 'view@x.in', { poNos: ['QH-7781902'] });
+        assert.equal(sim.status, 200, JSON.stringify(sim.body));
+        const r = sim.body.result.runs[0];
+        assert.equal(r.simulated, true); assert.equal(r.testRun, true);
+        assert.equal(r.lines.length, before.lines.length);
+        const on = r.lines.filter((l) => l.outcome === 'ON_ORDER');
+        assert.ok(on.length && on.every((l) => l.sapNetValue > 0 && l.sapConfirmed > 0));
+        assert.equal(r.sapNetValue, on.reduce((a, l) => Math.round((a + l.sapNetValue) * 100) / 100, 0));
+        const after = (await call('GET', '/b2b/pos', 'view@x.in')).body.pos.find((p) => p.poNo === 'QH-7781902');
+        assert.equal(after.salesOrder, before.salesOrder); assert.equal(after.status, before.status);
+        assert.equal((await call('POST', '/b2b/simulate', 'view@x.in', { poNos: [] })).status, 400);
+        assert.equal((await call('POST', '/b2b/simulate', 'view@x.in', { poNos: ['NOT-MINE-1'] })).status, 403);
+
+        // check only: admin only, with a reason; postings refused, checks and simulations still run
+        assert.equal((await call('PUT', '/admin/sap-mode', 'op@x.in', { checkOnly: true, reason: 'UAT in production' })).status, 403);
+        assert.equal((await call('PUT', '/admin/sap-mode', 'admin@x.in', { checkOnly: true })).status, 400);
+        assert.equal((await call('PUT', '/admin/sap-mode', 'admin@x.in', { checkOnly: true, reason: 'UAT in production' })).body.checkOnly, true);
+        assert.equal((await call('GET', '/me', 'op@x.in')).body.checkOnly, true);
+        const chk = await call('POST', '/b2b/run', 'op@x.in', { poNos: ['RC-INDENT-2291'], testRun: true });
+        assert.equal(chk.body.result.runs[0].testRun, true);
+        const refused = await call('POST', '/b2b/run', 'op@x.in', { poNos: ['RC-INDENT-2291'] });
+        assert.equal(refused.body.result.ok, false);
+        assert.match(refused.body.result.messages[0].text, /Check only/);
+        assert.equal((await call('GET', '/b2b/pos', 'view@x.in')).body.pos.find((p) => p.poNo === 'RC-INDENT-2291').status, '');
+        assert.equal((await call('POST', '/b2b/simulate', 'view@x.in', { poNos: ['RC-INDENT-2291'] })).status, 200);
+        assert.ok((await call('GET', '/admin/audit', 'admin@x.in')).body.entries.some((a) => a.action === 'CHECK_ONLY_ON'));
+        assert.equal((await call('PUT', '/admin/sap-mode', 'admin@x.in', { checkOnly: false, reason: 'UAT finished' })).body.checkOnly, false);
+        assert.equal((await call('GET', '/me', 'op@x.in')).body.checkOnly, false);
+    } finally { s.close(); }
+});

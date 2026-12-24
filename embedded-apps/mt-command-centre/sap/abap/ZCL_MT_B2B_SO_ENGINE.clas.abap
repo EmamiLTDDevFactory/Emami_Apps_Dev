@@ -20,6 +20,7 @@ CLASS zcl_mt_b2b_so_engine DEFINITION PUBLIC FINAL CREATE PUBLIC.
     TYPES:
       ty_amount TYPE p LENGTH 13 DECIMALS 2,
       ty_pct    TYPE p LENGTH 5 DECIMALS 1,
+      ty_qty    TYPE p LENGTH 13 DECIMALS 3,
       BEGIN OF ty_check, id TYPE string, label TYPE string, ok TYPE abap_bool, detail TYPE string, END OF ty_check,
       tt_check TYPE STANDARD TABLE OF ty_check WITH EMPTY KEY,
       BEGIN OF ty_reason, code TYPE abgru, text TYPE string, END OF ty_reason,
@@ -36,6 +37,8 @@ CLASS zcl_mt_b2b_so_engine DEFINITION PUBLIC FINAL CREATE PUBLIC.
         po_item TYPE ebelp, outcome TYPE string, reason TYPE ty_reason, queue TYPE string, create_mrp_record TYPE abap_bool,
         checks TYPE tt_check, warnings TYPE string_table, fefo TYPE tt_batch, fresh_qty TYPE i, price TYPE ty_price,
         item_mrp TYPE ty_amount,   " MRP the order item carries (VBAP-ZZMRP)
+        " SAP order simulation (check runs only, BAPI_SALESORDER_SIMULATE, nothing saved)
+        sap_net_value TYPE ty_amount, sap_tax TYPE ty_amount, sap_confirmed TYPE ty_qty, sap_conf_date TYPE string,
       END OF ty_result,
       tt_result TYPE STANDARD TABLE OF ty_result WITH EMPTY KEY,
       BEGIN OF ty_rule,
@@ -53,6 +56,7 @@ CLASS zcl_mt_b2b_so_engine DEFINITION PUBLIC FINAL CREATE PUBLIC.
       BEGIN OF ty_po_result,
         po_no TYPE bstkd, ok TYPE abap_bool, test_run TYPE abap_bool, sales_order TYPE vbeln_va, status TYPE c LENGTH 1,
         lines TYPE tt_result, messages TYPE string_table,
+        simulated TYPE abap_bool, sap_ok TYPE abap_bool, sap_net_value TYPE ty_amount, sap_tax TYPE ty_amount,
       END OF ty_po_result,
       tt_po_result TYPE STANDARD TABLE OF ty_po_result WITH EMPTY KEY,
       BEGIN OF ty_substitute,
@@ -64,7 +68,9 @@ CLASS zcl_mt_b2b_so_engine DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
     CONSTANTS gc_gst_pct TYPE p LENGTH 3 DECIMALS 0 VALUE 18.
 
-    "! DocRequestSet entry (B2B_RUN, B2B_LINE, B2B_RULE_SAVE). Returns the Result JSON {results:[...]}.
+    "! DocRequestSet entry (B2B_RUN, B2B_SIMULATE, B2B_LINE, B2B_RULE_SAVE). Returns the Result JSON {results:[...]}.
+    "! B2B_SIMULATE: any PO, converted ones too, all its lines, as if it were a new order - rules + SAP order
+    "! simulation, always a test run (no lock, no staging or order change).
     CLASS-METHODS process
       IMPORTING iv_request_id TYPE zmt_request_id iv_action TYPE zmt_action iv_test_run TYPE abap_bool
                 iv_payload TYPE string iv_app_user TYPE zmt_app_user
@@ -72,7 +78,7 @@ CLASS zcl_mt_b2b_so_engine DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! Convert the open POs (all, or the ones given). iv_sweep = also retry POs that got no order (status E).
     CLASS-METHODS run
       IMPORTING it_po TYPE tt_po OPTIONAL iv_test TYPE abap_bool DEFAULT abap_false iv_by TYPE zmt_app_user
-                iv_sweep TYPE abap_bool DEFAULT abap_false
+                iv_sweep TYPE abap_bool DEFAULT abap_false iv_resim TYPE abap_bool DEFAULT abap_false
       RETURNING VALUE(rt) TYPE tt_po_result.
     CLASS-METHODS evaluate_line IMPORTING is_line TYPE ty_line is_ctx TYPE ty_ctx RETURNING VALUE(rs) TYPE ty_result.
     "! (expiry - arrival) / (expiry - manufacture) x 100. ev_known = false when a date is missing.
@@ -93,6 +99,8 @@ CLASS zcl_mt_b2b_so_engine DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
   PRIVATE SECTION.
     TYPES:
+      tt_sditm TYPE STANDARD TABLE OF bapisditm WITH DEFAULT KEY,
+      tt_cond  TYPE STANDARD TABLE OF bapicond WITH DEFAULT KEY,
       BEGIN OF ty_line_doc,
         ref TYPE string, po_no TYPE bstkd, po_item TYPE ebelp, type TYPE string, material TYPE matnr, manual TYPE abap_bool,
         reason TYPE string, user TYPE string, approved_by TYPE string, requested_by TYPE string,
@@ -106,8 +114,17 @@ CLASS zcl_mt_b2b_so_engine DEFINITION PUBLIC FINAL CREATE PUBLIC.
         runs TYPE tt_po_result, END OF ty_out.
     CLASS-METHODS one_po
       IMPORTING iv_po_no TYPE bstkd iv_test TYPE abap_bool iv_by TYPE zmt_app_user iv_run_id TYPE sysuuid_c32
+                iv_sim TYPE abap_bool DEFAULT abap_false iv_resim TYPE abap_bool DEFAULT abap_false
       RETURNING VALUE(rs) TYPE ty_po_result.
+    "! Check runs: SAP's own order simulation of the lines that would go on the order (price, tax, confirmed
+    "! quantity, SAP messages). BAPI_SALESORDER_SIMULATE saves nothing; the caller rolls back anyway.
+    CLASS-METHODS sap_simulate
+      IMPORTING is_head TYPE zb2b_po_header it_it TYPE tt_sditm it_cnd TYPE tt_cond
+      CHANGING cs TYPE ty_po_result.
     CLASS-METHODS rule_for IMPORTING iv_kunnr TYPE kunnr iv_vtweg TYPE vtweg RETURNING VALUE(rs) TYPE ty_rule.
+    "! The staging loader writes customer numbers without leading zeros (28418); SAP tables, BAPIs and our own
+    "! ZMT_CUST / ZMT_B2B_RULE keep them in the internal form (0000028418). Converted once, right after reading.
+    CLASS-METHODS norm_head CHANGING cs TYPE zb2b_po_header.
     CLASS-METHODS cust_for IMPORTING iv_kunnr TYPE kunnr RETURNING VALUE(rs) TYPE ty_cust.
     CLASS-METHODS context
       IMPORTING is_head TYPE zb2b_po_header is_item TYPE zb2b_po_item is_rule TYPE ty_rule is_cust TYPE ty_cust
@@ -162,6 +179,12 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
               DATA(lt_runs) = run( it_po = ls_rundoc-po_nos iv_test = iv_test_run iv_by = iv_app_user ).
               APPEND VALUE #( ref = ls_rundoc-ref ok = abap_true runs = lt_runs ) TO ls_res-results.
             ENDLOOP.
+          WHEN 'B2B_SIMULATE'.
+            /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true CHANGING data = ls_runin ).
+            LOOP AT ls_runin-docs INTO ls_rundoc.
+              DATA(lt_sims) = run( it_po = ls_rundoc-po_nos iv_test = abap_true iv_by = iv_app_user iv_resim = abap_true ).
+              APPEND VALUE #( ref = ls_rundoc-ref ok = abap_true runs = lt_sims ) TO ls_res-results.
+            ENDLOOP.
           WHEN 'B2B_LINE'.
             /ui2/cl_json=>deserialize( EXPORTING json = iv_payload pretty_name = /ui2/cl_json=>pretty_mode-camel_case conversion_exits = abap_true CHANGING data = ls_run ).
             LOOP AT ls_run-docs INTO DATA(ls_line).
@@ -184,7 +207,7 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
         APPEND VALUE #( ref = 'ALL' messages = VALUE #( ( type = 'E' text = CONV #( lx->get_text( ) ) ) ) ) TO ls_res-results.
     ENDTRY.
     rv_result = json( ls_res ).
-    IF iv_test_run = abap_false.
+    IF iv_test_run = abap_false AND iv_action <> 'B2B_SIMULATE'.
       CALL FUNCTION 'Z_MT_IDEMP_SAVE' IN UPDATE TASK
         EXPORTING iv_request_id = iv_request_id iv_ref = CONV zmt_doc_ref( 'B2B' ) iv_action = iv_action
                   iv_app_user = iv_app_user iv_result = rv_result.
@@ -205,10 +228,13 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
           AND ( h~po_validity_date >= @sy-datum OR h~po_extensoin_date >= @sy-datum OR h~po_validity_date = '00000000' )
         ORDER BY h~po_no INTO TABLE @lt_po UP TO 2000 ROWS.
     ENDIF.
+    " a check of up to 20 POs also asks SAP to simulate each order (price, confirmed quantity); larger checks give the rules only
+    DATA(lv_test) = xsdbool( iv_test = abap_true OR iv_resim = abap_true ).
+    DATA(lv_sim) = xsdbool( lv_test = abap_true AND lines( lt_po ) <= 20 ).
     LOOP AT lt_po INTO DATA(lv_po).
-      APPEND one_po( iv_po_no = lv_po iv_test = iv_test iv_by = iv_by iv_run_id = lv_run_id ) TO rt.
+      APPEND one_po( iv_po_no = lv_po iv_test = lv_test iv_by = iv_by iv_run_id = lv_run_id iv_sim = lv_sim iv_resim = iv_resim ) TO rt.
     ENDLOOP.
-    IF iv_test = abap_false AND rt IS NOT INITIAL.
+    IF lv_test = abap_false AND rt IS NOT INITIAL.
       INSERT zmt_b2b_run FROM @( VALUE #( run_id = lv_run_id started_at = now( ) started_by = iv_by pos = lines( rt )
         created = REDUCE i( INIT n = 0 FOR r IN rt WHERE ( sales_order IS NOT INITIAL ) NEXT n = n + 1 )
         partial_cnt = REDUCE i( INIT n = 0 FOR r IN rt WHERE ( status = 'O' ) NEXT n = n + 1 )
@@ -219,12 +245,13 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
 
   METHOD one_po.
     rs-po_no = iv_po_no. rs-test_run = iv_test.
-    IF lock( iv_po_no ) = abap_false.
+    IF iv_resim = abap_false AND lock( iv_po_no ) = abap_false.
       rs-messages = VALUE #( ( |PO { iv_po_no } is being processed right now - it is picked up by the next run| ) ). RETURN.
     ENDIF.
     TRY.
         SELECT SINGLE * FROM zb2b_po_header INTO @DATA(ls_head) WHERE po_no = @iv_po_no.
-        IF sy-subrc <> 0.
+        norm_head( CHANGING cs = ls_head ).
+        IF ls_head-po_no IS INITIAL.
           rs-messages = VALUE #( ( |PO { iv_po_no } is not in staging| ) ). unlock( iv_po_no ). RETURN.
         ENDIF.
         AUTHORITY-CHECK OBJECT 'V_VBAK_VKO' ID 'VKORG' FIELD ls_head-sales_org ID 'VTWEG' FIELD ls_head-distr_channel
@@ -232,12 +259,17 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
         IF sy-subrc <> 0.
           rs-messages = VALUE #( ( |No authorisation to create orders in sales org { ls_head-sales_org }| ) ). unlock( iv_po_no ). RETURN.
         ENDIF.
-        SELECT * FROM zb2b_po_item INTO TABLE @DATA(lt_items) WHERE po_no = @iv_po_no AND ( status = '' OR status = 'R' ) ORDER BY po_item.
+        SELECT * FROM zb2b_po_item
+          WHERE po_no = @iv_po_no AND ( status = '' OR status = 'R' OR @iv_resim = @abap_true ) ORDER BY po_item
+          INTO TABLE @DATA(lt_items).
+        IF iv_resim = abap_true.
+          CLEAR ls_head-sales_doc_no.   " simulate it as a new order; nothing is written below (test run)
+        ENDIF.
         IF lt_items IS INITIAL.
           rs-messages = VALUE #( ( |PO { iv_po_no }: no line waiting| ) ). unlock( iv_po_no ). RETURN.
         ENDIF.
         " the same PO number may already have an order for this sold-to (retailers resend POs)
-        IF ls_head-sales_doc_no IS INITIAL.
+        IF ls_head-sales_doc_no IS INITIAL AND iv_resim = abap_false.
           SELECT SINGLE k~vbeln FROM vbkd AS k INNER JOIN vbak AS a ON a~vbeln = k~vbeln
             WHERE k~bstkd = @ls_head-po_no AND k~posnr = '000000' AND a~kunnr = @ls_head-sold_to_party AND a~vbtyp = 'C'
             INTO @DATA(lv_dup).
@@ -314,7 +346,15 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
         ENDLOOP.
 
         IF iv_test = abap_true.
-          rs-ok = abap_true. CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'. unlock( iv_po_no ). RETURN.
+          rs-ok = abap_true.
+          IF iv_sim = abap_true AND lt_it IS NOT INITIAL.
+            IF ls_head-sales_doc_no IS INITIAL.
+              sap_simulate( EXPORTING is_head = ls_head it_it = lt_it it_cnd = lt_cnd CHANGING cs = rs ).
+            ELSE.
+              APPEND |SAP simulation: the lines are added to order { ls_head-sales_doc_no ALPHA = OUT }, so only the rules were checked| TO rs-messages.
+            ENDIF.
+          ENDIF.
+          CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'. unlock( iv_po_no ). RETURN.
         ENDIF.
 
         " PO-specific ZMRP first (A840), in the same LUW, so the order's pricing finds it
@@ -398,6 +438,70 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
         rs-ok = abap_false. APPEND lx->get_text( ) TO rs-messages.
     ENDTRY.
     unlock( iv_po_no ).
+  ENDMETHOD.
+
+  METHOD sap_simulate.
+    DATA: lt_in  TYPE STANDARD TABLE OF bapiitemin, lt_par TYPE STANDARD TABLE OF bapipartnr,
+          lt_out TYPE STANDARD TABLE OF bapiitemex, lt_edu TYPE STANDARD TABLE OF bapisdhedu, lt_msg TYPE STANDARD TABLE OF bapiret2,
+          ls_ret TYPE bapireturn, ls_it TYPE bapisditm, ls_cnd TYPE bapicond.
+    cs-simulated = abap_true.
+    IF is_head-sold_to_party IS INITIAL.
+      APPEND |SAP simulation: the PO has no customer (sold-to party), so SAP cannot price it| TO cs-messages. RETURN.
+    ENDIF.
+    " every line that goes on the order, rejected ones too: for those SAP's price shows what it would be if accepted
+    LOOP AT it_it INTO ls_it.
+      " BAPIITEMIN-REQ_QTY has three implied decimals (quantity x 1000); one condition per item: the customer price ZCMT
+      DATA(ls_in) = VALUE bapiitemin( itm_number = ls_it-itm_number material = ls_it-material plant = ls_it-plant
+                                      po_itm_no = ls_it-po_itm_no req_qty = CONV #( ls_it-target_qty * 1000 ) sales_unit = ls_it-target_qu ).
+      READ TABLE it_cnd INTO ls_cnd WITH KEY itm_number = ls_it-itm_number cond_type = 'ZCMT'.
+      IF sy-subrc = 0.
+        ls_in-cond_type = 'ZCMT'. ls_in-cond_value = ls_cnd-cond_value. ls_in-currency = ls_cnd-currency.
+      ENDIF.
+      APPEND ls_in TO lt_in.   " no schedule line: SAP proposes the date from the route (a date of today can be 'in the past')
+    ENDLOOP.
+    IF lt_in IS INITIAL.
+      APPEND |SAP simulation: no line has a material, so there is nothing to price| TO cs-messages. RETURN.
+    ENDIF.
+    lt_par = VALUE #( ( partn_role = 'AG' partn_numb = is_head-sold_to_party ) ).
+    IF is_head-ship_to_party IS NOT INITIAL AND is_head-ship_to_party <> is_head-sold_to_party.
+      APPEND VALUE #( partn_role = 'WE' partn_numb = is_head-ship_to_party ) TO lt_par.
+    ENDIF.
+    CALL FUNCTION 'BAPI_SALESORDER_SIMULATE'
+      EXPORTING order_header_in = VALUE bapisdhead( doc_type = is_head-sales_doc_typ sales_org = is_head-sales_org distr_chan = is_head-distr_channel
+                                                    division = is_head-division purch_no = CONV #( is_head-po_no ) purch_date = is_head-po_creation_date )
+      IMPORTING return = ls_ret
+      TABLES order_items_in = lt_in order_partners = lt_par
+             order_items_out = lt_out order_schedule_ex = lt_edu messagetable = lt_msg.
+    cs-sap_ok = xsdbool( ls_ret-type NA 'EA' AND NOT line_exists( lt_msg[ type = 'E' ] ) AND NOT line_exists( lt_msg[ type = 'A' ] ) ).
+    " the RETURN message repeats the first error of MESSAGETABLE: only when the table has none
+    IF ls_ret-type CA 'EA' AND ls_ret-message IS NOT INITIAL AND NOT line_exists( lt_msg[ message = ls_ret-message ] ).
+      APPEND |SAP simulation: { ls_ret-message }| TO cs-messages.
+    ENDIF.
+    DATA(lv_n) = 0.
+    LOOP AT lt_msg INTO DATA(ls_m) WHERE type CA 'EAW' AND message IS NOT INITIAL.
+      lv_n = lv_n + 1.
+      IF lv_n > 8. EXIT. ENDIF.
+      APPEND |SAP simulation { ls_m-type }: { ls_m-message }| TO cs-messages.
+    ENDLOOP.
+    IF line_exists( it_cnd[ cond_type = 'ZDO5' ] ).
+      APPEND |SAP simulation: the agreed difference (ZDO5) is not in this price; it is added when the order is created| TO cs-messages.
+    ENDIF.
+    " back to the PO lines through the order item number we gave each line (PO item -> ITM_NUMBER of it_it);
+    " order totals count only the lines that go on the order unrejected
+    LOOP AT cs-lines ASSIGNING FIELD-SYMBOL(<l>) WHERE outcome <> 'NOT_ON_ORDER'.
+      READ TABLE it_it INTO ls_it WITH KEY po_itm_no = CONV bapisditm-po_itm_no( <l>-po_item ).
+      CHECK sy-subrc = 0.
+      READ TABLE lt_out INTO DATA(ls_o) WITH KEY itm_number = ls_it-itm_number.
+      CHECK sy-subrc = 0.
+      <l>-sap_net_value = ls_o-net_value1. <l>-sap_tax = ls_o-tx_doc_cur.
+      IF <l>-outcome = 'ON_ORDER'.
+        cs-sap_net_value = cs-sap_net_value + ls_o-net_value1. cs-sap_tax = cs-sap_tax + ls_o-tx_doc_cur.
+      ENDIF.
+      LOOP AT lt_edu INTO DATA(ls_e) WHERE itm_number = ls_o-itm_number AND confir_qty > 0.
+        <l>-sap_confirmed = <l>-sap_confirmed + ls_e-confir_qty.
+        IF <l>-sap_conf_date IS INITIAL. <l>-sap_conf_date = iso( ls_e-req_date ). ENDIF.
+      ENDLOOP.
+    ENDLOOP.
   ENDMETHOD.
 
   METHOD evaluate_line.
@@ -566,6 +670,7 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
 
   METHOD substitutes.
     SELECT SINGLE * FROM zb2b_po_header INTO @DATA(ls_head) WHERE po_no = @iv_po_no.
+    norm_head( CHANGING cs = ls_head ).
     SELECT SINGLE * FROM zb2b_po_item INTO @DATA(ls_item) WHERE po_no = @iv_po_no AND po_item = @iv_po_item.
     IF ls_item-material IS INITIAL. RETURN. ENDIF.
     " CRS of the material from the RD master; candidates: same CRS first, then the CRS codes authorised for it
@@ -592,6 +697,18 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
                       remaining_pct = VALUE #( ls_r-fefo[ 1 ]-remaining_pct OPTIONAL ) ) TO rt.
     ENDLOOP.
     SORT rt BY level DESCENDING enough DESCENDING fresh_qty DESCENDING.   " SAME_CRS before ALT_CRS
+  ENDMETHOD.
+
+  METHOD norm_head.
+    DATA lv_k TYPE kunnr.
+    IF cs-sold_to_party IS NOT INITIAL.
+      CALL FUNCTION 'CONVERSION_EXIT_ALPHA_INPUT' EXPORTING input = cs-sold_to_party IMPORTING output = lv_k.
+      cs-sold_to_party = lv_k.
+    ENDIF.
+    IF cs-ship_to_party IS NOT INITIAL.
+      CALL FUNCTION 'CONVERSION_EXIT_ALPHA_INPUT' EXPORTING input = cs-ship_to_party IMPORTING output = lv_k.
+      cs-ship_to_party = lv_k.
+    ENDIF.
   ENDMETHOD.
 
   METHOD rule_for.
@@ -653,8 +770,12 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
       APPEND VALUE #( itm_number = CONV posnr_va( <it>-po_item ) material = <it>-material plant = <it>-werks req_qty = <it>-ord_quantity * 1000
                       sales_unit = <it>-uom ) TO lt_it.
     ENDLOOP.
-    IF lt_it IS INITIAL. RETURN. ENDIF.
-    lt_par = VALUE #( ( partn_role = 'AG' partn_numb = is_head-sold_to_party ) ( partn_role = 'WE' partn_numb = is_head-ship_to_party ) ).
+    IF lt_it IS INITIAL OR is_head-sold_to_party IS INITIAL. RETURN. ENDIF.
+    " ship-to only when the PO has its own (as for the order): an empty WE partner makes SAP ask for a one-time address
+    lt_par = VALUE #( ( partn_role = 'AG' partn_numb = is_head-sold_to_party ) ).
+    IF is_head-ship_to_party IS NOT INITIAL AND is_head-ship_to_party <> is_head-sold_to_party.
+      APPEND VALUE #( partn_role = 'WE' partn_numb = is_head-ship_to_party ) TO lt_par.
+    ENDIF.
     CALL FUNCTION 'BAPI_SALESORDER_SIMULATE'
       EXPORTING order_header_in = VALUE bapisdhead( doc_type = is_head-sales_doc_typ sales_org = is_head-sales_org
                                                     distr_chan = is_head-distr_channel division = is_head-division purch_no_c = is_head-po_no )
@@ -698,6 +819,7 @@ CLASS zcl_mt_b2b_so_engine IMPLEMENTATION.
 
   METHOD line_action.
     SELECT SINGLE * FROM zb2b_po_header INTO @DATA(ls_head) WHERE po_no = @is_doc-po_no.
+    norm_head( CHANGING cs = ls_head ).
     SELECT SINGLE * FROM zb2b_po_item INTO @DATA(ls_item) WHERE po_no = @is_doc-po_no AND po_item = @is_doc-po_item.
     IF sy-subrc <> 0.
       rs-messages = VALUE #( ( type = 'E' text = |PO { is_doc-po_no } item { is_doc-po_item } not found| ) ). RETURN.

@@ -283,13 +283,22 @@ async function rfcWrite(action, docs, { testRun, requestId }) {
 
 const ACTIONS = ['CREATE_SO', 'CREATE_DELIVERY', 'POST_GI', 'CREATE_BILLING', 'APPLY_ALLOCATION', 'CREATE_MEMO', 'CHANGE_SO', 'REVERSE_GI', 'DELETE_DELIVERY',
     'CANCEL_BILLING', 'BILL_MEMO', 'RECEIVE_RETURN', 'CREATE_STO', 'CHANGE_STO', 'STO_DELIVERY', 'STO_DELETE_DELIVERY', 'STO_GI', 'STO_REVERSE_GI', 'STO_INVOICE', 'STO_RECEIVE',
-    'B2B_RUN', 'B2B_LINE', 'B2B_RULE_SAVE'];
+    'B2B_RUN', 'B2B_SIMULATE', 'B2B_LINE', 'B2B_RULE_SAVE'];
 
 const CHANGE_SO_FIELDS = ['customerPo', 'poValidTo', 'deliveryBlock', 'billingBlock'];
+
+// "Check only" (admin switch, e.g. while testing in production): SAP checks run, nothing is posted. Customer rules
+// (B2B_RULE_SAVE) are settings, not documents, and stay allowed. index.js supplies the switch (setCheckOnly).
+let checkOnly = async () => false;
+const setCheckOnly = (fn) => { checkOnly = typeof fn === 'function' ? fn : async () => false; };
+const CHECK_ONLY_FREE = new Set(['B2B_RULE_SAVE', 'B2B_SIMULATE']);
 
 /** Write a batch of documents: { results: [{ ref, ok, <docNo>, messages[] }] }. Never throws for a business error of one document. */
 async function write(action, docs, { testRun = false, requestId, user }) {
     if (!ACTIONS.includes(action)) throw new SapError(`Unknown action ${action}`, 400);
+    if (!testRun && !CHECK_ONLY_FREE.has(action) && await checkOnly()) {
+        throw new SapError('Check only is switched on: SAP checks run, but nothing is posted. An admin can switch it off under Admin.', 409);
+    }
     const s = source();
     if (s === 'mock') return action.startsWith('B2B_') ? require('./b2bmock').write(action, docs, { testRun }) : mock.write(action, docs, { testRun });
     const c = config();
@@ -547,7 +556,7 @@ async function stoProposals() {
 async function document(kind, no) {
     if (isMock()) return ({ salesDocument: mock.salesDocument, delivery: mock.deliveryDocument, billing: mock.billingDocument })[kind](no);
     if (source() === 'rfc') return null;
-    // Built from the same item-level CDS sets as the lists, read by document number (key filter, pushed to HANA).
+    // Built from the same item-level CDS sets as the lists, read by document number (key filter, pushed to the database).
     if (kind === 'delivery') {
         const [heads, items] = await Promise.all([readSet(SETS.deliveries, { where: { Delivery: no }, top: 1, max: 1 }), readSet(SETS.deliveryItems, { where: { Delivery: no }, max: 2000 })]);
         const d = shapeDeliveries(heads, items)[0];
@@ -690,4 +699,4 @@ async function creditLimit(customer) {
     return r ? { limit: Number(r.CreditLimit) || 0, currency: r.Currency || 'INR', area: r.CreditArea || '', riskCategory: r.RiskCategory || '', blocked: r.Blocked === 'X' || r.Blocked === true } : null;
 }
 
-module.exports = { fgMat, breakerState, _resetBreaker: breakerOk, fgStock, fgHolders, stockToday, stockMoves, sapSet, clean, creditLimit, ledger, returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+module.exports = { setCheckOnly, fgMat, breakerState, _resetBreaker: breakerOk, fgStock, fgHolders, stockToday, stockMoves, sapSet, clean, creditLimit, ledger, returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

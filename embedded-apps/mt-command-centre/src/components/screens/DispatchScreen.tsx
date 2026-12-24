@@ -59,7 +59,7 @@ function Ready({ me }: { me: Me }) {
         <div className="sticky bottom-20 z-10 flex flex-wrap items-center gap-2 rounded-2xl bg-plum p-3 text-white shadow-pop md:bottom-4">
           <p className="flex-1 text-sm font-semibold">{plural(sel.length, 'delivery', 'deliveries')} · {inr(groups.filter((g) => sel.includes(g.key)).reduce((a, g) => a + g.value, 0))}</p>
           <Button kind="secondary" icon={<ShieldCheck size={16} />} busy={busy === 'chk'} onClick={() => void run('chk', () => api.batch('CREATE_DELIVERY', docs(sel), newKey(), true)).then((r) => r?.results && setCheck(r.results))}>Check batches</Button>
-          <Button kind="good" busy={busy === 'go'} onClick={() => void run('go', () => api.batch('CREATE_DELIVERY', docs(sel), newKey())).then((r) => { if (r?.batch) { setBatch(r.batch.id); setSel([]); } else if (r?.results) setCheck(r.results); })}>
+          <Button kind="good" posts busy={busy === 'go'} onClick={() => void run('go', () => api.batch('CREATE_DELIVERY', docs(sel), newKey())).then((r) => { if (r?.batch) { setBatch(r.batch.id); setSel([]); } else if (r?.results) setCheck(r.results); })}>
             Create {plural(sel.length, 'delivery', 'deliveries')}
           </Button>
         </div>
@@ -128,7 +128,7 @@ function GoodsIssue({ me }: { me: Me }) {
       {sel.length > 0 && (
         <div className="sticky bottom-20 z-10 flex items-center gap-2 rounded-2xl bg-plum p-3 text-white shadow-pop md:bottom-4">
           <p className="flex-1 text-sm font-semibold">{plural(sel.length, 'delivery', 'deliveries')}</p>
-          <Button kind="good" busy={busy === 'gi'} onClick={() => void run('gi', () => api.batch('POST_GI', sel.map((d) => ({ ref: d, delivery: d })), newKey())).then((r) => { if (r?.batch) { setBatch(r.batch.id); setSel([]); } })}>Post goods issue</Button>
+          <Button kind="good" posts busy={busy === 'gi'} onClick={() => void run('gi', () => api.batch('POST_GI', sel.map((d) => ({ ref: d, delivery: d })), newKey())).then((r) => { if (r?.batch) { setBatch(r.batch.id); setSel([]); } })}>Post goods issue</Button>
         </div>
       )}
       {batch && <BatchSheet id={batch} onClose={() => { setBatch(''); void reload(); }} />}
