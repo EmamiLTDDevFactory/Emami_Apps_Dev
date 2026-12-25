@@ -62,3 +62,47 @@ define role ZI_MT_B2BLINE {
   grant select on ZI_MT_B2bLine
     where ( SalesOrg ) = aspect pfcg_auth( V_VBAK_VKO, VKORG, ACTVT = '03' );
 }
+
+@EndUserText.label: 'MT: ZI_MT_CreditLimit by credit control area'
+@MappingRole: true
+define role ZI_MT_CREDITLIMIT {
+  grant select on ZI_MT_CreditLimit
+    where ( CreditArea ) = aspect pfcg_auth( F_KNKA_KKB, KKBER, ACTVT = '03' );
+}
+
+@EndUserText.label: 'MT: ZI_MT_OpenItem by sales organisation'
+@MappingRole: true
+define role ZI_MT_OPENITEM {
+  grant select on ZI_MT_OpenItem
+    where ( SalesOrg ) = aspect pfcg_auth( V_VBAK_VKO, VKORG, ACTVT = '03' );
+}
+
+@EndUserText.label: 'MT: ZI_MT_StoItem by plant'
+@MappingRole: true
+define role ZI_MT_STOITEM {
+  grant select on ZI_MT_StoItem
+    where ( ReceivingPlant ) = aspect pfcg_auth( M_BEST_WRK, WERKS, ACTVT = '03' )
+       or ( SupplyingPlant ) = aspect pfcg_auth( M_BEST_WRK, WERKS, ACTVT = '03' );
+}
+
+
+@EndUserText.label: 'MT: ZI_MT_FgStock by plant'
+@MappingRole: true
+define role ZI_MT_FGSTOCK {
+  grant select on ZI_MT_FgStock
+    where ( Plant ) = aspect pfcg_auth( M_MATE_WRK, WERKS, ACTVT = '03' );
+}
+
+@EndUserText.label: 'MT: ZI_MT_StockMove by plant'
+@MappingRole: true
+define role ZI_MT_STOCKMOVE {
+  grant select on ZI_MT_StockMove
+    where ( Plant ) = aspect pfcg_auth( M_MSEG_WMB, WERKS, ACTVT = '03' );
+}
+
+@EndUserText.label: 'MT: ZI_MT_MatStock by plant'
+@MappingRole: true
+define role ZI_MT_MATSTOCK {
+  grant select on ZI_MT_MatStock
+    where ( Plant ) = aspect pfcg_auth( M_MATE_WRK, WERKS, ACTVT = '03' );
+}

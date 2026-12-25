@@ -15,6 +15,7 @@ const router = require('..');
 const token = (email) => jwt.sign({ email }, process.env.HUB_AUTH_JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
 const USERS = { 'admin@x.in': 'Admin', 'op@x.in': 'User', 'op2@x.in': 'User', 'ap@x.in': 'User', 'view@x.in': 'User' };
 router._test.setGrant(async (e) => USERS[e] || null);
+router._test.setDomains(["x.in"]);
 
 async function server() {
     const app = express();
@@ -82,6 +83,13 @@ test('price: Emami price final, zero tolerance, tolerance per piece with ZDO5 on
     const above = B2B.evaluateLine(line({ netValue: 5020 }), T(0.3)); // PO above Emami: Emami price kept, no ZDO5 (ZDO5 is negative-only)
     assert.equal(above.outcome, 'ON_ORDER'); assert.equal(above.price.zdo5Amount, 0);
     assert.equal(B2B.evaluateLine(line({ netValue: 4900 }), T(0.3)).reason.code, '12');
+    // the remark names the side, as SD does (ZB2B.docx): PO below Emami vs PO above Emami
+    const below = B2B.evaluateLine(line({ netValue: 4900 }), T(0.3));
+    assert.equal(below.price.side, 'PO_BELOW');
+    assert.match(below.checks.at(-1).detail, /^Emami sales price mismatch in SO line/);
+    const over = B2B.evaluateLine(line({ netValue: 5100 }), T(0.3));
+    assert.equal(over.price.side, 'PO_ABOVE');
+    assert.match(over.checks.at(-1).detail, /^Vendor cost price mismatch in PO line/);
     // PO value including GST is brought to the net basis first
     assert.equal(B2B.evaluateLine(line({ netValue: 5900 }), T(0.3, { poInclGst: true })).price.zcmt, 50);
     // no PO price -> Emami price, not a rejection
@@ -225,7 +233,9 @@ test('live master data from Logistic Hub ZTMS_SRV: plants, customers (incl. exac
         urls.push(decodeURIComponent(u));
         assert.equal(o.headers.Authorization, undefined);  // the gateway signs in, the app sends no password
         const rows = u.includes('PlantSet') ? [{ Werks: '1001', Name1: 'Pondicherry', Ort01: 'Puducherry', Regio: 'PY' }]
-            : decodeURIComponent(u).includes('Kunnr eq') ? [{ Kunnr: '0000912345', Name1: 'Spencer Retail', Ort01: 'Kolkata', Zone: 'West Bengal' }]
+            : decodeURIComponent(u).includes("Kunnr eq '0000912345'") ? [{ Kunnr: '0000912345', Name1: 'Spencer Retail', Ort01: 'Kolkata', Zone: 'West Bengal' }]
+            : decodeURIComponent(u).includes("Kunnr eq '0000300030'") ? [{ Kunnr: '0000300030', Name1: 'Narangi Stores', Ort01: 'Guwahati', Zone: 'Assam' }]
+            : decodeURIComponent(u).includes('Kunnr eq') ? []
             : u.includes('CustomerSet') ? [{ Kunnr: '0000300010', Name1: 'Reliance Retail', Ort01: 'Mumbai', Zone: 'Maharashtra' }]
             : [{ Matnr: '000000000010001234', Maktx: 'Boroplus 80ml', Spart: '10', Meins: 'EA', CasePack: '48', Brand: 'BOROPLUS', Mtart: 'FERT' }];
         return { ok: true, status: 200, text: async () => JSON.stringify({ d: { results: rows } }) };
@@ -235,6 +245,12 @@ test('live master data from Logistic Hub ZTMS_SRV: plants, customers (incl. exac
         assert.equal((await vh.values('plant', {})).values[0].text, 'Pondicherry');
         assert.equal((await vh.values('soldTo', { q: 'reliance' })).values[0].code, '300010');
         assert.equal((await vh.values('soldTo', { q: '912345' })).values[0].text, 'Spencer Retail');
+        // a part number beyond the 5000 cap: 30003 already finds 300030 (one-digit completions), and so does 300030
+        assert.deepEqual((await vh.values('soldTo', { q: '30003' })).values.map((v) => v.code), ['300030']);
+        assert.equal((await vh.values('soldTo', { q: '300030' })).values[0].text, 'Narangi Stores');
+        const n = urls.length;
+        await vh.values('soldTo', { q: '30003' });
+        assert.equal(urls.length, n, 'lookups are cached (missing numbers too)');
         const m = (await vh.values('material', { q: 'boro' })).values[0];
         assert.equal(m.code, '10001234'); assert.equal(m.extra.casePack, 48);
         assert.ok(urls.some((u) => u.includes("Mtart eq 'FERT'")));
@@ -263,5 +279,66 @@ test('supply protection API: approvers maintain, everyone sees, what-if check, e
         const id = view.body.objects[0].id;
         assert.equal((await call('PUT', '/supply-protection', 'ap@x.in', { id, remove: true })).status, 200);
         assert.equal((await call('GET', '/supply-protection', 'view@x.in')).body.objects.length, 0);
+    } finally { s.close(); }
+});
+
+test('item MRP on the order (VBAP-ZZMRP): PO MRP when checked, else the MRP of the first FEFO batch', () => {
+    assert.equal(B2B.evaluateLine(line(), ctx()).itemMrp, 100);
+    // MRP check off and the PO says 120: the item must not be tied to 120 (no stock at 120); it takes the FEFO batch's MRP
+    const off = B2B.evaluateLine(line({ mrp: 120 }), ctx({ rule: { ...B2B.DEFAULT_RULE, mrpCheck: false }, batches: [batch({ batch: 'A', mrp: 95, mfgDate: '2026-04-01', expiryDate: '2028-04-01' }), batch({ batch: 'B', mrp: 100 })] }));
+    assert.equal(off.outcome, 'ON_ORDER');
+    assert.equal(off.fefo[0].batch, 'A');
+    assert.equal(off.itemMrp, 95);
+});
+
+test('simulate POs again (converted ones too, nothing saved) and the admin "check only" switch', async () => {
+    mock.reset(); router._test.forget();
+    const { s, call } = await server();
+    try {
+        await call('PUT', '/admin/members', 'admin@x.in', { email: 'op@x.in', roles: ['operator'], scope: {} });
+        const run = await call('POST', '/b2b/run', 'op@x.in', { poNos: ['QH-7781902'] });
+        assert.equal(run.body.result.runs[0].status, 'S');
+        const before = (await call('GET', '/b2b/pos', 'view@x.in')).body.pos.find((p) => p.poNo === 'QH-7781902');
+        // a viewer may simulate (read only); converted PO, every line, SAP values on the lines that go on the order
+        const sim = await call('POST', '/b2b/simulate', 'view@x.in', { poNos: ['QH-7781902'] });
+        assert.equal(sim.status, 200, JSON.stringify(sim.body));
+        const r = sim.body.result.runs[0];
+        assert.equal(r.simulated, true); assert.equal(r.testRun, true);
+        assert.equal(r.lines.length, before.lines.length);
+        const on = r.lines.filter((l) => l.outcome === 'ON_ORDER');
+        assert.ok(on.length && on.every((l) => l.sapNetValue > 0 && l.sapConfirmed > 0));
+        assert.equal(r.sapNetValue, on.reduce((a, l) => Math.round((a + l.sapNetValue) * 100) / 100, 0));
+        const after = (await call('GET', '/b2b/pos', 'view@x.in')).body.pos.find((p) => p.poNo === 'QH-7781902');
+        assert.equal(after.salesOrder, before.salesOrder); assert.equal(after.status, before.status);
+        assert.equal((await call('POST', '/b2b/simulate', 'view@x.in', { poNos: [] })).status, 400);
+        assert.equal((await call('POST', '/b2b/simulate', 'view@x.in', { poNos: ['NOT-MINE-1'] })).status, 403);
+
+        // a PO older than the list period (45 days) can still be simulated / decided by number
+        const sapMod = require('../sap');
+        const realPos = sapMod.b2bPos;
+        sapMod.b2bPos = async (o = {}) => (await realPos(o)).filter((p) => o.days === 0 || p.poNo !== 'QH-7781902');
+        router._test.forget();
+        try {
+            assert.ok(!(await call('GET', '/b2b/pos', 'view@x.in')).body.pos.some((p) => p.poNo === 'QH-7781902'), 'not in the 45-day list');
+            const old = await call('POST', '/b2b/simulate', 'view@x.in', { poNos: ['QH-7781902'] });
+            assert.equal(old.status, 200, JSON.stringify(old.body));
+            assert.equal(old.body.result.runs[0].simulated, true);
+        } finally { sapMod.b2bPos = realPos; router._test.forget(); }
+
+        // check only: admin only, with a reason; postings refused, checks and simulations still run
+        assert.equal((await call('PUT', '/admin/sap-mode', 'op@x.in', { checkOnly: true, reason: 'UAT in production' })).status, 403);
+        assert.equal((await call('PUT', '/admin/sap-mode', 'admin@x.in', { checkOnly: true })).status, 400);
+        assert.equal((await call('PUT', '/admin/sap-mode', 'admin@x.in', { checkOnly: true, reason: 'UAT in production' })).body.checkOnly, true);
+        assert.equal((await call('GET', '/me', 'op@x.in')).body.checkOnly, true);
+        const chk = await call('POST', '/b2b/run', 'op@x.in', { poNos: ['RC-INDENT-2291'], testRun: true });
+        assert.equal(chk.body.result.runs[0].testRun, true);
+        const refused = await call('POST', '/b2b/run', 'op@x.in', { poNos: ['RC-INDENT-2291'] });
+        assert.equal(refused.body.result.ok, false);
+        assert.match(refused.body.result.messages[0].text, /Check only/);
+        assert.equal((await call('GET', '/b2b/pos', 'view@x.in')).body.pos.find((p) => p.poNo === 'RC-INDENT-2291').status, '');
+        assert.equal((await call('POST', '/b2b/simulate', 'view@x.in', { poNos: ['RC-INDENT-2291'] })).status, 200);
+        assert.ok((await call('GET', '/admin/audit', 'admin@x.in')).body.entries.some((a) => a.action === 'CHECK_ONLY_ON'));
+        assert.equal((await call('PUT', '/admin/sap-mode', 'admin@x.in', { checkOnly: false, reason: 'UAT finished' })).body.checkOnly, false);
+        assert.equal((await call('GET', '/me', 'op@x.in')).body.checkOnly, false);
     } finally { s.close(); }
 });

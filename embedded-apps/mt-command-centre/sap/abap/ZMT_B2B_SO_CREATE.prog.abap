@@ -32,7 +32,8 @@ START-OF-SELECTION.
   LOOP AT lt_res INTO DATA(ls_po).
     WRITE: / ls_po-po_no, ls_po-status, ls_po-sales_order.
     LOOP AT ls_po-lines INTO DATA(ls_l) WHERE outcome <> 'ON_ORDER'.
-      WRITE: /5 ls_l-po_item, ls_l-outcome(12), ls_l-reason-code, VALUE string( ls_l-checks[ ok = abap_false ]-detail OPTIONAL )(80).
+      DATA(lv_why) = VALUE string( ls_l-checks[ ok = abap_false ]-detail OPTIONAL ).
+      WRITE: /5 ls_l-po_item, ls_l-outcome(12), ls_l-reason-code, lv_why(80).
     ENDLOOP.
     LOOP AT ls_po-messages INTO DATA(lv_m).
       WRITE: /5 lv_m(120).

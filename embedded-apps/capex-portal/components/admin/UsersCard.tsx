@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Button, Card, Chip, DataTable, ErrorBox, Field, Input, Modal, useAction, type Column } from '@/components/ui';
 import { saveUser, validateUser, type AdminUser } from '@/lib/admin';
 
-const blank = (): AdminUser => ({ userid: '', fullname: '', email: '', role: '', unit: '', isAdmin: false, isGlobal: false, active: true, plants: [] });
+const blank = (): AdminUser => ({ userid: '', fullname: '', email: '', role: '', unit: '', isAdmin: false, isGlobal: false, active: true, isMould: false, plants: [] });
 const parsePlants = (s: string) => Array.from(new Set(s.split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean)));
 
 /** Users & Roles (ZCAPEX_USER + plants). A login must match exactly one ACTIVE user by e-mail; SAP re-checks everything. */
@@ -56,6 +56,7 @@ export default function UsersCard({ users, roles, loading, error, onRetry, onSav
             <Field label="Plants" hint="Plant codes, separated by comma"><Input list="capex-plants" value={plants} disabled={edit.user.isGlobal} onChange={(e) => setPlants(e.target.value)} /><datalist id="capex-plants">{plantCodes.map((p) => <option key={p} value={p} />)}</datalist></Field>
             <label className="flex items-center gap-2 text-[12px]"><input type="checkbox" checked={edit.user.isGlobal} onChange={(e) => patch({ isGlobal: e.target.checked })} /> All plants (head office)</label>
             <label className="flex items-center gap-2 text-[12px]"><input type="checkbox" checked={edit.user.active} onChange={(e) => patch({ active: e.target.checked })} /> Active</label>
+            <label className="flex items-center gap-2 text-[12px]"><input type="checkbox" checked={edit.user.isMould} onChange={(e) => patch({ isMould: e.target.checked })} /> Mould (may create, edit and see MOULD budgets and CPEs)</label>
             <label className="flex items-center gap-2 text-[12px] sm:col-span-2"><input type="checkbox" checked={edit.user.isAdmin} onChange={(e) => patch({ isAdmin: e.target.checked })} /> SAP admin (sees every document and may act as admin in approvals). Maintenance access comes from the Admin role in Emami Apps, not from this box.</label>
             {problem && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-700 sm:col-span-2">{problem}</p>}
           </div>

@@ -1,0 +1,28 @@
+@AbapCatalog.sqlViewName: 'ZIMTSTOLANE'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT stock transfer lanes in use'
+// Supplying -> receiving plant lanes as the STOs use them, with the route of the PO items (EKPV -> TVRO transit
+// time HHHHMMSS and distance) and the plants' states (GST: same state = delivery challan, different = tax invoice).
+// One row per lane, document type and route; LastUsed lets the reader keep the lanes of the last 12 months.
+define view ZI_MT_StoLane as select from ekko as k
+  inner join ekpo as p        on p.ebeln = k.ebeln
+  left outer join ekpv as v   on v.ebeln = p.ebeln and v.ebelp = p.ebelp
+  left outer join tvro as r   on r.route = v.route
+  left outer join t001w as sw on sw.werks = k.reswk
+  left outer join t001w as rw on rw.werks = p.werks
+{
+  key k.reswk as SupplyingPlant,
+  key p.werks as ReceivingPlant,
+  key k.bsart as DocType,
+  key v.route as Route,
+      sw.regio as SupplyingState,
+      rw.regio as ReceivingState,
+      r.traztd as TransitTime,
+      r.distz  as Distance,
+      r.medst  as DistanceUnit,
+      max( k.aedat ) as LastUsed,
+      count( distinct k.ebeln ) as OrderCount
+}
+where k.bstyp = 'F' and k.reswk <> '' and p.loekz = ''
+group by k.reswk, p.werks, k.bsart, v.route, sw.regio, rw.regio, r.traztd, r.distz, r.medst

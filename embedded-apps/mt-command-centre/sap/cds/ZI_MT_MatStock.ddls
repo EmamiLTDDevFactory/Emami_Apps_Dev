@@ -1,0 +1,19 @@
+@AbapCatalog.sqlViewName: 'ZIMTMATSTK'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT material ledger: stock today per storage location'
+// Today's own stock per plant, storage location and material (MARD, all stock types). The ledger works back from it:
+// opening = today - net movements posted on or after the from-date. The reader always filters Plant and Material.
+// DCL ZI_MT_MATSTOCK: rows of the caller's plants (M_MATE_WRK).
+define view ZI_MT_MatStock as select from mard as d
+{
+  key d.werks  as Plant,
+  key d.matnr  as Material,
+  key d.lgort  as StorageLocation,
+      d.labst  as Unrestricted,
+      d.insme  as QualityInspection,
+      d.speme  as Blocked,
+      d.einme  as Restricted,
+      d.umlme  as InTransfer,
+      d.retme  as ReturnsBlocked
+}

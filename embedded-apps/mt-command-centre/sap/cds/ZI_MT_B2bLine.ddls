@@ -8,11 +8,11 @@
 // A substitute is possible only while the item is not in a delivery (InDelivery = blank).
 define view ZI_MT_B2bLine as select from zb2b_po_item as i
   inner join zb2b_po_header as h on h.po_no = i.po_no
-  left outer to one join zmt_b2b_res as r on r.po_no = i.po_no and r.po_item = i.po_item
-  left outer to one join vbap as p on p.vbeln = i.sales_doc_no and p.posnr = i.sales_item
-  left outer to one join vbup as u on u.vbeln = p.vbeln and u.posnr = p.posnr
-  left outer to one join makt as t on t.matnr = i.material and t.spras = $session.system_language
-  left outer to one join ZI_MT_PoMrpRecord as m on m.PoNo = i.po_no and m.Material = i.material
+  left outer join zmt_b2b_res as r on r.po_no = i.po_no and r.po_item = i.po_item
+  left outer join vbap as p on p.vbeln = i.sales_doc_no and p.posnr = i.sales_item
+  left outer join vbup as u on u.vbeln = p.vbeln and u.posnr = p.posnr
+  left outer join makt as t on t.matnr = i.material and t.spras = $session.system_language
+  left outer join ZI_MT_PoMrpRecord as m on m.PoNo = i.po_no and m.Material = i.material
 {
   key i.po_no         as PoNo,
   key i.po_item       as PoItem,
@@ -38,7 +38,8 @@ define view ZI_MT_B2bLine as select from zb2b_po_item as i
       p.abgru         as OrderRejection,
       p.kwmeng        as OrderQty,
       p.kbmeng        as OrderConfirmed,
-      case when u.lfsta = 'B' or u.lfsta = 'C' then 'X' else '' end as InDelivery
+      case when u.lfsta = 'B' or u.lfsta = 'C' then 'X' else '' end as InDelivery,
+      h.status as HeaderStatus,
+      h.entry_date as EntryDate
 }
-where h.status = '' or h.status = 'R' or h.status = 'O'
-   or h.entry_date >= dats_add_days( $session.system_date, -45, 'INITIAL' )
+// NW 7.50: no WHERE here - the reader asks for (open: Status '' / R / O) or EntryDate ge today - 45.

@@ -1,10 +1,10 @@
 /*
-   Supply protection, as in SAP S/4HANA advanced ATP (app "Manage Supply Protection", F4569), for an ECC system that has none.
+   Supply protection for ECC: keep stock of a material in a plant for priority customer groups.
 
    Protection object  = material + plant, a time-bucket type (week / month), a validity, a mode.
    Protection group   = a characteristic combination (sold-to, customer group, sales org, channel; empty = any value),
                         a priority (1 = highest) and a protected quantity per bucket (with per-bucket overrides).
-   Rules (same as S/4):
+   Rules:
      - An order belongs to the highest-priority group whose combination it matches; no match = unprotected demand.
      - Buckets follow the order's requested delivery date. Unused protection expires at the end of its bucket;
        past buckets protect nothing.

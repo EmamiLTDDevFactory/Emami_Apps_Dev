@@ -1,0 +1,12 @@
+@AbapCatalog.sqlViewName: 'ZIMTVHFKART'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT value help: Billing type'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
+// Code + name from the SAP text table in the logon language (never an app constant). Small list: filtered in the app.
+define view ZI_MT_BillingTypeVH as select from tvfk as k left outer join tvfkt as t on t.fkart = k.fkart and t.spras = $session.system_language
+{
+  key k.fkart as Code,
+    t.vtext as Text,
+    concat_with_space( k.fkart, coalesce( t.vtext, '' ), 1 ) as SearchText
+}

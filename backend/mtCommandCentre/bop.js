@@ -1,10 +1,10 @@
 /*
-   Backorder processing (BOP) for Modern Trade: the S/4HANA aATP model (segments -> variant -> run -> approve -> apply)
+   Backorder processing (BOP) for Modern Trade: segments -> variant -> run -> approve -> apply
    with the controls ECC needs on top: four-eyes, a stale check before any SAP write, a fairness cap, invariants.
 
    Segment   = selection (OR of AND-groups of conditions on order facts) + sort criteria (like Configure BOP Segment).
    Variant   = ordered list of { segment, strategy } (WIN / GAIN / REDISTRIBUTE / FILL / LOSE), first match wins;
-               lines in no segment are not touched (as in S/4).
+               lines in no segment are not touched.
    Strategy  WIN           must be confirmed in full; reported if supply cannot do it
              GAIN          keeps what it has, gets more if possible
              REDISTRIBUTE  may lose (down to the fairness cap of the variant) and may gain
@@ -233,7 +233,7 @@ function runAllocation({ lines, supply, variant, segments, keyDate, protection }
                 stepIdx, segmentName: seg?.name || '', status, reason, proposed: floor,
                 reqBucket: bucketOf(l.requestedDate, keyDay), floorBucket: Math.max(bucketOf(l.requestedDate, keyDay), bucketOf(l.confirmedDate || l.requestedDate, keyDay)) };
         });
-        // supply protection (S/4: BOP runs the ATP check, so it respects protection): a line may only GAIN stock that is not
+        // supply protection (BOP respects protection): a line may only GAIN stock that is not
         // kept for a higher-priority protection group; that group's own proposed lines consume its protection first.
         const [gPlant, gMaterial] = gk.split('|');
         const spObj = protection?.objects?.length ? SP.objectsFor(protection.objects, gMaterial, gPlant, keyIso)[0] : null;

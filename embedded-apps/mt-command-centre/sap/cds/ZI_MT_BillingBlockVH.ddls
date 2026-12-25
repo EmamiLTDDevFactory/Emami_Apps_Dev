@@ -4,9 +4,11 @@
 @EndUserText.label: 'MT value help: Billing block'
 @ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
 // Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
-define view ZI_MT_BillingBlockVH as select from tvfs as k left outer to one join tvfst as t on t.faksp = k.faksp and t.spras = $session.system_language
+// NW 7.50 has no upper(): large lists search SAP's upper-case match-code fields (KNA1-MCOD1/MCOD3, MAKT-MAKTG);
+// small code lists are loaded whole and filtered in the app.
+define view ZI_MT_BillingBlockVH as select from tvfs as k left outer join tvfst as t on t.faksp = k.faksp and t.spras = $session.system_language
 {
   key k.faksp as Code,
     t.vtext as Text,
-    upper( concat_with_space( k.faksp, coalesce( t.vtext, '' ), 1 ) ) as SearchText
+    concat_with_space( k.faksp, coalesce( t.vtext, '' ), 1 ) as SearchText
 }

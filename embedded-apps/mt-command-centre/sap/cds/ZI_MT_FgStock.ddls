@@ -1,0 +1,72 @@
+@AbapCatalog.sqlViewName: 'ZIMTFGSTOCK'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT finished goods stock per batch'
+@ObjectModel.usageType: { serviceQuality: #C, sizeCategory: #L, dataClass: #TRANSACTIONAL }
+// One row per plant, storage location and batch of a finished good or scheme material (MCHB, MTART FERT / FRT2) with any stock. The reader always filters
+// Plant (and optionally Material, Brand, ExpiryDate), so HANA reads only those batches. Batch-managed materials only:
+// MARD is not read (5 non-batch FERT stock rows in EDS). Days to expiry and shelf life % are worked out by the reader.
+// Value = stock x price / price unit from MBEW (valuation area of the plant); the reader shows it to finance roles.
+// MRP per batch (A974 ZNMR / ZMRP valid today) comes from ZI_MT_BatchMrp in the reader: NW 7.50 CDS has no $session.system_date.
+// DCL ZI_MT_FGSTOCK: rows of the caller's plants (M_MATE_WRK).
+define view ZI_MT_FgStock as select from mchb as b
+  inner join ZI_MT_FgMat as m         on m.Material = b.matnr
+  left outer join makt as t           on t.matnr = b.matnr and t.spras = $session.system_language
+  left outer join mch1 as c           on c.matnr = b.matnr and c.charg = b.charg
+  left outer join t001w as w          on w.werks = b.werks
+  left outer join t001l as l          on l.werks = b.werks and l.lgort = b.lgort
+  left outer join mbew as v           on v.matnr = b.matnr and v.bwkey = w.bwkey and v.bwtar = ''
+  left outer join marm as k           on k.matnr = b.matnr and k.meinh = 'KAR'
+  left outer join t023t as g          on g.matkl = m.MaterialGroup and g.spras = $session.system_language
+  left outer join t179t as br         on br.prodh = m.BrandCode and br.spras = $session.system_language
+  left outer join t179t as ln         on ln.prodh = m.LineCode and ln.spras = $session.system_language
+  left outer join ZI_MT_FgDlvQty as d on d.Plant = b.werks and d.Material = b.matnr and d.StorageLocation = b.lgort and d.Batch = b.charg
+{
+  key b.werks                               as Plant,
+  key b.lgort                               as StorageLocation,
+  key b.matnr                               as Material,
+  key b.charg                               as Batch,
+      w.name1                               as PlantName,
+      l.lgobe                               as StorageLocationName,
+      t.maktx                               as MaterialText,
+      m.MaterialType,
+      m.MaterialGroup,
+      g.wgbez                               as MaterialGroupText,
+      m.Division,
+      m.BrandCode                           as Brand,
+      br.vtext                              as BrandName,
+      m.LineCode                            as ProductLine,
+      ln.vtext                              as ProductLineName,
+      m.ZBrandCode,
+      m.ZBrand,
+      m.SalesBrand,
+      m.SubBrand,
+      m.SkuGroupCode,
+      m.SkuGroup,
+      m.SkuGroupCodeCrs,
+      m.SkuGroupCrs,
+      m.SchemeFlag,
+      m.Business,
+      m.Uom,
+      k.umrez                               as CaseNumerator,
+      k.umren                               as CaseDenominator,
+      b.clabs                               as Unrestricted,
+      b.cinsm                               as QualityInspection,
+      b.cspem                               as Blocked,
+      b.ceinm                               as Restricted,
+      b.cumlm                               as InTransfer,
+      b.cretm                               as ReturnsBlocked,
+      coalesce( d.OpenDeliveryQty, 0 )      as OpenDeliveryQty,
+      coalesce( d.DeliveryCount, 0 )        as DeliveryCount,
+      c.zustd                               as BatchRestricted,
+      c.hsdat                               as ManufactureDate,
+      c.vfdat                               as ExpiryDate,
+      c.ersda                               as BatchCreatedOn,
+      m.TotalShelfLife,
+      m.MinShelfLife,
+      v.vprsv                               as PriceControl,
+      v.verpr                               as MovingPrice,
+      v.stprs                               as StandardPrice,
+      v.peinh                               as PriceUnit
+}
+where b.clabs > 0 or b.cinsm > 0 or b.cspem > 0 or b.ceinm > 0 or b.cumlm > 0 or b.cretm > 0

@@ -107,3 +107,26 @@ The corrected source (`sap/abap/ZSD_MODERN_TRADE_ECOMM_BTCH_DT.func.abap`):
 - With Finance: account key Z13 on ZDO5.
 - The header status values the upload programme sets. The engine treats blank as new, R as retry, S / O / E as done.
 - PO_NO alone is the staging key. Recommended: add SOLD_TO_PARTY, so that two retailers' PO numbers cannot collide.
+
+## 8. Second review against the two files (22 Dec 2026)
+
+`Sales Order Logic.txt` and `ZB2B.docx` were read again line by line against the engine. SAP EDS 900 was checked in
+display mode (DD03L, TVAK, TVFK, TVLK). Everything in section 2-4 stands. Gaps closed:
+
+| # | Source says | Before | Now |
+|---|---|---|---|
+| 1 | ZB2B_SALES_AUTO fills VBAK PO_VAL_DATE, VAL_EXT_DATE, VAL_EXT_REASON, PO_NO and VBAP PO_ITEM, ARTICLE_CODE, EAN (BAPE_VBAK / BAPE_VBAP) | only ZZMRP | all filled again, so ZB2B_ASN_CREATE, ZSD_EXIT_RV60AFZZ and reports keep working (fields exist in EDS) |
+| 2 | "Partner: sold-to only; ship-to not passed" | ship-to always passed | ship-to only when the staging row has its own one; else SAP proposes it from the customer master |
+| 3 | MRP check off: "checks the MRP of any batch with stock and considers it in the sales order" | item tied to the PO MRP | item tied to the MRP of the first FEFO batch (VBAP-ZZMRP) |
+| 4 | Tolerance exceeded: "vendor cost price mismatch in PO line (ZCMT > ZSLP)" / "Emami sales price mismatch in SO line (ZCMT < ZSLP)" | one generic text | the remark names the side; reason stays 12 |
+| 5 | Tool: filter by PO number, sales org, channel, PO validity date, customer; sorted by PO and line | search + status | filters added, list sorted by PO number, lines by PO item |
+| 6 | Tool: credit block popup with open orders, open deliveries, open invoice values | release button only | credit position (limit, exposure, headroom, the documents behind it) shown on every credit-blocked order |
+| 7 | BAPE_VBAPX has no ZZMRP | DDIC note asked to create VBAP/VBAPKOZ/BAPE_VBAP appends | only BAPE_VBAPX-ZZMRP is new; everything else exists (DD03L) |
+
+Already in the app before this review: the 4.1 substitution tool (same CRS, then ZSD_CRS_AUTH, only until the
+delivery), super-user manual material / remove rejection, RD-master mapping with re-processing (status R), delivery,
+goods issue and invoice for the same PO, lock per PO, real test run, no XD02, item numbers 10/20/30.
+
+Left as decisions (not in the user's logic file): bill-level price check per PO (v2 "case 4"); sending the error
+file back to the portal for ERROR_REQUIRE customers (no customer has it set on EDS; the proxy secret must move out
+of the source first); the old save enhancement ZB2B_MRP_NET_VAL_CHECK must be skipped for engine orders (README 6.3).

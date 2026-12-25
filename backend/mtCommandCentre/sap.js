@@ -24,6 +24,7 @@
 const https = require('https');
 const http = require('http');
 const mock = require('./mock');
+const STO = require('./sto');
 
 const env = (...names) => { for (const n of names) { const v = (process.env[n] || '').trim(); if (v) return v; } return ''; };
 const GATEWAY_RE = /\/api\/[A-Z0-9]{3}\/[^/]+$/i;
@@ -38,6 +39,8 @@ function config() {
     return {
         base, auth, client: env('MTCC_SAP_CLIENT'), user: env('MTCC_SAP_USER'), password: process.env.MTCC_SAP_PASSWORD || '',
         timeout: Number(env('MTCC_SAP_TIMEOUT_MS')) || 60000, writes,
+        // MT sales area: the live worklist reads only these (MTCC_SALES_ORG / MTCC_DIST_CHANNEL)
+        salesOrg: env('MTCC_SALES_ORG') || 'EM01', distChannel: env('MTCC_DIST_CHANNEL') || '30', division: env('MTCC_DIVISION') || '10',
         rfc: { base: rfcBase, client: env('O2C_SAP_CLIENT'), user: env('O2C_SAP_USER'), password: process.env.O2C_SAP_PASSWORD || '',
             fn: (env('O2C_SAP_FUNCTION') || 'Z_SD_O2C_ACTION').toUpperCase(), verify: env('O2C_SAP_TLS_VERIFY').toLowerCase() !== 'false' },
     };
@@ -72,7 +75,22 @@ const NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,59}$/;
 function filterOf(where) {
     const parts = [];
     for (const [field, v] of Object.entries(where || {})) {
+        if (field === '$or' && Array.isArray(v)) { // [{...}, {...}] -> ( a or b )
+            const alts = v.map((w) => filterOf(w)).filter(Boolean);
+            if (alts.length) parts.push(`(${alts.map((x) => `(${x})`).join(' or ')})`);
+            continue;
+        }
         if (!NAME_RE.test(field)) throw new SapError(`Bad filter field ${field}`, 400);
+        if (v && typeof v === 'object' && !Array.isArray(v) && v.op === 'since') { // Edm.DateTime (CDS DATS): field ge datetime'yyyy-mm-ddT00:00:00'
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v.value))) throw new SapError(`Bad date for ${field}`, 400);
+            parts.push(`${field} ge datetime'${v.value}T00:00:00'`);
+            continue;
+        }
+        if (v && typeof v === 'object' && !Array.isArray(v) && v.op === 'oneOf') { // like a list, but a blank value counts
+            const ors = (v.value || []).map((x) => `${field} eq ${lit(x)}`);
+            if (ors.length) parts.push(ors.length === 1 ? ors[0] : `(${ors.join(' or ')})`);
+            continue;
+        }
         if (v && typeof v === 'object' && !Array.isArray(v) && v.op) {
             if (v.op === 'contains') parts.push(`substringof(${lit(v.value)},${field})`);
             else if (v.op === 'startswith') parts.push(`startswith(${field},${lit(v.value)})`);
@@ -110,29 +128,53 @@ function url(path, q = {}) {
     return `${c.base}/${path}?${parts.join('&')}`;
 }
 
+// Circuit breaker for SAP reads: after 5 failures in a row (no answer, timeout, 5xx) reads fail at once for 30 s
+// instead of every user waiting for the timeout while SAP / the gateway is down; one trial read then closes it again.
+const BREAKER = { fails: 0, openUntil: 0, trial: false };
+const BREAK_AFTER = 5, BREAK_MS = 30_000;
+const breakerFail = () => { BREAKER.fails += 1; BREAKER.trial = false; if (BREAKER.fails >= BREAK_AFTER) BREAKER.openUntil = Date.now() + BREAK_MS; };
+const breakerOk = () => { BREAKER.fails = 0; BREAKER.openUntil = 0; BREAKER.trial = false; };
+const breakerState = () => ({ open: Date.now() < BREAKER.openUntil, fails: BREAKER.fails, openUntil: BREAKER.openUntil ? new Date(BREAKER.openUntil).toISOString() : null });
+
 async function getJson(u) {
+    if (Date.now() < BREAKER.openUntil) throw new SapError('SAP is not answering right now. The app will try again in a few seconds.', 503);
+    if (BREAKER.openUntil && !BREAKER.trial) BREAKER.trial = true; // half-open: this read decides
     let res;
     try {
-        res = await fetch(u, { headers: { Accept: 'application/json', ...authHeaders() }, cache: 'no-store', signal: AbortSignal.timeout(config().timeout) });
-    } catch (e) { throw new SapError(e.name === 'TimeoutError' ? 'SAP did not answer in time.' : 'SAP is not reachable.'); }
+        res = await fetch(u, { headers: { Accept: 'application/json', ...userHeader(), ...authHeaders() }, cache: 'no-store', signal: AbortSignal.timeout(config().timeout) });
+    } catch (e) { breakerFail(); throw new SapError(e.name === 'TimeoutError' ? 'SAP did not answer in time.' : 'SAP is not reachable.'); }
+    if (res.status >= 500) breakerFail(); else breakerOk();
     if (!res.ok) { const e = await errorText(res); throw new SapError(`SAP: ${e.text}`, res.status === 404 ? 404 : 502, e.details); }
     const body = await res.json().catch(() => null);
     if (!body) throw new SapError('SAP answered with something that is not JSON.');
     return body;
 }
 
+// Document, partner and material numbers as SAP shows them (ALPHA out): the CDS sets already return them so,
+// the table functions return them padded. Item / schedule-line numbers keep their zeros.
+const ALPHA_KEYS = /^(SalesOrder|Delivery|BillingDoc|BillingDocument|AccountingDoc|Customer|SoldTo|ShipTo|Payer|Material|ReferenceDoc|SalesDoc|ReturnOrder)$/;
 const clean = (row) => {
     const out = {};
     for (const [k, v] of Object.entries(row || {})) {
         if (k === '__metadata' || (v && typeof v === 'object' && v.__deferred)) continue;
-        out[k] = typeof v === 'string' ? v.trim() : v;
+        if (ALPHA_KEYS.test(k) && typeof v === 'string' && /^\d+$/.test(v.trim())) { out[k] = v.trim().replace(/^0+(?=\d)/, ''); continue; }
+        const ms = typeof v === 'string' && /^\/Date\((-?\d+)[^)]*\)\/$/.exec(v); // Edm.DateTime of a DATS field -> yyyy-mm-dd
+        out[k] = ms ? (Number(ms[1]) > -62135596800000 && Number(ms[1]) !== 253402214400000 ? new Date(Number(ms[1])).toISOString().slice(0, 10) : null) : typeof v === 'string' ? v.trim() : v;
     }
     return out;
 };
 
+/** CDS-backed sets: SADL names each one after its view (ZI_MT_<Name>); the app keeps its own <Name>Set names. */
+const CDS_SETS = new Set(('FgMat,SalesOrder,Delivery,DeliveryItem,Billing,OpenItem,CustomerLedger,CustomerMonthBalance,InvoiceReturnable,CreditLimit,' +
+    'B2bPo,B2bLine,B2bRule,B2bRun,SalesOrgVH,DistChannelVH,DivisionVH,PlantVH,ShippingPointVH,StorageLocationVH,CustomerGroupVH,' +
+    'OrderTypeVH,DeliveryPriorityVH,OrderReasonVH,MaterialGroupVH,DeliveryBlockVH,BillingBlockVH,RejectionReasonVH,BillingTypeVH,' +
+    'PurchasingDocTypeVH,CustomerVH,ShipToVH,CustomerMaterialVH,MaterialVH,StoItem,StoLane,BatchMrp,FgStock,FgOrderQty,FgReq,StockMove,MatStock').split(','));
+const sapSet = (set) => (set.endsWith('Set') && CDS_SETS.has(set.slice(0, -3)) ? `ZI_MT_${set.slice(0, -3)}` : set);
+
 /** All rows of an entity set, client-side paging with $top/$skip (works through the gateway, unlike __next). */
-async function readSet(set, { where, select, top = 5000, max = 50000, orderby, expand } = {}) {
-    if (!NAME_RE.test(set)) throw new SapError('Bad entity set', 500);
+async function readSet(appSet, { where, select, top = 5000, max = 50000, orderby, expand } = {}) {
+    if (!NAME_RE.test(appSet)) throw new SapError('Bad entity set', 500);
+    const set = sapSet(appSet);
     const rows = [];
     for (let skip = 0; skip < max; skip += top) {
         const d = (await getJson(url(set, { $filter: filterOf(where), $select: select?.filter((f) => NAME_RE.test(f)).join(','), $top: top, $skip: skip || undefined, $orderby: orderby, $expand: expand && NAME_RE.test(expand) ? expand : undefined })))?.d;
@@ -146,7 +188,7 @@ async function readSet(set, { where, select, top = 5000, max = 50000, orderby, e
 // CSRF token per process (gateway signs in itself; the token + cookies are SAP's)
 let csrf = null;
 async function fetchCsrf() {
-    const res = await fetch(url('DocRequestSet', { $top: 0 }), { headers: { 'X-CSRF-Token': 'Fetch', Accept: 'application/json', ...authHeaders() }, signal: AbortSignal.timeout(config().timeout) })
+    const res = await fetch(url('DocRequestSet', { $top: 0 }), { headers: { 'X-CSRF-Token': 'Fetch', Accept: 'application/json', ...userHeader(), ...authHeaders() }, signal: AbortSignal.timeout(config().timeout) })
         .catch(() => { throw new SapError('SAP is not reachable.'); });
     const token = res.headers.get('x-csrf-token');
     const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') : '';
@@ -154,17 +196,20 @@ async function fetchCsrf() {
     return csrf;
 }
 
-async function postDocRequest(body, retried = false) {
+// Who asked: the signed-in employee (audit in ZMT_DOC_IDEMP and the gateway log). Header-safe characters only.
+const userHeader = (user) => ({ 'X-Emami-User': String(user || 'mt-command-centre').replace(/[^\w.@+-]/g, '').slice(0, 80) || 'mt-command-centre' });
+
+async function postDocRequest(body, retried = false, user) {
     if (!csrf || Date.now() - csrf.at > 10 * 60 * 1000) await fetchCsrf();
     let res;
     try {
         res = await fetch(url('DocRequestSet'), {
             method: 'POST',
-            headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(csrf.token ? { 'X-CSRF-Token': csrf.token } : {}), ...(csrf.cookies ? { Cookie: csrf.cookies } : {}), ...authHeaders() },
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...userHeader(user), ...(csrf.token ? { 'X-CSRF-Token': csrf.token } : {}), ...(csrf.cookies ? { Cookie: csrf.cookies } : {}), ...authHeaders() },
             body: JSON.stringify(body), signal: AbortSignal.timeout(config().timeout * 3),
         });
     } catch (e) { throw new SapError(e.name === 'TimeoutError' ? 'SAP did not confirm in time - the request id is kept, the next try returns what SAP saved.' : 'SAP is not reachable.', 504); }
-    if (res.status === 403 && !retried && /required/i.test(res.headers.get('x-csrf-token') || '')) { csrf = null; return postDocRequest(body, true); }
+    if (res.status === 403 && !retried && /required/i.test(res.headers.get('x-csrf-token') || '')) { csrf = null; return postDocRequest(body, true, user); }
     if (!res.ok) { const e = await errorText(res); throw new SapError(`SAP: ${e.text}`, res.status >= 500 ? 502 : 422, e.details); }
     const d = (await res.json().catch(() => null))?.d;
     let result;
@@ -238,17 +283,30 @@ async function rfcWrite(action, docs, { testRun, requestId }) {
 
 const ACTIONS = ['CREATE_SO', 'CREATE_DELIVERY', 'POST_GI', 'CREATE_BILLING', 'APPLY_ALLOCATION', 'CREATE_MEMO', 'CHANGE_SO', 'REVERSE_GI', 'DELETE_DELIVERY',
     'CANCEL_BILLING', 'BILL_MEMO', 'RECEIVE_RETURN', 'CREATE_STO', 'CHANGE_STO', 'STO_DELIVERY', 'STO_DELETE_DELIVERY', 'STO_GI', 'STO_REVERSE_GI', 'STO_INVOICE', 'STO_RECEIVE',
-    'B2B_RUN', 'B2B_LINE', 'B2B_RULE_SAVE'];
+    'B2B_RUN', 'B2B_SIMULATE', 'B2B_LINE', 'B2B_RULE_SAVE'];
+
+const CHANGE_SO_FIELDS = ['customerPo', 'poValidTo', 'deliveryBlock', 'billingBlock'];
+
+// "Check only" (admin switch, e.g. while testing in production): SAP checks run, nothing is posted. Customer rules
+// (B2B_RULE_SAVE) are settings, not documents, and stay allowed. index.js supplies the switch (setCheckOnly).
+let checkOnly = async () => false;
+const setCheckOnly = (fn) => { checkOnly = typeof fn === 'function' ? fn : async () => false; };
+const CHECK_ONLY_FREE = new Set(['B2B_RULE_SAVE', 'B2B_SIMULATE']);
 
 /** Write a batch of documents: { results: [{ ref, ok, <docNo>, messages[] }] }. Never throws for a business error of one document. */
-async function write(action, docs, { testRun = false, requestId }) {
+async function write(action, docs, { testRun = false, requestId, user }) {
     if (!ACTIONS.includes(action)) throw new SapError(`Unknown action ${action}`, 400);
+    if (!testRun && !CHECK_ONLY_FREE.has(action) && await checkOnly()) {
+        throw new SapError('Check only is switched on: SAP checks run, but nothing is posted. An admin can switch it off under Admin.', 409);
+    }
     const s = source();
     if (s === 'mock') return action.startsWith('B2B_') ? require('./b2bmock').write(action, docs, { testRun }) : mock.write(action, docs, { testRun });
     const c = config();
     if (c.writes === 'off') throw new SapError('Creating documents in SAP is switched off on this server (MTCC_SAP_WRITES=off).', 503);
     if (c.writes === 'rfc') return rfcWrite(action, docs, { testRun, requestId });
-    const res = await postDocRequest({ RequestId: String(requestId).slice(0, 40), Action: action, TestRun: testRun ? 'X' : '', Payload: JSON.stringify({ docs }), Result: '', Status: '' });
+    // CHANGE_SO: ABAP cannot tell a missing field from an empty one, so the header fields sent are listed ('' = remove a block)
+    const sent = action === 'CHANGE_SO' ? docs.map((d) => ({ ...d, fields: CHANGE_SO_FIELDS.filter((k) => d[k] !== undefined) })) : docs;
+    const res = await postDocRequest({ RequestId: String(requestId).slice(0, 40), Action: action, TestRun: testRun ? 'X' : '', Payload: JSON.stringify({ docs: sent }), Result: '', Status: '' }, false, user);
     return { results: Array.isArray(res.results) ? res.results : [] };
 }
 
@@ -276,13 +334,77 @@ async function worklist(where = {}) {
             requestedDate: /^\d{8}$/.test(x.EDATU) ? `${x.EDATU.slice(0, 4)}-${x.EDATU.slice(4, 6)}-${x.EDATU.slice(6)}` : null, uom: x.VRKME, unitPrice: Number(x.OPEN_QTY) ? Number(x.OPEN_VALUE) / Number(x.OPEN_QTY) : 0,
             deliveryBlock: x.DELIV_BLOCK || '', source: 'SAP', etag: `${x.VBELN}-${x.POSNR}-${x.OPEN_QTY}`, approximate: true }));
     }
-    return (await readSet(SETS.worklist, { where })).map((r) => toApp(r, NUM_WL));
+    const c = config();
+    return (await readSet(SETS.worklist, { where: { SalesOrg: c.salesOrg, DistChannel: c.distChannel, ...where } })).map((r) => toApp(r, NUM_WL));
 }
 
 async function availability(plant, material) {
     if (isMock()) return mock.availability(plant, material);
     if (source() === 'rfc') return [];
     return (await readSet(SETS.availability, { where: { Plant: plant, Material: material } })).map((r) => toApp(r, ['Stock', 'Inbound', 'Committed', 'AtpQty']));
+}
+
+// ---------------------------------------------------------------- finished goods stock + material ledger (stock.js shapes)
+
+
+/** Finished goods + scheme stock of one plant: batch rows, open order qty per material, MRP per batch valid today. */
+async function fgStock(plant) {
+    if (isMock()) return mock.fgStock(plant);
+    if (source() === 'rfc') return null;
+    const [stock, orders] = await Promise.all([
+        readSet('FgStockSet', { where: { Plant: plant }, top: 5000, max: 40000 }),
+        readSet('FgOrderQtySet', { where: { Plant: plant }, top: 5000, max: 20000 }),
+    ]);
+    // MRP: A974 records of the materials in stock that are valid today (NW 7.50 CDS cannot compare with today)
+    const today = new Date().toISOString().slice(0, 10);
+    const mats = [...new Set(stock.map((r) => r.Material))];
+    const chunks = [];
+    for (let i = 0; i < mats.length; i += 40) chunks.push(mats.slice(i, i + 40));
+    // chunks in parallel, 4 at a time: a depot with 400 materials = 10 short reads, ~3 rounds instead of 10
+    const mrps = [];
+    for (let i = 0; i < chunks.length; i += 4) {
+        const part = await Promise.all(chunks.slice(i, i + 4).map((c) => readSet('BatchMrpSet', { where: { Material: c, ValidTo: { op: 'since', value: today } },
+            select: ['Material', 'Batch', 'ConditionType', 'ValidFrom', 'ValidTo', 'Mrp'], top: 5000, max: 20000 }).catch(() => [])));
+        for (const p of part) mrps.push(...p);
+    }
+    return { stock, orders, mrps };
+}
+
+/** Open order schedule lines (C) and open delivery items (J) holding stock of a plant + material. */
+async function fgHolders(plant, material) {
+    if (isMock()) return mock.fgHolders(plant, material);
+    if (source() === 'rfc') return null;
+    return readSet('FgReqSet', { where: { Plant: plant, Material: material }, top: 2000, max: 10000 });
+}
+
+/** Stock today (all stock types) of a plant + material, optionally one storage location / batch. */
+async function stockToday(plant, material, { storageLocation, batch } = {}) {
+    if (isMock()) return mock.stockToday(plant, material, { storageLocation, batch });
+    if (batch) {
+        const rows = await readSet('FgStockSet', { where: { Plant: plant, Material: material, Batch: batch, ...(storageLocation ? { StorageLocation: storageLocation } : {}) }, top: 500, max: 2000 });
+        return { qty: rows.reduce((a, r) => a + ['Unrestricted', 'QualityInspection', 'Blocked', 'Restricted', 'InTransfer', 'ReturnsBlocked'].reduce((b, f) => b + (Number(r[f]) || 0), 0), 0),
+            materialText: rows[0]?.MaterialText || '', uom: rows[0]?.Uom || '', plantName: rows[0]?.PlantName || '' };
+    }
+    const rows = await readSet('MatStockSet', { where: { Plant: plant, Material: material, ...(storageLocation ? { StorageLocation: storageLocation } : {}) }, top: 500, max: 2000 });
+    return { qty: rows.reduce((a, r) => a + ['Unrestricted', 'QualityInspection', 'Blocked', 'Restricted', 'InTransfer', 'ReturnsBlocked'].reduce((b, f) => b + (Number(r[f]) || 0), 0), 0) };
+}
+
+/** Emami's own MARA fields of one finished-goods / scheme material (brand, sales brand, SKU group, CRS SKU group...). */
+async function fgMat(material) {
+    if (isMock()) return mock.fgMat(material);
+    const rows = await readSet('FgMatSet', { where: { Material: material }, top: 1, max: 1 });
+    const r = rows[0];
+    return r ? { materialType: r.MaterialType || '', zBrandCode: r.ZBrandCode || '', zBrand: r.ZBrand || '', salesBrand: r.SalesBrand || '', subBrand: r.SubBrand || '',
+        skuGroupCode: r.SkuGroupCode || '', skuGroup: r.SkuGroup || '', skuGroupCodeCrs: r.SkuGroupCodeCrs || '', skuGroupCrs: r.SkuGroupCrs || '', schemeFlag: r.SchemeFlag || '', business: r.Business || '' } : null;
+}
+
+/** Material document lines of a plant + material posted on or after `from` (to today), optionally one storage location / batch. */
+async function stockMoves(plant, material, from, { storageLocation, batch } = {}) {
+    if (isMock()) return mock.stockMoves(plant, material, from, { storageLocation, batch });
+    if (source() === 'rfc') return null;
+    const rows = await readSet('StockMoveSet', { where: { Plant: plant, Material: material, PostingDate: { op: 'since', value: from },
+        ...(storageLocation ? { StorageLocation: storageLocation } : {}), ...(batch ? { Batch: batch } : {}) }, top: 5000, max: 60000 });
+    return rows;
 }
 
 /** Batches with free stock of one plant/material (BatchStockSet: MCHB + MCH1 HSDAT / VFDAT + MRP characteristic). null = not available (RFC). */
@@ -308,13 +430,21 @@ async function list(kind, where = {}) {
         const r = await rfcCall(action, { MAX_ROWS: 2000, DATE_FROM: ymd(new Date(Date.now() - 90 * 86400000).toISOString()), DATE_TO: ymd(new Date().toISOString()) }, `${kind}-${Date.now()}`);
         return (r.ROWS || []).map((x) => { const o = {}; for (const [k, v] of Object.entries(x)) o[k.toLowerCase()] = v; return o; });
     }
-    if (kind === 'orders') return shapeOrders(await readSet(SETS.orders, { where }));
+    // Rolling windows (the NW 7.50 views carry no system date; the filter is pushed down to the database).
+    const since = (days) => ({ op: 'since', value: new Date(Date.now() - days * 86400000).toISOString().slice(0, 10) });
+    // Only the MT sales area (MTCC_SALES_ORG / MTCC_DIST_CHANNEL / MTCC_DIVISION), filtered in the database.
+    const c = config();
+    const area = { SalesOrg: c.salesOrg, DistChannel: c.distChannel };
+    if (kind === 'orders') return shapeOrders(await readSet(SETS.orders, { where: { CreatedOn: since(120), ...area, ...where } }));
     if (kind === 'deliveries') {
-        const [heads, items] = await Promise.all([readSet(SETS.deliveries, { where }), readSet(SETS.deliveryItems, { where })]);
-        return shapeDeliveries(heads, items);
+        // LIKP has no channel: heads by sales org, items by sales org + channel; a delivery without MT items is dropped
+        const [heads, items] = await Promise.all([readSet(SETS.deliveries, { where: { CreatedOn: since(60), SalesOrg: c.salesOrg, ...where } }),
+            readSet(SETS.deliveryItems, { where: { CreatedOn: since(60), ...area, ...where } })]);
+        const withItems = new Set(items.map((i) => i.Delivery));
+        return shapeDeliveries(heads.filter((h) => withItems.has(h.Delivery)), items);
     }
-    if (kind === 'billing') return shapeBilling(await readSet(SETS.billing, { where }));
-    return (await readSet(SETS[kind], { where })).map((r) => toApp(r, NUM));
+    if (kind === 'billing') return shapeBilling(await readSet(SETS.billing, { where: { BillingDate: since(120), ...area, ...where } }));
+    return (await readSet(SETS[kind], { where: { ...area, Division: c.division, ...where } })).map(openItem);
 }
 
 /**
@@ -329,6 +459,14 @@ function serviceLine(o, ordered, delivered, rejection) {
     o.lines++; o.poQty += Number(ordered) || 0;
     if (rejection) { o.rejectedLines++; return; }
     if ((Number(ordered) || 0) > 0 && (Number(delivered) || 0) >= Number(ordered) - 1e-9) o.linesInFull++;
+}
+
+/** Open item: due date = baseline date + payment days (ZFBDT + ZBD1T; computed here, NW 7.50 CDS cannot). */
+const addDays = (ymd, days) => (ymd ? new Date(Date.parse(`${ymd}T00:00:00Z`) + (Number(days) || 0) * 86400000).toISOString().slice(0, 10) : null);
+function openItem(r) {
+    const o = toApp(r, NUM);
+    if (o.dueDate === undefined) o.dueDate = addDays(o.baselineDate, o.paymentDays);
+    return o;
 }
 
 // The list sets are item-level CDS views (no string aggregation in CDS on 7.50): grouped here into the app's shapes.
@@ -378,7 +516,7 @@ async function docFlow(doc) {
     const dlNos = [...new Set(dlItems.map((i) => i.Delivery))].slice(0, 50);
     const heads = dlNos.length ? await readSet(SETS.deliveries, { where: { Delivery: dlNos }, max: 50 }) : [];
     const billing = shapeBilling(billRows);
-    const open = billing.length ? (await readSet(SETS.openItems, { where: { BillingDoc: billing.map((b) => b.billingDoc).slice(0, 50) }, max: 500 })).map((r) => toApp(r, NUM)) : [];
+    const open = billing.length ? (await readSet(SETS.openItems, { where: { SalesOrg: config().salesOrg, DistChannel: config().distChannel, Division: config().division, BillingDoc: billing.map((b) => b.billingDoc).slice(0, 50) }, max: 500 })).map((r) => toApp(r, NUM)) : [];
     return {
         order: shapeOrders(orderRows)[0],
         items: orderRows.map((r) => toApp(r, NUM)).map((r) => ({ item: r.item, material: r.material, materialText: r.materialText, plant: r.plant, qty: r.orderedQty, confirmedQty: r.confirmedQty, deliveredQty: r.deliveredQty, uom: r.uom, rejection: r.rejection || '' })),
@@ -391,19 +529,23 @@ async function docFlow(doc) {
 
 // ---------------------------------------------------------------- stock transport orders + single-document display (unified ZMT_O2C_SRV)
 
-const NUM_STO = ['Quantity', 'IssuedQty', 'ReceivedQty', 'OpenQty', 'TransferPrice', 'NetValue', 'LeadTimeDays', 'TransferPricePct', 'EwbThreshold', 'DistanceKm'];
+// STO from ZMT_O2C_SRV: StoItemSet (ZI_MT_StoItem) and StoLaneSet (ZI_MT_StoLane). On by default since 2026-12-23;
+// MTCC_STO_IN_SAP=off switches them off again (empty list, never a broken page). MTCC_STO_DAYS = how far back to read (default 120).
+const STO_IN_SAP = () => String(process.env.MTCC_STO_IN_SAP || 'on').trim().toLowerCase() !== 'off';
+const stoDays = () => Math.min(730, Math.max(15, Number.parseInt(process.env.MTCC_STO_DAYS || '', 10) || 120));
 async function stoLanes() {
     if (isMock()) return mock.lanes();
     if (source() === 'rfc') return [];
-    return (await readSet('StoLaneVHSet', { top: 1000, max: 1000 })).map((r) => toApp(r, NUM_STO));
+    if (!STO_IN_SAP()) return [];
+    return STO.shapeLanes(await readSet('StoLaneSet', { top: 5000, max: 20000 }));
 }
 async function stos() {
     if (isMock()) return mock.stos();
     if (source() === 'rfc') return [];
-    const [heads, items] = await Promise.all([readSet('StockTransportOrderSet', { max: 5000 }), readSet('StockTransportOrderItemSet', { max: 20000 })]);
-    const by = new Map();
-    for (const i of items.map((x) => toApp(x, NUM_STO))) (by.get(i.purchaseOrder) || by.set(i.purchaseOrder, []).get(i.purchaseOrder)).push({ ...i, qty: i.quantity, issued: i.issuedQty, received: i.receivedQty });
-    return heads.map((h) => toApp(h, NUM_STO)).map((h) => ({ ...h, po: h.purchaseOrder, items: by.get(h.purchaseOrder) || [], steps: [] }));
+    if (!STO_IN_SAP()) return [];
+    const from = new Date(Date.now() - stoDays() * 86400000).toISOString().slice(0, 10);
+    const rows = await readSet('StoItemSet', { where: { CreatedOn: { op: 'since', value: from } }, top: 5000, max: 40000 });
+    return STO.shapeStos(rows, new Date().toISOString().slice(0, 10));
 }
 /** Proposals need ATP per plant (computed in the app from the worklist); in SAP mode they come from the same lists. */
 async function stoProposals() {
@@ -414,12 +556,24 @@ async function stoProposals() {
 async function document(kind, no) {
     if (isMock()) return ({ salesDocument: mock.salesDocument, delivery: mock.deliveryDocument, billing: mock.billingDocument })[kind](no);
     if (source() === 'rfc') return null;
-    const set = { salesDocument: 'SalesDocumentSet', delivery: 'OutboundDeliverySet', billing: 'BillingDocumentSet' }[kind];
-    const key = { salesDocument: 'SalesDocument', delivery: 'Delivery', billing: 'BillingDocument' }[kind];
-    const rows = await readSet(set, { where: { [key]: no }, top: 1, max: 1, expand: 'Items' });
-    if (!rows[0]) return null;
-    const h = toApp(rows[0], NUM);
-    return { ...h, items: (rows[0].Items?.results || []).map((r) => toApp(r, NUM)) };
+    // Built from the same item-level CDS sets as the lists, read by document number (key filter, pushed to the database).
+    if (kind === 'delivery') {
+        const [heads, items] = await Promise.all([readSet(SETS.deliveries, { where: { Delivery: no }, top: 1, max: 1 }), readSet(SETS.deliveryItems, { where: { Delivery: no }, max: 2000 })]);
+        const d = shapeDeliveries(heads, items)[0];
+        if (!d) return null;
+        return { ...d, totalQty: d.items.reduce((a, i) => a + (Number(i.qty) || 0), 0), salesOrders: [...new Set(d.items.map((i) => i.salesOrder).filter(Boolean))],
+            status: d.billed ? 'BILLED' : d.goodsIssued ? 'GOODS_ISSUED' : 'PICKED' };
+    }
+    if (kind === 'billing') {
+        const rows = await readSet(SETS.billing, { where: { BillingDoc: no }, max: 2000 });
+        const b = shapeBilling(rows)[0];
+        return b ? { ...b, items: rows.map((r) => toApp(r, NUM)) } : null;
+    }
+    const flow = await docFlow(no);
+    if (!flow?.order || flow.order.salesOrder !== no) return null; // sales orders (VBTYP C); memo / return requests are not in ZI_MT_SalesOrder
+    return { ...flow.order, category: 'ORDER', items: flow.items.map((i) => ({ ...i, openQty: i.rejection ? 0 : Math.max(0, (i.qty || 0) - (i.deliveredQty || 0)) })),
+        deliveries: flow.deliveries.map((d) => ({ delivery: d.delivery, createdOn: d.createdOn, goodsIssued: d.goodsIssued, billed: d.billed })),
+        invoices: flow.billing.map((x) => ({ billingDoc: x.billingDoc, billingDate: x.billingDate, netValue: x.netValue, cancelled: !!x.cancelled })) };
 }
 
 /**
@@ -468,7 +622,7 @@ async function ledger(customer, from, to) {
     const lines = rows.map((r) => {
         const amount = Number(r.Amount) || 0;
         return { postingDate: day(r.PostingDay), docType: r.DocType, typeText: r.DocType === 'RV' && amount < 0 ? 'Credit note' : TEXT[r.DocType] || r.DocType,
-            document: r.AccountingDoc, billingDoc: r.BillingDoc || '', reference: r.Reference || '', amount, dueDate: day(r.DueDay),
+            document: r.AccountingDoc, billingDoc: r.BillingDoc || '', reference: r.Reference || '', amount, dueDate: r.DueDay ? day(r.DueDay) : addDays(day(r.BaselineDay), r.PaymentDays),
             clearingDoc: r.ClearingDoc || null, clearingDate: day(r.ClearingDay), open: !r.ClearingDoc };
     });
     const opening = months.reduce((a, m) => a + (Number(m.Amount) || 0), 0) + head.reduce((a, r) => a + (Number(r.Amount) || 0), 0);
@@ -479,10 +633,18 @@ async function ledger(customer, from, to) {
 // ---------------------------------------------------------------- retailer PO conversion (ZB2B staging, engine ZCL_MT_B2B_SO_ENGINE)
 
 /** B2bPoSet (header) + B2bLineSet (line with the engine's last result as JSON in ResultJson) -> the app's PO shape. */
-async function b2bPos() {
-    if (isMock()) return require('./b2bmock').pos();
+/** Open retailer POs (status blank / R / O) or any entered in the last 45 days. */
+/** Open POs (status '' / R / O) plus those that arrived in the last `days` days; days 0 = every PO. */
+const b2bWindow = (statusField, days = 45) => (days > 0
+    ? { $or: [{ [statusField]: { op: 'oneOf', value: ['', 'R', 'O'] } }, { EntryDate: { op: 'since', value: new Date(Date.now() - days * 86400000).toISOString().slice(0, 10) } }] }
+    : {});
+/** Header fields a PO must carry before SAP can make an order of it (an EDI file that failed mapping leaves them blank). */
+const B2B_REQUIRED = [['salesOrg', 'sales organisation'], ['channel', 'distribution channel'], ['division', 'division'], ['soldTo', 'sold-to party'], ['shipTo', 'ship-to party']];
+const withMissing = (p) => ({ ...p, missing: B2B_REQUIRED.filter(([k]) => !String(p[k] || '').trim()).map(([, label]) => label) });
+async function b2bPos({ days = 45 } = {}) {
+    if (isMock()) return require('./b2bmock').pos().map(withMissing);
     if (source() === 'rfc') return [];
-    const [heads, lines] = await Promise.all([readSet('B2bPoSet', { top: 2000, max: 5000 }), readSet('B2bLineSet', { top: 5000, max: 20000 })]);
+    const [heads, lines] = await Promise.all([readSet('B2bPoSet', { where: b2bWindow('Status', days), top: 2000, max: 5000 }), readSet('B2bLineSet', { where: b2bWindow('HeaderStatus', days), top: 5000, max: 20000 })]);
     const parse = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
     const byPo = new Map();
     for (const l of lines) {
@@ -495,7 +657,7 @@ async function b2bPos() {
     return heads.map((h) => ({ poNo: h.PoNo, source: h.SourceData, docType: h.DocType, salesOrg: h.SalesOrg, channel: h.DistrChannel, division: h.Division, soldTo: h.SoldTo, soldToName: h.SoldToName,
         shipTo: h.ShipTo, shipToName: h.ShipToName, poDate: h.PoDate, validTo: h.ValidTo, documentName: h.DocumentName, status: h.Status, remarks: h.Remarks, salesOrder: h.SalesDocNo,
         entryAt: h.EntryAt, processedAt: h.ProcessedAt || null, processedBy: h.ProcessedBy || '', rule: parse(h.RuleJson), cust: { freshness: Number(h.Freshness) || 0, transitDays: Number(h.TransitDays) || 0 },
-        lines: byPo.get(h.PoNo) || [] }));
+        lines: byPo.get(h.PoNo) || [] })).map(withMissing);
 }
 async function b2bSubstitutes(poNo, poItem) {
     if (isMock()) return require('./b2bmock').substitutes(poNo, poItem);
@@ -504,13 +666,37 @@ async function b2bSubstitutes(poNo, poItem) {
 }
 async function b2bRules() {
     if (isMock()) return require('./b2bmock').rules();
-    return (await readSet('B2bRuleSet', { top: 2000, max: 5000 })).map((r) => ({ soldTo: r.SoldTo, soldToName: r.SoldToName, hasRule: r.HasRule === 'X', channel: r.DistrChannel, mrpCheck: r.MrpCheck === 'X',
-        priceMode: r.PriceMode || 'E', tolPerPc: Number(r.TolPerPc) || 0, poInclGst: r.PoInclGst === 'X', validFrom: r.ValidFrom, validTo: r.ValidTo, freshness: Number(r.Freshness) || null,
+    // B2bRuleSet lists every rule of every MT customer (NW 7.50 views carry no system date): keep the rule valid today;
+    // a customer with none gets one default row (MRP check on, Emami price final).
+    const today = new Date().toISOString().slice(0, 10);
+    const iso = (v) => { const t = String(v || ''); return /^\d{8}$/.test(t) ? `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6)}` : t.slice(0, 10) || null; };
+    const rows = (await readSet('B2bRuleSet', { top: 2000, max: 5000 })).map((r) => ({ soldTo: r.SoldTo, soldToName: r.SoldToName, hasRule: r.HasRule === 'X', channel: r.DistrChannel, mrpCheck: r.MrpCheck === 'X',
+        priceMode: r.PriceMode || 'E', tolPerPc: Number(r.TolPerPc) || 0, poInclGst: r.PoInclGst === 'X', validFrom: iso(r.ValidFrom), validTo: iso(r.ValidTo), freshness: Number(r.Freshness) || null,
         transitDays: Number(r.TransitDays) || null, changedBy: r.ChangedBy, changedOn: r.ChangedOn }));
+    const valid = (x) => x.hasRule && (!x.validFrom || x.validFrom <= today) && (!x.validTo || x.validTo >= today);
+    const out = rows.filter(valid);
+    const withRule = new Set(out.map((x) => x.soldTo));
+    const seen = new Set();
+    for (const x of rows) {
+        if (withRule.has(x.soldTo) || seen.has(x.soldTo)) continue;
+        seen.add(x.soldTo);
+        out.push({ ...x, hasRule: false, channel: '', mrpCheck: true, priceMode: 'E', tolPerPc: 0, poInclGst: false, validFrom: null, validTo: null, changedBy: '', changedOn: null });
+    }
+    return out;
 }
 async function b2bRuns() {
     if (isMock()) return require('./b2bmock').runs();
-    return (await readSet('B2bRunSet', { top: 50, max: 50, orderby: 'StartedAt desc' })).map((r) => ({ at: r.StartedAt, by: r.StartedBy, pos: Number(r.Pos) || 0, created: Number(r.Created) || 0, partial: Number(r.Partial) || 0, errors: Number(r.Errors) || 0 }));
+    return (await readSet('B2bRunSet', { top: 50, max: 50, orderby: 'StartedAt desc' })).map((r) => ({ at: r.StartedAt, by: r.StartedBy, pos: Number(r.Pos) || 0, created: Number(r.Created) || 0, partial: Number(r.PartialOrders) || 0, errors: Number(r.Errors) || 0 }));
 }
 
-module.exports = { ledger, returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };
+/** Credit limit of a customer (CreditLimitSet = ZI_MT_CreditLimit over KNKK; credit control area from the sales org). */
+async function creditLimit(customer) {
+    if (isMock()) return mock.creditLimit(customer);
+    if (source() === 'rfc') return null;
+    const kunnr = /^\d+$/.test(customer) ? customer.padStart(10, '0') : customer;
+    const rows = await readSet('CreditLimitSet', { where: { Customer: kunnr }, top: 20 });
+    const r = rows.sort((a, b) => (Number(b.CreditLimit) || 0) - (Number(a.CreditLimit) || 0))[0];
+    return r ? { limit: Number(r.CreditLimit) || 0, currency: r.Currency || 'INR', area: r.CreditArea || '', riskCategory: r.RiskCategory || '', blocked: r.Blocked === 'X' || r.Blocked === true } : null;
+}
+
+module.exports = { setCheckOnly, fgMat, breakerState, _resetBreaker: breakerOk, fgStock, fgHolders, stockToday, stockMoves, sapSet, clean, creditLimit, ledger, returnable, SERVICE0, serviceLine, b2bPos, b2bSubstitutes, b2bRules, b2bRuns, stoLanes, stos, stoProposals, document, shapeOrders, shapeDeliveries, shapeBilling, batchStock, lastShipped, source, isMock, systemLabel, config, write, worklist, availability, list, docFlow, readSet, filterOf, SapError, ACTIONS, rfcWrite, rfcCall, postDocRequest, _setCsrf: (v) => { csrf = v; } };

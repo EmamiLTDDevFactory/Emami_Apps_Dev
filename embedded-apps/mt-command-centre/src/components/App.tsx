@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, ArrowRightLeft, Calendar, ClipboardList, FileInput, FileSpreadsheet, Gauge, GitBranch, HandCoins, Inbox, Layers, LayoutDashboard, Upload, ListChecks, Menu,
+  ArrowLeft, ArrowRightLeft, Boxes, Calendar, ClipboardList, FileInput, FileSpreadsheet, Gauge, GitBranch, HandCoins, Inbox, Layers, LayoutDashboard, Upload, ListChecks, Menu,
   Receipt, Scale, Settings, ShieldCheck, Store, Truck, Wallet, X, type LucideIcon,
   ShieldHalf,
 } from 'lucide-react';
@@ -23,7 +23,7 @@ import { api, ApiError } from '@/lib/api';
 import { BASE_PATH } from '@/lib/config';
 import { getHubEmail, hasHubSession, nameFromEmail } from '@/lib/hub';
 import type { Me } from '@/lib/types';
-import { Avatar, Button, NavContext, ToastHost, cx, type Route } from './ui';
+import { Avatar, Button, CHECK_ONLY_TEXT, CheckOnlyContext, NavContext, ToastHost, cx, type Route } from './ui';
 import { DocHost } from './Documents';
 import OverviewScreen from './screens/OverviewScreen';
 import MyWorkScreen from './screens/MyWorkScreen';
@@ -39,6 +39,8 @@ import MoneyScreen from './screens/MoneyScreen';
 import ScorecardScreen from './screens/ScorecardScreen';
 import SupplyProtectionScreen from './screens/SupplyProtectionScreen';
 import ReportsScreen from './screens/ReportsScreen';
+import StockScreen from './screens/StockScreen';
+import { OfflineBar, ScreenGuard } from './Resilience';
 import AdminScreen from './screens/AdminScreen';
 
 type Item = { id: string; label: string; hint: string; icon: LucideIcon; role?: string };
@@ -56,6 +58,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { id: 'deliveries', label: 'Outbound deliveries', hint: 'Create deliveries, pick batch, goods issue', icon: Truck },
     { id: 'asn', label: 'ASN & appointments', hint: 'Advance shipping notice, DC slot, GRN', icon: ListChecks },
     { id: 'billing', label: 'Billing', hint: 'Invoices with IRN, memos, cancellations', icon: Receipt },
+    { id: 'fg-stock', label: 'Finished goods stock', hint: 'Batches, expiry, held for orders; material ledger', icon: Boxes },
     { id: 'stock-transfers', label: 'Stock transfers', hint: 'STO plant to depot: deliver, issue, receive', icon: ArrowRightLeft },
     { id: 'doc-flow', label: 'Document flow', hint: 'Find any SAP document and its chain', icon: GitBranch },
   ] },
@@ -162,6 +165,7 @@ export default function App() {
       case 'deliveries': return <DispatchScreen me={me} section="deliveries" />;
       case 'asn': return <DispatchScreen me={me} section="asn" />;
       case 'billing': return <BillingScreen me={me} />;
+      case 'fg-stock': return <StockScreen me={me} />;
       case 'stock-transfers': return <StockTransfersScreen me={me} />;
       case 'doc-flow': return <DocFlowScreen />;
       case 'cash-application': return <MoneyScreen me={me} section="payments" />;
@@ -179,6 +183,7 @@ export default function App() {
   return (
     <ToastHost>
       <NavContext.Provider value={nav}>
+      <CheckOnlyContext.Provider value={!!me?.checkOnly}>
         <div className="flex h-screen overflow-clip bg-plum">
           {menu && <div className="fixed inset-0 z-30 bg-plum-deep/50 backdrop-blur-sm lg:hidden" onClick={() => setMenu(false)} />}
           <aside className={cx('z-40 flex w-64 shrink-0 flex-col border-r border-line bg-panel transition-transform', 'fixed inset-y-0 left-0 lg:static', menu ? 'translate-x-0' : '-translate-x-full lg:translate-x-0')}>
@@ -229,6 +234,7 @@ export default function App() {
               <h1 className="text-[15px] font-extrabold">MT Command Centre</h1>
               <span className="hidden truncate text-2xs text-muted sm:inline">Modern Trade order to cash · {active.label}</span>
               <div className="flex-1" />
+              {me?.checkOnly && <span className="rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-bold text-accent" title={CHECK_ONLY_TEXT}>Check only</span>}
               {me?.demo && <span className="rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] font-bold text-warn" title="SAP (ZMT_O2C_SRV) is not connected yet: every figure is demo data and documents are created in the demo only.">Mock data</span>}
               {me && (me.scope.salesOrgs?.length || me.scope.plants?.length) ? (
                 <span className="hidden rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-bold text-accent sm:inline" title="Set by the app admin">
@@ -237,17 +243,20 @@ export default function App() {
               ) : null}
               {me && <div className="hidden items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-1 md:flex"><Calendar size={13} className="text-accent" /><span className="text-[11.5px] font-bold">{new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</span></div>}
             </header>
+            <OfflineBar />
             <main id="mtcc-main" className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 lg:p-5">
               <div className={cx('mx-auto', view === 'reports' ? 'max-w-none' : 'max-w-7xl')}>
+                {me?.checkOnly && <p role="status" className="mb-3 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-[13px] font-semibold text-accent">{CHECK_ONLY_TEXT}</p>}
                 {me && <div className="mb-4 flex items-center gap-3">
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent to-accent-deep text-white"><active.icon size={20} /></span>
                   <div className="min-w-0"><h2 className="text-xl font-extrabold tracking-tight">{active.label}</h2><p className="text-[13px] text-muted">{active.hint}</p></div>
                 </div>}
-                {me ? <DocHost me={me}>{screen}</DocHost> : screen}
+                <ScreenGuard key={view} name={view}>{me ? <DocHost me={me}>{screen}</DocHost> : screen}</ScreenGuard>
               </div>
             </main>
           </div>
         </div>
+      </CheckOnlyContext.Provider>
       </NavContext.Provider>
     </ToastHost>
   );

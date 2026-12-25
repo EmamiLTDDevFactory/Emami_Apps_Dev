@@ -9,10 +9,10 @@
 // Window: still open (status blank / R / O) or received in the last 45 days.
 // DCL ZI_MT_B2BPO restricts rows to the sales organisations of the caller (V_VBAK_VKO).
 define view ZI_MT_B2bPo as select from zb2b_po_header as h
-  left outer to one join kna1 as ag on ag.kunnr = h.sold_to_party
-  left outer to one join kna1 as we on we.kunnr = h.ship_to_party
-  left outer to one join zmt_cust as c on c.kunnr = h.sold_to_party
-  left outer to one join zmt_b2b_res as r on r.po_no = h.po_no and r.po_item = '00000'
+  left outer join kna1 as ag on ag.kunnr = h.sold_to_party
+  left outer join kna1 as we on we.kunnr = h.ship_to_party
+  left outer join zmt_cust as c on c.kunnr = h.sold_to_party
+  left outer join zmt_b2b_res as r on r.po_no = h.po_no and r.po_item = '00000'
 {
   key h.po_no            as PoNo,
       h.source_data      as SourceData,
@@ -25,7 +25,7 @@ define view ZI_MT_B2bPo as select from zb2b_po_header as h
       h.ship_to_party    as ShipTo,
       we.name1           as ShipToName,
       h.po_creation_date as PoDate,
-      case when h.po_extensoin_date <> '00000000' then h.po_extensoin_date else h.po_validity_date end as ValidTo,
+      case when h.po_extensoin_date > '00000000' then h.po_extensoin_date else h.po_validity_date end as ValidTo,   // '>' also skips blank dates (some POs store spaces), which OData cannot convert
       h.document_name    as DocumentName,
       h.status           as Status,
       h.remarks          as Remarks,
@@ -35,7 +35,7 @@ define view ZI_MT_B2bPo as select from zb2b_po_header as h
       r.processed_by     as ProcessedBy,
       r.result_json      as RuleJson,
       c.zfrshn           as Freshness,
-      c.ztrans_dy        as TransitDays
+      c.ztrans_dy        as TransitDays,
+      h.entry_date as EntryDate
 }
-where h.status = '' or h.status = 'R' or h.status = 'O'
-   or h.entry_date >= dats_add_days( $session.system_date, -45, 'INITIAL' )
+// NW 7.50: no WHERE here - the reader asks for (open: Status '' / R / O) or EntryDate ge today - 45.

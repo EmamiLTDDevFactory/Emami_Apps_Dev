@@ -1,6 +1,6 @@
 'use client';
 /**
- * Supply protection, as S/4HANA advanced ATP "Manage Supply Protection": keep stock of a material in a plant for priority
+ * Supply protection: keep stock of a material in a plant for priority
  * customer groups, per week or month. Lower groups and unprotected orders must leave it; higher groups may use lower groups'
  * protection. Unused protection expires with its week / month. "Log only" shows the effect without holding anything back.
  */
@@ -34,7 +34,7 @@ export default function SupplyProtectionScreen({ me }: { me: Me }) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1">
           <h1 className="text-2xl font-extrabold tracking-tight">Supply protection</h1>
-          <p className="text-sm text-muted">Keep stock for your priority retailers, as in S/4HANA. Other orders cannot use it; unused stock is freed when the week or month ends.</p>
+          <p className="text-sm text-muted">Keep stock for your priority retailers. Other orders cannot use it; unused stock is freed when the week or month ends.</p>
         </div>
         <Button icon={<FlaskConical size={16} />} onClick={() => setWhatIf(true)}>What if I order?</Button>
         {canEdit && <Button kind="primary" icon={<Plus size={16} />} onClick={() => setEdit({ bucket: 'WEEK', mode: 'LOG', groups: [{ name: '', qty: 0, match: {} }] })}>Protect stock</Button>}

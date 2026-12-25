@@ -1,0 +1,13 @@
+@AbapCatalog.sqlViewName: 'ZIMTDLVBILL'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: invoice of a delivery (not cancelled)'
+// The STO tax invoice (inter-state ZST) of a delivery: billing items referring to it, cancelled invoices left out.
+define view ZI_MT_DlvBill as select from vbrp as p
+  inner join vbrk as k on k.vbeln = p.vbeln
+{
+  key p.vgbel as Delivery,
+      max( p.vbeln ) as BillingDoc
+}
+where k.fksto = '' and k.sfakn = ''
+group by p.vgbel

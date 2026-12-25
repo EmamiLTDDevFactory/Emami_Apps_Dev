@@ -38,6 +38,8 @@ const SR = require('./stockrules');
 const SC = require('./scorecard');
 const SP = require('./supplyprotect');
 const LEDGER = require('./ledger');
+const CREDIT = require('./credit');
+const BASIS = require('./basis');
 const REP = require('./reports');
 const B2B = require('./b2b');
 const { getStore, sha } = require('./store');
@@ -74,9 +76,15 @@ let grantOf = async (email) => {
     return grant.rows[0].role === 'Admin' ? 'Admin' : 'User';
 };
 
+// Emami Group employees only: the signed-in email must be on an allowed company domain (MTCC_ALLOWED_DOMAINS,
+// comma separated, default emamigroup.com). Checked before any database or SAP call.
+let allowedDomains = String(process.env.MTCC_ALLOWED_DOMAINS || 'emamigroup.com').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+const companyEmail = (email) => { const at = email.lastIndexOf('@'); return at > 0 && allowedDomains.includes(email.slice(at + 1)); };
+
 async function requireUser(req, res, next) {
     const email = verifiedEmail(req);
     if (!email) return res.status(401).json({ success: false, error: 'Your Emami Apps session has expired. Please sign in again.' });
+    if (!companyEmail(email)) return res.status(403).json({ success: false, error: 'MT Command Centre is for Emami Group employees. Please sign in with your emamigroup.com account.' });
     try {
         const hubRole = await grantOf(email);
         if (!hubRole) return res.status(403).json({ success: false, error: 'You do not have access to MT Command Centre yet. Ask an Emami Apps admin to add you.' });
@@ -103,16 +111,45 @@ const ID = /^[A-Z]{2,4}-\d{4,9}$/;
 const reasonOf = (v, min = 8) => { const r = str(v, 500); if (r.length < min) throw new BadInput(`Please write a reason (at least ${min} characters).`); return r; };
 const idOf = (v) => { const s = str(v, 20); if (!ID.test(s)) throw new NotFound(); return s; };
 
-/** SAP reads shared across users for a short time (the scope filter is applied per user afterwards). */
-const cache = new Map();
+/**
+ * SAP reads shared across users (the scope filter is applied per user afterwards), stale-while-revalidate:
+ * fresh for `ttl`; after that, for up to STALE_MS more, the last answer is served at once and ONE background
+ * read renews it - nobody waits for SAP on a warm screen. `refresh` (the user's Refresh) always waits for SAP.
+ * Our own writes call forget(), so whoever just changed something reads fresh data.
+ */
+const STALE_MS = 5 * 60_000;
+const cache = new Map(); // key -> { at, p, done, renewing }
 function cached(key, ttl, refresh, load) {
     const hit = cache.get(key);
-    if (!refresh && hit && Date.now() - hit.at < ttl) return hit.p;
-    const p = G.sapSlot(load).catch((e) => { cache.delete(key); throw e; });
-    cache.set(key, { at: Date.now(), p });
-    return p;
+    const age = hit ? Date.now() - hit.at : Infinity;
+    if (!refresh && hit && age < ttl) return hit.p;
+    if (!refresh && hit?.done && age < ttl + STALE_MS) {
+        if (!hit.renewing) {
+            hit.renewing = true;
+            G.sapSlot(load).then((v) => { if (cache.get(key) === hit) cache.set(key, { at: Date.now(), p: Promise.resolve(v), done: true }); },
+                () => { hit.renewing = false; }); // keep serving the last answer; the next request tries again
+        }
+        return hit.p;
+    }
+    const entry = { at: Date.now(), p: null, done: false };
+    entry.p = G.sapSlot(load).then((v) => { entry.done = true; return v; }, (e) => { if (cache.get(key) === entry) cache.delete(key); throw e; });
+    cache.set(key, entry);
+    return entry.p;
 }
 const forget = () => cache.clear();
+
+// ---------------------------------------------------------------- "check only" (admin switch; default MTCC_CHECK_ONLY=on|off)
+// While on, every SAP posting is refused in sap.write; "Check in SAP" and simulations still run. Read at most every 15 s
+// (several app instances pick up a change within that time).
+let checkOnlyCache = { at: 0, v: false };
+async function checkOnly() {
+    if (Date.now() - checkOnlyCache.at < 15_000) return checkOnlyCache.v;
+    const saved = await store().settings.get('sapMode').catch(() => null);
+    const v = saved && typeof saved.checkOnly === 'boolean' ? saved.checkOnly : String(process.env.MTCC_CHECK_ONLY || '').trim().toLowerCase() === 'on';
+    checkOnlyCache = { at: Date.now(), v };
+    return v;
+}
+sap.setCheckOnly(checkOnly);
 const refreshOf = (req) => String(req.query.refresh || '') === '1';
 
 const worklist = (req) => cached('worklist', 60_000, refreshOf(req), () => sap.worklist()).then((rows) => rows.filter((l) => inScope(req, l)));
@@ -174,7 +211,7 @@ router.use(...G.userLimits);
 
 // ---------------------------------------------------------------- me + home
 
-router.get('/me', handle(async (req) => ({ email: req.email, roles: [...req.roles], scope: req.scope, system: sap.systemLabel(), demo: sap.isMock(), writes: sap.isMock() ? 'demo' : sap.config().writes })));
+router.get('/me', handle(async (req) => ({ email: req.email, roles: [...req.roles], scope: req.scope, system: sap.systemLabel(), demo: sap.isMock(), checkOnly: await checkOnly(), writes: sap.isMock() ? 'demo' : sap.config().writes })));
 
 /** Batches that the strictest Modern Trade rule would refuse (stock that must go elsewhere before it expires). 10 min cache. */
 async function nearExpiryStock(req, wl) {
@@ -249,7 +286,7 @@ async function soBatch(req, testRun) {
 }
 router.post('/orders/check', handle(async (req) => {
     const { docs } = await soBatch(req, true);
-    const results = await DOCS.runChunks('CREATE_SO', docs, { testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` });
+    const results = await DOCS.runChunks('CREATE_SO', docs, { user: req.email, testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` });
     return { results, summary: DOCS.summary(results) };
 }));
 
@@ -450,7 +487,7 @@ async function executeRun(id, actor) {
         return;
     }
     const docs = changed.map((l) => ({ ref: l.key, salesOrder: l.salesOrder, item: l.item, scheduleLine: l.scheduleLine, targetPriority: l.targetPriority, baselineQty: l.baseline, proposedQty: l.proposed, expectedEtag: l.etag }));
-    const results = await DOCS.runChunks('APPLY_ALLOCATION', docs, { testRun: false, requestId: id });
+    const results = await DOCS.runChunks('APPLY_ALLOCATION', docs, { user: actor, testRun: false, requestId: id });
     const byRef = new Map(results.map((r) => [r.ref, r]));
     const applied = results.filter((r) => r.ok).length;
     forget();
@@ -571,7 +608,7 @@ router.post('/po/check', handle(async (req) => {
     const valid = [];
     const invalid = new Map();
     for (const d of docs) { try { valid.push(DOCS.validate('CREATE_SO', [d], req.scope)[0]); } catch (e) { invalid.set(d.ref, e.message); } }
-    const results = valid.length ? await DOCS.runChunks('CREATE_SO', valid, { testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` }) : [];
+    const results = valid.length ? await DOCS.runChunks('CREATE_SO', valid, { user: req.email, testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` }) : [];
     const byRef = new Map(results.map((r) => [String(r.ref), r]));
     const out = [];
     for (const p of pos) {
@@ -614,7 +651,17 @@ const B2B_TYPES = { ACCEPT_PO_PRICE: 'operator', APPROVE: 'approver', DECLINE: '
     SUBSTITUTE_MANUAL: 'approver', REMOVE_REJECTION: 'approver', MAP_ARTICLE: 'approver' };
 const PO_NO = /^[A-Za-z0-9/_.-]{1,35}$/;
 const PO_ITEM = /^\d{1,6}$/;
-const b2bPos = (req) => cached('b2bPos', 30_000, refreshOf(req), () => sap.b2bPos());
+/** Period of the Retailer PO list: 45 (default) / 90 / 180 days, or 0 = all POs. */
+const B2B_PERIODS = [45, 90, 180, 0];
+const b2bDays = (req) => { const d = Number(req.query.days); return B2B_PERIODS.includes(d) ? d : 45; };
+/** `days` overrides the list period: 0 = all POs (used when one PO is looked up by number, whatever the list shows). */
+const b2bPos = (req, days = b2bDays(req)) => { return cached(`b2bPos|${days}`, 30_000, refreshOf(req), () => sap.b2bPos({ days })); };
+/** The MT channels the PO filter always offers (names from SAP's TVTWT via the value help); MTCC_B2B_CHANNELS overrides. */
+const b2bChannels = async () => {
+    const codes = String(process.env.MTCC_B2B_CHANNELS || '30,55').split(',').map((c) => c.trim()).filter((c) => /^[0-9A-Z]{2}$/.test(c));
+    const names = await VH.textsFor('distChannel', codes).catch(() => ({}));
+    return codes.map((code) => ({ code, name: names[code] || '' }));
+};
 const b2bInScope = (req, p) => (!req.scope.salesOrgs?.length || req.scope.salesOrgs.includes(p.salesOrg)) && (!req.scope.plants?.length || p.lines.some((l) => !l.plant || req.scope.plants.includes(l.plant)));
 const lineKey = (poNo, poItem) => `${poNo}|${poItem}`;
 
@@ -629,8 +676,8 @@ function lineState(l, notes) {
     if (n?.type === 'KEEP_REJECTION') return 'CLOSED';
     return 'OPEN';
 }
-async function b2bView(req) {
-    const [pos, notes] = await Promise.all([b2bPos(req), store().entities.list('b2bnote', { limit: 5000 })]);
+async function b2bView(req, days) {
+    const [pos, notes] = await Promise.all([b2bPos(req, days ?? b2bDays(req)), store().entities.list('b2bnote', { limit: 5000 })]);
     const byLine = new Map();
     for (const n of notes.sort((a, b) => String(b.createdAt || b.id).localeCompare(String(a.createdAt || a.id)))) {
         const k = lineKey(n.poNo, n.poItem);
@@ -650,8 +697,8 @@ const b2bCounts = (pos) => {
 };
 
 router.get('/b2b/pos', handle(async (req) => {
-    const [pos, runs] = await Promise.all([b2bView(req), cached('b2bRuns', 30_000, refreshOf(req), () => sap.b2bRuns())]);
-    return { pos, runs: runs.slice(0, 10), counts: b2bCounts(pos), reasons: B2B.REASONS, queues: B2B.QUEUES, priceModes: B2B.PRICE_MODES, schedule: 'Every hour from 06:00 to 22:00, and at 00:00 (job ZMT_B2B_SO_CREATE)' };
+    const [pos, runs, channels] = await Promise.all([b2bView(req), cached('b2bRuns', 30_000, refreshOf(req), () => sap.b2bRuns()), b2bChannels()]);
+    return { pos, runs: runs.slice(0, 10), counts: b2bCounts(pos), days: b2bDays(req), periods: B2B_PERIODS, channels, reasons: B2B.REASONS, queues: B2B.QUEUES, priceModes: B2B.PRICE_MODES, schedule: 'Every hour from 06:00 to 22:00, and at 00:00 (job ZMT_B2B_SO_CREATE)' };
 }));
 
 router.get('/b2b/pos/:po/lines/:item/substitutes', handle(async (req) => {
@@ -659,7 +706,7 @@ router.get('/b2b/pos/:po/lines/:item/substitutes', handle(async (req) => {
     const poNo = str(req.params.po, 35);
     const poItem = str(req.params.item, 6);
     if (!PO_NO.test(poNo) || !PO_ITEM.test(poItem)) throw new NotFound();
-    const p = (await b2bView(req)).find((x) => x.poNo === poNo);
+    const p = (await b2bView(req, 0)).find((x) => x.poNo === poNo);
     if (!p) throw new NotFound();
     return { substitutes: await G.sapSlot(() => sap.b2bSubstitutes(poNo, poItem.padStart(5, '0'))) };
 }));
@@ -668,18 +715,31 @@ router.post('/b2b/run', handle(async (req) => idempotent(req, async () => {
     need(req, 'operator', 'convert retailer POs');
     const poNos = Array.isArray(req.body?.poNos) ? req.body.poNos.map((x) => str(x, 35)).filter((x) => PO_NO.test(x)).slice(0, 200) : [];
     const testRun = req.body?.testRun === true;
-    const mine = await b2bView(req);
+    const mine = await b2bView(req, poNos.length ? 0 : undefined); // chosen POs: any age; "all open": the list period
     const visible = new Set(mine.map((p) => p.poNo));
     if (poNos.some((x) => !visible.has(x))) throw new Forbidden('One of these POs is outside your scope.');
     // "all open" is always sent as the user's own POs: SAP must never convert another sales org's POs for this user
     const list = poNos.length ? poNos : mine.filter((p) => !p.status || p.status === 'R' || p.lines.some((l) => l.status === 'R')).map((p) => p.poNo).slice(0, 200);
     if (!list.length) return { testRun, result: { ok: true, runs: [] } };
     if (sap.source() !== 'odata') await primeProtection(); // the demo engine checks supply protection here; SAP's engine does it in ABAP
-    const [r] = await DOCS.runChunks('B2B_RUN', [{ ref: '1', poNos: list, user: req.email }], { testRun, requestId: `${testRun ? 'CHK' : 'B2B'}-${crypto.randomUUID().slice(0, 12)}` });
+    const [r] = await DOCS.runChunks('B2B_RUN', [{ ref: '1', poNos: list, user: req.email }], { user: req.email, testRun, requestId: `${testRun ? 'CHK' : 'B2B'}-${crypto.randomUUID().slice(0, 12)}` });
     if (r && Array.isArray(r.runs)) r.runs = r.runs.map((x) => ({ ...x, lines: (x.lines || []).map(B2B.normResult) }));
     if (!testRun) { forget(); await audit(req, 'B2B_RUN', poNos.join(',').slice(0, 120) || 'all open', { ok: !!r.ok, pos: (r.runs || []).length }); }
     return { testRun, result: r };
 })));
+
+// Simulate POs again - any PO, converted ones too, all lines, as a new order: the rules + SAP's own order simulation
+// (price, tax, confirmed quantity, SAP messages). Nothing is saved anywhere, so viewers may use it; up to 20 POs.
+router.post('/b2b/simulate', handle(async (req) => {
+    const poNos = Array.isArray(req.body?.poNos) ? [...new Set(req.body.poNos.map((x) => str(x, 35)).filter((x) => PO_NO.test(x)))].slice(0, 20) : [];
+    if (!poNos.length) throw new BadInput('Choose at least one PO (up to 20).');
+    const visible = new Set((await b2bView(req, 0)).map((p) => p.poNo)); // all POs: the PO may be older than the list period
+    if (poNos.some((x) => !visible.has(x))) throw new Forbidden('One of these POs is outside your scope.');
+    if (sap.source() !== 'odata') await primeProtection();
+    const [r] = await DOCS.runChunks('B2B_SIMULATE', [{ ref: '1', poNos, user: req.email }], { user: req.email, testRun: true, requestId: `SIM-${crypto.randomUUID().slice(0, 12)}` });
+    if (r && Array.isArray(r.runs)) r.runs = r.runs.map((x) => ({ ...x, lines: (x.lines || []).map(B2B.normResult) }));
+    return { result: r };
+}));
 
 router.post('/b2b/lines/action', handle(async (req) => idempotent(req, async () => {
     const b = req.body || {};
@@ -689,13 +749,13 @@ router.post('/b2b/lines/action', handle(async (req) => idempotent(req, async () 
     const poNo = str(b.poNo, 35);
     const poItem = str(b.poItem, 6).padStart(5, '0');
     if (!PO_NO.test(poNo) || !PO_ITEM.test(poItem)) throw new BadInput('PO number / item.');
-    const p = (await b2bView(req)).find((x) => x.poNo === poNo);
+    const p = (await b2bView(req, 0)).find((x) => x.poNo === poNo);
     const l = p?.lines.find((x) => x.poItem === poItem);
     if (!l) throw new NotFound('PO line not found (or outside your scope).');
     const material = b.material !== undefined ? str(b.material, 18).toUpperCase() : '';
     if (['SUBSTITUTE', 'SUBSTITUTE_MANUAL', 'MAP_ARTICLE'].includes(type) && !CODE.test(material)) throw new BadInput('Choose the material.');
     const sapLine = async (sapType, extra = {}) => {
-        const [r] = await DOCS.runChunks('B2B_LINE', [{ ref: '1', poNo, poItem, type: sapType, material, user: req.email, ...extra }], { testRun: false, requestId: `B2L-${crypto.randomUUID().slice(0, 12)}` });
+        const [r] = await DOCS.runChunks('B2B_LINE', [{ ref: '1', poNo, poItem, type: sapType, material, user: req.email, ...extra }], { user: req.email, testRun: false, requestId: `B2L-${crypto.randomUUID().slice(0, 12)}` });
         forget();
         await audit(req, `B2B_${type}`, `${poNo}/${poItem}`, { ok: !!r.ok, material: material || undefined, reason: extra.reason, messages: (r.messages || []).slice(0, 3).map((m) => m.text) });
         return r;
@@ -755,7 +815,7 @@ router.put('/b2b/rules', handle(async (req) => {
     adminOnly(req);
     const r = B2B.cleanRule(req.body || {});
     const del = req.body?.delete === true;
-    const [res] = await DOCS.runChunks('B2B_RULE_SAVE', [{ ref: '1', ...r, delete: del, user: req.email }], { testRun: false, requestId: `B2R-${crypto.randomUUID().slice(0, 12)}` });
+    const [res] = await DOCS.runChunks('B2B_RULE_SAVE', [{ ref: '1', ...r, delete: del, user: req.email }], { user: req.email, testRun: false, requestId: `B2R-${crypto.randomUUID().slice(0, 12)}` });
     forget();
     await audit(req, del ? 'B2B_RULE_DELETE' : 'B2B_RULE_SAVE', r.soldTo, { rule: del ? undefined : r, ok: !!res.ok });
     if (!res.ok) throw Object.assign(new Error((res.messages || []).map((m) => m.text).join('; ') || 'SAP did not save the rule.'), { status: 502 });
@@ -885,7 +945,7 @@ async function startBatch(req, action, docs, onDone, extra = {}) {
     const batch = await store().entities.create('batch', id, { status: 'RUNNING', action, label: `${def.label} (${docs.length + (extra.held?.length || 0)})`, docs, results: [], progress: { done: 0, total: docs.length } }, req.email);
     await audit(req, 'BATCH_STARTED', id, { action, count: docs.length });
     (async () => {
-        const sent = await DOCS.runChunks(action, docs, { testRun: false, requestId: id, onProgress: (sofar) => store().entities.update('batch', id, (b) => ({ ...b, progress: { done: sofar.length, total: docs.length } }), 'system') });
+        const sent = await DOCS.runChunks(action, docs, { user: req.email, testRun: false, requestId: id, onProgress: (sofar) => store().entities.update('batch', id, (b) => ({ ...b, progress: { done: sofar.length, total: docs.length } }), 'system') });
         const results = [...(extra.held || []), ...sent.map((r) => (extra.notes?.[r.ref] ? { ...r, stockRules: extra.notes[r.ref] } : r))];
         forget();
         const sum = DOCS.summary(results);
@@ -912,7 +972,7 @@ router.post('/docs/batches', handle(async (req) => idempotent(req, async () => {
     if (action === 'CREATE_DELIVERY') ({ send: docs, held, notes } = await applyStockRules(req, docs));
     const withNotes = (rs) => rs.map((r) => (notes[r.ref] ? { ...r, stockRules: notes[r.ref] } : r));
     if (req.body?.testRun === true) {
-        const results = [...held, ...withNotes(docs.length ? await DOCS.runChunks(action, docs, { testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` }) : [])];
+        const results = [...held, ...withNotes(docs.length ? await DOCS.runChunks(action, docs, { user: req.email, testRun: true, requestId: `CHK-${crypto.randomUUID().slice(0, 8)}` }) : [])];
         return { testRun: true, results, summary: DOCS.summary(results) };
     }
     if (!docs.length) return { testRun: false, results: held, summary: DOCS.summary(held) };
@@ -982,7 +1042,7 @@ router.put('/asn/:id', handle(async (req) => {
 
 // ---------------------------------------------------------------- retailer scorecard
 
-// ---------------------------------------------------------------- supply protection (S/4 aATP style, docs/design/SUPPLY_PROTECTION.md)
+// ---------------------------------------------------------------- supply protection (docs/design/SUPPLY_PROTECTION.md)
 const protections = async () => ((await store().settings.get('supplyProtection')) || {}).objects || [];
 /** Consumption needs ALL open orders of the material (other users' orders consume protection too), not only the user's scope. */
 const allConsumption = () => cached('worklist', 60_000, false, () => sap.worklist()).then(SP.consumptionOf);
@@ -1028,7 +1088,8 @@ router.post('/supply-protection/check', handle(async (req) => {
 router.get('/scorecard', handle(async (req) => {
     const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
     const terms = await retailerTerms();
-    return { ...(await scorecardOf(req, days)), terms: { default: SC.termsFor(terms), customers: terms.customers || {} } };
+    const { facts, ...sc } = await scorecardOf(req, days); // facts: only for /basis/scorecard
+    return { ...sc, terms: { default: SC.termsFor(terms), customers: terms.customers || {} } };
 }));
 router.put('/scorecard/terms', handle(async (req) => {
     if (!req.roles.has('approver') && !req.roles.has('admin')) need(req, 'approver', 'set retailer terms');
@@ -1070,6 +1131,100 @@ router.get('/ledger/:customer', handle(async (req) => {
     const raw = await G.sapSlot(() => sap.ledger(customer, p.from, p.to));
     if (!raw) throw new NotFound('No accounting entries for this customer.');
     return { ledger: LEDGER.shape(raw, p) };
+}));
+
+// ---------------------------------------------------------------- finished goods stock + material ledger
+const STOCK = require('./stock');
+const PLANT_RE = /^[0-9A-Z]{4}$/;
+const MAT_RE = /^[0-9A-Z_-]{1,18}$/;
+function stockPlant(req) {
+    const plant = str(req.query.plant, 4).toUpperCase();
+    if (!PLANT_RE.test(plant)) throw new BadInput('Choose a plant.');
+    if (req.scope.plants?.length && !req.scope.plants.includes(plant)) throw new Forbidden('This plant is outside your scope.');
+    return plant;
+}
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** Finished goods + scheme stock of one plant (batch rows and per-material totals), cached 5 min per plant. */
+// Shaped once per plant and kept 5 min (stale-while-revalidate): the list, the batch pages and the Excel export all read it.
+const fgShaped = (req, plant) => cached(`fgStock|${plant}`, 5 * 60_000, refreshOf(req), async () => {
+    const raw = await sap.fgStock(plant);
+    return raw ? STOCK.shapeStock(raw, todayIso()) : null;
+});
+const intQ = (v, dflt, max) => Math.min(max, Math.max(1, Number.parseInt(String(v || ''), 10) || dflt));
+
+/** Stock of one plant: totals and one line per material (small). Batch rows come page by page from /stock/fg/batches. */
+router.get('/stock/fg', handle(async (req) => {
+    const plant = stockPlant(req);
+    const s = await fgShaped(req, plant);
+    if (!s) throw new NotFound('Stock is not available from this SAP connection.');
+    const { rows, ...rest } = s;
+    return { stock: { ...rest, batchCount: rows.length } };
+}));
+
+/** Batch rows of one plant, filtered and paged on the server (page size 100, max 500; all=1 for the Excel export, max 50,000). */
+router.get('/stock/fg/batches', handle(async (req) => {
+    const plant = stockPlant(req);
+    const s = await fgShaped(req, plant);
+    if (!s) throw new NotFound('Stock is not available from this SAP connection.');
+    const bands = str(req.query.bands, 60).split(',').filter((b) => ['EXPIRED', 'D30', 'D60', 'D90', 'D180', 'OK', 'NONE'].includes(b));
+    const type = ['FERT', 'FRT2'].includes(String(req.query.type || '')) ? String(req.query.type) : '';
+    const material = str(req.query.material, 18).toUpperCase();
+    const f = { q: str(req.query.q, 60), brand: str(req.query.brand, 18), type, bands, notFree: req.query.notFree === '1', held: req.query.held === '1', material: MAT_RE.test(material) ? material : '',
+        sort: str(req.query.sort, 20), dir: req.query.dir === 'desc' ? 'desc' : 'asc' };
+    const all = req.query.all === '1';
+    const out = STOCK.pageBatches(s.rows, f, { page: intQ(req.query.page, 1, 100000), size: intQ(req.query.size, 100, 500), all });
+    if (all && out.total > 50000) throw new BadInput('Too many rows for one export - narrow the filters.');
+    return { asOf: s.asOf, ...out };
+}));
+
+/** Orders and deliveries holding stock of one plant + material (drill-down), with customer names. */
+router.get('/stock/fg/holders', handle(async (req) => {
+    const plant = stockPlant(req);
+    const material = str(req.query.material, 18).toUpperCase();
+    if (!MAT_RE.test(material)) throw new BadInput('Material number.');
+    const rows = (await G.sapSlot(() => sap.fgHolders(plant, material))) || [];
+    const names = await VH.textsFor('soldTo', [...new Set(rows.map((r) => r.Customer).filter(Boolean))]).catch(() => ({}));
+    const shape = (r) => ({ document: r.Document, item: r.Item, scheduleLine: r.ScheduleLine, kind: r.DocCategory === 'J' ? 'delivery' : 'order', customer: r.Customer || '', customerName: names[r.Customer] || '',
+        storageLocation: r.StorageLocation || '', batch: r.Batch || '', date: r.AvailabilityDate || null, openQty: Number(r.OpenQty) || 0, confirmedQty: Number(r.ConfirmedQty) || 0, uom: r.Uom || '' });
+    const all = rows.map(shape).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    return { plant, material, orders: all.filter((r) => r.kind === 'order'), deliveries: all.filter((r) => r.kind === 'delivery') };
+}));
+
+/** Material (stock) ledger in T form for a plant + material [+ storage location] [+ batch]; default = this financial year. */
+router.get('/stock/ledger', handle(async (req) => {
+    const plant = stockPlant(req);
+    const material = str(req.query.material, 18).toUpperCase();
+    if (!MAT_RE.test(material)) throw new BadInput('Choose a material.');
+    const storageLocation = str(req.query.sloc, 4).toUpperCase();
+    const batch = str(req.query.batch, 10).toUpperCase();
+    if (storageLocation && !/^[0-9A-Z]{1,4}$/.test(storageLocation)) throw new BadInput('Storage location.');
+    if (batch && !/^[0-9A-Z_-]{1,10}$/.test(batch)) throw new BadInput('Batch.');
+    const p = LEDGER.period(req.query.from, req.query.to, todayIso());
+    const opts = { storageLocation, batch };
+    // 2 min cache per scope + period: re-opening the same ledger (or switching T / date-wise views) does not read SAP again
+    const key = `stockLedger|${plant}|${material}|${storageLocation}|${batch}|${p.from}`;
+    const [now, moves] = await cached(key, 2 * 60_000, refreshOf(req), () => Promise.all([sap.stockToday(plant, material, opts), sap.stockMoves(plant, material, p.from, opts)]));
+    if (!moves) throw new NotFound('Material documents are not available from this SAP connection.');
+    const [mat, pl, attrs] = await Promise.all([VH.textsFor('material', [material]).catch(() => ({})), VH.textsFor('plant', [plant]).catch(() => ({})),
+        cached(`fgMat|${material}`, 30 * 60_000, false, () => sap.fgMat(material)).catch(() => null)]);
+    const ledger = STOCK.shapeLedger({ plant, plantName: pl[plant] || now?.plantName || '', material, materialText: mat[material] || now?.materialText || '', uom: moves[0]?.Uom || now?.uom || '',
+        storageLocation, batch, current: now?.qty || 0, moves, showInternal: String(req.query.internal || '') === '1' }, p);
+    // lines page by page (300, max 1000); all=1 for Excel / PDF (max 50,000)
+    const all = req.query.all === '1';
+    if (all && ledger.statement.length > 50000) throw new BadInput('Too many lines for one export - choose a shorter period.');
+    return { ledger: { ...STOCK.pageLedger(ledger, { page: intQ(req.query.page, 1, 100000), size: intQ(req.query.size, 300, 1000), all }), attrs: attrs || null } };
+}));
+
+/** Credit exposure of a customer (limit, open invoices, deliveries not billed, orders not delivered): shown before a
+ *  credit block is released, so the decision is taken on the numbers (FD32 / VKM1 view). */
+router.get('/credit/:customer', handle(async (req) => {
+    const customer = str(req.params.customer, 10).toUpperCase();
+    if (!/^[0-9A-Z]{1,10}$/.test(customer)) throw new BadInput('Customer number.');
+    // scope decides who may look at the customer; the exposure itself is customer-wide, as SAP's credit check is
+    if ((req.scope.salesOrgs?.length || req.scope.plants?.length) && !(await ordersInScope(req)).some((o) => o.soldTo === customer)) throw new NotFound('Customer not found (or outside your scope).');
+    const [orders, deliveries, openItems, limit] = await Promise.all([listOf(req, 'orders'), listOf(req, 'deliveries'), listOf(req, 'openItems'), G.sapSlot(() => sap.creditLimit(customer))]);
+    return { credit: CREDIT.exposure(customer, { limit, orders, deliveries, openItems, today: new Date().toISOString().slice(0, 10) }) };
 }));
 
 router.post('/money/receipts', handle(async (req) => idempotent(req, async () => {
@@ -1207,7 +1362,7 @@ router.post('/documents/:action', handle(async (req) => idempotent(req, async ()
         if (!r.send.length) return { testRun, result: { ...held[0], ref: '1' } };
         doc = r.send[0];
     }
-    const [result] = await DOCS.runChunks(action, [doc], { testRun, requestId: `${testRun ? 'CHK' : 'DOC'}-${crypto.randomUUID().slice(0, 12)}` });
+    const [result] = await DOCS.runChunks(action, [doc], { user: req.email, testRun, requestId: `${testRun ? 'CHK' : 'DOC'}-${crypto.randomUUID().slice(0, 12)}` });
     const out = notes[doc.ref] ? { ...result, stockRules: notes[doc.ref] } : result;
     if (!testRun) {
         forget();
@@ -1215,7 +1370,7 @@ router.post('/documents/:action', handle(async (req) => idempotent(req, async ()
         await audit(req, `DOC_${action}`, String(no || '-'), { ok: !!out.ok, reason: doc.reason || undefined, messages: (out.messages || []).slice(0, 5).map((m) => m.text) });
         if (action === 'STO_RECEIVE' && out.ok && out.transitLoss > 0) {
             const id = await nextId('TSK', 'task');
-            await store().entities.create('task', id, { status: 'OPEN', type: 'STO_TRANSIT_LOSS', title: `Transit loss ${out.transitLoss} CS on STO ${doc.po}`, ref: doc.po, role: 'finance' }, req.email);
+            await store().entities.create('task', id, { status: 'OPEN', type: 'STO_TRANSIT_LOSS', title: `Transit loss ${out.transitLoss} (STO unit) on STO ${doc.po}`, ref: doc.po, role: 'finance' }, req.email);
         }
     }
     return { testRun, result: out };
@@ -1257,7 +1412,7 @@ router.get('/sales-documents', handle(async (req) => {
 
 const stosOf = (req, refresh) => cached('stos', 60_000, refresh, () => sap.stos()).then((rows) => rows.filter((t) => !req.scope.plants?.length || req.scope.plants.includes(t.supplyingPlant) || req.scope.plants.includes(t.receivingPlant)));
 router.get('/sto', handle(async (req) => ({ stos: await stosOf(req, refreshOf(req)) })));
-router.get('/sto/lanes', handle(async () => ({ lanes: await cached('stoLanes', 600_000, false, () => sap.stoLanes()) })));
+router.get('/sto/lanes', handle(async () => ({ lanes: await cached('stoLanes', 6 * 3600_000, false, () => sap.stoLanes()) })));
 router.get('/sto/proposals', handle(async (req) => ({ proposals: (await cached('stoProposals', 60_000, refreshOf(req), () => sap.stoProposals()))
     .filter((p) => !req.scope.plants?.length || req.scope.plants.includes(p.receivingPlant) || req.scope.plants.includes(p.supplyingPlant)) })));
 router.get('/sto/:po', handle(async (req) => {
@@ -1306,7 +1461,8 @@ router.get('/tasks', handle(async (req) => {
 
 // ---------------------------------------------------------------- overview dashboard (process step board + KPI tiles, each drills down)
 
-router.get('/overview', handle(async (req) => {
+/** Overview figures, and the sets of documents each KPI is calculated from (its basis: /basis/overview/:id). */
+async function overviewOf(req) {
     const refresh = refreshOf(req);
     const [orders, wl, dl, billing, oi, stos, asns, cases, claims, pos] = await Promise.all([ordersInScope(req), worklist(req), deliveries(req), listOf(req, 'billing'), listOf(req, 'openItems'),
         stosOf(req, refresh), store().entities.list('asn', { limit: 5000 }), store().entities.list('case', { limit: 5000 }), store().entities.list('claim', { limit: 5000 }), store().entities.list('po', { status: ['READY', 'ERROR'], limit: 2000 })]);
@@ -1322,7 +1478,7 @@ router.get('/overview', handle(async (req) => {
     const toBill = dl.filter((d) => d.goodsIssued && !d.billed);
     const asnByDl = new Set(asns.filter((a) => a.status !== 'CANCELLED').map((a) => a.delivery));
     const asnPending = dl.filter((d) => d.goodsIssued && !asnByDl.has(d.delivery) && d.goodsIssueDate && d.goodsIssueDate >= new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-    const invoiced = billing.filter((b) => b.billingDate >= month && !b.cancelled && ['ZF2', 'F2'].includes(b.billingType));
+    const invoiced = billing.filter((b) => b.billingDate >= month && !b.cancelled && ['ZBI1', 'F2'].includes(b.billingType));
     const overdue = oi.filter((o) => o.dueDate && o.dueDate < today && o.amount > 0);
     const unapplied = cases.filter((c) => !['APPLIED', 'POSTED', 'CLOSED', 'REJECTED'].includes(c.status));
     const openClaims = claims.filter((c) => !['SETTLED', 'REJECTED', 'CLOSED', 'RECOVERED'].includes(c.status));
@@ -1369,8 +1525,28 @@ router.get('/overview', handle(async (req) => {
         value: Math.round(sum(oi.filter((o) => { const dd = o.dueDate ? Math.round((Date.parse(today) - Date.parse(o.dueDate)) / 86400000) : 0; return dd >= lo && dd <= hi; }), (o) => o.amount)) }));
     const byCust = new Map();
     for (const o of open) byCust.set(o.soldTo, { key: o.soldTo, label: o.soldToName, value: (byCust.get(o.soldTo)?.value || 0) + o.netValue });
-    return { kpis, steps, watch, trend, ageing: buckets, topCustomers: [...byCust.values()].sort((a, b) => b.value - a.value).slice(0, 8).map((x) => ({ ...x, value: Math.round(x.value) })),
+    const body = { kpis: kpis.map((x) => ({ ...x, basis: true })), steps, watch, trend, ageing: buckets, topCustomers: [...byCust.values()].sort((a, b) => b.value - a.value).slice(0, 8).map((x) => ({ ...x, value: Math.round(x.value) })),
         service: (score?.rows || []).map((r) => ({ key: r.soldTo, label: r.soldToName, fillRate: r.fillRate, otif: r.otifPct, target: r.targets?.otif })), system: sap.systemLabel(), demo: sap.isMock() };
+    return { body, sets: { kpis, open, wl, stuck, invoiced, overdue, oi, unapplied, openClaims, inTransit, irnPending, ewbPending, score, today, month } };
+}
+router.get('/overview', handle(async (req) => (await overviewOf(req)).body));
+
+// ---------------------------------------------------------------- basis: how a figure is calculated, and from which documents
+router.get('/basis/overview/:id', handle(async (req) => {
+    const id = str(req.params.id, 30);
+    if (!BASIS.OVERVIEW.includes(id)) throw new NotFound('No such figure.');
+    const { sets } = await overviewOf(req);
+    return { basis: BASIS.overview(id, sets) };
+}));
+router.get('/basis/scorecard', handle(async (req) => {
+    const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+    const metric = str(req.query.metric, 20);
+    if (!BASIS.SCORE.includes(metric)) throw new BadInput('Metric.');
+    const soldTo = str(req.query.soldTo, 10).toUpperCase();
+    const shipTo = str(req.query.shipTo, 10).toUpperCase();
+    if ((soldTo && !/^[0-9A-Z]{1,10}$/.test(soldTo)) || (shipTo && !/^[0-9A-Z]{1,10}$/.test(shipTo))) throw new BadInput('Customer number.');
+    const [sc, asns] = await Promise.all([scorecardOf(req, days), store().entities.list('asn', { limit: 5000 })]);
+    return { basis: BASIS.scorecard(sc, asns, { metric, soldTo, shipTo }) };
 }));
 
 // ---------------------------------------------------------------- reports
@@ -1381,7 +1557,7 @@ router.get('/reports/:id', handle(async (req) => {
     if (!REP.REPORTS.some((r) => r.id === id && !r.screen)) throw new NotFound('Report not found.');
     if (['bop-runs', 'po-exceptions'].includes(id)) need(req, 'operator', 'see this report');
     const [orders, wl, dl, billing, oi, stos, lanes, asns, cases, claims, runs, pos] = await Promise.all([ordersInScope(req), worklist(req), deliveries(req), listOf(req, 'billing'), listOf(req, 'openItems'),
-        stosOf(req, false), cached('stoLanes', 600_000, false, () => sap.stoLanes()), store().entities.list('asn', { limit: 5000 }), store().entities.list('case', { limit: 5000 }),
+        stosOf(req, false), cached('stoLanes', 6 * 3600_000, false, () => sap.stoLanes()), store().entities.list('asn', { limit: 5000 }), store().entities.list('case', { limit: 5000 }),
         store().entities.list('claim', { limit: 5000 }), store().entities.list('run', { limit: 500 }), store().entities.list('po', { limit: 5000 })]);
     const plants = await VH.textsFor('plant', [...new Set(lanes.flatMap((l) => [l.supplyingPlant, l.receivingPlant]))]).catch(() => ({}));
     const custNames = await VH.textsFor('soldTo', [...new Set([...claims.map((c) => c.customer), ...oi.map((o) => o.customer)])]).catch(() => ({}));
@@ -1415,13 +1591,27 @@ router.get('/admin/audit', handle(async (req) => {
     if (String(req.query.verify) === '1') return { verify: await store().audit.verify() };
     return { entries: await store().audit.list({ object: str(req.query.object, 60) || undefined, limit: 300 }) };
 }));
+router.get('/admin/sap-mode', handle(async (req) => {
+    adminOnly(req);
+    const saved = await store().settings.get('sapMode');
+    return { checkOnly: await checkOnly(), changedBy: saved?.by || null, changedAt: saved?.at || null, reason: saved?.reason || '' };
+}));
+router.put('/admin/sap-mode', handle(async (req) => {
+    adminOnly(req);
+    if (typeof req.body?.checkOnly !== 'boolean') throw new BadInput('checkOnly must be true or false.');
+    const reason = reasonOf(req.body.reason, 5);
+    await store().settings.set('sapMode', { checkOnly: req.body.checkOnly, reason, by: req.email, at: new Date().toISOString() }, req.email);
+    checkOnlyCache = { at: 0, v: false };
+    await audit(req, req.body.checkOnly ? 'CHECK_ONLY_ON' : 'CHECK_ONLY_OFF', 'sap-mode', { reason });
+    return { checkOnly: await checkOnly() };
+}));
 router.get('/admin/health', handle(async (req) => {
     adminOnly(req);
-    return { system: sap.systemLabel(), source: sap.source(), writes: sap.config().writes, sap: G.sapStats(), store: store().kind, cache: cache.size };
+    return { system: sap.systemLabel(), source: sap.source(), writes: sap.config().writes, sap: G.sapStats(), sapBreaker: sap.breakerState(), store: store().kind, cache: cache.size };
 }));
 
 router.use((req, res) => res.status(404).json({ success: false, error: 'Not found.' }));
 router.use(G.errorHandler);
 
 module.exports = router;
-module.exports._test = { setGrant: (fn) => { grantOf = fn; }, forget };
+module.exports._test = { setGrant: (fn) => { grantOf = fn; }, setDomains: (d) => { allowedDomains = d; }, forget };

@@ -81,7 +81,7 @@ function validate(action, docs, scope) {
         const at = `Document ${ref}`;
         if (action === 'CREATE_SO') {
             const out = {
-                ref, orderType: code(d.orderType || 'ZOR', `${at} order type`), salesOrg: code(d.salesOrg, `${at} sales org`), distChannel: code(d.distChannel, `${at} channel`),
+                ref, orderType: code(d.orderType || 'ZOD1', `${at} order type`), salesOrg: code(d.salesOrg, `${at} sales org`), distChannel: code(d.distChannel, `${at} channel`),
                 division: code(d.division, `${at} division`), soldTo: code(d.soldTo, `${at} sold-to`), shipTo: code(d.shipTo || d.soldTo, `${at} ship-to`),
                 customerPo: str(d.customerPo, 35), customerPoDate: date(d.customerPoDate, `${at} PO date`), poValidTo: date(d.poValidTo, `${at} PO valid to`),
                 requestedDate: date(d.requestedDate, `${at} requested date`, true), source: ['EDI', 'PORTAL', 'EMAIL', 'MANUAL'].includes(d.source) ? d.source : 'MANUAL',
@@ -201,7 +201,7 @@ function validate(action, docs, scope) {
 }
 
 /** Work through the documents in chunks; onProgress(results so far). */
-async function runChunks(action, docs, { testRun, requestId, onProgress }) {
+async function runChunks(action, docs, { testRun, requestId, onProgress, user }) {
     const chunks = [];
     for (let i = 0; i < docs.length; i += CHUNK) chunks.push(docs.slice(i, i + CHUNK));
     const results = new Array(chunks.length);
@@ -210,7 +210,7 @@ async function runChunks(action, docs, { testRun, requestId, onProgress }) {
         while (next < chunks.length) {
             const n = next++;
             try {
-                const r = await G.sapSlot(() => sap.write(action, chunks[n], { testRun, requestId: `${requestId}-${n}` }));
+                const r = await G.sapSlot(() => sap.write(action, chunks[n], { testRun, requestId: `${requestId}-${n}`, user }));
                 const byRef = new Map((r.results || []).map((x) => [String(x.ref), x]));
                 results[n] = chunks[n].map((d) => byRef.get(String(d.ref)) || { ref: d.ref, ok: false, messages: [{ type: 'E', text: 'SAP returned no result for this document - check in SAP before retrying.' }], unknown: true });
             } catch (e) {

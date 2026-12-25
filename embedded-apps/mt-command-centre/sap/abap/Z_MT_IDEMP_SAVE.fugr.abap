@@ -13,7 +13,7 @@ FUNCTION z_mt_idemp_save
 
   DATA ls_row TYPE zmt_doc_idemp.
   ls_row = VALUE #( request_id = iv_request_id ref = iv_ref action = iv_action app_user = iv_app_user
-                    created_by = sy-uname result = iv_result ).
+                    created_by = sy-uname result_json = iv_result ).
   GET TIME STAMP FIELD ls_row-created_at.
   INSERT zmt_doc_idemp FROM ls_row.
   IF sy-subrc <> 0.

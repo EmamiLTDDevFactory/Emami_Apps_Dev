@@ -137,7 +137,7 @@ function Inner() {
         back={{ href: '/budget/', label: 'Budgets' }}
         title={<span className="inline-flex flex-wrap items-center gap-2">{b.Budgetid} <Chip tone={statusTone(b.Status)}>{statusLabel(b.Status)}</Chip></span>}
         subtitle={<>{b.Title}<br />{b.PlantName} {'·'} {b.CategoryText || b.Category} {'·'} {fyLabel(b.Fiscalyear) || b.Fiscalyear}</>}
-        actions={<div className="text-right"><div className="text-[11px] text-white/75">Approved</div><div className="font-display text-lg font-extrabold">{inLakhs(approved)}</div>{b.Aufnr && <div className="text-[11px] text-white/75">IO {b.Aufnr}</div>}</div>}
+        actions={<div className="text-right"><div className="text-[11px] text-sap-muted">Approved</div><div className="font-display text-lg font-extrabold">{inLakhs(approved)}</div>{b.Aufnr && <div className="text-[11px] text-sap-muted">IO {b.Aufnr}</div>}</div>}
       />
 
       <div className="glass mb-4 rounded-xl p-4">
@@ -209,8 +209,7 @@ function Inner() {
             }} />
         )}
         {canCancel && <CancelDocumentDialog docType="BUD" docId={b.Budgetid} isDraft={isDraft} onDone={() => router.push('/budget/')} />}
-        <Button onClick={() => window.print()}>Print</Button>
-        <Link href={`/reports/cjn/?id=${encodeURIComponent(b.Budgetid)}`} className="btn btn-secondary">Print Justification Note</Link>
+        <Link href={`/reports/cjn/?id=${encodeURIComponent(b.Budgetid)}`} className="btn btn-secondary">Print</Link>
         <Link href="/budget/" className="btn btn-secondary">Back</Link>
       </div>
 

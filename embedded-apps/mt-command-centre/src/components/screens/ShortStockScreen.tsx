@@ -1,6 +1,6 @@
 'use client';
 /**
- * Short stock (backorder processing, like S/4HANA aATP BOP): segments say WHICH orders, a variant says in WHICH ORDER
+ * Short stock (backorder processing, BOP): segments say WHICH orders, a variant says in WHICH ORDER
  * and HOW (strategy), a plan is a simulation the maker submits and a second person approves before it goes to SAP.
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -13,9 +13,10 @@ import type { BopMeta, Me, Run, RunLine, Segment, SegmentInput, SegmentPreview, 
 import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, Sheet, Tabs, ValuePicker, cx, inputCls, useAction, useLoad, useNav } from '../ui';
 import { ConditionGroups, describe, type FieldMeta } from '../Conditions';
 import { OTHER, SERIES, SplitBar } from '../charts';
+import BopFlow from '../BopFlow';
 
 export const STRATEGY: Record<string, { label: string; text: string; tone: 'good' | 'info' | 'warn' | 'bad' | 'muted' }> = {
-  // SAP BOP confirmation strategy name first (as in S/4HANA Configure BOP Variant), then what it means
+  // SAP BOP confirmation strategy name first, then what it means
   WIN: { label: 'Win', text: 'must get it all - confirmed in full first', tone: 'good' },
   GAIN: { label: 'Gain', text: 'keeps what it has, gets more if stock allows', tone: 'info' },
   REDISTRIBUTE: { label: 'Redistribute', text: 'shares fairly - may give some back, may gain', tone: 'muted' },
@@ -30,16 +31,17 @@ const RUN_STATUS: Record<string, { label: string; tone: 'good' | 'info' | 'warn'
 
 export default function ShortStockScreen({ me }: { me: Me }) {
   const { route, go } = useNav();
-  const tab = (['plans', 'segments', 'variants'].includes(route.query.tab) ? route.query.tab : 'plans') as 'plans' | 'segments' | 'variants';
+  const tab = (['plans', 'segments', 'variants', 'how'].includes(route.query.tab) ? route.query.tab : 'plans') as 'plans' | 'segments' | 'variants' | 'how';
   const meta = useLoad(() => api.bopMeta(), []);
   return (
     <div className="space-y-4">
-      <Tabs tabs={[{ key: 'plans', label: 'BOP runs' }, { key: 'segments', label: 'BOP segments' }, { key: 'variants', label: 'BOP variants (Win / Gain / Redistribute / Fill / Lose)' }]}
+      <Tabs tabs={[{ key: 'plans', label: 'BOP runs' }, { key: 'segments', label: 'BOP segments' }, { key: 'variants', label: 'BOP variants (Win / Gain / Redistribute / Fill / Lose)' }, { key: 'how', label: 'How stock is shared' }]}
         value={tab} onChange={(k) => go('/bop', { tab: k })} />
       {meta.error && <ErrorBox text={meta.error} retry={meta.reload} />}
       {meta.data && tab === 'plans' && <Plans me={me} />}
       {meta.data && tab === 'segments' && <Segments meta={meta.data} me={me} />}
       {meta.data && tab === 'variants' && <Variants me={me} />}
+      {tab === 'how' && <BopFlow />}
     </div>
   );
 }
@@ -164,7 +166,7 @@ function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose:
       )}
       {run.status === 'PENDING_APPROVAL' && mine && <p className="text-center text-sm text-muted">Waiting for a second person to approve.</p>}
       {run.status === 'APPROVED' && isOp && (
-        <Button kind="primary" className="w-full" icon={<Send size={16} />} busy={busy === 'execute'} onClick={() => void doIt('execute', {}, 'Sending to SAP - this takes a moment')}>
+        <Button kind="primary" className="w-full" icon={<Send size={16} />} posts busy={busy === 'execute'} onClick={() => void doIt('execute', {}, 'Sending to SAP - this takes a moment')}>
           Send to SAP{run.approvalExpiresAt ? ` (approval valid until ${time(run.approvalExpiresAt)})` : ''}
         </Button>
       )}
@@ -233,7 +235,7 @@ function RunSheet({ id, me, onClose, onChanged }: { id: string; me: Me; onClose:
   );
 }
 
-// ---------------------------------------------------------------- run monitor (S/4HANA "Monitor BOP Run")
+// ---------------------------------------------------------------- run monitor (BOP run monitor)
 
 type Outcome = 'IMPROVED' | 'WORSENED' | 'UNCHANGED' | 'NOT_PROCESSED' | 'FAILED';
 const OUTCOME: Record<Outcome, { label: string; hint: string; tone: 'good' | 'bad' | 'muted' | 'warn' }> = {
@@ -378,7 +380,7 @@ function Variants({ me }: { me: Me }) {
   const segName = (id: string) => data?.[1].find((s) => s.id === id)?.name || id;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">A BOP variant (as in S/4HANA) puts segments in order and gives each a strategy: <b>Win</b> (gets everything), <b>Gain</b> (keeps and may gain), <b>Redistribute</b> (shares), <b>Fill</b> (keeps at most) or <b>Lose</b> (gives back).</p>
+      <p className="text-sm text-muted">A BOP variant puts segments in order and gives each a strategy: <b>Win</b> (gets everything), <b>Gain</b> (keeps and may gain), <b>Redistribute</b> (shares), <b>Fill</b> (keeps at most) or <b>Lose</b> (gives back).</p>
       {can && <Button kind="primary" icon={<Plus size={16} />} onClick={() => setEdit({ name: '', steps: [], settings: { maxReductionPct: 100, fairnessCapPct: 20, highValueImpact: 200000, protectAppointmentHours: 24, freezeExpiredPo: true } })}>New BOP variant</Button>}
       {error && <ErrorBox text={error} retry={reload} />}
       {loading && !data && <ListSkeleton />}

@@ -1,5 +1,5 @@
 /*
-   Value helps (F4) read live from SAP, the way S/4HANA's Configure BOP Segment fills its condition fields: every code
+   Value helps (F4) read live from SAP, the way the BOP segment condition fields are filled: every code
    comes with its name from the SAP text table in the logon language (TVKOT, TVTWT, TSPAT, T001W, TVSTT, T151T, TVAKT,
    TPRIT, TVAUT, T023T, TVLST, TVFST, KNA1, MAKT ...). Nothing is a constant in the app.
 

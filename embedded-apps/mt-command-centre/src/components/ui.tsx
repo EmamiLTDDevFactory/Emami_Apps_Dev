@@ -20,6 +20,12 @@ export interface Route { to: string; query: Record<string, string> }
 export const NavContext = createContext<{ route: Route; go: (to: string, query?: Record<string, string>) => void }>({ route: { to: '/', query: {} }, go: () => {} });
 export const useNav = () => useContext(NavContext);
 
+// ---------------------------------------------------------------- "check only" (admin switch)
+// While on, buttons that post to SAP (Button posts) are disabled; checks and simulations keep working.
+export const CheckOnlyContext = createContext(false);
+export const useCheckOnly = () => useContext(CheckOnlyContext);
+export const CHECK_ONLY_TEXT = 'Check only is on: SAP checks run, but nothing is posted. An admin can switch it off under Admin.';
+
 // ---------------------------------------------------------------- toasts
 
 type Toast = { id: number; kind: 'ok' | 'error' | 'info'; text: string };
@@ -110,14 +116,19 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
   variant?: BtnVariant; size?: 'sm' | 'md';
   /** Alias of variant (older screens). */ kind?: BtnVariant;
   busy?: boolean; icon?: ReactNode;
-}>(function Button({ variant, kind, size = 'md', busy, icon, className, children, disabled, ...p }, ref) {
+  /** The button posts a document in SAP: disabled while "check only" is on. */ posts?: boolean;
+}>(function Button({ variant, kind, size = 'md', busy, icon, className, children, disabled, posts, ...p }, ref) {
   const v = variant || kind || 'secondary';
+  const checkOnly = useContext(CheckOnlyContext);
+  const blocked = !!posts && checkOnly;
   return (
     <button
       ref={ref}
       type="button"
       {...p}
-      disabled={disabled || busy}
+      title={blocked ? CHECK_ONLY_TEXT : p.title}
+      aria-disabled={blocked || undefined}
+      disabled={disabled || busy || blocked}
       className={cx('inline-flex items-center justify-center border font-semibold whitespace-nowrap transition-all active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none', BTN[v], SIZE[size], className)}
     >
       {busy ? <Loader2 size={14} className="animate-spin" /> : icon}
@@ -513,7 +524,9 @@ export function ValuePicker({ field, label, value, onChange, multi = true, ctx, 
         <div className="mt-3">
           {err && <ErrorBox text={err} />}
           {loading && !list.length && <ListSkeleton rows={3} />}
-          {!loading && !err && !list.length && <p className="py-6 text-center text-sm text-muted">Nothing found for &quot;{q}&quot;</p>}
+          {!loading && !err && !list.length && (
+            <p className="py-6 text-center text-sm text-muted">Nothing found for &quot;{q}&quot;{/^\d{1,4}$/.test(q.trim()) ? <span className="block text-xs">Keep typing the number: from 5 digits the matching codes show.</span> : null}</p>
+          )}
           {list.map((v) => (
             <button key={v.code} type="button" onClick={() => toggle(v.code)} className="flex min-h-[48px] w-full items-center gap-3 border-b border-line py-2 text-left">
               <span className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md border', value.includes(v.code) ? 'border-accent bg-accent text-white' : 'border-line')}>

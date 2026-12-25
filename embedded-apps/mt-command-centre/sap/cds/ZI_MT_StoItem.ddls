@@ -1,0 +1,61 @@
+@AbapCatalog.sqlViewName: 'ZIMTSTOITEM'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT stock transport order items'
+@ObjectModel.usageType: { serviceQuality: #C, sizeCategory: #XL, dataClass: #TRANSACTIONAL }
+// One row per STO item (EKKO BSTYP F with a supplying plant). The reader always filters CreatedOn (window) and DocType
+// (ZUB same GST state, ZST different state, ...), so HANA reads and aggregates only those POs. Codes only: names come
+// from the value helps (T001W, MAKT ...). Transit time TVRO-TRAZTD is HHHHMMSS; the reader turns it into days.
+// DCL ZI_MT_STOITEM: rows of the caller's receiving or supplying plants (M_BEST_WRK).
+define view ZI_MT_StoItem as select from ekpo as p
+  inner join ekko as k            on k.ebeln = p.ebeln
+  left outer join t001w as sw     on sw.werks = k.reswk
+  left outer join t001w as rw     on rw.werks = p.werks
+  left outer join ekpv as v       on v.ebeln = p.ebeln and v.ebelp = p.ebelp
+  left outer join tvro as r       on r.route = v.route
+  left outer join ZI_MT_StoSched as s on s.PurchaseOrder = p.ebeln and s.Item = p.ebelp
+  left outer join ZI_MT_StoGiQty as gi on gi.PurchaseOrder = p.ebeln and gi.Item = p.ebelp
+  left outer join ZI_MT_StoGrQty as gr on gr.PurchaseOrder = p.ebeln and gr.Item = p.ebelp
+  left outer join ZI_MT_StoDlv   as d  on d.PurchaseOrder = p.ebeln and d.Item = p.ebelp
+  left outer join ZI_MT_DlvBill  as b  on b.Delivery = d.LastDelivery
+  left outer join j_1ig_invrefnum as irn on irn.bukrs = k.bukrs and irn.docno = b.BillingDoc
+  left outer join j_1ig_ewaybill  as ewb on ewb.bukrs = k.bukrs and ewb.docno = b.BillingDoc
+{
+  key p.ebeln as PurchaseOrder,
+  key p.ebelp as Item,
+      k.bsart as DocType,
+      k.bukrs as CompanyCode,
+      k.ekorg as PurchOrg,
+      k.ekgrp as PurchGroup,
+      k.reswk as SupplyingPlant,
+      p.werks as ReceivingPlant,
+      sw.regio as SupplyingState,
+      rw.regio as ReceivingState,
+      k.aedat as CreatedOn,
+      k.ernam as CreatedBy,
+      p.matnr as Material,
+      p.txz01 as MaterialText,
+      p.menge as Quantity,
+      p.meins as Uom,
+      p.netwr as NetValue,
+      k.waers as Currency,
+      p.loekz as DeletionFlag,
+      p.elikz as DeliveryCompleted,
+      s.DeliveryDate,
+      coalesce( gi.IssuedQty, 0 )   as IssuedQty,
+      coalesce( gr.ReceivedQty, 0 ) as ReceivedQty,
+      d.LastDelivery  as Delivery,
+      gi.LastGiDoc    as GiDoc,
+      gi.LastGiDate   as GiDate,
+      gr.LastGrDoc    as GrDoc,
+      gr.LastGrDate   as GrDate,
+      b.BillingDoc,
+      irn.irn         as Irn,
+      ewb.ebillno     as EwayBill,
+      ewb.vdtodate    as EwbValidTo,
+      v.route         as Route,
+      r.traztd        as TransitTime,
+      r.distz         as Distance,
+      r.medst         as DistanceUnit
+}
+where k.bstyp = 'F' and k.reswk <> ''

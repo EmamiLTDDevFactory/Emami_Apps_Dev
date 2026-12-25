@@ -10,8 +10,8 @@ define view ZI_MT_CustomerMonthBalance as select from ZI_MT_CustomerLedger
 {
   key CompanyCode,
   key Customer,
-  key left( PostingDay, 6 ) as PostingMonth,
+  key PostingMonth,
       max( CustomerName ) as CustomerName,
       sum( Amount ) as Amount
 }
-group by CompanyCode, Customer, left( PostingDay, 6 )
+group by CompanyCode, Customer, PostingMonth

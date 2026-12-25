@@ -1,0 +1,21 @@
+@AbapCatalog.sqlViewName: 'ZIMTSTOMOVE'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: STO PO history, signed'
+// EKBE rows of stock transport orders: goods issue (VGABE 6: 641/643 credit side = issued, reversals 642/644 debit = minus)
+// and goods receipt (VGABE 1: 101 debit = received, 102 credit = minus). Read only joined to ZI_MT_StoItem (key + window).
+define view ZI_MT_StoMove as select from ekbe as e
+{
+  key e.ebeln as PurchaseOrder,
+  key e.ebelp as Item,
+  key e.zekkn as AccountAssignment,
+  key e.vgabe as EventType,
+  key e.gjahr as FiscalYear,
+  key e.belnr as MaterialDoc,
+  key e.buzei as MaterialDocItem,
+      e.budat as PostingDate,
+      case when e.vgabe = '6' and e.shkzg = 'H' then e.menge
+           when e.vgabe = '1' and e.shkzg = 'S' then e.menge
+           else -e.menge end as SignedQty
+}
+where e.vgabe = '6' or e.vgabe = '1'

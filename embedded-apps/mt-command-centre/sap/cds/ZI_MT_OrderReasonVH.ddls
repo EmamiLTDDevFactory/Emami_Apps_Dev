@@ -4,9 +4,11 @@
 @EndUserText.label: 'MT value help: Order reason'
 @ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
 // Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
-define view ZI_MT_OrderReasonVH as select from tvau as k left outer to one join tvaut as t on t.augru = k.augru and t.spras = $session.system_language
+// NW 7.50 has no upper(): large lists search SAP's upper-case match-code fields (KNA1-MCOD1/MCOD3, MAKT-MAKTG);
+// small code lists are loaded whole and filtered in the app.
+define view ZI_MT_OrderReasonVH as select from tvau as k left outer join tvaut as t on t.augru = k.augru and t.spras = $session.system_language
 {
   key k.augru as Code,
     t.bezei as Text,
-    upper( concat_with_space( k.augru, coalesce( t.bezei, '' ), 1 ) ) as SearchText
+    concat_with_space( k.augru, coalesce( t.bezei, '' ), 1 ) as SearchText
 }

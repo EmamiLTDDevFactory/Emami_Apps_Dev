@@ -20,6 +20,7 @@ const router = require('..');
 const token = (email) => jwt.sign({ email }, process.env.HUB_AUTH_JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
 const USERS = { 'admin@x.in': 'Admin', 'op@x.in': 'User', 'ap@x.in': 'User', 'fin@x.in': 'User', 'fin2@x.in': 'User', 'view@x.in': 'User' };
 router._test.setGrant(async (e) => USERS[e] || null);
+router._test.setDomains(["x.in"]);
 
 async function server() {
     const app = express();
@@ -129,6 +130,12 @@ test('API end to end on mock: access, home insights, value helps, segments, BOP 
     try {
         assert.equal((await call('GET', '/me')).status, 401);
         assert.equal((await call('GET', '/me', 'stranger@x.in')).status, 403);
+        // Emami Group employees only: a granted user on any other email domain is refused
+        router._test.setDomains(['emamigroup.com']);
+        const outsider = await call('GET', '/me', 'admin@x.in');
+        assert.equal(outsider.status, 403);
+        assert.match(outsider.body.error, /emamigroup\.com/);
+        router._test.setDomains(['x.in']);
         const me = await call('GET', '/me', 'admin@x.in');
         assert.equal(me.status, 200);
         assert.ok(me.body.demo);
@@ -472,7 +479,7 @@ test('documents: change order, memo maker-checker, GI reversal order, invoice ca
         const stale = await call('POST', '/documents/change-so', 'op@x.in', { doc: { salesOrder: so.salesOrder, deliveryBlock: 'Z1', expectedEtag: doc.etag } });
         assert.equal(stale.body.result.ok, false, 'old etag is refused');
         // credit memo request: finance creates, the same person cannot approve, a second finance user can
-        const inv = mock.billing().find((b) => b.billingType === 'ZF2');
+        const inv = mock.billing().find((b) => b.billingType === 'ZBI1');
         const memo = await call('POST', '/documents/create-memo', 'fin@x.in', { doc: { category: 'CREDIT_REQ', salesOrg: 'EM01', distChannel: '30', division: '10', soldTo: inv.soldTo, orderReason: 'Z02', referenceDoc: inv.billingDoc, items: [{ material: 'F10001', plant: '2102', quantity: 2, price: 100 }] } });
         assert.equal(memo.body.result.ok, true, JSON.stringify(memo.body));
         const memoNo = memo.body.result.salesOrder;

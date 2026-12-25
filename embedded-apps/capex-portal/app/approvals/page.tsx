@@ -151,7 +151,7 @@ function Inbox() {
   return (
     <>
       <PageHeader title="My Approvals" subtitle={`${s.fullName} · ${s.role}`}
-        actions={<div className="text-right"><div className="text-[11px] text-white/75">Pending with me</div><div className="font-display text-xl font-extrabold">{summary.count}</div><div className="text-[12px] text-white/75">{inLakhs(summary.value)}</div></div>} />
+        actions={<div className="text-right"><div className="text-[11px] text-sap-muted">Pending with me</div><div className="font-display text-xl font-extrabold">{summary.count}</div><div className="text-[12px] text-sap-muted">{inLakhs(summary.value)}</div></div>} />
 
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Kpi label="On Track" value={summary.onTrack} foot={`Within ${warn} days`} tone="success" onClick={() => tile('onTrack')} />

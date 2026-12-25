@@ -9,8 +9,8 @@
 // so the app can say why nothing can be returned. DCL ZI_MT_INVOICERETURNABLE restricts to the caller's sales orgs.
 define view ZI_MT_InvoiceReturnable as select from vbrp as p
   inner join vbrk as k on k.vbeln = p.vbeln
-  left outer to one join kna1 as c on c.kunnr = k.kunag
-  left outer to one join ZI_MT_ReturnedQty as r on r.RefDoc = p.vbeln and r.RefItem = p.posnr
+  left outer join kna1 as c on c.kunnr = k.kunag
+  left outer join ZI_MT_ReturnedQty as r on r.RefDoc = p.vbeln and r.RefItem = p.posnr
 {
   key p.vbeln as BillingDocument,
   key p.posnr as RefItem,

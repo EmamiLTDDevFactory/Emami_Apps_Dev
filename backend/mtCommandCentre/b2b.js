@@ -13,12 +13,14 @@
      3 STATUS    MVKE-VMSTA sales status                            -> on the order, rejected (M2)
      4 MRP       (customer MRP check on) stock at the PO MRP?       -> none: rejected (M3), queue STOCK
                  stock at the PO MRP but no valid material / PO MRP record -> create ZMRP in A840 (PO + material)
+                 check off: any batch in stock; the item carries the MRP of the first FEFO batch (VBAP-ZZMRP)
      5 FRESH     FEFO batches at that MRP, remaining shelf life at ARRIVAL >= ZMT_CUST-ZFRSHN
                  none fresh: rejected (M4), queue STOCK; less than ordered: kept, warning (SAP ATP confirms the rest later)
      6 PRICE     ZSLP (= ZP12) vs ZCMT (PO net value / qty, GST removed when the PO value includes it), per piece:
                  mode E (default) Emami price is final; Z ZSLP must equal ZCMT; T |ZSLP - ZCMT| <= tolerance per piece
                  within T: ZDO5 = (ZSLP - ZCMT) x qty when positive (ZDO5 is negative-only in ZEM053);
-                 outside Z / T: rejected (12), queue PRICE
+                 outside Z / T: rejected (12), queue PRICE; the remark names the side (PO above Emami = vendor cost
+                 price mismatch in the PO line, PO below = Emami sales price mismatch in the SO line)
 */
 const DAY = 86400000;
 
@@ -116,7 +118,7 @@ function evaluateLine(line, ctx) {
         return fail('FRESH', 'Fresh stock (shelf life at arrival)', `Needs ${minFresh}% shelf life on ${arrival}; best batch at this MRP has ${best ? `${best.remainingPct}%` : 'no shelf-life data'}`, REASONS.FRESH, 'STOCK');
     }
     if (out.freshQty < qty) warnings.push(`Only ${out.freshQty} of ${qty} PC are fresh enough today - SAP confirms the rest when stock arrives`);
-    // ---- supply protection (S/4 aATP style): leave the protection of higher-priority customer groups untouched
+    // ---- supply protection: leave the protection of higher-priority customer groups untouched
     const sp = ctx.protect ? ctx.protect(Math.min(out.freshQty, qty)) : null;
     if (sp && sp.object) {
         const who = sp.holders.map((h) => `${h.name} ${h.qty}`).join(', ');
@@ -124,6 +126,9 @@ function evaluateLine(line, ctx) {
         if (sp.held > 0 && sp.enforce) warnings.push(`Supply protection: ${sp.held} PC kept for ${who}; ${sp.wouldConfirm} PC can be confirmed now`);
         else if (sp.held > 0) warnings.push(`Supply protection (log only): would keep ${sp.held} PC for ${who}`);
     }
+    // MRP the order item carries (VBAP-ZZMRP, batch determination picks only it): the PO MRP when it was checked,
+    // otherwise the MRP of the first FEFO batch - never a PO MRP nobody checked against stock
+    out.itemMrp = rule.mrpCheck && poMrp > 0 ? poMrp : r2(fresh[0].mrp);
     pass('FRESH', 'Fresh stock (shelf life at arrival)', `${out.freshQty} PC in ${fresh.length} batch${fresh.length > 1 ? 'es' : ''} with ${minFresh}%+ on ${arrival} (FEFO: ${fresh[0].batch} first)`);
 
     // ---- price (ZEM053: ZSLP step 970, ZCMT 971 manual, ZMDF 973, ZDO5 108 manual fixed amount, negative only)
@@ -139,7 +144,11 @@ function evaluateLine(line, ctx) {
         if (diff > 0) out.price.zdo5Amount = r2(diff * qty);
         pass('PRICE', 'Price', diff === 0 ? `Emami ${zslp}/PC = PO ${zcmt}/PC` : diff > 0 ? `PO ${zcmt}/PC is ${diff} below Emami ${zslp}/PC - within ${tol}; ZDO5 ${out.price.zdo5Amount} applied` : `PO ${zcmt}/PC is above Emami ${zslp}/PC - within ${tol}; Emami price kept`);
     } else {
-        return fail('PRICE', 'Price', `Emami ${zslp}/PC vs PO ${zcmt}/PC: difference ${diff}/PC is beyond ${rule.priceMode === 'Z' ? 'zero tolerance' : `the ${tol}/PC tolerance`}`, REASONS.PRICE, 'PRICE');
+        // the two directions as SD names them (ZB2B.docx): PO above Emami = vendor cost price mismatch in the PO line;
+        // PO below Emami = Emami sales price mismatch in the SO line
+        const side = diff < 0 ? 'Vendor cost price mismatch in PO line (PO price above Emami price)' : 'Emami sales price mismatch in SO line (PO price below Emami price)';
+        out.price.side = diff < 0 ? 'PO_ABOVE' : 'PO_BELOW';
+        return fail('PRICE', 'Price', `${side}: Emami ${zslp}/PC vs PO ${zcmt}/PC, difference ${Math.abs(diff)}/PC is beyond ${rule.priceMode === 'Z' ? 'zero tolerance' : `the ${tol}/PC tolerance`}`, REASONS.PRICE, 'PRICE');
     }
     return out;
 }

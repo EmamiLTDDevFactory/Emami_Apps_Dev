@@ -1,0 +1,21 @@
+@AbapCatalog.sqlViewName: 'ZIMTCREDLIM'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'MT customer credit limit (FD32)'
+@ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #M, dataClass: #MASTER }
+// Credit limit per customer and credit control area (ECC credit management, KNKK). The app adds the exposure itself
+// from open items, deliveries not billed and orders not delivered, and shows it before a credit block is released.
+// Read with $filter=Customer eq '0000300030'; the credit control area of EM01 comes from TVKO -> T001-KKBER (or TVTA).
+define view ZI_MT_CreditLimit as select from knkk
+  inner join t014 on t014.kkber = knkk.kkber
+{
+  key knkk.kunnr  as Customer,
+  key knkk.kkber  as CreditArea,
+      @Semantics.amount.currencyCode: 'Currency'
+      knkk.klimk  as CreditLimit,
+      @Semantics.currencyCode: true
+      t014.waers  as Currency,
+      knkk.ctlpc  as RiskCategory,
+      knkk.crblb  as Blocked,
+      knkk.nxtrv  as NextReview
+}

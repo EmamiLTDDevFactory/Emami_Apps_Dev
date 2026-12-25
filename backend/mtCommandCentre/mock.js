@@ -19,16 +19,17 @@ const MASTERS = {
     plant: [['2101', 'CFA Kolkata (Dankuni)'], ['2102', 'CFA Bhiwandi'], ['2103', 'CFA Delhi (Kundli)'], ['2104', 'CFA Bengaluru'], ['2105', 'Depot Pune'], ['1001', 'Factory Pantnagar'], ['1002', 'Factory Guwahati']],
     shippingPoint: [['2101', 'Dankuni dispatch'], ['2102', 'Bhiwandi dispatch'], ['2103', 'Kundli dispatch'], ['2104', 'Bengaluru dispatch']],
     customerGroup: [['Z1', 'MT Key Account'], ['Z2', 'MT Regional Chain'], ['Z3', 'MT Cash & Carry'], ['Z4', 'eCommerce Platform']],
-    orderType: [['ZOR', 'MT Standard Order'], ['ZOD1', 'MT Order - Direct'], ['ZFOC', 'Free of Charge'], ['ZRE', 'MT Return'], ['ZCR', 'Credit Memo Request'], ['ZDR', 'Debit Memo Request']],
+    // texts as in SAP EDS (TVAKT / TVFKT / TVFST, read 22-12-2026) for the MT sales area EM01 / 30 / 10
+    orderType: [['ZOD1', 'Depot Sales'], ['ZRD1', 'Depot Rtrns'], ['ZCR1', 'Cr Req Norm w ref'], ['ZDR1', 'Dr Req Norm w ref']],
     deliveryPriority: [['01', 'Very high'], ['02', 'High'], ['03', 'Normal'], ['04', 'Low'], ['05', 'Very low']],
     orderReason: [['Z01', 'Scheme / promotion claim'], ['Z02', 'Rate difference'], ['Z03', 'Quantity shortage (GRN)'], ['Z04', 'Damage / expiry'], ['Z05', 'Listing / display fee'], ['Z09', 'Other'],
         ['R01', 'Return: damaged in transit'], ['R02', 'Return: expired / near expiry'], ['R03', 'Return: wrong article or MRP supplied'], ['R04', 'Return: excess over PO'], ['R05', 'Return: quality complaint'], ['R06', 'Return: product recall']],
     materialGroup: [['HAIROIL', 'Hair oils'], ['CREAM', 'Creams & lotions'], ['BALM', 'Balms & pain'], ['TALC', 'Talc & powders'], ['FACE', 'Face care']],
     deliveryBlock: [['ZB', 'Credit hold'], ['Z1', 'Appointment pending'], ['Z2', 'PO expired']],
-    billingBlock: [['08', 'Check credit memo (return)'], ['ZC', 'Memo approval pending'], ['ZP', 'Price check']],
+    billingBlock: [['08', 'Check Credit Memo'], ['09', 'Check Debit Memo']],
     rejectionReason: [['Z1', 'Customer cancelled - out of stock'], ['Z2', 'PO expired'], ['Z3', 'Price dispute'], ['Z4', 'Duplicate order'], ['Z5', 'Delisted at retailer'],
         ['12', 'Price difference beyond tolerance'], ['M1', 'Material excluded for the customer'], ['M2', 'Material blocked for sales'], ['M3', 'MRP not available in stock'], ['M4', 'Fresh stock not available']],
-    billingType: [['ZF2', 'MT Invoice'], ['ZG2', 'MT Credit Memo'], ['ZL2', 'MT Debit Memo'], ['ZRE', 'MT Returns Credit'], ['ZSTI', 'STO Tax Invoice'], ['S1', 'Invoice Cancellation']],
+    billingType: [['ZBI1', 'Domestic Invoice'], ['ZCR1', 'Credit Memo'], ['ZDR1', 'Debit Memo'], ['ZBRE', 'Credit for Returns'], ['ZSTI', 'STO Tax Invoice'], ['S1', 'Cancel. Invoice (S1)'], ['S2', 'Cancel of Cred Memo']],
     purchasingDocType: [['ZUB', 'STO - same state (delivery challan)'], ['ZST', 'STO - inter-state (tax invoice)']],
 };
 
@@ -101,7 +102,7 @@ function build() {
         }
         if (!items.length) continue;
         const source = r() < 0.15 ? 'MANUAL' : r() < 0.6 ? 'EDI' : 'PORTAL';
-        world.orders.push({ salesOrder: String(++so), orderType: r() < 0.9 ? 'ZOR' : 'ZOD1', salesOrg: 'EM01', distChannel: c[3] === 'Z4' ? '55' : '30', division: '10',
+        world.orders.push({ salesOrder: String(++so), orderType: (r(), 'ZOD1'), salesOrg: 'EM01', distChannel: c[3] === 'Z4' ? '55' : '30', division: '10',
             soldTo: c[0], shipTo: st[0], customerPo: source === 'MANUAL' && r() < 0.5 ? '' : `PO${String(700000 + i * 37)}`, customerPoDate: iso(created - DAY),
             poValidTo: iso(created + (10 + Math.floor(r() * 15)) * DAY), createdOn: iso(created), source, creditBlocked: r() < 0.06, deliveryBlock: r() < 0.05 ? 'Z1' : '',
             promotion: r() < 0.2, appointmentAt: r() < 0.25 ? new Date(t0 + Math.floor(r() * 5) * DAY + 10 * 3600000).toISOString() : null, items });
@@ -109,7 +110,7 @@ function build() {
     // the BOP worked example of the blueprint (illustrative): six orders on 2102 / F10001, 1,000 cases feasible
     const ex = [['300010', '400101', 400, 300, 'Z1'], ['300020', '400201', 250, 200, 'Z1'], ['300030', '400301', 300, 100, 'Z2'], ['300040', '400401', 300, 200, 'Z3'], ['300050', '400501', 150, 50, 'Z2'], ['300070', '400701', 50, 0, 'Z2']];
     for (const [sold, ship, qty, conf] of ex) {
-        world.orders.push({ salesOrder: String(++so), orderType: 'ZOR', salesOrg: 'EM01', distChannel: '30', division: '10', soldTo: sold, shipTo: ship,
+        world.orders.push({ salesOrder: String(++so), orderType: 'ZOD1', salesOrg: 'EM01', distChannel: '30', division: '10', soldTo: sold, shipTo: ship,
             customerPo: `PO${450010 + world.orders.length}`, customerPoDate: iso(t0 - 3 * DAY), poValidTo: iso(t0 + 12 * DAY), createdOn: iso(t0 - 3 * DAY), source: 'EDI',
             creditBlocked: false, deliveryBlock: '', promotion: sold === '300010', appointmentAt: null,
             items: [{ item: '000010', material: 'F10001', plant: '2102', qty, confirmed: conf, delivered: 0, picked: 0, unitPrice: 3960, uom: 'CS',
@@ -143,7 +144,7 @@ function build() {
         const delivered = good || late ? qty : Math.round(qty * (0.5 + r() * 0.4));
         const gi = iso(late ? due + (1 + Math.floor(r() * 3)) * DAY : due - Math.floor(r() * 2) * DAY);
         const salesOrder = String(++world.seq.so);
-        world.orders.push({ salesOrder, orderType: 'ZOR', salesOrg: 'EM01', distChannel: c[3] === 'Z4' ? '55' : '30', division: '10', soldTo: c[0], shipTo: st[0],
+        world.orders.push({ salesOrder, orderType: 'ZOD1', salesOrg: 'EM01', distChannel: c[3] === 'Z4' ? '55' : '30', division: '10', soldTo: c[0], shipTo: st[0],
             customerPo: `PO${String(500000 + i * 41)}`, customerPoDate: iso(created - DAY), poValidTo: iso(due + 7 * DAY), createdOn: iso(created), source: 'EDI',
             creditBlocked: false, deliveryBlock: '', promotion: false, appointmentAt: null, history: true,
             items: [{ item: '000010', material: m[0], plant, qty, confirmed: delivered, delivered, picked: 0, unitPrice: m[4], uom: 'CS', requestedDate: iso(due), confirmedDate: iso(due), deliveryPriority: '03' }] });
@@ -163,7 +164,7 @@ function build() {
             const billingDoc = String(++world.seq.bd);
             const accountingDoc = String(++world.seq.fi);
             const date = iso(t0 - days * DAY);
-            world.billing.push({ billingDoc, billingType: 'ZF2', billingDate: date, soldTo: c[0], payer: c[0], netValue: net, tax, currency: 'INR', deliveries: [], salesOrders: [],
+            world.billing.push({ billingDoc, billingType: 'ZBI1', billingDate: date, soldTo: c[0], payer: c[0], netValue: net, tax, currency: 'INR', deliveries: [], salesOrders: [],
                 accountingDoc, irn: `IRN${billingDoc}${'0'.repeat(50)}`.slice(0, 64), customerPo: `PO${600000 + world.seq.bd % 1000}` });
             world.openItems.push({ companyCode: 'EM01', fiscalYear: date.slice(0, 4), accountingDoc, item: '001', customer: c[0], billingDoc, reference: billingDoc, documentDate: date,
                 dueDate: iso(t0 - days * DAY + 45 * DAY), amount: Math.round((net + tax) * 100) / 100, currency: 'INR', customerPo: '' });
@@ -181,7 +182,7 @@ function build() {
             const billingDoc = String(++world.seq.bd);
             const accountingDoc = String(++world.seq.fi);
             const date = iso(d);
-            world.billing.push({ billingDoc, billingType: credit ? 'ZG2' : 'ZF2', billingDate: date, soldTo: c[0], payer: c[0], netValue: net, tax, currency: 'INR', deliveries: [], salesOrders: [],
+            world.billing.push({ billingDoc, billingType: credit ? 'ZCR1' : 'ZBI1', billingDate: date, soldTo: c[0], payer: c[0], netValue: net, tax, currency: 'INR', deliveries: [], salesOrders: [],
                 accountingDoc, irn: `IRN${billingDoc}${'0'.repeat(50)}`.slice(0, 64), customerPo: credit ? `SCHEME-Q${Math.floor(new Date(d).getUTCMonth() / 3) + 1}` : `PO${610000 + world.seq.bd % 1000}`, history: true });
             const oi = { companyCode: 'EM01', fiscalYear: date.slice(0, 4), accountingDoc, item: '001', customer: c[0], billingDoc, reference: billingDoc, documentDate: date,
                 dueDate: iso(d + 45 * DAY), amount: Math.round((net + tax) * 100) / 100, currency: 'INR', customerPo: '' };
@@ -365,7 +366,7 @@ function pay(w, oi, i) {
 }
 
 // ---------------------------------------------------------------- customer ledger (FI line items: BSID open + BSAD cleared)
-const FI_TYPE = { ZF2: ['RV', 'Invoice'], ZL2: ['RV', 'Debit note'], ZG2: ['RV', 'Credit note'], ZRE: ['RV', 'Returns credit'], S1: ['RV', 'Invoice cancellation'] };
+const FI_TYPE = { ZBI1: ['RV', 'Invoice'], ZDR1: ['RV', 'Debit note'], ZCR1: ['RV', 'Credit note'], ZBRE: ['RV', 'Returns credit'], S1: ['RV', 'Invoice cancellation'] };
 /** Every FI line item posted to the customer: + debit, - credit. */
 function ledgerLines(customer, w = world()) {
     const bill = new Map(w.billing.map((b) => [b.billingDoc, b]));
@@ -415,14 +416,14 @@ function createSalesOrders(w, docs, { testRun = false } = {}) {
             const disc = it.zdo5 > 0 && it.quantity > 0 ? it.zdo5 / it.quantity : 0;
             return { item: String((k + 1) * 10).padStart(6, '0'), material: it.material, plant: it.plant, qty: it.quantity, confirmed, delivered: 0, picked: 0, unitPrice: Math.round((m[4] - disc) * 100) / 100, uom: 'CS',
                 requestedDate: d.requestedDate, confirmedDate: confirmed ? d.requestedDate : null, deliveryPriority: '03',
-                ...(it.rejection ? { rejection: it.rejection } : {}), ...(it.poItem ? { poItem: it.poItem, poMrp: it.poMrp || null, zdo5: it.zdo5 || 0, zcmt: it.zcmt ?? null } : {}) };
+                ...(it.rejection ? { rejection: it.rejection } : {}), ...(it.poItem ? { poItem: it.poItem, poMrp: it.poMrp || null, article: it.article || '', ean: it.ean || '', zdo5: it.zdo5 || 0, zcmt: it.zcmt ?? null } : {}) };
         });
         if (errs.length) return { ref: d.ref, ok: false, messages: errs };
         const net = items.reduce((a, i) => a + i.qty * i.unitPrice, 0);
         const sim = { netValue: net, tax: Math.round(net * 0.18 * 100) / 100, currency: 'INR', items: items.map((i) => ({ item: i.item, material: i.material, qty: i.qty, confirmedQty: i.confirmed, netPrice: i.unitPrice })) };
         if (testRun) return { ref: d.ref, ok: true, simulated: sim, messages: [msg('S', 'Check passed - nothing saved')] };
         const salesOrder = String(++w.seq.so);
-        w.orders.push({ salesOrder, orderType: d.orderType || 'ZOR', salesOrg: d.salesOrg, distChannel: d.distChannel, division: d.division, soldTo: d.soldTo, shipTo: d.shipTo || d.soldTo,
+        w.orders.push({ salesOrder, orderType: d.orderType || 'ZOD1', salesOrg: d.salesOrg, distChannel: d.distChannel, division: d.division, soldTo: d.soldTo, shipTo: d.shipTo || d.soldTo,
             customerPo: d.customerPo || '', customerPoDate: d.customerPoDate || null, poValidTo: d.poValidTo || null, createdOn: iso(today()), source: d.source || 'MANUAL',
             creditBlocked: false, deliveryBlock: '', promotion: false, appointmentAt: null, items });
         return { ref: d.ref, ok: true, salesOrder, simulated: sim, messages: [msg('S', `Sales order ${salesOrder} has been saved`)] };
@@ -513,7 +514,7 @@ function createBilling(w, docs, { testRun = false } = {}) {
         const billingDoc = String(++w.seq.bd);
         const accountingDoc = String(++w.seq.fi);
         dls.forEach((x) => { x.billed = true; x.billingDoc = billingDoc; });
-        const b = { billingDoc, billingType: 'ZF2', billingDate: iso(today()), soldTo: dls[0].soldTo, payer: dls[0].soldTo, netValue: net, tax, currency: 'INR',
+        const b = { billingDoc, billingType: 'ZBI1', billingDate: iso(today()), soldTo: dls[0].soldTo, payer: dls[0].soldTo, netValue: net, tax, currency: 'INR',
             deliveries: dls.map((x) => x.delivery), salesOrders: [...sos], accountingDoc, irn: `IRN${billingDoc}${'0'.repeat(50)}`.slice(0, 64), customerPo: dls[0].customerPo };
         w.billing.push(b);
         w.openItems.push({ companyCode: 'EM01', fiscalYear: String(new Date().getUTCFullYear()), accountingDoc, item: '001', customer: b.payer, billingDoc, reference: billingDoc,
@@ -540,7 +541,7 @@ function applyAllocation(w, docs, { testRun = false } = {}) {
 
 // ---------------------------------------------------------------- sales document change, memos, reversals (ZMT_O2C_SRV unified contract)
 
-const CATEGORY_TYPE = { ORDER: 'ZOR', CREDIT_REQ: 'ZCR', DEBIT_REQ: 'ZDR', RETURN: 'ZRE' };
+const CATEGORY_TYPE = { ORDER: 'ZOD1', CREDIT_REQ: 'ZCR1', DEBIT_REQ: 'ZDR1', RETURN: 'ZRD1' };
 const orderEtag = (o) => `${o.salesOrder}-${o.items.map((i) => `${i.qty}/${i.confirmed}/${i.delivered}/${i.rejection || ''}`).join(',')}-${o.deliveryBlock || ''}-${o.billingBlock || ''}-${o.creditBlocked ? 1 : 0}`;
 
 /** Credit / debit memo request, return (BAPI_SALESORDER_CREATEFROMDAT2 with the type from ZMT_DOCTYPE_MAP). */
@@ -566,10 +567,10 @@ function createMemos(w, docs, { testRun = false } = {}) {
         if (testRun) return { ref: d.ref, ok: true, simulated: sim, messages: [msg('S', 'Check passed - nothing saved')] };
         const salesOrder = String(++w.seq.so);
         w.orders.push({ salesOrder, category: d.category, orderType: CATEGORY_TYPE[d.category], salesOrg: d.salesOrg, distChannel: d.distChannel, division: d.division, soldTo: d.soldTo, shipTo: d.soldTo,
-            customerPo: d.customerPo || '', createdOn: iso(today()), source: 'MANUAL', creditBlocked: false, deliveryBlock: '', billingBlock: d.category === 'RETURN' ? '' : 'ZC',
+            customerPo: d.customerPo || '', createdOn: iso(today()), source: 'MANUAL', creditBlocked: false, deliveryBlock: '', billingBlock: d.category === 'DEBIT_REQ' ? '09' : d.category === 'RETURN' ? '' : '08',
             orderReason: d.orderReason, referenceDoc: d.referenceDoc || '', note: d.note || '', items });
         const what = { CREDIT_REQ: 'Credit memo request', DEBIT_REQ: 'Debit memo request', RETURN: 'Return order' }[d.category];
-        return { ref: d.ref, ok: true, salesOrder, simulated: sim, messages: [msg('S', `${what} ${salesOrder} has been saved${d.category === 'RETURN' ? '' : ' with billing block ZC (approval)'}`)] };
+        return { ref: d.ref, ok: true, salesOrder, simulated: sim, messages: [msg('S', `${what} ${salesOrder} has been saved${d.category === 'RETURN' ? '' : ` with billing block ${d.category === 'DEBIT_REQ' ? '09' : '08'} (approval)`}`)] };
     }) };
 }
 
@@ -683,7 +684,7 @@ function cancelBilling(w, docs, { testRun = false } = {}) {
     }) };
 }
 
-/** Order-related billing of an approved memo request / return (ZG2 credit memo, ZL2 debit memo, ZRE returns credit). */
+/** Order-related billing of an approved memo request / return (ZCR1 credit memo, ZDR1 debit memo, ZBRE returns credit). */
 function billMemos(w, docs, { testRun = false } = {}) {
     return { results: docs.map((d) => {
         const o = w.orders.find((x) => x.salesOrder === d.salesOrder);
@@ -698,21 +699,21 @@ function billMemos(w, docs, { testRun = false } = {}) {
         if (testRun) return { ref: d.ref, ok: true, simulated: { netValue: net, tax, currency: 'INR' }, messages: [msg('S', 'Memo can be billed')] };
         const billingDoc = String(++w.seq.bd);
         const accountingDoc = String(++w.seq.fi);
-        const billingType = { CREDIT_REQ: 'ZG2', DEBIT_REQ: 'ZL2', RETURN: 'ZRE' }[o.category];
+        const billingType = { CREDIT_REQ: 'ZCR1', DEBIT_REQ: 'ZDR1', RETURN: 'ZBRE' }[o.category];
         o.billingDoc = billingDoc;
         w.billing.push({ billingDoc, billingType, billingDate: iso(today()), soldTo: o.soldTo, payer: o.soldTo, netValue: sign * net, tax: sign * tax, currency: 'INR', deliveries: [], salesOrders: [o.salesOrder],
             accountingDoc, irn: `IRN${billingDoc}${'0'.repeat(50)}`.slice(0, 64), customerPo: o.customerPo, reference: o.referenceDoc });
         w.openItems.push({ companyCode: 'EM01', fiscalYear: String(new Date().getUTCFullYear()), accountingDoc, item: '001', customer: o.soldTo, billingDoc, reference: billingDoc,
             documentDate: iso(today()), dueDate: iso(today()), amount: sign * Math.round((net + tax) * 100) / 100, currency: 'INR', customerPo: o.customerPo });
-        const what = { ZG2: 'Credit memo', ZL2: 'Debit memo', ZRE: 'Returns credit' }[billingType];
+        const what = { ZCR1: 'Credit memo', ZDR1: 'Debit memo', ZBRE: 'Returns credit' }[billingType];
         return { ref: d.ref, ok: true, billingDoc, accountingDoc, messages: [msg('S', `${what} ${billingDoc} has been saved`)] };
     }) };
 }
 
 // ---------------------------------------------------------------- customer returns with reference to an invoice
 // SAP standard: VA01 order type RE "with reference" to the billing document (copy control VTAF F2 -> RE,
-// BAPI_CUSTOMERRETURN_CREATE), billing block 08, returns delivery LR + goods receipt 651 (blocked returns stock),
-// then the returns credit (RE / ZRE) for the quantity actually received.
+// BAPI_CUSTOMERRETURN_CREATE), billing block 08, returns delivery ZLR1 + goods receipt 651 (blocked returns stock),
+// then the returns credit (ZRD1 order, ZBRE billing) for the quantity actually received.
 
 /** GST: a credit note must be issued by 30 November after the end of the financial year of the supply (CGST Act s.34(2)). */
 const gstCreditNoteBy = (billingDate) => {
@@ -738,7 +739,7 @@ function returnable(no, w = world()) {
         }
     }
     const so = w.orders.find((o) => o.salesOrder === lines[0]?.salesOrder);
-    const blocked = b.billingType !== 'ZF2' ? `${b.billingDoc} is not a customer invoice (type ${b.billingType}) - a return refers to the invoice that was supplied`
+    const blocked = b.billingType !== 'ZBI1' ? `${b.billingDoc} is not a customer invoice (type ${b.billingType}) - a return refers to the invoice that was supplied`
         : b.cancelled ? `Invoice ${no} is cancelled (${b.cancellationDoc}) - nothing to return against`
         : !lines.length ? `Invoice ${no} has no item detail in SAP to return against` : !lines.some((l) => l.returnableQty > 0) ? `Everything on invoice ${no} has already been returned` : '';
     const by = gstCreditNoteBy(b.billingDate);
@@ -779,7 +780,7 @@ function createReturn(w, d, ref, testRun) {
         messages: [msg('S', `Return order ${salesOrder} has been saved with reference to invoice ${ref.billingDoc} (billing block 08 until the credit is approved)`), ...warn] };
 }
 
-/** Returns delivery (LR) and goods receipt into blocked returns stock (movement 651) in one step - VL01N + post goods receipt. */
+/** Returns delivery (ZLR1) and goods receipt into blocked returns stock (movement 651) in one step - VL01N + post goods receipt. */
 function receiveReturns(w, docs, { testRun = false } = {}) {
     return { results: docs.map((d) => {
         const o = w.orders.find((x) => x.salesOrder === d.salesOrder);
@@ -811,7 +812,7 @@ function receiveReturns(w, docs, { testRun = false } = {}) {
     }) };
 }
 
-/** Returns credit (ZRE) for what was received and not yet credited - never for goods that have not come back. */
+/** Returns credit (ZBRE) for what was received and not yet credited - never for goods that have not come back. */
 function billReturn(w, d, o, testRun) {
     if (o.billingBlock) return { ref: d.ref, ok: false, messages: [msg('E', `Billing block ${o.billingBlock} - a second person approves the credit first`)] };
     const due = o.items.filter((i) => !i.rejection).map((i) => [i, (i.received || 0) - (i.credited || 0)]).filter(([, q]) => q > 0);
@@ -827,7 +828,7 @@ function billReturn(w, d, o, testRun) {
     for (const [i, q] of due) i.credited = (i.credited || 0) + q;
     o.billingDoc = billingDoc;
     (o.billingDocs ||= []).push(billingDoc);
-    w.billing.push({ billingDoc, billingType: 'ZRE', billingDate: iso(today()), soldTo: o.soldTo, payer: o.soldTo, netValue: -net, tax: -tax, currency: 'INR', deliveries: [], salesOrders: [o.salesOrder],
+    w.billing.push({ billingDoc, billingType: 'ZBRE', billingDate: iso(today()), soldTo: o.soldTo, payer: o.soldTo, netValue: -net, tax: -tax, currency: 'INR', deliveries: [], salesOrders: [o.salesOrder],
         accountingDoc, irn: `IRN${billingDoc}${'0'.repeat(50)}`.slice(0, 64), customerPo: o.customerPo, reference: o.referenceDoc,
         lines: due.map(([i, q]) => ({ item: i.item, material: i.material, qty: q, uom: i.uom, batch: i.batch || '', unitPrice: i.unitPrice })) });
     w.openItems.push({ companyCode: 'EM01', fiscalYear: String(new Date().getUTCFullYear()), accountingDoc, item: '001', customer: o.soldTo, billingDoc, reference: o.referenceDoc || billingDoc,
@@ -1111,4 +1112,84 @@ function write(action, docs, opts) {
     return fn(world(), docs, opts);
 }
 
-module.exports = { ledger, ledgerLines, returnable, gstCreditNoteBy, VARIANTS, matByCode, shipToByCode, lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };
+/** Credit limit per customer (KNKK-KLIMK in SAP, credit control area EM01); demo values sized so the credit-blocked
+ *  customers are over their limit and the others are inside it. */
+const CREDIT_LIMITS = { 300010: 12000000, 300020: 10000000, 300030: 7000000, 300040: 15000000, 300050: 3500000, 300060: 15000000, 300070: 16000000, 300080: 10000000 };
+function creditLimit(customer) {
+    const limit = CREDIT_LIMITS[customer];
+    return limit ? { limit, currency: 'INR', area: 'EM01', riskCategory: limit < 5000000 ? 'Z02' : 'Z01', blocked: false } : null;
+}
+
+// ---------------------------------------------------------------- finished goods stock + material ledger (demo)
+const PLANT_NAME = Object.fromEntries(MASTERS.plant);
+const BRAND = { HAIROIL: ['01', 'NAVRATNA'], CREAM: ['02', 'BOROPLUS'], FACE: ['03', 'FAIR AND HANDSOME'], BALM: ['04', 'ZANDU'], TALC: ['01', 'NAVRATNA'] };
+const SCHEME = ['F90001', 'Navratna Cool Oil 200ml + free comb (scheme)', 'HAIROIL', '10', 3960, 48];
+/** Demo SAP rows in the shape of ZI_MT_FgStock / FgOrderQty / BatchMrp. */
+function fgStock(plant, w = world()) {
+    const stock = [];
+    for (const m of [...MATERIALS, SCHEME]) {
+        const scheme = m === SCHEME;
+        const batches = scheme ? [{ batch: `S${plant}01`, qty: 240, mfgDate: iso(today() - 40 * DAY), expiryDate: iso(today() + 690 * DAY), storageLocation: 'FG01', batchStatus: 'UNRESTRICTED', idx: 0 }] : batchStock(plant, m[0], w);
+        for (const b of batches) {
+            const [brand, brandName] = BRAND[m[2]] || ['09', 'OTHER'];
+            stock.push({ Plant: plant, PlantName: PLANT_NAME[plant] || plant, StorageLocation: b.storageLocation, StorageLocationName: b.storageLocation === 'FG01' ? 'Finished goods' : 'Finished goods 2',
+                Material: m[0], MaterialText: m[1], MaterialType: scheme ? 'FRT2' : 'FERT', MaterialGroup: m[2], MaterialGroupText: m[2][0] + m[2].slice(1).toLowerCase(), Division: m[3],
+                ZBrandCode: `20${m[0].slice(1)}`, ZBrand: brand, SalesBrand: brandName, SubBrand: '', SkuGroupCode: `${m[0].slice(1)}01`, SkuGroup: m[1].toUpperCase(), SkuGroupCodeCrs: `${m[0].slice(1)}0101`, SkuGroupCrs: m[1].toUpperCase(), SchemeFlag: '', Business: '01',
+                Brand: brand, BrandName: brandName, ProductLine: `${brand}00${m[2].length}`, ProductLineName: `${brandName} ${m[2]}`, Uom: 'EA', CaseNumerator: m[5], CaseDenominator: 1,
+                Unrestricted: b.batchStatus === 'QUALITY' ? 0 : b.qty * m[5], QualityInspection: b.batchStatus === 'QUALITY' ? b.qty * m[5] : 0, Blocked: b.idx === 4 ? 24 : 0, Restricted: 0, InTransfer: 0, ReturnsBlocked: b.idx === 3 ? 12 : 0,
+                OpenDeliveryQty: b.idx === 0 ? Math.min(b.qty * m[5], m[5] * 10) : 0, DeliveryCount: b.idx === 0 ? 2 : 0, Batch: b.batch, BatchRestricted: '', ManufactureDate: b.mfgDate, ExpiryDate: b.expiryDate,
+                BatchCreatedOn: b.mfgDate, TotalShelfLife: SHELF_DAYS[m[2]] || 730, MinShelfLife: 180, PriceControl: 'V', MovingPrice: Math.round((m[4] / m[5]) * 0.55 * 100) / 100, StandardPrice: 0, PriceUnit: 1 });
+        }
+    }
+    const orders = MATERIALS.map((m, i) => ({ Plant: plant, Material: m[0], OpenOrderQty: (i % 4) * m[5] * 20, ConfirmedOrderQty: (i % 4) * m[5] * 15, OrderCount: i % 4 }));
+    const mrps = stock.map((r) => ({ Material: r.Material, Batch: r.Batch, ConditionType: 'ZMRP', ValidFrom: r.ManufactureDate, ValidTo: null, Mrp: Math.round(r.MovingPrice * 3.2) }));
+    return { stock, orders, mrps };
+}
+function fgHolders(plant, material) {
+    const m = matByCode.get(material) || SCHEME;
+    const cust = CUSTOMERS.slice(0, 4);
+    return [
+        ...cust.map((c, i) => ({ Document: String(1000600 + i), Item: '000010', ScheduleLine: '0001', DocCategory: 'C', Plant: plant, Material: material, StorageLocation: '', Batch: '', Customer: c[0],
+            AvailabilityDate: iso(today() + i * DAY), OpenQty: m[5] * (5 + i), ConfirmedQty: m[5] * (4 + i), Uom: 'EA' })),
+        { Document: '80004101', Item: '000010', ScheduleLine: '0000', DocCategory: 'J', Plant: plant, Material: material, StorageLocation: 'FG01', Batch: '', Customer: cust[0][0], AvailabilityDate: iso(today()), OpenQty: m[5] * 6, ConfirmedQty: m[5] * 6, Uom: 'EA' },
+    ];
+}
+/** Demo material documents: STO receipts, sales issues, returns, transfers, stock type changes, PI differences, Emami 9xx. */
+function stockMoves(plant, material, from, { storageLocation, batch } = {}) {
+    const m = matByCode.get(material) || SCHEME;
+    const r = rng(Number(String(plant + material).replace(/\D/g, '').slice(-7)) || 7);
+    const out = [];
+    let doc = 4900500000;
+    const add = (days, bwart, text, shkzg, qty, extra = {}) => {
+        const d = iso(today() - days * DAY);
+        out.push({ MaterialDoc: String(doc++), DocYear: d.slice(0, 4), DocItem: '0001', PostingDate: d, EntryDate: d, EnteredBy: 'DEMO', Reference: '', Plant: plant, StorageLocation: extra.sloc || 'FG01',
+            Material: material, Batch: extra.batch || `B${d.slice(2, 4)}${d.slice(5, 7)}${material.slice(-3)}1`, MovementType: bwart, MovementText: text, DebitCredit: shkzg, StockType: '', Quantity: qty, Uom: 'EA',
+            Amount: Math.round(qty * (m[4] / m[5]) * 0.55), Currency: 'INR', CounterMaterial: extra.ummat || material, CounterPlant: extra.umwrk || plant, CounterStorageLocation: extra.umlgo || '', CounterBatch: '',
+            Customer: extra.kunnr || '', Vendor: '', PurchaseOrder: extra.ebeln || '', SalesOrder: '', Delivery: extra.vbeln || '', ReversedDoc: '', PhysInvDoc: extra.iblnr || '', CostCenter: '', ProductionOrder: '', ItemText: '' });
+    };
+    for (let d = 399; d >= 0; d -= 7) {
+        const q = Math.round((r() * 40 + 30)) * m[5];
+        add(d, '101', 'GR goods receipt', 'S', q, { umwrk: '1001', ebeln: String(4500100000 + d) });
+        add(Math.max(0, d - 2), '601', 'GD goods issue:delvy', 'H', Math.round(q * (0.7 + r() * 0.25)), { kunnr: CUSTOMERS[d % CUSTOMERS.length][0], vbeln: String(80003000 + d) });
+        if (d % 28 === 0) add(Math.max(0, d - 3), '653', 'GD returns unrestr.', 'S', m[5] * 2, { kunnr: CUSTOMERS[0][0] });
+        if (d % 35 === 0) { add(Math.max(0, d - 1), '311', 'TF trfr within plant', 'H', m[5] * 5, { umlgo: 'FG02' }); add(Math.max(0, d - 1), '311', 'TF trfr within plant', 'S', m[5] * 5, { sloc: 'FG02', umlgo: 'FG01' }); out[out.length - 1].MaterialDoc = out[out.length - 2].MaterialDoc; doc--; }
+        if (d % 49 === 0) add(Math.max(0, d - 4), '309', 'TF tfr ps.mat.to mat', 'S', m[5] * 3, { ummat: 'F10011' });
+        if (d % 63 === 0) add(Math.max(0, d - 5), '702', 'GI phys.inv.: whse', 'H', m[5], { iblnr: String(100009000 + d) });
+        if (d % 70 === 0) add(Math.max(0, d - 6), '931', '', 'H', m[5] * 2);
+        if (d % 91 === 0) add(Math.max(0, d - 2), '551', 'GI scrapping', 'H', m[5]);
+    }
+    return out.filter((x) => x.PostingDate >= from && (!storageLocation || x.StorageLocation === storageLocation) && (!batch || x.Batch === batch));
+}
+function stockToday(plant, material, { storageLocation, batch } = {}) {
+    const rows = fgStock(plant).stock.filter((x) => x.Material === material && (!storageLocation || x.StorageLocation === storageLocation) && (!batch || x.Batch === batch));
+    const qty = rows.reduce((a, x) => a + x.Unrestricted + x.QualityInspection + x.Blocked + x.Restricted + x.InTransfer + x.ReturnsBlocked, 0);
+    // the demo movements are generated, not posted: start today's stock high enough that the demo ledger never runs below zero
+    return { qty: qty + 20000, materialText: rows[0]?.MaterialText || '', uom: 'EA', plantName: PLANT_NAME[plant] || plant };
+}
+
+function fgMat(material) {
+    return { materialType: material.startsWith('F9') ? 'FRT2' : 'FERT', zBrandCode: `20${material.slice(1)}`, zBrand: '0' + material.slice(1, 3), salesBrand: 'NAVRATNA', subBrand: '',
+        skuGroupCode: `${material.slice(1)}01`, skuGroup: 'DEMO SKU GROUP', skuGroupCodeCrs: `${material.slice(1)}0101`, skuGroupCrs: 'DEMO SKU GROUP (CRS)', schemeFlag: '', business: '01' };
+}
+
+module.exports = { fgMat, fgStock, fgHolders, stockMoves, stockToday, creditLimit, ledger, ledgerLines, returnable, gstCreditNoteBy, VARIANTS, matByCode, shipToByCode, lanes, stos, stoProposals, salesDocument, deliveryDocument, billingDocument, batchStock, lastShipped, CUSTOMER_ARTICLES, plantForCity, world, reset, vhRows, worklist, availability, orders, deliveries, billing, openItems, docFlow, write, MASTERS, CUSTOMERS, MATERIALS };

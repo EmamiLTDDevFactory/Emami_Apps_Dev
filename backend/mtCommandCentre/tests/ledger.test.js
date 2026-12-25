@@ -15,6 +15,7 @@ const router = require('..');
 const token = (email) => jwt.sign({ email }, process.env.HUB_AUTH_JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
 const USERS = { 'admin@x.in': 'Admin', 'op@x.in': 'User', 'fin@x.in': 'User', 'fin2@x.in': 'User', 'view@x.in': 'User' };
 router._test.setGrant(async (e) => USERS[e] || null);
+router._test.setDomains(["x.in"]);
 
 async function server() {
     const app = express();

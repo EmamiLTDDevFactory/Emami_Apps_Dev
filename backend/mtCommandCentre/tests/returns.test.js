@@ -15,6 +15,7 @@ const router = require('..');
 const token = (email) => jwt.sign({ email }, process.env.HUB_AUTH_JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
 const USERS = { 'admin@x.in': 'Admin', 'op@x.in': 'User', 'fin@x.in': 'User', 'fin2@x.in': 'User', 'view@x.in': 'User' };
 router._test.setGrant(async (e) => USERS[e] || null);
+router._test.setDomains(["x.in"]);
 
 async function server() {
     const app = express();
@@ -44,7 +45,7 @@ test('return with reference to invoice: copy from invoice, no over-return, goods
         await call('PUT', '/admin/members', 'admin@x.in', { email: 'fin@x.in', roles: ['finance'], scope: {} });
         await call('PUT', '/admin/members', 'admin@x.in', { email: 'fin2@x.in', roles: ['finance'], scope: {} });
         const w = mock.world();
-        const inv = w.billing.find((b) => b.billingType === 'ZF2' && b.deliveries.length && !b.cancelled);
+        const inv = w.billing.find((b) => b.billingType === 'ZBI1' && b.deliveries.length && !b.cancelled);
 
         // the invoice as a return reference: items, batch and price from the invoice
         const got = await call('GET', `/returns/invoice/${inv.billingDoc}`, 'fin@x.in');
@@ -93,7 +94,7 @@ test('return with reference to invoice: copy from invoice, no over-return, goods
         const cr = await call('POST', '/documents/bill-memo', 'fin2@x.in', { doc: { salesOrder: so } });
         assert.equal(cr.body.result.ok, true);
         const credit = (await call('GET', `/documents/billing/${cr.body.result.billingDoc}`, 'fin@x.in')).body.document;
-        assert.equal(credit.billingType, 'ZRE');
+        assert.equal(credit.billingType, 'ZBRE');
         assert.equal(credit.netValue, -l.unitPrice);
         assert.equal(credit.reference, inv.billingDoc);
 

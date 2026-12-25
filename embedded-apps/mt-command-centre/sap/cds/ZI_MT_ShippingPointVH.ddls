@@ -4,9 +4,11 @@
 @EndUserText.label: 'MT value help: Shipping point'
 @ObjectModel.usageType: { serviceQuality: #A, sizeCategory: #S, dataClass: #CUSTOMIZING }
 // Code + name from the SAP text table in the logon language (never an app constant). SearchText for type-ahead.
-define view ZI_MT_ShippingPointVH as select from tvst as k left outer to one join tvstt as t on t.vstel = k.vstel and t.spras = $session.system_language
+// NW 7.50 has no upper(): large lists search SAP's upper-case match-code fields (KNA1-MCOD1/MCOD3, MAKT-MAKTG);
+// small code lists are loaded whole and filtered in the app.
+define view ZI_MT_ShippingPointVH as select from tvst as k left outer join tvstt as t on t.vstel = k.vstel and t.spras = $session.system_language
 {
   key k.vstel as Code,
     t.vtext as Text,
-    upper( concat_with_space( k.vstel, coalesce( t.vtext, '' ), 1 ) ) as SearchText
+    concat_with_space( k.vstel, coalesce( t.vtext, '' ), 1 ) as SearchText
 }

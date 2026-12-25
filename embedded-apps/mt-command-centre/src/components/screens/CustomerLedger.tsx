@@ -17,7 +17,7 @@ import { DocLink } from '../Documents';
 import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, Tabs, ValuePicker, cx, inputCls, useLoad, useNav } from '../ui';
 
 const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-function presets(): { id: string; label: string; from: string; to: string }[] {
+export function presets(): { id: string; label: string; from: string; to: string }[] {
   const t = new Date();
   const y = t.getFullYear(), m = t.getMonth();
   const fy = m >= 3 ? y : y - 1;
@@ -32,7 +32,7 @@ function presets(): { id: string; label: string; from: string; to: string }[] {
   ];
 }
 /** Statement date: always absolute, with the year (12 Apr 2026) - a statement is kept and sent, "Today" means nothing there. */
-const dt = (d: string | null | undefined) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
+export const dt = (d: string | null | undefined) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
 const drcr = (n: number) => (Math.abs(n) < 0.005 ? inr(0, true) : `${inr(Math.abs(n), true)} ${n > 0 ? 'Dr' : 'Cr'}`);
 
 export default function CustomerLedger({ initialCustomer = '' }: { initialCustomer?: string }) {

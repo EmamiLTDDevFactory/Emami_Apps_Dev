@@ -5,7 +5,7 @@ import { Activity, ShieldCheck, UserPlus, Users } from 'lucide-react';
 import { api } from '@/lib/api';
 import { time } from '@/lib/format';
 import type { Member } from '@/lib/types';
-import { Badge, Button, Card, ErrorBox, Field, ListSkeleton, Sheet, Tabs, ValuePicker, cx, inputCls, useAction, useLoad } from '../ui';
+import { Badge, Button, Card, ErrorBox, Field, ListSkeleton, Sheet, Tabs, ValuePicker, cx, inputCls, textareaCls, useAction, useLoad } from '../ui';
 
 const ROLE_TEXT: Record<string, { label: string; text: string }> = {
   viewer: { label: 'View', text: 'Sees everything in their scope' },
@@ -110,7 +110,37 @@ function Health() {
           <p>App store: {data.store} · cached reads: {data.cache}</p>
         </Card>
       )}
+      <CheckOnly />
       <Card className="flex items-center gap-2 text-sm"><Users size={16} /> Roles and scope apply at once - no sign-out needed.</Card>
     </div>
+  );
+}
+
+/** "Check only": while testing with real data (e.g. in production), SAP checks and simulations run but nothing is posted. */
+function CheckOnly() {
+  const { data, error, reload } = useLoad(() => api.sapMode(), []);
+  const { busy, run } = useAction();
+  const [reason, setReason] = useState('');
+  if (error) return <ErrorBox text={error} retry={reload} />;
+  if (!data) return <ListSkeleton rows={1} />;
+  const next = !data.checkOnly;
+  return (
+    <Card className="space-y-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="flex flex-1 items-center gap-2 font-bold"><ShieldCheck size={16} /> Check only</p>
+        <Badge tone={data.checkOnly ? 'warn' : 'muted'}>{data.checkOnly ? 'On - nothing is posted in SAP' : 'Off - documents are posted'}</Badge>
+      </div>
+      <p className="text-muted">Switch it on while people test with real data: every &quot;Check in SAP&quot;, the PO check and &quot;Simulate in SAP&quot; still run, but no order, delivery, goods issue, invoice or reversal is posted. Everyone sees a &quot;Check only&quot; note.</p>
+      {data.changedBy && <p className="text-2xs text-muted">Last changed by {data.changedBy}{data.changedAt ? ` on ${time(data.changedAt)}` : ''}{data.reason ? `: ${data.reason}` : ''}</p>}
+      <Field label="Reason" required hint="Kept in the audit trail">
+        <textarea className={textareaCls} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={next ? 'e.g. User testing in production this week' : 'e.g. Testing finished - go live'} />
+      </Field>
+      <div className="flex justify-end">
+        <Button kind={next ? 'primary' : 'danger'} busy={busy === 'mode'} disabled={reason.trim().length < 5}
+          onClick={() => void run('mode', () => api.setSapMode(next, reason.trim()), next ? 'Check only is on' : 'Check only is off - documents are posted again').then((r) => { if (r) window.location.reload(); })}>
+          {next ? 'Switch check only on' : 'Switch check only off'}
+        </Button>
+      </div>
+    </Card>
   );
 }

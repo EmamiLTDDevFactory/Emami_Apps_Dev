@@ -1,0 +1,13 @@
+@AbapCatalog.sqlViewName: 'ZIMTSTODLV'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: last outbound delivery per STO item'
+// VGABE 8 = outbound delivery for the STO (BELNR = delivery number).
+define view ZI_MT_StoDlv as select from ekbe as e
+{
+  key e.ebeln as PurchaseOrder,
+  key e.ebelp as Item,
+      max( e.belnr ) as LastDelivery
+}
+where e.vgabe = '8'
+group by e.ebeln, e.ebelp

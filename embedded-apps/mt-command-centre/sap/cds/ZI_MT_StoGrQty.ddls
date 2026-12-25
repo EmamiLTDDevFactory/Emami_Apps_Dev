@@ -1,0 +1,14 @@
+@AbapCatalog.sqlViewName: 'ZIMTSTOGR'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: STO received qty per item'
+define view ZI_MT_StoGrQty as select from ZI_MT_StoMove as m
+{
+  key m.PurchaseOrder,
+  key m.Item,
+      sum( m.SignedQty )  as ReceivedQty,
+      max( m.MaterialDoc ) as LastGrDoc,
+      max( m.PostingDate ) as LastGrDate
+}
+where m.EventType = '1'
+group by m.PurchaseOrder, m.Item

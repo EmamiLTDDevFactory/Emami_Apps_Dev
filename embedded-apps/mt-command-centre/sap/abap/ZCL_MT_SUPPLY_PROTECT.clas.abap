@@ -93,8 +93,8 @@ CLASS zcl_mt_supply_protect IMPLEMENTATION.
     IF is_active( ) = abap_false.
       RETURN.
     ENDIF.
-    SELECT SINGLE obj_id, bucket, mode FROM zmt_sp_obj
-      WHERE matnr = @is_req-matnr AND werks = @is_req-werks AND mode <> 'O'
+    SELECT SINGLE obj_id, bucket, sp_mode AS mode FROM zmt_sp_obj
+      WHERE matnr = @is_req-matnr AND werks = @is_req-werks AND sp_mode <> 'O'
         AND ( valid_from = '00000000' OR valid_from <= @is_req-edatu ) AND ( valid_to = '00000000' OR valid_to >= @is_req-edatu )
       INTO @DATA(ls_obj).
     IF sy-subrc <> 0.
@@ -111,7 +111,7 @@ CLASS zcl_mt_supply_protect IMPLEMENTATION.
     DATA lt_grp TYPE tt_grp.
     DATA lt_chr TYPE tt_chr.
     SELECT g~grp_id, g~priority, g~grp_name, coalesce( q~qty, g~qty ) AS qty
-      FROM zmt_sp_grp AS g LEFT OUTER JOIN zmt_sp_qty AS q ON q~obj_id = g~obj_id AND q~grp_id = g~grp_id AND q~bucket_start = @lv_from
+      FROM zmt_sp_grp AS g LEFT OUTER JOIN zmt_sp_bqty AS q ON q~obj_id = g~obj_id AND q~grp_id = g~grp_id AND q~bucket_start = @lv_from
       WHERE g~obj_id = @ls_obj-obj_id ORDER BY g~priority INTO CORRESPONDING FIELDS OF TABLE @lt_grp.
     SELECT grp_id, char_name, char_value FROM zmt_sp_chr WHERE obj_id = @ls_obj-obj_id INTO TABLE @lt_chr.
     DATA(ls_own) = group_of( it_grp = lt_grp it_chr = lt_chr iv_kunnr = is_req-kunnr iv_kdgrp = is_req-kdgrp iv_vkorg = is_req-vkorg iv_vtweg = is_req-vtweg ).
@@ -155,7 +155,7 @@ CLASS zcl_mt_supply_protect IMPLEMENTATION.
     IF rs-held > 0 AND is_req-vbeln IS NOT INITIAL.
       GET TIME STAMP FIELD DATA(lv_ts).
       MODIFY zmt_sp_log FROM @( VALUE #( vbeln = is_req-vbeln posnr = is_req-posnr checked_at = lv_ts obj_id = ls_obj-obj_id grp_name = ls_own-grp_name
-        req_qty = is_req-qty held_qty = rs-held conf_qty = lv_after mode = ls_obj-mode ) ).   " written with the order's LUW (no COMMIT here)
+        req_qty = is_req-qty held_qty = rs-held conf_qty = lv_after sp_mode = ls_obj-mode ) ).   " written with the order's LUW (no COMMIT here)
     ENDIF.
   ENDMETHOD.
 

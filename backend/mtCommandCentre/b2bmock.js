@@ -127,7 +127,32 @@ const remarkOf = (r) => (r.outcome === 'ON_ORDER' ? (r.warnings[0] || 'On the sa
 
 function itemFor(p, l, r) {
     const casePack = mat(l.material)[5];
-    return { material: l.material, plant: l.plant, quantity: r2(l.qty / casePack), rejection: r.reason?.code || '', poItem: l.poItem, poMrp: l.mrp, zdo5: r.price?.zdo5Amount || 0, zcmt: r.price?.zcmtAmount ?? null };
+    return { material: l.material, plant: l.plant, quantity: r2(l.qty / casePack), rejection: r.reason?.code || '', poItem: l.poItem, poMrp: r.itemMrp ?? l.mrp, article: l.article || '', ean: l.ean || '', zdo5: r.price?.zdo5Amount || 0, zcmt: r.price?.zcmtAmount ?? null };
+}
+
+/** Demo stand-in for SAP's order simulation (BAPI_SALESORDER_SIMULATE in ZCL_MT_B2B_SO_ENGINE): net value at the
+ *  PO line value, 18% GST, confirmed = ordered. Rejected lines are priced "as if accepted" and kept out of the totals. */
+function simulate(p, lines) {
+    const out = { simulated: true, sapOk: !!p.soldTo, sapNetValue: 0, sapTax: 0, messages: p.soldTo ? [] : ['SAP simulation: the PO has no customer (sold-to party), so SAP cannot price it'] };
+    if (!p.soldTo) return { ...out, lines };
+    const day = iso(Date.now() + 2 * DAY);
+    const priced = lines.map((x) => {
+        if (x.outcome === 'NOT_ON_ORDER') return x;
+        const l = p.lines.find((y) => y.poItem === x.poItem) || {};
+        const net = r2(l.netValue || 0); const tax = r2(net * 0.18);
+        if (x.outcome === 'ON_ORDER') { out.sapNetValue = r2(out.sapNetValue + net); out.sapTax = r2(out.sapTax + tax); }
+        return { ...x, sapNetValue: net, sapTax: tax, sapConfirmed: Number(l.qty) || 0, sapConfDate: day };
+    });
+    return { ...out, lines: priced };
+}
+
+/** B2B_SIMULATE: any PO (converted ones too), all lines, as a new order: rules + simulated SAP order. Saves nothing. */
+function resimulate(w, { poNos }) {
+    const want = new Set(poNos || []);
+    return w.b2b.pos.filter((p) => want.has(p.poNo)).map((p) => {
+        const lines = p.lines.map((l) => ({ poItem: l.poItem, ...B2B.evaluateLine(l, ctxFor(w, p, l)) }));
+        return { poNo: p.poNo, ok: true, testRun: true, ...simulate(p, lines) };
+    });
 }
 
 /** B2B_RUN: convert open staging POs (status blank, or R = reprocess). testRun: evaluate only, nothing saved anywhere. */
@@ -140,7 +165,11 @@ function run(w, { poNos, testRun = false, by = 'user', at } = {}) {
         if (!['', 'R'].includes(p.status) && !(p.status === 'O' && p.lines.some((l) => l.status === 'R'))) continue;
         const todo = p.lines.filter((l) => ['', 'R'].includes(l.status));
         const evals = todo.map((l) => ({ l, r: B2B.evaluateLine(l, ctxFor(w, p, l)) }));
-        if (testRun) { results.push({ poNo: p.poNo, ok: true, testRun: true, lines: evals.map(({ l, r }) => ({ poItem: l.poItem, ...r })) }); continue; }
+        if (testRun) {
+            const lines = evals.map(({ l, r }) => ({ poItem: l.poItem, ...r }));
+            results.push({ poNo: p.poNo, ok: true, testRun: true, ...(want && want.size <= 20 ? simulate(p, lines) : { lines }) });
+            continue;
+        }
         // PO-specific MRP records first (A840, key PO + material), as the order's pricing reads them
         for (const { l, r } of evals) if (r.createMrpRecord && !s.a840.some((x) => x.poNo === p.poNo && x.material === l.material)) s.a840.push({ poNo: p.poNo, material: l.material, mrp: l.mrp, validFrom: p.poDate, createdBy: by, createdAt: at || new Date().toISOString() });
         const onOrder = evals.filter(({ r }) => r.outcome !== 'NOT_ON_ORDER');
@@ -294,6 +323,7 @@ function write(action, docs, { testRun = false } = {}) {
     const w = mock.world();
     state();
     if (action === 'B2B_RUN') return { results: docs.map((d) => ({ ref: d.ref, ok: true, runs: run(w, { poNos: d.poNos, testRun, by: d.user }) })) };
+    if (action === 'B2B_SIMULATE') return { results: docs.map((d) => ({ ref: d.ref, ok: true, runs: resimulate(w, { poNos: d.poNos }) })) };
     if (action === 'B2B_LINE') return { results: docs.map((d) => ({ ref: d.ref, ...lineAction(w, d, { testRun }) })) };
     if (action === 'B2B_RULE_SAVE') return { results: docs.map((d) => ({ ref: d.ref, ...saveRule(w, d, { testRun }) })) };
     return { results: docs.map((d) => ({ ref: d.ref, ok: false, messages: [{ type: 'E', text: `Unknown action ${action}` }] })) };

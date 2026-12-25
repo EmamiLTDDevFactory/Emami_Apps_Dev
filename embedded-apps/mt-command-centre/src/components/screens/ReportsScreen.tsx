@@ -5,7 +5,9 @@
  * totals -> Excel export. Document numbers in a report open the document drawer (drill-through), so a report is never a
  * dead end. ReportView is reused inside other screens (e.g. Billing -> Invoice register).
  */
+import { SortTh, sortRows, type Sort } from '@/lib/sort';
 import CustomerLedger from './CustomerLedger';
+import StockScreen from './StockScreen';
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Download, FileSpreadsheet, Loader2, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -43,7 +45,7 @@ export default function ReportsScreen({ me }: { me: Me }) {
         </div>
       </Card>
       <div className="min-w-0">
-        {id === 'customer-ledger' ? <CustomerLedger initialCustomer={route.query.customer || ''} /> : id ? <ReportView key={id} id={id} /> : (
+        {id === 'customer-ledger' ? <CustomerLedger initialCustomer={route.query.customer || ''} /> : id === 'fg-stock' ? <StockScreen me={me} initialTab="materials" /> : id === 'material-ledger' ? <StockScreen me={me} initialTab="ledger" /> : id ? <ReportView key={id} id={id} /> : (
           <Empty icon={<FileSpreadsheet />} title="Choose a report" text="Registers for orders, deliveries, ASNs, invoices, memos, stock transfers, receivables and cash - each with filters, totals, drill-down to the SAP document and Excel export - and the customer ledger in T format." />
         )}
       </div>
@@ -67,21 +69,25 @@ export function ReportView({ id, compact }: { id: string; compact?: boolean }) {
   const [customer, setCustomer] = useState<string[]>([]);
   const [plant, setPlant] = useState<string[]>([]);
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
+  const [sort, setSort] = useState<Sort>(null);
   const [busy, setBusy] = useState(false);
+  // a tapped tile shows only the rows it is made of (its basis)
+  const [tile, setTile] = useState<string | null>(null);
   const { data, error, loading, reload } = useLoad<Report>(() => api.report(id, { from, to, customer: customer[0], plant: plant[0] }), [id, from, to, customer[0], plant[0]]);
 
+  const picked = data?.kpis.find((k) => k.label === tile && k.basis) || null;
   const rows = useMemo(() => {
     let r = data?.rows || [];
+    if (picked?.basis) { const keep = new Set(picked.basis.rows.map((i) => data!.rows[i])); r = r.filter((x) => keep.has(x)); }
     const Q = q.trim().toUpperCase();
     if (Q) r = r.filter((x) => Object.values(x).some((v) => String(v ?? '').toUpperCase().includes(Q)));
     if (sort) {
       const col = data?.columns.find((c) => c.key === sort.key);
       const numeric = col && ['num', 'money'].includes(col.type);
-      r = [...r].sort((a, b) => (numeric ? (Number(a[sort.key]) || 0) - (Number(b[sort.key]) || 0) : String(a[sort.key] ?? '').localeCompare(String(b[sort.key] ?? ''))) * sort.dir);
+      r = sortRows(r, sort, (x, k) => (numeric && x[k] !== null && x[k] !== undefined && x[k] !== '' ? Number(x[k]) : x[k]));
     }
     return r;
-  }, [data, q, sort]);
+  }, [data, q, sort, picked]);
   const totals = useMemo(() => Object.fromEntries((data?.columns || []).filter((c) => c.type === 'money' || (c.type === 'num' && !/pct|%|rate|days|score/i.test(c.key + c.label)))
     .map((c) => [c.key, rows.reduce((a, r) => a + (Number(r[c.key]) || 0), 0)])), [data, rows]);
 
@@ -120,11 +126,19 @@ export function ReportView({ id, compact }: { id: string; compact?: boolean }) {
       {data && data.kpis.length > 0 && (
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
           {data.kpis.map((k) => (
-            <div key={k.label} className="rounded-xl border border-line bg-panel p-3 shadow-card">
+            <button key={k.label} type="button" disabled={!k.basis} onClick={() => setTile((t) => (t === k.label ? null : k.label))} title={k.basis ? `${k.basis.text} - tap to see these rows` : undefined}
+              className={cx('rounded-xl border bg-panel p-3 text-left shadow-card transition', tile === k.label ? 'border-accent ring-2 ring-accent/20' : 'border-line', k.basis && 'hover:border-accent/40')}>
               <p className="text-2xs font-bold uppercase tracking-wide text-muted">{k.label}</p>
               <p className={cx('num text-lg font-extrabold', k.tone === 'good' && 'text-good', k.tone === 'warn' && 'text-warn', k.tone === 'bad' && 'text-bad')}>{k.type === 'money' ? inr(k.value) : k.type === 'pct' ? `${k.value}%` : k.value.toLocaleString('en-IN')}</p>
-            </div>
+              {k.basis && <p className="text-2xs text-faint">{tile === k.label ? 'Showing these rows' : 'Tap for the rows'}</p>}
+            </button>
           ))}
+        </div>
+      )}
+      {picked?.basis && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2 text-[13px]">
+          <span className="flex-1"><b>{picked.label}</b> = {picked.basis.text}{picked.basis.how !== 'count' && picked.basis.field ? ` (see the ${picked.basis.field} column and the total below)` : ''}.</span>
+          <Button size="sm" variant="ghost" onClick={() => setTile(null)}>Show all rows</Button>
         </div>
       )}
       {loading && !data && <ListSkeleton rows={6} />}
@@ -135,11 +149,7 @@ export function ReportView({ id, compact }: { id: string; compact?: boolean }) {
             <thead className="sticky top-0 z-10 bg-panel">
               <tr className="border-b border-line text-2xs uppercase tracking-wide text-muted">
                 {data.columns.map((c) => (
-                  <th key={c.key} className={cx('whitespace-nowrap px-3 py-2 font-bold', ['num', 'money'].includes(c.type) && 'text-right')}>
-                    <button type="button" className="inline-flex items-center gap-1 uppercase hover:text-accent" onClick={() => setSort((s) => (s?.key === c.key ? (s.dir === 1 ? { key: c.key, dir: -1 } : null) : { key: c.key, dir: 1 }))}>
-                      {c.label}{sort?.key === c.key && (sort.dir === 1 ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
-                    </button>
-                  </th>
+                  <SortTh key={c.key} label={c.label} k={c.key} sort={sort} onSort={setSort} right={['num', 'money'].includes(c.type)} />
                 ))}
               </tr>
             </thead>

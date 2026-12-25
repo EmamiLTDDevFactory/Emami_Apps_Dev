@@ -6,16 +6,21 @@ import { Gauge, SlidersHorizontal } from 'lucide-react';
 import { api } from '@/lib/api';
 import { inr } from '@/lib/format';
 import type { Me, RetailerTerms, Scorecard, ScoreRow } from '@/lib/types';
+import { BasisSheet } from '../Basis';
 import { Badge, Button, Card, Empty, ErrorBox, Field, ListSkeleton, Sheet, Tabs, ValuePicker, cx, inputCls, useAction, useLoad, useNav } from '../ui';
 
 const tone = (v: number | null, target: number) => (v === null ? 'text-faint' : v >= target ? 'text-good' : v >= target - 10 ? 'text-warn' : 'text-bad');
 const fmt = (v: number | null) => (v === null ? '-' : `${v}%`);
+/** which basis metric a label opens */
+const METRIC: Record<string, string> = { 'Case fill': 'fill', 'Line fill': 'line', 'On time': 'ontime', 'In full': 'infull', OTIF: 'otif' };
+type How = { metric: string; label: string; soldTo?: string; shipTo?: string; who?: string };
 
 export default function ScorecardScreen({ me }: { me: Me }) {
   const [days, setDays] = useState('30');
   const { data, error, loading, reload, setData } = useLoad(() => api.scorecard(Number(days)), [days]);
   const [open, setOpen] = useState<ScoreRow | null>(null);
   const [terms, setTerms] = useState(false);
+  const [how, setHow] = useState<How | null>(null);
   const canSet = me.roles.includes('approver') || me.roles.includes('admin');
   const o = data?.overall;
   return (
@@ -33,10 +38,11 @@ export default function ScorecardScreen({ me }: { me: Me }) {
       {o && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           {[['Case fill', o.fillRate, 'cases delivered ÷ cases on the PO'], ['Line fill', o.lineFillRate, 'PO lines delivered in full ÷ PO lines'], ['On time', o.onTimePct, 'left the plant by the due date'], ['In full', o.inFullPct, 'orders shipped complete'], ['OTIF', o.otifPct, 'on time AND in full']].map(([l, v, h]) => (
-            <Card key={l as string} className="p-3">
+            <Card key={l as string} className="p-3" onClick={() => setHow({ metric: METRIC[l as string], label: l as string })}>
               <p className="text-xs text-muted">{l}</p>
               <p className={cx('num text-2xl font-extrabold', tone(v as number | null, (data?.terms.default.otifTarget || 90)))}>{fmt(v as number | null)}</p>
               <p className="text-2xs text-faint">{h}</p>
+              <p className="mt-1 text-2xs font-semibold text-accent">How is this calculated?</p>
             </Card>
           ))}
         </div>
@@ -65,22 +71,26 @@ export default function ScorecardScreen({ me }: { me: Me }) {
           </div>
           <div className="mt-2 grid grid-cols-5 gap-2 text-center">
             {[['Case fill', r.fillRate, r.targets.fillRate], ['Line fill', r.lineFillRate, r.targets.lineFill], ['On time', r.onTimePct, r.targets.otif], ['In full', r.inFullPct, r.targets.otif], ['OTIF', r.otifPct, r.targets.otif]].map(([l, v, t]) => (
-              <div key={l as string} className="rounded-lg bg-sunken p-1.5">
+              <button key={l as string} type="button" title="How is this calculated?" className="rounded-lg bg-sunken p-1.5 transition hover:bg-accent/10 hover:ring-1 hover:ring-accent/40"
+                onClick={(e) => { e.stopPropagation(); setHow({ metric: METRIC[l as string], label: l as string, soldTo: r.soldTo, who: named(r.soldToName, r.soldTo) }); }}>
                 <p className={cx('num text-base font-bold', tone(v as number | null, t as number))}>{fmt(v as number | null)}</p>
                 <p className="text-2xs text-muted">{l}</p>
-              </div>
+              </button>
             ))}
           </div>
           <p className="mt-2 text-xs text-muted">{r.orders} orders due{r.missReasons[0] ? ` · main miss: ${r.missReasons[0].reason.toLowerCase()} (${r.missReasons[0].count})` : ''}</p>
         </Card>
       ))}
-      {open && <RetailerSheet r={open} onClose={() => setOpen(null)} />}
+      <p className="text-2xs text-faint">Tap any percentage to see how it is calculated and the orders behind it.</p>
+      {open && <RetailerSheet r={open} onClose={() => setOpen(null)} onHow={setHow} />}
+      {how && <BasisSheet title={`${how.label}${how.who ? ` · ${how.who}` : ''}`} deps={[how.metric, how.soldTo, how.shipTo, days]}
+        load={() => api.basisScore(how.metric, Number(days), how.soldTo, how.shipTo)} onClose={() => setHow(null)} />}
       {terms && data && <TermsSheet sc={data} onClose={() => setTerms(false)} onSaved={(t) => { setData({ ...data, terms: t }); void reload(); }} />}
     </div>
   );
 }
 
-function RetailerSheet({ r, onClose }: { r: ScoreRow; onClose: () => void }) {
+function RetailerSheet({ r, onClose, onHow }: { r: ScoreRow; onClose: () => void; onHow: (h: How) => void }) {
   const { go } = useNav();
   return (
     <Sheet open onClose={onClose} title={named(r.soldToName, r.soldTo)} subtitle={`${r.orders} orders due · case fill ${r.targets.fillRate}%, line fill ${r.targets.lineFill}%, OTIF ${r.targets.otif}%`}
@@ -91,20 +101,23 @@ function RetailerSheet({ r, onClose }: { r: ScoreRow; onClose: () => void }) {
       <div className="space-y-4">
         {r.below.map((b) => <p key={b} className="rounded-xl bg-bad/10 px-3 py-2 text-sm text-bad">{b}</p>)}
         <div className="grid grid-cols-2 gap-2 text-sm">
-          <div className="rounded-xl bg-sunken p-3"><p className="text-xs text-muted">ASN sent before the DC slot</p><p className="num text-lg font-bold">{fmt(r.asnOnTimePct)}</p></div>
-          <div className="rounded-xl bg-sunken p-3"><p className="text-xs text-muted">Short at GRN</p><p className="num text-lg font-bold">{fmt(r.grnShortPct)}</p></div>
+          <button type="button" className="rounded-xl bg-sunken p-3 text-left hover:ring-1 hover:ring-accent/40" onClick={() => onHow({ metric: 'asn', label: 'ASN before the DC slot', soldTo: r.soldTo, who: named(r.soldToName, r.soldTo) })}>
+            <p className="text-xs text-muted">ASN sent before the DC slot</p><p className="num text-lg font-bold">{fmt(r.asnOnTimePct)}</p><p className="text-2xs font-semibold text-accent">How?</p></button>
+          <button type="button" className="rounded-xl bg-sunken p-3 text-left hover:ring-1 hover:ring-accent/40" onClick={() => onHow({ metric: 'grn', label: 'Short at GRN', soldTo: r.soldTo, who: named(r.soldToName, r.soldTo) })}>
+            <p className="text-xs text-muted">Short at GRN</p><p className="num text-lg font-bold">{fmt(r.grnShortPct)}</p><p className="text-2xs font-semibold text-accent">How?</p></button>
         </div>
         <div>
           <p className="mb-2 text-sm font-bold">By DC</p>
           {r.dcs.map((d) => (
             <div key={d.shipTo} className="flex items-center gap-2 border-b border-line py-2 text-sm last:border-0">
               <span className="min-w-0 flex-1 truncate"><Named name={d.shipToName} code={d.shipTo} /><span className="block text-2xs text-faint">{d.orders} orders{d.missReasons[0] ? ` · ${d.missReasons[0].reason.toLowerCase()}` : ''}</span></span>
-              <span className={cx('num w-14 text-right font-semibold', tone(d.fillRate, r.targets.fillRate))}>{fmt(d.fillRate)}</span>
-              <span className={cx('num w-14 text-right font-semibold', tone(d.lineFillRate, r.targets.lineFill))}>{fmt(d.lineFillRate)}</span>
-              <span className={cx('num w-14 text-right font-semibold', tone(d.otifPct, r.targets.otif))}>{fmt(d.otifPct)}</span>
+              {([['fill', 'Case fill', d.fillRate, r.targets.fillRate], ['line', 'Line fill', d.lineFillRate, r.targets.lineFill], ['otif', 'OTIF', d.otifPct, r.targets.otif]] as const).map(([m, l, v, t]) => (
+                <button key={m} type="button" title={`How is ${l.toLowerCase()} calculated?`} className={cx('num w-14 rounded-md py-0.5 text-right font-semibold hover:bg-accent/10', tone(v, t))}
+                  onClick={() => onHow({ metric: m, label: l, soldTo: r.soldTo, shipTo: d.shipTo, who: `${named(r.soldToName, r.soldTo)} · DC ${named(d.shipToName, d.shipTo)}` })}>{fmt(v)}</button>
+              ))}
             </div>
           ))}
-          <p className="mt-1 text-right text-2xs text-faint">case fill · line fill · OTIF</p>
+          <p className="mt-1 text-right text-2xs text-faint">case fill · line fill · OTIF - tap a figure for its orders</p>
         </div>
         {r.missReasons.length > 0 && (
           <div>

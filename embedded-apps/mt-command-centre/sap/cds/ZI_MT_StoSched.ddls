@@ -1,0 +1,11 @@
+@AbapCatalog.sqlViewName: 'ZIMTSTOSCH'
+@AbapCatalog.compiler.compareFilter: true
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'MT helper: STO item delivery date (EKET)'
+define view ZI_MT_StoSched as select from eket as s
+{
+  key s.ebeln as PurchaseOrder,
+  key s.ebelp as Item,
+      min( s.eindt ) as DeliveryDate
+}
+group by s.ebeln, s.ebelp

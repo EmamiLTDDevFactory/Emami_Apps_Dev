@@ -4,14 +4,15 @@
 @EndUserText.label: 'ZMRP valid today per material (A926)'
 // A926 key (read in SE11, EDS 900): KAPPL KSCHL MATNR DATBI DATAB KNUMH. Validity: DATAB <= today <= DATBI
 // (the logic file had this the wrong way round).
+// NW 7.50: read with ValidFrom <= today and ValidTo >= today (the engine does).
 define view ZI_MT_MaterialMrp as select from a926 as a
   inner join konp as k on k.knumh = a.knumh and k.kopos = '01'
 {
   key a.matnr as Material,
+  key a.datbi as ValidToKey,
       k.kbetr as Mrp,
       k.konwa as Currency,
       a.datab as ValidFrom,
       a.datbi as ValidTo
 }
 where a.kappl = 'V' and a.kschl = 'ZMRP' and k.loevm_ko = ''
-  and a.datab <= $session.system_date and a.datbi >= $session.system_date

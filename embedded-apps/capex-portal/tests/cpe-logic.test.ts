@@ -123,13 +123,22 @@ describe('cpeFieldsEditable (EDSK9B0F51, 2026-12-17 gap report §3)', () => {
   });
 });
 
-describe('cpePlantEditable (EDSK9B0F6I, 2026-12-18 handoff §1)', () => {
-  it('true only for COMMONPOOL - unlike cpeFieldsEditable, ADDITIONAL/PROJECTS stay read-only for Plant specifically', () => {
-    expect(cpePlantEditable('COMMONPOOL')).toBe(true);
-    expect(cpePlantEditable('ADDITIONAL')).toBe(false);
-    expect(cpePlantEditable('PROJECTS')).toBe(false);
-    expect(cpePlantEditable('BUDGETED')).toBe(false);
-    expect(cpePlantEditable('')).toBe(false);
+describe('cpePlantEditable (EDSK9B0F6I §1, widened by EDSK9B0F7G 2026-12-22 handoff §2)', () => {
+  const isOpenType = (t: string) => ['COMMONPOOL', 'PROJECTS', 'ADDITIONAL'].includes(t);
+
+  it('true for any type the caller\'s isOpenType predicate says is open', () => {
+    expect(cpePlantEditable('COMMONPOOL', isOpenType)).toBe(true);
+    expect(cpePlantEditable('ADDITIONAL', isOpenType)).toBe(true);
+    expect(cpePlantEditable('PROJECTS', isOpenType)).toBe(true);
+    expect(cpePlantEditable('BUDGETED', isOpenType)).toBe(false);
+    expect(cpePlantEditable('', isOpenType)).toBe(false);
+  });
+
+  it('defers entirely to the predicate - a narrower one (e.g. the feature off, or COMMONPOOL-only) changes the result', () => {
+    const commonpoolOnly = (t: string) => t === 'COMMONPOOL';
+    expect(cpePlantEditable('COMMONPOOL', commonpoolOnly)).toBe(true);
+    expect(cpePlantEditable('ADDITIONAL', commonpoolOnly)).toBe(false);
+    expect(cpePlantEditable('COMMONPOOL', () => false)).toBe(false);
   });
 });
 

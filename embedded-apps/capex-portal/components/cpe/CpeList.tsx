@@ -4,10 +4,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { PageHeader, Card, Button, Field, Input, Chip, DataTable, ErrorBox, Tabs, useToast, type Column } from '@/components/ui';
 import Combo from '@/components/budget/Combo';
+import { guardRow } from '@/components/budget/logic';
 import { useList } from '@/lib/useData';
 import { useSession } from '@/lib/session';
 import type { CPE, PurchaseOrder } from '@/lib/entities';
-import { fmtDate, fyLabel, inLakhs, orDash, slaLabel, slaState, slaTone, statusLabel, statusTone } from '@/lib/format';
+import { fmtDate, fyLabel, inLakhs, num, orDash, slaLabel, slaState, slaTone, statusLabel, statusTone } from '@/lib/format';
 import { STATUS_TABS, inFiscalYear, matchesStatus, statusCounts } from './logic';
 
 const PAGE = 20;
@@ -71,6 +72,18 @@ export default function CpeList() {
   const clear = () => { setSearch(''); setPlant(''); setBudget(''); setTab('ALL'); setShown(PAGE); };
   const refresh = () => { cpes.reload(); pos.reload(); toast('Refreshed', 'info'); };
 
+  async function exportXlsx() {
+    const XLSX = await import('xlsx');
+    const head = ['CPE ID', 'Title', 'Plant', 'Budget', 'PR No.', 'PO No.', 'Amount', 'Current Level', 'SLA', 'Status'];
+    const aoa = [head, ...filtered.map((c) => guardRow([
+      c.Cpeid, c.Title, c.PlantName, c.Budgetid, orDash(c.Banfn), poByCpe.get(c.Cpeid) || '-',
+      num(c.Amount), c.CurrLevel || '-', Number(c.DaysPending) > 0 ? slaLabel(c.DaysPending, warn, breach) : '-', statusLabel(c.Status),
+    ]))];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'CPEs');
+    XLSX.writeFile(wb, 'CPEs.xlsx');
+  }
+
   const columns: Column<CPE>[] = [
     { key: 'id', header: 'CPE ID', width: '9rem', render: (c) => <><div className="font-bold text-plum">{c.Cpeid}</div><div className="text-[11px] text-sap-muted">{fmtDate(c.CreatedOn)}</div></> },
     { key: 'title', header: 'Title', render: (c) => <>{c.Title}{c.Nonl1Justif && <div className="mt-0.5"><Chip tone="warning">Non-L1 vendor</Chip></div>}</> },
@@ -114,7 +127,10 @@ export default function CpeList() {
       {cpes.error && <ErrorBox message={cpes.error} onRetry={cpes.reload} />}
       <Card
         title={<>Capital Purchase Expenditure <span className="font-normal text-sap-muted">({filtered.length})</span></>}
-        actions={<Button onClick={refresh} aria-label="Refresh">Refresh</Button>}
+        actions={<>
+          <Button onClick={() => { exportXlsx().catch(() => toast('Could not create the Excel file.', 'error')); }} disabled={!filtered.length}>Export</Button>
+          <Button onClick={refresh} aria-label="Refresh">Refresh</Button>
+        </>}
       >
         <DataTable
           columns={columns}

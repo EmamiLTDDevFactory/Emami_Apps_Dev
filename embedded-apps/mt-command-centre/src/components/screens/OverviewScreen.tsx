@@ -10,7 +10,9 @@ import { api } from '@/lib/api';
 import { inr } from '@/lib/format';
 import type { Me, OvKpi } from '@/lib/types';
 import { BarList, TrendBars } from '../charts';
+import { BasisSheet } from '../Basis';
 import { Button, Card, ErrorBox, Kpi, Skeleton, cx, useLoad, useNav } from '../ui';
+import { useState } from 'react';
 
 const ICON: Record<string, LucideIcon> = {
   orderBook: ClipboardList, backorder: Hourglass, stuck: CircleAlert, fill: Gauge, invoiced: Receipt, overdue: HandCoins, unapplied: Wallet, claims: Scale,
@@ -21,10 +23,12 @@ const val = (k: OvKpi) => (k.type === 'money' ? inr(k.value) : k.type === 'pct' 
 export default function OverviewScreen({ me }: { me: Me }) {
   const { go } = useNav();
   const { data, error, loading, reload } = useLoad(() => api.overview(), []);
+  // a tile opens its basis: the rule, the working and the documents; the drawer's button goes to the screen to act
+  const [how, setHow] = useState<{ title: string; load: () => ReturnType<typeof api.basisOverview>; key: string } | null>(null);
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="flex-1 text-[13px] text-muted">{me.demo ? 'Demo data · ' : ''}Click any number to see the documents behind it. Hover for how it is calculated.</p>
+        <p className="flex-1 text-[13px] text-muted">{me.demo ? 'Demo data · ' : ''}Click any number to see how it is calculated and the documents behind it.</p>
         <Button size="sm" variant="secondary" icon={loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} onClick={() => reload()}>Refresh</Button>
       </div>
       {error && <ErrorBox text={error} retry={reload} />}
@@ -32,7 +36,7 @@ export default function OverviewScreen({ me }: { me: Me }) {
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {!data ? Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-[92px]" />) : data.kpis.map((k) => (
           <div key={k.id} title={k.formula}>
-            <Kpi label={k.label} value={val(k)} sub={k.sub} icon={ICON[k.id] || BadgeIndianRupee} tone={k.tone} onClick={() => go(k.to, k.query)} />
+            <Kpi label={k.label} value={val(k)} sub={k.sub} icon={ICON[k.id] || BadgeIndianRupee} tone={k.tone} onClick={() => setHow({ title: k.label, key: `ov|${k.id}`, load: () => api.basisOverview(k.id) })} />
           </div>
         ))}
       </section>
@@ -96,7 +100,7 @@ export default function OverviewScreen({ me }: { me: Me }) {
                     const ok = s.otif !== null && s.target !== undefined && s.otif >= s.target;
                     return (
                       <li key={s.key}>
-                        <button type="button" onClick={() => go('scorecard')} className="w-full text-left">
+                        <button type="button" onClick={() => setHow({ title: `OTIF · ${s.label}`, key: `otif|${s.key}`, load: () => api.basisScore('otif', 30, s.key) })} className="w-full text-left" title="How is this calculated?">
                           <div className="flex items-center gap-2 text-[12px]"><span className="min-w-0 flex-1 truncate font-semibold">{s.label} <span className="font-normal text-faint">({s.key})</span></span><span className={cx('num font-bold', ok ? 'text-good' : 'text-bad')}>{s.otif ?? '-'}%</span><span className="num text-faint">/ {s.target ?? '-'}%</span></div>
                           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-sunken"><div className={cx('h-full rounded-full', ok ? 'bg-good' : 'bg-bad')} style={{ width: `${Math.min(100, s.otif ?? 0)}%` }} /></div>
                         </button>
@@ -109,6 +113,7 @@ export default function OverviewScreen({ me }: { me: Me }) {
           </div>
         </>
       )}
+      {how && <BasisSheet title={how.title} load={how.load} deps={[how.key]} onClose={() => setHow(null)} />}
     </div>
   );
 }

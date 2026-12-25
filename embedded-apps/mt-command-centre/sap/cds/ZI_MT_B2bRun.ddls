@@ -10,6 +10,6 @@ define view ZI_MT_B2bRun as select from zmt_b2b_run
       started_by as StartedBy,
       pos        as Pos,
       created    as Created,
-      partial    as Partial,
+      partial_cnt as PartialOrders,
       errors     as Errors
 }
